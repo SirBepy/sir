@@ -2,10 +2,12 @@
 //! enums were advertised but enforced nowhere, so a bad value vanished while
 //! the tool still answered `{"acknowledged": true}`. Case/hyphen/space slips
 //! normalize; anything else is rejected with the allowed set named. A `ux`
-//! question needs a `preview` on at least one option or on the question.
+//! question needs a `preview` on at least one option or on the question, and no
+//! `preview` anywhere may be only text (`preview_kind`).
 
 use serde_json::Value;
 
+use super::preview_kind::is_text_only;
 use crate::mcp::tool_schemas::{OPTION_BADGES, QUESTION_DOMAINS};
 
 /// `"  Long-Term "` -> `"long_term"`, `"TOOLING"` -> `"tooling"`. Only ever
@@ -31,11 +33,13 @@ const MAX_PREVIEW_BYTES: usize = 64 * 1024;
 struct PreviewRule<'a> {
     missing: Option<&'a str>,
     empty: Option<&'a str>,
+    /// Where this preview's words belong when it turns out to be only text.
+    words_go_in: &'a str,
 }
 
 /// The one definition of "this `preview` value counts": a string of HTML that is
-/// under the byte cap, and not blank where the rule rejects blanks. `label`
-/// prefixes the problem (`question 2`, `question 2 option 1`).
+/// under the byte cap, not blank where the rule rejects blanks, and something to
+/// look at. `label` prefixes the problem (`question 2`, `question 2 option 1`).
 fn check_preview(value: Option<&Value>, label: &str, rule: &PreviewRule) -> Option<String> {
     let problem = match value.filter(|p| !p.is_null()) {
         None => rule.missing?.to_string(),
@@ -45,6 +49,11 @@ fn check_preview(value: Option<&Value>, label: &str, rule: &PreviewRule) -> Opti
             format!("preview is {} bytes, over the {MAX_PREVIEW_BYTES}-byte cap", s.len())
         }
         Some(Value::String(s)) if s.trim().is_empty() => rule.empty?.to_string(),
+        Some(Value::String(s)) if is_text_only(s) => format!(
+            "preview is only text. A preview is for something to look at (a screenshot, a component, a mockup): \
+put those words in {} as markdown and send no preview (a ux question only about wording also leaves `domain` out)",
+            rule.words_go_in
+        ),
         Some(Value::String(_)) => return None,
         Some(_) => "preview must be a string of HTML".to_string(),
     };
@@ -54,7 +63,11 @@ fn check_preview(value: Option<&Value>, label: &str, rule: &PreviewRule) -> Opti
 /// The question's own `preview`: optional, never required, but when present it
 /// must be a non-empty string under the same cap as an option's.
 fn question_preview_problems(q: &Value, n: usize) -> Vec<String> {
-    let rule = PreviewRule { missing: None, empty: Some("preview is empty, leave it out instead") };
+    let rule = PreviewRule {
+        missing: None,
+        empty: Some("preview is empty, leave it out instead"),
+        words_go_in: "`question`",
+    };
     check_preview(q.get("preview"), &format!("question {n}"), &rule).into_iter().collect()
 }
 
@@ -71,7 +84,7 @@ fn has_preview(value: Option<&Value>) -> bool {
 /// still type- and size-checked on every domain.
 fn preview_problems(q: &Value, n: usize) -> Vec<String> {
     let options = q.get("options").and_then(Value::as_array);
-    let rule = PreviewRule { missing: None, empty: None };
+    let rule = PreviewRule { missing: None, empty: None, words_go_in: "this option's `description`" };
     let mut out: Vec<String> = options
         .into_iter()
         .flatten()
@@ -135,7 +148,11 @@ pub fn normalize_reply(reply: &Value) -> Result<Option<Value>, String> {
         Some(t) if !t.trim().is_empty() => {}
         _ => problems.push("reply: needs a non-empty `text` (markdown), or leave `reply` out".to_string()),
     }
-    let rule = PreviewRule { missing: None, empty: Some("preview is empty, leave it out instead") };
+    let rule = PreviewRule {
+        missing: None,
+        empty: Some("preview is empty, leave it out instead"),
+        words_go_in: "`reply.text`",
+    };
     problems.extend(check_preview(preview, "reply", &rule));
     if !problems.is_empty() {
         return Err(format!(
@@ -222,13 +239,16 @@ pub fn normalize(questions: &Value) -> Result<Value, String> {
 \"fastest, matches current focus\" in the option's `description`)",
         );
     }
-    if !preview_issues.is_empty() {
+    // Only for the missing picture: on any other option problem it would tell the
+    // chat to add a preview it should be removing.
+    if preview_issues.iter().any(|p| p.contains("a ux question needs a preview")) {
         hints.push(
             "a ux question compares how things LOOK, so give at least one option a `preview` (an HTML \
 fragment using the app's own classes and CSS variables; it renders with the app's stylesheets \
 loaded, scripts never run), or give the question itself one when a single picture is what it is \
 about. Give an option a preview only when it differs from the others, never copy one image onto \
-every option; a question about behaviour rather than looks takes another domain",
+every option; a question about behaviour rather than looks takes another domain, and one only \
+about wording leaves `domain` out - words are never a preview",
         );
     }
     if !question_preview_issues.is_empty() {
@@ -359,11 +379,11 @@ mod tests {
     fn ux_question_needs_only_one_preview_somewhere() {
         let one_option = json!([{
             "question": "Which?", "domain": "ux",
-            "options": [{"label": "A", "preview": "<b>A</b>"}, {"label": "B"}, {"label": "C", "preview": "  "}]
+            "options": [{"label": "A", "preview": "<img src='A.png'>"}, {"label": "B"}, {"label": "C", "preview": "  "}]
         }]);
         assert_eq!(normalize(&one_option).unwrap(), one_option);
         let on_question = json!([{
-            "question": "Is this good?", "domain": "ux", "preview": "<b>the screen</b>",
+            "question": "Is this good?", "domain": "ux", "preview": "<img src='the-screen.png'>",
             "options": [{"label": "Good"}, {"label": "Change something"}]
         }]);
         assert_eq!(normalize(&on_question).unwrap(), on_question);
@@ -374,14 +394,14 @@ mod tests {
         let q = json!([{
             "question": "Which?",
             "domain": "ux",
-            "options": [{"label": "A", "preview": "<b>A</b>"}, {"label": "B", "preview": "<b>B</b>"}]
+            "options": [{"label": "A", "preview": "<img src='A.png'>"}, {"label": "B", "preview": "<img src='B.png'>"}]
         }]);
         assert_eq!(normalize(&q).unwrap(), q);
     }
 
     #[test]
     fn previews_are_optional_outside_ux_but_still_type_and_size_checked() {
-        let ok = json!([{"question": "Which?", "domain": "arch", "options": [{"label": "A"}, {"label": "B", "preview": "<i>B</i>"}]}]);
+        let ok = json!([{"question": "Which?", "domain": "arch", "options": [{"label": "A"}, {"label": "B", "preview": "<img src='B.png'>"}]}]);
         assert!(normalize(&ok).is_ok());
         let not_string = json!([{"question": "Which?", "options": [{"label": "A", "preview": 3}]}]);
         assert!(normalize(&not_string).unwrap_err().contains("preview must be a string"));
@@ -402,9 +422,9 @@ mod tests {
     #[test]
     fn a_question_level_preview_is_optional_and_passes_through_on_any_domain() {
         let q = json!([
-            {"question": "Is this good?", "domain": "ux", "preview": "<b>the header</b>",
-             "options": [{"label": "Good", "preview": "<i>a</i>"}, {"label": "Change", "preview": "<i>b</i>"}]},
-            {"question": "Fine?", "preview": "<b>x</b>", "options": [{"label": "Yes"}]}
+            {"question": "Is this good?", "domain": "ux", "preview": "<img src='the-header.png'>",
+             "options": [{"label": "Good", "preview": "<img src='a.png'>"}, {"label": "Change", "preview": "<img src='b.png'>"}]},
+            {"question": "Fine?", "preview": "<img src='x.png'>", "options": [{"label": "Yes"}]}
         ]);
         assert_eq!(normalize(&q).unwrap(), q);
     }
@@ -473,7 +493,7 @@ mod tests {
     #[test]
     fn a_reply_is_optional_and_keeps_its_text_and_preview() {
         assert_eq!(normalize_reply(&Value::Null).unwrap(), None);
-        let full = json!({"text": "**Done.** Two files changed.", "preview": "<b>shot</b>"});
+        let full = json!({"text": "**Done.** Two files changed.", "preview": "<img src='shot.png'>"});
         assert_eq!(normalize_reply(&full).unwrap(), Some(full.clone()));
         assert_eq!(normalize_reply(&json!("Plain words")).unwrap(), Some(json!({"text": "Plain words"})));
         assert_eq!(
@@ -493,6 +513,38 @@ mod tests {
             let err = normalize_reply(&json!({"text": "t", "preview": bad})).unwrap_err();
             assert!(err.starts_with("reply: preview"), "{err}");
         }
+    }
+
+    /// Words in a frame never reach the card, on any of the three slots, and the
+    /// error says where the words go.
+    #[test]
+    fn a_text_only_preview_is_refused_on_a_question_an_option_and_the_reply() {
+        let text = "<p>The latest release is out.</p>";
+        for domain in ["ux", "tooling"] {
+            let q = json!([{"question": "Good to send?", "domain": domain, "preview": text, "options": [{"label": "Good"}]}]);
+            let err = normalize(&q).unwrap_err();
+            assert!(err.starts_with("question 1: preview is only text."), "{err}");
+            assert!(err.contains("put those words in `question`"), "{err}");
+            assert!(err.contains("leaves `domain` out"), "{err}");
+
+            let o = json!([{"question": "Which?", "domain": domain, "options": [{"label": "A", "preview": text}]}]);
+            let err = normalize(&o).unwrap_err();
+            assert!(err.starts_with("question 1 option 1: preview is only text."), "{err}");
+            assert!(err.contains("this option's `description`"), "{err}");
+            assert!(!err.contains("needs a preview"), "{err}");
+            assert!(!err.contains("give at least one option a `preview`"), "{err}");
+        }
+        let err = normalize_reply(&json!({"text": "t", "preview": text})).unwrap_err();
+        assert!(err.starts_with("reply: preview is only text."), "{err}");
+        assert!(err.contains("`reply.text`"), "{err}");
+    }
+
+    #[test]
+    fn a_wording_question_is_askable_with_no_preview_and_no_domain() {
+        let q = json!([{"question": "Which label?", "options": [{"label": "Save"}, {"label": "Keep"}]}]);
+        assert_eq!(normalize(&q).unwrap(), q);
+        let missing = json!([{"question": "Which label?", "domain": "ux", "options": [{"label": "Save"}]}]);
+        assert!(normalize(&missing).unwrap_err().contains("about wording leaves `domain` out"));
     }
 
     #[test]

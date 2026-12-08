@@ -28,6 +28,7 @@ pub mod waiting_target;
 
 /// `ask_user_question` enum validation, sibling of `waiting_target` for the
 /// same reason.
+mod preview_kind;
 pub mod question_args;
 
 /// Read the hooks port from <app-data>/hooks_port[suffix].txt. Instance-aware
