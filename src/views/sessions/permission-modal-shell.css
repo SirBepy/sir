@@ -271,13 +271,45 @@
   border: 1px solid var(--color-border);
 }
 
+/* The length of the soft bottom edge that says "more below". Registered so the
+ * scroll-driven animation below can interpolate it (an unregistered custom
+ * property flips halfway instead). */
+@property --card-fade-b {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 .prompt-card__body {
   padding: 12px 14px;
   overflow-y: auto;
+  /* Wheel, touch and keyboard scrolling stop at the card instead of dragging the chat behind it. */
+  overscroll-behavior: contain;
+  /* A focused option scrolled into view keeps room above the answer box. */
+  scroll-padding-block: 16px;
   display: flex;
   flex-direction: column;
   gap: 14px;
   user-select: text;
+  /* A card taller than its max-height scrolls, and a last option sliced at the
+   * edge looks like a bug (Joe, 2026-12-09). While more waits below, the bottom
+   * edge fades out; the fade is gone once the end is reached, so the padding
+   * under the last option reads as clear space. It runs on the body's own scroll
+   * position (Chromium, Safari 26), so a body that does not scroll never gets it,
+   * and an engine without scroll timelines just shows the cut edge as before. */
+  --card-fade-b: 0px;
+  -webkit-mask-image: linear-gradient(#000, #000 calc(100% - var(--card-fade-b)), transparent);
+  mask-image: linear-gradient(#000, #000 calc(100% - var(--card-fade-b)), transparent);
+}
+@supports (animation-timeline: scroll()) {
+  .prompt-card__body {
+    animation: prompt-card-fade-b linear both;
+    animation-timeline: scroll(self block);
+    animation-range: calc(100% - 28px) 100%;
+  }
+}
+@keyframes prompt-card-fade-b {
+  from { --card-fade-b: 28px; }
+  to { --card-fade-b: 0px; }
 }
 
 /* A question card's answer box: the footer's whole row, the same on every step
@@ -370,6 +402,11 @@
  * (16px own + 14px) keeps their text aligned with the rest. */
 #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card:has(.prompt-card__header .prompt-pager) .prompt-card__body {
   padding-top: 0;
+}
+/* The last option ends clear of the answer box's border, not flush against it,
+ * on every host (the fixed fallback host included). */
+.prompt-card:has(.prompt-card__header .prompt-pager) .prompt-card__body {
+  padding-bottom: 20px;
 }
 #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card:has(.prompt-card__header .prompt-pager) .prompt-track-viewport {
   margin-inline: -14px;
