@@ -1,3 +1,4 @@
+// Reviewed 2026-12-09 (a short plain reply sits above question 1 instead of being a slide): this spec's cards carry no reply, what it asserts is unchanged, and it passes.
 // Reviewed 2026-12-08 (0.2.170 entry): its capture tests were added and run alone (-g 0.2.170).
 // Reviewed 2026-12-08 (the Recap window is gone: its 0.2.169 capture test was removed, the released picture stays): not run, capture-only.
 // Reviewed 2026-12-07 (toasts and the missed panel moved to the top right, each with a close x): nothing this spec asserts changed.

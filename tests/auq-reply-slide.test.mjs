@@ -115,6 +115,64 @@ describe("a question card with a reply", () => {
     expect(activePanel()).toBe("0");
   });
 
+  it("keeps a long reply with no picture as a slide too", () => {
+    open({ reply: { text: "Merged the first branch cleanly.\n\n- one\n- two\n- three\n- four" } });
+    expect(activePanel()).toBe("-1");
+    expect($(".prompt-panel--reply")).not.toBeNull();
+  });
+});
+
+// Joe, 2026-12-09: a one-sentence reply as its own "0/3" slide with a Next press was annoying.
+describe("a question card with a short plain reply", () => {
+  const SHORT = { text: "Marked the main release message and the **Not in yet** reply as sent." };
+
+  it("draws it above question 1 with no slide of its own", () => {
+    open({ reply: SHORT });
+    expect($(".prompt-panel--reply")).toBeNull();
+    expect(activePanel()).toBe("0");
+    const inline = $('.prompt-panel[data-panel="0"] > .prompt-reply--inline');
+    expect(inline.textContent).toContain("Marked the main release message");
+    expect(inline.querySelector("strong").textContent).toBe("Not in yet");
+    // Above the question text, not after it.
+    const panel = $('.prompt-panel[data-panel="0"]');
+    expect(panel.firstElementChild).toBe(inline);
+  });
+
+  it("adds no 0/N, no Next and no extra step to the pager", () => {
+    open({ reply: SHORT, questions: TWO });
+    expect($(".prompt-num").textContent).toBe("1/2");
+    expect(prev().disabled).toBe(true);
+    expect(primary().textContent.trim()).toBe("Next");
+    expect(box()).not.toBeNull();
+    $(".prompt-num").click();
+    const rows = [...document.querySelectorAll(".prompt-menu__row")];
+    expect(rows.map((r) => r.dataset.go)).toEqual(["0", "1", "2"]);
+  });
+
+  it("is on the first question's page only, and a lone question submits at once", () => {
+    const opts = open({ reply: SHORT, questions: ONE });
+    expect(document.querySelectorAll(".prompt-reply").length).toBe(1);
+    expect(primary().textContent.trim()).toBe("Submit");
+    $('.prompt-panel[data-panel="0"] input[data-label="Yes"]').click();
+    primary().click();
+    expect(opts.onSubmit.mock.calls[0][0]).toEqual({ "Retry it?": "Yes" });
+  });
+
+  it("collapses to a bar on question 1, not on a reply step", () => {
+    open({ reply: SHORT, questions: TWO });
+    $('.prompt-card [data-act="minimize"]').click();
+    expect($(".prompt-collapsed__q").textContent).toBe("Retry it?");
+    expect($(".prompt-collapsed__step").textContent).toBe("1/2");
+  });
+
+  it("still keeps a short reply with a picture as a slide", () => {
+    open({ reply: { text: "Here it is.", preview: "<p>pic</p>" } });
+    expect($(".prompt-panel--reply")).not.toBeNull();
+    expect(activePanel()).toBe("-1");
+  });
+});
+
+describe("a question card without a reply", () => {
   it("without a reply the card is the one it was", () => {
     open();
     expect($(".prompt-panel--reply")).toBeNull();

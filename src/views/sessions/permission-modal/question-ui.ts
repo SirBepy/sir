@@ -7,6 +7,7 @@ import { createAuqAnswerFields } from "./answer-field";
 import { LIGHTBOX_OVERLAY_CLASS } from "../../../shared/chat/lightbox";
 import { createQuestionCardRenderer } from "./question-ui-render";
 import { REPLY_TAB } from "./question-ui-templates";
+import { slideReplyOf } from "./reply-inline";
 import { autoOpenRelatedPreview } from "./related-preview";
 import { withOpenableSlug } from "./linked-page";
 import { cardPaddedScroller } from "./question-ui-layout";
@@ -78,7 +79,7 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
   // inlines the extra-message box under its own panel and goes to Submit.
   const hasSummary = questions.length > 1;
   const totalPanels = questions.length + (hasSummary ? 1 : 0);
-  const firstTab = opts.reply ? REPLY_TAB : 0;
+  const firstTab = slideReplyOf(opts.reply) ? REPLY_TAB : 0;
 
   const selections = new Map<number, Selection>();
   const freeText = new Map<number, string>();

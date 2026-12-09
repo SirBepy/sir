@@ -21,6 +21,7 @@ import { createQuestionCardLayout } from "./question-ui-layout";
 import { attachQuestionSwipe } from "./question-swipe";
 import { attachOptionPreviews, replyAsQuestion } from "./option-previews";
 import { rebuildKeepingFrames } from "./preview-frame-keeper";
+import { inlineReplyOf, slideReplyOf } from "./reply-inline";
 import { patchAskersStrip, wireRow } from "./askers-strip";
 import { createPreviewFullscreen } from "./preview-fullscreen";
 import { createCollapseController } from "./question-ui-collapse";
@@ -93,6 +94,10 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     cancel, notifyDraftChange,
   } = deps;
 
+  // Only a long reply or one with a picture is a slide; a short plain one sits above question 1
+  // (see reply-inline.ts), so every slide path below reads `slideReply`, never `opts.reply`.
+  const slideReply = slideReplyOf(opts.reply);
+  const inlineReply = inlineReplyOf(opts.reply);
   let minimized = opts.startMinimized === true;
   let firstRender = true;
   // The tab the card last showed (a full render or a step-only move): the card
@@ -143,7 +148,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     activeTab: () => state.activeTab,
     onAnswerSlot: () => { if (!disposed) { syncAnswerBar(); syncMessagesPadding(); } },
     answerBox: !opts.daemonCard,
-    reply: replyAsQuestion(opts.reply),
+    reply: replyAsQuestion(slideReply),
   });
   // "Choose this" on a preview stage picks exactly like tapping the row.
   const previews = attachOptionPreviews({
@@ -152,7 +157,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     expandQuestion: (qi) => fullscreen.openQuestion(qi),
     sessionId: opts.sessionId,
     promptId: opts.id,
-    reply: replyAsQuestion(opts.reply),
+    reply: replyAsQuestion(slideReply),
   });
   const { showPasteHint, paintAttachmentStrips, syncMessagesPadding, positionTrack, dispose: disposeLayout } =
     createQuestionCardLayout(host, state, messagesEl, auqAttachments, () => fullscreen.answerSlot());
@@ -308,7 +313,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
 
     if (minimized) {
       numberList.close();
-      host.innerHTML = collapsedHtml(hasSummary, state.activeTab, questions, opts.cancelLabel, opts.reply);
+      host.innerHTML = collapsedHtml(hasSummary, state.activeTab, questions, opts.cancelLabel, slideReply);
       host.querySelector(".prompt-collapsed")?.addEventListener("click", () => { expand(); });
       host.querySelector('.prompt-collapsed [data-act="cancel"]')?.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -337,8 +342,8 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
       // right on both, and Skip lives on the minimized bar (collapsedHtml).
       const whoHtml = headWhoHtml(cardTypeAt(state.activeTab, questions, opts.degradedBuiltin), subChip, opts.from?.task);
       const headerHtml = `${whoHtml}<span class="prompt-head__spacer"></span>${opts.rightChipHtml ?? ""}${olderPendingBadge}${degradedBadge}${headerAskBtn}${pagerHtml(totalPanels, questions, answeredAt, state.activeTab, state.firstTab)}<span class="prompt-head__sep" aria-hidden="true"></span><button type="button" class="icon-btn-sq prompt-icon-btn" data-act="minimize" title="Minimize"><i class="ph ph-minus"></i></button>`;
-      const replyHtml = opts.reply ? replyPanelHtml(opts.reply, state.activeTab, { sessionId: opts.sessionId, promptId: opts.id }, opts.previewSlug) : "";
-      const panelsHtml = replyHtml + questions.map((q, qi) => panelHtml(q, qi, state.activeTab, selections, noneLabel, opts, notes.get(qi), state.editingNote?.qi === qi ? state.editingNote.label : null)).join("")
+      const replyHtml = slideReply ? replyPanelHtml(slideReply, state.activeTab, { sessionId: opts.sessionId, promptId: opts.id }, opts.previewSlug) : "";
+      const panelsHtml = replyHtml + questions.map((q, qi) => panelHtml(q, qi, state.activeTab, selections, noneLabel, opts, notes.get(qi), state.editingNote?.qi === qi ? state.editingNote.label : null, qi === 0 ? inlineReply : undefined)).join("")
         + (hasSummary ? summaryPanelHtml(questions, state.activeTab, answeredAt, answerPreview, auqAttachments, tickedNotes) : "");
       // The CTA class is baked in here, not only toggled after: .btn transitions
       // `all`, so adding it after insertion animated the button's width.

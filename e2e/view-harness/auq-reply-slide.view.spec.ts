@@ -2,7 +2,7 @@
 // Reviewed 2026-12-08 (Recap & dismiss puts merged cards into the Feed, no pop-up): what this spec asserts is unchanged, and it passes.
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
 import { shotDir } from "./shot-dir";
 
 // asserts: src/views/sessions/permission-modal/question-ui-render.ts, src/views/sessions/permission-modal/question-ui-templates.ts, src/views/sessions/permission-modal/question-ui-layout.ts, src/views/sessions/permission-modal-track.css, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css
@@ -153,6 +153,76 @@ test.describe("view-harness / AUQ reply slide", () => {
     const video = page.video()!;
     await page.close();
     await video.saveAs(path.join(shotDir(), "reply-feed.webm"));
+  });
+});
+
+// Joe, 2026-12-09: a one-sentence reply was a whole "0/3" slide. Short and plain, it sits above
+// question 1 instead, and the card has no reply step.
+const SHORT_REPLY = { text: "Marked the main release message and the **Not in yet** reply as sent." };
+const THREE = [
+  { question: "How should the clash be settled?", options: [{ label: "Combine them" }, { label: "Keep this morning's" }] },
+  { question: "Tell the other chat?", options: [{ label: "Yes" }, { label: "No" }] },
+  { question: "Push it now?", options: [{ label: "Yes" }, { label: "Later" }] },
+];
+
+async function openShortCard(page: Page): Promise<void> {
+  await page.evaluate(async ({ reply, questions }) => {
+    const mod = await import("/views/sessions/permission-modal/question-ui.ts");
+    mod.renderQuestionUI({
+      id: "p2", reply, questions, submitLabel: "Submit", submitIcon: "ph-paper-plane-right",
+      cancelLabel: "Skip", onSubmit: () => {}, onCancel: () => {},
+    });
+  }, { reply: SHORT_REPLY, questions: THREE });
+  await page.locator(".prompt-card").waitFor();
+}
+
+async function expectInlineReply(page: Page): Promise<void> {
+  await expect(active(page)).toHaveAttribute("data-panel", "0");
+  await expect(page.locator(".prompt-panel--reply")).toHaveCount(0);
+  await expect(page.locator(".prompt-num")).toHaveText("1/3");
+  const reply = active(page).locator(".prompt-reply--inline");
+  await expect(reply).toContainText("Marked the main release message");
+  const ask = (await active(page).locator(".prompt-q__text").boundingBox())!;
+  const text = (await reply.boundingBox())!;
+  expect(text.y + text.height).toBeLessThanOrEqual(ask.y + 1);
+}
+
+test.describe("view-harness / AUQ short reply is inline", () => {
+  test.use({ viewport: DESKTOP });
+  test.slow();
+
+  test("desktop: no slide, the reply sits above question 1", async ({ page }) => {
+    await openChat(page, DESKTOP, "dashboard");
+    await openShortCard(page);
+    await expectInlineReply(page);
+    await expect(page.locator('.prompt-card__footer [data-act="primary"]')).toHaveText(/Next/);
+    await page.waitForTimeout(900);
+    await capture(page, "reply-inline-desktop");
+  });
+});
+
+test.describe("view-harness / AUQ short reply is inline on the phone", () => {
+  test.use({ hasTouch: true, viewport: PHONE });
+
+  test("phone: no slide, the reply sits above question 1", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
+      },
+    });
+    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await waitForPaneSettled(page);
+    await openShortCard(page);
+    await expectInlineReply(page);
+    const card = (await page.locator(".prompt-card").boundingBox())!;
+    expect(card.width).toBeLessThanOrEqual(PHONE.width);
+    await page.waitForTimeout(700);
+    await capture(page, "reply-inline-phone");
   });
 });
 

@@ -174,6 +174,7 @@ export function panelHtml(
   opts: QuestionUIOpts,
   notes?: Map<string, string>,
   editingLabel?: string | null,
+  inlineReply?: CardReply,
 ): string {
   const isActive = qi === activeTab;
   const layout = previewLayout(q);
@@ -188,6 +189,7 @@ export function panelHtml(
     : "";
   return `
     <section class="prompt-panel${isActive ? " is-active" : ""}${layout ? ` prompt-panel--preview-${layout}` : ""}" data-panel="${qi}" style="--dom:${domainVar(q.domain)}">
+      ${inlineReply ? `<div class="prompt-reply prompt-reply--inline">${renderMarkdown(inlineReply.text)}</div>` : ""}
       ${visualsHtml(questionPictureHtml(q, qi, owner), linkedPageHtml(questionSlug(q.preview_slug, opts.previewSlug)))}
       ${qi === 0 && opts.finalStamp ? `<div class="prompt-stamp-facts">${factsHtml(opts.finalStamp.facts)}</div>` : ""}
       ${questionZonesHtml(q)}
