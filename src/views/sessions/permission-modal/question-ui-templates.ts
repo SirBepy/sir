@@ -1,4 +1,5 @@
 import { factsHtml } from "../../../shared/chat/chat-subchat-card";
+import { finalStampFactsSwitch } from "../../../shared/final-stamp-facts-switch";
 // Pure HTML builders for the AUQ question card, split out of
 // question-ui-render.ts (ai_todo 600) so the stateful half stays under the
 // project's ~300-line file-size guidance. No DOM reads/writes, no closures -
@@ -191,7 +192,7 @@ export function panelHtml(
     <section class="prompt-panel${isActive ? " is-active" : ""}${layout ? ` prompt-panel--preview-${layout}` : ""}" data-panel="${qi}" style="--dom:${domainVar(q.domain)}">
       ${inlineReply ? `<div class="prompt-reply prompt-reply--inline">${renderMarkdown(inlineReply.text)}</div>` : ""}
       ${visualsHtml(questionPictureHtml(q, qi, owner), linkedPageHtml(questionSlug(q.preview_slug, opts.previewSlug)))}
-      ${qi === 0 && opts.finalStamp ? `<div class="prompt-stamp-facts">${factsHtml(opts.finalStamp.facts)}</div>` : ""}
+      ${qi === 0 && opts.finalStamp && finalStampFactsSwitch.shown ?`<div class="prompt-stamp-facts">${factsHtml(opts.finalStamp.facts)}</div>` : ""}
       ${questionZonesHtml(q)}
       ${pickSect}
     </section>

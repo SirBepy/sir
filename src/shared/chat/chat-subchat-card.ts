@@ -10,6 +10,7 @@ import { renderMessageCard, type CardExtras, type RenderText } from "./chat-mess
 import type { RenderedMessage } from "./chat-classifiers";
 import type { SubCardEntry, SubFacts, SubSumFacts } from "./subchat-cards";
 import { plural } from "../plural";
+import { finalStampFactsSwitch } from "../final-stamp-facts-switch";
 
 type ChipTone = "done" | "not" | "wait";
 
@@ -153,13 +154,13 @@ export function renderSubCard(m: RenderedMessage, entry: SubCardEntry, text: Ren
   if (entry.kind === "all_finished") {
     // The verdict of this card is code's: it states what ended, never that the
     // work is right, so it is never drawn green.
-    extras = { tone: entry.tone === "bad" ? "bad" : "neutral", extraHtml: entry.sum ? detailsHtml(sumChips(entry.sum), sumWords(entry.sum)) : "" };
+    extras = { tone: entry.tone === "bad" ? "bad" : "neutral", extraHtml: entry.sum && finalStampFactsSwitch.shown ? detailsHtml(sumChips(entry.sum), sumWords(entry.sum)) : "" };
   } else {
     extras = {
       tag: entry.sub_name || "Subchat",
       tagId: entry.sub_id,
       tagNote: [tierLabel(entry.model, entry.effort), entry.machine ? `on ${entry.machine}` : ""].filter(Boolean).join(" \u00b7 ") || undefined,
-      extraHtml: entry.kind === "finish" ? (entry.facts ? factsHtml(entry.facts) : detailsHtml([{ tone: "wait", icon: "ph-question", value: "unknown", title: "No facts were stored for this report" }], ["No facts were stored for this report: unknown"])) : "",
+      extraHtml: entry.kind === "finish" && finalStampFactsSwitch.shown ? (entry.facts ? factsHtml(entry.facts) : detailsHtml([{ tone: "wait", icon: "ph-question", value: "unknown", title: "No facts were stored for this report" }], ["No facts were stored for this report: unknown"])) : "",
     };
   }
   return renderMessageCard(m, card, text, extras);

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-09 (the fact chips are switched off behind shared/final-stamp-facts-switch.ts and this spec turns them on; the card body fades its bottom edge while it scrolls): the chip tests run with the switch on, two new tests cover it off, and the spec passes.
 // Reviewed 2026-12-09 (a short plain reply sits above question 1 instead of being a slide): this spec's cards carry no reply, what it asserts is unchanged, and it passes.
 // Reviewed 2026-12-08 (new card top: type and name left, number right, progress line, pictures first): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-07 (a question card can carry the chat's reply as a first slide, and the Feed keeps it dismissed): what this spec asserts is unchanged, and it passes.
@@ -58,7 +59,13 @@ const allFinished = (id: string, ts: number) => ({
 
 const page1 = [user("redesign the CV", T0), say("m1", T0 + MIN, "Started 3 subs"), user("how is it going", T0 + 40 * MIN), say("m2", T0 + 41 * MIN, "Waiting on the footer")];
 
-async function mountChat(page: Page, width: number, events: unknown[], cards: unknown[], olderPage?: unknown[]): Promise<void> {
+// The fact chips are switched off in the app (shared/final-stamp-facts-switch.ts); this spec covers
+// what they say, so it turns them on before the chat renders. The hidden state has its own tests.
+async function setFactsShown(page: Page, shown: boolean): Promise<void> {
+  await page.evaluate(async (on) => { (await import("/shared/final-stamp-facts-switch.ts")).finalStampFactsSwitch.shown = on; }, shown);
+}
+
+async function mountChat(page: Page, width: number, events: unknown[], cards: unknown[], olderPage?: unknown[], factsShown = true): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
   await mountView(page, {
     view: "sessions",
@@ -70,6 +77,7 @@ async function mountChat(page: Page, width: number, events: unknown[], cards: un
       list_subchat_cards: cards,
     },
   });
+  await setFactsShown(page, factsShown);
   if (olderPage) {
     // Installed before the chat opens: with an older page left, the top sentinel
     // fetches it as soon as the chat is on screen.
@@ -141,6 +149,15 @@ for (const vp of [{ name: "desktop", width: 900 }, { name: "phone", width: 390 }
       await expect(sub.locator(".mc-full .mc-sub .mc-sub-tier")).toHaveText("Sonnet high");
       await expectNoOverflow(page);
       await capture(chat(page), `subcards-tier-${vp.name}`);
+    });
+
+    test("with the chips switched off a finish card and the all-finished card draw none, and keep the report", async ({ page }) => {
+      await mountChat(page, vp.width, page1, [card("c1", T0 + 50 * MIN), allFinished("all1", T0 + 55 * MIN)], undefined, false);
+      const sub = chat(page).locator('.mc-root[data-sub-card="1"]', { hasText: "Built, not pushed" });
+      await expect(sub).toHaveCount(1);
+      await expect(chat(page).locator('.mc-root', { hasText: "All 3 subs finished" })).toHaveCount(1);
+      await expect(chat(page).locator(".mc-facts")).toHaveCount(0);
+      await expectNoOverflow(page);
     });
 
     test("a worktree sub's card says whether its commits landed, and fits the width", async ({ page }) => {
@@ -255,8 +272,9 @@ for (const vp of [{ name: "desktop", width: 900 }, { name: "phone", width: 390 }
 // The final-stamp question card and the daemon card, driven through the real card UI.
 const PICTURE = `<div class="probe" style="padding:18px;background:var(--color-surface);color:var(--color-text)">New header</div>`;
 
-async function openCard(page: Page, opts: Record<string, unknown>, question: Record<string, unknown>): Promise<void> {
+async function openCard(page: Page, opts: Record<string, unknown>, question: Record<string, unknown>, factsShown = true): Promise<void> {
   await mountView(page);
+  await setFactsShown(page, factsShown);
   await page.evaluate(async ({ o, q }) => {
     const mod = await import("/views/sessions/permission-modal/question-ui.ts");
     (window as unknown as { __res: unknown }).__res = {};
@@ -292,6 +310,19 @@ for (const [name, size] of [["desktop", { width: 1280, height: 900 }], ["phone",
       await summary.click();
       await expect(stamp.locator(".mc-facts-list")).toContainText("cargo test --lib");
       await capture(page.locator(".prompt-card"), `subcards-final-stamp-${name}`);
+    });
+
+    test("with the chips switched off a final-stamp question keeps its picture, options and answer box, and draws no strip", async ({ page }) => {
+      await openCard(page, { finalStamp: { facts: facts() }, from: { name: "Header", task: "Redesign the CV header" } }, {
+        question: "Here is the new header.\n\nIs this good, or do you want to change something?",
+        header: "Final stamp", domain: "ux", preview: PICTURE,
+        options: [{ label: "Good", description: "Finish it" }, { label: "Change something", description: "Say what" }],
+      }, false);
+      await expect(page.locator(".prompt-panel.is-active .prompt-qpic")).toHaveCount(1);
+      await expect(page.locator(".prompt-stamp-facts")).toHaveCount(0);
+      await expect(page.locator(".prompt-card .mc-chip")).toHaveCount(0);
+      await expect(page.locator(".prompt-opt")).toHaveCount(2);
+      await expect(page.locator(".prompt-card .prompt-q__other-input")).toHaveCount(1);
     });
 
     test("a question with no stamp draws no chips", async ({ page }) => {

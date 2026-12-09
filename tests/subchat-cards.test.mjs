@@ -21,6 +21,11 @@ const { renderMessage } = await import("../src/shared/chat/chat-transforms.ts");
 const { resolveOrdinalIn } = await import("../src/shared/chat/chat-pagination.ts");
 const { currentTurnNextActions } = await import("../src/shared/chat/chat-next-actions.ts");
 
+const { finalStampFactsSwitch } = await import("../src/shared/final-stamp-facts-switch.ts");
+// The fact chips are switched off in the app; this spec covers what they say, so it turns them on.
+// The hidden state has its own test below.
+finalStampFactsSwitch.shown = true;
+
 const SEND = "mcp__cc_conductor__send_message";
 const T0 = 1_700_000_000_000;
 const MIN = 60_000;
@@ -334,6 +339,23 @@ describe("what the chips say", () => {
     expect(el.querySelector(".mc-full .mc-verdict").textContent).toBe("When-done answered");
     expect(el.textContent).toContain("Teal");
     expect(el.querySelector(".mc-facts")).toBeNull();
+  });
+
+  it("draws no fact chips on a finish card or the all-finished card while the switch is off, and keeps the report", async () => {
+    const sum = { subs: 3, commits: 5, files_changed: 12, uncommitted: 0, unpushed: 1, tests_passed: 2, tests_failed: 0, tests_unknown: 1, reviewed: 1, unreviewed: 2, unknown_subs: 0 };
+    finalStampFactsSwitch.shown = false;
+    try {
+      const fin = await render(card("h1", T0 + MIN));
+      expect(fin.querySelector(".mc-facts")).toBeNull();
+      expect(fin.querySelector(".mc-full .mc-verdict").textContent).toBe("Built, not pushed");
+      const none = await render(card("h2", T0 + MIN, { facts: null }));
+      expect(none.querySelector(".mc-facts")).toBeNull();
+      const all = await render({ id: "all-h", ts: T0 + MIN, parent_id: "main", kind: "all_finished", verdict: "All 3 subs finished", text: "5 commits", sum, tone: null });
+      expect(all.querySelector(".mc-facts")).toBeNull();
+      expect(all.querySelector(".mc-full .mc-verdict").textContent).toBe("All 3 subs finished");
+    } finally {
+      finalStampFactsSwitch.shown = true;
+    }
   });
 
   it("the all-finished card states a count and is never green", async () => {
