@@ -34,6 +34,7 @@ use super::git;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+mod judge;
 mod risk;
 mod scan;
 mod sum;

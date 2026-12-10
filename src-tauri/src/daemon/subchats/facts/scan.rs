@@ -1,13 +1,13 @@
 //! The transcript side of the facts: one pass over a sub's transcript
 //! ([`scan_transcript`]), the judging of its test runs and the reviewer check.
 
+use super::judge::{judge_test, outcome_line};
 use super::{git, ReviewerFact, TestFact};
 use crate::util::text::flat_clip;
 use serde_json::Value;
 use std::path::Path;
 
 const MAX_REVIEW_TEXT: usize = 240;
-const MAX_SUMMARY: usize = 140;
 
 /// Whether a shell command runs a test suite. Matches the START of each
 /// `&&`/`;`/`|`/newline separated segment, so `git commit -m "fix vitest"` is
@@ -19,27 +19,28 @@ pub fn looks_like_test(command: &str) -> bool {
         "npx playwright", "vitest", "jest", "pytest", "python -m pytest", "go test", "dotnet test",
         "flutter test", "dart test", "mocha", "wdio", "playwright test",
     ];
-    command
-        .split(['\n', ';', '|', '&'])
-        .map(str::trim)
-        .filter(|seg| !seg.is_empty())
-        .any(|seg| {
-            // Leading `VAR=value` words and PowerShell `$env:X=...` set-ups are not the command.
-            let seg = seg
-                .split_whitespace()
-                .skip_while(|w| w.contains('=') && !w.starts_with('-'))
-                .collect::<Vec<_>>()
-                .join(" ");
-            let seg = seg.to_ascii_lowercase();
-            RUNNERS.iter().any(|r| seg.starts_with(r))
-        })
+    segments(command).any(|seg| {
+        let seg = command_words(seg).join(" ").to_ascii_lowercase();
+        RUNNERS.iter().any(|r| seg.starts_with(r))
+    })
+}
+
+/// The `&&`/`;`/`|`/newline separated parts of a shell command line, trimmed, none empty.
+fn segments(command: &str) -> impl Iterator<Item = &str> {
+    command.split(['\n', ';', '|', '&']).map(str::trim).filter(|seg| !seg.is_empty())
+}
+
+/// A segment's words after any leading `VAR=value` words and PowerShell
+/// `$env:X=...` set-ups, which are not the command.
+fn command_words(seg: &str) -> Vec<&str> {
+    seg.split_whitespace().skip_while(|w| w.contains('=') && !w.starts_with('-')).collect()
 }
 
 /// Whether a shell command runs `git push` (not a dry run). Matches the START of
 /// each `&&`/`;`/`|`/newline separated segment, like [`looks_like_test`].
 pub(super) fn looks_like_push(command: &str) -> bool {
-    command.split(['\n', ';', '|', '&']).map(str::trim).any(|seg| {
-        let words: Vec<&str> = seg.split_whitespace().skip_while(|w| w.contains('=') && !w.starts_with('-')).collect();
+    segments(command).any(|seg| {
+        let words = command_words(seg);
         // `git -C <dir> push` names the directory before the subcommand.
         let sub = match words.as_slice() {
             ["git", "-C", _, sub, ..] | ["git", sub, ..] => *sub,
@@ -320,106 +321,6 @@ pub fn reviewer_fact_from_transcript(transcript: &Path, reviewer_tool_use_id: Op
     match scan_transcript(transcript) {
         Some(scan) => scan.reviewer_fact(reviewer_tool_use_id),
         None => ReviewerFact::unknown(),
-    }
-}
-
-/// The output line that states the outcome, when a runner printed one.
-fn outcome_line(output: &str) -> Option<String> {
-    output
-        .lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| {
-            let l = l.to_ascii_lowercase();
-            l.contains("test result:") || l.contains(" passed") || l.contains(" failed") || l.starts_with("tests ")
-        })
-        .map(|l| flat_clip(l, MAX_SUMMARY))
-}
-
-/// The run of ASCII numerals that ends `text`, as a number.
-fn trailing_count(text: &str) -> Option<u64> {
-    let run: String = text.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
-    run.parse().ok()
-}
-
-/// The first number after `needle` in `haystack`, when there is one.
-fn number_after(haystack: &str, needle: &str) -> Option<u64> {
-    let at = haystack.find(needle)? + needle.len();
-    let run: String = haystack[at..].chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
-    run.parse().ok()
-}
-
-/// Whether `lower` has `<N> <word>` with N above zero ("1 failed", "31 passed").
-fn has_nonzero_count_before(lower: &str, word: &str) -> bool {
-    let mut rest = lower;
-    while let Some(at) = rest.find(word) {
-        if trailing_count(&rest[..at]).is_some_and(|n| n > 0) {
-            return true;
-        }
-        rest = &rest[at + word.len()..];
-    }
-    false
-}
-
-/// Whether `output` says something failed. Conservative on purpose: a false
-/// "passed" is the bug this exists for, and a false "failed" only costs a look.
-fn has_failure_marker(output: &str) -> bool {
-    let lower = output.to_ascii_lowercase();
-    if lower.contains("test result: failed")
-        || lower.contains("could not compile")
-        || lower.contains("panicked at")
-        || lower.lines().any(|l| l.trim() == "failures:")
-    {
-        return true;
-    }
-    // `FAIL` / `FAILED` opening a line is vitest, jest, pytest and go.
-    if output.lines().map(str::trim_start).any(|l| l.starts_with("FAIL") || l.starts_with("--- FAIL")) {
-        return true;
-    }
-    // "N failed" with N above zero ("1 failed", "2 failed | 30 passed").
-    if has_nonzero_count_before(&lower, " failed") {
-        return true;
-    }
-    // A non-zero exit code the tool printed ("exit code 1").
-    ["exit code", "exited with code", "exit status"].iter().any(|needle| {
-        let mut rest = lower.as_str();
-        while let Some(at) = rest.find(needle) {
-            rest = &rest[at..];
-            if number_after(rest, needle).is_some_and(|n| n > 0) {
-                return true;
-            }
-            rest = &rest[needle.len()..];
-        }
-        false
-    })
-}
-
-/// Whether `output` says the suite passed.
-fn has_pass_marker(output: &str) -> bool {
-    let lower = output.to_ascii_lowercase();
-    lower.contains("test result: ok")
-        || lower.contains("all tests passed")
-        || output.lines().any(|l| l.starts_with("ok ") || l.starts_with("ok\t"))
-        || has_nonzero_count_before(&lower, " passed")
-}
-
-/// Whether the tool's exit status was the test command's own: one command, or an
-/// `&&` chain that ends in it. A pipe reports the last stage's status (`tail`'s),
-/// and `;` or `||` report whatever ran last.
-fn exit_status_is_the_suites(command: &str) -> bool {
-    !command.contains(['|', ';', '\n'])
-}
-
-/// A test run's state from its own output, not from the exit status alone.
-/// `failed` on the tool's error flag or any failure marker; `passed` on a pass
-/// marker or a clean exit that was the suite's own; `unknown` otherwise.
-fn judge_test(command: &str, is_error: bool, output: &str) -> &'static str {
-    if is_error || has_failure_marker(output) {
-        "failed"
-    } else if has_pass_marker(output) || exit_status_is_the_suites(command) {
-        "passed"
-    } else {
-        "unknown"
     }
 }
 
