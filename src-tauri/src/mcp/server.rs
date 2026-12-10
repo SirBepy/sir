@@ -30,6 +30,7 @@ pub mod waiting_target;
 /// same reason.
 mod preview_kind;
 pub mod question_args;
+mod reply_shape;
 
 /// Read the hooks port from <app-data>/hooks_port[suffix].txt. Instance-aware
 /// like `daemon::claude_config::daemon_hook_port()`: `claude` inherits this

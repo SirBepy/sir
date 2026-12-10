@@ -132,8 +132,10 @@ const MAX_REPLY_BYTES: usize = 64 * 1024;
 
 /// The call's optional `reply`, as the card's first slide shows it: `{text,
 /// preview?}`. A bare string is read as the text. `Ok(None)` when the call has
-/// none, so a card without the slot is posted exactly as before.
-pub fn normalize_reply(reply: &Value) -> Result<Option<Value>, String> {
+/// none, so a card without the slot is posted exactly as before. `questions` is
+/// what the card already says, which a reply must add a finding to
+/// (`reply_shape`).
+pub fn normalize_reply(reply: &Value, questions: &Value) -> Result<Option<Value>, String> {
     let (text, preview) = match reply {
         Value::Null => return Ok(None),
         Value::String(s) => (Some(s.as_str()), None),
@@ -145,7 +147,7 @@ pub fn normalize_reply(reply: &Value) -> Result<Option<Value>, String> {
         Some(t) if t.len() > MAX_REPLY_BYTES => {
             problems.push(format!("reply: text is {} bytes, over the {MAX_REPLY_BYTES}-byte cap", t.len()));
         }
-        Some(t) if !t.trim().is_empty() => {}
+        Some(t) if !t.trim().is_empty() => problems.extend(super::reply_shape::problems(t, questions)),
         _ => problems.push("reply: needs a non-empty `text` (markdown), or leave `reply` out".to_string()),
     }
     let rule = PreviewRule {
@@ -156,7 +158,9 @@ pub fn normalize_reply(reply: &Value) -> Result<Option<Value>, String> {
     problems.extend(check_preview(preview, "reply", &rule));
     if !problems.is_empty() {
         return Err(format!(
-            "{}. Nothing was shown to the user - `reply` is {{\"text\": markdown, \"preview\": optional HTML}}. Fix the value(s) and call ask_user_question again.",
+            "{}. Nothing was shown to the user - `reply` is {{\"text\": markdown, \"preview\": optional HTML}}, and its text is a bold headline stating the finding, \
+then up to 3 points, then (in `preview`) a picture if there is one. With no finding, leave `reply` out and put the words at the top of the first question. \
+Fix the value(s) and call ask_user_question again.",
             problems.join("; ")
         ));
     }
@@ -492,25 +496,51 @@ mod tests {
 
     #[test]
     fn a_reply_is_optional_and_keeps_its_text_and_preview() {
-        assert_eq!(normalize_reply(&Value::Null).unwrap(), None);
-        let full = json!({"text": "**Done.** Two files changed.", "preview": "<img src='shot.png'>"});
-        assert_eq!(normalize_reply(&full).unwrap(), Some(full.clone()));
-        assert_eq!(normalize_reply(&json!("Plain words")).unwrap(), Some(json!({"text": "Plain words"})));
+        let asked = json!([{"question": "Push it?"}]);
+        assert_eq!(normalize_reply(&Value::Null, &asked).unwrap(), None);
+        let full = json!({"text": "**12 of 12 tests pass.** Two files changed.", "preview": "<img src='shot.png'>"});
+        assert_eq!(normalize_reply(&full, &asked).unwrap(), Some(full.clone()));
+        let plain = "**All 12 tests pass.**";
+        assert_eq!(normalize_reply(&json!(plain), &asked).unwrap(), Some(json!({"text": plain})));
         assert_eq!(
-            normalize_reply(&json!({"text": "t", "preview": null, "extra": 1})).unwrap(),
-            Some(json!({"text": "t"}))
+            normalize_reply(&json!({"text": plain, "preview": null, "extra": 1}), &asked).unwrap(),
+            Some(json!({"text": plain}))
         );
+    }
+
+    /// Joe, 2026-12-10: a reply with no finding is not worth a slide, and a short
+    /// one is held to the same rule as a long one.
+    #[test]
+    fn a_reply_with_no_finding_or_off_shape_is_refused_with_the_fix_named() {
+        let asked = json!([{"question": "Which fix should go first?", "options": [{"label": "A"}, {"label": "B"}]}]);
+        let refused = |reply: Value| normalize_reply(&reply, &asked).unwrap_err();
+
+        let status = refused(json!("Started the fix; it rebuilds after testing."));
+        assert!(status.contains("does not start with a bold headline"), "{status}");
+        assert!(status.contains("states no finding"), "{status}");
+        assert!(status.contains("leave `reply` out and put the words at the top of the first question"), "{status}");
+        assert!(status.contains("Nothing was shown to the user"), "{status}");
+
+        let long_status = "**Added the section above Tests.** Check that it says what you would say. It reads well in your voice.\n\nThe header is smaller now.";
+        assert!(refused(json!({"text": long_status})).contains("states no finding"));
+
+        let many = refused(json!({"text": "**7 files changed.**\n\n- a\n- b\n- c\n- d"}));
+        assert!(many.contains("has 4 points, the most is 3"), "{many}");
+        assert!(many.contains("a bold headline stating the finding"), "{many}");
+
+        assert!(normalize_reply(&json!({"text": "**A fixed the 2 failing tests.**\n\n- one\n- two\n- three"}), &asked).is_ok());
     }
 
     #[test]
     fn a_bad_reply_is_rejected_and_nothing_is_shown() {
+        let asked = json!([{"question": "Push it?"}]);
         for bad in [json!(3), json!("  "), json!({}), json!({"text": 4}), json!("x".repeat(MAX_REPLY_BYTES + 1))] {
-            let err = normalize_reply(&bad).unwrap_err();
+            let err = normalize_reply(&bad, &asked).unwrap_err();
             assert!(err.starts_with("reply: "), "{err}");
             assert!(err.contains("Nothing was shown to the user"), "{err}");
         }
         for bad in [json!(3), json!("  "), json!("x".repeat(MAX_PREVIEW_BYTES + 1))] {
-            let err = normalize_reply(&json!({"text": "t", "preview": bad})).unwrap_err();
+            let err = normalize_reply(&json!({"text": "**All 12 tests pass.**", "preview": bad}), &asked).unwrap_err();
             assert!(err.starts_with("reply: preview"), "{err}");
         }
     }
@@ -534,7 +564,7 @@ mod tests {
             assert!(!err.contains("needs a preview"), "{err}");
             assert!(!err.contains("give at least one option a `preview`"), "{err}");
         }
-        let err = normalize_reply(&json!({"text": "t", "preview": text})).unwrap_err();
+        let err = normalize_reply(&json!({"text": "**All 12 tests pass.**", "preview": text}), &json!([])).unwrap_err();
         assert!(err.starts_with("reply: preview is only text."), "{err}");
         assert!(err.contains("`reply.text`"), "{err}");
     }

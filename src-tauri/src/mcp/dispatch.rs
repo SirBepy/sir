@@ -121,7 +121,7 @@ fn prompt_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 "session_id": ctx.session_id,
             });
             // Only sent when set, so an ordinary question's body is unchanged.
-            match question_args::normalize_reply(&ctx.args["reply"]) {
+            match question_args::normalize_reply(&ctx.args["reply"], &questions) {
                 Ok(Some(reply)) => body["reply"] = reply,
                 Ok(None) => {}
                 Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
