@@ -844,7 +844,7 @@ pub(super) fn orphaned(state: &DaemonState, sub_id: &str) -> bool {
 /// snapshot has not given back. A live `respawn` successor still proves it ended.
 pub(super) fn chat_gone(state: &DaemonState, chat_id: &str) -> bool {
     !chat_live(state, chat_id)
-        && (!state.rows_unrestored()
+        && (!state.row_unread(chat_id)
             || state.registry.get(chat_id).is_some()
             || super::closing::live_successor(state, chat_id).is_some())
 }
@@ -990,7 +990,7 @@ where
         let row = state.registry.get(&entry.sub_id);
         // The hold is the only copy of a queued sub's instructions: a row the
         // snapshot never gave back is not one that vanished.
-        if row.is_none() && state.rows_unrestored() {
+        if row.is_none() && state.row_unread(&entry.sub_id) {
             continue;
         }
         // A row that ended or vanished while queued never starts: forget its recipe.

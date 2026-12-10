@@ -99,6 +99,11 @@ pub struct Registry {
     /// "a chat ended" (a waiting parent closing once its last sub is gone) can
     /// hang without each path remembering to call it.
     pub(super) ended_hook: Mutex<Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>>,
+    /// Snapshot rows a boot could not restore because their folder was missing
+    /// (a drive not mounted yet, a renamed folder). They are not chats that ended:
+    /// the next snapshot save writes them back and `is_unread` lets every pass that
+    /// would drop what it holds for a missing row leave it alone.
+    pub(super) unread_rows: Mutex<Vec<crate::sessions::persistence::PersistedInteractive>>,
 }
 
 impl Registry {
@@ -120,7 +125,26 @@ impl Registry {
             mcp_tool_used_gen: Mutex::new(HashMap::new()),
             action_published: Mutex::new(HashMap::new()),
             ended_hook: Mutex::new(None),
+            unread_rows: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Remembers a snapshot row that could not be restored, replacing an earlier one
+    /// of the same chat.
+    pub fn keep_unread(&self, row: crate::sessions::persistence::PersistedInteractive) {
+        let mut rows = self.unread_rows.lock().unwrap_or_else(|p| p.into_inner());
+        rows.retain(|r| r.session_id != row.session_id);
+        rows.push(row);
+    }
+
+    /// Whether the snapshot held a row for `session_id` that this run could not restore.
+    pub fn is_unread(&self, session_id: &str) -> bool {
+        self.unread_rows.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|r| r.session_id == session_id)
+    }
+
+    /// The rows [`Self::keep_unread`] holds, for the snapshot save to write back.
+    pub fn unread_rows(&self) -> Vec<crate::sessions::persistence::PersistedInteractive> {
+        self.unread_rows.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     /// Installs the callback `mark_ended` fires. The daemon sets it once at

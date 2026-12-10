@@ -143,7 +143,7 @@ impl DaemonState {
                 }
                 let sid = v["payload"]["session_id"].as_str().unwrap_or_default();
                 // A row the snapshot never gave back says nothing: its card is kept.
-                let keep = self.registry.get(sid).map_or_else(|| self.rows_unrestored(), |i| i.ended_at.is_none());
+                let keep = self.registry.get(sid).map_or_else(|| self.row_unread(sid), |i| i.ended_at.is_none());
                 if !keep {
                     gone.push((id.clone(), v["payload"].clone()));
                 }

@@ -425,12 +425,24 @@ fn wake_main(state: &Arc<DaemonState>, rec: &RemoteSub, seq: u64, problem: &str,
     Ok(Outcome::Applied)
 }
 
+/// Refuses an event whose main chat has no row that may only be unread (a snapshot that
+/// was not read back, a folder missing at boot), before its number is noted: the host
+/// sends it again, as for any internal error, and it is then applied or dropped for a
+/// chat that is certainly there or gone. Noting it first would lose it for good.
+fn wait_for_main_row(state: &Arc<DaemonState>, rec: &RemoteSub) -> Result<(), RpcError> {
+    if held::chat_live(state, &rec.main_id) || held::chat_gone(state, &rec.main_id) {
+        return Ok(());
+    }
+    Err(RpcError::internal(format!("the main chat {} has not been read back yet; send it again later", rec.main_id)))
+}
+
 /// Longest a card is said to have waited, so a number from a host cannot make the
 /// line say something absurd.
 const MAX_MINUTES: i64 = 100_000;
 
 /// A host watcher's finding, worded here from the kind and its numbers.
 fn notice_main(state: &Arc<DaemonState>, rec: &RemoteSub, seq: u64, notice: Notice) -> Result<Outcome, RpcError> {
+    wait_for_main_row(state, rec)?;
     note(rec, seq, |_| {})?;
     if rec.state == RemoteState::Ended || !held::chat_live(state, &rec.main_id) {
         return Ok(Outcome::Ignored);
@@ -448,6 +460,7 @@ fn notice_main(state: &Arc<DaemonState>, rec: &RemoteSub, seq: u64, notice: Noti
 /// main chat's window with the name the main chat gave the sub and the machine it runs
 /// on. Dropped for an ended sub or a main chat that is gone, like a notice.
 fn card_main(state: &Arc<DaemonState>, rec: &RemoteSub, seq: u64, card: events::CardEvent) -> Result<Outcome, RpcError> {
+    wait_for_main_row(state, rec)?;
     note(rec, seq, |_| {})?;
     if rec.state == RemoteState::Ended || !held::chat_live(state, &rec.main_id) {
         return Ok(Outcome::Ignored);

@@ -252,7 +252,7 @@ pub(crate) fn take_due(state: &DaemonState) -> Vec<(Wait, String)> {
     let mut due = Vec::new();
     for wait in all().into_iter().filter(|w| !w.sending) {
         let Some(inst) = state.registry.get(&wait.sub_id) else {
-            if !state.rows_unrestored() {
+            if !state.row_unread(&wait.sub_id) {
                 forget(state, &wait.sub_id);
             }
             continue;

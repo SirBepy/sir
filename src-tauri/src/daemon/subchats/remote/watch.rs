@@ -57,11 +57,17 @@ pub fn tick_at(state: &Arc<DaemonState>, now: DateTime<Utc>, online: impl Fn(&st
         if gap < WAKE_AFTER || sub.woke_unreachable {
             continue;
         }
+        // A main chat with no row that may only be unread is asked again next tick, not
+        // marked as woken: the one wake of this gap is still owed.
+        let live = crate::daemon::subchats::held::chat_live(state, &sub.main_id);
+        if !live && !crate::daemon::subchats::held::chat_gone(state, &sub.main_id) {
+            continue;
+        }
         // Marked before the wake, so a failure to write it can never wake twice.
         if records::update(&sub.sub_id, |r| r.woke_unreachable = true).is_err() {
             continue;
         }
-        if !crate::daemon::subchats::held::chat_live(state, &sub.main_id) {
+        if !live {
             continue;
         }
         let label = state.machines.get().and_then(|r| r.peer(&sub.machine_id)).map(|p| p.label).unwrap_or_default();

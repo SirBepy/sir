@@ -311,7 +311,7 @@ where
             continue;
         }
         // With the snapshot unread, an unknown sub has not ended: its text stays on disk.
-        if row.is_none() && state.rows_unrestored() {
+        if row.is_none() && state.row_unread(&sub_id) {
             continue;
         }
         let live = row.as_ref().is_some_and(|i| i.ended_at.is_none() && i.end_reason.is_none());

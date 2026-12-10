@@ -194,6 +194,11 @@ async fn continue_with(state: &Arc<DaemonState>, sub_id: &str, text: &str, from_
 /// - Anything else, a plain chat included: untouched.
 pub(crate) fn before_scheduled_fire(state: &Arc<DaemonState>, target: &str) -> Result<Option<Prior>, String> {
     let Some(inst) = state.registry.get(target) else {
+        // A row the boot could not restore is not a sub that ended: the message is
+        // refused for now, and says so, instead of as "ended with its main chat".
+        if state.row_unread(target) {
+            return Err(format!("{target} was not read back at boot (its folder may be missing); the scheduled message was not sent"));
+        }
         let was_a_sub = crate::sessions::chat_config::get(target).is_some_and(|c| c.subchat.is_some());
         return if was_a_sub { Err(ended_sub_refusal(target)) } else { Ok(None) };
     };
@@ -402,6 +407,17 @@ mod tests {
         let row = st.registry.get(&id).unwrap();
         assert!(!row.subchat_finished && !row.frozen && !row.auto_frozen);
         assert!(!st.registry.take_frozen_needs_continue(&id), "the unfreeze path's own continue must not also fire");
+    }
+
+    /// pc-1941: a scheduled message to a sub whose row the boot could not restore says so,
+    /// and does not read as a sub that ended with its main chat.
+    #[test]
+    fn a_scheduled_message_to_an_unread_row_is_refused_as_unread_not_as_ended() {
+        let st = state();
+        crate::sessions::persistence::boot_with_missing_folder(&st.registry, "sched-unread", "proj");
+        let err = before_scheduled_fire(&st, "sched-unread").unwrap_err();
+        assert!(err.contains("not read back") && !err.contains("ended with its main chat"), "{err}");
+        assert!(before_scheduled_fire(&st, "nobody").unwrap().is_none(), "an unknown chat is untouched, as before");
     }
 
     #[test]

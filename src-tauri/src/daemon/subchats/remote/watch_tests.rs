@@ -149,3 +149,22 @@ fn a_held_visiting_sub_whose_home_was_unpaired_is_dropped_and_no_other_is() {
     assert!(held::is_held(&kept) && held::is_held(&local));
     assert!(sweep_unhomed(&st).is_empty(), "nothing more to drop");
 }
+
+/// pc-1944: the one wake of a gap is still owed while the main chat's row may only be unread.
+#[test]
+fn a_gap_wake_waits_for_a_main_chat_whose_row_was_not_read_back() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let (main, sub) = ("ur-main".to_string(), "ur-sub".to_string());
+    crate::sessions::persistence::boot_with_missing_folder(&st.registry, &main, "proj");
+    records::record(RemoteSub { sub_id: sub.clone(), machine_id: "ur-mac".into(), main_id: main.clone(), name: "port".into(), state: RemoteState::Running, ..Default::default() }).unwrap();
+    tick_at(&st, at(0), |_| false);
+    assert!(tick_at(&st, at(12), |_| false).is_empty());
+    assert!(!records::get(&sub).unwrap().woke_unreachable, "not marked as woken");
+    assert!(notices(&st, &main).is_empty());
+
+    let dir = tempfile::tempdir().unwrap();
+    st.registry.upsert_interactive(&main, dir.path(), "proj", "2026-12-01T00:00:00Z");
+    assert_eq!(tick_at(&st, at(13), |_| false), [sub]);
+    assert_eq!(notices(&st, &main).len(), 1);
+}

@@ -1356,6 +1356,48 @@
         assert!(started.lock().unwrap().is_empty(), "dropped, not started");
     }
 
+    /// pc-1941: the rows ARE read back (`rows_unrestored` is clear), but the main chat's
+    /// folder was missing at boot, so its row was not restored. The hold is kept for the run,
+    /// and a boot with the folder back finds the chat live again.
+    #[tokio::test]
+    async fn a_hold_is_kept_while_its_main_chats_folder_was_missing_at_boot() {
+        let _data = TempDataDir::new();
+        let st = state();
+        crate::sessions::persistence::boot_with_missing_folder(&st.registry, "fold-main", "proj");
+        assert!(!st.rows_unrestored());
+        row(&st, "fold-sub");
+        st.registry.set_subchat_of("fold-sub", Some("fold-main".into()));
+        store_sub_brief("fold-sub", "fold-main");
+        row(&st, "fold-target");
+        st.registry.set_subchat_finished("fold-target", true);
+        hold(
+            &st,
+            Held {
+                sub_id: "fold-sub".into(),
+                reason: "waiting for target".into(),
+                after: Some("fold-target".into()),
+                after_name: "target".into(),
+                cleared: Vec::new(),
+                launch: spec("do the footer"),
+            },
+        )
+        .unwrap();
+        let started = calls();
+
+        assert!(!chat_gone(&st, "fold-main"), "an unread row is not a chat that ended");
+        release_ready(&st, launcher(&started)).await;
+        assert!(is_held("fold-sub"), "the hold survives a main chat whose folder was missing");
+        assert!(started.lock().unwrap().is_empty());
+
+        // The folder is back at the next boot: the row restores and the chat is live.
+        let next = state();
+        let dir = tempfile::tempdir().unwrap();
+        next.registry.upsert_interactive("fold-main", dir.path(), "proj", "2026-12-01T00:00:00Z");
+        assert!(chat_live(&next, "fold-main") && !chat_gone(&next, "fold-main"));
+        // A chat that never existed is still gone, so a deleted project does not hold forever.
+        assert!(chat_gone(&next, "never-was"));
+    }
+
     #[tokio::test]
     async fn retrying_a_sub_that_ended_since_its_failed_start_clears_the_problem() {
         let _data = TempDataDir::new();

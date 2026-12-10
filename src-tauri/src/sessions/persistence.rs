@@ -85,6 +85,22 @@ pub struct PersistedInteractive {
     /// queued resume still knows it may clear the freeze itself.
     #[serde(default)]
     pub auto_frozen: bool,
+    /// When a boot first found this row's folder missing. Kept rows are written
+    /// back by every save until the folder returns, or until [`KEEP_MISSING_DAYS`]
+    /// pass, so a deleted project does not pile up rows forever.
+    #[serde(default)]
+    pub missing_since: Option<String>,
+}
+
+/// How long a row whose folder is missing stays in the snapshot.
+const KEEP_MISSING_DAYS: i64 = 30;
+
+/// Whether a row missing since `since` has been missing long enough to be let go. An
+/// unreadable stamp restarts the clock rather than dropping the row.
+fn missing_too_long(since: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> bool {
+    since
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .is_some_and(|t| now.signed_duration_since(t) > chrono::Duration::days(KEEP_MISSING_DAYS))
 }
 
 /// Best-effort write of every live Interactive entry to `path`. Failures
@@ -130,8 +146,19 @@ pub fn save_snapshot(registry: &Registry, path: &Path) {
             frozen: i.frozen,
             frozen_needs_continue: i.frozen_needs_continue,
             auto_frozen: i.auto_frozen,
+            missing_since: None,
         })
         .collect();
+    let mut snapshot = snapshot;
+    // A row the boot could not restore is not a chat that ended: it goes back into
+    // the file as it was read, unless the same chat is live now or it has been missing
+    // past the limit.
+    let now = chrono::Utc::now();
+    for row in registry.unread_rows() {
+        if snapshot.iter().all(|r| r.session_id != row.session_id) && !missing_too_long(row.missing_since.as_deref(), now) {
+            snapshot.push(row);
+        }
+    }
     if snapshot.is_empty() && load_snapshot(path).len() > 1 {
         log::warn!(
             "persist sessions: refusing to overwrite non-empty snapshot at {} with an empty one; \
@@ -219,14 +246,25 @@ pub fn read_snapshot(path: &Path) -> Option<Vec<PersistedInteractive>> {
     }
 }
 
-/// Replay a loaded snapshot into the registry. Entries whose cwd is gone
-/// from disk are skipped (project deleted off the machine - resuming would
-/// fail anyway). All others are upserted as inactive Interactive entries
-/// with `busy: false`.
+/// Replay a loaded snapshot into the registry. Entries whose cwd is missing
+/// from disk are not restored, but not forgotten either: the registry keeps them
+/// as unread rows (`Registry::keep_unread`), so the next save writes them back and
+/// every pass that asks `is_unread` leaves what it holds for them alone. A folder
+/// that is gone for [`KEEP_MISSING_DAYS`] lets its row go. All others are upserted
+/// as inactive Interactive entries with `busy: false`. Returns how many were
+/// restored.
 pub fn populate_registry(registry: &Registry, sessions: Vec<PersistedInteractive>) -> usize {
     let mut added = 0usize;
-    for s in sessions {
+    let now = chrono::Utc::now();
+    for mut s in sessions {
         if !s.cwd.exists() {
+            if missing_too_long(s.missing_since.as_deref(), now) {
+                log::info!("persist sessions: dropping {}: its folder {} has been missing for over {KEEP_MISSING_DAYS} days", s.session_id, s.cwd.display());
+            } else {
+                log::warn!("persist sessions: {} not restored, its folder {} is missing; the row is kept", s.session_id, s.cwd.display());
+                s.missing_since.get_or_insert_with(|| now.to_rfc3339());
+                registry.keep_unread(s);
+            }
             continue;
         }
         registry.upsert_interactive(&s.session_id, &s.cwd, &s.project_id, &s.started_at);
@@ -305,6 +343,20 @@ pub fn populate_registry(registry: &Registry, sessions: Vec<PersistedInteractive
     added
 }
 
+/// A boot that reads back one row whose folder is missing, for the tests of the passes
+/// that must leave an unread row's state alone.
+#[cfg(test)]
+pub(crate) fn boot_with_missing_folder(registry: &Registry, session_id: &str, project_id: &str) {
+    let row: PersistedInteractive = serde_json::from_value(serde_json::json!({
+        "session_id": session_id,
+        "cwd": "/definitely/does/not/exist/unread-row",
+        "project_id": project_id,
+        "name": null, "model": "", "effort": "", "started_at": "2026-12-01T00:00:00Z",
+    }))
+    .unwrap();
+    assert_eq!(populate_registry(registry, vec![row]), 0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,10 +406,78 @@ mod tests {
             frozen: false,
             frozen_needs_continue: false,
             auto_frozen: false,
+            missing_since: None,
         }];
         let added = populate_registry(&registry, sessions);
         assert_eq!(added, 0);
         assert!(registry.get("ghost").is_none());
+        assert!(registry.is_unread("ghost"), "a row that was not restored is remembered, not forgotten");
+    }
+
+    /// A folder missing at one boot (a drive not mounted yet) must not cost the chat its
+    /// row: the save in between keeps it, and the next boot with the folder back restores it.
+    #[test]
+    fn a_row_whose_folder_is_missing_survives_saves_and_comes_back_with_the_folder() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("snap.json");
+        let folder = tmp.path().join("usb");
+        std::fs::create_dir(&folder).unwrap();
+        let first = Registry::new();
+        first.upsert_interactive("away", &folder, "p", "2026-12-01T00:00:00Z");
+        first.upsert_interactive("here", tmp.path(), "p", "2026-12-01T00:00:00Z");
+        first.set_name("away", "On the drive".into());
+        save_snapshot(&first, &path);
+
+        // Boot with the folder gone.
+        std::fs::remove_dir(&folder).unwrap();
+        let second = Registry::new();
+        assert_eq!(populate_registry(&second, load_snapshot(&path)), 1);
+        assert!(second.get("away").is_none());
+        assert!(second.is_unread("away"));
+        assert!(!second.is_unread("here"));
+        save_snapshot(&second, &path);
+        let saved = load_snapshot(&path);
+        assert_eq!(saved.len(), 2, "the save writes the unread row back");
+        let kept = saved.iter().find(|r| r.session_id == "away").unwrap();
+        assert!(kept.missing_since.is_some());
+        assert_eq!(kept.name.as_deref(), Some("On the drive"));
+
+        // Another boot, folder still missing: still kept, with its first stamp.
+        let third = Registry::new();
+        populate_registry(&third, load_snapshot(&path));
+        save_snapshot(&third, &path);
+        assert_eq!(load_snapshot(&path).iter().find(|r| r.session_id == "away").unwrap().missing_since, kept.missing_since);
+
+        // The folder is back: the row restores and is no longer unread.
+        std::fs::create_dir(&folder).unwrap();
+        let fourth = Registry::new();
+        assert_eq!(populate_registry(&fourth, load_snapshot(&path)), 2);
+        assert!(fourth.get("away").is_some());
+        assert!(!fourth.is_unread("away"));
+        save_snapshot(&fourth, &path);
+        assert!(load_snapshot(&path).iter().all(|r| r.missing_since.is_none()));
+    }
+
+    #[test]
+    fn a_row_missing_for_over_the_limit_is_let_go() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("snap.json");
+        let gone = tmp.path().join("deleted-project");
+        let old = (chrono::Utc::now() - chrono::Duration::days(KEEP_MISSING_DAYS + 1)).to_rfc3339();
+        let row = |id: &str, since: Option<String>| {
+            serde_json::json!({
+                "session_id": id, "cwd": gone, "project_id": "p", "name": null, "model": "", "effort": "",
+                "started_at": "2026-10-01T00:00:00Z", "missing_since": since
+            })
+        };
+        std::fs::write(&path, serde_json::json!([row("stale", Some(old)), row("fresh", None)]).to_string()).unwrap();
+        let registry = Registry::new();
+        populate_registry(&registry, load_snapshot(&path));
+        assert!(!registry.is_unread("stale"));
+        assert!(registry.is_unread("fresh"));
+        save_snapshot(&registry, &path);
+        let saved: Vec<String> = load_snapshot(&path).into_iter().map(|r| r.session_id).collect();
+        assert_eq!(saved, vec!["fresh".to_string()]);
     }
 
     // PersistedInteractive is a whitelist: without these fields a sub turns back

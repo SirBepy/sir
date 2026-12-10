@@ -186,6 +186,13 @@ impl DaemonState {
         self.rows_unrestored.load(Ordering::SeqCst)
     }
 
+    /// Whether `chat_id` may be a chat the snapshot did not give back: every row is
+    /// unread while [`Self::rows_unrestored`] is set, and a row whose folder was
+    /// missing at boot stays unread for the whole run (`Registry::is_unread`).
+    pub fn row_unread(&self, chat_id: &str) -> bool {
+        self.rows_unrestored() || self.registry.is_unread(chat_id)
+    }
+
     pub(crate) fn mark_rows_unrestored(&self) {
         self.rows_unrestored.store(true, Ordering::SeqCst);
     }

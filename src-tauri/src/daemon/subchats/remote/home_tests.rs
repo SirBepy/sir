@@ -225,6 +225,45 @@ fn a_hosts_watcher_notice_is_worded_by_the_home_from_a_kind_and_numbers() {
     assert_eq!(queued_notices(&st, &main).len(), 2);
 }
 
+/// pc-1944: an event for a main chat whose row was not read back is neither applied nor
+/// consumed: its number is not noted, so the host's resend still lands.
+#[test]
+fn a_notice_or_card_for_an_unread_main_chat_is_refused_unnoted_and_lands_when_the_row_is_back() {
+    use crate::daemon::subchats::card_watch::Cause;
+    let _data = TempDataDir::new();
+    let st = state();
+    let (main, sub) = ("um-main".to_string(), "um-sub".to_string());
+    crate::sessions::persistence::boot_with_missing_folder(&st.registry, &main, "proj");
+    add_sub(&sub, &main, "port");
+    let notice = |seq| event(&sub, seq, Event::Notice { notice: Notice::CardUnanswered { cause: Cause::Dead, minutes: 3 } });
+    let card = |seq| event(&sub, seq, Event::Card { card: card_event("answer", "Which one?") });
+
+    assert!(apply(&st, "mac", notice(10)).is_err());
+    assert!(apply(&st, "mac", card(11)).is_err());
+    assert_eq!(records::get(&sub).unwrap().last_seq, 0, "nothing was consumed");
+    assert!(queued_notices(&st, &main).is_empty());
+    assert!(cards(&main, "answer").is_empty());
+
+    // The next boot has the folder: the same events, sent again, are applied.
+    let dir = tempfile::tempdir().unwrap();
+    st.registry.upsert_interactive(&main, dir.path(), "proj", "2026-12-01T00:00:00Z");
+    assert_eq!(apply(&st, "mac", notice(10)).unwrap(), Outcome::Applied);
+    assert_eq!(apply(&st, "mac", card(11)).unwrap(), Outcome::Applied);
+    assert_eq!(queued_notices(&st, &main).len(), 1);
+}
+
+/// A main chat that is certainly gone still drops the event, as before.
+#[test]
+fn a_notice_for_a_main_chat_that_is_gone_is_still_dropped() {
+    use crate::daemon::subchats::card_watch::Cause;
+    let _data = TempDataDir::new();
+    let st = state();
+    add_sub("gm-sub", "gm-main", "port");
+    let n = event("gm-sub", 5, Event::Notice { notice: Notice::CardUnanswered { cause: Cause::Dead, minutes: 3 } });
+    assert_eq!(apply(&st, "mac", n).unwrap(), Outcome::Ignored);
+    assert_eq!(records::get("gm-sub").unwrap().last_seq, 5);
+}
+
 #[tokio::test]
 async fn open_it_on_a_remote_subs_card_asks_the_homes_window_to_open_the_sub() {
     let _data = TempDataDir::new();

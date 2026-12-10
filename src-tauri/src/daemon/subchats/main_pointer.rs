@@ -77,6 +77,13 @@ fn apply(state: &DaemonState, mode_on: &HashSet<String>) -> Vec<String> {
     let mut changed = Vec::new();
     for project in state.settings.snapshot().projects {
         let mains: Vec<&Instance> = rows.iter().filter(|i| i.project_id == project.id && is_live_main(i, mode_on)).collect();
+        // A pointer at a chat whose row the snapshot never gave back is left alone: the
+        // chat may only be unrestored, and moving or clearing the pointer would lose it.
+        if let Some(cur) = project.main_chat_id.as_deref() {
+            if state.registry.get(cur).is_none() && !super::held::chat_gone(state, cur) {
+                continue;
+            }
+        }
         let want = desired(project.main_chat_id.as_deref(), &mains);
         if want.as_deref() == project.main_chat_id.as_deref() {
             continue;
@@ -317,6 +324,27 @@ mod tests {
         chat(&st, "second", &id, "2026-11-21T11:00:00Z");
         assert!(reconcile_with(&st, &on(&["scratch", "second"])).is_empty());
         assert_eq!(pointer(&st, &id).as_deref(), Some("scratch"));
+    }
+
+    /// pc-1944: a pointer at a chat whose row was not restored (its folder missing at boot) is
+    /// neither moved to another main chat nor cleared; one at a chat that never was still heals.
+    #[test]
+    fn a_pointer_at_an_unread_row_is_left_alone_and_one_at_a_chat_that_never_was_heals() {
+        let st = state_with(&["pa", "pb"]);
+        crate::sessions::persistence::boot_with_missing_folder(&st.registry, "away", "pa");
+        st.settings.set_project_main_chat("pa", Some("away"));
+        st.settings.set_project_main_chat("pb", Some("never-was"));
+        chat(&st, "newer", "pa", "2026-12-02T10:00:00Z");
+
+        assert_eq!(reconcile_with(&st, &on(&["away", "newer"])), ["pb"], "only the dead pointer changes");
+        assert_eq!(pointer(&st, "pa").as_deref(), Some("away"), "an unread chat keeps its place");
+        assert_eq!(pointer(&st, "pb"), None);
+
+        // With the rows unrestored the same holds for any pointer without a row.
+        st.settings.set_project_main_chat("pb", Some("later"));
+        st.mark_rows_unrestored();
+        assert!(reconcile_with(&st, &on(&[])).is_empty());
+        assert_eq!(pointer(&st, "pb").as_deref(), Some("later"));
     }
 
     #[test]
