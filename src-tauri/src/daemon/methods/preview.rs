@@ -214,7 +214,15 @@ pub(super) async fn deliver_user_text(state: &Arc<DaemonState>, session_id: &str
 /// chat itself, or one of its subs (a main chat's panel shows its subs' dedicated
 /// mockups next to the shared one, pc-1620).
 fn in_family(state: &DaemonState, owner: &str, scope: &str) -> bool {
-    owner == scope || state.registry.get(owner).and_then(|i| i.subchat_of).as_deref() == Some(scope)
+    if owner == scope {
+        return true;
+    }
+    match state.registry.get(owner) {
+        Some(row) => row.subchat_of.as_deref() == Some(scope),
+        // A closed sub is not in the snapshot a restart reads back, but its brief stays in
+        // the chat config and names the main chat it ran under.
+        None => crate::sessions::chat_config::get(owner).and_then(|c| c.subchat).is_some_and(|b| b.parent == scope),
+    }
 }
 
 /// What a caller may list. A phone token already reads the whole timeline, so
@@ -310,6 +318,23 @@ mod tests {
 
     fn same(owner: &str, scope: &str) -> bool {
         owner == scope
+    }
+
+    /// A sub that was closed and forgotten by a restart keeps its brief on disk, and the brief
+    /// names its main chat: its previews still list for that chat's Full history, and for no other.
+    #[test]
+    fn a_forgotten_subs_preview_still_belongs_to_the_main_chat_its_brief_names() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        crate::daemon::subchats::store_sub_brief("sub-gone", "main-1");
+        assert!(state.registry.get("sub-gone").is_none(), "no row, as after a restart");
+        assert!(in_family(&state, "sub-gone", "main-1"));
+        assert!(!in_family(&state, "sub-gone", "main-2"));
+        assert!(!in_family(&state, "never-a-sub", "main-1"));
+        // A live row is read from the registry, as before.
+        state.registry.upsert_interactive("sub-live", std::path::Path::new("C:/x"), "p", "2026-12-10T00:00:00Z");
+        state.registry.set_subchat_of("sub-live", Some("main-1".into()));
+        assert!(in_family(&state, "sub-live", "main-1"));
     }
 
     fn all() -> Vec<PreviewMeta> {
