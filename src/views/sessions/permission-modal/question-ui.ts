@@ -494,7 +494,7 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
     // From the reply slide it only turns the page: nothing there to send.
     if (state.activeTab === REPLY_TAB) { renderer.advance(); return; }
     if (!hasSummary || state.activeTab === questions.length) { submitIfAnswered(); return; }
-    if (!answeredAt(state.activeTab)) return;
+    if (!answeredAt(state.activeTab)) { renderer.advance(); return; }
     const next = questions.findIndex((_, i) => !answeredAt(i));
     renderer.goToTab(next >= 0 ? next : questions.length);
   };

@@ -260,11 +260,10 @@ test.describe("view-harness / mobile bottom-sheet card", () => {
       { question: "Second?", options: [{ label: "Yes" }, { label: "No" }] },
     ]);
     const send = page.locator(".prompt-card__answer-bar .prompt-answer-send");
-    await expect(send).toBeDisabled();
+    await expect(send).toBeEnabled();
     await expect(send).toHaveAttribute("title", "Next");
 
-    await page.locator('.prompt-panel.is-active .prompt-opt', { hasText: "Alpha" }).click();
-    await expect(send).toBeEnabled();
+    // Unanswered, Next still moves on.
     await send.click();
     await expect(page.locator(".prompt-panel.is-active")).toHaveAttribute("data-panel", "1");
   });

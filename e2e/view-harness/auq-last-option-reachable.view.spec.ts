@@ -1,3 +1,4 @@
+// Reviewed 2026-12-10 (the question card's Next arrow, footer Next and fullscreen Next work on an unanswered question; only the last position stops them): what this spec asserts is unchanged, and it passes.
 // asserts: src/views/sessions/permission-modal-shell.css, src/views/sessions/permission-modal-track.css, src/views/sessions/permission-modal/question-ui-layout.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView } from "./harness";

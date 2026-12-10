@@ -90,10 +90,30 @@ test.describe("view-harness / AUQ horizontal-track pager flow", () => {
     await expect(activePanel.locator(".prompt-q__text")).toHaveText("Which approach?");
 
     const arrow = card.locator('.prompt-pager [data-nav="1"]');
-    await expect(arrow).toBeDisabled();
+    await expect(arrow).toBeEnabled();
     await card.locator(".prompt-card__answer-bar .prompt-q__other-input").fill("Go with plan A, typed not clicked");
     await expect(arrow).toBeEnabled();
     await expect(card.locator('.prompt-seg[data-seg="0"]')).toHaveClass(/is-answered/);
+  });
+
+  test("Next moves on from an unanswered question; the skipped one stays unanswered and ships as not answered", async ({ page }) => {
+    await mountView(page);
+    await openCard(page);
+
+    const card = page.locator(".prompt-card");
+    const arrow = card.locator('.prompt-pager [data-nav="1"]');
+    await expect(arrow).toBeEnabled();
+    await arrow.click();
+    await expect(card.locator(".prompt-panel.is-active .prompt-q__text")).toHaveText("Which features?");
+    await expect(card.locator('.prompt-seg[data-seg="0"]')).not.toHaveClass(/is-answered/);
+    await expect(card.locator('.prompt-card__answer-bar .composer-send')).toBeEnabled();
+
+    await openReview(card);
+    await expect(card.locator(".prompt-summary-row").nth(0).locator(".prompt-summary-row__answer")).toHaveText("Not answered");
+    await card.locator('[data-act="primary"]').click();
+    const result = await page.evaluate(() => window.__auqResult);
+    expect(Object.values(result?.submitted ?? {})[0]).not.toBe("A");
+    expect(result?.submitted).toBeDefined();
   });
 
   test("progress line: clicking a segment scrolls to that panel; current and answered classes are independent", async ({ page }) => {
@@ -217,7 +237,7 @@ test.describe("view-harness / AUQ horizontal-track pager flow", () => {
     const send = card.locator(".prompt-card__answer-bar .composer-send");
     await expect(card.locator('.prompt-card__footer [data-act="primary"]')).toBeHidden();
     await expect(send).toHaveAttribute("title", "Next");
-    await expect(send).toBeDisabled();
+    await expect(send).toBeEnabled();
     await expect(card.locator('[data-act="submit"]')).toHaveCount(0);
 
     await card.locator(".prompt-card__answer-bar .prompt-q__other-input").fill("A (typed)");
@@ -244,7 +264,7 @@ test.describe("view-harness / AUQ horizontal-track pager flow", () => {
     const noneBox = panel.locator('.prompt-opt input[data-label="None of the above"]');
     const xBox = panel.locator('.prompt-opt input[data-label="X"]');
     await expect(noneBox).toBeVisible();
-    await expect(arrow).toBeDisabled();
+    await expect(arrow).toBeEnabled();
 
     // A real option unlocks the arrow.
     await xBox.check();
@@ -261,10 +281,10 @@ test.describe("view-harness / AUQ horizontal-track pager flow", () => {
     await expect(noneBox).not.toBeChecked();
     await expect(arrow).toBeEnabled();
 
-    // Unchecking the only selection re-locks the arrow; free text alone also
-    // unlocks it, with nothing checked.
+    // Unchecking the only selection leaves the arrow live (paging is free); free
+    // text alone also counts as an answer, with nothing checked.
     await xBox.uncheck();
-    await expect(arrow).toBeDisabled();
+    await expect(arrow).toBeEnabled();
     await card.locator(".prompt-card__answer-bar .prompt-q__other-input").fill("actually, something else entirely");
     await expect(arrow).toBeEnabled();
   });

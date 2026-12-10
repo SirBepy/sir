@@ -160,7 +160,7 @@ export function hasPreviews(q: Question | undefined): boolean {
 }
 
 export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFullscreen {
-  const { questions, selections, hasSummary, sessionId, promptId, answeredAt, pick, toggle, goToTab } = deps;
+  const { questions, selections, hasSummary, sessionId, promptId, pick, toggle, goToTab } = deps;
   let root: HTMLElement | null = null;
   let qi = 0;
   let idx = 0;
@@ -352,8 +352,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
 
     const advanceBtn = root.querySelector<HTMLButtonElement>('[data-fs="advance"]')!;
     advanceBtn.hidden = !q.multiSelect || deps.answerBox;
-    // Same gate as the card's Next: a multi-select needs a real answer.
-    advanceBtn.disabled = !answeredAt(qi);
+    advanceBtn.disabled = false;
   }
 
   const focusTick = (): void => root?.querySelector<HTMLButtonElement>(`[data-fs-tick="${idx}"]`)?.focus();
@@ -424,7 +423,6 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
   // Past the last question: the review panel when there is one, else the card
   // itself, where Submit is - picking never sends the answer on its own.
   function advance(): void {
-    if (questions[qi]?.multiSelect && !answeredAt(qi)) return;
     const next = qi + 1;
     if (next < questions.length || hasSummary) moveTo(next);
     else close();

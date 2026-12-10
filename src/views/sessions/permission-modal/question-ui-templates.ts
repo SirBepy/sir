@@ -255,8 +255,10 @@ export function nextArrowDisabled(
   questions: Question[],
   answeredAt: (qi: number) => boolean,
 ): boolean {
-  // The reply slide asks nothing, so nothing holds it back.
-  return activeTab >= totalPanels - 1 || (activeTab >= 0 && activeTab < questions.length && !answeredAt(activeTab));
+  // Only the last position stops it: paging is free, so an unanswered question can be
+  // skipped. Submit's own rules (what the card needs before it sends) are untouched.
+  void questions; void answeredAt;
+  return activeTab >= totalPanels - 1;
 }
 
 /** The picker across chats that have a question open in this window: one chip per

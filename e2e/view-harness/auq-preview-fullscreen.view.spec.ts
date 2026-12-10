@@ -200,7 +200,7 @@ test.describe("view-harness / AUQ fullscreen preview", () => {
     await page.locator(".prompt-panel.is-active .prompt-opt__expand").first().click();
     const send = page.locator(`${fs} .composer-send`);
     await expect(page.locator(`${fs} [data-fs="advance"]`)).toBeHidden();
-    await expect(send).toBeDisabled();
+    await expect(send).toBeEnabled();
 
     await tick(page, 0).click();
     await expect(tick(page, 0)).toHaveAttribute("aria-pressed", "true");
