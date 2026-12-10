@@ -717,6 +717,56 @@
         assert!(!seen.contains("sibling note"), "a sibling's row stays hidden: {seen}");
     }
 
+    /// pc-1814: `plan_continue` can come back with no tree (the old one is unusable); the sub
+    /// then queues behind the writer slot, waits on an `after` hold or starts plain, and each of
+    /// those rows still reads the decisions of the sub it carries on.
+    #[test]
+    fn a_continuing_sub_with_no_worktree_still_reads_the_decisions_of_the_sub_it_carries_on() {
+        use crate::daemon::subchats::decisions::{self, Kind, NewEntry};
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let st = state();
+        st.registry.upsert_interactive("nt-main", &root, "proj", TS);
+        let cfg = ChatConfig { subchats_on: true, ..Default::default() };
+        let args = SubchatArgs {
+            task: Some("Footer".into()),
+            goal: Some("g".into()),
+            done_when: Some("d".into()),
+            writes: Some(true),
+            files: Some(vec!["footer.ts".into()]),
+            ..Default::default()
+        };
+        let new_plan = |name: &str| {
+            let mut plan = crate::daemon::subchats::spawn::plan(&st, "nt-main", &cfg, &root.to_string_lossy(), None, None, None, Some(name), &args, &[])
+                .unwrap()
+                .unwrap();
+            plan.continue_from = Some("old-sub".into());
+            plan
+        };
+        let data = decisions::data_root().expect("the temp data dir");
+        let row = |sub: &str, body: &str| NewEntry { kind: Kind::Decided, who: sub.into(), sub: Some(sub.into()), question: None, body: body.into() };
+        decisions::append_in(&data, "nt-main", "d", vec![row("old-sub", "grid beats flex"), row("other-sub", "sibling note")]).unwrap();
+        let spec = |plan: &crate::daemon::subchats::spawn::SubPlan| held::LaunchSpec {
+            cwd: root.clone(),
+            model: "sonnet".into(),
+            effort: "high".into(),
+            account_id: Some("acct".into()),
+            first_message: plan.first_message.clone(),
+        };
+        // The writer queue's row.
+        let mut plan = new_plan("footer-queued");
+        let queued = crate::daemon::subchats::writers::register_queued_row(&st, "nt-main", Some("footer-queued"), &cfg, spec(&plan), &mut plan, "nt-queued").unwrap();
+        // The plain spawn's row: the child exists and `adopt_spawned` marks it.
+        let mut plain_plan = new_plan("footer-plain");
+        st.registry.upsert_interactive("nt-plain", &root, "proj", TS);
+        crate::daemon::subchats::spawn::mark_as_sub(&st, "nt-plain", &mut plain_plan);
+        for id in [queued.as_str(), "nt-plain"] {
+            let seen = decisions::render_in(&data, "nt-main", "CV", Some(id)).expect("rows are visible");
+            assert!(seen.contains("grid beats flex"), "{id} reads the carried-on sub's row: {seen}");
+            assert!(!seen.contains("sibling note"), "{id} does not read a sibling's row: {seen}");
+        }
+    }
+
     #[test]
     fn the_stored_tree_survives_a_restart_and_an_old_brief_without_one_still_loads() {
         let _data = TempDataDir::new();

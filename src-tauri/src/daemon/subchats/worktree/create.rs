@@ -377,14 +377,8 @@ pub(crate) fn register_row(
     plan: &mut super::super::spawn::SubPlan,
     sid: String,
 ) -> Result<String, String> {
-    let continued_from = plan.continue_from.clone();
-    let registered = super::super::held::register_held_row(state, caller_session_id, name, inherited, spec, plan, sid, SETUP_TEXT.to_string(), None)?;
-    // Recorded with the row and before the launch, which builds the sub's first decisions rider
-    // from it: a carried-on sub reads its predecessor's `decided` and `ruled_out` rows.
-    if let Some(old) = continued_from {
-        super::super::decisions::record_continuation(caller_session_id, &registered, &old);
-    }
-    Ok(registered)
+    // `register_held_row` records a carried-on sub's link (`spawn::mark_as_sub`) before any launch.
+    super::super::held::register_held_row(state, caller_session_id, name, inherited, spec, plan, sid, SETUP_TEXT.to_string(), None)
 }
 
 pub(in crate::daemon::subchats) fn start_in_background(state: &Arc<DaemonState>, sub_id: &str) {

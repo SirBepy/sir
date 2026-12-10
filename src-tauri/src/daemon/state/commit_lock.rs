@@ -14,9 +14,10 @@ pub(super) struct CommitLock {
     pub(super) session_id: String,
     pub(super) acquired_at: Instant,
     /// The hook calls (`tool_use_id`) of the holder's commits that are running under this
-    /// lock. Two commits of one session in one parallel batch share the lock; the lock is
-    /// released when the last of them is. Empty when the hook body named no call.
-    pub(super) calls: Vec<String>,
+    /// lock, with when each took it. Two commits of one session in one parallel batch share
+    /// the lock; the lock is released when the last of them is. Empty when the hook body
+    /// named no call.
+    pub(super) calls: Vec<(String, Instant)>,
 }
 
 /// Safety net for a lock whose holder never released it (daemon killed
@@ -53,8 +54,8 @@ impl DaemonState {
                 calls = existing.calls.clone();
             }
         }
-        if let Some(id) = call_id.filter(|id| !calls.iter().any(|c| c == id)) {
-            calls.push(id.to_string());
+        if let Some(id) = call_id.filter(|id| !calls.iter().any(|c| c.0 == *id)) {
+            calls.push((id.to_string(), Instant::now()));
         }
         locks.insert(
             key.to_string(),
@@ -71,10 +72,28 @@ impl DaemonState {
         let mut locks = self.commit_locks.lock().unwrap();
         let before = locks.len();
         locks.retain(|_, l| {
-            if l.session_id != session_id || !l.calls.iter().any(|c| c == call_id) {
+            if l.session_id != session_id || !l.calls.iter().any(|c| c.0 == call_id) {
                 return true;
             }
-            l.calls.retain(|c| c != call_id);
+            l.calls.retain(|c| c.0 != call_id);
+            !l.calls.is_empty()
+        });
+        before - locks.len()
+    }
+
+    /// `session_id` is starting a new commit call, so a call of its own that took a lock longer
+    /// than `grace` ago and never released it is a leak (another hook denied it, so no
+    /// `PostToolUse` fired): it stops holding its lock, and a lock no call holds any more is
+    /// freed. A younger call is a parallel sibling that still runs and keeps its lock. A lock taken
+    /// with no call id is not touched. Returns how many locks were freed.
+    pub fn release_stale_commit_calls(&self, session_id: &str, grace: Duration) -> usize {
+        let mut locks = self.commit_locks.lock().unwrap();
+        let before = locks.len();
+        locks.retain(|_, l| {
+            if l.session_id != session_id || l.calls.is_empty() {
+                return true;
+            }
+            l.calls.retain(|c| c.1.elapsed() < grace);
             !l.calls.is_empty()
         });
         before - locks.len()
@@ -160,6 +179,27 @@ mod tests {
         assert_eq!(st.release_commit_lock_for_call("sess-a", "call-2"), 1);
         assert!(st.try_acquire_commit_lock("tree-1", "sess-b"));
         assert_eq!(st.release_commit_lock_for_call("sess-b", "never-held"), 0, "an unknown call frees nothing");
+    }
+
+    /// pc-1814: a denied commit inside a subagent leaves its call holding the lock, and the
+    /// batch end that frees it in the main thread never fires there.
+    #[tokio::test]
+    async fn a_new_commit_call_frees_what_an_older_call_of_the_session_leaked_but_not_a_young_one() {
+        let st = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let grace = Duration::from_millis(40);
+        assert!(st.try_acquire_commit_lock_for_call("tree-1", "sess-a", Some("leaked")));
+        assert!(st.try_acquire_commit_lock_for_call("tree-2", "sess-a", Some("old")));
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(st.try_acquire_commit_lock_for_call("tree-2", "sess-a", Some("young")));
+        assert!(st.try_acquire_commit_lock("tree-3", "sess-b"));
+        assert!(st.try_acquire_commit_lock("tree-4", "sess-a"), "an id-less lock has no age");
+        // tree-1 held only by the old call: freed. tree-2 still has the young call.
+        assert_eq!(st.release_stale_commit_calls("sess-a", grace), 1);
+        assert!(st.try_acquire_commit_lock("tree-1", "sess-c"), "the leaked lock is free");
+        assert!(!st.try_acquire_commit_lock("tree-2", "sess-c"), "the young call keeps tree-2");
+        assert!(!st.try_acquire_commit_lock("tree-3", "sess-c"), "another session's lock is untouched");
+        assert!(!st.try_acquire_commit_lock("tree-4", "sess-c"), "a lock without a call id is untouched");
+        assert_eq!(st.release_stale_commit_calls("sess-a", grace), 0);
     }
 
     #[tokio::test]

@@ -785,6 +785,28 @@ mod tests {
         assert!(until(|| st.registry.get(&main).unwrap().ended_at.is_some()).await, "the last sub's end still closes it");
     }
 
+    /// A `respawn` predecessor that was set to wait is still torn down at its turn end: its
+    /// subs moved to the successor, so no `on_sub_settled` would ever close it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_turn_end_backstop_still_closes_a_waiting_predecessor_that_has_a_live_successor() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let (main, _subs) = family(&st, "cl-respawn", &[("a", false)]);
+        let _child = crate::daemon::session_test_support::spawn_fake_session(&st.sessions, &main).await;
+        assert!(request_close(&st, &main));
+        let id = card_id(&st, KIND).await.unwrap();
+        answer(&st, &id, WAIT_FOR_THEM).await;
+        assert!(until(|| is_waiting(&main)).await);
+
+        st.registry.upsert_interactive("cl-respawn-next", std::path::Path::new("."), "proj", "2026-11-05T00:00:00Z");
+        st.registry.set_successor_of("cl-respawn-next", &main);
+        let session = st.sessions.get(&main).unwrap().clone();
+        crate::daemon::pump::close::finalize_close(&st, &session);
+
+        assert!(st.registry.get(&main).unwrap().ended_at.is_some(), "the predecessor is torn down, not left waiting");
+    }
+
     /// Joe can close again to change his mind: the card asks again, and the card
     /// says so.
     #[tokio::test]

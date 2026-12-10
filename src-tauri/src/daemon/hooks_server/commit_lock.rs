@@ -23,7 +23,9 @@
 //! request does not free the session's earlier holds (a second `git commit` in one
 //! parallel batch would drop the first's lock while it still runs), and the
 //! `PostToolUse` release frees only that call's hold. A leaked hold is then freed
-//! by the next tool batch or the turn's end. A body without the id keeps the
+//! by the next tool batch or the turn's end, or, inside a subagent where no batch
+//! end reaches it, by the session's next commit call once the leak is older than
+//! [`LEAK_GRACE`]. A body without the id keeps the
 //! older behaviour: the request and the release free everything the session holds.
 //!
 //! Decided 2026-08-12 (todo 425): deliberately does NOT auto-post into
@@ -41,6 +43,12 @@ use std::time::Duration;
 /// (Joe, 2026-07-21: "wait 2 minutes and try again").
 const COMMIT_LOCK_POLL_BUDGET: Duration = Duration::from_secs(120);
 const COMMIT_LOCK_POLL_INTERVAL: Duration = Duration::from_secs(5);
+
+/// How long a call of the session that is asking for a new commit lock may have held its own
+/// before it counts as leaked. A parallel sibling asks within the same batch, so it is far
+/// younger; a real `git commit` that runs this long is rare, and freeing its lock early costs
+/// one overlapping commit, while a leak locks the tree for every other session until the TTL.
+const LEAK_GRACE: Duration = Duration::from_secs(30);
 
 /// For the first `git commit` in `command` (or, for a chained shell line, any
 /// part of it): `Some(dir)` with the `-C <path>` directory when it has one (the
@@ -128,6 +136,7 @@ async fn commit_lock_decision_with_budget(
     body: Value,
     budget: Duration,
     interval: Duration,
+    grace: Duration,
 ) -> Value {
     let command = body
         .get("tool_input")
@@ -154,6 +163,13 @@ async fn commit_lock_decision_with_budget(
     // a commit another hook denied keeps the tree locked for the whole TTL.
     if call_id.is_none() {
         release_held_by(&ctx.state, session_id);
+    } else {
+        // A subagent's batch end never reaches `nudge::on_tool_batch`, so a denied commit of
+        // its own would otherwise keep the tree locked until the TTL.
+        let freed = ctx.state.release_stale_commit_calls(session_id, grace);
+        if freed > 0 {
+            log::info!("commit lock: released {freed} lock(s) a call of session {session_id} left held");
+        }
     }
     let key = lock_key(&project_id, body.get("cwd").and_then(|v| v.as_str()), command).await;
 
@@ -170,7 +186,7 @@ async fn commit_lock_decision_with_budget(
 }
 
 pub(super) async fn commit_lock_decision(ctx: &Arc<HookCtx>, body: Value) -> Value {
-    commit_lock_decision_with_budget(ctx, body, COMMIT_LOCK_POLL_BUDGET, COMMIT_LOCK_POLL_INTERVAL).await
+    commit_lock_decision_with_budget(ctx, body, COMMIT_LOCK_POLL_BUDGET, COMMIT_LOCK_POLL_INTERVAL, LEAK_GRACE).await
 }
 
 pub(super) async fn on_commit_lock_request(
@@ -296,7 +312,7 @@ mod tests {
 
         let body = json!({ "session_id": "s2", "tool_input": { "command": "git commit -m x" } });
         let decision = commit_lock_decision_with_budget(
-            &ctx, body, Duration::from_millis(30), Duration::from_millis(10),
+            &ctx, body, Duration::from_millis(30), Duration::from_millis(10), LEAK_GRACE,
         ).await;
         assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
         assert_eq!(decision["hookSpecificOutput"]["permissionDecisionReason"], LOCK_HELD_REASON);
@@ -329,7 +345,7 @@ mod tests {
         let first = commit_lock_decision(&ctx, commit_body("s1", &root)).await;
         assert_eq!(first["hookSpecificOutput"]["permissionDecision"], "allow");
         let second = commit_lock_decision_with_budget(
-            &ctx, commit_body("s2", &wt), Duration::from_millis(30), Duration::from_millis(10),
+            &ctx, commit_body("s2", &wt), Duration::from_millis(30), Duration::from_millis(10), LEAK_GRACE,
         ).await;
         assert_eq!(second["hookSpecificOutput"]["permissionDecision"], "allow", "a worktree has its own index");
     }
@@ -348,7 +364,7 @@ mod tests {
         let first = commit_lock_decision(&ctx, commit_body("s1", &root)).await;
         assert_eq!(first["hookSpecificOutput"]["permissionDecision"], "allow");
         let second = commit_lock_decision_with_budget(
-            &ctx, commit_body("s2", &root.join("sub")), Duration::from_millis(30), Duration::from_millis(10),
+            &ctx, commit_body("s2", &root.join("sub")), Duration::from_millis(30), Duration::from_millis(10), LEAK_GRACE,
         ).await;
         assert_eq!(second["hookSpecificOutput"]["permissionDecision"], "deny");
     }
@@ -369,7 +385,7 @@ mod tests {
             "session_id": "s2", "cwd": root.to_string_lossy(),
             "tool_input": { "command": format!("git -C {} commit -m x", other.to_string_lossy().replace('\\', "/")) },
         });
-        let second = commit_lock_decision_with_budget(&ctx, body, Duration::from_millis(30), Duration::from_millis(10)).await;
+        let second = commit_lock_decision_with_budget(&ctx, body, Duration::from_millis(30), Duration::from_millis(10), LEAK_GRACE).await;
         assert_eq!(second["hookSpecificOutput"]["permissionDecision"], "allow");
     }
 
@@ -388,12 +404,12 @@ mod tests {
         assert_eq!(commit_lock_decision(&ctx, commit_body("s1", &root)).await["hookSpecificOutput"]["permissionDecision"], "allow");
         // s1 moves on to commit elsewhere; its old tree must be free again.
         assert_eq!(commit_lock_decision(&ctx, commit_body("s1", &other)).await["hookSpecificOutput"]["permissionDecision"], "allow");
-        let s2 = commit_lock_decision_with_budget(&ctx, commit_body("s2", &root), Duration::from_millis(30), Duration::from_millis(10)).await;
+        let s2 = commit_lock_decision_with_budget(&ctx, commit_body("s2", &root), Duration::from_millis(30), Duration::from_millis(10), LEAK_GRACE).await;
         assert_eq!(s2["hookSpecificOutput"]["permissionDecision"], "allow");
     }
 
     async fn tight(ctx: &Arc<HookCtx>, body: Value) -> Value {
-        commit_lock_decision_with_budget(ctx, body, Duration::from_millis(30), Duration::from_millis(10)).await
+        commit_lock_decision_with_budget(ctx, body, Duration::from_millis(30), Duration::from_millis(10), LEAK_GRACE).await
     }
 
     fn call_body(session: &str, call: &str, cwd: &std::path::Path) -> Value {
@@ -427,6 +443,33 @@ mod tests {
         assert_eq!(tight(&ctx, call_body("s2", "toolu_9", &root)).await["hookSpecificOutput"]["permissionDecision"], "allow");
     }
 
+    /// pc-1814: a subagent's denied commit leaves its hold behind and no batch end frees it; the
+    /// session's next commit call, a retry, frees the old one but never a call that just started.
+    #[tokio::test]
+    async fn a_retried_commit_frees_the_hold_an_older_denied_call_left() {
+        let (_dir, root) = crate::daemon::subchats::git::test_repo::init();
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let ctx = Arc::new(HookCtx { state });
+        let settings = std::sync::Mutex::new(Settings::default());
+        register(&ctx, &settings, "s1", root.to_str().unwrap());
+        register(&ctx, &settings, "s2", root.to_str().unwrap());
+        let grace = Duration::from_millis(40);
+        let ask = |session: &'static str, call: &'static str| {
+            let (ctx, body) = (ctx.clone(), call_body(session, call, &root));
+            async move { commit_lock_decision_with_budget(&ctx, body, Duration::from_millis(30), Duration::from_millis(10), grace).await }
+        };
+        assert_eq!(ask("s1", "toolu_denied").await["hookSpecificOutput"]["permissionDecision"], "allow");
+        // A second call at once may be a parallel sibling, so the first call's hold stands.
+        assert_eq!(ask("s1", "toolu_sibling").await["hookSpecificOutput"]["permissionDecision"], "allow");
+        assert_eq!(ask("s2", "toolu_other").await["hookSpecificOutput"]["permissionDecision"], "deny");
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        // The retry comes after the denied call is older than the grace: its hold is gone, and
+        // once the retry's own call ends the tree is free for another session.
+        assert_eq!(ask("s1", "toolu_retry").await["hookSpecificOutput"]["permissionDecision"], "allow");
+        on_commit_lock_release(AxState(ctx.clone()), Json(call_body("s1", "toolu_retry", &root))).await;
+        assert_eq!(ask("s2", "toolu_other").await["hookSpecificOutput"]["permissionDecision"], "allow");
+    }
+
     #[tokio::test]
     async fn release_held_by_frees_what_a_session_left_and_spares_others() {
         let (_dir, root) = crate::daemon::subchats::git::test_repo::init();
@@ -438,10 +481,10 @@ mod tests {
         assert_eq!(commit_lock_decision(&ctx, commit_body("s1", &root)).await["hookSpecificOutput"]["permissionDecision"], "allow");
 
         release_held_by(&ctx.state, "s2");
-        let still = commit_lock_decision_with_budget(&ctx, commit_body("s2", &root), Duration::from_millis(30), Duration::from_millis(10)).await;
+        let still = commit_lock_decision_with_budget(&ctx, commit_body("s2", &root), Duration::from_millis(30), Duration::from_millis(10), LEAK_GRACE).await;
         assert_eq!(still["hookSpecificOutput"]["permissionDecision"], "deny", "s2 never held it");
         release_held_by(&ctx.state, "s1");
-        let freed = commit_lock_decision_with_budget(&ctx, commit_body("s2", &root), Duration::from_millis(30), Duration::from_millis(10)).await;
+        let freed = commit_lock_decision_with_budget(&ctx, commit_body("s2", &root), Duration::from_millis(30), Duration::from_millis(10), LEAK_GRACE).await;
         assert_eq!(freed["hookSpecificOutput"]["permissionDecision"], "allow");
     }
 

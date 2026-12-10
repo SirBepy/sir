@@ -81,6 +81,12 @@ impl SubPlan {
 /// before the cap slot is released, so the sub is never uncounted in between.
 pub fn mark_as_sub(state: &DaemonState, sid: &str, plan: &mut SubPlan) {
     state.registry.set_subchat_of(sid, Some(plan.parent.clone()));
+    // Every row a sub gets goes through here (the worktree, `after` hold and writer-queue rows, and
+    // the plain spawn), so a carried-on sub reads its predecessor's `decided` and `ruled_out` rows
+    // whichever way it was registered; the first decisions rider is built after this.
+    if let Some(old) = plan.continue_from.as_deref() {
+        super::super::decisions::record_continuation(&plan.parent, sid, old);
+    }
     // Before the sub's first message is sent, so every commit it makes lands
     // after this head: the base its facts count from (`facts/`).
     if let Some(inst) = state.registry.get(sid) {
