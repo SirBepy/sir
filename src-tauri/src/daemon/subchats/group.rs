@@ -13,6 +13,7 @@
 //! (`a_sub_in_another_group_repo_merges_into_that_repo` pins it).
 
 use crate::daemon::claude_config::append_system_prompt;
+use crate::daemon::methods::quick_views::memory_dir;
 use crate::settings::identity::project_key;
 use crate::types::{ProjectConfig, RepoGroup, Settings};
 use std::path::Path;
@@ -26,9 +27,21 @@ pub fn group_homed_at(settings: &Settings, cwd: &Path) -> Option<RepoGroup> {
     settings.repo_groups.iter().find(|g| g.home_repo_id == project.id).cloned()
 }
 
-fn repo_line(p: &ProjectConfig, home: bool) -> String {
+/// One member repo's line: name, home tag, folder, then the paths of its CLAUDE.md and
+/// its Auto Memory MEMORY.md, each only when the file exists (a path to nothing would
+/// send the chat reading a file that is not there).
+fn repo_line(p: &ProjectConfig, home: bool, projects_root: Option<&Path>) -> String {
     let tag = if home { " (home, where this chat runs)" } else { "" };
-    format!("- {}{}: {}", p.name, tag, p.path.display())
+    let mut line = format!("- {}{}: {}", p.name, tag, p.path.display());
+    let claude_md = p.path.join("CLAUDE.md");
+    if claude_md.is_file() {
+        line.push_str(&format!("\n  - instructions: {}", claude_md.display()));
+    }
+    let memory = memory_dir(None, &p.path, projects_root).map(|d| d.join("MEMORY.md")).filter(|m| m.is_file());
+    if let Some(memory) = memory {
+        line.push_str(&format!("\n  - memory: {}", memory.display()));
+    }
+    line
 }
 
 /// What a group's main chat is told, appended to its system prompt. Names every
@@ -36,12 +49,16 @@ fn repo_line(p: &ProjectConfig, home: bool) -> String {
 /// without asking Joe where a repo lives. A repo the group lists that has no
 /// project on this machine is left out (ids are machine-local, `reposOfGroup`).
 pub fn note(settings: &Settings, group: &RepoGroup) -> String {
+    note_in(settings, group, crate::tokens::claude_projects_dir().as_deref())
+}
+
+fn note_in(settings: &Settings, group: &RepoGroup, projects_root: Option<&Path>) -> String {
     let ordered = std::iter::once(&group.home_repo_id).chain(group.repos.iter().filter(|r| **r != group.home_repo_id));
     let lines: Vec<String> = ordered
-        .filter_map(|id| settings.projects.iter().find(|p| p.id == *id).map(|p| repo_line(p, *id == group.home_repo_id)))
+        .filter_map(|id| settings.projects.iter().find(|p| p.id == *id).map(|p| repo_line(p, *id == group.home_repo_id, projects_root)))
         .collect();
     format!(
-        "This chat is the main chat of the group \"{name}\": repos worked on as one product, with one main chat that runs in the home repo. Its repos:\n{repos}\nA sub you spawn may work in any of them: pass that repo's folder as `cwd` of `spawn_chat`. The sub gets its own worktree in THAT repo and its commits are merged into THAT repo's branch when it finishes, never into the home repo's. A job that changes several repos is one sub per repo (name each sub's repo in its task); a change in one repo that another repo needs (an API and its client) is ordered with `after`.",
+        "This chat is the main chat of the group \"{name}\": repos worked on as one product, with one main chat that runs in the home repo. Its repos:\n{repos}\nA sub you spawn may work in any of them: pass that repo's folder as `cwd` of `spawn_chat`. The sub gets its own worktree in THAT repo and its commits are merged into THAT repo's branch when it finishes, never into the home repo's. A job that changes several repos is one sub per repo (name each sub's repo in its task); a change in one repo that another repo needs (an API and its client) is ordered with `after`. Before briefing a job in a repo, read that repo's instructions and memory files listed above (paths only here, never their contents) so the brief follows that repo's own rules.",
         name = group.name,
         repos = lines.join("\n"),
     )
@@ -56,7 +73,10 @@ pub fn append_note(settings: &Settings, args: &mut [String], is_main: bool, cwd:
     }
     let Some(group) = group_homed_at(settings, cwd) else { return };
     let text = note(settings, &group);
-    if args.iter().any(|a| a.contains(&text)) {
+    // Keyed on the note's opening, not its whole text: a CLAUDE.md or MEMORY.md that
+    // appears between respawns changes the text, and a resumed chat must not get two notes.
+    let opening = format!("This chat is the main chat of the group \"{}\"", group.name);
+    if args.iter().any(|a| a.contains(&opening)) {
         return;
     }
     append_system_prompt(args, &text);
@@ -122,6 +142,37 @@ mod tests {
         assert!(text.contains(&app.display().to_string()) && text.contains(&api.display().to_string()), "folders are given");
         assert!(!text.contains("gone"), "an id with no project on this machine is left out");
         assert!(text.contains("THAT repo's branch"), "a sub's commits go to the repo it works in");
+        assert!(text.contains("read that repo's instructions and memory files"), "the chat is told to read them before briefing");
+    }
+
+    #[test]
+    fn the_note_gives_each_repos_claude_md_and_memory_paths_only_for_files_that_exist() {
+        let (_a, app) = test_repo::init();
+        let (_b, api) = test_repo::init();
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(app.join("CLAUDE.md"), "rules").unwrap();
+        let mem = root.path().join(crate::tokens::encode_cwd_as_project_dir(&app)).join("memory");
+        std::fs::create_dir_all(&mem).unwrap();
+        std::fs::write(mem.join("MEMORY.md"), "- index").unwrap();
+        let s = settings_with(&[("app", "zng-app", &app), ("api", "zng-api", &api)], "app");
+        let text = note_in(&s, &s.repo_groups[0], Some(root.path()));
+        assert!(text.contains(&format!("instructions: {}", app.join("CLAUDE.md").display())), "{text}");
+        assert!(text.contains(&format!("memory: {}", mem.join("MEMORY.md").display())), "{text}");
+        let api_part = &text[text.find("- zng-api:").unwrap()..];
+        let api_part = &api_part[..api_part.find("\nA sub you spawn").unwrap()];
+        assert!(!api_part.contains("instructions:") && !api_part.contains("memory:"), "a repo with neither file lists no path: {api_part}");
+    }
+
+    #[test]
+    fn a_resumed_chat_gets_one_note_even_when_a_file_appeared_since_the_first() {
+        let (_a, app) = test_repo::init();
+        let (_b, api) = test_repo::init();
+        let s = settings_with(&[("app", "zng-app", &app), ("api", "zng-api", &api)], "app");
+        let mut args = vec!["--append-system-prompt".to_string(), "base".to_string()];
+        append_note(&s, &mut args, true, &app);
+        std::fs::write(app.join("CLAUDE.md"), "rules").unwrap();
+        append_note(&s, &mut args, true, &app);
+        assert_eq!(args.join("\n").matches("main chat of the group \"Zirtue\"").count(), 1);
     }
 
     #[test]

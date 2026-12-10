@@ -14,7 +14,7 @@ mod picks;
 mod promote;
 mod put_away;
 mod sub_view;
-mod quick_views;
+pub(crate) mod quick_views;
 mod ask;
 mod claude_ai_publish;
 mod context;
