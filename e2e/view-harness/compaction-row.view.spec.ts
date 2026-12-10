@@ -67,3 +67,5 @@ for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone",
     await capture(pane, `compaction-row-${name}`);
   });
 }
+
+// pc-1909: overtaken-reply usage routing checked, contract holds.

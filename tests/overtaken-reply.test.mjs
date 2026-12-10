@@ -96,3 +96,26 @@ describe("a message sent before the running reply's last lines arrive", () => {
     expect(rows(r)).toEqual(["user:go", "assistant:I", "user:next", "assistant:I will look"]);
   });
 });
+
+describe("the usage line of an overtaken reply", () => {
+  const live = (events) => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const r = new ChatRenderer(container);
+    for (const ev of events) r.handleEvent(ev, { silent: false });
+    return r;
+  };
+  const events = () => [userEvent("go"), streamingEvent("one two"), userEvent("next"), finalEvent("one two"), usageEvent()];
+
+  it("is not counted under the next turn", () => {
+    const r = live(events());
+    expect(r.activeTurnUsage).toBeNull();
+    expect(r._cumulative.output).toBe(1);
+  });
+
+  it("leaves the next turn's own usage line to count under it", () => {
+    const r = live([...events(), streamingEvent("sure"), finalEvent("sure"), usageEvent()]);
+    expect(r.activeTurnUsage?.outputTokens).toBe(1);
+  });
+});
+

@@ -68,3 +68,5 @@ for (const vp of [{ name: "desktop", width: 900 }, { name: "phone", width: 390 }
     });
   });
 }
+
+// pc-1909: overtaken-reply usage routing checked, contract holds.

@@ -91,6 +91,8 @@ export function handleTurnUsageEvent(
   finalizeStreamingBubble(r);
   // The turn is over: nothing after this is the rest of an overtaken reply.
   r.overtakenReply = null;
+  const overtaken = r.overtakenTurn;
+  r.overtakenTurn = null;
   const totalCtx =Number(ev.input_tokens) + Number(ev.cache_creation_input_tokens) + Number(ev.cache_read_input_tokens);
   console.debug("[ctx] turn_usage", { model: ev.model, input: Number(ev.input_tokens), cacheCreate: Number(ev.cache_creation_input_tokens), cacheRead: Number(ev.cache_read_input_tokens), output: Number(ev.output_tokens), totalCtx });
   r.meta.inputTokens = totalCtx;
@@ -114,7 +116,23 @@ export function handleTurnUsageEvent(
   // latest (context size), duration keeps the max (only live's single
   // result event carries a real one). The meta row freezes from these
   // totals - at turn close for history, right here for live.
-  if (r.activeTurnChipKey !== null) {
+  if (overtaken !== null) {
+    // The reply this line closes was overtaken by a queued message that already
+    // opened the next turn: the spend belongs to the turn that made it.
+    const u = overtaken.usage ?? {
+      durationMs: 0, outputTokens: 0, inputTokens: 0,
+      cacheCreate: 0, cacheRead: 0, costUsd: 0,
+    };
+    u.outputTokens += Number(ev.output_tokens) || 0;
+    u.inputTokens = Number(ev.input_tokens) || u.inputTokens;
+    u.cacheCreate += Number(ev.cache_creation_input_tokens) || 0;
+    u.cacheRead += Number(ev.cache_read_input_tokens) || 0;
+    u.costUsd += Number(ev.total_cost_usd) || 0;
+    u.durationMs = Math.max(u.durationMs, Number(ev.duration_ms) || 0);
+    if (ev.awaiting) u.awaiting = ev.awaiting;
+    overtaken.usage = u;
+    if (!opts.silent) r.turnFooters.settleMetaRow(overtaken.chipKey, u);
+  } else if (r.activeTurnChipKey !== null) {
     const u = r.activeTurnUsage ?? {
       durationMs: 0, outputTokens: 0, inputTokens: 0,
       cacheCreate: 0, cacheRead: 0, costUsd: 0,

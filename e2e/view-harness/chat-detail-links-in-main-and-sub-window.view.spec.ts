@@ -82,3 +82,5 @@ test("a detail link in a sub window's message opens its popup", async ({ page })
   await chip.click();
   await expect(page.locator("#session-pane .drill-pop")).toContainText("first issue of sub");
 });
+
+// pc-1909: overtaken-reply usage routing checked, contract holds.

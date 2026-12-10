@@ -101,6 +101,9 @@ export class ChatRenderer {
   // that reply's late lines grow it (see growOvertakenReply). Held by object,
   // not index, so a rebuilt or shifted message list simply stops matching.
   overtakenReply: RenderedMessage | null = null;
+  // The turn that reply belongs to: its closing usage line can land after the
+  // next user message has opened a new turn, and must settle THIS turn's footer.
+  overtakenTurn: { chipKey: number; usage: TurnUsageTotals | null } | null = null;
   liveBuffer: ChatEvent[] | null = null;
   // True while the retained pane cache holds this renderer off-screen (see
   // pauseLiveRender). Distinct from `liveBuffer !== null`, which a bulk load

@@ -152,11 +152,13 @@ export function handleUserMessageEvent(
   }
 
   const openReplyIndex = r.streamingIndex;
+  const closingTurn = r.activeTurnChipKey !== null ? { chipKey: r.activeTurnChipKey, usage: r.activeTurnUsage } : null;
   const chipKey = openTurn(r, ts, isMeta, isSilent);
   if (openReplyIndex !== null) {
     const reply = r.messages[openReplyIndex] as RenderedMessage;
     // An empty bubble would be a "prefix" of any reply at all.
     r.overtakenReply = blocksToText(reply.content ?? []).trim() ? reply : null;
+    r.overtakenTurn = closingTurn;
   }
   if (isSilent) {
     r.messages.push({ kind: "system", text: "Continuing session…", ts });
