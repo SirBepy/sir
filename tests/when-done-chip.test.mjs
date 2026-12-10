@@ -140,6 +140,41 @@ describe("when-done header chip", () => {
     expect(document.querySelector(".when-done-popover")).toBe(null);
   });
 
+  it("an open card follows the action when it switches", () => {
+    push(ps({ action: "sleep", phase: "watching" }));
+    host().querySelector("[data-when-done-chip]").click();
+    expect(document.querySelector("[data-wd-icon]").className).toContain("ph-moon-stars");
+    push(ps({ action: "shutdown", phase: "watching" }));
+    expect(document.querySelector("[data-wd-icon]").className).toContain("ph-power");
+    expect(document.querySelector("[data-wd-icon]").className).not.toContain("ph-moon-stars");
+  });
+
+  it("Escape after +30 min returns focus to the pill even though the postpone rebuilt it", async () => {
+    push(ps({ action: "shutdown", phase: "watching" }));
+    const pill = host().querySelector("[data-when-done-chip]");
+    pill.click();
+    nextReturn = ps({ action: "shutdown", phase: "watching", snoozed_until_unix_ms: Date.now() + 30 * 60_000 });
+    document.querySelector("[data-wd-add]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    const rebuilt = host().querySelector("[data-when-done-chip]");
+    expect(rebuilt).not.toBe(pill);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.querySelector(".when-done-popover")).toBe(null);
+    expect(document.activeElement).toBe(rebuilt);
+  });
+
+  it("a picked time that moves nothing says so", async () => {
+    document.body.insertAdjacentHTML("beforeend", `<div id="toastStack"></div>`);
+    const held = Date.now() + 120 * 60_000;
+    push(ps({ action: "shutdown", phase: "watching", snoozed_until_unix_ms: held }));
+    host().querySelector("[data-when-done-chip]").click();
+    document.querySelector("[data-wd-pick]").click();
+    nextReturn = ps({ action: "shutdown", phase: "watching", snoozed_until_unix_ms: held });
+    document.querySelector("[data-wd-set]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.getElementById("toastStack").textContent).toContain("Already postponed past that time.");
+  });
+
   it("firing has no click target", () => {
     push(ps({ action: "shutdown", phase: "firing" }));
     expect(host().textContent).toContain("Shutdown now...");

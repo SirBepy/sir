@@ -121,6 +121,54 @@ fn nightly_state(
     }
 }
 
+/// The run to start in place of a nightly run that is already armed, when the
+/// settings changed after it was armed (a different action, cutoff mode, or set
+/// time or cutoff length); `None` when it already matches or must not be touched.
+///
+/// The armed run is compared with what the settings say now, not with a copy of
+/// the old settings, so a run restored after a restart is covered too. Never
+/// touched: a countdown under way, a manual run, a rehearsal.
+///
+/// A postpone carries over: the new hold is never earlier than the one the run
+/// has, so a changed time cannot bring a "+30 min" closer. A time moved earlier
+/// therefore only takes effect once the old hold ends, which fails safe (later,
+/// never early). When the night is no longer due under the new time (moved into
+/// the past), only the action is swapped and the run keeps its timing, so the
+/// night is never dropped silently.
+fn rearm_plan(
+    state: &ProtocolState,
+    night: NaiveDate,
+    cfg: (TerminalAction, NaiveTime, Duration, OverdueAction),
+    now: NaiveDateTime,
+    now_ms: i64,
+) -> Option<ProtocolState> {
+    let (action, at, overdue_after, overdue_action) = cfg;
+    if !state.nightly || !is_live(state) || state.phase != ProtocolPhase::Watching {
+        return None;
+    }
+    let strict = overdue_action == OverdueAction::Force;
+    let start_ms = now_ms + (night.and_time(at) - now).num_milliseconds();
+    let off_by_ms = start_ms + overdue_after.as_millis() as i64;
+    let due = due_night(now, at, late_window(overdue_after, overdue_action), None) == Some(night);
+    // The arm and this tick read the clock a few ms apart, so only a real edit differs.
+    let timing_changed = due && state.off_by_unix_ms.is_none_or(|old| old.abs_diff(off_by_ms) > 1_000);
+    if state.action == Some(action) && state.strict == strict && !timing_changed {
+        return None;
+    }
+    if !due {
+        return Some(ProtocolState { action: Some(action), ..state.clone() });
+    }
+    // A fresh start is not "just booted" again: the arm already took that into account.
+    let mut next = nightly_state(action, start_ms, off_by_ms, strict, RECENT_START, now_ms);
+    let mut hold = next.snoozed_until_unix_ms.unwrap_or(0).max(state.snoozed_until_unix_ms.unwrap_or(0));
+    if strict {
+        hold = hold.min(off_by_ms);
+    }
+    next.snoozed_until_unix_ms = (hold > now_ms).then_some(hold);
+    next.restored = state.restored;
+    Some(next)
+}
+
 fn is_live(s: &ProtocolState) -> bool {
     !s.rehearsal && matches!(s.phase, ProtocolPhase::Watching | ProtocolPhase::CountingDown)
 }
@@ -131,7 +179,7 @@ fn read_config(app: &AppHandle) -> Option<(TerminalAction, NaiveTime, Duration, 
 }
 
 fn arm_if_due(app: &AppHandle, app_uptime: Duration) {
-    let Some((action, at, overdue_after, overdue_action)) = read_config(app) else {
+    let Some(config) = read_config(app) else {
         // Switched off while a nightly run is up: that run goes too.
         let state = app.state::<AppState>();
         let mut inner = state.when_done.lock().unwrap();
@@ -141,7 +189,19 @@ fn arm_if_due(app: &AppHandle, app_uptime: Duration) {
         }
         return;
     };
+    let (action, at, overdue_after, overdue_action) = config;
     let now = Local::now().naive_local();
+    // An armed run follows a settings change (action, time, cutoff) made since it was armed.
+    let rearmed = {
+        let state = app.state::<AppState>();
+        let inner = state.when_done.lock().unwrap();
+        inner.last_night.and_then(|night| rearm_plan(&inner.state, night, config, now, unix_ms_now()))
+    };
+    if let Some(next) = rearmed {
+        log::info!("when_done: nightly settings changed while armed, re-arming ({:?})", next.action);
+        start(app, next, Duration::ZERO);
+        return;
+    }
     let strict = overdue_action == OverdueAction::Force;
     let night = {
         let state = app.state::<AppState>();
@@ -277,6 +337,90 @@ mod tests {
         assert_eq!(s.snoozed_until_unix_ms, Some(30 * MIN));
         let s = nightly_state(TerminalAction::Shutdown, -MIN, 10 * MIN, true, fresh, 0);
         assert_eq!(s.snoozed_until_unix_ms, Some(10 * MIN));
+    }
+
+    const NOW_MS: i64 = 1_000_000_000;
+
+    fn cfg(action: TerminalAction, at: NaiveTime, overdue: OverdueAction) -> (TerminalAction, NaiveTime, Duration, OverdueAction) {
+        (action, at, Duration::from_secs(3 * 3600), overdue)
+    }
+
+    /// Tonight's run as the scheduler arms it at 01:30 for a 02:00 set time.
+    fn armed_tonight(action: TerminalAction, strict: bool) -> ProtocolState {
+        let start = NOW_MS + 30 * MIN;
+        nightly_state(action, start, start + 180 * MIN, strict, Duration::from_secs(8 * 3600), NOW_MS)
+    }
+
+    fn night() -> NaiveDate {
+        dt("2026-09-30 00:00").date()
+    }
+
+    #[test]
+    fn an_armed_run_follows_a_changed_action() {
+        let state = armed_tonight(TerminalAction::Shutdown, false);
+        let next = rearm_plan(&state, night(), cfg(TerminalAction::Sleep, two_am(), OverdueAction::Cancel), dt("2026-09-30 01:30"), NOW_MS)
+            .expect("re-armed");
+        assert_eq!(next.action, Some(TerminalAction::Sleep));
+        assert_eq!(next.snoozed_until_unix_ms, state.snoozed_until_unix_ms, "still held until the set time");
+        assert!(next.nightly && next.phase == ProtocolPhase::Watching);
+    }
+
+    #[test]
+    fn a_run_that_matches_the_settings_is_left_alone() {
+        let state = armed_tonight(TerminalAction::Shutdown, false);
+        let same = cfg(TerminalAction::Shutdown, two_am(), OverdueAction::Cancel);
+        assert_eq!(rearm_plan(&state, night(), same, dt("2026-09-30 01:30"), NOW_MS), None);
+        // The next tick reads the clock a few ms later: still the same run.
+        assert_eq!(rearm_plan(&state, night(), same, dt("2026-09-30 01:30"), NOW_MS + 7), None);
+    }
+
+    #[test]
+    fn a_postpone_survives_a_changed_set_time_and_is_never_brought_closer() {
+        let mut state = armed_tonight(TerminalAction::Shutdown, false);
+        state.snoozed_until_unix_ms = Some(NOW_MS + 90 * MIN);
+        // Set time moved earlier (to 01:45): the 90 min postpone stands.
+        let earlier = NaiveTime::from_hms_opt(1, 45, 0).unwrap();
+        let next = rearm_plan(&state, night(), cfg(TerminalAction::Shutdown, earlier, OverdueAction::Cancel), dt("2026-09-30 01:30"), NOW_MS)
+            .expect("re-armed");
+        assert_eq!(next.snoozed_until_unix_ms, Some(NOW_MS + 90 * MIN));
+        assert_eq!(next.off_by_unix_ms, Some(NOW_MS + 15 * MIN + 180 * MIN), "the cutoff follows the new set time");
+        // Set time moved later (02:30) than the hold: the hold moves out with it.
+        state.snoozed_until_unix_ms = Some(NOW_MS + 30 * MIN);
+        let later = NaiveTime::from_hms_opt(2, 30, 0).unwrap();
+        let next = rearm_plan(&state, night(), cfg(TerminalAction::Shutdown, later, OverdueAction::Cancel), dt("2026-09-30 01:30"), NOW_MS)
+            .expect("re-armed");
+        assert_eq!(next.snoozed_until_unix_ms, Some(NOW_MS + 60 * MIN));
+    }
+
+    #[test]
+    fn a_strict_cutoff_caps_the_carried_postpone_and_a_countdown_is_never_touched() {
+        let state = armed_tonight(TerminalAction::Shutdown, false);
+        let force = cfg(TerminalAction::Shutdown, two_am(), OverdueAction::Force);
+        let next = rearm_plan(&state, night(), force, dt("2026-09-30 01:30"), NOW_MS).expect("re-armed");
+        assert!(next.strict);
+        assert!(next.snoozed_until_unix_ms.unwrap() <= next.off_by_unix_ms.unwrap());
+        let counting = ProtocolState { phase: ProtocolPhase::CountingDown, ..state };
+        assert_eq!(rearm_plan(&counting, night(), cfg(TerminalAction::Sleep, two_am(), OverdueAction::Cancel), dt("2026-09-30 01:30"), NOW_MS), None);
+    }
+
+    #[test]
+    fn a_time_moved_into_the_past_swaps_the_action_but_keeps_the_night() {
+        let state = armed_tonight(TerminalAction::Shutdown, false);
+        // At 01:30 a 00:00 set time has its grace window behind it: the night is not due under it.
+        let midnight = NaiveTime::from_hms_opt(0, 0, 0).unwrap();
+        let next = rearm_plan(&state, night(), cfg(TerminalAction::Sleep, midnight, OverdueAction::Cancel), dt("2026-09-30 01:30"), NOW_MS)
+            .expect("action still follows");
+        assert_eq!(next.action, Some(TerminalAction::Sleep));
+        assert_eq!(next.off_by_unix_ms, state.off_by_unix_ms, "the run keeps its timing");
+        assert_eq!(next.snoozed_until_unix_ms, state.snoozed_until_unix_ms);
+    }
+
+    #[test]
+    fn a_manual_run_and_a_rehearsal_are_never_re_armed() {
+        let manual = ProtocolState::watching(TerminalAction::Shutdown);
+        assert_eq!(rearm_plan(&manual, night(), cfg(TerminalAction::Sleep, two_am(), OverdueAction::Cancel), dt("2026-09-30 01:30"), NOW_MS), None);
+        let rehearsal = ProtocolState { rehearsal: true, ..armed_tonight(TerminalAction::Shutdown, false) };
+        assert_eq!(rearm_plan(&rehearsal, night(), cfg(TerminalAction::Sleep, two_am(), OverdueAction::Cancel), dt("2026-09-30 01:30"), NOW_MS), None);
     }
 
     #[test]

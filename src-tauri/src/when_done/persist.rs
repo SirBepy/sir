@@ -71,15 +71,21 @@ pub(super) fn boot_unix_ms() -> i64 {
     if cfg!(windows) {
         let mut sys = sysinfo::System::new();
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All);
-        let shell = sys
-            .processes()
-            .values()
-            .filter(|p| p.name().eq_ignore_ascii_case("explorer.exe"))
-            .map(|p| p.start_time())
-            .min();
+        let shell = earliest_start(
+            sys.processes()
+                .values()
+                .filter(|p| p.name().eq_ignore_ascii_case("explorer.exe"))
+                .map(|p| p.start_time()),
+        );
         secs = secs.max(shell.unwrap_or(0));
     }
     secs as i64 * 1000
+}
+
+/// The earliest real start time. sysinfo reports 0 for a process whose start it
+/// could not read, and that 0 would win the minimum and hide the real shell.
+fn earliest_start(starts: impl Iterator<Item = u64>) -> Option<u64> {
+    starts.filter(|&s| s > 0).min()
 }
 
 /// The run to start again, if it is still safe: the PC has not rebooted, the app
@@ -89,7 +95,7 @@ pub(super) fn restorable(saved: &Saved, now_ms: i64, boot_ms: i64) -> Option<Pro
     let gap = now_ms - saved.seen_unix_ms;
     // A "give up" cutoff moves past a postpone (the engine's grace), a strict one never does.
     let cutoff = run.off_by_unix_ms.map(|off_by| match run.snoozed_until_unix_ms {
-        Some(until) if !run.strict => off_by.max(until + 10 * 60 * 1000),
+        Some(until) if !run.strict => off_by.max(until + super::engine::SNOOZE_OVERDUE_GRACE.as_millis() as i64),
         _ => off_by,
     });
     let stale = boot_ms > saved.seen_unix_ms
@@ -139,6 +145,30 @@ mod tests {
         assert!(restorable(&saved(None), 105 * MIN, 101 * MIN).is_none(), "PC rebooted");
         assert!(restorable(&saved(Some(104 * MIN)), 105 * MIN, 0).is_none(), "past its cutoff");
         assert!(restorable(&saved(None), 90 * MIN, 0).is_none(), "clock went backwards");
+    }
+
+    #[test]
+    fn a_give_up_run_postponed_past_its_cutoff_is_restored_inside_the_postpone_grace() {
+        let mut inner = WhenDoneInner::default();
+        inner.state = ProtocolState {
+            off_by_unix_ms: Some(104 * MIN),
+            snoozed_until_unix_ms: Some(120 * MIN),
+            ..ProtocolState::watching(TerminalAction::Shutdown)
+        };
+        let saved = snapshot(&inner, 100 * MIN);
+        // The engine moves the cutoff to the postpone's end plus its grace, so the restore does too.
+        assert!(restorable(&saved, 105 * MIN, 0).is_some());
+        assert!(restorable(&saved, 114 * MIN, 0).is_some(), "past the old cutoff but inside the postpone");
+        inner.state.strict = true;
+        let strict = snapshot(&inner, 100 * MIN);
+        assert!(restorable(&strict, 105 * MIN, 0).is_none(), "a strict cutoff never moves");
+    }
+
+    #[test]
+    fn a_shell_start_of_zero_is_ignored() {
+        assert_eq!(earliest_start([0u64, 500, 300].into_iter()), Some(300));
+        assert_eq!(earliest_start([0u64, 0].into_iter()), None);
+        assert_eq!(earliest_start(std::iter::empty()), None);
     }
 
     #[test]

@@ -305,3 +305,19 @@ fn a_main_chat_waiting_on_a_card_it_did_not_ask_is_idle() {
     done.subchat_finished = true;
     assert!(all_sessions_idle(&[main, done]));
 }
+
+/// The record of auto-answers and give-ups sits in the data folder, never at a
+/// build-time checkout path an installed app does not have.
+#[test]
+fn the_comments_record_lives_in_the_data_folder_and_is_created_with_a_header() {
+    let dir = std::env::temp_dir().join(format!("when_done_comments_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = comments_path_in(&dir);
+    assert_eq!(path, dir.join("COMMENTS_FOR_BEPY.md"));
+    assert!(!path.to_string_lossy().contains(env!("CARGO_MANIFEST_DIR")));
+    append_comment(&path, "[when-done] first");
+    append_comment(&path, "[when-done] second");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().collect::<Vec<_>>(), ["# Comments for Bepy", "[when-done] first", "[when-done] second"]);
+    std::fs::remove_dir_all(&dir).ok();
+}

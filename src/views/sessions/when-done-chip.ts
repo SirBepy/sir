@@ -16,9 +16,9 @@ import {
 } from "./when-done";
 import { state } from "./state";
 import { localTime } from "../../shared/formatters";
+import { POSTPONE_MINS } from "../../shared/when-done-cards";
 import "../../shared/when-done-cards.css";
 
-const POSTPONE_MINS = 30;
 const MINUTE_STEP = 5;
 
 /** "42:10", or "1:02:03" past an hour. */
@@ -59,6 +59,9 @@ function fillCard(menu: HTMLElement): void {
     if (el.textContent !== text) el.textContent = text;
     el.hidden = !text;
   };
+  // Patched with the rest: the action can switch while the card is open.
+  const icon = menu.querySelector<HTMLElement>("[data-wd-icon]");
+  if (icon) icon.className = `ph ${sleep ? "ph-moon-stars" : "ph-power"}`;
   const doing = sleep ? "Sleeping" : "Shutting down";
   set("[data-wd-title]", left ? `${doing} in` : `${sleep ? "Sleep" : "Shutdown"} when chats finish`);
   set("[data-wd-left]", left ?? "");
@@ -78,11 +81,13 @@ const spin = (part: "h" | "m") => `
 
 const popover = createMoreMenu<[]>({
   className: "session-more-menu when-done-popover",
+  // The pill is rebuilt when the run changes kind (a postpone turns "watch" into "snoozed").
+  focusTarget: () => document.querySelector<HTMLElement>("[data-when-done-chip]"),
   build: (menu, close) => {
     menu.innerHTML = `
       <div class="wd-menu-screen" data-wd-main>
         <div class="wd-menu-head">
-          <i class="ph ${noun() === "sleep" ? "ph-moon-stars" : "ph-power"}"></i>
+          <i class="ph" data-wd-icon></i>
           <span data-wd-title></span>
           <button type="button" class="wd-menu-icon" data-wd-min aria-label="Minimize"><i class="ph ph-minus"></i></button>
         </div>

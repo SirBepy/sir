@@ -59,3 +59,5 @@ test("the Rehearse row", async ({ page }) => {
   await expect(section.locator("#nightlyWhenDoneRehearse")).toBeVisible();
   await capture(section, "wd-built-settings");
 });
+
+// Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.

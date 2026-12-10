@@ -5,37 +5,47 @@
 use crate::state::AppState;
 use tauri::{AppHandle, Manager};
 
-/// Path to the repo-root COMMENTS_FOR_BEPY.md. `CARGO_MANIFEST_DIR` is
-/// `src-tauri/`, so the repo root is its parent. Compile-time embedded, which is
-/// how the dev app (Joe's run mode) resolves it.
-///
-/// Under `cfg(test)` this redirects to a scratch file in the system temp dir
-/// instead: the real file is tracked in git and shared with other sessions'
-/// WIP, and a test exercising an abort path (todo 894) must not append to it.
-fn comments_path() -> std::path::PathBuf {
+const COMMENTS_FILE: &str = "COMMENTS_FOR_BEPY.md";
+
+/// Where the record of auto-answers and give-ups lives: the app's data folder.
+/// A path baked in at build time (`CARGO_MANIFEST_DIR`) names the build
+/// machine's checkout, which an installed app does not have.
+fn comments_path_in(data_dir: &std::path::Path) -> std::path::PathBuf {
+    data_dir.join(COMMENTS_FILE)
+}
+
+/// Under `cfg(test)` this is a scratch file in the system temp dir instead of
+/// the live data folder: a test exercising an abort path (todo 894) must not
+/// append to Joe's real record.
+fn comments_path() -> Option<std::path::PathBuf> {
     #[cfg(test)]
     {
-        return std::env::temp_dir().join("when_done_test_COMMENTS_FOR_BEPY.md");
+        Some(std::env::temp_dir().join("when_done_test_COMMENTS_FOR_BEPY.md"))
     }
     #[cfg(not(test))]
     {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("COMMENTS_FOR_BEPY.md")
+        crate::settings::paths::data_dir().ok().map(|dir| comments_path_in(&dir))
     }
 }
 
 /// Append a one-line entry to COMMENTS_FOR_BEPY.md, creating it with a header if
 /// it does not exist. Best-effort: logs on failure, never panics.
 pub(super) fn log_comment(line: &str) {
+    let Some(path) = comments_path() else {
+        log::warn!("when_done: no data folder to write {COMMENTS_FILE} in");
+        return;
+    };
+    append_comment(&path, line);
+}
+
+fn append_comment(path: &std::path::Path, line: &str) {
     use std::io::Write;
-    let path = comments_path();
     let exists = path.exists();
     let res = (|| -> std::io::Result<()> {
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&path)?;
+            .open(path)?;
         if !exists {
             writeln!(f, "# Comments for Bepy")?;
         }

@@ -61,3 +61,5 @@ test.describe("view-harness / when-done header chip", () => {
     await expect(page.locator("#when-done-chip-host")).toBeHidden();
   });
 });
+
+// Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.

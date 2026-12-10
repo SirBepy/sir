@@ -87,7 +87,7 @@ enum WatchOutcome {
 /// Without it a postpone that runs past the cutoff would hit the cutoff the
 /// moment it ends, so a `Cancel` cutoff would give up exactly when the run could
 /// finally fire.
-const SNOOZE_OVERDUE_GRACE: Duration = Duration::from_secs(10 * 60);
+pub(super) const SNOOZE_OVERDUE_GRACE: Duration = Duration::from_secs(10 * 60);
 
 /// Whether a manual postpone (`snooze_when_done`) is still in force.
 fn snoozed(deps: &EngineDeps) -> bool {

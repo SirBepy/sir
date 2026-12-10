@@ -15,7 +15,8 @@ import { localTime } from "./formatters";
 import type { ProtocolState } from "../types/ipc.generated";
 
 const COUNTDOWN_SECS = 30;
-const POSTPONE_MINS = 30;
+/** How far "Postpone" and "+N min" move a run, on the card and in the header chip. */
+export const POSTPONE_MINS = 30;
 
 type Kind = "reminder" | "count";
 

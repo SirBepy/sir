@@ -18,6 +18,7 @@ import type { ProtocolState, TerminalAction } from "../../types/ipc.generated";
 import { state } from "./state";
 import { visibleInterval } from "../../shared/visible-interval";
 import { localTime } from "../../shared/formatters";
+import { showToast } from "../../shared/toast";
 
 type Listener = (s: ProtocolState | null) => void;
 
@@ -167,8 +168,14 @@ export async function snoozeWhenDone(minutes: number): Promise<void> {
 
 /** Postpone to a picked wall-clock time. */
 export async function postponeWhenDoneUntil(untilMs: number): Promise<void> {
+  const before = state.whenDone?.snoozed_until_unix_ms ?? 0;
   try {
-    apply(await invoke<ProtocolState>("postpone_when_done_until", { untilMs }));
+    const next = await invoke<ProtocolState>("postpone_when_done_until", { untilMs });
+    apply(next);
+    // A pick earlier than the postpone already running (or past a strict cutoff) moves nothing.
+    if (isArmed(next) && (next.snoozed_until_unix_ms ?? 0) <= before) {
+      showToast("Already postponed past that time.");
+    }
   } catch (err) {
     console.error("[when-done] postpone failed", err);
     alert(`Failed to postpone: ${err}`);

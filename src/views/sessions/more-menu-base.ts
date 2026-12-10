@@ -10,6 +10,8 @@ export interface MoreMenuOpts<Args extends unknown[]> {
   position?: PositionDropdownOpts;
   /** Extra outside-click exclusion beyond "not the menu, not the anchor". */
   isOutside?: (target: Node, menu: HTMLElement, btn: HTMLElement) => boolean;
+  /** Where Escape returns focus when the opening button was replaced while the menu was up. */
+  focusTarget?: () => HTMLElement | null;
   /** Runs before the menu DOM is removed, e.g. relocating borrowed elements back. */
   beforeClose?: (menu: HTMLElement) => void;
   build: (menu: HTMLElement, close: () => void, ...args: Args) => void;
@@ -60,7 +62,7 @@ export function createMoreMenu<Args extends unknown[] = []>(
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         close();
-        btn.focus();
+        (btn.isConnected ? btn : opts.focusTarget?.() ?? btn).focus();
       }
     };
     // Deferred so the opening click doesn't reach it. A close() before the

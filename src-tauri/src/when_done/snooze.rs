@@ -27,12 +27,18 @@ pub(super) fn apply_snooze(inner: &mut WhenDoneInner, now: Instant, now_unix_ms:
     let mins = i64::from(minutes.clamp(1, MAX_SNOOZE_MINS));
     // Adds to a postpone still running, so "30 more" never brings it closer.
     let from = inner.state.snoozed_until_unix_ms.map_or(now_unix_ms, |u| u.max(now_unix_ms));
-    let mut until = (from + mins * 60_000).min(now_unix_ms + i64::from(MAX_SNOOZE_MINS) * 60_000);
-    if let (true, Some(off_by)) = (inner.state.strict, inner.state.off_by_unix_ms) {
-        until = until.min(off_by);
-    }
+    let until = capped(inner, now_unix_ms, from + mins * 60_000);
     hold_until(inner, now, now_unix_ms, until);
     true
+}
+
+/// `until` held to the longest postpone and to a strict cutoff.
+fn capped(inner: &WhenDoneInner, now_unix_ms: i64, until: i64) -> i64 {
+    let until = until.min(now_unix_ms + i64::from(MAX_SNOOZE_MINS) * 60_000);
+    match (inner.state.strict, inner.state.off_by_unix_ms) {
+        (true, Some(off_by)) => until.min(off_by),
+        _ => until,
+    }
 }
 
 /// Postpone to a picked wall-clock time. Never brings a running postpone or the
@@ -42,10 +48,7 @@ pub(super) fn apply_until(inner: &mut WhenDoneInner, now: Instant, now_unix_ms: 
     if !can_snooze(inner.state.phase) || until_ms <= from {
         return false;
     }
-    let mut until = until_ms.min(now_unix_ms + i64::from(MAX_SNOOZE_MINS) * 60_000);
-    if let (true, Some(off_by)) = (inner.state.strict, inner.state.off_by_unix_ms) {
-        until = until.min(off_by);
-    }
+    let until = capped(inner, now_unix_ms, until_ms);
     hold_until(inner, now, now_unix_ms, until);
     true
 }
