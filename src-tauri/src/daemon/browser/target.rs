@@ -117,17 +117,42 @@ pub fn known_browsers(settings: &Settings) -> Vec<Mine> {
 /// The known profile `wanted` means: its folder, its name, or its name without
 /// the browser's ("Cinnamon" for "Brave Cinnamon"). `app` narrows the search.
 fn find_known<'a>(known: &'a [Mine], app: Option<App>, wanted: &str) -> Option<&'a Mine> {
-    let of_app = || known.iter().filter(|k| app.is_none_or(|a| k.app == a));
     let same = |a: &str| a.eq_ignore_ascii_case(wanted);
-    of_app().find(|k| k.profile.as_deref().is_some_and(same)).filter(|_| app.is_some()).or_else(|| {
-        let mut named = of_app().filter(|k| {
-            k.name.as_deref().is_some_and(|n| same(n) || n.split_once(' ').is_some_and(|(first, rest)| first.eq_ignore_ascii_case(k.app.label()) && same(rest)))
-        });
+    known_of(known, app).find(|k| k.profile.as_deref().is_some_and(same)).filter(|_| app.is_some()).or_else(|| {
+        let mut named = named_like(known, app, wanted);
         match (named.next(), named.next()) {
             (Some(only), None) => Some(only),
             _ => None,
         }
     })
+}
+
+fn known_of<'a>(known: &'a [Mine], app: Option<App>) -> impl Iterator<Item = &'a Mine> {
+    known.iter().filter(move |k| app.is_none_or(|a| k.app == a))
+}
+
+/// The profiles whose name is `wanted`, with or without the browser's own name in front.
+fn named_like<'a>(known: &'a [Mine], app: Option<App>, wanted: &str) -> impl Iterator<Item = &'a Mine> {
+    let wanted = wanted.to_string();
+    let same = move |a: &str| a.eq_ignore_ascii_case(&wanted);
+    known_of(known, app).filter(move |k| {
+        k.name.as_deref().is_some_and(|n| same(n) || n.split_once(' ').is_some_and(|(first, rest)| first.eq_ignore_ascii_case(k.app.label()) && same(rest)))
+    })
+}
+
+/// Why `wanted` named nothing although browsers have it: with no `app` given, two
+/// browsers share the name (or a folder such as "Profile 1"). Said as that, not as
+/// "no such profile".
+fn ambiguous_in(known: &[Mine], app: Option<App>, wanted: &str) -> Option<String> {
+    if app.is_some() {
+        return None;
+    }
+    let mut hits: Vec<&Mine> = named_like(known, None, wanted).collect();
+    hits.extend(known.iter().filter(|k| k.profile.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(wanted))));
+    let mut apps: Vec<&str> = hits.iter().map(|k| k.app.key()).collect();
+    apps.sort_unstable();
+    apps.dedup();
+    (apps.len() > 1).then(|| format!("\"{wanted}\" is a profile in more than one browser ({}): say which with `app`", apps.join(", ")))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -194,7 +219,10 @@ impl Target {
                 let mine = match args["profile"].as_str().map(str::trim).filter(|p| !p.is_empty()) {
                     Some(wanted) => match find_known(known, asked, wanted) {
                         Some(found) => found.clone(),
-                        None => Mine { app, profile: Some(wanted.to_string()), name: None },
+                        None => match ambiguous_in(known, asked, wanted) {
+                            Some(why) => return Err(why),
+                            None => Mine { app, profile: Some(wanted.to_string()), name: None },
+                        },
                     },
                     // A folder belongs to one browser, so another app does not inherit it.
                     None if app == fallback.app => fallback.clone(),
@@ -430,6 +458,18 @@ mod tests {
         assert!(asked.same_browser(&current), "a switch would close the page the chat has open");
         assert!(!asked.same_browser(&Target::Mine(mine(App::Brave, Some("Profile 8")))));
         assert!(!asked.same_browser(&Target::Own));
+    }
+
+    #[test]
+    fn a_name_two_browsers_share_asks_which_instead_of_claiming_no_such_profile() {
+        let known = [named(App::Brave, "Profile 1", "Work"), named(App::Chrome, "Profile 1", "Work")];
+        let fallback = mine(App::Brave, None);
+        for wanted in ["Work", "Profile 1"] {
+            let err = Target::parse_request(&json!({"target": "mine", "profile": wanted}), &fallback, &known).unwrap_err();
+            assert!(err.contains("more than one browser") && err.contains("brave") && err.contains("chrome"), "{wanted}: {err}");
+        }
+        let with_app = Target::parse_request(&json!({"target": "mine", "app": "chrome", "profile": "Work"}), &fallback, &known);
+        assert_eq!(with_app, Ok(Request::Set(Target::Mine(known[1].clone()))), "naming the app settles it");
     }
 
     #[test]

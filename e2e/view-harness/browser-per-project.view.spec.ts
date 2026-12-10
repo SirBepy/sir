@@ -109,3 +109,5 @@ test.describe("view-harness / browser per project", () => {
     await capture(page.locator("#rail .ps-group").first(), "browser-rail-group");
   });
 });
+
+// Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.

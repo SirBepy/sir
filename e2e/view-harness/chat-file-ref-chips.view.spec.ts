@@ -61,3 +61,5 @@ test("clicking a chip for a dot-folder path written in prose opens that exact pa
   await expect.poll(async () => (await opens()).length).toBe(1);
   expect((await opens())[0]!.args).toEqual({ path: "C:\\Users\\tecno\\.claude\\settings.json", line: null });
 });
+
+// Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.

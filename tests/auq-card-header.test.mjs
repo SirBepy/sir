@@ -263,6 +263,25 @@ describe("a card that is gone before its page is looked up", () => {
   });
 });
 
+describe("two cards looking up their page at once", () => {
+  it("lets only the newest one open its page", async () => {
+    const answers = [];
+    invokeMock.mockImplementation((cmd) => (cmd === "list_previews" ? new Promise((r) => answers.push(r)) : Promise.resolve([])));
+    const { withOpenableSlug } = await import("../src/views/sessions/permission-modal/linked-page.ts");
+    card({ id: "second" });
+    const first = vi.fn();
+    const second = vi.fn();
+    withOpenableSlug("asker", "own-page", "card-page", first);
+    withOpenableSlug("asker", "other-page", "card-two", second);
+    // The older lookup is the slow one and lands last.
+    answers[1]([]);
+    answers[0]([]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledWith("card-two");
+  });
+});
+
 describe("several chats asking", () => {
   const CHIPS = [
     { askerId: "main", label: "Main chat", count: 1, isMain: true, active: false, task: "Answer draft" },

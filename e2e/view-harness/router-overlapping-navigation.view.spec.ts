@@ -135,3 +135,5 @@ test("a render that settles after it timed out neither takes over the teardown s
   expect(result.hash).toBe("#current-view");
   expect(result.afterNext).toEqual(["late", "current"]);
 });
+
+// Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.

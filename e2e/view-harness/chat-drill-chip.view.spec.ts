@@ -198,3 +198,5 @@ test("drill card body gets the bubble's markdown styling", async ({ page }) => {
   expect(m.overflowsX).toBe(false);
   await page.screenshot({ path: `${SHOTS}/drill-card-markdown.png` });
 });
+
+// Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.

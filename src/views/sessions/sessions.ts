@@ -3,6 +3,7 @@ import { template, detachedTemplate } from "./template";
 import { invoke } from "../../shared/ipc";
 import type { PreviewMeta } from "../../types/ipc.generated";
 import { PREVIEW_OPEN_EVENT } from "../../shared/chat/chat-preview-card";
+import { pickPreview } from "./preview-pick";
 import { DRAFT_OPEN_EVENT } from "../../shared/chat/chat-draft-card";
 import { isTodoRefClick } from "../../shared/chat/chat-click-handlers";
 import { inCardTranscript } from "./chat-dashboard/chat-card-transcript";
@@ -171,10 +172,9 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
       try {
         // Scoped to the chat in view so a mirrored chat's card resolves against
         // its host's store (the local one holds none of its previews).
-        const newest = (list: PreviewMeta[]): string | undefined =>
-          // Newest match wins: a same-slug re-push replaces in place, but a
-          // stale entry can still be listed while the fresh one is written.
-          (Array.isArray(list) ? list : []).filter((m) => m.slug === slug).pop()?.id;
+        // Newest match wins (the list is newest first): a same-slug re-push replaces
+        // in place, but a stale entry can still be listed while the fresh one is written.
+        const newest = (list: PreviewMeta[]): string | undefined => pickPreview(list, slug)?.id;
         const sid = getSelectedSessionId();
         id = newest(await invoke<PreviewMeta[]>("list_previews", { sessionId: sid }));
         // A card shown in a pane that is not the selected chat resolves

@@ -7,6 +7,7 @@ import { invoke } from "../../../shared/ipc";
 import { buildPreviewDocumentHtml } from "../preview-panel-document";
 import { scopeRoot } from "../shared-mockup-scope";
 import { HOST_ID } from "./host";
+import { pickPreview } from "../preview-pick";
 import type { PreviewMeta, PreviewSnapshot } from "../../../types/ipc.generated";
 
 export function linkedPageHtml(slug: string | undefined): string {
@@ -32,12 +33,12 @@ interface Staged {
 async function pageFinder(sessionId: string | undefined): Promise<(slug: string) => PreviewMeta | undefined> {
   const scope = scopeRoot(sessionId ?? null);
   const list = await invoke<PreviewMeta[]>("list_previews", { sessionId: scope }, { background: true });
-  return (wanted) => {
-    const all = (Array.isArray(list) ? list : []).filter((p) => p.slug === wanted);
-    // Two chats of one family can use the same slug: the asker's own page wins.
-    return all.filter((p) => p.session_id === sessionId).pop() ?? all.pop();
-  };
+  // Two chats of one family can use the same slug: the asker's own page wins.
+  return (wanted) => pickPreview(list, wanted, sessionId);
 }
+
+/** The newest `withOpenableSlug` call: an answer from an older one is for a card that is gone. */
+let latestOpen = 0;
 
 /** Hands `open` the page a card opens by itself: the first question's own if the
  *  chat did push it, else the card's. Only a question that names one needs a lookup. */
@@ -45,10 +46,12 @@ export function withOpenableSlug(sessionId: string | undefined, own: unknown, ca
   const named = questionSlug(own, card);
   if (named === card || !card) return open(named);
   const host = document.getElementById(HOST_ID);
+  const mine = ++latestOpen;
   void pageFinder(sessionId)
     .then((find) => (find(named!) ? named : card), () => card)
-    // On a slow link the card can be answered, minimized or replaced by now.
-    .then((slug) => { if (host?.isConnected && host.querySelector(".prompt-card")) open(slug); });
+    // On a slow link the card can be answered, minimized or replaced by now, and a newer card's
+    // own lookup must not be overtaken by this older one's page.
+    .then((slug) => { if (mine === latestOpen && host?.isConnected && host.querySelector(".prompt-card")) open(slug); });
 }
 
 export function createLinkedPages(sessionId: string | undefined, cardSlug: string | undefined) {

@@ -319,3 +319,5 @@ test("a step too long for one line wraps beside its icon, not under it", async (
   expect(Math.abs(label.y - icon.y)).toBeLessThan(4);
   await capture(page.locator("#session-pane .todo-checklist"), "plan-long-step-wrap");
 });
+
+// Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.

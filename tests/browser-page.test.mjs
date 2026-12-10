@@ -98,6 +98,27 @@ describe("Claude's browser section", () => {
     dispose();
   });
 
+  it("reads the browser status again when the window is focused, so new profiles show without reopening", async () => {
+    const { root, dispose } = await mountMine();
+    expect(api.browserStatus).toHaveBeenCalledTimes(1);
+    expect(root.textContent).not.toContain("Brave Third");
+    const third = { id: "brave/Profile 9", app: "brave", name: "Brave Third", browserName: "Brave Third", connected: true };
+    api.browserStatus.mockResolvedValueOnce({ running: false, browsers: [...ROWS, third], extensionDir: "C:/app/_up_/browser-extension" });
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(api.browserStatus).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("Brave Third");
+    // A failed read keeps what is shown, and a closed page stops listening.
+    api.browserStatus.mockRejectedValueOnce(new Error("daemon away"));
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(root.textContent).toContain("Brave Third");
+    dispose();
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(api.browserStatus).toHaveBeenCalledTimes(3);
+  });
+
   it("is absent on the phone, where the window would open on the PC", async () => {
     remote = true;
     const { root, dispose } = await mount();

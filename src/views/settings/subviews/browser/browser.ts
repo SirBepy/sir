@@ -37,11 +37,21 @@ export async function renderBrowserView(root: HTMLElement): Promise<() => void> 
   const draw = () => render(template(browser, state), root);
   draw();
   if (isRemote()) return () => {};
-  void loadBrowserState().then((loaded) => {
-    if (left) return;
-    state = loaded;
-    draw();
-  });
+  let savePending = false;
+  const refresh = () => {
+    // A name still being typed is not redrawn under the cursor.
+    if (savePending || root.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
+    void loadBrowserState().then((loaded) => {
+      if (left) return;
+      // loadBrowserState answers "no rows" for a failed call too, which must not blank a list already shown.
+      if (state.rows?.length && !loaded.rows?.length) return;
+      state = loaded;
+      draw();
+    });
+  };
+  refresh();
+  // New profiles and connected dots show up when Joe comes back from setting them up.
+  window.addEventListener("focus", refresh);
   // The info icons only show their text once this is wired.
   attachTooltips(document.body, { placement: "above" });
 
@@ -66,7 +76,6 @@ export async function renderBrowserView(root: HTMLElement): Promise<() => void> 
   // A text field's change event waits for blur, so typing a name and
   // refreshing straight away lost it; save shortly after the last keystroke.
   let typing: ReturnType<typeof setTimeout> | undefined;
-  let savePending = false;
   const onInput = (e: Event) => {
     if (!isName(e.target)) return;
     clearTimeout(typing);
@@ -80,6 +89,7 @@ export async function renderBrowserView(root: HTMLElement): Promise<() => void> 
 
   return () => {
     left = true;
+    window.removeEventListener("focus", refresh);
     clearTimeout(typing);
     // Leaving within the debounce window must not drop the edit; persist reads
     // the field synchronously, so it still sees the DOM at teardown.
