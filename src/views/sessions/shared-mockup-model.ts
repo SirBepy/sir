@@ -27,9 +27,10 @@ export interface OwnerChip {
 export const SHELL_ID = "shell";
 
 /** The chips in the row: the "Page" entry (the shell's own controls) first when
- *  the page has any, then chats with controls first, in the order their first part
- *  was added, then dashed ones. A finished sub that never wrote anything is left
- *  out: it has nothing to add and would only be noise. */
+ *  the page has any, then chats that wrote a part on THIS page, those with controls
+ *  first (in the order their first part was added), then part authors with none
+ *  (dashed). A sub that wrote nothing here gets no chip, however many subs the
+ *  main chat has; `subs` only supplies a current display name. */
 export function ownerChips(shared: SharedMockup, subs: readonly RowSub[]): OwnerChip[] {
   const byId = new Map<string, OwnerChip>();
   for (const part of shared.parts) {
@@ -40,9 +41,6 @@ export function ownerChips(shared: SharedMockup, subs: readonly RowSub[]): Owner
       byId.set(chip.id, chip);
     }
     for (const control of part.controls) chip.controls.push({ partId: part.id, control });
-  }
-  for (const sub of subs) {
-    if (!byId.has(sub.id) && sub.kind !== "finished") byId.set(sub.id, { id: sub.id, name: sub.name, controls: [] });
   }
   const all = [...byId.values()];
   const page: OwnerChip[] = shared.controls?.length

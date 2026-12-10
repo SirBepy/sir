@@ -1,3 +1,4 @@
+// Reviewed 2026-12-10 (the row lists only a page's authors: subs that wrote nothing get no chip, a page with no authors has no row): updated and passing.
 // Reviewed 2026-12-06 (the phone chat's controls: one bottom sheet, no FAB, the chat heads' buttons in a bottom bar, the desktop model chip in the statusline): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-05 (every put-away asks first, and the phone can reopen a put-away main chat): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.
@@ -106,16 +107,19 @@ test.describe("view-harness / shared mockup", () => {
     await expect(row.locator(".ph-tree-structure")).toBeVisible();
     await expect(row).not.toContainText("Showing");
     await expect(chip(page, "sub-hero")).toBeEnabled();
-    await expect(chip(page, "sub-skills")).toHaveClass(/idle/);
-    await expect(chip(page, "sub-footer")).toHaveClass(/idle/);
+    // Subs that wrote nothing on this page get no chip at all.
+    await expect(chip(page, "sub-skills")).toHaveCount(0);
+    await expect(chip(page, "sub-footer")).toHaveCount(0);
+    await expect(row.locator(".pvs-chip")).toHaveCount(2);
     // The ring around each avatar is the sub's state (working: yellow ring).
     await expect(chip(page, "sub-hero").locator(".avatar-ring")).toBeVisible();
     await expect(page.locator(`${PANEL} .pv-kind`)).toContainText("Shared");
     await capture(page.locator(PANEL), "shared-mockup-row");
   });
 
-  test("a dashed chip does nothing when clicked", async ({ page }) => {
-    await openShared(page);
+  test("a part author with no controls is a dashed chip that does nothing when clicked", async ({ page }) => {
+    await openShared(page, snapshot([part("header", "sub-hero", "Hero header", HERO_CONTROLS), part("skills", "sub-skills", "Skills", [])], 2));
+    await expect(chip(page, "sub-skills")).toHaveClass(/idle/);
     await chip(page, "sub-skills").click();
     await expect(pop(page)).toHaveCount(0);
   });
@@ -204,7 +208,7 @@ test.describe("view-harness / shared mockup", () => {
 
   test("a sub adding controls later puts a 'new' dot on its chip, opens nothing, and the dot goes once looked at", async ({ page }) => {
     await openShared(page);
-    await expect(chip(page, "sub-skills")).toHaveClass(/idle/);
+    await expect(chip(page, "sub-skills")).toHaveCount(0);
     const next = snapshot([
       part("header", "sub-hero", "Hero header", HERO_CONTROLS),
       part("contact", "sub-contact", "Contact", CONTACT_CONTROLS),

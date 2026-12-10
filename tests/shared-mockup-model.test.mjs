@@ -9,20 +9,26 @@ const part = (id, owner, controls) => ({ id, owner_session_id: owner, owner_name
 const shared = (parts) => ({ owner_session_id: "main", shell: "", parts });
 
 describe("ownerChips", () => {
-  it("puts subs with controls first and a running sub that added nothing last, dashed", () => {
+  it("lists only the subs that wrote a part on this page, never the rest of the main chat's subs", () => {
     const subs = [
       { id: "s-skills", name: "Skills", kind: "working" },
       { id: "s-hero", name: "Hero", kind: "asking" },
+      { id: "done-empty", name: "A", kind: "finished" },
     ];
     const chips = ownerChips(shared([part("header", "s-hero", [select, sw])]), subs);
-    expect(chips.map((c) => [c.id, c.controls.length])).toEqual([["s-hero", 2], ["s-skills", 0]]);
+    expect(chips.map((c) => [c.id, c.controls.length])).toEqual([["s-hero", 2]]);
     expect(chips[0].name).toBe("Hero");
   });
 
-  it("leaves a finished sub out when it never wrote a part, keeps one that did", () => {
-    const subs = [{ id: "done-empty", name: "A", kind: "finished" }, { id: "done-wrote", name: "B", kind: "finished" }];
-    const chips = ownerChips(shared([part("p", "done-wrote", [sw])]), subs);
-    expect(chips.map((c) => c.id)).toEqual(["done-wrote"]);
+  it("is empty with no authors and no page controls, however many subs exist", () => {
+    const subs = Array.from({ length: 14 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, kind: "working" }));
+    expect(ownerChips(shared([]), subs)).toEqual([]);
+  });
+
+  it("three authors give three chips, controls first, a controls-less author last", () => {
+    const subs = [{ id: "x", name: "X", kind: "working" }, { id: "a", name: "A", kind: "working" }];
+    const chips = ownerChips(shared([part("p1", "a", []), part("p2", "b", [sw]), part("p3", "c", [select])]), subs);
+    expect(chips.map((c) => c.id)).toEqual(["b", "c", "a"]);
   });
 
   it("merges two parts of one sub into one chip and keeps each control's part", () => {

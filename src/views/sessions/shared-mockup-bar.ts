@@ -143,7 +143,12 @@ export class SharedBar {
   }
 
   private drawStrip(): void {
-    this.strip.hidden = false;
+    // No authors on this page: no row at all, not an empty icon.
+    this.strip.hidden = this.chips.length === 0;
+    if (this.chips.length === 0) {
+      this.strip.replaceChildren();
+      return;
+    }
     const chips = this.chips.map((c) => {
       const tag = ownerTag(c.id);
       const dot = c.id === SHELL_ID ? `<i class="ph ph-layout pvs-page-icon"></i>` : tag?.avatarHtml ?? `<span class="sub-dot pvs-dot">${chatKindGlyphHtml(c.id, c.name, true)}</span>`;
