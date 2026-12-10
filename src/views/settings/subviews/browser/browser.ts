@@ -38,11 +38,13 @@ export async function renderBrowserView(root: HTMLElement): Promise<() => void> 
   draw();
   if (isRemote()) return () => {};
   let savePending = false;
+  // A name still being typed is not redrawn under the cursor.
+  const typingNow = () => savePending || (root.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement);
   const refresh = () => {
-    // A name still being typed is not redrawn under the cursor.
-    if (savePending || root.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
+    if (typingNow()) return;
     void loadBrowserState().then((loaded) => {
-      if (left) return;
+      // Re-checked: the field can be focused while the load is in flight.
+      if (left || typingNow()) return;
       // loadBrowserState answers "no rows" for a failed call too, which must not blank a list already shown.
       if (state.rows?.length && !loaded.rows?.length) return;
       state = loaded;

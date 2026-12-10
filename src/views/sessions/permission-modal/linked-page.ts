@@ -44,9 +44,10 @@ let latestOpen = 0;
  *  chat did push it, else the card's. Only a question that names one needs a lookup. */
 export function withOpenableSlug(sessionId: string | undefined, own: unknown, card: string | undefined, open: (slug: string | undefined) => void): void {
   const named = questionSlug(own, card);
+  // Counted before the synchronous exit too: a card that opens at once still outdates an older lookup.
+  const mine = ++latestOpen;
   if (named === card || !card) return open(named);
   const host = document.getElementById(HOST_ID);
-  const mine = ++latestOpen;
   void pageFinder(sessionId)
     .then((find) => (find(named!) ? named : card), () => card)
     // On a slow link the card can be answered, minimized or replaced by now, and a newer card's

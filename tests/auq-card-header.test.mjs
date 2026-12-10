@@ -280,6 +280,21 @@ describe("two cards looking up their page at once", () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledWith("card-two");
   });
+
+  it("a newer card that opens at once also outdates an older pending lookup", async () => {
+    const answers = [];
+    invokeMock.mockImplementation((cmd) => (cmd === "list_previews" ? new Promise((r) => answers.push(r)) : Promise.resolve([])));
+    const { withOpenableSlug } = await import("../src/views/sessions/permission-modal/linked-page.ts");
+    card({ id: "second" });
+    const first = vi.fn();
+    const second = vi.fn();
+    withOpenableSlug("asker", "own-page", "card-page", first);
+    withOpenableSlug("asker", undefined, undefined, second);
+    answers[0]([]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(second).toHaveBeenCalled();
+    expect(first).not.toHaveBeenCalled();
+  });
 });
 
 describe("several chats asking", () => {
