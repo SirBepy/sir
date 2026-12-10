@@ -450,6 +450,39 @@ mod tests {
     }
 
     #[test]
+    fn a_card_past_the_limit_never_covers_a_row_whose_source_was_dropped() {
+        // The page's `covers` lists row keys only; a send folded into a row rides in `sources`
+        // under its own key. Dropping one must not hide a row that is still covered, and a
+        // dropped row's key must leave `covers` so the Feed lists it again.
+        let long = |n: usize| "x".repeat(n);
+        let src = |key: &str, at: i64, pad: usize| json!({"key": key, "at": at, "draftBody": long(pad)});
+        // Folded sends heaviest, the row itself and its sibling light.
+        let mut folded_heavy = RecapCard {
+            covers: vec!["row1".into(), "row2".into()],
+            sources: vec![src("fold-a", 1, CARD_BYTES), src("row1", 2, 10), src("fold-b", 3, CARD_BYTES / 2), src("row2", 4, 10)],
+            ..RecapCard::default()
+        };
+        fit(&mut folded_heavy);
+        let kept = |c: &RecapCard| -> Vec<String> { c.sources.iter().filter_map(|s| s["key"].as_str().map(String::from)).collect() };
+        for k in &folded_heavy.covers {
+            assert!(kept(&folded_heavy).contains(k), "covered {k} has no kept source: {:?}", kept(&folded_heavy));
+        }
+        assert_eq!(folded_heavy.covers, ["row1", "row2"], "a dropped folded send is no covered row, so nothing is hidden");
+
+        // The row itself heaviest, its folded send kept: the row is listed again, not hidden.
+        let mut row_heavy = RecapCard {
+            covers: vec!["row1".into(), "row2".into()],
+            sources: vec![src("row1", 1, CARD_BYTES), src("fold-a", 2, 10), src("row2", 3, 10)],
+            ..RecapCard::default()
+        };
+        fit(&mut row_heavy);
+        assert_eq!(row_heavy.covers, ["row2"]);
+        for k in &row_heavy.covers {
+            assert!(kept(&row_heavy).contains(k), "covered {k} has no kept source");
+        }
+    }
+
+    #[test]
     fn a_reply_that_places_nothing_is_a_failure() {
         let rows = [row("a", 1, "A")];
         for reply in ["", "no json here", "{}", r#"{"read":[],"settled":[]}"#, r#"{"read":[{"messages":[7]}]}"#, "{not json}"] {
