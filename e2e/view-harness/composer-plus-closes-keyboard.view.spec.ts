@@ -1,0 +1,38 @@
+import { expect, test } from "@playwright/test";
+import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// asserts: src/shared/chat/composer-field.ts
+// On a phone, the "+" taps with the keyboard up: the field keeps focus through the press so the
+// click can blur it (that is what closes Android's keyboard), and the draft stays.
+
+test("phone composer: tapping + with the field focused blurs the field and keeps the draft", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const sess =sessionInstance({ busy: false, awaiting: "done" });
+  await mountViewPhone(page, {
+    view: "sessions",
+    invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [sess], get_active_sessions: [sess] },
+  });
+  await page.locator("#sessions-list li[data-session-id]").first().click();
+  const ta = page.locator("#session-pane .session-composer .composer-textarea").first();
+  await ta.waitFor();
+  await ta.click();
+  await ta.fill("my draft");
+
+  const plus = page.locator("#session-pane .session-composer .composer-plus:visible").first();
+  const box = (await plus.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // The press must not steal focus: a blur() after focus already left has nothing to hide.
+  expect(await page.evaluate(() => document.activeElement?.matches("textarea"))).toBe(true);
+  await page.mouse.up();
+
+  await expect(page.locator(".msheet.composer-menu-popover")).toHaveCount(1);
+  expect(await page.evaluate(() => document.activeElement?.matches("textarea"))).toBe(false);
+  await expect(ta).toHaveValue("my draft");
+
+  await page.locator(".msheet-dim").click({ position: { x: 20, y: 20 } });
+  await expect(page.locator(".composer-menu-popover")).toHaveCount(0);
+  // Closing the sheet does not bring the keyboard back.
+  expect(await page.evaluate(() => document.activeElement?.matches("textarea"))).toBe(false);
+  await expect(ta).toHaveValue("my draft");
+});

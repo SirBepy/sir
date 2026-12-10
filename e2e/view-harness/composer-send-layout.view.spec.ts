@@ -1,3 +1,4 @@
+// Reviewed 2026-12-10 (phone "+" keeps field focus on press, then blurs it on click): nothing this spec asserts changed; run after the change and it passes.
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 import { test, expect, type Page } from "@playwright/test";
 import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";

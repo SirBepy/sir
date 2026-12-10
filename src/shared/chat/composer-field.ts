@@ -451,7 +451,15 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
   ownFile?.start(projectDir);
 
   const onSendClick = (): void => submit();
-  const onPlusClick = (e: Event): void => openMenu(e.currentTarget as HTMLElement);
+  // A tap that moves focus to the "+" leaves Android's keyboard up (the field is already blurred, so
+  // a later blur() has nothing to hide). Keeping focus in the field until the click lets the click
+  // blur the field itself, which is what closes the keyboard so the phone's sheet is not hidden by it.
+  const onPlusDown = (e: Event): void => { if (isMobileViewport() && document.activeElement === textarea) e.preventDefault(); };
+  const onPlusClick = (e: Event): void => {
+    // Not refocused when the sheet closes: the keyboard returns only when the field is tapped. The draft stays in the value.
+    if (isMobileViewport() && document.activeElement === textarea) textarea.blur();
+    openMenu(e.currentTarget as HTMLElement);
+  };
   const onMicClick = (): void => {
     if (disabled || closedToInput()) return;
     textarea.focus();
@@ -500,7 +508,7 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
   if (!disabled) {
     textarea.addEventListener("beforeinput", onBeforeInput);
     sendBtn?.addEventListener("click", onSendClick);
-    plusBtns.forEach((b) => b.addEventListener("click", onPlusClick));
+    plusBtns.forEach((b) => { b.addEventListener("mousedown", onPlusDown); b.addEventListener("click", onPlusClick); });
     att?.wireInteractive();
     if (opts.external) fileInput?.addEventListener("change", onExternalPick);
     micBtn?.addEventListener("click", onMicClick);
@@ -540,7 +548,7 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
       menu?.close();
       textarea.removeEventListener("beforeinput", onBeforeInput);
       sendBtn?.removeEventListener("click", onSendClick);
-      plusBtns.forEach((b) => b.removeEventListener("click", onPlusClick));
+      plusBtns.forEach((b) => { b.removeEventListener("mousedown", onPlusDown); b.removeEventListener("click", onPlusClick); });
       // The file input keeps its listener: the host may redraw while the native picker is
       // open, and that pick still has to arrive.
       micBtn?.removeEventListener("click", onMicClick);
