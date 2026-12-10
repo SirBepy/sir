@@ -592,8 +592,11 @@ mod tests {
     fn a_chat_past_the_compaction_floor_is_not_frozen_at_15_minutes_and_one_under_it_is() {
         use super::super::compaction::{IDLE_COMPACT_AFTER, IDLE_FLOOR_TOKENS};
         let quiet = IDLE_FREEZE_AFTER;
-        let big = compaction_facts(IDLE_FLOOR_TOKENS, quiet);
-        let small = compaction_facts(IDLE_FLOOR_TOKENS - 1, quiet);
+        // The compaction's own idle clock stays before its trigger even where a test build shortens IDLE_COMPACT_AFTER
+        // (it is 15 minutes here in a release build, the same as `quiet`).
+        let before_trigger = IDLE_COMPACT_AFTER / 2;
+        let big = compaction_facts(IDLE_FLOOR_TOKENS, before_trigger);
+        let small = compaction_facts(IDLE_FLOOR_TOKENS - 1, before_trigger);
         assert!(!frozen_at(&big, quiet), "idle compaction at 30 minutes still needs its child");
         assert!(frozen_at(&small, quiet), "nothing waits on a chat under the floor");
         // The compaction ran (or was skipped for good) and the chat left the floor: frozen.
