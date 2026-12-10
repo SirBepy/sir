@@ -226,6 +226,19 @@ async fn two_answers_racing_for_one_card_are_logged_once() {
     assert_eq!(entries.iter().map(|e| e.body.as_str()).collect::<Vec<_>>(), ["Sticky"], "the first answer stands");
 }
 
+/// A claim spent on an answer that never reached the log would block the fallback that could log it.
+#[tokio::test]
+async fn a_card_whose_first_answer_was_not_written_can_still_be_recorded_by_its_message() {
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let st = state();
+    sub_of(&st, "rl-main", "rl-sub", "footer sub");
+    post_card(&st, "rl", "rl-sub", json!({})).await;
+    record_card_answer(&st, "rl", &json!("not an object")).await;
+    assert!(read_log("rl-main").is_none());
+    record_card_message(&st, "rl", "<auq-answer id=\"rl\"/>Static").await;
+    assert_eq!(live_bodies(&data_root().unwrap(), "rl-main"), ["Static"]);
+}
+
 /// A log written before the id was recorded has no `Sub:` line and must still read.
 #[test]
 fn an_older_log_without_sub_ids_still_reads() {

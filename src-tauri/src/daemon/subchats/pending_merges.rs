@@ -49,6 +49,35 @@ static FILE_LOCK: Mutex<()> = Mutex::new(());
 /// `after` sub that starts on a base that did not land. Taken only while `FILE_LOCK` is held.
 static UNSAVED: Mutex<Vec<(PathBuf, PendingMerge)>> = Mutex::new(Vec::new());
 
+/// Removals that could not reach the file, with the file each belongs to: a sub whose merge
+/// landed while the file was unreadable (or the write failed) must not come back when it reads
+/// again. Applied by every call that reads the file; a new refusal of the sub cancels its entry.
+/// Taken only while `FILE_LOCK` is held.
+static REMOVED: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+fn removed_here(path: &PathBuf) -> Vec<String> {
+    REMOVED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(p, _)| p == path).map(|(_, s)| s.clone()).collect()
+}
+
+fn note_removed(path: &PathBuf, sub_id: &str) {
+    let mut held = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    if !held.iter().any(|(p, s)| p == path && s == sub_id) {
+        held.push((path.clone(), sub_id.to_string()));
+    }
+}
+
+fn cancel_removal(path: &PathBuf, sub_id: &str) {
+    REMOVED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, s)| !(p == path && s == sub_id));
+}
+
+/// Takes the removals still owed out of `all`; true when that changed it.
+fn apply_removals(path: &PathBuf, all: &mut Vec<PendingMerge>) -> bool {
+    let owed = removed_here(path);
+    let before = all.len();
+    all.retain(|p| !owed.contains(&p.sub_id));
+    all.len() != before
+}
+
 fn file_path() -> Option<PathBuf> {
     let suffix = crate::daemon::instance::instance_suffix();
     crate::settings::paths::data_dir().ok().map(|d| d.join("subchats").join(format!("pending-merges{suffix}.json")))
@@ -105,7 +134,8 @@ fn upsert(all: &mut Vec<PendingMerge>, m: PendingMerge) {
 /// clears them once the file has them. Returns whether `all` changed.
 fn flush_unsaved(path: &PathBuf, all: &mut Vec<PendingMerge>) -> bool {
     let waiting = unsaved_here(path);
-    if waiting.is_empty() {
+    let removed = apply_removals(path, all);
+    if waiting.is_empty() && !removed && removed_here(path).is_empty() {
         return false;
     }
     for m in waiting {
@@ -115,6 +145,7 @@ fn flush_unsaved(path: &PathBuf, all: &mut Vec<PendingMerge>) -> bool {
         return false;
     }
     UNSAVED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| p != path);
+    REMOVED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| p != path);
     true
 }
 
@@ -127,12 +158,16 @@ pub fn all() -> Vec<PendingMerge> {
         Ok(mut all) => {
             flush_unsaved(&path, &mut all);
             // A write that failed again leaves them in memory; they still count here.
+            apply_removals(&path, &mut all);
             for m in unsaved_here(&path) {
                 upsert(&mut all, m);
             }
             all
         }
-        Err(_) => unsaved_here(&path),
+        Err(_) => {
+            let owed = removed_here(&path);
+            unsaved_here(&path).into_iter().filter(|m| !owed.contains(&m.sub_id)).collect()
+        }
     }
 }
 
@@ -151,18 +186,22 @@ pub fn store(sub_id: &str, cause: Cause, files: Vec<String>) {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = file_path() else { return };
     let m = PendingMerge { sub_id: sub_id.to_string(), cause, files, since: chrono::Utc::now().to_rfc3339() };
+    // A new refusal of the sub outranks a removal that was waiting for the file.
+    cancel_removal(&path, sub_id);
     let Some(mut all) = read_for_write(sub_id) else {
         // An earlier refusal of this sub that is still in memory keeps its `since`.
         let since = unsaved_here(&path).into_iter().find(|p| p.sub_id == sub_id).map(|p| p.since);
         keep_unsaved(path, PendingMerge { since: since.unwrap_or(m.since.clone()), ..m });
         return;
     };
+    apply_removals(&path, &mut all);
     for earlier in unsaved_here(&path) {
         upsert(&mut all, earlier);
     }
     upsert(&mut all, m.clone());
     if write_unlocked(&all) {
         UNSAVED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| *p != path);
+        REMOVED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| *p != path);
     } else {
         // The refused write loses nothing already in the file, so only this one is kept back.
         keep_unsaved(path, m);
@@ -179,13 +218,20 @@ pub fn remove(sub_id: &str) -> bool {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = file_path() else { return false };
     let was_unsaved = forget_unsaved(&path, sub_id);
-    let Some(mut all) = read_for_write(sub_id) else { return was_unsaved };
+    let Some(mut all) = read_for_write(sub_id) else {
+        // The file may still hold the entry: owe its removal to the next call that can read it.
+        note_removed(&path, sub_id);
+        return was_unsaved;
+    };
+    apply_removals(&path, &mut all);
     let before = all.len();
     all.retain(|p| p.sub_id != sub_id);
     if all.len() == before {
         return was_unsaved;
     }
-    write_unlocked(&all);
+    if !write_unlocked(&all) {
+        note_removed(&path, sub_id);
+    }
     true
 }
 
@@ -251,6 +297,25 @@ mod tests {
         let on_disk: Vec<PendingMerge> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!((on_disk.len(), on_disk[0].files.clone(), on_disk[0].since.clone()), (1, vec!["a.txt".to_string()], since));
         assert!(remove("pm-late") && !contains("pm-late"));
+    }
+
+    #[test]
+    fn a_removal_made_while_the_file_is_unreadable_is_not_undone_when_it_reads_again() {
+        let _d = TempDataDir::new();
+        let path = file_path().unwrap();
+        store("pm-landed", Cause::DirtyFiles, vec!["a.txt".into()]);
+        store("pm-other", Cause::Refused, vec![]);
+        let on_disk = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        store("pm-landed", Cause::DirtyFiles, vec!["b.txt".into()]);
+        remove("pm-landed");
+        assert!(!contains("pm-landed"));
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, on_disk).unwrap();
+        assert_eq!(all().into_iter().map(|p| p.sub_id).collect::<Vec<_>>(), ["pm-other"], "a merge that landed stays gone");
+        let stored: Vec<PendingMerge> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(stored.len(), 1);
     }
 
     #[test]

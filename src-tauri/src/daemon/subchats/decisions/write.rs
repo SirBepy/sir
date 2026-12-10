@@ -159,6 +159,9 @@ pub(super) struct CardCtx {
     pub(super) who: String,
     pub(super) sub: Option<String>,
     pub(super) questions: Vec<String>,
+    /// The card id this context holds the one record of (see [`claim_card`]), given back by
+    /// [`append_cards`] when nothing was written, so a later path can still record the answer.
+    pub(super) claimed: Option<String>,
 }
 
 /// The question card `request_id` names, if its answer belongs in a log. Not a
@@ -180,7 +183,7 @@ pub(super) async fn card_ctx(state: &Arc<DaemonState>, request_id: &str) -> Opti
         return None;
     }
     let (owner, who, sub) = log_owner(state, asker)?;
-    Some(CardCtx { owner, who, sub, questions: question_texts(&payload) })
+    Some(CardCtx { owner, who, sub, questions: question_texts(&payload), claimed: None })
 }
 
 /// The question texts of a question card's payload.
@@ -223,7 +226,8 @@ fn remote_card_ctx(machine_id: &str, prompt: &Value) -> Option<CardCtx> {
     }
     let sub = prompt["payload"]["session_id"].as_str()?;
     let rec = super::super::remote::records::get(sub).filter(|r| r.machine_id == machine_id && !r.main_id.is_empty())?;
-    if !claim_card(&rec.main_id, &format!("{machine_id}/{}", prompt["id"].as_str()?)) {
+    let card_id = format!("{machine_id}/{}", prompt["id"].as_str()?);
+    if !claim_card(&rec.main_id, &card_id) {
         return None;
     }
     let who = one_line(&rec.name);
@@ -232,6 +236,7 @@ fn remote_card_ctx(machine_id: &str, prompt: &Value) -> Option<CardCtx> {
         who: if who.is_empty() { "sub".to_string() } else { who },
         sub: Some(sub.to_string()),
         questions: question_texts(&prompt["payload"]),
+        claimed: Some(card_id),
     })
 }
 
@@ -242,9 +247,19 @@ fn remote_card_ctx(machine_id: &str, prompt: &Value) -> Option<CardCtx> {
 static RECORDED_CARDS: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
 const RECORDED_CARDS_CAP: usize = 1024;
 
+fn claim_key(owner: &str, card_id: &str) -> String {
+    format!("{}|{owner}|{card_id}", data_root().map(|r| r.display().to_string()).unwrap_or_default())
+}
+
+/// Gives back a claim whose answer was not written, so the card's other path can still log it.
+fn release_card(owner: &str, card_id: &str) {
+    let key = claim_key(owner, card_id);
+    RECORDED_CARDS.lock().unwrap_or_else(|p| p.into_inner()).retain(|k| *k != key);
+}
+
 /// Whether this is the first answer recorded for card `card_id` in `owner`'s log.
 fn claim_card(owner: &str, card_id: &str) -> bool {
-    let key = format!("{}|{owner}|{card_id}", data_root().map(|r| r.display().to_string()).unwrap_or_default());
+    let key = claim_key(owner, card_id);
     let mut seen = RECORDED_CARDS.lock().unwrap_or_else(|p| p.into_inner());
     if seen.contains(&key) {
         return false;
@@ -286,13 +301,22 @@ pub(super) fn answer_pairs(questions: &[String], answers: &Value) -> Vec<(String
 }
 
 pub(super) fn append_cards(ctx: &CardCtx, pairs: Vec<(String, String)>) {
-    let Some(root) = data_root() else { return };
     let items: Vec<NewEntry> = pairs
         .into_iter()
         .map(|(q, a)| NewEntry { sub: ctx.sub.clone(), kind: Kind::Card, who: ctx.who.clone(), question: Some(q), body: a })
         .collect();
-    if let Err(e) = append_in(&root, &ctx.owner, &today(), items) {
-        log::warn!("subchats: could not record a card answer for {}: {e}", ctx.owner);
+    let written = match data_root() {
+        Some(root) if !items.is_empty() => match append_in(&root, &ctx.owner, &today(), items) {
+            Ok(ids) => !ids.is_empty(),
+            Err(e) => {
+                log::warn!("subchats: could not record a card answer for {}: {e}", ctx.owner);
+                false
+            }
+        },
+        _ => false,
+    };
+    if let (false, Some(card_id)) = (written, ctx.claimed.as_deref()) {
+        release_card(&ctx.owner, card_id);
     }
 }
 
@@ -301,10 +325,11 @@ pub(super) fn append_cards(ctx: &CardCtx, pairs: Vec<(String, String)>) {
 /// record is dropped, because that record is the only place the question text
 /// lives once the card is answered. A Skip never reaches here.
 pub(crate) async fn record_card_answer(state: &Arc<DaemonState>, request_id: &str, answers: &Value) {
-    let Some(ctx) = card_ctx(state, request_id).await else { return };
+    let Some(mut ctx) = card_ctx(state, request_id).await else { return };
     if !claim_card(&ctx.owner, request_id) {
         return;
     }
+    ctx.claimed = Some(request_id.to_string());
     let pairs = answer_pairs(&ctx.questions, answers);
     append_cards(&ctx, pairs);
 }
@@ -313,13 +338,13 @@ pub(crate) async fn record_card_answer(state: &Arc<DaemonState>, request_id: &st
 /// answer message still did (`settle_answered_questions`). The answer is then
 /// only text, so it is recorded as written, under the card's question(s).
 pub(crate) async fn record_card_message(state: &Arc<DaemonState>, request_id: &str, message: &str) {
-    let Some(ctx) = card_ctx(state, request_id).await else { return };
+    let Some(mut ctx) = card_ctx(state, request_id).await else { return };
     let Some(body) = message_answer(request_id, message) else { return };
     if !claim_card(&ctx.owner, request_id) {
         return;
     }
-    let question = ctx.questions.join("
-");
+    ctx.claimed = Some(request_id.to_string());
+    let question = ctx.questions.join("\n");
     append_cards(&ctx, vec![(question, body)]);
 }
 
