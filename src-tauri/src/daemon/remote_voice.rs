@@ -45,7 +45,8 @@ async fn relay_transcribe(browser: WebSocket, stt: Arc<crate::daemon::stt::SttSu
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message as TgMsg;
 
-    stt.on_connect();
+    // Dropped when this future ends or is cancelled, so the count cannot leak.
+    let _live = stt.on_connect();
     // Brief retry so the freshly-spawned sidecar has time to bind its socket.
     let mut sidecar = None;
     for _ in 0..50 {
@@ -63,7 +64,6 @@ async fn relay_transcribe(browser: WebSocket, stt: Arc<crate::daemon::stt::SttSu
     }
     let Some(sidecar) = sidecar else {
         let _ = browser;
-        stt.on_disconnect().await;
         return;
     };
 
@@ -99,5 +99,4 @@ async fn relay_transcribe(browser: WebSocket, stt: Arc<crate::daemon::stt::SttSu
         }
     };
     tokio::select! { _ = up => {}, _ = down => {} }
-    stt.on_disconnect().await;
 }

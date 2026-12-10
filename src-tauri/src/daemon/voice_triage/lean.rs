@@ -1,16 +1,13 @@
 //! One lean call per note (`daemon::lean_call`). The daemon, not the model,
 //! writes the todos and the front matter, after checking what the model claims.
 
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::time::Duration;
 
 use crate::daemon::lean_call::{self, LeanCall};
 
 pub use crate::daemon::lean_call::LeanError as TriageError;
-
-pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use crate::util::BoxFut;
 
 /// Judgment over a transcript, not a rewrite of it, so a step above dictation's
 /// haiku; the effort stays low because the answer is a short JSON object.

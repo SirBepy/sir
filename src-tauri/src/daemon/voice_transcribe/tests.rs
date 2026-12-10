@@ -268,13 +268,99 @@ async fn an_engine_that_cannot_start_never_fails_the_recording() {
     let t = FakeTranscriber::new(vec![unavailable(), unavailable(), unavailable(), unavailable(), spoken("at last")]);
     let c = ctx(t.clone(), Some(f.vault.path().to_path_buf()));
     for _ in 0..4 {
-        assert_eq!(process(&c, &f.received).await, Step::Retry);
+        assert_eq!(process(&c, &f.received).await, Step::Blocked);
     }
     // Four install-level errors are more than MAX_ATTEMPTS, and it is still pending.
     assert_eq!(state_of(&f), "pending");
-    assert_eq!(receipt_of(&f.received.audio).unwrap()["error"], "no python");
+    let receipt = receipt_of(&f.received.audio).unwrap();
+    assert_eq!(receipt["error"], "no python");
+    assert_eq!(receipt["blocked"], "engine unavailable", "the receipt says why it waits");
+    assert!(receipt["attempts"].is_null(), "an engine that never started counts no attempt");
     assert!(matches!(process(&c, &f.received).await, Step::Exported(_)));
     assert_eq!(state_of(&f), "done");
+    let receipt = receipt_of(&f.received.audio).unwrap();
+    assert!(receipt["blocked"].is_null() && receipt["error"].is_null(), "a transcribed recording is no longer blocked");
+}
+
+#[tokio::test]
+async fn a_failure_after_the_engine_returns_clears_the_blocked_mark() {
+    let f = fixture();
+    let t = FakeTranscriber::new(vec![Err(TranscribeError::Unavailable("no sidecar".into())), Err("gpu".into())]);
+    let c = ctx(t, Some(f.vault.path().to_path_buf()));
+    assert_eq!(process(&c, &f.received).await, Step::Blocked);
+    assert_eq!(process(&c, &f.received).await, Step::Retry);
+    let receipt = receipt_of(&f.received.audio).unwrap();
+    assert!(receipt["blocked"].is_null(), "the engine ran, so it is not 'unavailable' any more: {receipt}");
+    assert_eq!(receipt["error"], "gpu");
+}
+
+/// An engine that starts only once `up` is set; `available` tells the worker so.
+struct Switchable {
+    up: AtomicBool,
+    calls: AtomicUsize,
+}
+
+impl Transcriber for Switchable {
+    fn transcribe<'a>(&'a self, _audio: &'a Path, _terms: &'a [String]) -> BoxFut<'a, Outcome1> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let up = self.up.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if up { spoken("finally") } else { Err(TranscribeError::Unavailable("no sidecar".into())) }
+        })
+    }
+
+    fn unavailable(&self) -> Option<String> {
+        (!self.up.load(Ordering::SeqCst)).then(|| "no sidecar".to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_missing_engine_stops_the_retry_loop_until_it_is_reachable() {
+    let (a, b) = (fixture(), fixture());
+    let engine = Arc::new(Switchable { up: AtomicBool::new(false), calls: AtomicUsize::new(0) });
+    let c = Arc::new(ctx_with(engine.clone(), Some(a.vault.path().to_path_buf())));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let worker = spawn_worker(c, rx, tx.clone(), Duration::from_millis(20));
+    tx.send(a.received.clone()).unwrap();
+    tx.send(b.received.clone()).unwrap();
+    // Many retry periods pass: the engine is asked once, not every period, and the
+    // second recording is not even tried.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(engine.calls.load(Ordering::SeqCst), 1, "no retry loop while the engine is missing");
+    assert_eq!(receipt_of(&a.received.audio).unwrap()["blocked"], "engine unavailable");
+    assert_eq!(state_of(&b), "pending");
+    // The engine appears: both recordings go through without a restart.
+    engine.up.store(true, Ordering::SeqCst);
+    for _ in 0..100 {
+        if state_of(&a) == "done" && state_of(&b) == "done" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!((state_of(&a), state_of(&b)), ("done".to_string(), "done".to_string()));
+    worker.abort();
+}
+
+#[tokio::test]
+async fn a_vault_export_that_always_errors_is_counted_and_visible() {
+    let f = fixture();
+    // A file where the vault folder should be: every export fails.
+    let blocker = f.vault.path().join("not-a-folder");
+    std::fs::write(&blocker, "x").unwrap();
+    let t = FakeTranscriber::new(vec![spoken("kept")]);
+    let c = ctx(t.clone(), Some(blocker));
+    assert_eq!(process(&c, &f.received).await, Step::Retry);
+    assert_eq!(state_of(&f), "transcribed", "the text is kept");
+    let receipt = receipt_of(&f.received.audio).unwrap();
+    assert_eq!(receipt["export_attempts"], 1);
+    assert!(receipt["error"].as_str().unwrap().contains("vault"), "the reason is on the receipt: {receipt}");
+    assert_eq!(process(&c, &f.received).await, Step::Retry);
+    assert_eq!(receipt_of(&f.received.audio).unwrap()["export_attempts"], 2);
+    // The vault is fixed: it is exported, with no new transcription, and the error clears.
+    let good = ctx(t.clone(), Some(f.vault.path().to_path_buf()));
+    assert!(matches!(process(&good, &f.received).await, Step::Exported(_)));
+    assert_eq!(t.calls.load(Ordering::SeqCst), 1);
+    assert!(receipt_of(&f.received.audio).unwrap()["error"].is_null());
 }
 
 #[tokio::test]

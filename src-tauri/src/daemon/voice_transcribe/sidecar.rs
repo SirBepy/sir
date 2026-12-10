@@ -81,15 +81,20 @@ pub(super) fn batch_args(
 }
 
 impl Transcriber for SidecarBatch {
+    fn unavailable(&self) -> Option<String> {
+        let dir = SttSupervisor::sidecar_dir_in(&self.app_data);
+        (!dir.join("batch.py").exists()).then(|| {
+            format!("stt-sidecar/batch.py not found at {dir:?} (set CC_STT_SIDECAR_DIR or <app-data>/voice/sidecar-path.txt)")
+        })
+    }
+
     fn transcribe<'a>(&'a self, audio: &'a Path, terms: &'a [String]) -> BoxFut<'a, Result<Transcript, TranscribeError>> {
         Box::pin(async move {
+            if let Some(why) = self.unavailable() {
+                return Err(TranscribeError::Unavailable(why));
+            }
             let dir = SttSupervisor::sidecar_dir_in(&self.app_data);
             let script = dir.join("batch.py");
-            if !script.exists() {
-                return Err(TranscribeError::Unavailable(format!(
-                    "stt-sidecar/batch.py not found at {dir:?} (set CC_STT_SIDECAR_DIR or <app-data>/voice/sidecar-path.txt)"
-                )));
-            }
             let work = self.work_dir();
             std::fs::create_dir_all(&work).map_err(|e| format!("cannot create {}: {e}", work.display()))?;
             let stem = audio.file_stem().and_then(|s| s.to_str()).unwrap_or("recording");

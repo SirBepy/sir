@@ -101,7 +101,7 @@ static TRANSCRIPTION_HOOK: OnceLock<Hook> = OnceLock::new();
 /// R5 installs its queue here. Called once per verified recording, after the
 /// receipt is on disk, while the upload lock is held and the phone's call waits,
 /// so a hook must only enqueue (spawn or send) and return at once; a recording that arrived before the hook existed is
-/// found again by `pending_transcriptions`.
+/// found again by `unfinished_transcriptions`.
 pub fn set_transcription_hook(hook: impl Fn(&Received) + Send + Sync + 'static) -> bool {
     TRANSCRIPTION_HOOK.set(Box::new(hook)).is_ok()
 }
@@ -250,7 +250,9 @@ impl UploadStore {
     }
 
     /// Verified recordings whose transcription has not been taken yet, oldest
-    /// first. The pending-only view; start-up uses `unfinished_transcriptions`.
+    /// first. The pending-only view; start-up uses `unfinished_transcriptions`,
+    /// so only the tests ask for this one.
+    #[cfg(test)]
     pub fn pending_transcriptions(&self) -> Vec<Received> {
         self.receipts_in(&["pending"])
     }

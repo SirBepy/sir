@@ -7,6 +7,10 @@ pub mod supervisor_client;
 pub mod text;
 pub mod time;
 
+/// A boxed, owned future: the shape the engine seams (voice triage, voice
+/// transcription, sleep-when-done) hand back so a test can swap in a stub.
+pub type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
 /// True in a `cargo tauri dev` / debug build, the one meaning of "dev build" the
 /// visible markers share (tray icon, window title and taskbar icon). The
 /// autostart guard in `bootstrap.rs` is deliberately a wider test that also

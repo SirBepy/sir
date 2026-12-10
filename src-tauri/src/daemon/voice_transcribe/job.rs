@@ -4,9 +4,7 @@
 //! the vault), or `failed` after `MAX_ATTEMPTS` errors. Every step re-reads the
 //! receipt, so a duplicate queue entry or a restart repeats nothing.
 
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +14,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use super::vault::{self, Note};
 use crate::daemon::voice_upload::store::{receipt_of, update_receipt, write_file_atomic, Received};
 
-pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use crate::util::BoxFut;
 
 pub struct Transcript {
     pub text: String,
@@ -47,7 +45,17 @@ impl From<&str> for TranscribeError {
 pub trait Transcriber: Send + Sync {
     /// The text of `audio`. `terms` are extra vocabulary (the vault Glossary).
     fn transcribe<'a>(&'a self, audio: &'a Path, terms: &'a [String]) -> BoxFut<'a, Result<Transcript, TranscribeError>>;
+
+    /// Why the engine cannot start right now, or `None` when it can. A cheap check
+    /// (no process is run): the worker uses it to wait for a missing engine without
+    /// retrying every recording on a timer.
+    fn unavailable(&self) -> Option<String> {
+        None
+    }
 }
+
+/// What a receipt says (`blocked`) while the engine is missing.
+pub const BLOCKED_ENGINE: &str = "engine unavailable";
 
 /// Errors in a row before a recording is marked `failed` and left alone.
 pub const MAX_ATTEMPTS: u64 = 3;
@@ -73,6 +81,9 @@ pub enum Step {
     NoVault,
     /// An error that may pass; the recording is queued again after a delay.
     Retry,
+    /// The engine cannot start (the receipt says so): the recording waits until
+    /// the worker finds the engine reachable, with no timer retry.
+    Blocked,
     /// Failed `MAX_ATTEMPTS` times; the receipt says `failed`.
     Failed,
 }
@@ -112,7 +123,7 @@ async fn transcribe_step(ctx: &JobCtx, r: &Received, receipt: &Value) -> Result<
             let saved = write_file_atomic(&text_path(&r.audio), t.text.as_bytes()).and_then(|_| {
                 update_receipt(
                     &r.audio,
-                    &json!({"transcription": "transcribed", "language": t.language, "error": null}),
+                    &json!({"transcription": "transcribed", "language": t.language, "error": null, "blocked": null}),
                 )
             });
             match saved {
@@ -122,9 +133,9 @@ async fn transcribe_step(ctx: &JobCtx, r: &Received, receipt: &Value) -> Result<
         }
         Err(TranscribeError::Failed(e)) => Err(record_failure(r, receipt, &e)),
         Err(TranscribeError::Unavailable(e)) => {
-            log::warn!("voice transcribe: engine unavailable for {}: {e}", r.recording_id);
-            let _ = update_receipt(&r.audio, &json!({"error": e}));
-            Err(Step::Retry)
+            log::warn!("voice transcribe: engine unavailable for {}: {e}; waiting for it", r.recording_id);
+            let _ = update_receipt(&r.audio, &json!({"error": e, "blocked": BLOCKED_ENGINE}));
+            Err(Step::Blocked)
         }
     }
 }
@@ -133,10 +144,11 @@ fn record_failure(r: &Received, receipt: &Value, why: &str) -> Step {
     let attempts = receipt["attempts"].as_u64().unwrap_or(0) + 1;
     log::warn!("voice transcribe: {} failed (attempt {attempts}): {why}", r.recording_id);
     if attempts >= MAX_ATTEMPTS {
-        let _ = update_receipt(&r.audio, &json!({"transcription": "failed", "attempts": attempts, "error": why}));
+        let _ = update_receipt(&r.audio, &json!({"transcription": "failed", "attempts": attempts, "error": why, "blocked": null}));
         Step::Failed
     } else {
-        let _ = update_receipt(&r.audio, &json!({"attempts": attempts, "error": why}));
+        // The engine ran this time, so an earlier "engine unavailable" is stale.
+        let _ = update_receipt(&r.audio, &json!({"attempts": attempts, "error": why, "blocked": null}));
         Step::Retry
     }
 }
@@ -148,6 +160,7 @@ fn export_step(ctx: &JobCtx, r: &Received, text: &str, language: Option<&str>) -
     }
     let Some(vault) = (ctx.vault)() else {
         log::warn!("voice transcribe: no vault to write {} to; it waits", r.recording_id);
+        let _ = update_receipt(&r.audio, &json!({"error": "no vault folder found to write the note to"}));
         return Step::NoVault;
     };
     let note = Note {
@@ -166,21 +179,31 @@ fn export_step(ctx: &JobCtx, r: &Received, text: &str, language: Option<&str>) -
             // a duplicate. Nothing else runs between the write and this update.
             if let Err(e) = update_receipt(
                 &r.audio,
-                &json!({"transcription": "done", "vault_note": path.to_string_lossy()}),
+                &json!({"transcription": "done", "vault_note": path.to_string_lossy(), "error": null}),
             ) {
                 log::warn!("voice transcribe: note written but the receipt update failed: {e}");
             }
             Step::Exported(path)
         }
         Err(e) => {
-            log::warn!("voice transcribe: vault write failed for {}: {e}", r.recording_id);
+            // Counted and kept on the receipt so a vault that never works is visible,
+            // but never a limit: the text is saved, and Joe fixing the folder is the cure.
+            let export_attempts = receipt_of(&r.audio).map_or(0, |v| v["export_attempts"].as_u64().unwrap_or(0)) + 1;
+            log::warn!("voice transcribe: vault write failed for {} (try {export_attempts}): {e}", r.recording_id);
+            let _ = update_receipt(
+                &r.audio,
+                &json!({"export_attempts": export_attempts, "error": format!("vault write failed: {e}")}),
+            );
             Step::Retry
         }
     }
 }
 
 /// One job at a time, in arrival order. A recording that needs another try is
-/// put back on the queue after `retry_delay`.
+/// put back on the queue after `retry_delay`. While the engine cannot start, the
+/// recordings that need it are parked, not retried on a timer: every `retry_delay`
+/// the worker only asks the engine whether it is reachable again, and queues them
+/// all when it is.
 pub fn spawn_worker(
     ctx: Arc<JobCtx>,
     mut rx: UnboundedReceiver<Received>,
@@ -188,7 +211,32 @@ pub fn spawn_worker(
     retry_delay: Duration,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        while let Some(r) = rx.recv().await {
+        let mut parked: Vec<Received> = Vec::new();
+        let mut probe = tokio::time::interval(retry_delay);
+        probe.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            let r = tokio::select! {
+                got = rx.recv() => match got {
+                    Some(r) => r,
+                    None => break,
+                },
+                _ = probe.tick(), if !parked.is_empty() => {
+                    if ctx.transcriber.unavailable().is_none() {
+                        log::info!("voice transcribe: the engine is reachable again; {} recording(s) go on", parked.len());
+                        for r in parked.drain(..) {
+                            let _ = tx.send(r);
+                        }
+                    }
+                    continue;
+                }
+            };
+            // Known-missing engine: a recording that still needs transcribing waits
+            // without a try (and without a log line); one that only needs its export
+            // goes ahead.
+            if !parked.is_empty() && receipt_of(&r.audio).is_some_and(|v| v["transcription"] == "pending") {
+                parked.push(r);
+                continue;
+            }
             // Run in its own task so a panic in one recording ends that job, not
             // the worker every later recording depends on.
             let (job_ctx, job) = (ctx.clone(), r.clone());
@@ -213,6 +261,12 @@ pub fn spawn_worker(
                         tokio::time::sleep(retry_delay).await;
                         let _ = tx.send(r);
                     });
+                }
+                Step::Blocked => {
+                    if parked.is_empty() {
+                        probe.reset();
+                    }
+                    parked.push(r);
                 }
                 Step::Exported(p) => log::info!("voice transcribe: {} -> {}", r.recording_id, p.display()),
                 _ => {}

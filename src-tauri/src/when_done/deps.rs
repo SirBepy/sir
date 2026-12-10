@@ -9,16 +9,10 @@ use super::idle::{all_sessions_idle, live_busy_map, waiting_on_ids};
 use super::protocol::{ProtocolState, TerminalAction};
 use super::scope::ArmScope;
 use crate::state::AppState;
-use std::future::Future;
+use crate::util::BoxFut;
 use std::sync::{Arc, Mutex};
-use std::pin::Pin;
 use std::time::Instant;
 use tauri::{AppHandle, Manager};
-
-/// A boxed, owned future the engine seams hand back. The phase machine awaits
-/// these without caring whether the body is the real daemon client or a test
-/// stub.
-pub(super) type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// The integration seams the phase machine drives, behind owned closures so the
 /// production path can wire the real AppHandle + daemon client while a test wires

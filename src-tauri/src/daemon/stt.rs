@@ -43,12 +43,30 @@ pub fn dictation_active() -> bool {
     LIVE_DICTATIONS.load(Ordering::SeqCst) > 0
 }
 
+/// One live dictation connection; see `SttSupervisor::on_connect`.
+#[must_use = "the connection counts only while the guard is alive"]
+pub struct DictationGuard {
+    stt: Arc<SttSupervisor>,
+}
+
+impl Drop for DictationGuard {
+    fn drop(&mut self) {
+        // Stamp before the count drops, so an idle check never sees zero connections
+        // beside a stale timestamp.
+        *self.stt.last_active.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        self.stt.active_conns.fetch_sub(1, Ordering::SeqCst);
+        LIVE_DICTATIONS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub struct SttSupervisor {
     app_data: PathBuf,
     token: String,
     child: Mutex<Option<Child>>,
     active_conns: AtomicUsize,
-    last_active: Mutex<Instant>,
+    // A std mutex: only ever held for an assignment or a read, never across an
+    // await, so the connection guard's `Drop` can stamp it.
+    last_active: std::sync::Mutex<Instant>,
     spawn_started: Mutex<Option<Instant>>,
     consecutive_failures: AtomicUsize,
     backoff_until: Mutex<Option<Instant>>,
@@ -163,7 +181,7 @@ impl SttSupervisor {
             app_data,
             child: Mutex::new(None),
             active_conns: AtomicUsize::new(0),
-            last_active: Mutex::new(Instant::now()),
+            last_active: std::sync::Mutex::new(Instant::now()),
             spawn_started: Mutex::new(None),
             consecutive_failures: AtomicUsize::new(0),
             backoff_until: Mutex::new(None),
@@ -407,22 +425,20 @@ impl SttSupervisor {
         }
     }
 
-    pub fn on_connect(&self) {
+    /// Counts one dictation connection until the returned guard is dropped. A drop
+    /// guard, not a connect/disconnect pair, so a relay future that is cancelled
+    /// mid-await cannot leave `dictation_active()` true and the batch job waiting.
+    pub fn on_connect(self: &Arc<Self>) -> DictationGuard {
         self.active_conns.fetch_add(1, Ordering::SeqCst);
         LIVE_DICTATIONS.fetch_add(1, Ordering::SeqCst);
-    }
-
-    pub async fn on_disconnect(&self) {
-        self.active_conns.fetch_sub(1, Ordering::SeqCst);
-        LIVE_DICTATIONS.fetch_sub(1, Ordering::SeqCst);
-        *self.last_active.lock().await = Instant::now();
+        DictationGuard { stt: self.clone() }
     }
 
     pub async fn maybe_idle_shutdown(&self) {
         if self.active_conns.load(Ordering::SeqCst) > 0 {
             return;
         }
-        if self.last_active.lock().await.elapsed() < IDLE_TIMEOUT {
+        if self.last_active.lock().unwrap_or_else(|e| e.into_inner()).elapsed() < IDLE_TIMEOUT {
             return;
         }
         self.kill().await;
@@ -492,6 +508,30 @@ mod tests {
             let _ = listener.accept().await; // accept and go silent, no WS handshake
         });
         assert!(!probe_alive_on(port, TOKEN).await);
+    }
+
+    // A relay future dropped mid-await (the client vanished, the task was aborted)
+    // must give the dictation count back, or the batch transcription waits forever.
+    #[tokio::test]
+    async fn a_cancelled_relay_gives_its_dictation_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let stt = SttSupervisor::new(dir.path().to_path_buf());
+        let held = stt.clone();
+        let task = tokio::spawn(async move {
+            let _live = held.on_connect();
+            std::future::pending::<()>().await;
+        });
+        for _ in 0..100 {
+            if dictation_active() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(dictation_active(), "the connection is counted while the relay runs");
+        task.abort();
+        let _ = task.await;
+        assert!(!dictation_active(), "a dropped relay no longer counts as a dictation");
+        assert_eq!(stt.active_conns.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
