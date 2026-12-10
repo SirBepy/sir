@@ -252,21 +252,32 @@ pub fn sound(state: &Arc<DaemonState>, key: &str, kind: &'static str, turn: Opti
     request(state, key, Channel::Sound, ChatState { kind, turn }, Action::Sound(params));
 }
 
+/// What a push calls the chat: a main chat stands for its project, so it takes the project's
+/// name; any other chat its own name, then its folder's.
+fn push_chat_name(inst: &crate::types::Instance, settings: &crate::types::Settings, is_main: bool) -> String {
+    if is_main && !crate::daemon::subchats::is_sub(inst) {
+        if let Some(p) = settings.projects.iter().find(|p| p.id == inst.project_id && !p.name.trim().is_empty()) {
+            return p.name.clone();
+        }
+    }
+    inst.name.clone().unwrap_or_else(|| {
+        inst.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "a chat".into())
+    })
+}
+
 /// Asks the gate to buzz the phone for a prompt `prompt_id` in `session_id`.
 /// No-op when push is not set up.
 pub fn push_blocked(state: &Arc<DaemonState>, session_id: Option<&str>, prompt_id: &str) {
     if state.push.get().is_none() {
         return;
     }
+    let settings = state.settings.snapshot();
+    let main_chats = crate::sessions::chat_config::list_subchats_on();
     let name = session_id
         .and_then(|sid| state.registry.get(sid))
-        .map(|inst| {
-            inst.name.clone().unwrap_or_else(|| {
-                inst.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "a chat".into())
-            })
-        })
+        .map(|inst| push_chat_name(&inst, &settings, main_chats.contains(&inst.session_id)))
         .unwrap_or_else(|| "a chat".into());
-    let show_name = state.settings.snapshot().push_show_chat_name();
+    let show_name = settings.push_show_chat_name();
     let action = Action::Push { name, prompt_id: prompt_id.to_string(), show_name };
     // A prompt with no session has no chat to dedupe on; each is its own key.
     let (key, turn) = match session_id {
@@ -352,6 +363,24 @@ mod tests {
                 Taken::Fire(action, _) => return Some(action),
             }
         }
+    }
+
+    #[test]
+    fn a_blocked_main_chat_pushes_under_its_projects_name_and_another_chat_under_its_own() {
+        use crate::types::ProjectConfig;
+        let reg = crate::sessions::registry::Registry::new();
+        reg.upsert_interactive("c1", std::path::Path::new("."), "p1", "2026-11-10T00:00:00Z");
+        reg.set_name("c1", "scratch chat".into());
+        let inst = reg.get("c1").unwrap();
+        let mut settings = Settings::default();
+        let mut project: ProjectConfig = serde_json::from_value(json!({
+            "id": "p1", "path": ".", "name": "Barnahus", "created_at": "2026-11-10T00:00:00Z"
+        }))
+        .unwrap();
+        project.name = "Barnahus".into();
+        settings.projects.push(project);
+        assert_eq!(push_chat_name(&inst, &settings, true), "Barnahus");
+        assert_eq!(push_chat_name(&inst, &settings, false), "scratch chat");
     }
 
     fn secs(n: u64) -> Duration {

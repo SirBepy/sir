@@ -364,16 +364,24 @@ export class DraftsEditor {
   };
 
   private pickVersion(n: number): void {
-    this.flush();
     this.setVersionsOpen(false);
-    void invoke("set_draft_version", {
-      sessionId: this.deps.sessionId,
-      id: this.draft.id,
-      recipient: this.recipient,
-      n,
-    })
-      .then(() => this.deps.onChanged())
-      .catch((err) => console.error("[drafts-editor] set_draft_version failed", err));
+    // The switch redraws the body from the store, so an edit that did not land
+    // would be dropped: it stays on screen, unswitched, to be retried.
+    void this.flush().then((stored) => {
+      if (this.destroyed) return;
+      if (!stored) {
+        showToast("Draft isn't saving, so the version was not switched.");
+        return;
+      }
+      return invoke("set_draft_version", {
+        sessionId: this.deps.sessionId,
+        id: this.draft.id,
+        recipient: this.recipient,
+        n,
+      })
+        .then(() => this.deps.onChanged())
+        .catch((err) => console.error("[drafts-editor] set_draft_version failed", err));
+    });
   }
 
   private onClick = (ev: MouseEvent): void => {
@@ -385,10 +393,18 @@ export class DraftsEditor {
     }
     const who = el.closest<HTMLElement>("[data-recipient]");
     if (who) {
-      this.flush();
-      this.recipient = who.dataset.recipient ?? this.recipient;
-      this.versionsOpen = false;
-      this.render();
+      const next = who.dataset.recipient ?? this.recipient;
+      // The redraw reads the store, so a failed save would lose the edit.
+      void this.flush().then((stored) => {
+        if (this.destroyed) return;
+        if (!stored) {
+          showToast("Draft isn't saving, so the tab was not switched.");
+          return;
+        }
+        this.recipient = next;
+        this.versionsOpen = false;
+        this.render();
+      });
       return;
     }
     if (el.closest("[data-learn]")) {

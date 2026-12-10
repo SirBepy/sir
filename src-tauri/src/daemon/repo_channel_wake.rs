@@ -436,7 +436,9 @@ where
         let mut queues = state.repo_channel_wakes.lock().unwrap();
         let pending = queues.entry(target_session_id.to_string()).or_default();
         for line in lines.into_iter().rev() {
-            if !delivered.contains(line.group_key()) {
+            if !delivered.contains(line.group_key())
+                && !(line.code_built && !crate::daemon::subchats::turn_main::hand_off_still_wanted(target_session_id, &line.text))
+            {
                 pending.push_front(line);
             }
         }
@@ -911,6 +913,25 @@ mod tests {
         let pending = queues.get("s1").expect("still queued");
         assert_eq!(pending.len(), 1);
         assert!(pending[0].code_built, "it is still a daemon notice after the requeue");
+    }
+
+    #[tokio::test]
+    async fn a_hand_off_note_is_not_put_back_after_a_failed_send_when_the_mode_went_off_meanwhile() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = test_state();
+        live(&state, "s-off", "proj-1");
+        crate::sessions::chat_config::set_subchats_on("s-off", true);
+        crate::sessions::chat_config::set_hand_off_owed("s-off", true);
+        crate::daemon::subchats::turn_main::ask_for_hand_off(&state, "s-off");
+        enqueue_notice(&state, "s-off", "Sub finished.".into());
+        drain_with(&state, "s-off", |_t, _a, _c| async {
+            crate::sessions::chat_config::set_subchats_on("s-off", false);
+            Err::<(), String>("write failed".into())
+        })
+        .await;
+        let queues = state.repo_channel_wakes.lock().unwrap();
+        let left: Vec<&str> = queues.get("s-off").map(|q| q.iter().map(|l| l.text.as_str()).collect()).unwrap_or_default();
+        assert_eq!(left, vec!["Sub finished."], "the other notice returns, the hand-off does not");
     }
 
     /// A put-away main chat is idle, but it takes no wake: the notices stay queued as the

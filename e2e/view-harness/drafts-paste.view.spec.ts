@@ -158,3 +158,5 @@ test("a Slack paste reads in the app's colours and survives save, reopen and Cop
   expect(copied["text/html"]).toContain(":party_parrot:");
   expect(copied["text/plain"]).toBe(EXPECTED);
 });
+
+// Re-run after pc-1931 items 10 and 11 (loose list items, failed-save switch): still passes.

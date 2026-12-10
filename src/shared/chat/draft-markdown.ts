@@ -134,6 +134,17 @@ function blocksOf(node: Node, out: string[], listPrefix: string | null): void {
       marked = true;
     };
     for (const child of Array.from(el.childNodes)) {
+      // A loose item's paragraphs are blocks: run together they would read "ab".
+      if (
+        child instanceof Element &&
+        (child.tagName === "P" || child.tagName === "DIV") &&
+        !Array.from(child.children).some(isBlockNode)
+      ) {
+        flush();
+        run = [child];
+        flush();
+        continue;
+      }
       // A list, code block or quote inside the item becomes its own indented
       // block, between the inline content on either side of it.
       if (!(child instanceof Element && (child.matches("ul, ol, pre, blockquote") || child.querySelector("pre")))) {

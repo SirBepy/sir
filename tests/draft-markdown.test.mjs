@@ -16,6 +16,10 @@ function md(html) {
 }
 
 describe("htmlToMarkdown", () => {
+  it("keeps a loose list item's paragraphs apart under the item", () => {
+    expect(md("<ul><li><p>a</p><p>b</p></li><li>c</li></ul>")).toBe("- a\n\n  b\n\n- c");
+  });
+
   it("keeps paragraphs separated by a blank line", () => {
     expect(md("<p>first</p><p>second</p>")).toBe("first\n\nsecond");
   });
