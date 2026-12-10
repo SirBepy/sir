@@ -13,7 +13,7 @@ import { basename } from "../../shared/path-utils";
 import { isValidProjectName, joinProjectPath } from "./projects-root";
 import { adoptSubchatsOn } from "./permission-modal/gating";
 import {
-  defaultHandOff, handOffLine, movesLine, type Promoted, type TurnOffer, type TurnPreview,
+  defaultHandOff, handOffLine, movedToast, movesLine, type Promoted, type TurnOffer, type TurnPreview,
 } from "./turn-into-main-model";
 import "../../styles/toggle-switch.css";
 import "../../shared/modal.css";
@@ -87,7 +87,8 @@ export async function openTurnIntoMain(chatId: string, offer: Exclude<TurnOffer,
         const path = picked()?.path ?? newPath()!;
         const r = await invoke<{ pending?: boolean; result?: Promoted }>("promote_to_project", { sessionId: chatId, path, handOff: fresh });
         if (r.pending) adoptSubchatsOn(chatId);
-        done = `Now the project "${basename(r.result?.project_path ?? path)}". ${fresh ? "A hand-off is being written for a fresh main chat." : "The work continues in its new main chat."}`;
+        // A move still waiting for the chat has no result yet; the preview read the same fact.
+        done = movedToast(basename(r.result?.project_path ?? path), fresh, r.result?.forked ?? preview.forks);
       }
       close();
       showToast(done);

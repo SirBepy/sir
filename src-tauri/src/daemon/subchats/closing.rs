@@ -483,8 +483,12 @@ pub async fn move_family(state: &Arc<DaemonState>, old: &str, new: &str) {
     // going to the ended predecessor. After the card log: a blocker card the watch
     // drew is named in the run file and now sits in the successor's log.
     super::run::move_run(state, old, new);
-    // The drafts the subs wrote name their main chat; the successor lists them.
-    if let Some(project) = state.registry.get(new).map(|i| i.project_id) {
+    // The drafts the subs wrote name their main chat; the successor lists them. They sit in
+    // the OLD chat's project store, which is another one when a No project chat was turned
+    // into a project, so they move across stores, not just to a new owner.
+    if let (Some(from), Some(to)) = (state.registry.get(old).map(|i| i.project_id), state.registry.get(new).map(|i| i.project_id)) {
+        crate::sessions::message_drafts::rehome_main_across(&from, &to, old, new);
+    } else if let Some(project) = state.registry.get(new).map(|i| i.project_id) {
         crate::sessions::message_drafts::rehome_main(&project, old, new);
     }
     // The one line back and its per-sub marks, then what else is keyed by the old

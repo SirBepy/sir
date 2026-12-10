@@ -25,19 +25,6 @@ fn no_model(account: &Account) -> String {
     )
 }
 
-/// The routing kind of a sub. Derived from what a brief carries today: a writing
-/// sub is `build`, a read-only one `research`, a gate `gate`. It switches to
-/// `subchats::kind::of_brief` once that module (the shared kinds table) lands.
-pub(super) fn route_kind_for_sub(writes: bool, gate: bool) -> &'static str {
-    if gate {
-        "gate"
-    } else if writes {
-        "build"
-    } else {
-        "research"
-    }
-}
-
 /// `model` and `effort` are what the main chat passed (the gate default already
 /// applied). A rule that asks for something the tier rules refuse (Opus for a
 /// writer) falls back to the tier default with a note: never a silent change and

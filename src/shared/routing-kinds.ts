@@ -1,6 +1,6 @@
 // Role meta for Settings > Accounts & models: label, blurb and icon per kind of
 // work, keyed by the same plain kind string the daemon's routing rules use
-// (`routing::KNOWN_KINDS`). main_chat and new_chat are the chats Joe talks to;
+// (`routing::CHAT_KINDS` and `subchats::kind::KINDS`). main_chat and new_chat are the chats Joe talks to;
 // the other eleven are the chat kinds a sub can be.
 //
 // TEMPORARY: the shared Plan card kinds table (`src/shared/chat/chat-kinds.ts`,

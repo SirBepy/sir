@@ -20,12 +20,12 @@ mod tests;
 /// The payment group a project with none set bills under.
 pub const PERSONAL_GROUP: &str = "personal";
 
-/// Kinds the app knows today. Not a closed set: any string is a kind, and one
-/// with no rule resolves like today. The shared kinds table (Plan card) will
-/// replace this list.
-pub const KNOWN_KINDS: [&str; 13] = [
-    "main_chat", "new_chat", "talk", "plan", "build", "review", "release", "fix", "gate", "test", "triage", "research", "errand",
-];
+/// The two kinds of chat Joe talks to. The kinds a sub can be are
+/// `daemon::subchats::kind::KINDS`, the one list of them; together they are the kinds the app
+/// spawns work as today, and `src/shared/routing-kinds.ts` lists the same thirteen (a test in
+/// `routing/tests.rs` reads it). Not a closed set: any string is a kind, and one with no rule
+/// resolves like today.
+pub const CHAT_KINDS: [&str; 2] = ["main_chat", "new_chat"];
 
 const CLAUDE_MODELS: [&str; 4] = ["haiku", "sonnet", "opus", "fable"];
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -157,7 +157,9 @@ fn clamp_explicit(
     }
 }
 
-/// [`resolve_with`] that never sees a usage limit: a rule's `fallback` stays unused.
+/// [`resolve_with`] that never sees a usage limit: a rule's `fallback` stays unused. Every spawn
+/// path passes a probe, so only the tests call this.
+#[cfg(test)]
 pub fn resolve(
     settings: &Settings,
     project: Option<&ProjectConfig>,
@@ -273,13 +275,19 @@ pub fn resolve_with(
     let mut model: Option<String> = None;
     let mut model_src = Source::Default;
     if let Some(m) = blank(explicit.model) {
-        // An Endpoint account a rule picked serves its own models: a Claude tier
-        // the main chat passed would reach the provider as an id it has never
-        // heard of. An empty list serves any id, so then the pick stands.
-        let foreign = matches!(account_src, Source::ProjectOverride | Source::GroupRule)
+        // An Endpoint account a rule (or a fallback) picked serves its own models: a Claude
+        // tier the main chat passed would reach the provider as an id it has never heard of.
+        // An empty list serves any id, so then the pick stands. The other way round, a Claude
+        // account is sent a model id the CLI would refuse when the chat it came from ran on an
+        // Endpoint account.
+        let moved_by_rule = matches!(account_src, Source::ProjectOverride | Source::GroupRule);
+        let foreign_endpoint = moved_by_rule
             && effective.filter(|a| a.is_endpoint()).and_then(|a| a.endpoint.as_ref()).is_some_and(|e| !e.models.is_empty() && !e.models.iter().any(|x| x == m));
-        if foreign {
+        let foreign_claude = moved_by_rule && effective.is_some_and(|a| !a.is_endpoint() && !crate::daemon::lifecycle::is_valid_model_for(m, a));
+        if foreign_endpoint {
             notes.push(format!("model {m} is not one of the models of the account the {kind} rule picked, so the rule's model is used"));
+        } else if foreign_claude {
+            notes.push(format!("model {m} is not a Claude model, and the {kind} rule picked a Claude account, so the rule's model is used"));
         } else {
             model = Some(m.to_string());
             model_src = Source::Explicit;

@@ -34,6 +34,10 @@ pub enum PromoteError {
     Refused(String),
     #[error("{0}")]
     Failed(String),
+    /// The chat turned busy while the move ran; everything was put back. `switch` turns this
+    /// into [`Switched::Busy`], so it never reaches a caller.
+    #[error("This chat is working again, so nothing moved.")]
+    Busy,
 }
 
 fn refused(text: impl Into<String>) -> PromoteError {
@@ -155,6 +159,11 @@ fn check(state: &DaemonState, chat_id: &str, target: &Path) -> Result<crate::typ
     if super::put_away::is_gated(state, chat_id) {
         return Err(refused(super::put_away::refusal(chat_id)));
     }
+    // The menu offers this only there, and a chat anywhere else would end with a copy of it
+    // started in the target while its own folder's project keeps a main chat of its own.
+    if !super::main_pointer::is_no_project_dir(&inst.cwd) {
+        return Err(refused("Only a chat in the No project folder can be turned into a project."));
+    }
     if crate::settings::identity::project_key(&inst.cwd) == crate::settings::identity::project_key(target) {
         return Err(refused("That is the folder this chat already runs in. Pick another folder."));
     }
@@ -190,6 +199,16 @@ fn existing_main_chat(state: &DaemonState, folder: &Path, asking: &str) -> Optio
     let key = crate::settings::identity::project_key(folder);
     let project = state.settings.snapshot().projects.into_iter().find(|p| crate::settings::identity::project_key(&p.path) == key)?;
     super::turn_main::covering_main(state, &project.id, asking)
+}
+
+/// The refusals that can appear while the successor spawned: the chat's own state and a main
+/// chat the target project got meanwhile.
+fn recheck_after_spawn(state: &DaemonState, chat_id: &str, folder: &Path) -> Result<(), PromoteError> {
+    check(state, chat_id, folder)?;
+    match existing_main_chat(state, folder, chat_id) {
+        Some(title) => Err(refused(format!("That project got a main chat meanwhile, \"{title}\"."))),
+        None => Ok(()),
+    }
 }
 
 /// The chat, its stored choices and the account its successor runs on.
@@ -342,10 +361,7 @@ async fn switch(
     }
     // The awaits above can outlast the chat's idleness: a sub finishing wakes it, and
     // ending a busy chat would cut its turn after the fork was taken.
-    if let Err(e) = check(state, chat_id, folder).and_then(|_| match existing_main_chat(state, folder, chat_id) {
-        Some(title) => Err(refused(format!("That project got a main chat meanwhile, \"{title}\"."))),
-        None => Ok(()),
-    }) {
+    if let Err(e) = recheck_after_spawn(state, chat_id, folder) {
         abandon(state, &new_id).await;
         return Err(e);
     }
@@ -368,7 +384,11 @@ async fn switch(
         async move { lifecycle::send_message(&session, &text, false).await.map_err(|e| e.to_string()) }
     };
     let ctx = Handover { chat_id, new_id: &new_id, folder, project_id, forked, owes_hand_off: fresh && forked, model: &session.model, effort: &session.effort, account_id: &session.account_id };
-    hand_over(state, &inst, &ctx, moved, send).await.map(Switched::Done)
+    match hand_over(state, &inst, &ctx, moved, send).await {
+        Ok(promoted) => Ok(Switched::Done(promoted)),
+        Err(PromoteError::Busy) => Ok(Switched::Busy),
+        Err(e) => Err(e),
+    }
 }
 
 /// The chat's own choice, else the registry row's.
@@ -432,20 +452,18 @@ async fn hand_over(
     closing::move_family(state, c.chat_id, c.new_id).await;
 
     if let Err(e) = first_send.await {
-        // The family goes back before the successor goes, so nothing is ever left
-        // pointing at a row that is ending.
-        closing::move_family(state, c.new_id, c.chat_id).await;
-        closing::carry_window_stores(state, c.new_id, c.chat_id);
-        let _ = lifecycle::end_session(&state.sessions, c.new_id).await;
-        state.registry.mark_ended(c.new_id, crate::types::EndReason::Manual, &chrono::Utc::now().to_rfc3339());
-        crate::sessions::chat_config::set_subchats_on(c.new_id, false);
-        super::publish_mode_changed(state);
-        crate::daemon::machines::publish_instances_changed(state);
-        crate::sessions::persistence::save_snapshot_default(&state.registry);
-        if queued_hand_off {
-            super::turn_main::ask_for_hand_off(state, c.chat_id);
-        }
+        undo_hand_over(state, c, queued_hand_off, end_child(state, c.new_id)).await;
         return Err(PromoteError::Failed(e));
+    }
+    // The spawn and the send are awaits: a message Joe sent to the old chat meanwhile would be
+    // cut off when it ends below, and a question it asked would be lost with it. Nothing but
+    // the successor's first message has gone out, so the move is put back like a failed send
+    // and tried again once the chat is free.
+    if let Some(now) = state.registry.get(c.chat_id) {
+        if super::pending_main::must_wait(state, &now, true).await {
+            undo_hand_over(state, c, queued_hand_off, end_child(state, c.new_id)).await;
+            return Err(PromoteError::Busy);
+        }
     }
 
     // The old chat ends here, and one reopened from History must not still hold the pass.
@@ -482,6 +500,31 @@ async fn hand_over(
     })
 }
 
+/// The successor's child, ended. A future, so `undo_hand_over` runs it last and a test can
+/// look at the state it runs in.
+async fn end_child(state: &Arc<DaemonState>, id: &str) {
+    let _ = lifecycle::end_session(&state.sessions, id).await;
+}
+
+/// Puts a move that went wrong back: the family goes back before the successor goes, so
+/// nothing is ever left pointing at a row that is ending. The successor stops being live, a
+/// main chat and pointed to BEFORE its child is ended: `end_session` polls for up to 3 s, and
+/// for that window a new chat Joe starts in the project could land on a successor still
+/// live, mode-on and pointed to.
+async fn undo_hand_over(state: &Arc<DaemonState>, c: &Handover<'_>, queued_hand_off: bool, ending: impl std::future::Future<Output = ()>) {
+    closing::move_family(state, c.new_id, c.chat_id).await;
+    closing::carry_window_stores(state, c.new_id, c.chat_id);
+    crate::sessions::chat_config::set_subchats_on(c.new_id, false);
+    state.registry.mark_ended(c.new_id, crate::types::EndReason::Manual, &chrono::Utc::now().to_rfc3339());
+    super::publish_mode_changed(state);
+    crate::daemon::machines::publish_instances_changed(state);
+    crate::sessions::persistence::save_snapshot_default(&state.registry);
+    ending.await;
+    if queued_hand_off {
+        super::turn_main::ask_for_hand_off(state, c.chat_id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,9 +540,30 @@ mod tests {
         DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()))
     }
 
-    /// The "No project" chat's folder: the repo's own folder, a stand-in that is a real project.
+    /// The "No project" chat's folder: a folder named like the vault, which is all
+    /// `main_pointer::is_no_project_dir` reads. Made once and kept for the whole test run.
     fn vault() -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        static VAULT: std::sync::OnceLock<(tempfile::TempDir, std::path::PathBuf)> = std::sync::OnceLock::new();
+        VAULT
+            .get_or_init(|| {
+                let dir = non_ephemeral_tempdir();
+                let path = dir.path().join("Documents").join("ObsidianVault");
+                std::fs::create_dir_all(&path).unwrap();
+                (dir, path)
+            })
+            .1
+            .clone()
+    }
+
+    /// A real project folder with an open main chat `id`, named "Project main".
+    fn covered_project(st: &DaemonState, id: &str) -> (tempfile::TempDir, String) {
+        let dir = non_ephemeral_tempdir();
+        let (project, _) = crate::daemon::session_registration::register_project(st, dir.path(), AT);
+        st.registry.upsert_interactive(id, dir.path(), &project, AT);
+        st.registry.set_name(id, "Project main".to_string());
+        crate::sessions::chat_config::set_subchats_on(id, true);
+        st.settings.set_project_main_chat(&project, Some(id));
+        (dir, project)
     }
 
     /// A main chat in the vault project with two subs, one finished.
@@ -679,7 +743,10 @@ mod tests {
         let next = st.registry.get("pj-fail-next").unwrap();
         assert!(next.ended_at.is_some(), "the successor does not linger");
         assert_ne!(pointer(&st, &next.project_id).as_deref(), Some("pj-fail-next"), "the new project does not point at the ended successor");
-        assert_eq!(pointer(&st, &vault_project).as_deref(), Some("pj-fail"), "the vault keeps its main chat");
+        // The link is set only after the send, so a failed one never moved it ahead.
+        assert_eq!(next.successor_of, None, "the pane is not told to follow a successor that ended");
+        assert!(crate::daemon::subchats::main_pointer::is_no_project_main(&st, "pj-fail"), "the old chat is still the No project main chat");
+        let _ = vault_project;
         assert!(!crate::sessions::chat_config::get("pj-fail-next").is_some_and(|c| c.subchats_on), "the successor is not left a main chat");
     }
 
@@ -696,6 +763,9 @@ mod tests {
         let sub = check(&st, "pj-check-a", elsewhere.path()).unwrap_err().to_string();
         assert!(sub.contains("sub"), "{sub}");
         assert!(check(&st, "ghost", elsewhere.path()).is_err());
+        let (_proj, _project_id) = covered_project(&st, "pj-inproject");
+        let outside = check(&st, "pj-inproject", elsewhere.path()).unwrap_err().to_string();
+        assert!(outside.contains("No project folder"), "the menu offers this only in the No project folder, and the daemon holds to it: {outside}");
         st.registry.set_busy("pj-check", true);
         st.registry.set_turn_activity("pj-check", crate::sessions::registry_turn::TurnActivity::Working);
         assert!(check(&st, "pj-check", elsewhere.path()).is_ok(), "a working chat is moved later, not refused");
@@ -727,16 +797,19 @@ mod tests {
     async fn a_project_that_already_has_a_live_main_chat_is_refused_and_one_without_is_not() {
         let _data = TempDataDir::new();
         let st = state();
-        scratch_family(&st, "pj-has");
-        // The vault folder is itself a project whose pointer names pj-has.
-        assert_eq!(existing_main_chat(&st, &vault(), "other").as_deref(), Some("Scratch work"));
-        let other = non_ephemeral_tempdir();
-        st.registry.upsert_interactive("pj-visitor", other.path(), "elsewhere", AT);
-        let refusal = admit(&st, "pj-visitor", &vault(), &[]).unwrap_err().to_string();
+        let (vault_project, _) = scratch_family(&st, "pj-vault-main");
+        let (project, _) = covered_project(&st, "pj-has");
+        assert_eq!(existing_main_chat(&st, project.path(), "other").as_deref(), Some("Project main"));
+        st.registry.upsert_interactive("pj-visitor", &vault(), &vault_project, AT);
+        let refusal = admit(&st, "pj-visitor", project.path(), &[]).unwrap_err().to_string();
         assert!(refusal.contains("already has a main chat"), "{refusal}");
+        let other = non_ephemeral_tempdir();
         assert_eq!(existing_main_chat(&st, other.path(), "other"), None, "a folder that is no project yet has none");
+        // The No project folder has one main chat per chat, so no chat of it covers the folder:
+        // the refusal above can only ever name a real project's main chat.
+        assert_eq!(existing_main_chat(&st, &vault(), "other"), None, "a No project main chat covers nothing");
         st.registry.mark_ended("pj-has", crate::types::EndReason::Manual, AT);
-        assert_eq!(existing_main_chat(&st, &vault(), "other"), None, "an ended main chat does not count");
+        assert_eq!(existing_main_chat(&st, project.path(), "other"), None, "an ended main chat does not count");
     }
 
     #[tokio::test]
@@ -765,6 +838,156 @@ mod tests {
         let refusal = admit(&st, "pj-credit", elsewhere.path(), &[account(AccountKind::ApiCredit)]).unwrap_err().to_string();
         assert!(refusal.contains("API-credit"), "{refusal}");
         assert!(admit(&st, "pj-credit", elsewhere.path(), &[account(AccountKind::Subscription)]).is_ok());
+    }
+
+    fn sub_draft<'a>(origin: &'a str, main: &'a str) -> crate::sessions::message_drafts::NewDraft<'a> {
+        crate::sessions::message_drafts::NewDraft {
+            topic: "From a sub",
+            recipient: "Bruno",
+            body: "hello",
+            brief: "",
+            receipts: Vec::new(),
+            origin_session_id: origin,
+            origin_label: "sub a",
+            origin_main_session_id: Some(main),
+            person: None,
+            platform: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_drafts_a_sub_wrote_move_into_the_new_projects_store() {
+        use crate::sessions::message_drafts::{add, list};
+        let _data = TempDataDir::new();
+        let st = state();
+        let (vault_project, _) = scratch_family(&st, "pj-drafts");
+        let written = add(&vault_project, sub_draft("pj-drafts-a", "pj-drafts")).unwrap();
+        let mut own_draft = sub_draft("pj-drafts", "x");
+        own_draft.origin_main_session_id = None;
+        let own = add(&vault_project, own_draft).unwrap();
+        let folder = non_ephemeral_tempdir();
+        let old = st.registry.get("pj-drafts").unwrap();
+        crate::sessions::chat_config::set_subchats_on("pj-drafts-next", true);
+
+        hand_over(&st, &old, &handover("pj-drafts", "pj-drafts-next", folder.path(), "p"), Moved::default(), async { Ok(()) })
+            .await
+            .unwrap();
+
+        let new_project = st.registry.get("pj-drafts-next").unwrap().project_id;
+        let listed = list(&new_project);
+        assert_eq!(listed.len(), 1, "the successor's project lists the sub's draft");
+        assert_eq!((listed[0].id.as_str(), listed[0].origin_main_session_id.as_deref()), (written.id.as_str(), Some("pj-drafts-next")));
+        let left: Vec<String> = list(&vault_project).into_iter().map(|d| d.id).collect();
+        assert_eq!(left, vec![own.id], "the chat's own draft stays where it was written");
+    }
+
+    #[tokio::test]
+    async fn a_failed_send_puts_the_drafts_back_in_the_old_projects_store() {
+        use crate::sessions::message_drafts::{add, list};
+        let _data = TempDataDir::new();
+        let st = state();
+        let (vault_project, _) = scratch_family(&st, "pj-dback");
+        let written = add(&vault_project, sub_draft("pj-dback-a", "pj-dback")).unwrap();
+        let folder = non_ephemeral_tempdir();
+        let old = st.registry.get("pj-dback").unwrap();
+        crate::sessions::chat_config::set_subchats_on("pj-dback-next", true);
+
+        hand_over(&st, &old, &handover("pj-dback", "pj-dback-next", folder.path(), "p"), Moved::default(), async {
+            Err("the child died".to_string())
+        })
+        .await
+        .unwrap_err();
+
+        let back = list(&vault_project);
+        assert_eq!(back.len(), 1);
+        assert_eq!((back[0].id.as_str(), back[0].origin_main_session_id.as_deref()), (written.id.as_str(), Some("pj-dback")));
+        let new_project = st.registry.get("pj-dback-next").unwrap().project_id;
+        assert!(list(&new_project).is_empty(), "nothing stays behind in the ended successor's project");
+    }
+
+    #[tokio::test]
+    async fn the_successor_stops_being_live_and_pointed_to_before_its_child_is_ended() {
+        let _data = TempDataDir::new();
+        let st = state();
+        scratch_family(&st, "pj-order");
+        let folder = non_ephemeral_tempdir();
+        crate::daemon::session_registration::register_new_session(&st, "pj-order-next", folder.path(), "sonnet", "high", "acct", AT, false, None, false);
+        crate::sessions::chat_config::set_subchats_on("pj-order-next", true);
+        super::super::publish_mode_changed(&st);
+        let project = st.registry.get("pj-order-next").unwrap().project_id;
+        assert_eq!(pointer(&st, &project).as_deref(), Some("pj-order-next"), "the successor is live and pointed to before the undo");
+
+        // `end_session` polls for up to 3 s: what a new chat in the project would find while it does.
+        let seen = Arc::new(Mutex::new(None));
+        let spy = {
+            let (st, seen, project) = (st.clone(), seen.clone(), project.clone());
+            async move {
+                let row = st.registry.get("pj-order-next").unwrap();
+                let on = crate::sessions::chat_config::get("pj-order-next").is_some_and(|c| c.subchats_on);
+                *seen.lock().unwrap() = Some((row.ended_at.is_some(), on, pointer(&st, &project)));
+            }
+        };
+        undo_hand_over(&st, &handover("pj-order", "pj-order-next", folder.path(), &project), false, spy).await;
+
+        let (ended, mode_on, pointed) = seen.lock().unwrap().clone().expect("the child was ended");
+        assert!(ended, "the row is ended before the child is");
+        assert!(!mode_on, "and no longer a main chat");
+        assert_ne!(pointed.as_deref(), Some("pj-order-next"), "and the project no longer points at it");
+    }
+
+    #[tokio::test]
+    async fn a_chat_that_got_busy_during_the_move_is_put_back_and_waits_for_its_turn() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let (_, subs) = scratch_family(&st, "pj-busy");
+        let folder = non_ephemeral_tempdir();
+        let old = st.registry.get("pj-busy").unwrap();
+        crate::sessions::chat_config::set_subchats_on("pj-busy-next", true);
+
+        // A message Joe sends to the old chat while the first send is under way.
+        let sending = {
+            let st = st.clone();
+            async move {
+                st.registry.set_busy("pj-busy", true);
+                Ok(())
+            }
+        };
+        let e = hand_over(&st, &old, &handover("pj-busy", "pj-busy-next", folder.path(), "p"), Moved::default(), sending)
+            .await
+            .unwrap_err();
+
+        assert!(matches!(e, PromoteError::Busy), "{e:?}");
+        assert!(st.registry.get("pj-busy").unwrap().ended_at.is_none(), "the busy chat is not ended under its turn");
+        for s in &subs {
+            assert_eq!(st.registry.get(s).unwrap().subchat_of.as_deref(), Some("pj-busy"), "{s} is back under the old chat");
+        }
+        let next = st.registry.get("pj-busy-next").unwrap();
+        assert!(next.ended_at.is_some() && next.successor_of.is_none(), "the successor is ended and was never linked");
+    }
+
+    #[test]
+    fn one_folder_takes_one_move_at_a_time_and_a_refused_second_leaves_no_slot_behind() {
+        let folder = non_ephemeral_tempdir();
+        let _first = flights("fl-first", folder.path()).ok().expect("the first move holds both slots");
+        let refusal = flights("fl-second", folder.path()).err().expect("a second chat in the same folder is refused").to_string();
+        assert!(refusal.contains("Another chat"), "{refusal}");
+        assert!(Flight::take("fl-second").is_some(), "the refusal gave the second chat's own slot back");
+        let again = flights("fl-first", folder.path()).err().expect("the same chat twice").to_string();
+        assert!(again.contains("already being turned"), "{again}");
+    }
+
+    #[tokio::test]
+    async fn a_main_chat_the_project_got_during_the_spawn_refuses_the_move() {
+        let _data = TempDataDir::new();
+        let st = state();
+        scratch_family(&st, "pj-late");
+        let (project, _) = covered_project(&st, "pj-late-main");
+        let e = recheck_after_spawn(&st, "pj-late", project.path()).unwrap_err().to_string();
+        assert!(e.contains("got a main chat meanwhile") && e.contains("Project main"), "{e}");
+        let free = non_ephemeral_tempdir();
+        assert!(recheck_after_spawn(&st, "pj-late", free.path()).is_ok());
+        st.registry.mark_ended("pj-late", crate::types::EndReason::Manual, AT);
+        assert!(recheck_after_spawn(&st, "pj-late", free.path()).is_err(), "a chat ended during the spawn refuses it too");
     }
 
     #[test]

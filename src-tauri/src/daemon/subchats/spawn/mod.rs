@@ -272,7 +272,9 @@ fn plan_at(
         // A rule names an account of THIS machine, so a sub placed on another one
         // (`Place::Machine`) keeps the plain tier rules and its host's own defaults.
         Some(target) => {
-            let kind = route::route_kind_for_sub(brief.writes, gate);
+            // The kind the brief carries (named, or derived from its name and flags), so a rule
+            // for review, plan, fix and the rest applies to the subs spawned as those.
+            let kind = super::kind::of_brief(&brief);
             let routed = route::route_sub(state, inherited, target, kind, brief.writes, gate, model, effort, accounts)?;
             (routed.model, routed.effort, routed.account_id, routed.applied)
         }

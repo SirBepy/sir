@@ -320,6 +320,27 @@ mod tests {
         mode_on().contains(id)
     }
 
+    /// `turn_main_preview` hands this to the dialog as is: `turn-into-main-model.ts` reads each key.
+    #[tokio::test]
+    async fn the_preview_json_names_every_key_the_dialog_reads_and_a_chat_with_no_conversation_does_not_fork() {
+        let _data = TempDataDir::new();
+        let st = state(&["pa"], None);
+        st.registry.upsert_interactive("tm-shape", std::path::Path::new("C:/home/Documents/ObsidianVault"), "pv", AT);
+
+        let v = serde_json::to_value(preview(&st, "tm-shape").unwrap()).unwrap();
+
+        for key in ["project_name", "no_project", "context_pct", "forks", "moved", "stays_behind", "projects"] {
+            assert!(v.get(key).is_some(), "the dialog reads {key}: {v}");
+        }
+        assert_eq!(v["no_project"], true);
+        assert_eq!(v["forks"], false, "no transcript yet: the successor would start empty");
+        for key in ["subs", "remote_subs", "cards"] {
+            assert!(v["moved"].get(key).is_some_and(|n| n.is_u64()), "moved.{key}: {v}");
+        }
+        let behind = v["stays_behind"].as_array().unwrap();
+        assert!(behind.iter().any(|r| r.as_str().is_some_and(|t| t.contains("no conversation yet"))), "{v}");
+    }
+
     #[tokio::test]
     async fn a_chat_of_a_project_with_no_main_chat_becomes_its_main_chat() {
         let _data = TempDataDir::new();

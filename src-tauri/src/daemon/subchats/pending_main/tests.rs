@@ -21,6 +21,11 @@ fn chat(st: &DaemonState, id: &str) {
     st.registry.upsert_interactive(id, Path::new("."), "pa", AT);
 }
 
+/// A chat in the No project folder, the only place a chat can be turned into a project from.
+fn scratch_chat(st: &DaemonState, id: &str) {
+    st.registry.upsert_interactive(id, Path::new("C:/home/Documents/ObsidianVault"), "pa", AT);
+}
+
 fn row(st: &DaemonState, id: &str) -> Instance {
     st.registry.get(id).unwrap()
 }
@@ -170,7 +175,7 @@ async fn turning_the_mode_off_calls_the_waiting_switch_off() {
 async fn a_move_confirmed_mid_turn_reads_as_that_projects_main_chat_and_a_failure_is_told() {
     let _data = TempDataDir::new();
     let st = state();
-    chat(&st, "pm-move");
+    scratch_chat(&st, "pm-move");
     st.registry.set_busy("pm-move", true);
     let target = non_ephemeral_tempdir();
 
@@ -185,7 +190,7 @@ async fn a_move_confirmed_mid_turn_reads_as_that_projects_main_chat_and_a_failur
         crate::daemon::subchats::turn_main::covering_main(&st, &switch.project_id, "someone-else").is_some(),
         "the target project counts as covered while the move is on its way"
     );
-    chat(&st, "pm-second");
+    scratch_chat(&st, "pm-second");
     let refused = promote::promote_to_project(&st, "pm-second", target.path(), false).await.unwrap_err().to_string();
     assert!(refused.contains("already has a main chat"), "{refused}");
 

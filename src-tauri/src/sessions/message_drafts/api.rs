@@ -366,6 +366,46 @@ pub fn rehome_main(project_id: &str, old_main: &str, new_main: &str) -> usize {
     rehome_main_at(&path, old_main, new_main)
 }
 
+/// [`rehome_main`] for a family that moves to a chat in ANOTHER project (a No project chat
+/// turned into a project): the drafts live in the old project's store, which the successor's
+/// dashboard never reads, so they move to the new project's store too. Returns how many moved.
+/// Re-runnable, and a crash between the two writes leaves a draft in both stores (listed twice
+/// until the next run), never in neither.
+pub fn rehome_main_across(old_project: &str, new_project: &str, old_main: &str, new_main: &str) -> usize {
+    if old_project == new_project {
+        return rehome_main(new_project, old_main, new_main);
+    }
+    let (Some(from), Some(to)) = (store_path_for(old_project), store_path_for(new_project)) else { return 0 };
+    rehome_main_across_at(&from, &to, old_main, new_main)
+}
+
+pub(crate) fn rehome_main_across_at(from: &Path, to: &Path, old_main: &str, new_main: &str) -> usize {
+    if from == to {
+        return rehome_main_at(from, old_main, new_main);
+    }
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut source = load(from);
+    let (carried, kept): (Vec<MessageDraft>, Vec<MessageDraft>) =
+        source.drafts.drain(..).partition(|d| d.origin_main_session_id.as_deref() == Some(old_main));
+    source.drafts = kept;
+    if carried.is_empty() {
+        return 0;
+    }
+    let mut target = load(to);
+    let moved = carried.len();
+    for mut draft in carried {
+        draft.origin_main_session_id = Some(new_main.to_string());
+        // A draft a crashed run already copied stays one row.
+        target.drafts.retain(|d| d.id != draft.id);
+        target.drafts.push(draft);
+    }
+    prune(&mut target.drafts);
+    // The target first: a crash in between lists a draft twice, never loses it.
+    write_atomic(to, &target);
+    write_atomic(from, &source);
+    moved
+}
+
 pub(crate) fn rehome_main_at(path: &Path, old_main: &str, new_main: &str) -> usize {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut store = load(path);
@@ -401,6 +441,30 @@ mod tests {
         let after = store_at(&path).drafts;
         assert_eq!(after.iter().find(|d| d.id == from_sub.id).unwrap().origin_main_session_id.as_deref(), Some("new-main"));
         assert!(after.iter().find(|d| d.id == own.id).unwrap().origin_main_session_id.is_none());
+    }
+
+    #[test]
+    fn rehome_main_across_moves_a_subs_drafts_into_the_new_projects_store_and_leaves_the_rest() {
+        let dir = tempdir().unwrap();
+        let (old_store, new_store) = (dir.path().join("old.json"), dir.path().join("new.json"));
+        let mut sub_draft = new_draft("From a sub", "Bruno", "a");
+        sub_draft.origin_main_session_id = Some("old-main");
+        let from_sub = add_at(&old_store, sub_draft).unwrap();
+        let own = add_at(&old_store, new_draft("Own", "Ana", "b")).unwrap();
+        let mut other_main = new_draft("Another main's", "Cy", "c");
+        other_main.origin_main_session_id = Some("someone-else");
+        let theirs = add_at(&old_store, other_main).unwrap();
+
+        assert_eq!(rehome_main_across_at(&old_store, &new_store, "old-main", "new-main"), 1);
+        assert_eq!(rehome_main_across_at(&old_store, &new_store, "old-main", "new-main"), 0, "re-runnable");
+
+        let new_drafts = store_at(&new_store).drafts;
+        assert_eq!(new_drafts.len(), 1);
+        assert_eq!(new_drafts[0].id, from_sub.id);
+        assert_eq!(new_drafts[0].origin_main_session_id.as_deref(), Some("new-main"));
+        let left: Vec<String> = store_at(&old_store).drafts.into_iter().map(|d| d.id).collect();
+        assert_eq!(left.len(), 2);
+        assert!(left.contains(&own.id) && left.contains(&theirs.id), "the chat's own and another main's drafts stay");
     }
 
     fn new_draft<'a>(topic: &'a str, recipient: &'a str, body: &'a str) -> NewDraft<'a> {

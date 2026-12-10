@@ -139,7 +139,38 @@ fn a_kind_is_any_string_and_an_unknown_one_has_no_rule() {
     assert!(has_rules(&s, None, "brand-new-kind"));
     assert!(!has_rules(&s, None, "build"));
     assert_eq!(run(&s, None, "no-such-kind", Explicit::default()).source, Source::Default);
-    assert!(KNOWN_KINDS.contains(&"errand") && KNOWN_KINDS.contains(&"main_chat"));
+}
+
+#[test]
+fn the_kinds_the_settings_screen_lists_are_the_two_chat_kinds_and_the_one_list_of_sub_kinds() {
+    let listed: Vec<&str> = include_str!("../../../src/shared/routing-kinds.ts")
+        .lines()
+        .filter_map(|l| l.trim_start().strip_prefix("{ id: \""))
+        .filter_map(|l| l.split('"').next())
+        .filter(|id| *id != "chats" && *id != "jobs")
+        .collect();
+    let known: Vec<&str> = CHAT_KINDS.iter().chain(crate::daemon::subchats::kind::KINDS.iter()).copied().collect();
+    assert_eq!(listed, known, "routing-kinds.ts and the daemon's kinds list must stay one list");
+}
+
+#[test]
+fn a_model_of_another_provider_is_not_sent_to_the_claude_account_a_rule_picked() {
+    // The chat ran on the Endpoint account "ds" and its model came along; the rule moves the work to a Claude account.
+    let s = settings(&[("personal", &[("build", rule(Some("max-2"), None, None))])]);
+    let explicit = Explicit { model: Some("deepseek-v4-pro"), ..Default::default() };
+    let r = resolve(&s, None, &accounts(), "build", Some("ds"), explicit);
+    assert_eq!((r.account_id.as_deref(), r.model.as_deref()), (Some("max-2"), None), "the model is left to the Claude defaults");
+    assert!(r.notes.iter().any(|n| n.contains("deepseek-v4-pro") && n.contains("Claude")), "{:?}", r.notes);
+    // The rule's own model stands in for it.
+    let s = settings(&[("personal", &[("build", rule(Some("max-2"), Some("sonnet"), None))])]);
+    let r = resolve(&s, None, &accounts(), "build", Some("ds"), explicit);
+    assert_eq!((r.model.as_deref(), r.sources.model), (Some("sonnet"), Source::GroupRule));
+    // A Claude tier is kept, and so is any model when no rule moved the account.
+    let r = resolve(&s, None, &accounts(), "build", Some("ds"), Explicit { model: Some("opus"), ..Default::default() });
+    assert_eq!((r.model.as_deref(), r.sources.model), (Some("opus"), Source::Explicit));
+    let none = settings(&[("personal", &[])]);
+    let r = resolve(&none, None, &accounts(), "build", Some("ds"), explicit);
+    assert_eq!((r.model.as_deref(), r.sources.model), (Some("deepseek-v4-pro"), Source::Explicit), "no rule, no change");
 }
 
 #[test]

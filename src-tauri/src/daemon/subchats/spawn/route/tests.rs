@@ -59,10 +59,19 @@ fn plan_for(
 }
 
 #[test]
-fn the_kind_of_a_sub_is_build_for_a_writer_research_for_a_reader_and_gate_for_a_gate() {
-    assert_eq!(route_kind_for_sub(true, false), "build");
-    assert_eq!(route_kind_for_sub(false, false), "research");
-    assert_eq!(route_kind_for_sub(true, true), "gate");
+fn a_sub_follows_the_rule_of_the_kind_it_was_spawned_with() {
+    let st = state_with(&[("review", rule(None, Some("opus"), Some("high"))), ("research", rule(None, Some("sonnet"), Some("high")))]);
+    main_row(&st, "rt-kind");
+    let mut review = args(false);
+    review.kind = Some("review".into());
+    let p = plan(&st, "rt-kind", &cfg(), ROOT, None, None, None, Some("job"), &review, &accounts()).unwrap().expect("a sub plan");
+    assert_eq!(p.model, "opus", "the review rule applies, not the research rule a read-only sub used to get");
+    assert_eq!(p.routing.expect("applied").kind, "review");
+    // No kind named: the name and flags decide, as they do for the Plan card's icon.
+    let named = plan(&st, "rt-kind", &cfg(), ROOT, None, None, None, Some("review-header"), &args(false), &accounts()).unwrap().expect("a sub plan");
+    assert_eq!((named.model.as_str(), named.routing.expect("applied").kind.as_str()), ("opus", "review"));
+    let plain = plan_for(&st, "rt-kind2", false, None, None).unwrap();
+    assert_eq!((plain.model.as_str(), plain.routing.expect("applied").kind.as_str()), ("sonnet", "research"));
 }
 
 #[test]

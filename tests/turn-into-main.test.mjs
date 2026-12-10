@@ -4,7 +4,7 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
-  defaultHandOff, handOffLine, hasCoveringMain, movesLine, turnOffer,
+  defaultHandOff, handOffLine, hasCoveringMain, movedToast, movesLine, turnOffer,
 } from "../src/views/sessions/turn-into-main-model.ts";
 import { buildChatItems } from "../src/views/sessions/chat-menu-items.ts";
 import { state } from "../src/views/sessions/state.ts";
@@ -114,6 +114,12 @@ describe("the dialog's lines", () => {
     expect(handOffLine(p, false, true)).toBe("62% context used: the new main chat gets a full copy");
     expect(handOffLine({ forks: false, context_pct: null }, false, false)).toContain("nothing to hand off");
     expect(handOffLine({ forks: true, context_pct: null }, false, false)).toContain("Context use unknown");
+  });
+
+  it("says a new main chat starts empty when the chat had no conversation to carry on", () => {
+    expect(movedToast("shop", false, true)).toBe('Now the project "shop". The work continues in its new main chat.');
+    expect(movedToast("shop", false, false)).toBe('Now the project "shop". Its new main chat starts empty.');
+    expect(movedToast("shop", true, true)).toBe('Now the project "shop". A hand-off is being written for a fresh main chat.');
   });
 
   it("counts subs and cards in the move only when there are some", () => {

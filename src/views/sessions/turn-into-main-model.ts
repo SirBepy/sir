@@ -105,6 +105,17 @@ export function handOffLine(preview: Pick<TurnPreview, "forks" | "context_pct">,
   return `${used}: ${on ? "this chat writes it, then closes into History" : "this chat stays"}`;
 }
 
+/** The toast after a move into another folder. A chat with no conversation yet has nothing to
+ *  continue, so its new main chat starts empty. */
+export function movedToast(projectName: string, fresh: boolean, forked: boolean): string {
+  const how = fresh
+    ? "A hand-off is being written for a fresh main chat."
+    : forked
+      ? "The work continues in its new main chat."
+      : "Its new main chat starts empty.";
+  return `Now the project "${projectName}". ${how}`;
+}
+
 /** What a move into another folder carries and leaves, in one paragraph. */
 export function movesLine(moved: PromoteMoved, forks: boolean): string {
   const subs = moved.subs + moved.remote_subs;

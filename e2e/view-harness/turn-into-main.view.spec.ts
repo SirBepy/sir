@@ -152,6 +152,28 @@ test("another parent folder can be chosen for the new project", async ({ page })
   expect(await calls(page, "promote_to_project")).toEqual([{ sessionId: "scratch", path: "D:/Work/shop-site", handOff: true }]);
 });
 
+test("a No project chat with no conversation yet says its new main chat starts empty", async ({ page }) => {
+  await mountChat(page, "scratch", preview({
+    project_name: "ObsidianVault", no_project: true, forks: false, context_pct: null,
+    moved: { subs: 0, remote_subs: 0, cards: 0 }, projects: [],
+  }));
+  await page.evaluate(() => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a?: unknown) => Promise<unknown> } } }).__TAURI__.core;
+    const original = core.invoke;
+    core.invoke = (cmd, args) => cmd === "promote_to_project"
+      ? Promise.resolve({ ok: true, result: { project_id: "p9", project_path: "C:/Projects/shop-site", successor_id: "new", forked: false, moved: { subs: 0, remote_subs: 0, cards: 0 }, stays_behind: [] } })
+      : original(cmd, args);
+  });
+  await open(page);
+  await expect(handOff(page)).toBeDisabled();
+  await expect(dialog(page).locator("[data-tim-moves]")).toContainText("no conversation yet");
+  await expect(dialog(page).locator("[data-tim-moves]")).not.toContainText("copy");
+  await dialog(page).locator("[data-tim-name]").fill("shop-site");
+  await go(page).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.locator(".toast")).toHaveText('Now the project "shop-site". Its new main chat starts empty.');
+});
+
 test("a No project chat can join an existing project that has no main chat", async ({ page }) => {
   await mountChat(page, "scratch", SCRATCH_PREVIEW);
   await open(page);

@@ -75,6 +75,7 @@ pub fn register_promote(router: &mut Router, state: Arc<DaemonState>) {
                     .map_err(|e| match e {
                         PromoteError::Refused(text) => RpcError::invalid_params(text),
                         PromoteError::Failed(text) => RpcError::internal(text),
+                        busy @ PromoteError::Busy => RpcError::internal(busy.to_string()),
                     })?;
                 Ok(match done {
                     Outcome::Done(done) => {
