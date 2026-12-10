@@ -133,7 +133,9 @@ pub(crate) fn record_finish_in(root: &Path, parent_id: &str, who: &str, record: 
 /// asking sub's id).
 pub(super) fn log_owner(state: &DaemonState, asker: &str) -> Option<(String, String, Option<String>)> {
     let inst = state.registry.get(asker)?;
-    if let Some(parent) = inst.subchat_of.clone() {
+    // `is_sub`, not the parent link: a chat still moving into a main chat runs as a
+    // plain chat, so its answers are not that main chat's decisions.
+    if let Some(parent) = inst.subchat_of.clone().filter(|_| crate::daemon::subchats::is_sub(&inst)) {
         return Some((parent, sub_name(state, asker), Some(asker.to_string())));
     }
     let on = crate::sessions::chat_config::get(asker).is_some_and(|c| c.subchats_on);
@@ -435,7 +437,7 @@ pub(crate) fn correct_cards_in(
 /// auto-close), so its finish record answers for it.
 fn parent_of(state: &DaemonState, root: &Path, sub: &str) -> Option<String> {
     if let Some(inst) = state.registry.get(sub) {
-        return inst.subchat_of;
+        return crate::daemon::subchats::is_sub(&inst).then_some(inst.subchat_of).flatten();
     }
     super::super::remote::records::get(sub)
         .map(|r| r.main_id)

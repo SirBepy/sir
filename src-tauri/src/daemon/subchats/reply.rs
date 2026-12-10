@@ -97,6 +97,9 @@ pub async fn move_to_sidebar(state: &Arc<DaemonState>, sub_id: &str) -> Result<(
     // A chat Joe took over is his: it no longer holds or waits for a sub's slot.
     super::writers::release(state, sub_id);
     super::waits::forget(state, sub_id);
+    // A sibling's question on it is over: left in the book the chat would stay
+    // `is_answering` (tools refused) and the ask's timer could stop its child mid-turn.
+    super::asks::on_moved(sub_id);
     withdraw_cards_about(state, sub_id).await;
     crate::sessions::persistence::save_snapshot_default(&state.registry);
     crate::daemon::machines::publish_instances_changed(state);

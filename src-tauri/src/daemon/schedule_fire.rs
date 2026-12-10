@@ -245,6 +245,11 @@ fn reopen_ended_row(state: &Arc<DaemonState>, session_id: &str) {
 /// project's main chat pointer could pick. The row comes back from `chat_config`,
 /// the same Interactive shape a restart restores.
 fn restore_missing_row(state: &Arc<DaemonState>, session_id: &str, cwd: &str) {
+    restore_missing_row_with(state, session_id, cwd, &crate::accounts::load_registry());
+}
+
+/// [`restore_missing_row`] with the accounts registry injected.
+fn restore_missing_row_with(state: &Arc<DaemonState>, session_id: &str, cwd: &str, accounts: &[crate::accounts::Account]) {
     if state.registry.get(session_id).is_some() {
         return;
     }
@@ -256,8 +261,9 @@ fn restore_missing_row(state: &Arc<DaemonState>, session_id: &str, cwd: &str) {
     if !cfg.model.is_empty() && !cfg.effort.is_empty() {
         state.registry.set_model_effort(session_id, &cfg.model, &cfg.effort);
     }
-    // An empty id would read as an account that does not exist.
-    if !cfg.account_id.is_empty() {
+    // An empty id would read as an account that does not exist, and so would a removed
+    // one: the spawn runs it on the default, and the row must not claim otherwise.
+    if !cfg.account_id.is_empty() && accounts.iter().any(|a| a.id == cfg.account_id) {
         state.registry.set_account(session_id, &cfg.account_id);
     }
 }
@@ -418,12 +424,28 @@ mod tests {
         crate::sessions::chat_config::record("gone-1", "sonnet", "medium");
         crate::sessions::chat_config::set_account("gone-1", "acct-a");
 
-        restore_missing_row(&state, "gone-1", ".");
+        restore_missing_row_with(&state, "gone-1", ".", &[account("acct-a", crate::accounts::AccountKind::Subscription)]);
 
         let row = state.registry.get("gone-1").expect("row restored");
         assert_eq!(row.kind, crate::sessions::kinds::InstanceKind::Interactive);
         assert_eq!(row.account_id.as_deref(), Some("acct-a"));
         assert_eq!(row.model, "sonnet");
+    }
+
+    /// pc-1902 item 9: the respawn runs a removed account's chat on the default, so the
+    /// restored row must not carry the removed id back into the registry.
+    #[test]
+    fn a_removed_account_id_is_not_written_back_onto_a_restored_row() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = test_state();
+        crate::sessions::chat_config::record("gone-2", "sonnet", "medium");
+        crate::sessions::chat_config::set_account("gone-2", "acct-removed");
+
+        restore_missing_row_with(&state, "gone-2", ".", &[account("acct-a", crate::accounts::AccountKind::Subscription)]);
+
+        let row = state.registry.get("gone-2").expect("row restored");
+        assert_eq!(row.account_id, None, "no account the registry no longer has");
+        assert_eq!(row.model, "sonnet", "the rest of the row still comes back");
     }
 
     #[test]

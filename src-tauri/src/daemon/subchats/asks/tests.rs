@@ -91,6 +91,27 @@ async fn a_finished_sub_is_woken_to_answer_only_and_stays_finished_without_touch
     assert!(queued(&st, &w.main).is_empty() && queued(&st, &w.other).is_empty(), "nothing woke the main chat");
 }
 
+/// pc-1902 item 3: a finished sub Joe promotes mid answer round is an ordinary chat at once.
+/// Left in the book it stays `is_answering` and the ask's timer stops its child mid-turn.
+#[tokio::test]
+async fn moving_a_sub_to_the_sidebar_ends_a_sibling_ask_on_it_without_stopping_its_turn() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let w = world(&st, "mvask");
+    st.registry.set_subchat_finished(&w.other, true);
+    let (job, woke) = start_ask(&st, &w.asker, "header", "how tall?", ASK_TIMEOUT);
+    until("the wake", || !woke.lock().unwrap().is_empty()).await;
+    assert!(is_answering(&w.other));
+
+    crate::daemon::subchats::reply::move_to_sidebar(&st, &w.other).await.unwrap();
+
+    assert!(!is_answering(&w.other), "a promoted chat is not held to reading and answering");
+    assert!(!owes_answer(&w.other));
+    let v = tokio::time::timeout(Duration::from_secs(5), job).await.expect("the asker is let go").unwrap();
+    assert_eq!(v["ok"], false, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("moved out of the sub list"), "{v}");
+}
+
 #[tokio::test]
 async fn a_round_that_ends_unanswered_tells_the_asker() {
     let _data = TempDataDir::new();

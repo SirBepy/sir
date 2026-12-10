@@ -323,6 +323,27 @@ async fn a_skip_a_permission_prompt_a_secret_and_a_daemon_card_are_never_recorde
     assert!(read_log("ex-main").is_none(), "{:?}", read_log("ex-main"));
 }
 
+/// pc-1902 item 7: a chat still moving into a main chat runs as a plain chat (`is_sub` is
+/// false), so neither its card answers nor a correction of them reach that main chat's log.
+#[tokio::test]
+async fn a_chat_still_moving_into_a_main_chat_logs_nothing_there_until_the_move_lands() {
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let st = state();
+    chat(&st, "mv-main", Some("CV redesign"));
+    chat(&st, "mv-chat", Some("header"));
+    st.registry.begin_subchat_move("mv-chat", "mv-main");
+    assert!(log_owner(&st, "mv-chat").is_none(), "no sub rule reaches a chat mid-move");
+    post_card(&st, "q1", "mv-chat", json!({})).await;
+    crate::daemon::methods::permission::respond_question_inner(&st, "q1", json!({"Sticky footer or static?": "Static"}), false).await;
+    assert!(read_log("mv-main").is_none(), "{:?}", read_log("mv-main"));
+    let (answers, before) = (json!({"Which colour?": "Navy"}), json!({"Which colour?": "Teal"}));
+    assert_eq!(record_correction(&st, "mv-main", "mv-chat", &answers, &before).unwrap(), Corrected::default());
+    assert!(read_log("mv-main").is_none());
+
+    assert!(st.registry.take_subchat_moving("mv-chat"));
+    assert_eq!(log_owner(&st, "mv-chat").map(|o| o.0).as_deref(), Some("mv-main"), "a sub from here on");
+}
+
 #[tokio::test]
 async fn a_card_of_a_chat_that_is_not_a_sub_or_main_chat_is_not_recorded() {
     let _data = crate::daemon::subchats::TempDataDir::new();
