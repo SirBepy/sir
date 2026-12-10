@@ -78,7 +78,13 @@ pub const SCHEDULE_MARGIN_SECS: i64 = 5 * 60;
 const SETTLE: Duration = Duration::from_secs(5);
 /// A compaction that never reported an end is forgotten after this, so a lost
 /// result line cannot hold Joe's typed messages for ever. Spike S1: 20 to 22s.
+/// Tests backdate an `Instant` by this much, and an `Instant` counts from boot,
+/// so a test build keeps it short enough to fit a PC that just booted (the order
+/// against `SAVE_LIMIT` and `IDLE_COMPACT_AFTER` is unchanged).
+#[cfg(not(test))]
 const IN_FLIGHT_LIMIT: Duration = Duration::from_secs(10 * 60);
+#[cfg(test)]
+const IN_FLIGHT_LIMIT: Duration = Duration::from_secs(100);
 /// After a compaction that did not compact (no boundary came back), the chat
 /// is tried again automatically only once it has grown this much past the size
 /// it had then, so a failing `/compact` is not paid for on every turn.
@@ -90,7 +96,11 @@ const JOE_MESSAGE_CAP: usize = 1500;
 /// in place while the 1h prompt cache is still warm (a warm read costs about a
 /// tenth of a cold one) instead of swapping the chat for a fresh session, which
 /// keeps the id, schedules and window and needs no re-keying.
+#[cfg(not(test))]
 pub const IDLE_COMPACT_AFTER: Duration = Duration::from_secs(30 * 60);
+/// Short in a test build for the same uptime reason as `IN_FLIGHT_LIMIT`.
+#[cfg(test)]
+pub const IDLE_COMPACT_AFTER: Duration = Duration::from_secs(120);
 /// Below this a fresh start costs about what resuming does (a new session opens
 /// at about 56K), so compacting an idle chat saves nothing. Joe's pick 2026-11-16.
 pub const IDLE_FLOOR_TOKENS: u64 = 150_000;

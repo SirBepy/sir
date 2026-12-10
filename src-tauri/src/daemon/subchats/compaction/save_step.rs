@@ -19,7 +19,12 @@ use std::time::Duration;
 
 /// How long the save turn may run before the idle sweep interrupts it. A turn
 /// that writes a few memory and todo files takes well under this.
+#[cfg(not(test))]
 pub const SAVE_LIMIT: Duration = Duration::from_secs(5 * 60);
+/// Short in a test build: tests backdate an `Instant` by it and an `Instant`
+/// counts from boot.
+#[cfg(test)]
+pub const SAVE_LIMIT: Duration = Duration::from_secs(50);
 
 /// A save asked this recently counts as done: the next compaction goes straight
 /// out.

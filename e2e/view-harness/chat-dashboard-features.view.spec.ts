@@ -323,7 +323,8 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     await expect(msgs).toHaveCSS("opacity", "1");
     // The band keeps its height and the transcript scrolls inside it, at the newest message.
     const box = await msgs.evaluate((e) => ({ height: e.getBoundingClientRect().height, over: e.scrollWidth - e.clientWidth, below: e.scrollHeight - e.scrollTop - e.clientHeight }));
-    expect(box.height).toBe(236);
+    // features-card.css pins 236px; layout rounds it to a float (235.99997), so compare within 0.1px.
+    expect(box.height).toBeCloseTo(236, 1);
     expect(box.over).toBeLessThanOrEqual(0);
     expect(box.below).toBeLessThan(8);
     await capture(plan(page), "merged-plan-chat");
