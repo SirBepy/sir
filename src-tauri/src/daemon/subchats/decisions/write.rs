@@ -197,20 +197,63 @@ pub(super) fn question_texts(payload: &Value) -> Vec<String> {
 /// card from a sub this machine recorded as hosted by `machine_id`, so a peer cannot make
 /// this machine write a decision under any other chat.
 pub(crate) fn record_remote_card_answer(machine_id: &str, prompt: &Value, answers: &Value) {
+    let Some(ctx) = remote_card_ctx(machine_id, prompt) else { return };
+    let pairs = answer_pairs(&ctx.questions, answers);
+    append_cards(&ctx, pairs);
+}
+
+/// [`record_remote_card_answer`] for an answer that reached the host as a message
+/// (`<auq-answer id="..."/>`, the client's fallback when its `respond_question` call failed), so
+/// it is recorded as written, like [`record_card_message`] does for a local card. Each card is
+/// recorded once, whichever of the two paths reaches here first.
+pub(crate) fn record_remote_card_message(machine_id: &str, prompt: &Value, message: &str) {
+    // The body first: a message that does not answer this card must not use up its one record.
+    let Some(body) = prompt["id"].as_str().and_then(|id| message_answer(id, message)) else { return };
+    let Some(ctx) = remote_card_ctx(machine_id, prompt) else { return };
+    append_cards(&ctx, vec![(ctx.questions.join("
+"), body)]);
+}
+
+/// The log context of a mirrored card, only when it is a model's question card from a sub this
+/// machine recorded as hosted by `machine_id`, and only the first time `machine_id`'s card is seen
+/// here: one answer to one card is one entry, however many paths bring it (see [`claim_card`]).
+fn remote_card_ctx(machine_id: &str, prompt: &Value) -> Option<CardCtx> {
     if prompt["event"].as_str() != Some("question-requested") || prompt["payload"]["daemon_card"].as_bool() == Some(true) {
-        return;
+        return None;
     }
-    let Some(sub) = prompt["payload"]["session_id"].as_str() else { return };
-    let Some(rec) = super::super::remote::records::get(sub).filter(|r| r.machine_id == machine_id && !r.main_id.is_empty()) else { return };
+    let sub = prompt["payload"]["session_id"].as_str()?;
+    let rec = super::super::remote::records::get(sub).filter(|r| r.machine_id == machine_id && !r.main_id.is_empty())?;
+    if !claim_card(&rec.main_id, &format!("{machine_id}/{}", prompt["id"].as_str()?)) {
+        return None;
+    }
     let who = one_line(&rec.name);
-    let ctx = CardCtx {
+    Some(CardCtx {
         owner: rec.main_id,
         who: if who.is_empty() { "sub".to_string() } else { who },
         sub: Some(sub.to_string()),
         questions: question_texts(&prompt["payload"]),
-    };
-    let pairs = answer_pairs(&ctx.questions, answers);
-    append_cards(&ctx, pairs);
+    })
+}
+
+/// Card answers already recorded, newest last, as `<data root>|<log owner>|<card id>`. A card's
+/// answer can arrive twice (two clients racing, or a `respond_question` and the message that
+/// carries the same answer), and card entries are never deduped, so each card is let through once.
+/// Bounded: a card id is never asked again, so only recent ones can still race.
+static RECORDED_CARDS: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
+const RECORDED_CARDS_CAP: usize = 1024;
+
+/// Whether this is the first answer recorded for card `card_id` in `owner`'s log.
+fn claim_card(owner: &str, card_id: &str) -> bool {
+    let key = format!("{}|{owner}|{card_id}", data_root().map(|r| r.display().to_string()).unwrap_or_default());
+    let mut seen = RECORDED_CARDS.lock().unwrap_or_else(|p| p.into_inner());
+    if seen.contains(&key) {
+        return false;
+    }
+    seen.push_back(key);
+    if seen.len() > RECORDED_CARDS_CAP {
+        seen.pop_front();
+    }
+    true
 }
 
 /// `answers` is `{question text: label | [labels]}`, the shape the card submits.
@@ -259,6 +302,9 @@ pub(super) fn append_cards(ctx: &CardCtx, pairs: Vec<(String, String)>) {
 /// lives once the card is answered. A Skip never reaches here.
 pub(crate) async fn record_card_answer(state: &Arc<DaemonState>, request_id: &str, answers: &Value) {
     let Some(ctx) = card_ctx(state, request_id).await else { return };
+    if !claim_card(&ctx.owner, request_id) {
+        return;
+    }
     let pairs = answer_pairs(&ctx.questions, answers);
     append_cards(&ctx, pairs);
 }
@@ -268,8 +314,20 @@ pub(crate) async fn record_card_answer(state: &Arc<DaemonState>, request_id: &st
 /// only text, so it is recorded as written, under the card's question(s).
 pub(crate) async fn record_card_message(state: &Arc<DaemonState>, request_id: &str, message: &str) {
     let Some(ctx) = card_ctx(state, request_id).await else { return };
+    let Some(body) = message_answer(request_id, message) else { return };
+    if !claim_card(&ctx.owner, request_id) {
+        return;
+    }
+    let question = ctx.questions.join("
+");
+    append_cards(&ctx, vec![(question, body)]);
+}
+
+/// What the answer message for card `request_id` says, without its marker, the card's extra note
+/// and the "User answered" lead-in. `None` when the message does not answer that card or is empty.
+fn message_answer(request_id: &str, message: &str) -> Option<String> {
     let marker = format!("<auq-answer id=\"{request_id}\"/>");
-    let Some(at) = message.find(&marker) else { return };
+    let at = message.find(&marker)?;
     let mut body = &message[at + marker.len()..];
     // The card's extra note rides the same message after its own sentinel and
     // is not part of the answer.
@@ -278,11 +336,7 @@ pub(crate) async fn record_card_message(state: &Arc<DaemonState>, request_id: &s
     }
     let body = body.trim();
     let body = body.strip_prefix("User answered the question(s):").unwrap_or(body).trim();
-    if body.is_empty() {
-        return;
-    }
-    let question = ctx.questions.join("\n");
-    append_cards(&ctx, vec![(question, body.to_string())]);
+    (!body.is_empty()).then(|| body.to_string())
 }
 
 // ---- corrections ----------------------------------------------------------

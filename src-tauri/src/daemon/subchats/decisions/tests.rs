@@ -176,6 +176,56 @@ async fn a_visiting_subs_card_answer_is_logged_on_the_home_and_never_on_the_host
     assert_eq!((entries[0].question.as_deref(), entries[0].body.as_str()), (Some("Sticky footer or static?"), "Static"));
 }
 
+fn remote_card(id: &str) -> Value {
+    json!({"id": id, "event": "question-requested", "payload": {"session_id": "rc-remote", "questions": [{"question": "Sticky footer or static?"}]}})
+}
+
+fn record_remote_sub() {
+    crate::daemon::subchats::remote::records::record(crate::daemon::subchats::remote::records::RemoteSub {
+        sub_id: "rc-remote".into(),
+        machine_id: "mac".into(),
+        main_id: "rc-main".into(),
+        name: "port".into(),
+        ..Default::default()
+    })
+    .unwrap();
+}
+
+/// pc-1912: the host settles the card when the answer arrives as a message, so the home's
+/// forward is the only place left to record it.
+#[test]
+fn a_remote_cards_answer_message_is_logged_on_the_home_once() {
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    record_remote_sub();
+    let message = "<auq-answer id=\"rq1\"/>User answered the question(s):
+Static<auq-extra>a note</auq-extra>";
+    record_remote_card_message("mac", &remote_card("rq1"), "no marker for this card here");
+    assert!(read_log("rc-main").is_none(), "a message that does not name the card records nothing and keeps its one record");
+    record_remote_card_message("mac", &remote_card("rq1"), message);
+    record_remote_card_message("mac", &remote_card("rq1"), message);
+    record_remote_card_answer("mac", &remote_card("rq1"), &json!({"Sticky footer or static?": "Static"}));
+    let entries = load_in(&data_root().unwrap(), "rc-main");
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!((entries[0].question.as_deref(), entries[0].body.as_str(), entries[0].sub.as_deref()), (Some("Sticky footer or static?"), "Static", Some("rc-remote")));
+    record_remote_card_message("evil", &remote_card("rq2"), "<auq-answer id=\"rq2\"/>Static");
+    assert_eq!(load_in(&data_root().unwrap(), "rc-main").len(), 1, "another machine's card records nothing");
+}
+
+/// pc-1912: two answers racing for one card both read it open before either settled it.
+#[tokio::test]
+async fn two_answers_racing_for_one_card_are_logged_once() {
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let st = state();
+    sub_of(&st, "rr-main", "rr-sub", "footer sub");
+    post_card(&st, "rq", "rr-sub", json!({})).await;
+    let answers = json!({"Sticky footer or static?": "Sticky"});
+    record_card_answer(&st, "rq", &answers).await;
+    record_card_answer(&st, "rq", &json!({"Sticky footer or static?": "Static"})).await;
+    record_card_message(&st, "rq", "<auq-answer id=\"rq\"/>Static").await;
+    let entries = load_in(&data_root().unwrap(), "rr-main");
+    assert_eq!(entries.iter().map(|e| e.body.as_str()).collect::<Vec<_>>(), ["Sticky"], "the first answer stands");
+}
+
 /// A log written before the id was recorded has no `Sub:` line and must still read.
 #[test]
 fn an_older_log_without_sub_ids_still_reads() {
@@ -388,9 +438,12 @@ fn a_correction_never_saves_over_a_log_it_could_not_read() {
     let root = tempfile::tempdir().unwrap();
     append_in(root.path(), "m", "d", vec![NewEntry { sub: None, kind: Kind::Card, who: "main chat".into(), question: Some("Q?".into()), body: "A".into() }]).unwrap();
     let path = path_in(root.path(), "m");
-    std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+    // A directory at the path fails the read the way a sharing violation does; a file with a bad
+    // byte is a different case (`a_log_with_a_bad_byte_is_kept_aside_and_written_again`).
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
     assert!(correct_cards_in(root.path(), "m", "d2", "main chat", None, vec![("Q?".into(), "B".into())], &json!({"Q?": "A"})).is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe, 0x00]);
+    assert!(path.is_dir());
 }
 
 #[test]
@@ -398,11 +451,27 @@ fn an_append_never_saves_over_a_log_it_could_not_read() {
     let root = tempfile::tempdir().unwrap();
     record_finish_in(root.path(), "m", "a", &rec("s", &["one"], &[]), "d");
     let path = path_in(root.path(), "m");
-    std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+    // A directory at the path fails the read the way a sharing violation does.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
     let item = NewEntry { sub: None, kind: Kind::Card, who: "main chat".into(), question: Some("Q?".into()), body: "A".into() };
     assert!(append_in(root.path(), "m", "d2", vec![item]).is_err());
     assert!(record_finish_in(root.path(), "m", "a", &rec("s", &["two"], &[]), "d2").is_empty());
-    assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe, 0x00]);
+    assert!(path.is_dir());
+}
+
+#[test]
+fn a_log_with_a_bad_byte_is_kept_aside_and_written_again() {
+    let root = tempfile::tempdir().unwrap();
+    record_finish_in(root.path(), "m", "a", &rec("s", &["one"], &[]), "d");
+    let path = path_in(root.path(), "m");
+    let mut damaged = std::fs::read(&path).unwrap();
+    damaged.extend_from_slice(&[0xff, 0xfe, 0x00]);
+    std::fs::write(&path, &damaged).unwrap();
+    let ids = record_finish_in(root.path(), "m", "a", &rec("s", &["two"], &[]), "d2");
+    assert_eq!(ids, [2], "the row after the rows already there");
+    assert_eq!(std::fs::read(path.with_file_name(format!("{}.bad", path.file_name().unwrap().to_string_lossy()))).unwrap(), damaged, "the original bytes are kept");
+    assert_eq!(live_bodies(root.path(), "m"), ["one", "two"], "the readable rows and the new one");
 }
 
 #[test]

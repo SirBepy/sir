@@ -286,7 +286,10 @@ fn log_line(root: &Path, owner: &str, who: &str, sub: Option<&str>, id: &str, p:
         p.reason
     );
     let item = NewEntry { kind: Kind::Decided, who: who.to_string(), sub: sub.map(str::to_string), question: None, body };
-    decisions::append_in(root, owner, &chrono::Local::now().format("%Y-%m-%d").to_string(), vec![item]).unwrap_or_default()
+    decisions::append_in(root, owner, &chrono::Local::now().format("%Y-%m-%d").to_string(), vec![item]).unwrap_or_else(|e| {
+        log::warn!("subchats: autopilot pick {id} was not written to {owner}'s decisions log: {e}");
+        Vec::new()
+    })
 }
 
 /// What Joe does with a pick.
@@ -320,7 +323,10 @@ pub fn review(state: &DaemonState, owner: &str, id: &str, action: &Review) -> Re
                 p.id, p.question, p.pick, clip(&instead, REASON_CAP)
             );
             let item = NewEntry { kind: Kind::Decided, who: "Joe".to_string(), sub: None, question: None, body };
-            let ids = decisions::append_in(&root, owner, &chrono::Local::now().format("%Y-%m-%d").to_string(), vec![item]).unwrap_or_default();
+            let ids = decisions::append_in(&root, owner, &chrono::Local::now().format("%Y-%m-%d").to_string(), vec![item]).unwrap_or_else(|e| {
+                log::warn!("subchats: Joe's overrule of autopilot pick {id} was not written to {owner}'s decisions log: {e}");
+                Vec::new()
+            });
             p.log_id = ids.first().copied().or(p.log_id);
         }
     }

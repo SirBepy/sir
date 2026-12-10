@@ -182,12 +182,20 @@ pub(super) fn load_in(root: &Path, parent_id: &str) -> Vec<Entry> {
 }
 
 /// `load_in` for a caller about to save: only a missing file is an empty log, since saving over one
-/// that could not be read would drop it.
+/// that could not be read would drop it. A log with a byte that is not UTF-8 is different: no retry
+/// will fix it, so its bytes are kept as `.bad` (see [`super::super::jsonfile`]) and the write
+/// starts from the rows that still read, or the log would refuse every later row for good.
 pub(super) fn load_for_write(root: &Path, parent_id: &str) -> std::io::Result<Vec<Entry>> {
-    match std::fs::read_to_string(path_in(root, parent_id)) {
-        Ok(text) => Ok(parse(&text)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(e),
+    let path = path_in(root, parent_id);
+    match super::super::jsonfile::read_text_guarded(&path)? {
+        Some(text) => Ok(parse(&text)),
+        // Not there, or not UTF-8 (its bytes are kept now); the lossy read keeps every row whose
+        // own text is intact, which also keeps the ids later entries and picks point at.
+        None => match std::fs::read(&path) {
+            Ok(bytes) => Ok(parse(&String::from_utf8_lossy(&bytes))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e),
+        },
     }
 }
 

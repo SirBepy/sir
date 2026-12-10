@@ -243,6 +243,15 @@ async fn forward_one(
         .then(|| request_id.as_deref().and_then(|rid| mirrored_prompt(state, &machine_id, rid)))
         .flatten()
         .map(|prompt| (prompt, params_value.get("answers").cloned().unwrap_or(Value::Null)));
+    // The same decision can arrive as the answer message instead (the client's fallback when its
+    // `respond_question` call failed): read the cards it names before the forward changes them.
+    let answered_by_message = (method == "send_message")
+        .then(|| {
+            let sid = params_value.get("session_id").and_then(Value::as_str)?;
+            let text = params_value.get("text").and_then(Value::as_str)?;
+            Some((cards_answered_by_message(state, &machine_id, sid, text), text.to_string()))
+        })
+        .flatten();
     let sent = match forward_budget(method) {
         Some(budget) => client.call_with_timeout(method, params_value, budget).await,
         None => client.call(method, params_value).await,
@@ -261,8 +270,34 @@ async fn forward_one(
         if let Some(rid) = request_id {
             state.mirror.drop_prompt(&machine_id, &rid);
         }
+        if let Some((cards, text)) = answered_by_message {
+            record_message_answers(state, &machine_id, &cards, &text);
+        }
     }
     Some(result)
+}
+
+/// The mirrored question cards of `machine_id`'s session `session_id` that `text` answers
+/// (`<auq-answer id="..."/>`). A card of another session is not answered by this message: the
+/// host settles only its own session's cards, so it records nothing for it either.
+fn cards_answered_by_message(state: &DaemonState, machine_id: &str, session_id: &str, text: &str) -> Vec<Value> {
+    crate::daemon::methods::permission::auq_answer_ids(text)
+        .into_iter()
+        .filter_map(|id| mirrored_prompt(state, machine_id, id))
+        .filter(|p| p["payload"]["session_id"].as_str() == Some(session_id))
+        .collect()
+}
+
+/// Records the answers `text` carried to `cards` in the decisions log of the main chat that lives
+/// here, once per card (a `respond_question` that also got through already recorded it), and drops
+/// the cards from the mirror the way an answered `respond_question` does.
+fn record_message_answers(state: &DaemonState, machine_id: &str, cards: &[Value], text: &str) {
+    for card in cards {
+        crate::daemon::subchats::decisions::record_remote_card_message(machine_id, card, text);
+        if let Some(id) = card["id"].as_str() {
+            state.mirror.drop_prompt(machine_id, id);
+        }
+    }
 }
 
 /// Whether a `respond_question` carries an answer: a Skip is never a decision, and an answer a
@@ -340,6 +375,7 @@ pub(crate) async fn forward_send_message(
         return Err(RpcError::invalid_params(msg));
     }
     let client = resolve_peer_client(state, machine_id).await?;
+    let answered = cards_answered_by_message(state, machine_id, session_id, text);
     // The host revives its own idle chat for a peer-transport `send_message`
     // (`methods/lifecycle/core.rs`), reading cwd/model/effort/account from its
     // registry; nothing about the chat's folder is sent from here.
@@ -347,6 +383,7 @@ pub(crate) async fn forward_send_message(
         .call("send_message", serde_json::json!({"session_id": session_id, "text": text}))
         .await
         .map_err(|e| map_peer_session_err(e, &label))?;
+    record_message_answers(state, machine_id, &answered, text);
     Ok(())
 }
 
@@ -1294,6 +1331,53 @@ Connection: close
             state.mirror.prompts()
         );
 
+        b_serve.kill();
+    }
+
+    /// pc-1912: when the home's `respond_question` fails in transport and the client sends the
+    /// `<auq-answer id>` message instead, the host settles the card and records nothing for a
+    /// visiting sub: the home's forward is the only place the decision can still be logged, and
+    /// the REST send route (the phone's) is the same.
+    #[tokio::test]
+    async fn an_answer_message_for_a_visiting_subs_card_is_logged_on_the_home_once() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let dir = tempdir().unwrap();
+        let peer_dir = tempdir().unwrap();
+        let mut b_router = Router::new();
+        b_router.register("send_message", |_params, _ctx| async move { Ok::<Value, RpcError>(json!({"ok": true})) });
+        let b_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let (_b_stt, b_port, b_serve) =
+            crate::daemon::remote_server::spawn_on(b_state.clone(), peer_dir.path().to_path_buf(), b_router, 0);
+        let (state, _peer) = state_with_machines_and_peer(dir.path(), peer_dir.path(), b_port, true).await;
+        mirror_owned_session(&state, "fm-sub");
+        crate::daemon::subchats::remote::records::record(crate::daemon::subchats::remote::records::RemoteSub {
+            sub_id: "fm-sub".into(),
+            machine_id: "mach-b".into(),
+            main_id: "fm-main".into(),
+            name: "port".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let card = |id: &str| json!({"id": id, "event": "question-requested", "payload": {"session_id": "fm-sub", "questions": [{"question": "Sticky?"}]}});
+        state.mirror.set_prompts("mach-b", vec![card("fq1"), card("fq2")]);
+
+        let sent = forward_one(
+            &state,
+            "send_message",
+            Some(json!({"session_id": "fm-sub", "text": "<auq-answer id=\"fq1\"/>User answered the question(s):
+Yes"})),
+            &Transport::Local,
+        )
+        .await;
+        assert!(matches!(sent, Some(Ok(_))), "{sent:?}");
+        forward_send_message(&state, "mach-b", "fm-sub", "<auq-answer id=\"fq2\"/>No").await.unwrap();
+        // The same answer again (a retry) is no second decision.
+        forward_send_message(&state, "mach-b", "fm-sub", "<auq-answer id=\"fq2\"/>No").await.unwrap();
+
+        let log = crate::daemon::subchats::decisions::read_log("fm-main").expect("the home's log has the answers");
+        let rows: Vec<&str> = log.lines().filter(|l| l.starts_with("Answer: ")).collect();
+        assert_eq!(rows, ["Answer: Yes", "Answer: No"], "{log}");
+        assert!(state.mirror.prompts().is_empty(), "answered cards leave the mirror");
         b_serve.kill();
     }
 
