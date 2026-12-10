@@ -183,7 +183,7 @@ pub fn install(state: Arc<DaemonState>, router: &mut Router) {
     }));
 }
 
-async fn forward_one(
+pub(crate) async fn forward_one(
     state: &Arc<DaemonState>,
     method: &str,
     params: Option<Value>,
@@ -252,6 +252,14 @@ async fn forward_one(
             Some((cards_answered_by_message(state, &machine_id, sid, text), text.to_string()))
         })
         .flatten();
+    // Joe's answer to a visiting sub's card ends that sub's pause for good: its host opens the gate
+    // only on the home's resume, so the resume goes first.
+    let answers_card = (method == "respond_question" && is_submitted_answer(&params_value)) || answered_by_message.as_ref().is_some_and(|(cards, _)| !cards.is_empty());
+    if answers_card {
+        if let Some(sid) = params_value.get("session_id").and_then(Value::as_str) {
+            crate::daemon::subchats::put_away::release_visiting_answered(state, sid).await;
+        }
+    }
     let sent = match forward_budget(method) {
         Some(budget) => client.call_with_timeout(method, params_value, budget).await,
         None => client.call(method, params_value).await,

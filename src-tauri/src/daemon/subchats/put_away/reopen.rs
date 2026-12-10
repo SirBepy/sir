@@ -220,6 +220,49 @@ pub fn release_answered(state: &Arc<DaemonState>, sub_id: &str) {
     }
 }
 
+/// [`release_answered`] for a sub that runs on a paired machine, run on the home before the
+/// answer is forwarded. The host holds its visiting sub behind its own gate until the home's
+/// `sub_resume` arrives, which a reopen alone never sends (only the "Continue the plan?" answer
+/// does), so an answer forwarded first reaches a host that still refuses it as put away. The
+/// resume goes out through the outbox, in order behind the pause, and is awaited here so the
+/// answer cannot overtake it; no "continue" is sent, the answer is the next message.
+pub async fn release_visiting_answered(state: &Arc<DaemonState>, sub_id: &str) {
+    use super::super::remote::{actions, outbox, records};
+    let Some(rec) = records::get(sub_id) else { return };
+    let main = rec.main_id.clone();
+    // The home's own record only: a visiting file of the same id is the host's gate, not this one.
+    let reopened_and_waiting = super::read(&main).is_some_and(|r| r.hidden_at.is_none() && r.subs.iter().any(|s| s.sub_id == sub_id));
+    if rec.state == records::RemoteState::Ended || !reopened_and_waiting {
+        return;
+    }
+    if let Err(e) = resolve(&main, &[sub_id.to_string()]) {
+        log::warn!("put away: could not release {sub_id} for its answer: {e}");
+        return;
+    }
+    if !actions::queue_resume(state, &rec, false) {
+        return;
+    }
+    let waiting = |machine: &str| outbox::pending_for(machine).iter().any(|e| e.method == "sub_resume" && e.params["sub_id"].as_str() == Some(sub_id));
+    for _ in 0..RESUME_WAIT_POLLS {
+        outbox::deliver(state, &rec.machine_id).await;
+        if !waiting(&rec.machine_id) {
+            break;
+        }
+        tokio::time::sleep(RESUME_WAIT_STEP).await;
+    }
+    if awaiting(&main).is_ok_and(|left| left.is_empty()) {
+        finish(state, &main);
+    } else {
+        crate::daemon::machines::publish_instances_changed(state);
+        crate::sessions::persistence::save_snapshot_default(&state.registry);
+    }
+}
+
+/// How long [`release_visiting_answered`] waits for the host to take the resume: the answer
+/// goes on after that, and the outbox keeps sending the resume.
+const RESUME_WAIT_POLLS: u32 = 50;
+const RESUME_WAIT_STEP: Duration = Duration::from_millis(100);
+
 /// What an answer to "Continue the plan?" will do, decided before anything runs.
 pub struct ResumePlan {
     main: String,

@@ -1406,6 +1406,41 @@ fn visiting_record_exists() -> bool {
     crate::daemon::subchats::put_away::visiting_path_in(&crate::settings::paths::data_dir().unwrap(), "home-main").exists()
 }
 
+/// Joe answers a visiting sub's card after the home reopened its main chat. The host's gate for
+/// that sub opens only on the home's `sub_resume`, so the home sends it before the answer: left
+/// shut, the answer message that follows the card is refused as put away and is lost.
+#[tokio::test]
+async fn a_visiting_subs_card_answered_after_the_home_reopened_finds_the_hosts_gate_open() {
+    use crate::daemon::subchats::put_away::{is_gated, is_paused_sub, put_away, reopen, PausedSub};
+    let _data = TempDataDir::new();
+    let rig = rig(pair(), true).await;
+    let sub = spawn(&rig, "look", &job(false)).await["session_id"].as_str().unwrap().to_string();
+    let paused = PausedSub { sub_id: sub.clone(), machine_id: Some(rig.host_id.clone()), ..Default::default() };
+    put_away(&rig.home, "home-main", vec![paused], "2026-11-21T10:00:00Z").unwrap();
+    assert!(super::actions::queue_pause(&records::get(&sub).unwrap()));
+    super::outbox::flush_in_background(&rig.home);
+    until("the pause", visiting_record_exists).await;
+    assert!(is_gated(&rig.host, &sub), "the host holds the sub while the family is away");
+    reopen(&rig.home, "home-main").unwrap();
+    assert!(is_paused_sub("home-main", &sub), "the reopen leaves the sub waiting for the plan answer");
+    assert!(is_gated(&rig.host, &sub), "and the host does not know yet");
+
+    crate::daemon::subchats::stall::raise(&rig.host, &sub, crate::daemon::subchats::stall::Stall::Stuck).await.expect("the host raised a card");
+    let card = rig.host.list_prompts().await.into_iter().next().expect("a card");
+    let question = card["payload"]["questions"][0]["question"].as_str().unwrap().to_string();
+    let params = serde_json::json!({"request_id": card["id"], "session_id": sub, "answers": {question: "Open it"}});
+    // The home mirrors the host's rows, which is how it knows where the sub's id goes.
+    rig.home.mirror.set_instances(&rig.host_id, "Mac", vec![rig.host.registry.get(&sub).unwrap()]);
+    rig.home.mirror.set_online(&rig.host_id, true);
+    let sent = crate::daemon::machines::forward::forward_one(&rig.home, "respond_question", Some(params), &crate::daemon::rpc::Transport::Local).await;
+    assert!(matches!(sent, Some(Ok(_))), "{sent:?}");
+
+    assert!(!is_gated(&rig.host, &sub), "the answer found the host's gate open");
+    assert!(!rig.host.registry.get(&sub).unwrap().frozen, "and the sub awake");
+    assert!(!is_paused_sub("home-main", &sub), "it is no longer waiting for the plan answer");
+    rig.stop();
+}
+
 /// Brings the host's server back on its old address after a test killed it, with the same methods.
 fn revive_host(rig: &Rig) -> TestServerHandle {
     let mut router = Router::new();
