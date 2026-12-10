@@ -306,14 +306,14 @@ describe("two cards looking up their page at once", () => {
     card({ id: "second" });
     const first = vi.fn();
     const second = vi.fn();
-    withOpenableSlug("asker", "own-page", "card-page", first);
-    withOpenableSlug("asker", "other-page", "card-two", second);
+    withOpenableSlug("asker", "own-page", first);
+    withOpenableSlug("asker", "other-page", second);
     // The older lookup is the slow one and lands last.
-    answers[1]([]);
-    answers[0]([]);
+    answers[1]([{ id: "b", slug: "other-page", session_id: "asker" }]);
+    answers[0]([{ id: "a", slug: "own-page", session_id: "asker" }]);
     await new Promise((r) => setTimeout(r, 0));
     expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledWith("card-two");
+    expect(second).toHaveBeenCalledWith("other-page");
   });
 
   it("a newer card that opens at once also outdates an older pending lookup", async () => {
@@ -323,8 +323,8 @@ describe("two cards looking up their page at once", () => {
     card({ id: "second" });
     const first = vi.fn();
     const second = vi.fn();
-    withOpenableSlug("asker", "own-page", "card-page", first);
-    withOpenableSlug("asker", undefined, undefined, second);
+    withOpenableSlug("asker", "own-page", first);
+    withOpenableSlug("asker", undefined, second);
     answers[0]([]);
     await new Promise((r) => setTimeout(r, 0));
     expect(second).toHaveBeenCalled();
