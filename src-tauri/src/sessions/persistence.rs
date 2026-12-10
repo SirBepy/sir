@@ -150,16 +150,20 @@ pub fn save_snapshot(registry: &Registry, path: &Path) {
         })
         .collect();
     let mut snapshot = snapshot;
+    // The wipe guard below judges the live rows alone: the unread rows added next would
+    // otherwise make an anomalously empty registry look like a populated one.
+    let live_empty = snapshot.is_empty();
     // A row the boot could not restore is not a chat that ended: it goes back into
-    // the file as it was read, unless the same chat is live now or it has been missing
-    // past the limit.
+    // the file as it was read, unless the registry has a row of that id now (live, or
+    // ended and closed, which must not come back) or it has been missing past the limit.
     let now = chrono::Utc::now();
     for row in registry.unread_rows() {
-        if snapshot.iter().all(|r| r.session_id != row.session_id) && !missing_too_long(row.missing_since.as_deref(), now) {
+        if registry.get(&row.session_id).is_none() && !missing_too_long(row.missing_since.as_deref(), now) {
             snapshot.push(row);
         }
     }
-    if snapshot.is_empty() && load_snapshot(path).len() > 1 {
+    // Rows the file holds only because they were unread do not count as history to protect.
+    if live_empty && load_snapshot(path).iter().filter(|r| !registry.is_unread(&r.session_id)).count() > 1 {
         log::warn!(
             "persist sessions: refusing to overwrite non-empty snapshot at {} with an empty one; \
              registry looks unexpectedly empty, leaving the on-disk history untouched",
@@ -262,7 +266,10 @@ pub fn populate_registry(registry: &Registry, sessions: Vec<PersistedInteractive
                 log::info!("persist sessions: dropping {}: its folder {} has been missing for over {KEEP_MISSING_DAYS} days", s.session_id, s.cwd.display());
             } else {
                 log::warn!("persist sessions: {} not restored, its folder {} is missing; the row is kept", s.session_id, s.cwd.display());
-                s.missing_since.get_or_insert_with(|| now.to_rfc3339());
+                // An unreadable stamp restarts the clock, or the row would never expire.
+                if s.missing_since.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).is_none() {
+                    s.missing_since = Some(now.to_rfc3339());
+                }
                 registry.keep_unread(s);
             }
             continue;
@@ -456,6 +463,60 @@ mod tests {
         assert!(!fourth.is_unread("away"));
         save_snapshot(&fourth, &path);
         assert!(load_snapshot(&path).iter().all(|r| r.missing_since.is_none()));
+    }
+
+    /// An unread row never overrides a row of the same id the registry has since: a chat
+    /// that came back live and was then closed must not return on the next boot, and the
+    /// wipe guard still sees an empty registry as empty.
+    #[test]
+    fn an_unread_row_does_not_come_back_over_a_closed_chat_and_does_not_hide_a_wipe() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("snap.json");
+        let gone = tmp.path().join("deleted-project");
+        let seed = Registry::new();
+        for id in ["a", "b", "c"] {
+            seed.upsert_interactive(id, tmp.path(), "p", "2026-12-01T00:00:00Z");
+        }
+        save_snapshot(&seed, &path);
+
+        // Boot: "a" lost its folder; the others restore.
+        let mut rows = load_snapshot(&path);
+        rows.iter_mut().find(|r| r.session_id == "a").unwrap().cwd = gone.clone();
+        let registry = Registry::new();
+        assert_eq!(populate_registry(&registry, rows), 2);
+        assert!(registry.is_unread("a"));
+
+        // "a" comes back live under the same id, then is closed.
+        registry.upsert_interactive("a", tmp.path(), "p", "2026-12-01T00:00:00Z");
+        registry.mark_ended("a", crate::types::EndReason::Manual, "2026-12-02T00:00:00Z");
+        save_snapshot(&registry, &path);
+        assert!(load_snapshot(&path).iter().all(|r| r.session_id != "a"), "a closed chat stays closed");
+
+        // An anomalously empty registry must not wipe the file just because an unread row exists.
+        let anomalous = Registry::new();
+        anomalous.keep_unread(PersistedInteractive {
+            session_id: "elsewhere".into(),
+            missing_since: Some(chrono::Utc::now().to_rfc3339()),
+            ..load_snapshot(&path).remove(0)
+        });
+        let before = load_snapshot(&path).len();
+        save_snapshot(&anomalous, &path);
+        assert_eq!(load_snapshot(&path).len(), before, "the empty-registry wipe is still refused");
+    }
+
+    #[test]
+    fn an_unreadable_missing_since_stamp_restarts_the_clock() {
+        let tmp = TempDir::new().unwrap();
+        let gone = tmp.path().join("deleted-project");
+        let row = serde_json::json!({
+            "session_id": "garbled", "cwd": gone, "project_id": "p", "name": null, "model": "", "effort": "",
+            "started_at": "2026-10-01T00:00:00Z", "missing_since": "not a date"
+        });
+        let rows: Vec<PersistedInteractive> = serde_json::from_value(serde_json::json!([row])).unwrap();
+        let registry = Registry::new();
+        populate_registry(&registry, rows);
+        let kept = registry.unread_rows();
+        assert!(chrono::DateTime::parse_from_rfc3339(kept[0].missing_since.as_deref().unwrap()).is_ok());
     }
 
     #[test]
