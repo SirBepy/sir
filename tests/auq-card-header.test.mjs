@@ -215,6 +215,21 @@ describe("the preview page above a question", () => {
     expect(slide.querySelector(".prompt-visuals")).toBeNull();
   });
 
+  it("a slug the asker never pushed never resolves to another chat's page, only to the family's shared mockup", async () => {
+    invokeMock.mockImplementation(async (cmd, args) => {
+      if (cmd === "list_previews") return [
+        { id: "pv-sibling", slug: "own-page", session_id: "sibling", version: 1, shared: false },
+        { id: "pv-mock", slug: "mockup-page", session_id: "main", version: 1, shared: true },
+      ];
+      if (cmd === "get_preview") return { html: `<p>${args.id}</p>` };
+      if (cmd === "render_preview_doc") return `http://x/${args.html.includes("pv-mock") ? "mock" : "sibling"}`;
+      return [];
+    });
+    card({ questions: [Q(1, { preview_slug: "own-page" }), Q(2, { preview_slug: "mockup-page" })] });
+    await vi.waitFor(() => expect($$(".prompt-qpage").map((t) => t.dataset.slug)).toEqual(["mockup-page"]));
+    await vi.waitFor(() => expect($(".prompt-qpage iframe").getAttribute("src")).toBe("http://x/mock"));
+  });
+
   it("a second card never carries the first one's page over", async () => {
     card({ id: "first", questions: [Q(1, { preview_slug: "own-page" })] });
     await vi.waitFor(() => expect($(".prompt-qpage")).not.toBeNull());

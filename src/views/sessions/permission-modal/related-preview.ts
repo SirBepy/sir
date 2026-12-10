@@ -1,5 +1,5 @@
-// A question card's link to the preview it is about. The daemon names the page
-// (`preview_slug` on the payload, hooks_server/question.rs); this module opens it
+// A question card's link to the preview it is about. The asker names the page
+// (`preview_slug` on the question, never guessed by the daemon); this module opens it
 // through the same window event a show_preview card's "Open in panel" uses, so
 // sessions.ts resolves the slug against the chat in view.
 

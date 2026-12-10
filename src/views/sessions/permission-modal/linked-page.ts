@@ -10,7 +10,6 @@ import { invoke } from "../../../shared/ipc";
 import { buildPreviewDocumentHtml } from "../preview-panel-document";
 import { scopeRoot } from "../shared-mockup-scope";
 import { HOST_ID } from "./host";
-import { pickPreview } from "../preview-pick";
 import type { PreviewMeta, PreviewSnapshot } from "../../../types/ipc.generated";
 
 export function linkedPageHtml(slug: string | undefined): string {
@@ -36,8 +35,13 @@ interface Staged {
 async function pageFinder(sessionId: string | undefined): Promise<(slug: string) => PreviewMeta | undefined> {
   const scope = scopeRoot(sessionId ?? null);
   const list = await invoke<PreviewMeta[]>("list_previews", { sessionId: scope }, { background: true });
-  // Two chats of one family can use the same slug: the asker's own page wins.
-  return (wanted) => pickPreview(list, wanted, sessionId);
+  return (wanted) => {
+    const all = (Array.isArray(list) ? list : []).filter((p) => p.slug === wanted);
+    // The daemon lists newest first, so `find` takes the newest. Two chats of one family can use
+    // the same slug: the asker's own page wins, and the only other page it may name is the
+    // family's shared mockup, never a sibling's page.
+    return all.find((p) => p.session_id === sessionId) ?? all.find((p) => p.shared);
+  };
 }
 
 /** The newest `withOpenableSlug` call: an answer from an older one is for a card that is gone. */
