@@ -3,6 +3,7 @@
 // asserts: src/views/sessions/drafts-editor.ts
 // A rich paste through a real browser's editing engine: jsdom has no
 // execCommand, so only this proves what insertHTML leaves in the draft.
+// (Reviewed against the editor's held redraw while a revise Send uploads: paste is untouched.)
 import { test, expect } from "@playwright/test";
 import { mountView } from "./harness";
 import { shotDir } from "./shot-dir";

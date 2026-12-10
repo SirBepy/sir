@@ -170,6 +170,26 @@ describe("DraftsEditor Revise menu", () => {
     await vi.waitFor(() => expect(root.querySelector("[data-revise-free]").value).toBe("Mention the Thursday date"));
   });
 
+  it("holds a redraw while a Send waits on an upload, then sends once and redraws", async () => {
+    sendWithFailureRecoveryMock.mockReset().mockResolvedValue(true);
+    const root = await mountEditor();
+    let uploaded;
+    const files = root.editor.reviseFiles;
+    files.isUploading = () => true;
+    files.whenUploaded = () => new Promise((r) => { uploaded = r; });
+    const input = root.querySelector("[data-revise-free]");
+    input.value = "Mention the Thursday date";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await vi.waitFor(() => expect(uploaded).toBeTypeOf("function"));
+    root.redraw();
+    expect(root.querySelector("[data-revise-free]")).toBe(input);
+    files.isUploading = () => false;
+    uploaded();
+    await vi.waitFor(() => expect(sendWithFailureRecoveryMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(root.querySelector("[data-revise-free]")).not.toBe(input));
+    expect(sendWithFailureRecoveryMock).toHaveBeenCalledTimes(1);
+  });
+
   const menuRows = () => [...document.querySelectorAll(".composer-menu-popover [data-idx]")];
 
   /** The presets sit behind the footer box's "+", under the attach rows. */

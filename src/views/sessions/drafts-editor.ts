@@ -64,6 +64,8 @@ export class DraftsEditor {
   private reviseFiles: ComposerAttachments;
   /** The version list under the version chip. */
   private versionsOpen = false;
+  /** An update arrived while the revise box was preparing a send. */
+  private redrawHeld = false;
   /** The version Check & learn was last sent for, so a repaint keeps saying so. */
   private learnSentFor: number | null = null;
 
@@ -99,6 +101,13 @@ export class DraftsEditor {
     const active = document.activeElement;
     const typing = active === body || !!active?.closest(".dr-rv-menu, .dr-foot");
     if (body && typing) {
+      this.renderChrome();
+      return;
+    }
+    // A redraw destroys the revise box, which drops a Send still waiting on an
+    // upload; the redraw lands once that send settles (see sendAsk).
+    if (this.reviseField?.preparing()) {
+      this.redrawHeld = true;
       this.renderChrome();
       return;
     }
@@ -228,6 +237,11 @@ export class DraftsEditor {
   private async sendAsk(message: string, typed: string): Promise<boolean> {
     const from = this.reviseField;
     const sent = await this.reviseMenu.send(message);
+    if (this.redrawHeld && !this.destroyed) {
+      this.redrawHeld = false;
+      // Not before the box has finished its own settle: preparing() clears after onSend returns.
+      queueMicrotask(() => { if (!this.destroyed) this.update(this.draft); });
+    }
     // A refused ask goes back into the box that sent it; if a redraw replaced that one, the
     // words go into the new box.
     const box = this.reviseField?.textarea;
