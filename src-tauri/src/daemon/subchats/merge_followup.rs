@@ -196,14 +196,30 @@ pub fn tell_text(info: &WorktreeInfo, files: &[String]) -> String {
 
 /// Sends `text` to the sub as a new turn. In tests it records the call and the
 /// text instead, so no `claude` is started.
-async fn send_to_sub(state: &Arc<DaemonState>, sub_id: &str, text: &str) -> Result<(), String> {
+async fn send_to_sub(state: &Arc<DaemonState>, sub_id: &str, text: &str) -> Result<(), Unsent> {
     #[cfg(test)]
     {
         let _ = state;
         return test_support::send(sub_id, text);
     }
     #[cfg(not(test))]
-    super::resume::continue_sub(state, sub_id, text).await.map_err(|e| e.to_string())
+    super::resume::continue_sub(state, sub_id, text).await.map_err(|e| {
+        let why = e.to_string();
+        Unsent { busy: matches!(e, super::ContinueError::Busy(_)) || why.starts_with("SESSION_BUSY:"), why }
+    })
+}
+
+/// Why a send to a sub did not go out. `busy` is a turn or another continue in the
+/// way, which passes by itself, unlike an ended sub.
+pub(crate) struct Unsent {
+    pub(crate) busy: bool,
+    pub(crate) why: String,
+}
+
+impl std::fmt::Display for Unsent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
 }
 
 /// Handles a refused landing. Nothing here draws a card for Joe.
@@ -342,12 +358,26 @@ pub(super) fn on_blocked_remote(state: &Arc<DaemonState>, rec: &super::remote::r
     }
 }
 
+/// How many times `tell` waits out a sub that is busy at the send before it gives up.
+const BUSY_RETRIES: u32 = 5;
+
 /// Tells the sub, and wakes the main chat if that did not work.
 async fn tell(state: &Arc<DaemonState>, sub_id: &str, info: &WorktreeInfo, files: &[String]) {
     // A sibling's answer round is short and read-only: waited out, not reported as
-    // a sub that cannot be told.
-    super::asks::round_over(sub_id).await;
-    if let Err(e) = send_to_sub(state, sub_id, &tell_text(info, files)).await {
+    // a sub that cannot be told. A new ask can take the sub between the round ending
+    // and the send, which then comes back busy: wait that one out too, a few times.
+    let mut busy_left = BUSY_RETRIES;
+    let sent = loop {
+        super::asks::round_over(sub_id).await;
+        match send_to_sub(state, sub_id, &tell_text(info, files)).await {
+            Err(e) if e.busy && busy_left > 0 => {
+                busy_left -= 1;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            other => break other,
+        }
+    };
+    if let Err(e) = sent {
         log::warn!("subchats: could not tell {sub_id} to resolve its conflict: {e}");
         // Not told after all: `merge_now` must not answer "the sub was told to rebase".
         set_told(sub_id, false);
@@ -520,9 +550,19 @@ pub(crate) mod test_support {
     static SENT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
     static FAILING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-    pub fn send(sub_id: &str, text: &str) -> Result<(), String> {
+    static BUSY_ONCE: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+    /// The next send to `sub_id` finds a sibling's ask holding the continue: busy, once.
+    pub fn busy_once(sub_id: &str) {
+        BUSY_ONCE.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashSet::new).insert(sub_id.to_string());
+    }
+
+    pub fn send(sub_id: &str, text: &str) -> Result<(), super::Unsent> {
         if FAILING.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|s| s.contains(sub_id)) {
-            return Err("it has been ended and cannot continue".to_string());
+            return Err(super::Unsent { busy: false, why: "it has been ended and cannot continue".to_string() });
+        }
+        if BUSY_ONCE.lock().unwrap_or_else(|p| p.into_inner()).as_mut().is_some_and(|s| s.remove(sub_id)) {
+            return Err(super::Unsent { busy: true, why: format!("{sub_id} is mid-turn") });
         }
         if super::telling(sub_id) {
             MARKED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashSet::new).insert(sub_id.to_string());
@@ -586,9 +626,22 @@ mod tests {
         });
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         assert!(test_support::sent_to("mf-round").is_empty(), "the round is still on");
-        assert!(crate::daemon::subchats::asks::on_turn_end(&st, "mf-round", None).await);
+        assert!(crate::daemon::subchats::asks::on_turn_end(&st, "mf-round", None, 0).await);
         job.await.unwrap();
         assert_eq!(test_support::sent_to("mf-round").len(), 1);
+    }
+
+    /// A sibling's ask takes the continue between the round ending and the send: the
+    /// conflict is told once that is over, not reported as a sub that cannot be told.
+    #[tokio::test(start_paused = true)]
+    async fn a_conflict_is_told_again_when_a_new_ask_holds_the_sub_at_the_send() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let st = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        test_support::busy_once("mf-busy");
+        let info: WorktreeInfo = serde_json::from_value(serde_json::json!({"target": "master"})).unwrap();
+        tell(&st, "mf-busy", &info, &[]).await;
+        assert_eq!(test_support::sent_to("mf-busy").len(), 1, "told once the way was clear");
+        assert!(plumbing::current("mf-busy").is_none(), "nothing reported to the main chat");
     }
 
     const TS: &str = "2026-11-05T00:00:00Z";

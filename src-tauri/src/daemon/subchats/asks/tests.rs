@@ -99,7 +99,7 @@ async fn a_round_that_ends_unanswered_tells_the_asker() {
     st.registry.set_subchat_finished(&w.other, true);
     let (job, woke) = start_ask(&st, &w.asker, "header", "q", ASK_TIMEOUT);
     until("the wake", || !woke.lock().unwrap().is_empty()).await;
-    assert!(on_turn_end(&st, &w.other, None).await);
+    assert!(on_turn_end(&st, &w.other, None, 0).await);
     let v = job.await.unwrap();
     assert!(v["error"].as_str().unwrap().contains("without answering"), "{v}");
     assert!(!is_answering(&w.other));
@@ -131,7 +131,7 @@ async fn a_running_sub_waiting_on_a_card_is_not_woken_under_it() {
     let (job, _) = start_ask(&st, &w.asker, "header", "q", ASK_TIMEOUT);
     until("the ask", || owes_answer(&w.other)).await;
     st.add_prompt("q-card", "question-requested", json!({"session_id": w.other, "seq": 1}), true).await;
-    assert!(!on_turn_end(&st, &w.other, None).await);
+    assert!(!on_turn_end(&st, &w.other, None, 0).await);
     let v = job.await.unwrap();
     assert!(v["error"].as_str().unwrap().contains("waiting on a card"), "{v}");
     assert!(queued(&st, &w.other).is_empty());
@@ -370,7 +370,7 @@ async fn a_running_sub_that_is_finishing_is_not_woken_at_its_turn_end() {
     let w = world(&st, "closing");
     open_for_test(&w.other, &w.asker, false);
     crate::daemon::subchats::runtime::runtime().set_pending_finish(&w.other, Default::default());
-    assert!(!on_turn_end(&st, &w.other, None).await);
+    assert!(!on_turn_end(&st, &w.other, None, 0).await);
     assert!(queued(&st, &w.other).is_empty());
 }
 
@@ -382,12 +382,104 @@ async fn a_woken_sub_that_ends_its_turn_unanswered_releases_the_asker() {
     let (job, _) = start_ask(&st, &w.asker, "header", "q", ASK_TIMEOUT);
     until("the ask", || owes_answer(&w.other)).await;
     // An earlier turn's end, before the wake's own turn spent its one block.
-    assert!(!on_turn_end(&st, &w.other, None).await);
+    assert!(!on_turn_end(&st, &w.other, None, 0).await);
     assert!(owes_answer(&w.other));
     assert_eq!(stop_block(&w.other), Some(STOP_REASON));
-    assert!(!on_turn_end(&st, &w.other, None).await);
+    assert!(!on_turn_end(&st, &w.other, None, 0).await);
     let v = job.await.unwrap();
     assert!(v["error"].as_str().unwrap().contains("without answering"), "{v}");
+}
+
+/// A woken sub's turn can end with no Stop block (the hook ran as a continuation of an
+/// earlier block): nothing else would let the asker go before its timeout.
+#[tokio::test]
+async fn a_woken_sub_whose_own_turn_ends_with_no_block_releases_the_asker() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let w = world(&st, "noblock");
+    let (job, _) = start_ask(&st, &w.asker, "header", "q", ASK_TIMEOUT);
+    until("the ask", || owes_answer(&w.other)).await;
+    // The wake opens a new turn, which has a newer gen than the idle one it replaced.
+    st.registry.set_busy(&w.other, true);
+    let gen = st.registry.current_turn_gen(&w.other);
+    assert!(!on_turn_end(&st, &w.other, None, gen).await);
+    let v = tokio::time::timeout(Duration::from_secs(2), job).await.expect("the asker is let go").unwrap();
+    assert!(v["error"].as_str().unwrap().contains("without answering"), "{v}");
+}
+
+/// The end of the turn that was running when the ask came in is not the wake's turn.
+#[tokio::test]
+async fn the_end_of_the_turn_before_the_wake_keeps_the_ask() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let w = world(&st, "before");
+    st.registry.set_busy(&w.other, true);
+    let before = st.registry.current_turn_gen(&w.other);
+    let (job, _) = start_ask(&st, &w.asker, "header", "q", ASK_TIMEOUT);
+    until("the ask", || owes_answer(&w.other)).await;
+    assert!(!on_turn_end(&st, &w.other, None, before).await);
+    assert!(owes_answer(&w.other), "still waiting for the wake's own turn");
+    assert_eq!(answer(&st, &w.other, "ok", false)["ok"], true);
+    job.await.unwrap();
+}
+
+/// An answer round's child, torn down by a cancel, is the one the round ran in: a
+/// replacement that started after the ask was removed must not be the one killed.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_cancelled_round_stops_its_own_child_not_a_replacement() {
+    let _data = TempDataDir::new();
+    let map = new_session_map();
+    let st = DaemonState::new(map.clone(), SettingsCache::new(Settings::default()));
+    let w = world(&st, "cwin");
+    st.registry.set_subchat_finished(&w.other, true);
+    open_for_test(&w.other, &w.asker, true);
+    let serial = with(|b| b.asks.get(&w.other).unwrap().serial);
+    let (mut child_a, mut child_b, round_child, replacement) = two_children(&map, &w.other).await;
+    let (m, id, r) = (map.clone(), w.other.clone(), replacement.clone());
+    AFTER_REMOVAL.lock().unwrap().get_or_insert_with(HashMap::new).insert(w.other.clone(), Box::new(move || {
+        m.insert(id, r);
+    }));
+    cancel(&st, &w.other, serial);
+    assert!(round_child.expected_exit.load(Ordering::SeqCst), "the round's own child is stopped");
+    assert!(!replacement.expected_exit.load(Ordering::SeqCst), "the replacement lives");
+    let _ = child_a.kill().await;
+    let _ = child_b.kill().await;
+}
+
+#[cfg(windows)]
+#[tokio::test(start_paused = true)]
+async fn a_lingering_round_stops_its_own_child_not_a_replacement() {
+    let _data = TempDataDir::new();
+    let map = new_session_map();
+    let st = DaemonState::new(map.clone(), SettingsCache::new(Settings::default()));
+    let w = world(&st, "bwin");
+    st.registry.set_subchat_finished(&w.other, true);
+    open_for_test(&w.other, &w.asker, true);
+    let serial = with(|b| b.asks.get(&w.other).unwrap().serial);
+    let (mut child_a, mut child_b, round_child, replacement) = two_children(&map, &w.other).await;
+    let (m, id, r) = (map.clone(), w.other.clone(), replacement.clone());
+    AFTER_REMOVAL.lock().unwrap().get_or_insert_with(HashMap::new).insert(w.other.clone(), Box::new(move || {
+        m.insert(id, r);
+    }));
+    bound_round(&st, w.other.clone(), serial);
+    tokio::time::sleep(ANSWER_LINGER + Duration::from_secs(1)).await;
+    until("the stop", || round_child.expected_exit.load(Ordering::SeqCst)).await;
+    assert!(!replacement.expected_exit.load(Ordering::SeqCst), "the replacement lives");
+    let _ = child_a.kill().await;
+    let _ = child_b.kill().await;
+}
+
+/// Two live children under one id: the first is left in the map, the second returned
+/// as the replacement a test puts in later.
+#[cfg(windows)]
+async fn two_children(map: &crate::daemon::session::SessionMap, id: &str) -> (tokio::process::Child, tokio::process::Child, Arc<Session>, Arc<Session>) {
+    let a = crate::daemon::session_test_support::spawn_fake_session(map, id).await;
+    let round_child = map.get(id).unwrap().clone();
+    let b = crate::daemon::session_test_support::spawn_fake_session(map, id).await;
+    let replacement = map.get(id).unwrap().clone();
+    map.insert(id.to_string(), round_child.clone());
+    (a, b, round_child, replacement)
 }
 
 #[test]

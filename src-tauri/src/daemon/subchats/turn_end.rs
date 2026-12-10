@@ -35,7 +35,7 @@ pub(crate) async fn turn_end_for(state: &Arc<DaemonState>, sub_id: &str, session
     super::announced::forget_unresumable(sub_id);
     crate::daemon::resume_interrupted::forget(sub_id);
     // A turn that only answered a sibling ends the round: no finish, no nudge.
-    if super::asks::on_turn_end(state, sub_id, session).await {
+    if super::asks::on_turn_end(state, sub_id, session, turn_gen).await {
         return;
     }
     if runtime().finish_pending(sub_id) {

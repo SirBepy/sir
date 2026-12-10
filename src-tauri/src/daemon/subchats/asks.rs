@@ -81,6 +81,8 @@ struct Ask {
     blocked: bool,
     /// Its one wake while idle is spent.
     woken: bool,
+    /// The sub's turn gen when it was woken: the turn that answers is a newer one.
+    woken_gen: u64,
     /// The process torn down before an answer round, whose late exit is not this ask's.
     stale_pid: Option<u32>,
 }
@@ -162,13 +164,33 @@ pub(crate) fn open_for_test(sub: &str, asker: &str, answer_round: bool) {
     std::mem::forget(rx);
     with(|b| {
         let serial = b.next_serial();
-        b.asks.insert(sub.to_string(), Ask { serial, asker: asker.to_string(), question: "q".into(), mode, reply: Some(tx), told: false, blocked: false, woken: false, stale_pid: None });
+        b.asks.insert(sub.to_string(), Ask { serial, asker: asker.to_string(), question: "q".into(), mode, reply: Some(tx), told: false, blocked: false, woken: false, woken_gen: 0, stale_pid: None });
     });
 }
 
-/// Stops an answer round's process and leaves the sub as the finished sub it was.
+/// The live child of `sub`, taken while its ask is still in the book: once the entry
+/// is gone a new turn may have started a different child under the same id.
+fn round_session(state: &DaemonState, sub: &str) -> Option<Arc<Session>> {
+    state.sessions.get(sub).map(|s| s.clone())
+}
+
+/// Runs between an ask's removal and the stop that follows it, so a test can start a
+/// replacement child in that window.
+#[cfg(test)]
+pub(crate) static AFTER_REMOVAL: Mutex<Option<HashMap<String, Box<dyn FnOnce() + Send>>>> = Mutex::new(None);
+
+#[cfg(test)]
+fn after_removal(sub: &str) {
+    let hook = AFTER_REMOVAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(sub));
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+/// Stops the answer round's process `session` and leaves the sub as the finished sub it was.
+/// The caller names the child it means: looking it up here would find a replacement.
 fn stop_round(state: &Arc<DaemonState>, sub: &str, session: Option<Arc<Session>>) {
-    if let Some(s) = session.or_else(|| state.sessions.get(sub).map(|s| s.clone())) {
+    if let Some(s) = session {
         s.expected_exit.store(true, Ordering::SeqCst);
         crate::util::kill::kill_tree(s.pid);
     }
@@ -197,9 +219,12 @@ fn bound_round(state: &Arc<DaemonState>, sub: String, serial: u64) {
     let state = state.clone();
     tokio::spawn(async move {
         tokio::time::sleep(ANSWER_LINGER).await;
+        let session = round_session(&state, &sub);
         let left = with(|b| if b.asks.get(&sub).is_some_and(|a| a.serial == serial) { b.asks.remove(&sub) } else { None });
+        #[cfg(test)]
+        after_removal(&sub);
         if left.is_some() {
-            stop_round(&state, &sub, None);
+            stop_round(&state, &sub, session);
         }
     });
 }
@@ -214,6 +239,7 @@ pub async fn round_over(sub: &str) {
 
 /// Drops the ask `serial` on `target`, when it is still the one there.
 fn cancel(state: &Arc<DaemonState>, target: &str, serial: u64) {
+    let session = round_session(state, target);
     let removed = with(|b| {
         if b.asks.get(target).is_some_and(|a| a.serial == serial && a.reply.is_some()) {
             b.asks.remove(target)
@@ -221,8 +247,10 @@ fn cancel(state: &Arc<DaemonState>, target: &str, serial: u64) {
             None
         }
     });
+    #[cfg(test)]
+    after_removal(target);
     if removed.is_some_and(|a| a.mode == Mode::AnswerRound) {
-        stop_round(state, target, None);
+        stop_round(state, target, session);
     }
 }
 
@@ -321,7 +349,7 @@ where
         let serial = b.next_serial();
         b.asks.insert(
             id.clone(),
-            Ask { serial, asker: asker.to_string(), question: question.to_string(), mode, reply: Some(tx), told: false, blocked: false, woken: false, stale_pid },
+            Ask { serial, asker: asker.to_string(), question: question.to_string(), mode, reply: Some(tx), told: false, blocked: false, woken: false, woken_gen: 0, stale_pid },
         );
         Ok(serial)
     });
@@ -363,9 +391,11 @@ where
 }
 
 fn wake_idle_target(state: &Arc<DaemonState>, target: &str) {
+    let gen = state.registry.current_turn_gen(target);
     with(|b| {
         if let Some(a) = b.asks.get_mut(target) {
             a.woken = true;
+            a.woken_gen = gen;
             a.told = true;
         }
     });
@@ -417,7 +447,7 @@ pub fn answer(state: &Arc<DaemonState>, me: &str, text: &str, wrong_chat: bool) 
 
 /// A sub's turn ended. True when it was an answer round, which is over now and
 /// which nothing else (a finish, a nudge) may act on.
-pub async fn on_turn_end(state: &Arc<DaemonState>, sub: &str, session: Option<&Arc<Session>>) -> bool {
+pub async fn on_turn_end(state: &Arc<DaemonState>, sub: &str, session: Option<&Arc<Session>>, turn_gen: u64) -> bool {
     enum Next {
         Nothing,
         EndRound(Option<oneshot::Sender<Reply>>),
@@ -431,7 +461,7 @@ pub async fn on_turn_end(state: &Arc<DaemonState>, sub: &str, session: Option<&A
     // sub being stopped. `on_finished` lets the asker go.
     let finishing = super::runtime::runtime().finish_pending(sub);
     let next = with(|b| {
-        let Some((mode, waiting, woken, blocked)) = b.asks.get(sub).map(|a| (a.mode, a.reply.is_some(), a.woken, a.blocked)) else {
+        let Some((mode, waiting, woken, blocked, woken_gen)) = b.asks.get(sub).map(|a| (a.mode, a.reply.is_some(), a.woken, a.blocked, a.woken_gen)) else {
             return Next::Nothing;
         };
         let release = |b: &mut Book, why| Next::Release(b.asks.remove(sub).and_then(|a| a.reply), why);
@@ -443,6 +473,10 @@ pub async fn on_turn_end(state: &Arc<DaemonState>, sub: &str, session: Option<&A
             Mode::Running if !woken => Next::Wake,
             // Woken for it and already blocked once: nothing else would reach it.
             Mode::Running if blocked => release(b, "it ended its turn without answering."),
+            // Its own turn after the wake ended with no block (the Stop hook ran as the
+            // continuation of an earlier block): nothing else would let the asker go.
+            Mode::Running if turn_gen > woken_gen => release(b, "it ended its turn without answering."),
+            // The end of the turn that was running when the wake was queued.
             Mode::Running => Next::Nothing,
         }
     });
@@ -459,7 +493,7 @@ pub async fn on_turn_end(state: &Arc<DaemonState>, sub: &str, session: Option<&A
             false
         }
         Next::EndRound(unanswered) => {
-            stop_round(state, sub, session.cloned());
+            stop_round(state, sub, session.cloned().or_else(|| round_session(state, sub)));
             if let Some(reply) = unanswered {
                 let _ = reply.send(Reply::Gone("it ended its turn without answering."));
             }
@@ -492,6 +526,8 @@ pub fn on_process_exit(state: &Arc<DaemonState>, session: &Arc<Session>) {
 }
 
 fn on_gone(state: &Arc<DaemonState>, sub: &str, pid: Option<u32>) {
+    let asked_of: Vec<String> = with(|b| b.asks.iter().filter(|(_, a)| a.asker == sub && a.reply.is_some()).map(|(id, _)| id.clone()).collect());
+    let sessions: HashMap<String, Arc<Session>> = asked_of.into_iter().filter_map(|id| round_session(state, &id).map(|s| (id, s))).collect();
     let (asked, own_rounds) = with(|b| {
         let asked = if b.asks.get(sub).is_some_and(|a| a.stale_pid.is_none() || a.stale_pid != pid) { b.asks.remove(sub) } else { None };
         let waiting_on: Vec<String> = b.asks.iter().filter(|(_, a)| a.asker == sub && a.reply.is_some()).map(|(id, _)| id.clone()).collect();
@@ -506,7 +542,8 @@ fn on_gone(state: &Arc<DaemonState>, sub: &str, pid: Option<u32>) {
         let _ = reply.send(Reply::Gone("its process ended before it answered."));
     }
     for target in own_rounds {
-        stop_round(state, &target, None);
+        let session = sessions.get(&target).cloned();
+        stop_round(state, &target, session);
     }
 }
 
