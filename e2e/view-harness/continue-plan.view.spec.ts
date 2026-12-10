@@ -512,3 +512,5 @@ test.describe("view-harness / the project dashboard's Open main chat door", () =
     await expect(door(page)).toHaveCount(0);
   });
 });
+
+// checked 2026-12-10: still holds after sub-kinds retry, pickRepo heading and override-sheet Escape changes

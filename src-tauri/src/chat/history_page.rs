@@ -44,10 +44,11 @@ pub(crate) fn truncate_tool_result_at(ev: ChatEvent, line_offset: u64, preview_c
             }
         }
         ChatEvent::ToolResult { tool_use_id, output: ContentBlock::Text { text }, is_error, timestamp, .. }
-            if text.len() > preview_chars =>
+            // `len()` counts bytes, so it is only a cheap pre-check: a text of wide-script
+            // chars is several bytes each and must still be measured in chars.
+            if text.len() > preview_chars && text.chars().nth(preview_chars).is_some() =>
         {
-            // Truncate on a char boundary: text.len() is byte length, but we
-            // want a UTF-8-safe char count, not a mid-codepoint byte slice.
+            // Truncate on a char boundary, not a mid-codepoint byte slice.
             let preview: String = text.chars().take(preview_chars).collect();
             ChatEvent::ToolResult {
                 tool_use_id,
@@ -587,6 +588,27 @@ mod tests {
             tr,
             Some((ContentBlock::Image { mime: "image/png".into(), data: "iVBORw0KGgo=".into() }, false, None))
         );
+    }
+
+    #[test]
+    fn a_wide_script_result_under_the_char_cap_is_not_truncated() {
+        let text: String = "漢".repeat(3000); // 9000 bytes, 3000 chars
+        let ev = ChatEvent::ToolResult {
+            tool_use_id: "t".into(),
+            output: ContentBlock::Text { text: text.clone() },
+            is_error: false,
+            timestamp: 0,
+            output_truncated: false,
+            full_seq: None,
+            output_bytes: None,
+        };
+        match truncate_tool_result(ev, 7) {
+            ChatEvent::ToolResult { output: ContentBlock::Text { text: out }, output_truncated, .. } => {
+                assert!(!output_truncated);
+                assert_eq!(out, text);
+            }
+            _ => panic!("not a text result"),
+        }
     }
 
     #[test]

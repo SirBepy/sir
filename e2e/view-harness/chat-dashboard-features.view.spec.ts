@@ -516,3 +516,5 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     expect(await idle.evaluate((e) => !e.closest(".cdash") && e.nextElementSibling?.classList.contains("session-composer"))).toBe(true);
   });
 });
+
+// checked 2026-12-10: still holds after sub-kinds retry, pickRepo heading and override-sheet Escape changes

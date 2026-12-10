@@ -34,13 +34,18 @@ export function openOverrideSheet(opts: OverrideSheetOpts): Promise<void> {
   const slot = modalCardSlot();
   return new Promise<void>((resolve) => {
     let ctl: ReturnType<typeof mountSheetController> | null = null;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") { e.preventDefault(); close(); }
+    };
     const close = (): void => {
+      document.removeEventListener("keydown", onKey);
       ctl?.dispose();
       setBackdropCancel(null);
       closeHostCard();
       resolve();
     };
     setBackdropCancel(close);
+    document.addEventListener("keydown", onKey);
     void presentHostCard(() => {
       render(html`
         <div class="modal-card pd-modal wide view-settings-models-providers mp-pop" role="dialog" aria-modal="true" aria-label=${`${meta.label} for this project`}>

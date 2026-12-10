@@ -22,6 +22,8 @@ export class SubKinds {
   /** Sub id to the first line of its brief's task, "" when it has none. */
   readonly tasks = new Map<string, string>();
   private readonly asked = new Set<string>();
+  /** Subs whose one second read was already spent. */
+  private readonly retried = new Set<string>();
   /** Subs whose read ended (landed, failed or timed out): their feature is as known as it will get. */
   private readonly settled = new Set<string>();
   /** The subs of the first non-empty `ensure`: the first draw waits for all of them, so no line is drawn from a
@@ -32,24 +34,33 @@ export class SubKinds {
 
   constructor(private readonly onRead: () => void, private readonly giveUpMs = READ_GIVE_UP_MS) {}
 
-  /** Reads every sub not asked about yet. A failed read is not retried: the guess stands. */
+  /** Reads every sub not asked about yet. A read that failed or came back with no brief is asked once more by a
+   *  later call (the brief may not have been stored yet when the first read ran); after that the guess stands. */
   ensure(ids: readonly string[]): void {
     // An empty call (the session list not loaded, a chat with no subs yet) is no batch: the first real one is.
     if (this.initial === null && ids.length > 0) this.initial = new Set(ids);
     const fresh = ids.filter((id) => !this.asked.has(id));
     for (const id of fresh) {
       this.asked.add(id);
+      const retry = (): void => {
+        if (this.retried.has(id)) return;
+        this.retried.add(id);
+        this.asked.delete(id);
+      };
       void invoke<BriefReply>("get_sub_brief", { sessionId: id }, { background: true })
         .then((r) => {
           if (this.disposed) return;
+          if (!r?.brief) retry();
           const kind = normalizeKind(r?.brief?.kind);
           if (kind) this.kinds.set(id, kind);
           const feature = (r?.brief?.feature ?? "").trim();
           if (feature) this.features.set(id, feature);
           this.tasks.set(id, (r?.brief?.task ?? "").split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "") ?? "");
-          this.settle([id]);
+          // The second read of a sub already settled adds no settle, but its brief may redraw the row.
+          if (this.settled.has(id)) this.onRead();
+          else this.settle([id]);
         })
-        .catch(() => this.settle([id])); // no brief: the name's kind stands
+        .catch(() => { retry(); this.settle([id]); }); // no brief: the name's kind stands
     }
     if (fresh.length === 0) return;
     // A read that never answers must not hide the card for good.

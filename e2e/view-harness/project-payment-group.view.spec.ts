@@ -183,3 +183,5 @@ test.describe("view-harness / project payment group", () => {
     expect(box!.x + box!.width).toBeLessThanOrEqual(700);
   });
 });
+
+// checked 2026-12-10: still holds after sub-kinds retry, pickRepo heading and override-sheet Escape changes

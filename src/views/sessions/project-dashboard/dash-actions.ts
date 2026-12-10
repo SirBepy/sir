@@ -55,12 +55,12 @@ const NO_DUE_REPO = "None of the due todos belong to a repo of this dashboard, s
 // One repo menu at a time; the pending promise settles on pick or dismiss.
 let settleRepo: ((r: RepoRef | null) => void) | null = null;
 
-const repoMenu = createMoreMenu<[RepoRef[]]>({
+const repoMenu = createMoreMenu<[RepoRef[], string]>({
   beforeClose: () => { settleRepo?.(null); },
-  build: (menu, close, repos) => {
+  build: (menu, close, repos, heading) => {
     const label = document.createElement("span");
     label.className = "smore-section-label";
-    label.textContent = "Which repo?";
+    label.textContent = heading;
     menu.appendChild(label);
     for (const r of repos) {
       const b = document.createElement("button");
@@ -77,7 +77,7 @@ const repoMenu = createMoreMenu<[RepoRef[]]>({
 /** The repo an action applies to: the only repo, or the user's pick. `among` narrows the choice
  *  to the repos the action concerns; `label` renames a repo in the menu without changing what is returned. */
 export async function pickRepo(
-  c: DashCtx, anchor: HTMLElement, among?: RepoRef[], label?: (r: RepoRef) => string,
+  c: DashCtx, anchor: HTMLElement, among?: RepoRef[], label?: (r: RepoRef) => string, heading = "Which repo?",
 ): Promise<RepoRef | null> {
   const repos = among ?? c.snap.target.repos;
   if (repos.length === 1) return repos[0] ?? null;
@@ -90,7 +90,7 @@ export async function pickRepo(
       done = true; settleRepo = null;
       resolve(r ? repos.find((x) => x.cwd === r.cwd) ?? null : null);
     };
-    repoMenu.open(anchor, shown);
+    repoMenu.open(anchor, shown, heading);
   });
 }
 
@@ -202,7 +202,7 @@ export function makeActions(host: ActionHost): DashActions {
         let id = (own[0] ?? openableMainFor(cwd, all))?.chat.session_id;
         if (own.length > 1) {
           // The repo menu takes name/cwd rows, so a main chat travels as its title and session id.
-          const pick = await pickRepo(c, anchor, own.map((o) => ({ cwd: o.chat.session_id, name: `${sessionSubtitle(o.chat)}${o.putAway ? " (put away)" : ""}`, project_id: null })));
+          const pick = await pickRepo(c, anchor, own.map((o) => ({ cwd: o.chat.session_id, name: `${sessionSubtitle(o.chat)}${o.putAway ? " (put away)" : ""}`, project_id: null })), undefined, "Which main chat?");
           id = pick?.cwd;
         }
         if (!id) return;
