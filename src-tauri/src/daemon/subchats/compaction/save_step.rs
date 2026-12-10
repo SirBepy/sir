@@ -14,8 +14,12 @@
 //! Jarvis skip the step: the first pays full price for every extra turn and cannot
 //! afford even this one, the second is a router, not a chat that does work to save.
 
-use super::{Facts, Skip, Trigger, IDLE_FLOOR_TOKENS};
-use std::time::Duration;
+use super::{
+    chats, compacting_in, restage, run_after, saving_in, Facts, Saving, Skip, Trigger, IDLE_FLOOR_TOKENS, IN_FLIGHT_LIMIT, SETTLE,
+};
+use crate::daemon::state::DaemonState;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// How long the save turn may run before the idle sweep interrupts it. A turn
 /// that writes a few memory and todo files takes well under this.
@@ -46,7 +50,7 @@ pub fn ask_text(retro: bool) -> String {
         text.push_str(" Then write this chat's retro with the main_chat_retro tool; a chat that is compacted instead of closed never reaches rule 12's close, and every call is saved as its own file.");
     }
     // The Stop hook still wants a status report from every turn; the wake stamp on the
-    // turn ([`super::begin_save`]) lifts its send_message duty, so naming the report is
+    // turn ([`begin_save`]) lifts its send_message duty, so naming the report is
     // what stops a "send Joe a message" block against the "no message" line below.
     text.push_str(" End the turn with report_turn_status set to done. Start no new work, send Joe no message and ask him nothing. Keep this turn short: it is cut off after 5 minutes and the compaction goes ahead either way.");
     text
@@ -77,4 +81,136 @@ pub fn decide_after_save(f: &Facts, trigger: Trigger) -> Result<(), Skip> {
         return Err(Skip::ApiCreditAccount);
     }
     super::ready(f)
+}
+
+/// Gives `session_id` its save-step turn ([`save_step`]) before the compaction
+/// `trigger` asked for. The chat is busy for it like for any turn, so every
+/// sender sees it mid-turn; what Joe types is held ([`hold_typed`]) and goes out as
+/// his next turn at its end, since the chat was told to start no new work. That end
+/// then starts the compaction ([`after_save`]), unless the delivered message made the
+/// chat busy again, in which case the next trigger compacts without another save.
+pub(super) async fn begin_save(
+    state: &Arc<DaemonState>,
+    session_id: &str,
+    session: &Arc<crate::daemon::session::Session>,
+    trigger: Trigger,
+) -> Result<(), Skip> {
+    let retro = crate::sessions::chat_config::get(session_id).is_some_and(|c| c.subchats_on);
+    // The same race as `run_after`'s busy re-read: nothing awaits from here to the
+    // busy flag.
+    {
+        let inst = state.registry.get(session_id).ok_or(Skip::Unavailable)?;
+        if inst.busy {
+            return Err(Skip::Busy);
+        }
+        let mut all = chats();
+        let chat = all.entry(session_id.to_string()).or_default();
+        if chat.pid != session.pid {
+            return Err(Skip::FirstAfterRestart);
+        }
+        if compacting_in(chat) || saving_in(chat) {
+            return Err(Skip::AlreadyCompacting);
+        }
+        // A flight past the limit never ended; its entry would make this save turn's
+        // end look like a compaction's.
+        chat.in_flight = None;
+        chat.saving = Some(Saving { pid: session.pid, started: Instant::now(), prior_awaiting: inst.awaiting, trigger, cut_off: false });
+        chat.last_save = Some(Instant::now());
+        // Opened by the daemon, not by Joe: the Stop hook then asks no send_message of a
+        // turn that was told to send Joe nothing.
+        state.registry.set_busy_from_wake(session_id);
+    }
+    crate::sessions::chat_state::set_busy(session_id, true);
+    crate::daemon::machines::publish_instances_changed(state);
+    log::info!("compaction: session {session_id} asked to run its save step first ({trigger:?} trigger)");
+    // `send_message` stores its text as the prompt a rate-limit replay resends; the ask must
+    // never be replayed hours later on a chat that was not compacted. Joe's previous prompt
+    // was answered long ago, so it is no better: blank, the replay says "continue".
+    let sent = crate::daemon::lifecycle::send_message(session, &ask_text(retro), true).await;
+    if let Ok(mut prompt) = session.last_prompt.lock() {
+        prompt.clear();
+    }
+    if let Err(e) = sent {
+        log::warn!("compaction: session {session_id} save-step ask failed: {e}");
+        abandon_save(state, session_id, session.pid);
+        return Err(Skip::NoLiveChild);
+    }
+    Ok(())
+}
+
+/// Undoes [`begin_save`]'s bookkeeping when the ask could not be written. What Joe
+/// typed while the write was in flight was held ([`hold_typed`] counts the save as
+/// running from the moment it is set), so it goes out the usual way instead of
+/// waiting on a turn that never started.
+pub(super) fn abandon_save(state: &Arc<DaemonState>, session_id: &str, pid: u32) {
+    let held = {
+        let mut all = chats();
+        // A respawn meanwhile replaced the chat's state and already handed its held list
+        // back; what is there now belongs to the new child.
+        let Some(chat) = all.get_mut(session_id).filter(|c| c.pid == pid) else { return };
+        chat.saving = None;
+        chat.last_save = None;
+        std::mem::take(&mut chat.held)
+    };
+    state.registry.set_busy(session_id, false);
+    crate::sessions::chat_state::set_busy(session_id, false);
+    crate::daemon::machines::publish_instances_changed(state);
+    restage(state, session_id, held);
+}
+
+/// The pump's hook at a quiet turn end: when it was a save-step turn, the
+/// compaction it was asked for goes ahead a few seconds later, unless the chat
+/// is no longer ready for one (a card opened, the CLI compacted it meanwhile);
+/// then the next trigger takes it, without another save turn
+/// ([`SAVE_FRESH`]). Detached, as [`after_turn`] is.
+pub fn after_save(state: &Arc<DaemonState>, session_id: &str) {
+    let Some(trigger) = chats().get_mut(session_id).and_then(|c| {
+        let trigger = c.saved_for.take();
+        c.after_save_pending |= trigger.is_some();
+        trigger
+    }) else {
+        return;
+    };
+    let state = state.clone();
+    let session_id = session_id.to_string();
+    tokio::spawn(async move {
+        tokio::time::sleep(SETTLE).await;
+        let outcome = run_after(&state, &session_id, trigger, true).await;
+        // After the run: a started compaction is `in_flight` by then, so the chat never
+        // reads as idle in between.
+        if let Some(chat) = chats().get_mut(&session_id) {
+            chat.after_save_pending = false;
+        }
+        if let Err(skip) = outcome {
+            log::info!("compaction: session {session_id} saved, not compacted now: {}", skip.reason());
+        }
+    });
+}
+
+/// Interrupts each save-step turn that has run past [`SAVE_LIMIT`], once.
+/// The interrupt ends the turn, and that end starts the compaction, so a chat that
+/// cannot finish its save never holds the compaction off.
+pub(super) async fn cut_off_overdue_saves(state: &Arc<DaemonState>) {
+    let overdue: Vec<String> = chats()
+        .iter_mut()
+        .filter_map(|(id, c)| {
+            let saving = c.saving.as_mut()?;
+            let age = saving.started.elapsed();
+            // A turn past [`IN_FLIGHT_LIMIT`] is [`saving_in`]'s stale case: nothing to interrupt.
+            (!saving.cut_off && age >= SAVE_LIMIT && age < IN_FLIGHT_LIMIT).then(|| {
+                saving.cut_off = true;
+                id.clone()
+            })
+        })
+        .collect();
+    for id in overdue {
+        log::warn!("compaction: session {id} save step ran past {:?}, interrupting it", SAVE_LIMIT);
+        if let Err(e) = crate::daemon::lifecycle::cancel_turn(&state.sessions, &id).await {
+            log::warn!("compaction: session {id} save step interrupt failed: {e}");
+            // Tried again on the next tick, until the turn ends or goes stale.
+            if let Some(saving) = chats().get_mut(&id).and_then(|c| c.saving.as_mut()) {
+                saving.cut_off = false;
+            }
+        }
+    }
 }
