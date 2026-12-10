@@ -24,9 +24,9 @@ Colour per kind (the board's `--mc-tone` classes, theme tokens only):
 | answer, rating, a sub's answer or rating card, a sub's finish carrying a question, draft, preview, pending hand-off | `--color-primary` (blue) |
 | blocker waiting on Joe | `--color-danger` (red) |
 | blocker waiting on something else (a sub, a CI run) | `--color-border` (grey) |
-| do_this | `--color-warning` (amber) |
+| do_this, a sub's do_this, a sub's finish with a your_move row | `--color-warning` (amber) |
 | report | `--color-success` (green) |
-| call, discovery, handoff, correction, other artifacts | `--color-border` (grey) |
+| call, discovery, correction (a sub's too), other artifacts, a sub's finish with only not_done rows | `--color-border` (grey) |
 | dismissed or auto-cleared row, and a resolved sub blocker still listed | loses its colour (grey) |
 
 Content:
@@ -50,11 +50,13 @@ Content:
 | the chat's own blocker, and a sub's blocker that waits on something else | red on Joe, grey when waiting on something else | `ownBlockerLive` / `subBlockerLive` say it is over |
 | a sub's blocker waiting on Joe | red, then grey, dimmed below a dismissed row until pointed at or opened, and labelled "Resolved" | never: `subBlockerLive` only turns it grey, Joe dismisses it (2026-12-04) |
 | do_this | amber | Joe writes to the chat |
+| a sub's do_this or correction, a sub's finish with a your_move row (2026-12-10) | amber, or grey for a correction | Joe dismisses it, and only he: a sub's word never leaves unseen |
+| a sub's finish with only not_done rows (2026-12-10) | grey | Joe dismisses it, or a newer finish of the same sub replaces it |
 | write_draft | blue, Open in Drafts | the draft is copied, posted, dropped, archived or deleted |
 | artifact with a preview slug | blue, miniature | Joe opens it, or a newer preview row lands |
-| report, call, discovery, handoff, correction, other artifacts, once their turn closed | green for a report, otherwise grey | Joe writes after it, or a newer one lands |
+| report, call, discovery, correction, other artifacts, once their turn closed | green for a report, otherwise grey | Joe writes after it, or a newer one lands |
 
-Never a row: plan, ack, a failed, refused or retracted send, question cards, a main chat's relay of a sub's answer, good-news blockers, a sub's finish without a question.
+Never a row: plan, ack, handoff (a line saying work went to another chat; the sender's transcript still shows it, 2026-12-10), a failed, refused or retracted send, question cards, a main chat's relay of a sub's answer, good-news blockers, a sub's finish that carries no question and names no your_move or not_done row. A sub's plan, report and other kinds stay in the sub; its finish card carries the report. A visiting sub's (another machine's) do_this and correction are not carried yet: the host-to-home card wire knows blocker, answer and rating only.
 
 A sub's message never leaves before Joe saw it (2026-12-04: a long-running listener's message turned "Resolved" two minutes later, because the sub kept working, and sat behind the eye unread). So a resolved red sub row stays in its time position, can be replied to and dismissed, and Recap & dismiss takes it; the phone's "Needs you" count leaves it out (`isUnseenCleared`). A card older than the loaded transcript page reaches the Feed through the history prefix, like every other older row.
 

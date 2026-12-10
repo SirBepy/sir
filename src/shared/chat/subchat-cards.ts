@@ -60,8 +60,8 @@ export interface SubSumFacts {
 }
 
 /** `when_done`: the machine answered a sub's question with its first option while Joe was away.
- *  `answer` and `rating`: the sub's own send_message of that kind, drawn in full. */
-export type SubCardKind = "finish" | "blocker" | "all_finished" | "when_done" | "answer" | "rating";
+ *  `answer`, `rating`, `do_this` and `correction`: the sub's own send_message of that kind, drawn in full. */
+export type SubCardKind = "finish" | "blocker" | "all_finished" | "when_done" | "answer" | "rating" | "do_this" | "correction";
 
 export interface SubCardEntry {
   id: string;
@@ -97,13 +97,17 @@ export interface SubCardEntry {
   preview?: string | null;
   /** Set while that card holds the reply (its prompt id), so the Feed keeps this copy dismissed. */
   in_card?: string | null;
+  /** A do_this card's paste-ready payload. */
+  copy?: string | null;
+  /** A correction card's earlier claim. */
+  was?: string | null;
   /** The sub retracted this answer. */
   retracted?: boolean;
   /** The paired machine the sub ran on, when it was not this one. */
   machine?: string | null;
 }
 
-const KINDS: readonly string[] = ["finish", "blocker", "all_finished", "when_done", "answer", "rating"];
+const KINDS: readonly string[] = ["finish", "blocker", "all_finished", "when_done", "answer", "rating", "do_this", "correction"];
 
 /** Keeps the entries that can be drawn. A reply that is not a list (an older
  *  daemon, a failed call, a test double) is no cards. */
@@ -143,6 +147,14 @@ export function messageCardOf(e: SubCardEntry): MessageCard {
       kind: e.kind, verdict: e.verdict || undefined, tone: toneOf(e), points: rows(e.points),
       ...(e.kind === "answer" && e.question?.trim() ? { question: e.question.trim() } : {}),
       ...(visuals?.length ? { visuals } : {}),
+    };
+  }
+  // The sub's own do_this or correction, as it sent it: the card the main chat itself would have drawn.
+  if (e.kind === "do_this" || e.kind === "correction") {
+    return {
+      kind: e.kind, verdict: e.verdict || undefined, tone: toneOf(e), points: rows(e.points),
+      ...(e.kind === "do_this" && e.copy?.trim() ? { copy: e.copy.trim() } : {}),
+      ...(e.kind === "correction" && e.was?.trim() ? { was: e.was.trim() } : {}),
     };
   }
   // A finish that carries the question Joe asked is the answer to it (the dashboard's

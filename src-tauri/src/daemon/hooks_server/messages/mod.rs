@@ -11,7 +11,7 @@ use axum::{extract::State as AxState, http::StatusCode, response::IntoResponse, 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
-use crate::daemon::subchats::card_log::{self, AnswerCard, AnswerUpdate, BlockerCard, CardDetail};
+use crate::daemon::subchats::card_log::{self, AnswerCard, AnswerUpdate, BlockerCard, CardDetail, NoteCard};
 use validate::{validate_details, validate_send};
 pub(super) use validate::{validate_report, ReportFields};
 
@@ -133,10 +133,12 @@ fn card_details(details: &[Detail]) -> Vec<CardDetail> {
         .collect()
 }
 
-/// A sub's `blocker`, `answer` and `rating` also show in its main chat's window;
-/// every other kind (a report, a plan, progress) stays in the sub, which nobody
-/// reads. Nothing here wakes the main agent or enters its transcript: it is a
-/// card-log append the chat renders itself.
+/// A sub's `blocker`, `answer`, `rating`, `do_this` and `correction` also show in its main
+/// chat's window; every other kind (a report, a plan, progress) stays in the sub, which nobody
+/// reads (its finish card carries the report). A `do_this` is something only Joe can do and a
+/// `correction` takes back a claim he may have acted on, so neither may stay unseen. Nothing
+/// here wakes the main agent or enters its transcript: it is a card-log append the chat
+/// renders itself.
 ///
 /// `Some` names what the sub should be told when a card of a sub on another machine could
 /// not be queued for its home, where it would have been drawn.
@@ -178,6 +180,19 @@ fn draw_sub_card(ctx: &HookCtx, body: &SendMessageBody) -> Option<&'static str> 
                 }
             }
         }
+        Some(kind @ ("do_this" | "correction")) => card_log::send_note(
+            &ctx.state,
+            &body.session_id,
+            NoteCard {
+                kind: kind.into(),
+                text,
+                verdict,
+                tone: body.tone.clone(),
+                points,
+                copy: body.copy.clone(),
+                was: body.was.clone(),
+            },
+        ),
         _ => None,
     };
     card_log::note_send(&ctx.state, &body.session_id, drawn);
@@ -420,6 +435,53 @@ mod tests {
         assert_eq!(ok["ok"], json!(true));
         assert_eq!(crate::daemon::subchats::card_log::read("blk-main").len(), 1);
         assert!(crate::daemon::subchats::card_log::read("blk-sub").is_empty());
+    }
+
+    /// A sub's `do_this` (with its paste-ready payload) and `correction` (with the claim it takes
+    /// back) reach its main chat's card log through the real route; a plan from the same sub
+    /// does not, and a revision of the do_this rewrites the same card. Real case: aa8d38ef's
+    /// "set 12:00 in the BIOS" stayed in the sub for good.
+    #[tokio::test]
+    async fn a_sub_do_this_and_correction_are_drawn_in_the_main_chat() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let c = ctx();
+        for id in ["dt-main", "dt-sub"] {
+            c.state.registry.upsert_interactive(id, std::path::Path::new("."), "proj", "2026-12-10T00:00:00Z");
+        }
+        c.state.registry.set_subchat_of("dt-sub", Some("dt-main".into()));
+        c.state.registry.set_name("dt-sub", "bios-check".into());
+        let send = |v: serde_json::Value| {
+            let c = c.clone();
+            async move { body_json(on_send_message(AxState(c), ValidatedJson(body_of(v))).await.into_response()).await }
+        };
+        let ok = send(json!({"session_id": "dt-sub", "kind": "plan", "text": "Checking the wake timer"})).await;
+        assert_eq!(ok["ok"], json!(true), "{ok}");
+        let ok = send(json!({
+            "session_id": "dt-sub", "kind": "do_this", "verdict": "Set the BIOS wake time", "text": "Set the RTC wake alarm to 12:00.",
+            "points": ["Advanced, Power, RTC Alarm"], "copy": "12:00:00"
+        }))
+        .await;
+        assert_eq!(ok["ok"], json!(true), "{ok}");
+        let ok = send(json!({
+            "session_id": "dt-sub", "kind": "correction", "verdict": "The ticket was not filed", "text": "pc-1951 was NOT filed.", "was": "pc-1951 is filed"
+        }))
+        .await;
+        assert_eq!(ok["ok"], json!(true), "{ok}");
+        let cards = crate::daemon::subchats::card_log::read("dt-main");
+        assert_eq!(cards.len(), 2, "the plan is not drawn: {cards:?}");
+        let (d, k) = (&cards[0], &cards[1]);
+        assert_eq!((d.kind.as_str(), d.sub_name.as_deref(), d.verdict.as_str()), ("do_this", Some("bios-check"), "Set the BIOS wake time"));
+        assert_eq!((d.copy.as_deref(), d.points.as_slice()), (Some("12:00:00"), &["Advanced, Power, RTC Alarm".to_string()][..]));
+        assert_eq!((k.kind.as_str(), k.was.as_deref(), k.copy.as_deref()), ("correction", Some("pc-1951 is filed"), None));
+        // The plan took ordinal 3, the do_this 2, the correction 1: a revision of the do_this rewrites its card.
+        let upd: UpdateMessageBody = serde_json::from_value(json!({"session_id": "dt-sub", "message": 2, "text": "Set it to 12:05."})).unwrap();
+        assert_eq!(body_json(on_update_message(AxState(c.clone()), ValidatedJson(upd)).await.into_response()).await["ok"], json!(true));
+        let cards = crate::daemon::subchats::card_log::read("dt-main");
+        assert_eq!((cards.len(), cards[0].text.as_str()), (2, "Set it to 12:05."));
+        // A chat that is not a sub draws nothing.
+        let ok = send(json!({"session_id": "dt-main", "kind": "do_this", "verdict": "Mine", "text": "mine"})).await;
+        assert_eq!(ok["ok"], json!(true), "{ok}");
+        assert_eq!(crate::daemon::subchats::card_log::read("dt-main").len(), 2);
     }
 
     /// A visiting sub's card that cannot be queued for its home is said so in the reply (the

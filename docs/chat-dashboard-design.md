@@ -91,7 +91,7 @@ pc-1831-bring-back-the-ask-chat-as-a-regular-subchat). The Ask sidecar and its d
   Plan card; the status line above the message box goes. Reason: "anything for status should be in
   the plan" (2026-11-09); as progress, Status only repeated Plan's active step.
 - **Result is a Feed row, not a card (2026-11-29).** The report that closes a turn, and the call,
-  discovery, handoff, correction or artifact a turn ends on, are rows of the Feed (`kind` report or
+  discovery, correction or artifact a turn ends on (a handoff is not one, 2026-12-10), are rows of the Feed (`kind` report or
   other, green edge for a report), so Joe still sees an update whenever the chat goes idle (2026-11-14:
   "sometimes you wanna tell me smth but you dont have the right spot to say it"). The rows clear by
   themselves: a report or other row goes behind the eye with the reason "You replied" once Joe writes

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-10 (a sub's do_this, correction and finish your_move/not_done rows reach the Feed, handoff rows leave it): two new tests cover both, the others are unchanged and pass.
 // Reviewed 2026-12-08 (Recap & dismiss puts its merged cards into the Feed, no pop-up): the header test drives the button, the card, its messages and a reload, passing.
 // Reviewed 2026-12-07 (the Feed's Dismiss all is now Recap & dismiss): the header test drove the button and its recap window.
 // Reviewed 2026-12-07 (a question card can carry the chat's reply as a first slide, and the Feed keeps it dismissed): what this spec asserts is unchanged, and it passes.
@@ -280,6 +281,59 @@ test.describe("chat dashboard Feed blockers", () => {
     // The one dismissed by hand, and the recap's card that holds the other two.
     await expect(f.locator(".fd-row.is-off .fd-reason")).toHaveText(["Dealt with", "Dismissed"]);
     await expect(f.locator(".fd-row.is-resolved")).toHaveCount(0);
+  });
+
+  // Joe, 2026-12-10 (feed audit): "sometimes I just don't get those for some reason". A sub's finish
+  // card with a "your move" or "not done" row, and its do_this and correction, never reached the Feed.
+  // The finish below is a real record (research-summary-2's, minus its file list and facts).
+  test("a sub's do_this, correction and finish rows reach the Feed, and a finish with nothing to act on does not", async ({ page }) => {
+    const T = WRITTEN * 1000;
+    const card = (id: string, ts: number, kind: string, over: Record<string, unknown>) => ({
+      id, ts, parent_id: SESSION.session_id, kind, sub_id: `sub-${id}`, sub_name: `Sub ${id}`, round: 1, tone: null, points: [],
+      done: [], not_done: [], waiting_on: [], your_move: [], facts: null, sum: null, set_key: null, ...over,
+    });
+    const real = card("finish-667324de-2956-40e9-91ea-55a3da588216-1", T + 1000, "finish", {
+      sub_id: "667324de-2956-40e9-91ea-55a3da588216", sub_name: "research-summary-2", tone: "neutral",
+      verdict: "Summary done, 3 digs need main chat",
+      text: "SUMMARY.md is written and fact-checked. A sub cannot spawn chats, so your 3 research subs are not started; their briefs are in todo pc-0001.",
+      your_move: ["Tell the main chat: spawn the three research subs from todo pc-0001"],
+      not_done: ["Three research subs: rivals, jobs 4 and 5, thin spots. Not started.", "Direction talk: after those three report."],
+    });
+    const cards = [
+      real,
+      card("clean", T + 2000, "finish", { verdict: "Built, committed", text: "Nothing left over." }),
+      card("later", T + 3000, "do_this", { verdict: "Set the BIOS wake time", text: "Set the RTC alarm to 12:00.", copy: "12:00:00" }),
+      card("fix", T + 4000, "correction", { verdict: "The ticket was not filed", text: "pc-1951 was NOT filed.", was: "pc-1951 is filed" }),
+    ];
+    await openChat(page, [user("run the research")], cards);
+    await expect(verdicts(page)).toHaveText(["The ticket was not filed", "Set the BIOS wake time", "Summary done, 3 digs need main chat"]);
+    const rows = feed(page).locator(".fd-row");
+    await expect(rows.nth(0)).toHaveAttribute("data-tone", "border");
+    await expect(rows.nth(1)).toHaveAttribute("data-tone", "warning");
+    await expect(rows.nth(2)).toHaveAttribute("data-tone", "warning");
+    // The finish's rows are in the open row, under its text.
+    await rows.nth(2).click();
+    await expect(rows.nth(2).locator(".fd-text")).toContainText("Tell the main chat: spawn the three research subs from todo pc-0001");
+    await expect(rows.nth(2).locator(".fd-text")).toContainText("Direction talk: after those three report.");
+    await feed(page).evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    await capture(feed(page), "feed-sub-do-this-correction-finish");
+    // The usual dismiss works on a row that reached the Feed for the first time.
+    await rows.nth(0).hover();
+    await rows.nth(0).locator(".fd-x").click();
+    await expect(verdicts(page)).toHaveText(["Set the BIOS wake time", "Summary done, 3 digs need main chat"]);
+  });
+
+  // The audit counted 58 of this chat's 107 messages in a week as handoffs ("your words went to the X job").
+  test("a handoff is no Feed row, and the report beside it is", async ({ page }) => {
+    const events = [
+      user("check the drafts"),
+      ...tool(SEND, { kind: "report", verdict: "Drafts checked", text: "All three are sent." }),
+      // Newest, so on the old code it is the row that replaces the report.
+      ...tool(SEND, { kind: "handoff", text: "Your words went to the drafts job." }),
+    ];
+    await openChat(page, events);
+    await expect(verdicts(page)).toHaveText(["Drafts checked"]);
+    await expect(feed(page).locator(".fd-row")).toHaveCount(1);
   });
 });
 // Reviewed 2026-11-30 against the Feed's context change (a sub row's Joe message, Joe-only fold, list markers): this spec's contract is unchanged.

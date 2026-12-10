@@ -294,7 +294,33 @@ function subBlockerLive(input: DashboardInput, i: number): boolean {
   const sub = m.subCard.sub_id;
   // A sub's own answer or rating does not unblock it: only a finish or a newer blocker speaks for its state.
   // A later card the daemon retracted speaks for nothing, so it does not clear the blocker before it.
-  return !(sub && msgs.some((n, j) => j > i && n.subCard?.sub_id === sub && !n.retracted && n.subCard.kind !== "answer" && n.subCard.kind !== "rating"));
+  return !(sub && msgs.some((n, j) => j > i && n.subCard?.sub_id === sub && !n.retracted && !SUB_MESSAGE_KINDS.has(n.subCard.kind)));
+}
+
+/** The sub's own `send_message` cards: each says something, none speaks for the sub's state the way a finish or a blocker does. */
+const SUB_MESSAGE_KINDS: ReadonlySet<string> = new Set(["answer", "rating", "do_this", "correction"]);
+
+/** The "Your move" and "Not done" rows of a finish card, as the markdown a Feed row draws under its text. */
+function finishRowsText(card: SubCardEntry): string {
+  const list = (title: string, rows: readonly string[] | undefined): string => (rows?.length ? `**${title}**\n${rows.map((r) => `- ${r}`).join("\n")}` : "");
+  return [card.text.trim(), list("Your move", card.your_move), list("Not done", card.not_done)].filter(Boolean).join("\n\n");
+}
+
+/** A sub's card the Feed has no row for yet, as that row: its `do_this` (something only Joe can do) and
+ *  `correction`, and a finish that names a move of Joe's or work left undone. Each is the sub's word and
+ *  stands until Joe dismisses it, except a "not done" list that a newer finish of the same sub replaced.
+ *  A finish that answers a question is the answer row instead (answers-model.ts). Null for any other card. */
+function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[]): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared"> | null {
+  const card = m.subCard;
+  if (!card || m.kind !== "message" || m.failed || m.retracted) return null;
+  const verdict = card.verdict;
+  if (card.kind === "do_this") return { kind: "do_this", tone: "warning", verdict, text: card.text, cleared: null };
+  if (card.kind === "correction") return { kind: "other", tone: "border", verdict, text: card.text, cleared: null };
+  if (card.kind !== "finish" || card.question?.trim()) return null;
+  const move = !!card.your_move?.length;
+  if (!move && !card.not_done?.length) return null;
+  const replaced = !move && msgs.some((n, j) => j > i && n.kind === "message" && !n.retracted && n.subCard?.kind === "finish" && n.subCard.sub_id === card.sub_id);
+  return { kind: move ? "do_this" : "other", tone: move ? "warning" : "border", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null };
 }
 
 /** A do_this sent while a question card (older than it) is still open adds a
@@ -761,8 +787,10 @@ export function deriveChanges({ input, lastJoe }: DeriveCtx): ChangesState | nul
   return files.length > 0 ? { files } : null;
 }
 
-/** The own kinds that become a report-style Feed row once their turn closed. */
-const FEED_REPORT_KINDS: ReadonlySet<MessageKind | "legacy"> = new Set(["report", "call", "discovery", "handoff", "correction", "artifact", "legacy"]);
+/** The own kinds that become a report-style Feed row once their turn closed. A `handoff` is not one: it only says
+ *  work went to another chat (the sender's own transcript still shows it), and 58 of one chat's 107 messages in
+ *  a week were such lines. What the work needs from Joe comes back as the sub's own blocker, answer or finish. */
+const FEED_REPORT_KINDS: ReadonlySet<MessageKind | "legacy"> = new Set(["report", "call", "discovery", "correction", "artifact", "legacy"]);
 
 /** The page an artifact message wants Joe to see (send_message's `preview` slug), if it names one. */
 export function previewSlugOf(m: RenderedMessage): string | null {
@@ -902,6 +930,15 @@ export function deriveFeed(ctx: DeriveCtx): FeedState | null {
         ...blockerContext(m.subCard), ...detailsOf(m),
         cleared: subBlockerLive(input, i) ? null : "Resolved", staysCleared: !elsewhere,
       });
+    } else {
+      const note = subNoteRow(m, i, msgs);
+      if (note) {
+        cands.push({
+          ...base(m, i, key), ...note, turn: null,
+          writer: { id: m.subCard!.sub_id ?? null, name: m.subCard!.sub_name ?? "a subchat", own: false },
+          ...blockerContext(m.subCard!), ...detailsOf(m),
+        });
+      }
     }
   });
 

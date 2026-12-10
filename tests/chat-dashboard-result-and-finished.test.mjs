@@ -43,15 +43,15 @@ const closing = (rows) => rows.filter((r) => r.kind === "report" || r.kind === "
 // leaves one, and Joe writing after it clears it.
 describe("Feed report rows", () => {
   it("shows the closing message of a chat whatever its kind, so an idle chat always leaves an update", () => {
-    for (const kind of ["report", "call", "discovery", "handoff", "correction", "artifact"]) {
-      // A handoff carries no verdict, so the text tells the rows apart.
+    for (const kind of ["report", "call", "discovery", "correction", "artifact"]) {
       const rows = closing(feedRows(chat().joe("go").send({ kind, verdict: `V ${kind}`, text: `T ${kind}` }).status("done")));
       expect(rows.map((r) => r.text), kind).toEqual([`T ${kind}`]);
     }
   });
 
-  it("leaves out the kinds that have a row of their own: answer, blocker, do_this and plan", () => {
-    for (const kind of ["answer", "blocker", "do_this", "plan"]) {
+  it("leaves out the kinds that have a row of their own or none: answer, blocker, do_this, plan and handoff", () => {
+    // A handoff stays in the sender's transcript; its Feed row was noise next to the report it duplicates.
+    for (const kind of ["answer", "blocker", "do_this", "plan", "handoff"]) {
       const rows = closing(feedRows(chat().joe("go").send({ kind, verdict: `V ${kind}`, text: "t" }).status("done")));
       expect(rows, kind).toEqual([]);
     }

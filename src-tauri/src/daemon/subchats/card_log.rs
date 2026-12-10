@@ -30,6 +30,10 @@ pub const KIND_ALL_FINISHED: &str = "all_finished";
 /// is drawn in the main chat's window instead of staying in the sub's transcript.
 pub const KIND_ANSWER: &str = "answer";
 pub const KIND_RATING: &str = "rating";
+/// A sub's `do_this` (something only Joe can do) and `correction` (an earlier claim of the
+/// sub's was wrong): drawn in the main chat's window so the Feed carries them.
+pub const KIND_DO_THIS: &str = "do_this";
+pub const KIND_CORRECTION: &str = "correction";
 /// When-done answered a sub's question with the first option while Joe was away.
 pub const KIND_WHEN_DONE: &str = "when_done";
 
@@ -132,6 +136,12 @@ pub struct CardEntry {
     /// keeps it dismissed; [`release_reply`] clears it when the card goes unanswered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_card: Option<String>,
+    /// A `do_this` card's paste-ready payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<String>,
+    /// A `correction` card's earlier claim, drawn struck through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
 }
 
 /// One click-to-open detail of an answer card, as `send_message` carried it.
@@ -358,6 +368,7 @@ pub(crate) mod seam {
 
 mod answers;
 mod blockers;
+mod notes;
 mod remote_cards;
 mod reports;
 #[cfg(test)]
@@ -365,5 +376,6 @@ mod tests;
 
 pub use answers::*;
 pub use blockers::*;
+pub use notes::*;
 pub(crate) use remote_cards::*;
 pub use reports::*;
