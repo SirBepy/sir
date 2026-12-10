@@ -43,6 +43,12 @@ pub struct PendingMerge {
 
 static FILE_LOCK: Mutex<()> = Mutex::new(());
 
+/// Refusals that could not reach the file (it was locked or unreadable, or the write failed),
+/// with the file each belongs to. They count as pending until the next call that finds the file
+/// readable writes them: a refusal dropped here is a sub's commits nobody retries, and an
+/// `after` sub that starts on a base that did not land. Taken only while `FILE_LOCK` is held.
+static UNSAVED: Mutex<Vec<(PathBuf, PendingMerge)>> = Mutex::new(Vec::new());
+
 fn file_path() -> Option<PathBuf> {
     let suffix = crate::daemon::instance::instance_suffix();
     crate::settings::paths::data_dir().ok().map(|d| d.join("subchats").join(format!("pending-merges{suffix}.json")))
@@ -55,26 +61,79 @@ fn read_unlocked() -> std::io::Result<Vec<PendingMerge>> {
     super::jsonfile::read_list_guarded(&path)
 }
 
-/// [`read_unlocked`] for a writer, logging why it must not write.
-fn read_for_write(sub_id: &str) -> Option<Vec<PendingMerge>> {
-    read_unlocked().map_err(|e| log::error!("subchats: pending merges not changed for {sub_id}, their file could not be read: {e}")).ok()
-}
-
-fn write_unlocked(all: &[PendingMerge]) {
-    let Some(path) = file_path() else { return };
+fn write_unlocked(all: &[PendingMerge]) -> bool {
+    let Some(path) = file_path() else { return false };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     let written = serde_json::to_string(all).map_err(std::io::Error::other).and_then(|body| crate::util::write_json_atomic(&path, &body));
-    if let Err(e) = written {
+    if let Err(e) = &written {
         log::warn!("subchats: could not store the pending merges: {e}");
+    }
+    written.is_ok()
+}
+
+fn unsaved_here(path: &PathBuf) -> Vec<PendingMerge> {
+    UNSAVED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(p, _)| p == path).map(|(_, m)| m.clone()).collect()
+}
+
+fn keep_unsaved(path: PathBuf, m: PendingMerge) {
+    let mut held = UNSAVED.lock().unwrap_or_else(|e| e.into_inner());
+    held.retain(|(p, old)| !(*p == path && old.sub_id == m.sub_id));
+    held.push((path, m));
+}
+
+fn forget_unsaved(path: &PathBuf, sub_id: &str) -> bool {
+    let mut held = UNSAVED.lock().unwrap_or_else(|e| e.into_inner());
+    let before = held.len();
+    held.retain(|(p, m)| !(p == path && m.sub_id == sub_id));
+    held.len() != before
+}
+
+/// Sets `m` into `all`: a second refusal of one sub updates cause and files and keeps the first `since`.
+fn upsert(all: &mut Vec<PendingMerge>, m: PendingMerge) {
+    match all.iter_mut().find(|p| p.sub_id == m.sub_id) {
+        Some(p) => {
+            p.cause = m.cause;
+            p.files = m.files;
+        }
+        None => all.push(m),
     }
 }
 
-/// Every pending merge, oldest first.
+/// Writes the refusals kept in memory into `all` (read just now, so the file is readable) and
+/// clears them once the file has them. Returns whether `all` changed.
+fn flush_unsaved(path: &PathBuf, all: &mut Vec<PendingMerge>) -> bool {
+    let waiting = unsaved_here(path);
+    if waiting.is_empty() {
+        return false;
+    }
+    for m in waiting {
+        upsert(all, m);
+    }
+    if !write_unlocked(all) {
+        return false;
+    }
+    UNSAVED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| p != path);
+    true
+}
+
+/// Every pending merge, oldest first. A refusal still waiting for a readable file is in it.
+/// A call that finds the file readable is what writes those refusals.
 pub fn all() -> Vec<PendingMerge> {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read_unlocked().unwrap_or_default()
+    let Some(path) = file_path() else { return Vec::new() };
+    match read_unlocked() {
+        Ok(mut all) => {
+            flush_unsaved(&path, &mut all);
+            // A write that failed again leaves them in memory; they still count here.
+            for m in unsaved_here(&path) {
+                upsert(&mut all, m);
+            }
+            all
+        }
+        Err(_) => unsaved_here(&path),
+    }
 }
 
 pub fn contains(sub_id: &str) -> bool {
@@ -86,28 +145,45 @@ pub fn get(sub_id: &str) -> Option<PendingMerge> {
 }
 
 /// Keeps `sub_id`'s merge pending for `cause` on `files`. A second refusal
-/// updates both and keeps the first `since`.
+/// updates both and keeps the first `since`. When the file cannot be read or written
+/// right now the refusal is kept in memory and written by the next call that can.
 pub fn store(sub_id: &str, cause: Cause, files: Vec<String>) {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(mut all) = read_for_write(sub_id) else { return };
-    match all.iter_mut().find(|p| p.sub_id == sub_id) {
-        Some(p) => {
-            p.cause = cause;
-            p.files = files;
-        }
-        None => all.push(PendingMerge { sub_id: sub_id.to_string(), cause, files, since: chrono::Utc::now().to_rfc3339() }),
+    let Some(path) = file_path() else { return };
+    let m = PendingMerge { sub_id: sub_id.to_string(), cause, files, since: chrono::Utc::now().to_rfc3339() };
+    let Some(mut all) = read_for_write(sub_id) else {
+        // An earlier refusal of this sub that is still in memory keeps its `since`.
+        let since = unsaved_here(&path).into_iter().find(|p| p.sub_id == sub_id).map(|p| p.since);
+        keep_unsaved(path, PendingMerge { since: since.unwrap_or(m.since.clone()), ..m });
+        return;
+    };
+    for earlier in unsaved_here(&path) {
+        upsert(&mut all, earlier);
     }
-    write_unlocked(&all);
+    upsert(&mut all, m.clone());
+    if write_unlocked(&all) {
+        UNSAVED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| *p != path);
+    } else {
+        // The refused write loses nothing already in the file, so only this one is kept back.
+        keep_unsaved(path, m);
+    }
+}
+
+/// [`read_unlocked`] for a writer, logging why it must not write.
+fn read_for_write(sub_id: &str) -> Option<Vec<PendingMerge>> {
+    read_unlocked().map_err(|e| log::error!("subchats: pending merges for {sub_id} are kept in memory, their file could not be read: {e}")).ok()
 }
 
 /// Drops `sub_id`'s pending merge. Returns whether there was one.
 pub fn remove(sub_id: &str) -> bool {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(mut all) = read_for_write(sub_id) else { return false };
+    let Some(path) = file_path() else { return false };
+    let was_unsaved = forget_unsaved(&path, sub_id);
+    let Some(mut all) = read_for_write(sub_id) else { return was_unsaved };
     let before = all.len();
     all.retain(|p| p.sub_id != sub_id);
     if all.len() == before {
-        return false;
+        return was_unsaved;
     }
     write_unlocked(&all);
     true
@@ -160,6 +236,32 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
         assert!(read_for_write("pm-new").is_none() && !remove("pm-new"));
+    }
+
+    #[test]
+    fn a_refusal_stored_while_the_file_is_unreadable_is_written_once_it_can_be_read() {
+        let _d = TempDataDir::new();
+        let path = file_path().unwrap();
+        std::fs::create_dir_all(&path).unwrap();
+        store("pm-late", Cause::DirtyFiles, vec!["a.txt".into()]);
+        assert!(contains("pm-late"), "an `after` sub must keep waiting while the file is locked");
+        let since = get("pm-late").unwrap().since;
+        std::fs::remove_dir(&path).unwrap();
+        assert_eq!(all().into_iter().map(|p| p.sub_id).collect::<Vec<_>>(), ["pm-late"]);
+        let on_disk: Vec<PendingMerge> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!((on_disk.len(), on_disk[0].files.clone(), on_disk[0].since.clone()), (1, vec!["a.txt".to_string()], since));
+        assert!(remove("pm-late") && !contains("pm-late"));
+    }
+
+    #[test]
+    fn dropping_a_refusal_that_is_only_in_memory_forgets_it() {
+        let _d = TempDataDir::new();
+        let path = file_path().unwrap();
+        std::fs::create_dir_all(&path).unwrap();
+        store("pm-gone", Cause::Refused, vec![]);
+        assert!(remove("pm-gone") && !contains("pm-gone"));
+        std::fs::remove_dir(&path).unwrap();
+        assert!(all().is_empty(), "nothing comes back when the file is readable again");
     }
 
     #[test]

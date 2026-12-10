@@ -123,7 +123,39 @@ pub(crate) fn chat_config_file() -> Result<PathBuf> {
 fn own_file(dir: &Path, base: &str) -> PathBuf {
     // A unit test that sets the label for a moment must not make a parallel one
     // seed a copy into the real data folder.
+    #[cfg(test)]
+    if let Some(label) = TEST_INSTANCE.with(|l| l.borrow().clone()) {
+        // The label of a test that asked for one (see `with_test_instance`), and no data-dir
+        // override: a test's scratch folder is one, and would name the live file again.
+        return own_file_from(dir, base, |name| match name {
+            "CC_DAEMON_INSTANCE" => Some(label.clone()),
+            "CC_DATA_DIR" => None,
+            other => std::env::var(other).ok(),
+        });
+    }
     own_file_from(dir, base, |name| if cfg!(test) && name == "CC_DAEMON_INSTANCE" { None } else { std::env::var(name).ok() })
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_INSTANCE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with this thread's instance-scoped files (`settings_file`, `chat_config_file` and what
+/// calls them) named as a daemon with `CC_DAEMON_INSTANCE=label` on the shared folder names them.
+/// Per thread, so a parallel test is untouched, and the env var itself stays hidden under
+/// `cfg(test)`: a test can thereby prove a caller goes through `own_file` at all.
+#[cfg(test)]
+pub(crate) fn with_test_instance<R>(label: &str, f: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_INSTANCE.with(|l| *l.borrow_mut() = None);
+        }
+    }
+    TEST_INSTANCE.with(|l| *l.borrow_mut() = Some(label.to_string()));
+    let _reset = Reset;
+    f()
 }
 
 /// [`own_file`] with the environment passed in, so a test can say what it holds.
@@ -348,6 +380,19 @@ pub fn account_session_capacity_file(account_id: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A caller that built the plain file name by hand would leave every pc-1905 test green: the
+    /// label is hidden under `cfg(test)`, so each one has to be named here.
+    #[test]
+    fn the_settings_and_chat_config_files_of_a_test_instance_carry_its_label() {
+        let _d = crate::daemon::subchats::TempDataDir::new();
+        with_test_instance("wiring", || {
+            assert!(settings_file().unwrap().ends_with("settings-wiring.json"));
+            assert!(chat_config_file().unwrap().ends_with("chat-config-wiring.json"));
+            assert!(crate::sessions::chat_config::config_path().unwrap().ends_with("chat-config-wiring.json"));
+        });
+        assert!(crate::sessions::chat_config::config_path().unwrap().ends_with("chat-config.json"), "the label is gone after the closure");
+    }
 
     /// pc-1905: a wdio sweep saved its own (empty) main chat pointers over Joe's.
     #[test]
