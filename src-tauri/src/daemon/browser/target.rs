@@ -140,19 +140,33 @@ fn named_like<'a>(known: &'a [Mine], app: Option<App>, wanted: &str) -> impl Ite
     })
 }
 
-/// Why `wanted` named nothing although browsers have it: with no `app` given, two
-/// browsers share the name (or a folder such as "Profile 1"). Said as that, not as
-/// "no such profile".
-fn ambiguous_in(known: &[Mine], app: Option<App>, wanted: &str) -> Option<String> {
+/// Why `wanted` named nothing although browsers have it: two browsers share the name,
+/// or one browser has two profiles of that name. Said as that, not as "no such profile".
+/// A folder such as "Profile 1" held by two browsers is only ambiguous when the
+/// fallback browser is not one of them (else it is that browser's folder).
+fn ambiguous_in(known: &[Mine], app: Option<App>, wanted: &str, fallback: App) -> Option<String> {
+    let across = |apps: Vec<&str>| format!("\"{wanted}\" is a profile in more than one browser ({}): say which with `app`", apps.join(", "));
+    let distinct = |hits: &[&Mine]| {
+        let mut apps: Vec<&str> = hits.iter().map(|k| k.app.key()).collect();
+        apps.sort_unstable();
+        apps.dedup();
+        apps
+    };
+    let named: Vec<&Mine> = named_like(known, app, wanted).collect();
+    let named_apps = distinct(&named);
+    if named_apps.len() > 1 {
+        return Some(across(named_apps));
+    }
+    if named.len() > 1 {
+        return Some(format!("\"{wanted}\" names more than one {} profile: use its folder name", named[0].app.label()));
+    }
     if app.is_some() {
         return None;
     }
-    let mut hits: Vec<&Mine> = named_like(known, None, wanted).collect();
+    let mut hits = named;
     hits.extend(known.iter().filter(|k| k.profile.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(wanted))));
-    let mut apps: Vec<&str> = hits.iter().map(|k| k.app.key()).collect();
-    apps.sort_unstable();
-    apps.dedup();
-    (apps.len() > 1).then(|| format!("\"{wanted}\" is a profile in more than one browser ({}): say which with `app`", apps.join(", ")))
+    let apps = distinct(&hits);
+    (apps.len() > 1 && !apps.contains(&fallback.key())).then(|| across(apps))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -219,7 +233,7 @@ impl Target {
                 let mine = match args["profile"].as_str().map(str::trim).filter(|p| !p.is_empty()) {
                     Some(wanted) => match find_known(known, asked, wanted) {
                         Some(found) => found.clone(),
-                        None => match ambiguous_in(known, asked, wanted) {
+                        None => match ambiguous_in(known, asked, wanted, fallback.app) {
                             Some(why) => return Err(why),
                             None => Mine { app, profile: Some(wanted.to_string()), name: None },
                         },
@@ -464,10 +478,17 @@ mod tests {
     fn a_name_two_browsers_share_asks_which_instead_of_claiming_no_such_profile() {
         let known = [named(App::Brave, "Profile 1", "Work"), named(App::Chrome, "Profile 1", "Work")];
         let fallback = mine(App::Brave, None);
-        for wanted in ["Work", "Profile 1"] {
-            let err = Target::parse_request(&json!({"target": "mine", "profile": wanted}), &fallback, &known).unwrap_err();
-            assert!(err.contains("more than one browser") && err.contains("brave") && err.contains("chrome"), "{wanted}: {err}");
-        }
+        let err = Target::parse_request(&json!({"target": "mine", "profile": "Work"}), &fallback, &known).unwrap_err();
+        assert!(err.contains("more than one browser") && err.contains("brave") && err.contains("chrome"), "{err}");
+        // A folder both browsers hold is the fallback browser's own when it is one of them, else a question.
+        let folder = Target::parse_request(&json!({"target": "mine", "profile": "Profile 1"}), &fallback, &known);
+        assert_eq!(folder, Ok(Request::Set(Target::Mine(mine(App::Brave, Some("Profile 1"))))));
+        let err = Target::parse_request(&json!({"target": "mine", "profile": "Profile 1"}), &mine(App::Edge, None), &known).unwrap_err();
+        assert!(err.contains("more than one browser"), "{err}");
+        // Two profiles of one browser with one name.
+        let twins = [named(App::Brave, "Profile 1", "Work"), named(App::Brave, "Profile 2", "Work")];
+        let err = Target::parse_request(&json!({"target": "mine", "profile": "Work"}), &fallback, &twins).unwrap_err();
+        assert!(err.contains("more than one Brave profile") && err.contains("folder"), "{err}");
         let with_app = Target::parse_request(&json!({"target": "mine", "app": "chrome", "profile": "Work"}), &fallback, &known);
         assert_eq!(with_app, Ok(Request::Set(Target::Mine(known[1].clone()))), "naming the app settles it");
     }
