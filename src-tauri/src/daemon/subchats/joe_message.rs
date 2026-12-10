@@ -64,11 +64,15 @@ pub fn recent(session_id: &str) -> Vec<String> {
     recent_lock().get(session_id).map(|l| l.iter().cloned().collect()).unwrap_or_default()
 }
 
+/// How a question card's answer starts (`AUQ_ANSWER_PREFIX` in the app). The one
+/// spelling the daemon's subchat code matches it by.
+pub(crate) const AUQ_ANSWER_TAG: &str = "<auq-answer";
+
 /// Whether `text` is a question card's answer or its extra note, which Joe
 /// produced by clicking and which is never a message to pass on.
 fn is_card_reply(text: &str) -> bool {
     let t = text.trim_start();
-    t.starts_with("<auq-answer") || t.starts_with("<auq-extra")
+    t.starts_with(AUQ_ANSWER_TAG) || t.starts_with("<auq-extra")
 }
 
 /// Only a main chat (the mode on) ever reads the slot. Storing the last message of

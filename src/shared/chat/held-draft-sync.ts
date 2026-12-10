@@ -13,6 +13,15 @@ import { isPendingSessionId } from "./pending-session-id";
 
 const EDIT_PUSH_DEBOUNCE_MS = 500;
 
+/** Names this page to the daemon's claims: two pages holding one message both
+ *  claim it, and the second has to be told the first got it. */
+const CLAIMER = `page-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+
+export interface HeldClaimItem {
+  id: number;
+  unsynced?: boolean;
+}
+
 export class HeldDraftSync {
   // Per-item debounced `update_held_message` push, keyed by the item's
   // CURRENT id (local until add_held_message resolves, then server-assigned).
@@ -125,21 +134,40 @@ export class HeldDraftSync {
    *  from a daemon that only reports `removed_ids`. Awaits every in-flight add
    *  first, so local ids have been swapped for the server ids both lists speak
    *  in. Null when the call fails or `removed_ids` is missing (outcome unknown). */
-  async claimAll(sessionId: string): Promise<{ removed: number[]; injected: number[] | null } | null> {
+  async claimAll(sessionId: string, items?: HeldClaimItem[]): Promise<{ removed: number[]; injected: number[] | null } | null> {
     await this.addsSettled();
     try {
-      const res = await inHeldOrder(sessionId, () => clearHeldMessages(sessionId));
+      const res = await inHeldOrder(sessionId, () => this.callClear(sessionId, items));
       if (!Array.isArray(res?.removed_ids)) return null;
-      return { removed: res.removed_ids, injected: Array.isArray(res.injected_ids) ? res.injected_ids : null };
+      // An id another page claimed first is sent from there, the same as one the
+      // mid-turn inject sent: neither may be sent again from here.
+      const injected = Array.isArray(res.injected_ids) ? [...res.injected_ids, ...(res.taken_ids ?? [])] : null;
+      return { removed: res.removed_ids, injected };
     } catch (e) {
       console.warn("[held] clear_held_messages (claim) failed:", e);
       return null;
     }
   }
 
-  /** Fire-and-forget: the caller already cleared local state. */
-  clear(sessionId: string): void {
-    void inHeldOrder(sessionId, () => clearHeldMessages(sessionId)).catch((e) => console.warn("[held] clear_held_messages failed:", e));
+  /** Fire-and-forget: the caller already cleared local state. Queued on this chat's
+   *  write lane at once, so a message sent right after goes out behind it. */
+  clear(sessionId: string, items?: HeldClaimItem[]): void {
+    // Only the adds of these items are waited for, inside the lane: a later add
+    // queues behind this clear and could never finish first.
+    const own = (items ?? []).map((i) => this.pendingServerIds.get(i.id)).filter((p): p is Promise<number | null> => !!p);
+    void inHeldOrder(sessionId, async () => {
+      await Promise.all(own);
+      return this.callClear(sessionId, items);
+    }).catch((e) => console.warn("[held] clear_held_messages failed:", e));
+  }
+
+  /** The claim naming the items this page holds, read by their ids NOW: an add that
+   *  was in flight has swapped its local id for the daemon's by the time this runs.
+   *  An item whose add failed is unknown to the daemon, and its old id may name
+   *  another message there, so it is not named. */
+  private callClear(sessionId: string, items?: HeldClaimItem[]): ReturnType<typeof clearHeldMessages> {
+    if (!items) return clearHeldMessages(sessionId);
+    return clearHeldMessages(sessionId, items.filter((i) => !this.isUnsynced(i)).map((i) => i.id), CLAIMER);
   }
 
   private getEditPush(id: number): Debounced<[sessionId: string, id: number, blocks: ContentBlock[]]> {

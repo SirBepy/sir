@@ -23,6 +23,7 @@ use super::answers::{is_plain_id, peer_names_a_foreign_chat, text_of_user, trans
 use crate::ask::answer_state::{self, RecapCard};
 use crate::daemon::lean_call::{self, LeanCall};
 use crate::daemon::rpc::{parse_params as parse, Router, RpcError};
+use crate::util::text::flat_clip;
 use crate::daemon::state::DaemonState;
 use crate::daemon::subchats::{card_log, joe_log};
 use crate::types::now_epoch_ms;
@@ -105,15 +106,6 @@ pub(crate) struct Recap {
     pub settled: Vec<RecapItem>,
 }
 
-/// Whitespace folded and cut to `max` characters.
-fn clip(s: &str, max: usize) -> String {
-    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    match flat.char_indices().nth(max) {
-        Some((cut, _)) => format!("{}...", &flat[..cut]),
-        None => flat,
-    }
-}
-
 fn when(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
         .map(|d| d.with_timezone(&chrono::Local).format("%b %d %H:%M").to_string())
@@ -170,11 +162,11 @@ pub(crate) fn said_to_sub(entries: &[joe_log::JoeEntry], name: &str, since: i64)
 /// One thing Joe said, as one line of the model's input.
 fn said_line(s: &Said) -> String {
     if !s.whom.starts_with("card answer") {
-        return clip(&s.text, SAID_CLIP);
+        return flat_clip(&s.text, SAID_CLIP);
     }
-    let line = |l: &str| clip(l, if l.starts_with("Q:") { CARD_QUESTION_CLIP } else { SAID_CLIP });
+    let line = |l: &str| flat_clip(l, if l.starts_with("Q:") { CARD_QUESTION_CLIP } else { SAID_CLIP });
     let lines: Vec<String> = s.text.lines().map(line).filter(|l| !l.is_empty()).collect();
-    clip(&lines.join(" / "), CARD_CLIP)
+    flat_clip(&lines.join(" / "), CARD_CLIP)
 }
 
 /// The model's input: the numbered messages, then Joe's side, oldest first. One
@@ -183,9 +175,9 @@ fn said_line(s: &Said) -> String {
 pub(crate) fn build_input(rows: &[RecapRow], mut said: Vec<Said>) -> String {
     let mut out = String::from("MESSAGES JOE HAS NOT DISMISSED (oldest first)\n");
     for (i, r) in rows.iter().enumerate() {
-        out.push_str(&format!("\n#{} | {} | from {} | {}\n{}\n", i + 1, when(r.at), clip(&r.from, TITLE_CLIP), clip(&r.verdict, TITLE_CLIP), clip(&r.text, TEXT_CLIP)));
+        out.push_str(&format!("\n#{} | {} | from {} | {}\n{}\n", i + 1, when(r.at), flat_clip(&r.from, TITLE_CLIP), flat_clip(&r.verdict, TITLE_CLIP), flat_clip(&r.text, TEXT_CLIP)));
         if !r.more.trim().is_empty() {
-            out.push_str(&format!("More: {}\n", clip(&r.more, MORE_CLIP)));
+            out.push_str(&format!("More: {}\n", flat_clip(&r.more, MORE_CLIP)));
         }
     }
     said.sort_by_key(|s| s.at);
@@ -241,8 +233,8 @@ pub(crate) fn parse_reply(reply: &str, rows: &[RecapRow]) -> Option<Recap> {
                 let first = &rows[*ns.first()? - 1];
                 let title = if it.title.trim().is_empty() { &first.verdict } else { &it.title };
                 Some(RecapItem {
-                    title: clip(title, TITLE_CLIP),
-                    line: clip(&it.line, LINE_CLIP),
+                    title: flat_clip(title, TITLE_CLIP),
+                    line: flat_clip(&it.line, LINE_CLIP),
                     urgent: it.urgent,
                     keys: ns.iter().map(|n| rows[n - 1].key.clone()).collect(),
                 })
@@ -257,7 +249,7 @@ pub(crate) fn parse_reply(reply: &str, rows: &[RecapRow]) -> Option<Recap> {
     for (i, r) in rows.iter().enumerate() {
         if !placed.contains(&(i + 1)) {
             let title = if r.verdict.trim().is_empty() { &r.from } else { &r.verdict };
-            read.push(RecapItem { title: clip(title, TITLE_CLIP), line: clip(&r.text, LINE_CLIP), urgent: false, keys: vec![r.key.clone()] });
+            read.push(RecapItem { title: flat_clip(title, TITLE_CLIP), line: flat_clip(&r.text, LINE_CLIP), urgent: false, keys: vec![r.key.clone()] });
         }
     }
     read.sort_by_key(|i| !i.urgent);
@@ -302,8 +294,8 @@ const SOURCE_TEXT_CLIP: usize = 500;
 /// Brings a card under `CARD_BYTES`: the long words go first, then whole messages, heaviest first.
 /// A dropped one leaves `covers` too, so the Feed's eye lists it again.
 fn fit(card: &mut RecapCard) {
-    card.title = clip(&card.title, 1_000);
-    card.line = clip(&card.line, 2_000);
+    card.title = flat_clip(&card.title, 1_000);
+    card.line = flat_clip(&card.line, 2_000);
     card.covers.retain(|k| k.len() <= KEY_MAX);
     card.covers.truncate(MAX_ROWS);
     let weigh = |v: &Value| v.to_string().len() + 1;
@@ -402,7 +394,7 @@ pub fn register_feed_recap(router: &mut Router, state: Arc<DaemonState>) {
                 RpcError::internal(why)
             })?;
             let recap = parse_reply(&reply, &p.rows).ok_or_else(|| {
-                log::warn!("feed_recap: unreadable reply: {}", clip(&reply, 200));
+                log::warn!("feed_recap: unreadable reply: {}", flat_clip(&reply, 200));
                 RpcError::internal("the model's reply could not be read")
             })?;
             serde_json::to_value(recap).map_err(|e| RpcError::internal(e.to_string()))

@@ -54,8 +54,15 @@ export function removeHeldMessage(sessionId: string, id: number): Promise<{ upda
 }
 
 /** `removed_ids` is the held ids the daemon itself removed; `injected_ids` the ones
- *  its mid-turn inject hook already delivered to the running turn. A daemon older
- *  than either field omits it. */
-export function clearHeldMessages(sessionId: string): Promise<{ updated_at: string; removed_ids?: number[]; injected_ids?: number[] }> {
-  return invoke("clear_held_messages", { sessionId });
+ *  its mid-turn inject hook already delivered to the running turn; `taken_ids` the
+ *  named ones another page's claim took first. A daemon older than a field omits it.
+ *  With `ids` only those items leave the daemon's list (`claimer` names this page, so
+ *  its own earlier claims are not reported back to it as another page's); without
+ *  them the whole list does. */
+export function clearHeldMessages(
+  sessionId: string,
+  ids?: number[],
+  claimer?: string,
+): Promise<{ updated_at: string; removed_ids?: number[]; injected_ids?: number[]; taken_ids?: number[] }> {
+  return ids ? invoke("clear_held_messages", { sessionId, ids, claimer }) : invoke("clear_held_messages", { sessionId });
 }

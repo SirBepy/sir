@@ -29,7 +29,8 @@ import { resyncOpenDraft } from "./draft-subchats";
  * one re-reading `window.__TAURI__?.event`. */
 export type TauriEventApi = NonNullable<Window["__TAURI__"]>["event"];
 
-/** Payload of "held_messages_delivered" (daemon `hooks_server::nudge`). */
+/** Payload of "held_messages_delivered", published by the daemon's `hooks_server::nudge`
+ *  (injected into a running turn) and `subchats::window_held` (sent to a hidden sub). */
 type HeldDelivered = { session_id: string; ids: number[]; blocks: ContentBlock[] };
 
 /** Evicts the event-store cache for sessions that ended/vanished from

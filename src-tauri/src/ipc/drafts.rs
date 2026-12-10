@@ -96,7 +96,15 @@ pub async fn remove_held_message(session_id: String, id: u64, state: State<'_, A
 }
 
 #[tauri::command]
-pub async fn clear_held_messages(session_id: String, state: State<'_, AppState>) -> Result<Value, String> {
+pub async fn clear_held_messages(
+    session_id: String,
+    ids: Option<Vec<u64>>,
+    claimer: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
     let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
-    client.call("clear_held_messages", json!({"session_id": session_id})).await.map_err(|e| e.to_string())
+    client
+        .call("clear_held_messages", json!({"session_id": session_id, "ids": ids, "claimer": claimer}))
+        .await
+        .map_err(|e| e.to_string())
 }

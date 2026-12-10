@@ -53,11 +53,27 @@ pub struct SessionDrafts {
 /// the recent ones, since the client asks about items it queued moments ago.
 const MAX_INJECTED_IDS: usize = 32;
 
+/// Per-session cap on remembered claimed ids, for the same reason.
+const MAX_CLAIMED_IDS: usize = 32;
+
+/// First held id a session hands out in this daemon run. Ids are only unique per
+/// session, and the list is not persisted, so counting from 1 after a restart
+/// would give a page that slept through it an older item whose id now names a
+/// newer one. The boot time in milliseconds moves every run past every id of the
+/// run before (a run hands out far fewer ids than the milliseconds it takes to
+/// restart). The page's own local ids start above any of these (`LOCAL_ID_BASE`).
+fn first_held_id() -> u64 {
+    static BOOT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BOOT.get_or_init(|| u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(1).max(1))
+}
+
 struct Entry {
     drafts: SessionDrafts,
     next_held_id: u64,
     touched_seq: u64,
     injected: Vec<u64>,
+    /// Ids a claim (`clear_held_ids`) took, with who claimed them, newest last.
+    claimed: Vec<(u64, String)>,
     /// The last text a send delivered for this session and when (trimmed).
     last_sent: Option<(String, Instant)>,
 }
@@ -94,7 +110,7 @@ impl DraftStore {
         }
         let seq = self.seq.fetch_add(1, Ordering::Relaxed);
         let entry = map.entry(session_id.to_string()).or_insert_with(|| {
-            Entry { drafts: SessionDrafts::default(), next_held_id: 1, touched_seq: seq, injected: Vec::new(), last_sent: None }
+            Entry { drafts: SessionDrafts::default(), next_held_id: first_held_id(), touched_seq: seq, injected: Vec::new(), claimed: Vec::new(), last_sent: None }
         });
         entry.touched_seq = seq;
         entry
@@ -253,14 +269,52 @@ impl DraftStore {
     /// ids: an item the mid-turn inject (`hooks_server::nudge`) already took is
     /// absent here, and sending it again would deliver it twice.
     pub fn clear_held(&self, session_id: &str) -> (String, Vec<u64>) {
+        let (now, removed, _) = self.clear_held_ids(session_id, None, None);
+        (now, removed)
+    }
+
+    /// A claim. With `ids`, only those items leave the queue: what another surface
+    /// or the daemon's own tools queued, and the claiming page does not hold, stays
+    /// for whoever owns it. Without them the whole queue goes (a client that does
+    /// not name its items). Returns the timestamp, the ids removed, and the `ids`
+    /// that were claimed earlier by a DIFFERENT `claimer`: the same message is
+    /// being sent from there, so the caller must not send its copy. A claim the
+    /// same claimer made before is no such answer, or it would drop its own send.
+    pub fn clear_held_ids(&self, session_id: &str, ids: Option<&[u64]>, claimer: Option<&str>) -> (String, Vec<u64>, Vec<u64>) {
         let now = now_iso();
         let mut map = self.inner.lock().unwrap();
         let mut removed = Vec::new();
+        let mut taken = Vec::new();
         if let Some(e) = map.get_mut(session_id) {
-            removed = e.drafts.held.drain(..).map(|i| i.id).collect();
+            match ids {
+                None => removed = e.drafts.held.drain(..).map(|i| i.id).collect(),
+                Some(ids) => {
+                    e.drafts.held.retain(|i| {
+                        let ours = ids.contains(&i.id);
+                        if ours {
+                            removed.push(i.id);
+                        }
+                        !ours
+                    });
+                    taken = ids
+                        .iter()
+                        .copied()
+                        .filter(|id| !removed.contains(id) && e.claimed.iter().any(|(c, by)| c == id && Some(by.as_str()) != claimer))
+                        .collect();
+                }
+            }
             e.drafts.held_updated_at = Some(now.clone());
+            if !removed.is_empty() {
+                if let Some(by) = claimer {
+                    e.claimed.extend(removed.iter().map(|id| (*id, by.to_string())));
+                    if e.claimed.len() > MAX_CLAIMED_IDS {
+                        let excess = e.claimed.len() - MAX_CLAIMED_IDS;
+                        e.claimed.drain(..excess);
+                    }
+                }
+            }
         }
-        (now, removed)
+        (now, removed, taken)
     }
 
     /// Remembers ids the mid-turn nudge removed and served, newest last, capped
@@ -399,7 +453,7 @@ mod tests {
         let s = DraftStore::new();
         let (id1, _) = s.add_held("a", vec![]);
         let (id2, _) = s.add_held("a", vec![]);
-        assert_eq!((id1, id2), (1, 2));
+        assert_eq!(id2, id1 + 1);
         assert!(s.update_held("a", id2, vec![]).is_some());
         assert!(s.remove_held("a", id1).is_some());
         let d = s.get("a");
@@ -432,7 +486,33 @@ mod tests {
         assert!(s.get("old").held.is_empty());
         assert_eq!(held_texts(&s, "new"), ["already here", "one", "two"]);
         let ids: Vec<u64> = s.get("new").held.iter().map(|i| i.id).collect();
-        assert_eq!(ids, [1, 2, 3], "moved items take fresh ids from the successor's counter");
+        assert_eq!(ids, [ids[0], ids[0] + 1, ids[0] + 2], "moved items take fresh ids from the successor's counter");
+    }
+
+    #[test]
+    fn held_ids_never_restart_at_a_small_number() {
+        // A page that slept through a daemon restart still holds ids from the run
+        // before; counting from 1 again would hand one of them to a new message.
+        let s = DraftStore::new();
+        let (id, _) = s.add_held("a", vec![]);
+        assert!(id > 1_000_000_000_000, "{id} is not past every id an earlier run could have handed out");
+        assert!(id < 100_000_000_000_000, "{id} reaches the page's local ids");
+    }
+
+    #[test]
+    fn a_claim_by_ids_leaves_other_items_and_names_what_another_claimer_took() {
+        let s = DraftStore::new();
+        let (a, _) = s.add_held("s", text("mine"));
+        let (b, _) = s.add_held("s", text("theirs"));
+        let (_, removed, taken) = s.clear_held_ids("s", Some(&[a]), Some("page-1"));
+        assert_eq!((removed, taken), (vec![a], vec![]));
+        assert_eq!(held_texts(&s, "s"), ["theirs"], "an item the claim does not name stays queued");
+        // A second page holding the same item asks for it: the first got it.
+        let (_, removed, taken) = s.clear_held_ids("s", Some(&[a, b]), Some("page-2"));
+        assert_eq!((removed, taken), (vec![b], vec![a]));
+        // The same page asking again is not told its own send went elsewhere.
+        let (_, removed, taken) = s.clear_held_ids("s", Some(&[a]), Some("page-1"));
+        assert_eq!((removed, taken), (vec![], vec![]));
     }
 
     #[test]

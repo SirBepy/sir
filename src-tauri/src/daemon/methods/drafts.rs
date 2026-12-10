@@ -177,12 +177,22 @@ pub fn register_drafts(router: &mut Router, state: Arc<DaemonState>) {
     router.register("clear_held_messages", move |params, _ctx| {
         let state = state.clone();
         async move {
+            // `ids` is the items the caller holds and sends itself: only those leave
+            // the queue, and one an earlier claim by another `claimer` took comes
+            // back in `taken_ids`, so two pages never both send the same message.
+            // Both are optional: a caller that names neither empties the queue.
             #[derive(Deserialize)]
-            struct P { session_id: String }
+            struct P {
+                session_id: String,
+                #[serde(default)]
+                ids: Option<Vec<u64>>,
+                #[serde(default)]
+                claimer: Option<String>,
+            }
             let p: P = serde_json::from_value(params.unwrap_or(serde_json::Value::Null))
                 .map_err(|e| RpcError::invalid_params(e.to_string()))?;
             reject_unknown_session(&state, &p.session_id)?;
-            let (updated_at, removed_ids) = state.draft_store.clear_held(&p.session_id);
+            let (updated_at, removed_ids, taken_ids) = state.draft_store.clear_held_ids(&p.session_id, p.ids.as_deref(), p.claimer.as_deref());
             sync_held_count(&state, &p.session_id);
             // The caller sends exactly `removed_ids` itself: anything the
             // mid-turn inject already took is not in the list, so it is not
@@ -191,7 +201,7 @@ pub fn register_drafts(router: &mut Router, state: Arc<DaemonState>) {
             // in-memory, so without this a client cannot tell "already
             // delivered mid-turn" from "the daemon never held it".
             let injected_ids = state.draft_store.injected_ids(&p.session_id);
-            Ok(json!({"updated_at": updated_at, "removed_ids": removed_ids, "injected_ids": injected_ids}))
+            Ok(json!({"updated_at": updated_at, "removed_ids": removed_ids, "injected_ids": injected_ids, "taken_ids": taken_ids}))
         }
     });
 }
@@ -392,6 +402,28 @@ mod tests {
         assert_eq!(v["removed_ids"], json!([]));
         assert_eq!(v["injected_ids"], json!([d]));
         assert!(v["updated_at"].is_string());
+    }
+
+    #[tokio::test]
+    async fn two_pages_claiming_one_item_get_it_once_and_the_loser_is_told() {
+        let st = state_with_session("s1");
+        let mut ids = Vec::new();
+        for t in ["one", "two"] {
+            let r = call(st.clone(), "add_held_message", json!({"session_id": "s1", "blocks": [{"type":"text","text": t}]})).await;
+            ids.push(r.result.unwrap()["id"].as_u64().unwrap());
+        }
+        let first = call(st.clone(), "clear_held_messages", json!({"session_id": "s1", "ids": [ids[0]], "claimer": "pc"})).await.result.unwrap();
+        assert_eq!(first["removed_ids"], json!([ids[0]]));
+        assert_eq!(first["taken_ids"], json!([]));
+        // The phone holds both and asks second: it gets the one left, and is told the other went to the PC.
+        let second = call(st.clone(), "clear_held_messages", json!({"session_id": "s1", "ids": ids, "claimer": "phone"})).await.result.unwrap();
+        assert_eq!(second["removed_ids"], json!([ids[1]]));
+        assert_eq!(second["taken_ids"], json!([ids[0]]));
+        // A caller that names no ids still empties the queue, as before.
+        let r = call(st.clone(), "add_held_message", json!({"session_id": "s1", "blocks": []})).await;
+        let last = r.result.unwrap()["id"].as_u64().unwrap();
+        let all = call(st, "clear_held_messages", json!({"session_id": "s1"})).await.result.unwrap();
+        assert_eq!(all["removed_ids"], json!([last]));
     }
 
     #[tokio::test]

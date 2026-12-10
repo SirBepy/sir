@@ -8,6 +8,7 @@
 //! free for [`GRACE`], which a window that is up beats. `remove_held` decides who
 //! owns an item, against such a window and against the mid-turn hook.
 
+use super::joe_message::AUQ_ANSWER_TAG;
 use super::resume::ContinueError;
 use super::tool::{delivery_text, sub_is_gone};
 use crate::daemon::draft_store::HeldDraftItem;
@@ -23,9 +24,6 @@ use std::time::{Duration, Instant};
 const POLL: Duration = Duration::from_secs(2);
 /// How long a free sub is left to the window that queued the message.
 const GRACE: Duration = Duration::from_secs(10);
-
-/// How a question card's answer starts (`AUQ_ANSWER_PREFIX` in the app).
-const ANSWER_PREFIX: &str = "<auq-answer";
 
 /// A message being waited on: (sub id, is prose, queued item id). The order is the
 /// one a sub gets them in: answers to its open card first, since prose would open a
@@ -45,7 +43,7 @@ fn queued(state: &DaemonState, sub_id: &str, item_id: u64) -> Option<HeldDraftIt
 fn place_of(sub_id: &str, item: &HeldDraftItem) -> Place {
     // A window's refused send queues its whole bundle as one item, prose ahead of
     // the answer.
-    let answers = item.blocks.iter().any(|b| matches!(b, ContentBlock::Text { text } if text.starts_with(ANSWER_PREFIX)));
+    let answers = item.blocks.iter().any(|b| matches!(b, ContentBlock::Text { text } if text.starts_with(AUQ_ANSWER_TAG)));
     (sub_id.to_string(), !answers, item.id)
 }
 

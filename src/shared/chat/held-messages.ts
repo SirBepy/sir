@@ -20,6 +20,7 @@ import { loadAllHeld, saveAllHeld } from "./held-messages-persistence";
 import { HeldMessagesRender } from "./held-messages-render";
 import { HeldDraftSync } from "./held-draft-sync";
 import { HeldMessagesRescue } from "./held-messages-rescue";
+import { HeldMessagesSend, type SendRun } from "./held-messages-send";
 import "./held-messages.css";
 
 export interface HeldItem {
@@ -59,16 +60,10 @@ function bundleItems(items: HeldItem[], draftBlocks: ContentBlock[] = []): Conte
 // its own one tick after the user stops typing.
 const DEFER_RETRY_MS = 2100;
 
-// sendNow()'s post-interrupt poll (todo 873): cancel_turn no longer force-
-// clears busy, so flush() must wait for the real turn-end, not race fresh
-// stdin into a still-live child. On timeout the set stays held rather than
-// flushing anyway, which would be the same race the wait exists to avoid.
-const SEND_NOW_IDLE_POLL_MS = 150;
-const SEND_NOW_IDLE_TIMEOUT_MS = 20_000;
-
-// Local ids start above any the PC hands out (it counts each chat's items from 1),
-// so an item still on its way to the PC is never taken for one already there.
-const LOCAL_ID_BASE = 1_000_000_000;
+// Local ids start above any the PC hands out (it counts each chat's items from its
+// boot time in milliseconds, `draft_store.rs` `first_held_id`), so an item still on
+// its way to the PC is never taken for one already there.
+const LOCAL_ID_BASE = 100_000_000_000_000;
 
 /** Everything the controller needs from the currently-mounted pane/composer.
  * Re-supplied on every `attach()` because the pane DOM and the per-session
@@ -127,14 +122,6 @@ export function bundleHeld(items: ContentBlock[][], draftBlocks: ContentBlock[] 
   return out;
 }
 
-/** One `sendNow` in flight. `holdCompletion` makes `onCompletion` wait for it. */
-interface SendRun {
-  sid: string;
-  holdCompletion: boolean;
-}
-
-type HeldFilter = (item: HeldItem) => boolean;
-
 export class HeldMessages {
   private map: Map<string, HeldItem[]>;
   private attached: HeldAttach | null = null;
@@ -159,6 +146,26 @@ export class HeldMessages {
     isBusy: () => this.attached?.getIsBusy() ?? false,
     awaitsRetry: (sid) => awaitsRetry(sid),
     sendNow: () => this.sendNow({ onlyIfStalled: true }),
+  });
+  // The runs behind "Send now" and the rescue (held-messages-send.ts).
+  private sender = new HeldMessagesSend({
+    sync: this.sync,
+    getAttached: () => this.attached,
+    activeSid: () => this.sid,
+    itemsOf: (sid) => this.map.get(sid) ?? [],
+    persist: () => this.persist(),
+    renderChip: () => this.render.renderChip(),
+    clearDeferral: () => {
+      this.deferredSid = null;
+      this.clearDeferRetry();
+      this.render.reset();
+    },
+    clearRescue: () => this.rescue.clear(),
+    scheduleRescue: (sid) => this.rescue.schedule(sid),
+    dropDelivered: (sid, isGone) => this.dropDelivered(sid, isGone),
+    stageFor: (sid, blocks) => this.stageFor(sid, blocks),
+    onCompletion: (sid, isQuestion) => this.onCompletion(sid, isQuestion),
+    flush: (includeDraft) => this.flush(includeDraft),
   });
 
   private _visibilityHandler = (): void => {
@@ -433,7 +440,7 @@ export class HeldMessages {
     // Clear state BEFORE sending so a re-render mid-send can't double-fire.
     this.map.set(sid, []);
     this.persist();
-    this.clearServerHeld(sid);
+    this.clearServerHeld(sid, items);
     this.deferredSid = null;
     this.clearDeferRetry();
     if (this.rescue.sid === sid) this.rescue.clear();
@@ -483,8 +490,8 @@ export class HeldMessages {
   /** Fire-and-forget: the daemon's held list for `sid` is now stale (we just
    *  flushed/cleared locally). Never awaited - the local state already reflects
    *  the clear regardless of whether this reaches the daemon. */
-  private clearServerHeld(sid: string): void {
-    this.sync.clear(sid);
+  private clearServerHeld(sid: string, items: HeldItem[]): void {
+    this.sync.clear(sid, items);
   }
 
   /** Explicit "Send now": interrupt the turn, wait for it to genuinely end,
@@ -494,12 +501,25 @@ export class HeldMessages {
    *  Resolves false when the turn never ended - the set stays held.
    *  `onlyIfStalled` is the rescue's own run (`runRescue`). */
   async sendNow(opts: { onlyIfStalled?: boolean } = {}): Promise<boolean> {
+    // A second run beside one in flight would claim the same items and send or
+    // re-push them again. It waits for the run instead: what that run sent is not
+    // sent twice, and a manual "Send now" still goes on when the rescue it met
+    // found the turn working and sent nothing.
+    for (let live = this.sendingNow.get(this.sid ?? ""); live; live = this.sendingNow.get(this.sid ?? "")) {
+      const sent = await live.done;
+      if (sent || opts.onlyIfStalled || !live.rescue) return sent;
+    }
     const sid = this.sid;
     if (!sid) return false;
-    const run: SendRun = { sid, holdCompletion: false };
+    const run: SendRun = { sid, holdCompletion: false, rescue: opts.onlyIfStalled === true, done: Promise.resolve(false) };
     this.sendingNow.set(sid, run);
+    run.done = this.settleRun(run, opts);
+    return run.done;
+  }
+
+  private async settleRun(run: SendRun, opts: { onlyIfStalled?: boolean }): Promise<boolean> {
     try {
-      return await (opts.onlyIfStalled ? this.runRescue(run) : this.runSendNow(run));
+      return await (opts.onlyIfStalled ? this.sender.runRescue(run) : this.sender.runSendNow(run));
     } finally {
       if (this.sendingNow.get(run.sid) === run) this.sendingNow.delete(run.sid);
       // Reconciles that landed during the wait were skipped, so a held change
@@ -510,147 +530,6 @@ export class HeldMessages {
         .addsSettled()
         .then(() => this.reconcile(run.sid))
         .catch((e) => console.warn("[held] post-restage reconcile failed:", e));
-    }
-  }
-
-  private async runSendNow(run: SendRun): Promise<boolean> {
-    const a = this.attached;
-    if (!a) return false;
-    // Manual override supersedes the auto-rescue fuse outright - flush()
-    // below would clear it anyway on success, but this also covers the
-    // "turn ignored the interrupt" path where flush() never runs.
-    this.rescue.clear();
-    // Claim the daemon's held list BEFORE interrupting: the mid-turn inject hook
-    // may have already handed an item to the running turn, and cancelling that
-    // turn would kill the message it just received.
-    const sid = a.sessionId;
-    const { emptied, injected } = await this.claimHeld(sid);
-    if (injected) {
-      // The running turn just received a message, so interrupting would kill
-      // it before it acts. Whatever is still held (and the draft) waits for
-      // the turn's own end, where onCompletion flushes it.
-      if (emptied) this.repushHeld(sid, emptied);
-      if (!a.isDraftEmpty()) {
-        const draft = a.getDraftBlocks();
-        a.clearComposer();
-        if (draft.length > 0) this.stageFor(sid, draft);
-      }
-      this.deferredSid = null;
-      this.clearDeferRetry();
-      this.render.reset();
-      a.onChange();
-      // The turn may have ended while claimAll awaited: its completion
-      // already fired, so nothing else would flush what was just parked.
-      if (!a.getIsBusy()) this.onCompletion(sid, false);
-      return true;
-    }
-    try {
-      await a.interrupt();
-    } catch {
-      /* best-effort: cancel_turn may no-op if the turn already ended */
-    }
-    if (!(await this.turnEnded(a))) {
-      // The child ignored the interrupt. Flushing anyway is the exact race the
-      // wait exists to avoid, so the set stays queued and the chip stays up.
-      console.warn("[held] send-now: turn still live after interrupt, keeping messages held");
-      // The claim emptied the daemon's list; put the still-held items back so
-      // the next reconcile does not replace the local set with nothing.
-      if (emptied) this.repushHeld(run.sid, emptied);
-      return false;
-    }
-    // Switched away during the wait: flush() would act on the other chat.
-    if (this.sid !== run.sid) {
-      if (emptied) this.repushHeld(run.sid, emptied);
-      return false;
-    }
-    await this.flush(true);
-    return true;
-  }
-
-  /** The fuse's own run. The daemon is asked first and the held list is touched
-   *  only once it has interrupted: a refusal comes every fuse for as long as one
-   *  tool call runs, and claiming and re-pushing the list each time would double
-   *  a message staged meanwhile, here or on another surface (pc-1913). Nobody
-   *  asked for this send, so what is being typed stays in the box. */
-  private async runRescue(run: SendRun): Promise<boolean> {
-    const a = this.attached;
-    if (!a) return false;
-    this.rescue.clear();
-    let interrupted = false;
-    let emptied: HeldFilter | null = null;
-    let ended = false;
-    // This run does its own send. A turn end acted on before it gets there would
-    // send an item the turn had already been handed, or start a new turn that
-    // the wait below then sits out.
-    run.holdCompletion = true;
-    try {
-      try {
-        interrupted = (await a.interrupt({ onlyIfStalled: true })) !== false;
-      } catch {
-        /* outcome unknown: ask again a fuse later */
-      }
-      if (interrupted) {
-        emptied = (await this.claimHeld(a.sessionId)).emptied;
-        ended = await this.turnEnded(a);
-      }
-    } finally {
-      run.holdCompletion = false;
-    }
-    // `a.sessionId` follows a rename during any of these waits.
-    if (!interrupted) {
-      if (this.sid === a.sessionId) this.rescue.schedule(a.sessionId);
-      if (!a.getIsBusy()) this.onCompletion(a.sessionId, false);
-      return false;
-    }
-    if (ended && this.sid === a.sessionId && !awaitsRetry(a.sessionId)) {
-      await this.flush(false);
-      return true;
-    }
-    if (!ended) console.warn("[held] rescue: turn still live after interrupt, keeping messages held");
-    if (emptied) this.repushHeld(a.sessionId, emptied);
-    return false;
-  }
-
-  /** Take the daemon's held list. What it reports as already injected into the
-   *  running turn is sent, so it is dropped here, not re-sent. `emptied` is null
-   *  when nothing was claimed, and otherwise picks the local items the claim
-   *  took off the daemon's list: one staged after it has its own add. */
-  private async claimHeld(sid: string): Promise<{ emptied: HeldFilter | null; injected: boolean }> {
-    const snapshot = [...(this.map.get(sid) ?? [])];
-    const claim = snapshot.length > 0 ? await this.sync.claimAll(sid) : null;
-    if (!claim) return { emptied: null, injected: false };
-    const removedSet = new Set(claim.removed);
-    const injectedSet = claim.injected ? new Set(claim.injected) : null;
-    // Read ids now: claimAll awaited the add round trips that swap them.
-    // With `injected` known, only a confirmed injection counts: an id the
-    // daemon never held (it restarted) must still be sent, not dropped.
-    const injected = snapshot
-      .filter((i) => !removedSet.has(i.id) && !this.sync.isUnsynced(i))
-      .filter((i) => !injectedSet || injectedSet.has(i.id));
-    const injectedItems = new Set(injected);
-    this.dropDelivered(sid, (i) => injectedItems.has(i));
-    const wasHeld = new Set(snapshot);
-    return { emptied: (i) => wasHeld.has(i) || removedSet.has(i.id), injected: injected.length > 0 };
-  }
-
-  /** Wait out an interrupted turn. False when it never ended. */
-  private async turnEnded(a: HeldAttach): Promise<boolean> {
-    const deadline = Date.now() + SEND_NOW_IDLE_TIMEOUT_MS;
-    while (a.getIsBusy() && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, SEND_NOW_IDLE_POLL_MS));
-    }
-    return !a.getIsBusy();
-  }
-
-  /** Re-add the items a claim took off the daemon's list when the send never
-   *  happened. */
-  private repushHeld(sid: string, taken: HeldFilter): void {
-    for (const item of (this.map.get(sid) ?? []).filter(taken)) {
-      this.sync.add(sid, item, (serverId) => {
-        item.id = serverId;
-        this.persist();
-        if (this.attached?.sessionId === sid) this.render.renderChip();
-      });
     }
   }
 
@@ -671,11 +550,19 @@ export class HeldMessages {
     const a = this.attached;
     const sid = this.sid;
     if (!a || !sid) return false;
+    // The listed items may already be the running turn's (a claim is asking the PC),
+    // so a bundle sent now could send one twice. The callers ignore a false answer
+    // and would lose the text, so it goes on the list behind them instead, and the
+    // run that holds them sends it with the rest.
+    if (this.claiming.has(sid) || this.sendingNow.get(sid)?.holdCompletion) {
+      if (draftBlocks.length > 0) this.stageFor(sid, draftBlocks);
+      return true;
+    }
     const items = this.itemsForActive();
     const bundle = bundleItems(items, draftBlocks);
     this.map.set(sid, []);
     this.persist();
-    this.clearServerHeld(sid);
+    this.clearServerHeld(sid, items);
     this.deferredSid = null;
     this.clearDeferRetry();
     if (this.rescue.sid === sid) this.rescue.clear();
@@ -729,7 +616,7 @@ export class HeldMessages {
     if (pcSendsToo) {
       const asked = [...items];
       this.claiming.add(sid);
-      const unsent = await this.claimUnsent(sid, asked).finally(() => this.claiming.delete(sid));
+      const unsent = await this.sender.claimUnsent(sid, asked).finally(() => this.claiming.delete(sid));
       // No answer: they stay held, and the next sweep asks again. A "Send now" in
       // the chat opened meanwhile sends what is still listed itself.
       if (!unsent) return;
@@ -771,7 +658,7 @@ export class HeldMessages {
       // no await at all: the send must take its place in the chat's order now.
       this.map.set(sid, []);
       this.persist();
-      this.clearServerHeld(sid);
+      this.clearServerHeld(sid, items);
     }
     const bundle = bundleItems(due);
     if (bundle.length === 0) {
@@ -789,21 +676,9 @@ export class HeldMessages {
     }
     // Not `items`: a message staged while the PC was asked was pushed onto that array.
     this.noteFlushed(sid, due, bundle);
-  }
-
-  /** Empties the PC's held list for `sid` and returns which of `items` still go
-   *  out from here. The PC sends a queued message itself when no page does, and a
-   *  page that slept through that still holds its copy. Only an id the PC reports
-   *  as sent is dropped. Null when the PC did not answer. */
-  private async claimUnsent(sid: string, items: HeldItem[]): Promise<HeldItem[] | null> {
-    const claim = await this.sync.claimAll(sid);
-    if (!claim) return null;
-    const removed = new Set(claim.removed);
-    // An item staged while the claim waited on its adds was cleared with the rest.
-    this.repushHeld(sid, (i) => !items.includes(i) && removed.has(i.id));
-    if (!claim.injected) return items;
-    const sent = new Set(claim.injected);
-    return items.filter((i) => this.sync.isUnsynced(i) || removed.has(i.id) || !sent.has(i.id));
+    // A message typed into the chat opened meanwhile waited behind the claim; the
+    // completion it would have flushed on already passed.
+    if (pcSendsToo && this.attached?.sessionId === sid && !this.attached.getIsBusy()) this.onCompletion(sid, false);
   }
 
   /** Busy went true->false for the active session. Auto-flush unless Claude is

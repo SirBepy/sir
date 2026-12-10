@@ -196,7 +196,7 @@ const DAEMON_PLAIN_TEXTS: [&str; 1] = ["continue"];
 /// reads as the sentences after the tag. `None` for nothing but a tag.
 pub(crate) fn classify(text: &str) -> Option<(String, &'static str)> {
     let t = text.trim_start();
-    let (body, source) = match t.strip_prefix("<auq-answer").or_else(|| t.strip_prefix("<auq-extra")) {
+    let (body, source) = match t.strip_prefix(super::joe_message::AUQ_ANSWER_TAG).or_else(|| t.strip_prefix("<auq-extra")) {
         Some(rest) => (rest.split_once("/>").map_or(rest, |(_, after)| after), SOURCE_CARD),
         None => (text, SOURCE_TYPED),
     };

@@ -133,11 +133,12 @@ describe("HeldMessages - edit/remove push through to the daemon", () => {
 });
 
 describe("HeldMessages - clear on flush", () => {
-  it("sendNow clears the daemon's held list for the session", async () => {
+  it("sendNow clears the daemon's held list for the session, naming the items it holds", async () => {
     const { held } = makeHarness();
     held.stage(textBlocks("queued"));
     await held.sendNow();
-    expect(clearHeldMessages).toHaveBeenCalledWith("sess-A");
+    // Only its own items: what another surface queued is not this page's to take.
+    expect(clearHeldMessages).toHaveBeenCalledWith("sess-A", [1], expect.any(String));
   });
 });
 
@@ -899,7 +900,7 @@ describe("HeldMessages - a message only the page holds survives a reload", () =>
     const { held, attach } = makeHarness();
     held.stage(textBlocks("sent by the PC"));
     await held.sync.addsSettled();
-    held.repushHeld("sess-A", () => true);
+    held.sender.repushHeld("sess-A", () => true);
     await held.sync.addsSettled();
 
     expect(await afterReload(attach, "sess-A")).toEqual([]);
