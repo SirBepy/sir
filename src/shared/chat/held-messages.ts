@@ -400,12 +400,13 @@ export class HeldMessages {
     // Swap only fires on success; a failed add leaves localId as the
     // permanent fallback (see HeldDraftSync.add).
     this.sync.add(sid, newItem, (serverId) => {
-      const item = this.map.get(sid)?.find((i) => i.id === localId);
-      if (item) {
-        item.id = serverId;
-        this.persist();
-        if (this.attached?.sessionId === sid) this.render.renderChip();
-      }
+      // The staged object itself is swapped too: a flush that already emptied the
+      // list still names it in its clear, and needs the id the daemon knows.
+      const listed = this.map.get(sid)?.find((i) => i.id === localId);
+      newItem.id = serverId;
+      if (listed) listed.id = serverId;
+      this.persist();
+      if (this.attached?.sessionId === sid) this.render.renderChip();
     });
     // Auto-rescue fuse (todo 926): an AUQ answer staged for the session
     // that's actually on screen right now means `send_message` was just
@@ -505,12 +506,14 @@ export class HeldMessages {
     // re-push them again. It waits for the run instead: what that run sent is not
     // sent twice, and a manual "Send now" still goes on when the rescue it met
     // found the turn working and sent nothing.
-    for (let live = this.sendingNow.get(this.sid ?? ""); live; live = this.sendingNow.get(this.sid ?? "")) {
+    // The chat is read once: the waits below outlast a switch to another chat.
+    const sid = this.sid;
+    if (!sid) return false;
+    for (let live = this.sendingNow.get(sid); live; live = this.sendingNow.get(sid)) {
       const sent = await live.done;
       if (sent || opts.onlyIfStalled || !live.rescue) return sent;
     }
-    const sid = this.sid;
-    if (!sid) return false;
+    if (this.sid !== sid) return false;
     const run: SendRun = { sid, holdCompletion: false, rescue: opts.onlyIfStalled === true, done: Promise.resolve(false) };
     this.sendingNow.set(sid, run);
     run.done = this.settleRun(run, opts);

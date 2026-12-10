@@ -210,6 +210,22 @@ describe("a claim names the items this page holds", () => {
     expect(held.hasItemsForActive()).toBe(false);
   });
 
+  it("names the daemon's id for an item flushed while its add was still in flight (it would stay held there)", async () => {
+    let answerAdd;
+    addHeldMessage.mockImplementation(() => new Promise((r) => { answerAdd = r; }));
+    clearHeldMessages.mockResolvedValue({ updated_at: "t", removed_ids: [77], injected_ids: [] });
+    const { held, send, state } = makeHarness();
+    state.busy = false;
+    held.stage(text("queued"));
+
+    await expect(held.flushHeldWithDraft(text("typed"))).resolves.toBe(true);
+    answerAdd({ id: 77, updated_at: "t" });
+    await vi.waitFor(() => expect(clearHeldMessages).toHaveBeenCalled());
+
+    expect(clearHeldMessages).toHaveBeenCalledWith("sess-A", [77], expect.any(String));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("names no id of an item whose add never reached the daemon (its old id may be another message there)", async () => {
     addHeldMessage.mockRejectedValue(new Error("offline"));
     clearHeldMessages.mockResolvedValue({ updated_at: "t", removed_ids: [], injected_ids: [] });
