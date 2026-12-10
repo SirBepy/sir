@@ -506,7 +506,12 @@ pub async fn on_turn_end(state: &Arc<DaemonState>, sub: &str, session: Option<&A
 /// without stopping anything: the turn now running is Joe's, and the round's guard,
 /// its [`bound_round`] timer and the waiting call's own cancel must not reach it.
 pub fn on_moved(sub: &str) {
-    let reply = with(|b| b.asks.remove(sub).and_then(|a| a.reply));
+    // Its own `which_chat` wait goes too: its main chat is no longer the one whose
+    // answer `take_which_chat_answer` accepts, so the call would only hang to its timeout.
+    let reply = with(|b| {
+        b.which.remove(sub);
+        b.asks.remove(sub).and_then(|a| a.reply)
+    });
     if let Some(reply) = reply {
         let _ = reply.send(Reply::Gone("it was moved out of the sub list and no longer takes questions. Read its report instead."));
     }

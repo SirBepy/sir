@@ -113,6 +113,24 @@ async fn moving_a_sub_to_the_sidebar_ends_a_sibling_ask_on_it_without_stopping_i
 }
 
 #[tokio::test]
+async fn moving_a_sub_that_waits_on_its_main_chat_lets_its_which_chat_call_go() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let w = world(&st, "mvwhich");
+    let (tx, rx) = oneshot::channel();
+    with(|b| {
+        let serial = b.next_serial();
+        b.which.insert(w.asker.clone(), Which { serial, reply: tx });
+    });
+    assert!(with(|b| b.waits(&w.asker)));
+
+    crate::daemon::subchats::reply::move_to_sidebar(&st, &w.asker).await.unwrap();
+
+    assert!(!with(|b| b.waits(&w.asker)), "its main chat can no longer answer it");
+    assert!(rx.await.is_err(), "the waiting call is let go, not left to its timeout");
+}
+
+#[tokio::test]
 async fn a_round_that_ends_unanswered_tells_the_asker() {
     let _data = TempDataDir::new();
     let st = state();
