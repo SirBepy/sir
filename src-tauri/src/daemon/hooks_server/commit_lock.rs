@@ -46,9 +46,10 @@ const COMMIT_LOCK_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
 /// How long a call of the session that is asking for a new commit lock may have held its own
 /// before it counts as leaked. A parallel sibling asks within the same batch, so it is far
-/// younger; a real `git commit` that runs this long is rare, and freeing its lock early costs
-/// one overlapping commit, while a leak locks the tree for every other session until the TTL.
-const LEAK_GRACE: Duration = Duration::from_secs(30);
+/// younger, while a retry after a denied commit comes a model turn later; a real `git commit`
+/// that runs this long is rare, and freeing its lock early costs one overlapping commit, while a
+/// leak locks the tree for every other session until the TTL.
+const LEAK_GRACE: Duration = Duration::from_secs(10);
 
 /// For the first `git commit` in `command` (or, for a chained shell line, any
 /// part of it): `Some(dir)` with the `-C <path>` directory when it has one (the

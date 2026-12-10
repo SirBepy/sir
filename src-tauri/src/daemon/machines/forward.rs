@@ -257,7 +257,7 @@ pub(crate) async fn forward_one(
     let answers_card = (method == "respond_question" && is_submitted_answer(&params_value)) || answered_by_message.as_ref().is_some_and(|(cards, _)| !cards.is_empty());
     if answers_card {
         if let Some(sid) = params_value.get("session_id").and_then(Value::as_str) {
-            crate::daemon::subchats::put_away::release_visiting_answered(state, sid).await;
+            crate::daemon::subchats::put_away::release_visiting_answered(state, &machine_id, sid).await;
         }
     }
     let sent = match forward_budget(method) {

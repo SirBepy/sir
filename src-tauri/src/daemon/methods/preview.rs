@@ -108,12 +108,13 @@ pub fn register_preview(router: &mut Router, state: Arc<DaemonState>) {
             async move {
                 let p: ScopeParams = parse_scope(params)?;
                 let peer = matches!(ctx.transport, Transport::PeerMachine(_));
+                let configs = ConfigCache::new();
                 let scoped = scope_previews(
                     crate::daemon::preview::list(),
                     p.session_id.as_deref(),
                     peer,
                     |sid| crate::daemon::machines::is_local_session(&state, sid),
-                    |owner, scope| in_family(&state, owner, scope),
+                    |owner, scope| in_family(&state, owner, scope, &configs),
                 )?;
                 Ok(json!(scoped))
             }
@@ -141,12 +142,13 @@ pub fn register_preview(router: &mut Router, state: Arc<DaemonState>) {
                 let peer = matches!(ctx.transport, Transport::PeerMachine(_));
                 let snap = crate::daemon::preview::get_view(&p.id, p.version)
                     .ok_or_else(|| RpcError::internal(format!("no such preview: {}", p.id)))?;
+                let configs = ConfigCache::new();
                 check_snapshot_scope(
                     &snap,
                     p.session_id.as_deref(),
                     peer,
                     |sid| crate::daemon::machines::is_local_session(&state, sid),
-                    |owner, scope| in_family(&state, owner, scope),
+                    |owner, scope| in_family(&state, owner, scope, &configs),
                 )?;
                 Ok(json!(snap))
             }
@@ -213,7 +215,7 @@ pub(super) async fn deliver_user_text(state: &Arc<DaemonState>, session_id: &str
 /// Whether a preview filed under `owner` belongs to the chat `scope` names: the
 /// chat itself, or one of its subs (a main chat's panel shows its subs' dedicated
 /// mockups next to the shared one, pc-1620).
-fn in_family(state: &DaemonState, owner: &str, scope: &str) -> bool {
+fn in_family(state: &DaemonState, owner: &str, scope: &str, configs: &ConfigCache) -> bool {
     if owner == scope {
         return true;
     }
@@ -221,9 +223,13 @@ fn in_family(state: &DaemonState, owner: &str, scope: &str) -> bool {
         Some(row) => row.subchat_of.as_deref() == Some(scope),
         // A closed sub is not in the snapshot a restart reads back, but its brief stays in
         // the chat config and names the main chat it ran under.
-        None => crate::sessions::chat_config::get(owner).and_then(|c| c.subchat).is_some_and(|b| b.parent == scope),
+        // The file is read once per request (`configs`), not once per preview.
+        None => configs.get_or_init(crate::sessions::chat_config::all).get(owner).and_then(|c| c.subchat.as_ref()).is_some_and(|b| b.parent == scope),
     }
 }
+
+/// The chat configs, read at most once by one `list_previews` or `get_preview` request.
+type ConfigCache = std::cell::OnceCell<std::collections::HashMap<String, crate::sessions::chat_config::ChatConfig>>;
 
 /// What a caller may list. A phone token already reads the whole timeline, so
 /// a phone or the desktop pipe gets everything unless it names a session. A
@@ -328,13 +334,14 @@ mod tests {
         let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
         crate::daemon::subchats::store_sub_brief("sub-gone", "main-1");
         assert!(state.registry.get("sub-gone").is_none(), "no row, as after a restart");
-        assert!(in_family(&state, "sub-gone", "main-1"));
-        assert!(!in_family(&state, "sub-gone", "main-2"));
-        assert!(!in_family(&state, "never-a-sub", "main-1"));
+        let configs = ConfigCache::new();
+        assert!(in_family(&state, "sub-gone", "main-1", &configs));
+        assert!(!in_family(&state, "sub-gone", "main-2", &configs));
+        assert!(!in_family(&state, "never-a-sub", "main-1", &configs));
         // A live row is read from the registry, as before.
         state.registry.upsert_interactive("sub-live", std::path::Path::new("C:/x"), "p", "2026-12-10T00:00:00Z");
         state.registry.set_subchat_of("sub-live", Some("main-1".into()));
-        assert!(in_family(&state, "sub-live", "main-1"));
+        assert!(in_family(&state, "sub-live", "main-1", &configs));
     }
 
     fn all() -> Vec<PreviewMeta> {
@@ -359,7 +366,8 @@ mod tests {
             st.registry.upsert_interactive(id, std::path::Path::new("."), "p", "2026-11-05T00:00:00Z");
         }
         st.registry.set_subchat_of("sub", Some("m".into()));
-        let fam = |o: &str, s: &str| in_family(&st, o, s);
+        let configs = ConfigCache::new();
+        let fam = |o: &str, s: &str| in_family(&st, o, s, &configs);
         let all = vec![meta("shared", Some("m")), meta("ded", Some("sub")), meta("else", Some("other")), meta("none", None)];
         let local = |_: &str| true;
         assert_eq!(ids(&scope_previews(all.clone(), Some("m"), false, local, fam).unwrap()), ["shared", "ded"]);

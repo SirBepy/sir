@@ -226,9 +226,11 @@ pub fn release_answered(state: &Arc<DaemonState>, sub_id: &str) {
 /// does), so an answer forwarded first reaches a host that still refuses it as put away. The
 /// resume goes out through the outbox, in order behind the pause, and is awaited here so the
 /// answer cannot overtake it; no "continue" is sent, the answer is the next message.
-pub async fn release_visiting_answered(state: &Arc<DaemonState>, sub_id: &str) {
+pub async fn release_visiting_answered(state: &Arc<DaemonState>, machine_id: &str, sub_id: &str) {
     use super::super::remote::{actions, outbox, records};
-    let Some(rec) = records::get(sub_id) else { return };
+    // `machine_id` is the peer the answer is routed to; a payload naming another machine's sub
+    // (or a local chat) must not release anything here.
+    let Some(rec) = records::get(sub_id).filter(|r| r.machine_id == machine_id) else { return };
     let main = rec.main_id.clone();
     // The home's own record only: a visiting file of the same id is the host's gate, not this one.
     let reopened_and_waiting = super::read(&main).is_some_and(|r| r.hidden_at.is_none() && r.subs.iter().any(|s| s.sub_id == sub_id));

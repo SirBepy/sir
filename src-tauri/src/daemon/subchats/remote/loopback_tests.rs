@@ -1432,6 +1432,9 @@ async fn a_visiting_subs_card_answered_after_the_home_reopened_finds_the_hosts_g
     // The home mirrors the host's rows, which is how it knows where the sub's id goes.
     rig.home.mirror.set_instances(&rig.host_id, "Mac", vec![rig.host.registry.get(&sub).unwrap()]);
     rig.home.mirror.set_online(&rig.host_id, true);
+    // An answer routed to some other machine releases nothing for this sub.
+    crate::daemon::subchats::put_away::release_visiting_answered(&rig.home, "another-machine", &sub).await;
+    assert!(is_paused_sub("home-main", &sub), "a sub of another machine is not released by this route");
     let sent = crate::daemon::machines::forward::forward_one(&rig.home, "respond_question", Some(params), &crate::daemon::rpc::Transport::Local).await;
     assert!(matches!(sent, Some(Ok(_))), "{sent:?}");
 
