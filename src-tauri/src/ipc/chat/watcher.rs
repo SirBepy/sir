@@ -11,9 +11,9 @@
 //! `unwatch_session_transcript` drops the watcher and aborts the tail task.
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager, Window};
 
 struct WatchHandle {
     _watcher: RecommendedWatcher,
@@ -23,6 +23,42 @@ struct WatchHandle {
 fn watchers() -> &'static Mutex<HashMap<String, WatchHandle>> {
     static W: OnceLock<Mutex<HashMap<String, WatchHandle>>> = OnceLock::new();
     W.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Which windows want each session's tail. The watcher map above is one per app and its events reach
+/// every window, while each window counts its own holders in JS, so one window letting go must not
+/// stop a tail another window still shows.
+#[derive(Default)]
+struct HolderBook {
+    by_session: HashMap<String, HashSet<String>>,
+}
+
+impl HolderBook {
+    fn add(&mut self, session_id: &str, window: &str) {
+        self.by_session
+            .entry(session_id.to_string())
+            .or_default()
+            .insert(window.to_string());
+    }
+
+    /// Drops `window` from the session's holders, along with any window `is_live` no longer knows
+    /// (a closed window never calls unwatch). True when nobody wants the tail any more.
+    fn remove(&mut self, session_id: &str, window: &str, is_live: impl Fn(&str) -> bool) -> bool {
+        let Some(held) = self.by_session.get_mut(session_id) else {
+            return true;
+        };
+        held.retain(|w| w != window && is_live(w));
+        if !held.is_empty() {
+            return false;
+        }
+        self.by_session.remove(session_id);
+        true
+    }
+}
+
+fn holder_book() -> &'static Mutex<HolderBook> {
+    static H: OnceLock<Mutex<HolderBook>> = OnceLock::new();
+    H.get_or_init(|| Mutex::new(HolderBook::default()))
 }
 
 /// Guards the race where a rapid switch-away unwatches a session before its
@@ -55,10 +91,12 @@ fn current_generation(session_id: &str) -> u64 {
 #[tauri::command]
 pub async fn watch_session_transcript(
     app: AppHandle,
+    window: Window,
     session_id: String,
     cwd: Option<String>,
 ) -> Result<(), String> {
     super::attachments::validate_session_id(&session_id)?;
+    holder_book().lock().unwrap().add(&session_id, window.label());
 
     // Replace any existing watcher for this session.
     stop_watcher(&session_id);
@@ -181,9 +219,17 @@ pub async fn watch_session_transcript(
     Ok(())
 }
 
-/// Stop the file watcher for `session_id`. No-op if not currently watching.
+/// Lets this window go of `session_id`'s tail; the watcher stops when no window holds it.
+/// No-op if not currently watching.
 #[tauri::command]
-pub async fn unwatch_session_transcript(session_id: String) {
+pub async fn unwatch_session_transcript(app: AppHandle, window: Window, session_id: String) {
+    let none_left = holder_book()
+        .lock()
+        .unwrap()
+        .remove(&session_id, window.label(), |w| app.get_webview_window(w).is_some());
+    if !none_left {
+        return;
+    }
     bump_generation(&session_id);
     stop_watcher(&session_id);
 }
@@ -192,5 +238,41 @@ fn stop_watcher(session_id: &str) {
     if let Some(handle) = watchers().lock().unwrap().remove(session_id) {
         handle.task.abort();
         // _watcher is dropped here, stopping the FS subscription.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HolderBook;
+
+    #[test]
+    fn a_tail_stops_only_when_the_last_window_lets_go() {
+        let mut book = HolderBook::default();
+        book.add("s1", "main");
+        book.add("s1", "session-1");
+        let live = |_: &str| true;
+        assert!(!book.remove("s1", "session-1", live), "main still shows it");
+        assert!(book.remove("s1", "main", live));
+    }
+
+    #[test]
+    fn a_closed_window_that_never_let_go_does_not_keep_the_tail_alive() {
+        let mut book = HolderBook::default();
+        book.add("s1", "main");
+        book.add("s1", "session-1");
+        assert!(book.remove("s1", "main", |w| w != "session-1"));
+    }
+
+    #[test]
+    fn letting_go_of_an_unknown_session_reports_nobody_left() {
+        assert!(HolderBook::default().remove("s9", "main", |_| true));
+    }
+
+    #[test]
+    fn asking_twice_from_one_window_is_one_holder() {
+        let mut book = HolderBook::default();
+        book.add("s1", "main");
+        book.add("s1", "main");
+        assert!(book.remove("s1", "main", |_| true));
     }
 }

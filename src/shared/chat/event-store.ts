@@ -218,6 +218,14 @@ class SessionEventStore {
     if (fromId === toId) return;
     const fromEntry = this.cache.get(fromId);
     if (!fromEntry) return;
+    // A file-watch listener still being bound would land on the old channel name after the move.
+    if (fromEntry.watchListenerInit) {
+      await fromEntry.watchListenerInit.catch(() => {});
+      if (this.cache.get(fromId) !== fromEntry) return;
+    }
+    // The tail listener is bound to `chat-watch:<id>`, so a move to another id must rebind it, or
+    // nothing hears the new id's tail (a takeover that returns a different id).
+    const watching = fromEntry.unlistenWatch !== null;
     const existing = this.cache.get(toId);
     if (existing) {
       // Merge: fromEntry's data folds into `existing` and fromEntry itself is
@@ -237,17 +245,21 @@ class SessionEventStore {
       existing.hasMore = existing.hasMore && fromEntry.hasMore;
       this.eviction.teardown(fromId, fromEntry);
     } else {
-      // Plain rename: fromEntry itself becomes toId's entry, so only retire
-      // the runner listener bound to the old `chat:<fromId>` channel name;
-      // unlistenWatch is left untouched and carries over with the entry.
+      // Plain rename: fromEntry itself becomes toId's entry, so both listeners bound to the old
+      // `chat:<fromId>` and `chat-watch:<fromId>` channel names are retired here.
       if (fromEntry.unlisten) {
         try { fromEntry.unlisten(); } catch { /* ignore */ }
         fromEntry.unlisten = null;
+      }
+      if (fromEntry.unlistenWatch) {
+        try { fromEntry.unlistenWatch(); } catch { /* ignore */ }
+        fromEntry.unlistenWatch = null;
       }
       this.cache.delete(fromId);
       this.cache.set(toId, fromEntry);
     }
     await this.ensureListener(toId);
+    if (watching) await this.ensureWatchListener(toId);
   }
 
   bust(sessionId: string): void {
