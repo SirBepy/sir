@@ -1,3 +1,4 @@
+// Reviewed 2026-12-10 (a question card draws a linked page only from that question's own preview_slug, never a card-wide guess, and the reply slide draws none): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-10 (the question card's Next arrow, footer Next and fullscreen Next work on an unanswered question; only the last position stops them): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-09 (question card: the body fades its bottom edge while it scrolls and keeps 20px under the last option; the final-stamp chip strip is switched off): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-08 (new card top: type and name left, number right, progress line, pictures first): nothing this spec asserts changed, and it passes.

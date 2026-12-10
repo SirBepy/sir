@@ -89,7 +89,8 @@ export interface Question {
    *  good, or do you want to change something?"). Never required. */
   preview?: string;
   /** The slug of the preview page this question is about, drawn in miniature
-   *  above it. Without one the card shows its own `preview_slug`. */
+   *  above it. Without one the question shows no page: the card has no
+   *  page of its own and nothing guesses one. */
   preview_slug?: string;
 }
 
@@ -156,10 +157,6 @@ export interface QuestionRequestedPayload extends PromptRouting {
    *  the model circles back to later resurfaces with no hint that it isn't
    *  new, and reads as a duplicate of whatever was just answered. */
   has_older_pending?: boolean;
-  /** The slug of the preview this question is most likely about (the newest page
-   *  the asker filed, or its main chat's shared mockup, for a sub), stamped once
-   *  by `hooks_server/question.rs`. Absent when the chat has none. */
-  preview_slug?: string;
   /** Daemon-assigned monotonic order (`DaemonState::next_prompt_seq`) - lets
    *  `markLatestQuestion` tell a genuinely newer question apart from a stale
    *  one surfaced out of order (the prompt store's snapshot order is not
@@ -273,9 +270,6 @@ export interface QuestionUIOpts {
   /** Mounts the card already collapsed to its bar (question-defer.ts: Joe is
    *  mid-message). The bar's Restore opens it like any minimized card. */
   startMinimized?: boolean;
-  /** Mirrors QuestionRequestedPayload.preview_slug - the page drawn above every
-   *  question that names none of its own. */
-  previewSlug?: string;
   /** The picker between chats with a question open in this window. Read on every
    *  render, so it follows arrivals and answers. `null` or fewer than two chips
    *  draws no strip. */

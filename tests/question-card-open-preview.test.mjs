@@ -30,9 +30,19 @@ beforeEach(() => {
   setSettings({});
   resetAutoOpenedForTests();
   opened = [];
+  invokeMock.mockImplementation(async (cmd, args) => {
+    if (cmd === "list_previews") return [{ id: "pv", slug: "feed-board", session_id: "asker", version: 1 }];
+    if (cmd === "get_preview") return { html: `<p>${args.id}</p>` };
+    if (cmd === "render_preview_doc") return "http://x/feed";
+    return [];
+  });
   window.addEventListener(PREVIEW_OPEN_EVENT, onOpen);
 });
 afterEach(() => { window.removeEventListener(PREVIEW_OPEN_EVENT, onOpen); });
+
+// The page a card shows is the one its question names (preview_slug on the question); a
+// card-level slug draws nothing.
+const QP = { question: "Pick one?", header: "Choice", options: [{ label: "A" }, { label: "B" }], preview_slug: "feed-board" };
 
 function card(overrides = {}) {
   renderQuestionUI({
@@ -51,7 +61,7 @@ function card(overrides = {}) {
 
 describe("the question card's Open preview button", () => {
   it("is drawn with the page's slug when the card names one, and is a real button with a name", () => {
-    card({ previewSlug: "feed-board" });
+    card({ questions: [QP] });
     const btn = document.querySelector('[data-act="open-preview"]');
     expect(btn).not.toBeNull();
     expect(btn.tagName).toBe("BUTTON");
@@ -65,8 +75,16 @@ describe("the question card's Open preview button", () => {
     expect(document.querySelector('[data-act="open-preview"]')).toBeNull();
   });
 
-  it("opens exactly the named page on a click, as a user open, and leaves the card up", () => {
+  it("is absent for a card-level slug: only a question's own slug draws a page", () => {
     card({ previewSlug: "feed-board" });
+    expect(document.querySelector('[data-act="open-preview"]')).toBeNull();
+    setSettings({ [AUTO_OPEN_PREVIEW_KEY]: true });
+    card({ id: "q9", previewSlug: "feed-board" });
+    expect(opened).toEqual([]);
+  });
+
+  it("opens exactly the named page on a click, as a user open, and leaves the card up", () => {
+    card({ questions: [QP] });
     document.querySelector('[data-act="open-preview"]').click();
     expect(opened).toEqual([{ slug: "feed-board", background: false }]);
     expect(document.querySelector(".prompt-card")).not.toBeNull();
@@ -76,45 +94,53 @@ describe("the question card's Open preview button", () => {
 
 describe("opening the related preview by itself", () => {
   it("does nothing while the setting is off (the default)", () => {
-    card({ previewSlug: "feed-board" });
+    card({ questions: [QP] });
     expect(opened).toEqual([]);
   });
 
-  it("opens the page once when the setting is on, as a background open, and the keyboard stays on the card", () => {
+  // The page is looked up among the chat's pushed pages first, so an open lands a tick later.
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  it("opens the page once when the setting is on, as a background open, and the keyboard stays on the card", async () => {
     setSettings({ [AUTO_OPEN_PREVIEW_KEY]: true });
-    card({ previewSlug: "feed-board" });
-    expect(opened).toEqual([{ slug: "feed-board", background: true, chatId: "main" }]);
+    card({ questions: [QP] });
+    await vi.waitFor(() => expect(opened).toEqual([{ slug: "feed-board", background: true, chatId: "main" }]));
     expect(document.activeElement?.closest(".prompt-q__opts")).not.toBeNull();
   });
 
-  it("opens a card's page only once however often the card mounts again", () => {
+  it("opens a card's page only once however often the card mounts again", async () => {
     setSettings({ [AUTO_OPEN_PREVIEW_KEY]: true });
-    card({ previewSlug: "feed-board" });
+    card({ questions: [QP] });
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
     document.body.innerHTML = "";
-    card({ previewSlug: "feed-board" });
+    card({ questions: [QP] });
+    await settle();
     expect(opened).toHaveLength(1);
     document.body.innerHTML = "";
-    card({ id: "q2", previewSlug: "feed-board" });
-    expect(opened).toHaveLength(2);
+    card({ id: "q2", questions: [QP] });
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
   });
 
-  it("does not use up a card's one open while no view was listening, so a later render still opens it", () => {
+  it("does not use up a card's one open while no view was listening, so a later render still opens it", async () => {
     setSettings({ [AUTO_OPEN_PREVIEW_KEY]: true });
     window.removeEventListener(PREVIEW_OPEN_EVENT, onOpen);
-    card({ previewSlug: "feed-board" });
+    card({ questions: [QP] });
+    await settle();
     expect(opened).toEqual([]);
     document.body.innerHTML = "";
     window.addEventListener(PREVIEW_OPEN_EVENT, onOpen);
-    card({ previewSlug: "feed-board" });
-    expect(opened).toEqual([{ slug: "feed-board", background: true, chatId: "main" }]);
+    card({ questions: [QP] });
+    await vi.waitFor(() => expect(opened).toEqual([{ slug: "feed-board", background: true, chatId: "main" }]));
   });
 
-  it("opens nothing for a card with no page, and not while the chat's preview is popped out", () => {
+  it("opens nothing for a card with no page, and not while the chat's preview is popped out", async () => {
     setSettings({ [AUTO_OPEN_PREVIEW_KEY]: true });
     card();
+    await settle();
     expect(opened).toEqual([]);
     localStorage.setItem("cc_preview_panel_popped:main", "1");
-    card({ id: "q3", previewSlug: "feed-board" });
+    card({ id: "q3", questions: [QP] });
+    await settle();
     expect(opened).toEqual([]);
   });
 });

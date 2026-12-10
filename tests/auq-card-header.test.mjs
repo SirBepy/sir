@@ -190,19 +190,38 @@ describe("the preview page above a question", () => {
     });
   });
 
-  it("shows each question's own page and falls back to the card's, and opens the one shown", async () => {
+  it("shows only a question's own page: one that names none draws none, and a card-level slug is ignored", async () => {
     const opened = [];
     const on = (e) => { opened.push(e.detail.slug); e.preventDefault(); };
     window.addEventListener(PREVIEW_OPEN_EVENT, on);
+    // `previewSlug` is the old card-wide guess: it must change nothing now.
     card({ previewSlug: "card-page", questions: [Q(1, { preview_slug: "own-page" }), Q(2), Q(3, { preview_slug: "never-pushed" })] });
-    const tiles = $$(".prompt-qpage");
-    expect(tiles.map((t) => t.dataset.slug)).toEqual(["own-page", "card-page", "never-pushed"]);
-    await vi.waitFor(() => expect(tiles.map((t) => t.querySelector("iframe").getAttribute("src")))
-      .toEqual(["http://x/own", "http://x/card", "http://x/card"]));
-    tiles[0].click();
-    tiles[2].click();
-    expect(opened).toEqual(["own-page", "card-page"]);
+    expect($$(".prompt-qpage").map((t) => t.dataset.slug)).toEqual(["own-page", "never-pushed"]);
+    await vi.waitFor(() => expect($$(".prompt-qpage").map((t) => t.dataset.slug)).toEqual(["own-page"]));
+    await vi.waitFor(() => expect($(".prompt-qpage iframe").getAttribute("src")).toBe("http://x/own"));
+    expect($('.prompt-panel[data-panel="1"] .prompt-qpage')).toBeNull();
+    $(".prompt-qpage").click();
+    expect(opened).toEqual(["own-page"]);
     window.removeEventListener(PREVIEW_OPEN_EVENT, on);
+  });
+
+  it("draws no page and no picture on a reply slide that has none of its own", async () => {
+    card({ reply: { text: "A long reply. ".repeat(40) }, previewSlug: "card-page", questions: [Q(1, { preview_slug: "own-page" })] });
+    const slide = $(".prompt-panel--reply");
+    expect(slide).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(slide.querySelector(".prompt-qpage")).toBeNull();
+    expect(slide.querySelector(".prompt-qpic")).toBeNull();
+    expect(slide.querySelector(".prompt-visuals")).toBeNull();
+  });
+
+  it("a second card never carries the first one's page over", async () => {
+    card({ id: "first", questions: [Q(1, { preview_slug: "own-page" })] });
+    await vi.waitFor(() => expect($(".prompt-qpage")).not.toBeNull());
+    document.body.innerHTML = "";
+    card({ id: "second", questions: [Q(1)] });
+    await new Promise((r) => setTimeout(r, 20));
+    expect($(".prompt-qpage")).toBeNull();
   });
 });
 
@@ -225,15 +244,15 @@ describe("a preview page that cannot be shown", () => {
       return [];
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    card({ previewSlug: "retry-page" });
+    card({ questions: [Q(1, { preview_slug: "retry-page" })] });
     await vi.waitFor(() => expect($(".prompt-qpage")).toBeNull());
     down = false;
-    card({ previewSlug: "retry-page" });
+    card({ questions: [Q(1, { preview_slug: "retry-page" })] });
     await vi.waitFor(() => expect($(".prompt-qpage iframe")?.getAttribute("src")).toBe("http://x/retry"));
     warn.mockRestore();
   });
 
-  it("opens the card's page when the first question names one that does not exist", async () => {
+  it("opens nothing when the first question names a page that does not exist, whatever the card says", async () => {
     invokeMock.mockImplementation(async (cmd) =>
       cmd === "list_previews" ? [{ id: "pv", slug: "real-page", session_id: "asker", version: 1 }] : []);
     const opened = [];
@@ -242,7 +261,8 @@ describe("a preview page that cannot be shown", () => {
     const { setSettings } = await import("../src/shared/state.ts");
     setSettings({ openRelatedPreviewOnQuestion: true });
     card({ id: "typo", previewSlug: "real-page", questions: [Q(1, { preview_slug: "reel-page" })] });
-    await vi.waitFor(() => expect(opened).toEqual(["real-page"]));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(opened).toEqual([]);
     setSettings({});
     window.removeEventListener(PREVIEW_OPEN_EVENT, on);
   });
@@ -255,7 +275,7 @@ describe("a card that is gone before its page is looked up", () => {
     const { withOpenableSlug } = await import("../src/views/sessions/permission-modal/linked-page.ts");
     card({ id: "gone" });
     const open = vi.fn();
-    withOpenableSlug("asker", "own-page", "card-page", open);
+    withOpenableSlug("asker", "own-page", open);
     document.getElementById("prompt-card-host").remove();
     answer([]);
     await new Promise((r) => setTimeout(r, 0));

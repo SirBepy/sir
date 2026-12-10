@@ -1,6 +1,9 @@
 // The preview page a question is about, drawn in miniature above it. A question
-// names its page with `preview_slug`; without one it shows the card's (the
-// asker's newest). Tapping it opens the page (related-preview.ts).
+// names its page with its own `preview_slug` (the asker wrote it into that
+// question); a question that names none draws none. There is no card-wide or
+// "newest page" fallback: a card shows only what was attached to that exact
+// question, never a guess (Joe, 2026-12-10). Tapping it opens the page
+// (related-preview.ts).
 
 import { escapeHtml } from "../../../shared/escape-html";
 import { invoke } from "../../../shared/ipc";
@@ -19,9 +22,9 @@ export function linkedPageHtml(slug: string | undefined): string {
   </button>`;
 }
 
-/** The slug a question's page is looked up under. */
-export function questionSlug(own: unknown, card: string | undefined): string | undefined {
-  return typeof own === "string" && own.trim() ? own.trim() : card;
+/** The slug a question's page is looked up under: its own, or none. */
+export function questionSlug(own: unknown): string | undefined {
+  return typeof own === "string" && own.trim() ? own.trim() : undefined;
 }
 
 interface Staged {
@@ -40,30 +43,30 @@ async function pageFinder(sessionId: string | undefined): Promise<(slug: string)
 /** The newest `withOpenableSlug` call: an answer from an older one is for a card that is gone. */
 let latestOpen = 0;
 
-/** Hands `open` the page a card opens by itself: the first question's own if the
- *  chat did push it, else the card's. Only a question that names one needs a lookup. */
-export function withOpenableSlug(sessionId: string | undefined, own: unknown, card: string | undefined, open: (slug: string | undefined) => void): void {
-  const named = questionSlug(own, card);
+/** Hands `open` the page a card opens by itself: the first question's own, when
+ *  the chat did push it, else nothing. */
+export function withOpenableSlug(sessionId: string | undefined, own: unknown, open: (slug: string | undefined) => void): void {
+  const named = questionSlug(own);
   // Counted before the synchronous exit too: a card that opens at once still outdates an older lookup.
   const mine = ++latestOpen;
-  if (named === card || !card) return open(named);
+  if (!named) return open(undefined);
   const host = document.getElementById(HOST_ID);
   void pageFinder(sessionId)
-    .then((find) => (find(named!) ? named : card), () => card)
+    .then((find) => (find(named) ? named : undefined), () => undefined)
     // On a slow link the card can be answered, minimized or replaced by now, and a newer card's
     // own lookup must not be overtaken by this older one's page.
     .then((slug) => { if (mine === latestOpen && host?.isConnected && host.querySelector(".prompt-card")) open(slug); });
 }
 
-export function createLinkedPages(sessionId: string | undefined, cardSlug: string | undefined) {
+export function createLinkedPages(sessionId: string | undefined) {
   // One lookup per slug for the card's life: every pick rebuilds the card.
   const staged = new Map<string, Promise<Staged | null>>();
 
   async function stage(slug: string): Promise<Staged | null> {
     const scope = scopeRoot(sessionId ?? null);
     const find = await pageFinder(sessionId);
-    // A slug the chat never pushed falls back to the card's, so a typo never blanks the picture.
-    const meta = find(slug) ?? (cardSlug ? find(cardSlug) : undefined);
+    // A slug the chat never pushed shows nothing: no guess stands in for it.
+    const meta = find(slug);
     if (!meta) return null;
     const snap = await invoke<PreviewSnapshot>("get_preview", { id: meta.id, sessionId: scope }, { background: true });
     const src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(snap.html) }, { background: true });

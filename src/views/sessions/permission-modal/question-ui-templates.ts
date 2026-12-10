@@ -154,10 +154,11 @@ export function ownZoneHtml(qi: number, freeText: Map<number, string>, attachPan
  *  drafts and attachments mean the same with or without it. */
 export const REPLY_TAB = -1;
 
-export function replyPanelHtml(reply: CardReply, activeTab: number, owner: PictureOwner, previewSlug?: string): string {
+export function replyPanelHtml(reply: CardReply, activeTab: number, owner: PictureOwner): string {
+  // Only the reply's own picture: a linked page belongs to a question, never to this slide.
   return `
     <section class="prompt-panel prompt-panel--reply${activeTab === REPLY_TAB ? " is-active" : ""}" data-panel="${REPLY_TAB}" style="--dom:var(--color-primary)">
-      ${visualsHtml(questionPictureHtml(replyAsQuestion(reply)!, REPLY_TAB, owner), linkedPageHtml(previewSlug))}
+      ${visualsHtml(questionPictureHtml(replyAsQuestion(reply)!, REPLY_TAB, owner), "")}
       <div class="prompt-reply">${renderMarkdown(reply.text)}</div>
     </section>
   `;
@@ -191,7 +192,7 @@ export function panelHtml(
   return `
     <section class="prompt-panel${isActive ? " is-active" : ""}${layout ? ` prompt-panel--preview-${layout}` : ""}" data-panel="${qi}" style="--dom:${domainVar(q.domain)}">
       ${inlineReply ? `<div class="prompt-reply prompt-reply--inline">${renderMarkdown(inlineReply.text)}</div>` : ""}
-      ${visualsHtml(questionPictureHtml(q, qi, owner), linkedPageHtml(questionSlug(q.preview_slug, opts.previewSlug)))}
+      ${visualsHtml(questionPictureHtml(q, qi, owner), linkedPageHtml(questionSlug(q.preview_slug)))}
       ${qi === 0 && opts.finalStamp && finalStampFactsSwitch.shown ?`<div class="prompt-stamp-facts">${factsHtml(opts.finalStamp.facts)}</div>` : ""}
       ${questionZonesHtml(q)}
       ${pickSect}

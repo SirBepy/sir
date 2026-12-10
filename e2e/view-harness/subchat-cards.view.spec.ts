@@ -1,3 +1,4 @@
+// Reviewed 2026-12-10 (a question card draws a linked page only from that question's own preview_slug, never a card-wide guess, and the reply slide draws none): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-10 (the question card's Next arrow, footer Next and fullscreen Next work on an unanswered question; only the last position stops them): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-10 (a sub's do_this, correction and finish your_move/not_done rows reach the Feed, handoff rows leave it): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-09 (the fact chips are switched off behind shared/final-stamp-facts-switch.ts and this spec turns them on; the card body fades its bottom edge while it scrolls): the chip tests run with the switch on, two new tests cover it off, and the spec passes.

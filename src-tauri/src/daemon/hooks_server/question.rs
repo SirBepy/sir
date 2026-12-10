@@ -7,7 +7,6 @@
 use super::decision::deny_decision;
 use super::validated_json::ValidatedJson;
 use super::HookCtx;
-use crate::daemon::preview::PreviewMeta;
 use crate::daemon::state::DaemonState;
 use axum::{extract::State as AxState, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
@@ -101,44 +100,14 @@ answer or skip it, so do not ask the same question again."
     )
 }
 
-/// The slug of the preview a question is most likely about: the newest one the
-/// asking chat filed, or, for a sub, the newest of those and its main chat's
-/// shared mockup (a part a sub writes into it refreshes the entry's
-/// `created_at`, so "newest" already means "updated since the last card"). A
-/// sub's dedicated page is filed under the sub's id and its mockup under the
-/// main chat's, and the card shows in the main chat's window, whose preview list
-/// holds both (`methods/preview.rs::in_family`). Another chat's page, and a
-/// terminal push with no session, are never picked.
-fn pick_related_preview(all: &[PreviewMeta], asker: &str, main: Option<&str>) -> Option<String> {
-    all.iter()
-        .filter(|m| {
-            !m.slug.is_empty()
-                && match m.session_id.as_deref() {
-                    Some(owner) if owner == asker => true,
-                    Some(owner) => m.shared && main == Some(owner),
-                    None => false,
-                }
-        })
-        .max_by(|a, b| a.created_at.cmp(&b.created_at))
-        .map(|m| m.slug.clone())
-}
-
-/// Adds `preview_slug` to a question payload when [`pick_related_preview`] finds a
-/// page. Stamped once, when the card is posted: re-reading the preview store on
-/// every `list_pending_prompts` poll would parse every stored page each time, and
-/// a card keeps pointing at the page that was current when it was asked. A
-/// missing preview adds nothing and never blocks the card.
-fn stamp_related_preview(state: &DaemonState, payload: &mut Value, session_id: Option<&str>) {
-    let Some(sid) = session_id else { return };
-    let main = state.registry.get(sid).and_then(|i| i.subchat_of);
-    stamp_related_preview_from(&crate::daemon::preview::list(), main.as_deref(), payload, sid);
-}
-
-fn stamp_related_preview_from(all: &[PreviewMeta], main: Option<&str>, payload: &mut Value, sid: &str) {
-    let Some(map) = payload.as_object_mut() else { return };
-    map.remove("preview_slug");
-    if let Some(slug) = pick_related_preview(all, sid, main) {
-        map.insert("preview_slug".into(), json!(slug));
+/// A card carries no page of its own. Only a question's own `preview_slug` (the
+/// asker wrote it into that question) draws a page, and `pick`-the-newest guesses
+/// put another chat's or an older page on a reply slide or a question that never
+/// named one (Joe, 2026-12-10). So any card-level `preview_slug` on the payload
+/// is removed, whatever sent it.
+fn strip_card_level_preview(payload: &mut Value) {
+    if let Some(map) = payload.as_object_mut() {
+        map.remove("preview_slug");
     }
 }
 
@@ -160,7 +129,7 @@ async fn post_fire_and_forget_question(
         map.insert("seq".to_string(), json!(ctx.state.next_prompt_seq()));
     }
     crate::daemon::subchats::stamp_prompt_routing(&ctx.state, &mut payload, session_id);
-    stamp_related_preview(&ctx.state, &mut payload, session_id);
+    strip_card_level_preview(&mut payload);
     // Checked BEFORE add_prompt below records THIS card, so it reflects an
     // OLDER question left open, not this one. Without this, an unanswered
     // question just sits silently while the model moves on to a new one; when
@@ -388,56 +357,19 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    fn meta(slug: &str, owner: Option<&str>, at: &str, shared: bool) -> crate::daemon::preview::PreviewMeta {
-        crate::daemon::preview::PreviewMeta {
-            id: format!("id-{slug}"),
-            slug: slug.into(),
-            title: slug.into(),
-            source: "chat".into(),
-            session_id: owner.map(str::to_string),
-            version: 1,
-            created_at: at.into(),
-            published: None,
-            versions: Vec::new(),
-            shared,
-        }
-    }
-
     #[test]
-    fn a_question_links_the_newest_preview_its_own_chat_filed_and_never_another_chats() {
-        let all = vec![
-            meta("old", Some("a"), "2026-11-30T10:00:00.000Z", false),
-            meta("new", Some("a"), "2026-11-30T11:00:00.000Z", false),
-            meta("theirs", Some("b"), "2026-11-30T12:00:00.000Z", false),
-            meta("terminal", None, "2026-11-30T13:00:00.000Z", false),
-        ];
-        assert_eq!(super::pick_related_preview(&all, "a", None).as_deref(), Some("new"));
-        assert_eq!(super::pick_related_preview(&all, "c", None), None, "no page of its own, no link");
-    }
-
-    #[test]
-    fn a_subs_question_links_the_newer_of_its_own_page_and_its_main_chats_shared_mockup() {
-        let all = vec![
-            meta("sub-page", Some("sub"), "2026-11-30T10:00:00.000Z", false),
-            meta("mockup", Some("main"), "2026-11-30T11:00:00.000Z", true),
-            // Not shared: the main chat's own plain page is not the sub's to link.
-            meta("main-plain", Some("main"), "2026-11-30T12:00:00.000Z", false),
-        ];
-        assert_eq!(super::pick_related_preview(&all, "sub", Some("main")).as_deref(), Some("mockup"));
-        let after = vec![meta("sub-page", Some("sub"), "2026-11-30T14:00:00.000Z", false), all[1].clone()];
-        assert_eq!(super::pick_related_preview(&after, "sub", Some("main")).as_deref(), Some("sub-page"));
-        assert_eq!(super::pick_related_preview(&all, "sub", None).as_deref(), Some("sub-page"), "a chat with no main has no mockup to borrow");
-    }
-
-    #[test]
-    fn the_preview_slug_is_stamped_only_when_a_page_matches_and_a_stale_one_is_dropped() {
-        let mut payload = json!({"id": "q1", "session_id": "a", "preview_slug": "stale"});
-        super::stamp_related_preview_from(&[], None, &mut payload, "a");
-        assert!(payload.get("preview_slug").is_none(), "nothing to link: the card carries no slug");
-        let all = vec![meta("deck", Some("a"), "2026-11-30T10:00:00.000Z", false)];
-        super::stamp_related_preview_from(&all, None, &mut payload, "a");
-        assert_eq!(payload["preview_slug"], "deck");
+    fn a_card_never_carries_a_preview_slug_of_its_own() {
+        // Filed pages exist for the asker and its main chat, yet none is linked: only a
+        // question's own preview_slug draws a page.
+        let mut payload = json!({"id": "q1", "session_id": "a", "preview_slug": "newest-page",
+            "questions": [{"question": "Pick?", "preview_slug": "own-page"}]});
+        super::strip_card_level_preview(&mut payload);
+        assert!(payload.get("preview_slug").is_none(), "no card-level slug");
+        assert_eq!(payload["questions"][0]["preview_slug"], "own-page", "a question's own slug stays");
         assert_eq!(payload["session_id"], "a", "the answer target never moves");
+        let mut bare = json!({"id": "q2", "session_id": "a"});
+        super::strip_card_level_preview(&mut bare);
+        assert!(bare.get("preview_slug").is_none(), "nothing is added");
     }
 
     #[test]

@@ -509,6 +509,6 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
   // A card held back while Joe types opens its page when the card itself opens.
   const { id } = opts;
   if (id && !opts.startMinimized) {
-    withOpenableSlug(opts.sessionId, opts.questions[0]?.preview_slug, opts.previewSlug, (slug) => { autoOpenRelatedPreview(id, slug, opts.displayId ?? opts.sessionId); });
+    withOpenableSlug(opts.sessionId, opts.questions[0]?.preview_slug, (slug) => { autoOpenRelatedPreview(id, slug, opts.displayId ?? opts.sessionId); });
   }
 }

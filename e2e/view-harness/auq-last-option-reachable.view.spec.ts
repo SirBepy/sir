@@ -1,3 +1,4 @@
+// Reviewed 2026-12-10 (a question card draws a linked page only from that question's own preview_slug, never a card-wide guess, and the reply slide draws none): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-10 (the question card's Next arrow, footer Next and fullscreen Next work on an unanswered question; only the last position stops them): what this spec asserts is unchanged, and it passes.
 // asserts: src/views/sessions/permission-modal-shell.css, src/views/sessions/permission-modal-track.css, src/views/sessions/permission-modal/question-ui-layout.ts
 import { test, expect, type Page } from "@playwright/test";

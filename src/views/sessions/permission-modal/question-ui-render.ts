@@ -120,7 +120,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     activeTab: () => state.activeTab,
     goToTab: (target) => goToTab(target),
   });
-  const linkedPages = createLinkedPages(opts.sessionId, opts.previewSlug);
+  const linkedPages = createLinkedPages(opts.sessionId);
   // The reply's code blocks and tables carry the chat bubble's buttons. Loaded here, not at the
   // top: that module reaches the app's navigation, which needs a window just to be imported.
   if (opts.reply) {
@@ -342,7 +342,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
       // right on both, and Skip lives on the minimized bar (collapsedHtml).
       const whoHtml = headWhoHtml(cardTypeAt(state.activeTab, questions, opts.degradedBuiltin), subChip, opts.from?.task);
       const headerHtml = `${whoHtml}<span class="prompt-head__spacer"></span>${opts.rightChipHtml ?? ""}${olderPendingBadge}${degradedBadge}${headerAskBtn}${pagerHtml(totalPanels, questions, answeredAt, state.activeTab, state.firstTab)}<span class="prompt-head__sep" aria-hidden="true"></span><button type="button" class="icon-btn-sq prompt-icon-btn" data-act="minimize" title="Minimize"><i class="ph ph-minus"></i></button>`;
-      const replyHtml = slideReply ? replyPanelHtml(slideReply, state.activeTab, { sessionId: opts.sessionId, promptId: opts.id }, opts.previewSlug) : "";
+      const replyHtml = slideReply ? replyPanelHtml(slideReply, state.activeTab, { sessionId: opts.sessionId, promptId: opts.id }) : "";
       const panelsHtml = replyHtml + questions.map((q, qi) => panelHtml(q, qi, state.activeTab, selections, noneLabel, opts, notes.get(qi), state.editingNote?.qi === qi ? state.editingNote.label : null, qi === 0 ? inlineReply : undefined)).join("")
         + (hasSummary ? summaryPanelHtml(questions, state.activeTab, answeredAt, answerPreview, auqAttachments, tickedNotes) : "");
       // The CTA class is baked in here, not only toggled after: .btn transitions
