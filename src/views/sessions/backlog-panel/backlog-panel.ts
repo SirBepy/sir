@@ -14,23 +14,22 @@
 import { invoke } from "../../../shared/ipc";
 import { isRemote } from "../../../shared/transport";
 import { escapeHtml } from "../../../shared/escape-html";
-import { renderMarkdown } from "../../../shared/chat/chat-transforms";
-import { markdownForDisplay } from "../../../shared/chat/file-surface";
-import type { AiBacklog, AiTodoDoc, AiTodoEntry, ProjectConfig } from "../../../types/ipc.generated";
+import type { AiBacklog, AiTodoDoc, AiTodoEntry } from "../../../types/ipc.generated";
 import { listCachedRepoGroups, onRepoGroupsChanged, refreshRepoGroups } from "../../../shared/repo-groups";
 import { state } from "../state";
 import { isMirrored } from "../sessions-helpers";
 import {
   buildListGroups, canAct, isEmptyBacklog, normalizeQuery, searchListGroups, type TodoSearchResult,
 } from "./backlog-model";
-import {
-  groupScopeFor, mergeBacklogs, repoCounts, repoOfTodo, todoKey, type GroupRepo, type GroupScope, type RepoTodo,
-} from "./backlog-group";
+import { repoCounts, repoOfTodo, todoKey, type GroupRepo, type GroupScope } from "./backlog-group";
+import { fetchGroupParts, lookupGroupScope, normalizeBacklog } from "./backlog-scope";
+import { docWithRepo, paintReader } from "./backlog-reader";
+import { onDocKeydown, onPanelKeydown, type KeyHost } from "./backlog-keys";
 import {
   activeFilterCount, filterTodos, hidesTodos,
 } from "./backlog-filter";
 import {
-  listHtml, readerHtml, searchBarHtml,
+  listHtml, searchBarHtml,
 } from "./backlog-render";
 import { FilterController } from "./backlog-filter-control";
 import { TodoMenu } from "./backlog-menu";
@@ -54,8 +53,6 @@ export interface BacklogPanelHandle {
 /** Quiet time after a keystroke before the text search asks the daemon. */
 const SEARCH_DEBOUNCE_MS = 200;
 
-const renderMd = (md: string): string => renderMarkdown(markdownForDisplay(md));
-
 class BacklogPanel implements BacklogPanelHandle {
   private sessionId: string | null = null;
   private cwd: string | null = null;
@@ -76,6 +73,7 @@ class BacklogPanel implements BacklogPanelHandle {
   private parts = new Map<string, AiBacklog>();
   private readonly filterCtl: FilterController;
   private readonly menu: TodoMenu;
+  private readonly keyHost: KeyHost;
   private readonly notices: BacklogNotices;
   private disposeGroups: () => void = () => {};
   /** Last list markup written, so an unchanged refetch leaves the DOM (and the
@@ -173,6 +171,13 @@ class BacklogPanel implements BacklogPanelHandle {
       moveGroupsFor: (entry) => this.moveGroupsFor(entry),
       closeFilter: () => this.filterCtl.close(),
     });
+    this.keyHost = {
+      root, searchHost: this.searchHost, menu: this.menu, filterCtl: this.filterCtl,
+      query: () => this.query,
+      clearQuery: () => this.clearQuery(),
+      focusSearch: () => this.focusSearch(),
+      searchInput: () => this.searchInput(),
+    };
     root.addEventListener("click", this.onClick);
     root.addEventListener("contextmenu", this.onContextMenu);
     root.addEventListener("pointerover", this.menu.onHover);
@@ -263,16 +268,8 @@ class BacklogPanel implements BacklogPanelHandle {
     return !isRemote() && !!this.sessionId && !!this.cwd && this.canAct() && listCachedRepoGroups().length > 0;
   }
 
-  private async lookupScope(): Promise<GroupScope | null> {
-    if (!this.mayBeGroupChat()) return null;
-    try {
-      const { api } = await import("../../../shared/api");
-      const projects = ((await api.listProjects()) ?? []) as unknown as ProjectConfig[];
-      return groupScopeFor(this.sessionId, listCachedRepoGroups(), projects);
-    } catch (err) {
-      console.warn("[backlog-panel] group lookup failed", err);
-      return null;
-    }
+  private lookupScope(): Promise<GroupScope | null> {
+    return this.mayBeGroupChat() ? lookupGroupScope(this.sessionId) : Promise.resolve(null);
   }
 
   /** The groups changed (loaded, edited): start over only when this chat's own scope differs. */
@@ -314,7 +311,7 @@ class BacklogPanel implements BacklogPanelHandle {
     void invoke<AiBacklog>("list_ai_backlog", args)
       .then((b) => {
         if (epoch !== this.epoch) return;
-        this.applyFetched(b && Array.isArray(b.todos) ? { groups: Array.isArray(b.groups) ? b.groups : [], todos: b.todos } : { groups: [], todos: [] });
+        this.applyFetched(normalizeBacklog(b));
       })
       .catch((err) => {
         // Not worth a banner: the eager mount also fetches for a chat with no
@@ -352,21 +349,9 @@ class BacklogPanel implements BacklogPanelHandle {
   /** A group's list: every member repo is read on its own and the answers are merged. */
   private refreshGroup(scope: GroupScope): void {
     const epoch = this.epoch;
-    void Promise.all(
-      scope.repos.map(async (repo) => {
-        try {
-          const b = await invoke<AiBacklog>("list_ai_backlog", { cwd: repo.cwd });
-          const backlog: AiBacklog = b && Array.isArray(b.todos) ? { groups: Array.isArray(b.groups) ? b.groups : [], todos: b.todos } : { groups: [], todos: [] };
-          return { repo, backlog };
-        } catch (err) {
-          console.warn("[backlog-panel] list_ai_backlog failed for", repo.name, err);
-          // One repo failing must not blank the others: it keeps what it last showed.
-          return { repo, backlog: this.parts.get(repo.id) ?? { groups: [], todos: [] } };
-        }
-      }),
-    ).then((parts) => {
+    void fetchGroupParts(scope, (id) => this.parts.get(id)).then(({ parts, merged }) => {
       if (epoch !== this.epoch) return;
-      this.applyFetched(mergeBacklogs(parts), parts);
+      this.applyFetched(merged, parts);
     });
   }
 
@@ -686,33 +671,12 @@ class BacklogPanel implements BacklogPanelHandle {
     return (r ? this.parts.get(r.id)?.groups : this.backlog?.groups) ?? [];
   }
 
-  /** `read_ai_todo` answers with a plain entry; a group's reader needs the repo on it. */
-  private docWithRepo(key: string, doc: AiTodoDoc): AiTodoDoc {
-    const repo = this.scope ? this.backlog?.todos.find((t) => todoKey(t) === key) : undefined;
-    const r = repo && repoOfTodo(repo);
-    return r ? { ...doc, entry: { ...doc.entry, repoId: r.id, repoName: r.name, repoCwd: r.cwd } as RepoTodo } : doc;
-  }
-
   private renderReader(): void {
     const id = this.selectedId();
     const archived = id ? this.isArchivedOpen(id) : false;
     const raw = id ? (archived ? this.archivedDocs.get(id) : this.docs.get(id)) : undefined;
-    const doc = raw && id ? this.docWithRepo(id, raw) : raw;
-    if (!doc) {
-      this.readerEl.innerHTML = "";
-      return;
-    }
-    // The note's draft is carried across the repaint while the Archive form is open.
-    const keep = this.archiveOpen ? (this.readerEl.querySelector<HTMLTextAreaElement>(".bl-note")?.value ?? "") : "";
-    this.readerEl.innerHTML = readerHtml(doc, { md: renderMd, actions: this.canAct(), archived });
-    if (this.archiveOpen) {
-      const box = this.readerEl.querySelector<HTMLElement>("[data-bl-archive]");
-      const ta = box?.querySelector<HTMLTextAreaElement>(".bl-note");
-      if (box && ta) {
-        box.hidden = false;
-        ta.value = keep;
-      }
-    }
+    const doc = raw && id ? docWithRepo(this.scope, this.backlog, id, raw) : raw;
+    paintReader(this.readerEl, doc, { actions: this.canAct(), archived, archiveOpen: this.archiveOpen });
   }
 
   // ── Events ───────────────────────────────────────────────────────────────
@@ -789,77 +753,8 @@ class BacklogPanel implements BacklogPanelHandle {
     if (el.classList.contains("bl-search-input")) this.setQuery(el.value);
   };
 
-  private onKeydown = (ev: KeyboardEvent): void => {
-    const t = ev.target as HTMLElement;
-    // Arrow keys walk the buttons of an open menu (the filter dialog walks its own).
-    const floating = t.closest(".bl-menu");
-    if (floating && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) {
-      ev.preventDefault();
-      const items = [...floating.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
-      const at = items.indexOf(t as HTMLButtonElement);
-      items[(at + (ev.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-      return;
-    }
-    // Right opens Move to...'s groups, Left leaves them.
-    if (floating && ev.key === "ArrowRight" && t.dataset.blAct === "move-open") {
-      ev.preventDefault();
-      this.menu.openSub(true);
-      return;
-    }
-    if (floating?.classList.contains("bl-submenu") && ev.key === "ArrowLeft") {
-      ev.preventDefault();
-      this.menu.closeSub(true);
-      return;
-    }
-    if (t.classList.contains("bl-search-input")) {
-      if (ev.key !== "Escape") return;
-      // Escape clears a typed query first; with nothing typed it leaves the box.
-      if (this.query !== "") {
-        ev.preventDefault();
-        ev.stopPropagation();
-        this.clearQuery();
-      } else t.blur();
-      return;
-    }
-    // "/" jumps to the box from anywhere in the panel that is not a field. Only
-    // inside the panel: from the page body the composer's type-anywhere relay
-    // owns a bare "/" (it opens the slash menu there).
-    if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !isTextEntry(t)) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      this.focusSearch();
-    }
-  };
-
-  /** Ctrl/Cmd+F while the panel is open and focus is in it or on nothing. */
-  private onDocKeydown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && (this.menu.isOpen || this.filterCtl.open)) {
-      // Only an Escape from this panel, its dialog or nowhere: another field's Escape is not ours to swallow.
-      const from = ev.target;
-      const ours = from instanceof Node && (this.root.contains(from) || !!this.filterCtl.contains(from));
-      if (from instanceof Node && from !== document && from !== document.body && !ours) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      // Escape in Move to...'s groups only steps back to the menu.
-      if (this.menu.hasSub) {
-        this.menu.closeSub(true);
-        return;
-      }
-      const wasFilter = this.filterCtl.open;
-      this.menu.close();
-      this.filterCtl.close();
-      // Focus goes back to what opened the dialog, so the keyboard is not lost.
-      if (wasFilter) this.searchHost.querySelector<HTMLElement>(".bl-fbtn")?.focus();
-      return;
-    }
-    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== "f") return;
-    if (this.root.clientWidth === 0) return;
-    const t = ev.target as HTMLElement | null;
-    if (!t || !(this.root.contains(t) || t === document.body)) return;
-    if (!this.searchInput()) return;
-    ev.preventDefault();
-    this.focusSearch();
-  };
+  private onKeydown = (ev: KeyboardEvent): void => onPanelKeydown(ev, this.keyHost);
+  private onDocKeydown = (ev: KeyboardEvent): void => onDocKeydown(ev, this.keyHost);
 
   private openArchive(): void {
     // The flag first: a reader still loading has no box yet, and renderReader opens it once it draws.
@@ -896,11 +791,6 @@ class BacklogPanel implements BacklogPanelHandle {
     if (this.searchTimer) clearTimeout(this.searchTimer);
     this.notices.dispose();
   }
-}
-
-/** A field a typed "/" belongs to. */
-function isTextEntry(el: HTMLElement): boolean {
-  return el.isContentEditable || el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
 }
 
 /** `onCount` is the open-todo count the split's strip shows quietly on the tab. */
