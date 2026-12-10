@@ -64,9 +64,9 @@ export function pagerHtml(
   const nextDisabled = nextArrowDisabled(activeTab, totalPanels, questions, answeredAt);
   const n = questionNumber(activeTab, questions.length);
   return `<span class="prompt-pager">
-    <button type="button" class="icon-btn-sq prompt-icon-btn" data-nav="-1" title="Back" ${activeTab === firstTab ? "disabled" : ""}><i class="ph ph-caret-left"></i></button>
+    <button type="button" class="icon-btn-sq prompt-icon-btn" data-nav="-1" title="Back (←)" ${activeTab === firstTab ? "disabled" : ""}><i class="ph ph-caret-left"></i></button>
     <button type="button" class="prompt-num" aria-haspopup="menu" aria-expanded="false" title="All questions" aria-label="Question ${n} of ${questions.length}, show all">${numberLabelHtml(activeTab, questions.length)}</button>
-    <button type="button" class="icon-btn-sq prompt-icon-btn" data-nav="1" title="Next" ${nextDisabled ? "disabled" : ""}><i class="ph ph-caret-right"></i></button>
+    <button type="button" class="icon-btn-sq prompt-icon-btn" data-nav="1" title="Next (→)" ${nextDisabled ? "disabled" : ""}><i class="ph ph-caret-right"></i></button>
   </span>`;
 }
 

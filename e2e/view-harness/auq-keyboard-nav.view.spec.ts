@@ -1,3 +1,4 @@
+// Reviewed 2026-12-10 (the card's arrows work with no text field focused, and while the chat composer or the answer box is empty; the pager's Back and Next tooltips name the arrow keys): the existing tests are unchanged and pass, five new ones cover the focus rules.
 // Reviewed 2026-12-10 (the question card's Next arrow, footer Next and fullscreen Next work on an unanswered question; only the last position stops them): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-09 (a short plain reply sits above question 1 instead of being a slide): this spec's cards carry no reply, what it asserts is unchanged, and it passes.
 // Reviewed 2026-12-08 (new card top: type and name left, number right, progress line, pictures first): nothing this spec asserts changed, and it passes.
@@ -262,6 +263,110 @@ test.describe("view-harness / AUQ keyboard navigation", () => {
     await page.keyboard.press(" ");
     await expect.poll(() => page.evaluate(() => (window as unknown as { __submitted: number }).__submitted)).toBe(1);
     await expect(page.locator("#fake-composer")).toHaveValue("");
+  });
+
+  test("with no text field focused the arrows work at once, no click on the card first", async ({ page }) => {
+    await mountView(page);
+    await openCard(page);
+    const card = page.locator(".prompt-card");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+    // Up/Down step into the options first, then walk them.
+    await page.keyboard.press("ArrowDown");
+    expect(await focusedLabel(page)).toBe("A");
+    await page.keyboard.press("ArrowDown");
+    expect(await focusedLabel(page)).toBe("B");
+
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => activeTab(page)).toBe(1);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => activeTab(page)).toBe(0);
+
+    // A click on the card's plain text leaves focus on the page, and the arrows still work.
+    await card.locator(".prompt-panel.is-active .prompt-q__text").first().click();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => activeTab(page)).toBe(1);
+  });
+
+  test("Escape out of the answer box gives the arrows back", async ({ page }) => {
+    await mountView(page);
+    await openCard(page);
+    const field = page.locator(".prompt-card .prompt-card__answer-bar textarea");
+    await field.fill("note");
+    await field.focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await activeTab(page)).toBe(0);
+
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => activeTab(page)).toBe(1);
+  });
+
+  test("an empty answer box lets Left/Right page, a typed character takes them back", async ({ page }) => {
+    await mountView(page);
+    await openCard(page);
+    const field = page.locator(".prompt-card .prompt-card__answer-bar textarea");
+    await field.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => activeTab(page)).toBe(1);
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => activeTab(page)).toBe(0);
+
+    await page.keyboard.type("ab");
+    await field.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowRight");
+    expect(await activeTab(page)).toBe(0);
+    expect(await field.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(2);
+  });
+
+  test("the chat composer: empty lets all four arrows through, any text keeps them", async ({ page }) => {
+    await mountView(page);
+    await openCard(page);
+    await page.evaluate(() => {
+      const wrap = document.createElement("div");
+      wrap.className = "session-composer";
+      const box = document.createElement("textarea");
+      box.id = "fake-composer";
+      wrap.appendChild(box);
+      document.body.appendChild(wrap);
+    });
+    const box = page.locator("#fake-composer");
+
+    await box.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => activeTab(page)).toBe(1);
+    await box.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => activeTab(page)).toBe(0);
+    await box.focus();
+    await page.keyboard.press("ArrowDown");
+    expect(await focusedLabel(page)).toBe("A");
+
+    // One typed character and the composer owns every arrow again.
+    await box.focus();
+    await page.keyboard.type("x");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    expect(await activeTab(page)).toBe(0);
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("fake-composer");
+    await expect(box).toHaveValue("x");
+  });
+
+  test("another page field with focus keeps its arrows, even when empty", async ({ page }) => {
+    await mountView(page);
+    await openCard(page);
+    await page.evaluate(() => {
+      const other = document.createElement("input");
+      other.id = "other-field";
+      document.body.appendChild(other);
+    });
+    await page.locator("#other-field").focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await activeTab(page)).toBe(0);
   });
 
   test("typing on an option writes into the answer box", async ({ page }) => {

@@ -3,6 +3,7 @@
 // just act globally), and every other key only acts while an option itself
 // has focus - typing into the composer or the answer box is never touched.
 
+import { isFormControlElement } from "../../../shared/text-entry";
 import type { QuestionRenderState } from "./question-ui-templates";
 import type { Question } from "./types";
 
@@ -58,6 +59,29 @@ export function focusActivePanel(host: HTMLElement, activeTab: number, isReview:
   return focusAnswerField(host);
 }
 
+// Not [role="dialog"]: the card itself may be one.
+const MENU_SELECTOR = '.prompt-menu, [role="menu"], [role="listbox"]';
+
+/** Which arrows the card may take from `target` while nothing is being typed.
+ *  "all": no text field has focus (nothing focused, a card button, or the chat
+ *  composer while it is empty - it keeps no arrow history, so Up/Down are free).
+ *  "sideways": the card's own answer box while empty (its Up already climbs to
+ *  the options). "none": a text field with text in it, any other field, or a
+ *  menu, where the arrows belong to whatever is under them. Text is the line:
+ *  a character typed makes the field its own again. */
+function arrowOwner(e: KeyboardEvent, target: HTMLElement, host: HTMLElement): "all" | "sideways" | "none" {
+  if (e.shiftKey || !(e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown")) return "none";
+  if (target.closest(MENU_SELECTOR)) return "none";
+  if (target === document.body || target === document.documentElement) return "all";
+  if (isFormControlElement(target)) {
+    if (!(target instanceof HTMLTextAreaElement) || target.value !== "") return "none";
+    if (target.classList.contains("prompt-opt__note-input")) return "none";
+    if (host.contains(target)) return target === answerField(host) ? "sideways" : "none";
+    return target.closest(".session-composer") ? "all" : "none";
+  }
+  return host.contains(target) ? "all" : "none";
+}
+
 /** Returns true when the key was consumed by the card. */
 export function handleQuestionCardKey(e: KeyboardEvent, deps: QuestionKeyboardDeps): boolean {
   const { host, questions, hasSummary, totalPanels, state, answeredAt, goToTab, togglePick } = deps;
@@ -100,12 +124,23 @@ export function handleQuestionCardKey(e: KeyboardEvent, deps: QuestionKeyboardDe
     : null;
 
   if (!option) {
-    // Review has no options, so focus rests on a card button there - paging
-    // must still work from it or Left could never leave review.
-    if (target instanceof HTMLButtonElement && host.contains(target) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      e.preventDefault();
-      page(e.key === "ArrowLeft" ? -1 : 1);
-      return true;
+    // Nobody is typing: the card owns the arrows without a click on it first.
+    // Left/Right page; Up/Down step into the options (the picked one, else the
+    // first) and from there the option branch below walks them.
+    const arrow = arrowOwner(e, target, host);
+    if (arrow === "all" || (arrow === "sideways" && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        page(e.key === "ArrowLeft" ? -1 : 1);
+        return true;
+      }
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        const opts = panelOptions(host, state.activeTab);
+        if (!opts.length) return false;
+        e.preventDefault();
+        (opts.find((o) => o.checked) ?? opts[0])?.focus();
+        return true;
+      }
     }
     if (!(target instanceof HTMLTextAreaElement)) return false;
     // An option's note box sits inside the option list already; Tab there moves on normally.
