@@ -38,10 +38,9 @@ pub(crate) fn holds_notice(inst: &Instance, notice: &str) -> bool {
     inst.local_task_running && notice == hand_off_note()
 }
 
-/// Whether the chat should still be told this hand-off (its allowance is zeroed when the mode
-/// goes off): a mode switched off while the note was
-/// in flight (taken out of the queue, so [`withdraw_hand_off`] found nothing) must not bring it
-/// back when that send fails.
+/// Whether the chat should still be told this hand-off. Its allowance is zeroed when the mode
+/// goes off, and a note in flight is already out of the queue ([`withdraw_hand_off`] finds
+/// nothing), so a failed send must not bring it back once the allowance is gone.
 pub(crate) fn hand_off_still_wanted(chat_id: &str, notice: &str) -> bool {
     notice != hand_off_note() || crate::sessions::chat_config::get(chat_id).is_some_and(|c| c.hand_off_until_ms != 0)
 }
