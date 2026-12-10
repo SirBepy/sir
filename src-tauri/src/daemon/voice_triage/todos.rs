@@ -6,6 +6,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
+
 use super::prompt::TodoSpec;
 use crate::project_dashboard::todo_ids::parse_stem;
 
@@ -22,18 +24,54 @@ pub fn todos_dir(project: &Path) -> PathBuf {
 }
 
 /// `fix-the-login-redirect`: lowercase words, hyphens, at most 60 characters.
+/// Latin diacritics are transliterated (`čvor` -> `cvor`); a title with no Latin
+/// letters at all (`日本語`) gets `voice-note-` plus a hash of it, so two different
+/// titles never share a slug and the duplicate check keeps working.
 pub fn slugify(title: &str) -> String {
     let mut slug = String::new();
-    for c in title.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-        } else if !slug.ends_with('-') {
-            slug.push('-');
+    for c in title.chars().flat_map(char::to_lowercase) {
+        match ascii_of(c) {
+            Some(ascii) => slug.push_str(ascii),
+            None if c.is_ascii_alphanumeric() => slug.push(c),
+            None if !slug.ends_with('-') => slug.push('-'),
+            None => {}
         }
     }
     let cut: String = slug.trim_matches('-').chars().take(60).collect();
     let cut = cut.trim_matches('-').to_string();
-    if cut.is_empty() { "voice-note-todo".to_string() } else { cut }
+    if !cut.is_empty() {
+        return cut;
+    }
+    let digest = Sha256::digest(title.trim().as_bytes());
+    let hash: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+    format!("voice-note-{hash}")
+}
+
+/// The ASCII spelling of a lowercase Latin letter with a diacritic, the way the
+/// local alphabets write it without one (Croatian `đ` is `dj`, German `ß` is `ss`).
+fn ascii_of(c: char) -> Option<&'static str> {
+    Some(match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
+        'æ' => "ae",
+        'ç' | 'ć' | 'č' | 'ĉ' | 'ċ' => "c",
+        'ď' => "d",
+        'đ' => "dj",
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => "e",
+        'ğ' | 'ĝ' => "g",
+        'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' | 'ı' => "i",
+        'ł' | 'ľ' | 'ĺ' => "l",
+        'ñ' | 'ń' | 'ň' => "n",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => "o",
+        'œ' => "oe",
+        'ŕ' | 'ř' => "r",
+        'ś' | 'š' | 'ş' | 'ș' => "s",
+        'ß' => "ss",
+        'ť' | 'ţ' | 'ț' => "t",
+        'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' => "u",
+        'ý' | 'ÿ' => "y",
+        'ź' | 'ż' | 'ž' => "z",
+        _ => return None,
+    })
 }
 
 /// Every todo number this `device` has used in `dir` (backlog, `done/`, and live
@@ -68,10 +106,25 @@ pub(super) fn number_taken(dir: &Path, id: &str, marker: &Path) -> bool {
     })
 }
 
-/// Model text with heading marks stripped, so a line injected through the
-/// transcript cannot open a section of its own in the todo.
-fn plain(text: &str) -> String {
-    text.lines().map(|l| l.trim_start().trim_start_matches('#').trim_start()).collect::<Vec<_>>().join("\n")
+/// Model text with markdown heading marks (`#` to `######` followed by a space or
+/// the end of the line) stripped, so a line injected through the transcript cannot
+/// open a section of its own in the todo. Everything else survives: `#42 fix`
+/// (an issue reference), `#hashtag` and the indentation of a nested list.
+pub(super) fn plain(text: &str) -> String {
+    text.lines().map(neutralise_heading).collect::<Vec<_>>().join("\n")
+}
+
+fn neutralise_heading(line: &str) -> String {
+    let body = line.trim_start();
+    let indent = &line[..line.len() - body.len()];
+    let hashes = body.len() - body.trim_start_matches('#').len();
+    let rest = &body[hashes..];
+    let is_heading = (1..=6).contains(&hashes) && (rest.is_empty() || rest.starts_with([' ', '\t']));
+    if is_heading {
+        format!("{indent}{}", rest.trim_start())
+    } else {
+        line.to_string()
+    }
 }
 
 /// The todo's file text, in the contract's shape. `note_name` is the vault note it

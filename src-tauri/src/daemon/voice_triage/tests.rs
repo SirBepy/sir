@@ -339,9 +339,43 @@ fn a_filed_todo_follows_the_contract_shape() {
 #[test]
 fn slugs_are_short_lowercase_words() {
     assert_eq!(slugify("Add a Retry button, now!"), "add-a-retry-button-now");
-    assert_eq!(slugify("   "), "voice-note-todo");
     assert!(slugify(&"word ".repeat(40)).chars().count() <= 60);
     assert!(!slugify(&"word ".repeat(40)).ends_with('-'));
+}
+
+#[test]
+fn diacritics_are_transliterated_not_dropped() {
+    assert_eq!(slugify("Popravi čvor"), "popravi-cvor");
+    assert_eq!(slugify("Šuma, žaba i ćevap"), "suma-zaba-i-cevap");
+    assert_eq!(slugify("Größe ÄÖÜ"), "grosse-aou");
+}
+
+#[test]
+fn a_title_with_no_ascii_letters_gets_its_own_hashed_slug() {
+    let (a, b) = (slugify("日本語のメモ"), slugify("Привет мир"));
+    assert_ne!(a, b, "two different titles never share the fallback slug");
+    assert_eq!(a, slugify("日本語のメモ"), "the same title gets the same slug, so the duplicate check works");
+    assert!(a.starts_with("voice-note-") && a.len() > "voice-note-".len(), "{a}");
+    assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+}
+
+#[test]
+fn two_different_non_ascii_titles_are_not_called_duplicates() {
+    let proj = tempfile::tempdir().unwrap();
+    let first = file_todo(proj.path(), "pc", &spec("日本語のメモ"), "n", "t", "d").unwrap();
+    assert!(matches!(first, Filed::Written { .. }));
+    let second = file_todo(proj.path(), "pc", &spec("Привет мир"), "n", "t", "d").unwrap();
+    assert!(matches!(second, Filed::Written { .. }), "a different title is a different todo");
+    assert!(matches!(file_todo(proj.path(), "pc", &spec("日本語のメモ"), "n", "t", "d").unwrap(), Filed::Duplicate { .. }));
+}
+
+#[test]
+fn plain_keeps_issue_references_and_indentation_but_not_headings() {
+    let text = "#42 fix the crash\n  - nested item\n    - deeper\n## Injected\n   ### Also injected\n#\n#hashtag stays";
+    assert_eq!(
+        plain(text),
+        "#42 fix the crash\n  - nested item\n    - deeper\nInjected\n   Also injected\n\n#hashtag stays"
+    );
 }
 
 #[test]
