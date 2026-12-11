@@ -10,7 +10,8 @@ import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
 import { PROVIDER_META, billedAsHtml } from "../../../../shared/provider-meta";
 import { api } from "../../../../shared/api";
 import type { Account } from "../../../../shared/api";
-import { closeHostCard, modalCardSlot, presentHostCard, setBackdropCancel } from "../../../../shared/modal";
+import { closeHostCard, modalCardSlot, presentHostCard } from "../../../../shared/modal";
+import { bindModalCancel } from "../../../../shared/modal-cancel";
 import "../../../../shared/modal.css";
 import "../../../../shared/api-key-modal.css";
 import "../../../../shared/billing-chip.css";
@@ -62,7 +63,7 @@ function openKeyModal<T>(spec: KeyModalSpec<T>): Promise<T> {
     let card: HTMLElement | null = null;
 
     function close(result: T): void {
-      document.removeEventListener("keydown", onKey);
+      unbind();
       spec.wipe();
       closeHostCard();
       resolve(result);
@@ -72,11 +73,7 @@ function openKeyModal<T>(spec: KeyModalSpec<T>): Promise<T> {
       if (!saving) close(spec.cancelled);
     }
 
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") { e.preventDefault(); cancel(); }
-    }
-    document.addEventListener("keydown", onKey);
-    setBackdropCancel(cancel);
+    const unbind = bindModalCancel(cancel);
 
     const canSave = (): boolean => !saving && spec.filled();
 

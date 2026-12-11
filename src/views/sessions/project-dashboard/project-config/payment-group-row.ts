@@ -51,7 +51,6 @@ export async function renderPaymentGroupRow(cwd: string): Promise<void> {
   let group = projectGroup(proj ?? {});
   let overrides: RouteOverrides = { ...(proj?.routing_overrides ?? {}) };
   let routing = settings["routing"] as RoutingConfig | undefined;
-  let saved = group;
   let firstPaint = true;
   const claudeModels = readModels(settings);
   const sheetCtx = (): SheetCtx => ({ accounts, claudeModels });
@@ -124,11 +123,10 @@ export async function renderPaymentGroupRow(cwd: string): Promise<void> {
   select.onchange = () => {
     const next = select.value;
     if (next === group) return;
-    const before = saved;
+    const before = group;
     group = next;
-    saved = next;
     paint();
-    save({ payment_group: next }, () => { group = before; saved = before; paint(); });
+    save({ payment_group: next }, () => { group = before; paint(); });
   };
   list.onclick = (e) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>(".mp-diff");

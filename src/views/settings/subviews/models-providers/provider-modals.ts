@@ -8,7 +8,8 @@ import { api } from "../../../../shared/api";
 import type { Account } from "../../../../shared/api";
 import type { EndpointAuth, EndpointPreset } from "../../../../types/ipc.generated";
 import { escapeHtml } from "../../../../shared/escape-html";
-import { closeHostCard, modalCardSlot, presentHostCard, setBackdropCancel } from "../../../../shared/modal";
+import { closeHostCard, modalCardSlot, presentHostCard } from "../../../../shared/modal";
+import { bindModalCancel } from "../../../../shared/modal-cancel";
 import { ENDPOINT_PRESETS, PROVIDER_META, billedAsHtml, type ProviderId } from "../../../../shared/provider-meta";
 import { isValidEndpointModelId } from "../../../../shared/routing-rules";
 import "../../../../shared/modal.css";
@@ -44,17 +45,13 @@ function openFormModal<T>(spec: FormSpec<T>): Promise<T> {
     let card: HTMLElement | null = null;
 
     function close(result: T): void {
-      document.removeEventListener("keydown", onKey);
+      unbind();
       card?.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach((i) => { i.value = ""; });
       if (!released) closeHostCard();
       resolve(result);
     }
     const cancel = (): void => { if (!saving) close(spec.cancelled); };
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") { e.preventDefault(); cancel(); }
-    }
-    document.addEventListener("keydown", onKey);
-    setBackdropCancel(cancel);
+    const unbind = bindModalCancel(cancel);
 
     const saveBtn = (): HTMLButtonElement => card!.querySelector<HTMLButtonElement>(`.${spec.saveClass}`)!;
     const sync = (): void => { if (card) saveBtn().disabled = saving || !spec.filled(card); };
@@ -69,7 +66,7 @@ function openFormModal<T>(spec: FormSpec<T>): Promise<T> {
       try {
         const release = (): void => {
           released = true;
-          document.removeEventListener("keydown", onKey);
+          unbind();
           closeHostCard();
         };
         close(await spec.save(card, release));

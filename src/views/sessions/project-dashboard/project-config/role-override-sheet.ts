@@ -5,7 +5,7 @@
 import { html, render } from "lit-html";
 import { closeHostCard, modalCardSlot, presentHostCard, setBackdropCancel } from "../../../../shared/modal";
 import { escapeHtml } from "../../../../shared/escape-html";
-import { PAYMENT_GROUPS } from "../../../../shared/routing-rules";
+import { groupShortName } from "./override-rows";
 import type { RouteRule } from "../../../../types/ipc.generated";
 import { routingKind } from "../../../../shared/routing-kinds";
 import type { SheetCtx } from "../../../settings/subviews/models-providers/role-sheet";
@@ -29,8 +29,7 @@ export interface OverrideSheetOpts {
 /** Resolves once the sheet is closed. */
 export function openOverrideSheet(opts: OverrideSheetOpts): Promise<void> {
   const meta = routingKind(opts.kind) ?? { label: opts.kind, blurb: "", icon: "ph ph-sliders-horizontal" };
-  const group = PAYMENT_GROUPS.find((g) => g.id === opts.groupId);
-  const groupName = (group?.label.split(" ")[0] ?? opts.groupId).toLowerCase();
+  const groupName = groupShortName(opts.groupId).toLowerCase();
   const slot = modalCardSlot();
   return new Promise<void>((resolve) => {
     let ctl: ReturnType<typeof mountSheetController> | null = null;
