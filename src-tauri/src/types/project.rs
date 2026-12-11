@@ -376,6 +376,13 @@ pub struct PlanStepSnapshot {
     pub status: String,
 }
 
+impl PlanStepSnapshot {
+    /// A step still to do: the one "open" every plan check (plan close, the wake nudge) shares.
+    pub fn is_open(&self) -> bool {
+        self.status == "pending" || self.status == "active"
+    }
+}
+
 /// A switch to main chat that waits for the chat's current work to end.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default, ts_rs::TS)]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]

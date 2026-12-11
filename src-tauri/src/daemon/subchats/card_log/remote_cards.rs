@@ -80,28 +80,8 @@ pub(crate) fn update_remote_card_at(
     update: RemoteUpdate,
 ) -> Option<CardEntry> {
     let id = remote_card_id(&rec.sub_id, card_seq);
-    let _guard = LOG_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let mut entries = read_in(root, &rec.main_id);
-    let entry = entries
-        .iter_mut()
-        .find(|e| e.id == id && e.sub_id.as_deref() == Some(rec.sub_id.as_str()) && matches!(e.kind.as_str(), KIND_ANSWER | KIND_RATING) && !e.by_app)?;
-    if update.retract {
-        entry.retracted = true;
-    }
-    if let Some(t) = update.text {
-        entry.text = t;
-    }
-    if let Some(d) = update.details {
-        entry.details = d;
-    }
-    if let Some(v) = update.visuals {
-        entry.visuals = v;
-    }
-    let changed = entry.clone();
-    if let Err(e) = replace_line(root, &rec.main_id, &changed) {
-        log::warn!("subchats: could not rewrite card {id} for {}: {e}", rec.main_id);
-        return None;
-    }
-    state.notifier.publish(NOTIFY, json!({ "session_id": rec.main_id, "card": changed, "replace": true }));
-    Some(changed)
+    let update = AnswerUpdate { text: update.text, details: update.details, visuals: update.visuals, retract: update.retract, ordinal: 0 };
+    revise_card(root, state, &rec.main_id, &id, update, |e| {
+        e.sub_id.as_deref() == Some(rec.sub_id.as_str()) && matches!(e.kind.as_str(), KIND_ANSWER | KIND_RATING) && !e.by_app
+    })
 }

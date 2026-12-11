@@ -110,7 +110,7 @@ impl PlanCloseGate {
     pub fn record(&self, session_id: &str, turn_gen: u64, steps: &[PlanStepSnapshot]) {
         let open = steps
             .iter()
-            .filter(|s| s.status == "pending" || s.status == "active")
+            .filter(|s| s.is_open())
             .map(|s| (s.text.clone(), s.status.clone()))
             .collect();
         let mut guard = self.inner.lock().unwrap();
@@ -185,6 +185,12 @@ mod tests {
 
     fn step(text: &str, status: &str) -> PlanStepSnapshot {
         PlanStepSnapshot { text: text.to_string(), status: status.to_string() }
+    }
+
+    #[test]
+    fn only_pending_and_active_steps_are_open() {
+        let open: Vec<bool> = ["pending", "active", "done", "skipped"].iter().map(|s| step("x", s).is_open()).collect();
+        assert_eq!(open, vec![true, true, false, false]);
     }
 
     #[test]

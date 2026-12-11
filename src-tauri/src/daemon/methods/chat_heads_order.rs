@@ -13,29 +13,10 @@ pub const CHAT_HEADS_ORDER_KEY: &str = "chatHeadsOrder";
 
 /// Same cap as the front end's `MAX_ORDER_IDS`: the list only ever grows by what Joe drags.
 const MAX_IDS: usize = 300;
-/// Session ids and draft placeholder ids are short; a longer string is not one.
-const MAX_ID_LEN: usize = 200;
 
 /// The order to store, or why the params are not one. Duplicates keep their first place.
 fn validated(params: Option<&Value>) -> Result<Vec<String>, RpcError> {
-    let Some(items) = params.and_then(|p| p.get("order")).and_then(Value::as_array) else {
-        return Err(RpcError::invalid_params("order must be a list of ids".to_string()));
-    };
-    if items.len() > MAX_IDS {
-        return Err(RpcError::invalid_params(format!("order holds at most {MAX_IDS} ids")));
-    }
-    let mut out: Vec<String> = Vec::with_capacity(items.len());
-    for item in items {
-        match item.as_str() {
-            Some(id) if !id.is_empty() && id.len() <= MAX_ID_LEN => {
-                if !out.iter().any(|seen| seen == id) {
-                    out.push(id.to_string());
-                }
-            }
-            _ => return Err(RpcError::invalid_params(format!("each id must be a string of 1 to {MAX_ID_LEN} characters"))),
-        }
-    }
-    Ok(out)
+    super::chat_seen::validated_ids(params, "order", MAX_IDS)
 }
 
 pub fn register_chat_heads_order(router: &mut Router, state: Arc<DaemonState>) {
@@ -58,6 +39,7 @@ pub fn register_chat_heads_order(router: &mut Router, state: Arc<DaemonState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::daemon::methods::chat_seen::MAX_ID_LEN;
     use crate::daemon::rpc::{ConnectionContext, Request};
     use crate::daemon::session::new_session_map;
     use crate::daemon::settings_cache::SettingsCache;

@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 /// Session ids are short; a longer string is not one.
-const MAX_ID_LEN: usize = 200;
+pub(super) const MAX_ID_LEN: usize = 200;
 /// The heads show a few dozen chats, subs included; the cap only bounds a bad caller.
 const MAX_IDS: usize = 400;
 
@@ -28,12 +28,14 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_ID_LEN
 }
 
-fn ids_of(params: Option<&Value>) -> Result<Vec<String>, RpcError> {
-    let Some(items) = params.and_then(|p| p.get("session_ids")).and_then(Value::as_array) else {
-        return Err(RpcError::invalid_params("session_ids must be a list of ids".to_string()));
+/// The list of ids under `key`, first occurrence kept, or why the params are not one. Clients
+/// match on the error text, so it names `key`.
+pub(super) fn validated_ids(params: Option<&Value>, key: &str, max_items: usize) -> Result<Vec<String>, RpcError> {
+    let Some(items) = params.and_then(|p| p.get(key)).and_then(Value::as_array) else {
+        return Err(RpcError::invalid_params(format!("{key} must be a list of ids")));
     };
-    if items.len() > MAX_IDS {
-        return Err(RpcError::invalid_params(format!("session_ids holds at most {MAX_IDS} ids")));
+    if items.len() > max_items {
+        return Err(RpcError::invalid_params(format!("{key} holds at most {max_items} ids")));
     }
     let mut out: Vec<String> = Vec::with_capacity(items.len());
     for item in items {
@@ -47,6 +49,10 @@ fn ids_of(params: Option<&Value>) -> Result<Vec<String>, RpcError> {
         }
     }
     Ok(out)
+}
+
+fn ids_of(params: Option<&Value>) -> Result<Vec<String>, RpcError> {
+    validated_ids(params, "session_ids", MAX_IDS)
 }
 
 /// Stores the mark for `session_id` at `at_ms` in the store at `path`. A peer machine only
@@ -192,6 +198,14 @@ mod tests {
         for bad in [json!({}), json!({ "session_ids": "a" }), json!({ "session_ids": ["a", 3] }), json!({ "session_ids": [""] }), json!({ "session_ids": too_many })] {
             assert!(ids_of(Some(&bad)).is_err(), "{bad} must be refused");
         }
+    }
+
+    #[test]
+    fn the_shared_validator_names_its_key_in_the_error_text() {
+        let msg = |p: Value, key: &str, max: usize| validated_ids(Some(&p), key, max).unwrap_err().message;
+        assert_eq!(msg(json!({}), "order", 3), "order must be a list of ids");
+        assert_eq!(msg(json!({ "order": ["a", "b"] }), "order", 1), "order holds at most 1 ids");
+        assert_eq!(msg(json!({ "session_ids": [""] }), "session_ids", 3), format!("each id must be a string of 1 to {MAX_ID_LEN} characters"));
     }
 
     #[tokio::test]

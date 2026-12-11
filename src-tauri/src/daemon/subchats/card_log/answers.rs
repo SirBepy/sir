@@ -305,9 +305,23 @@ pub(crate) fn on_answer_update_in(
     update: AnswerUpdate,
 ) -> Option<CardEntry> {
     let id = take_turn_send(state, sub_id, &update)?;
+    revise_card(root, state, parent, &id, update, |_| true)
+}
+
+/// Applies `update` to the card `id` in `parent`'s log (when `accept` allows it), rewrites
+/// its line and announces the new copy. The one apply-and-publish for a local sub's
+/// `update_message` and a visiting sub's revision, so the two cannot drift apart.
+pub(super) fn revise_card(
+    root: &Path,
+    state: &Arc<DaemonState>,
+    parent: &str,
+    id: &str,
+    update: AnswerUpdate,
+    accept: impl Fn(&CardEntry) -> bool,
+) -> Option<CardEntry> {
     let _guard = LOG_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut entries = read_in(root, parent);
-    let entry = entries.iter_mut().find(|e| e.id == id)?;
+    let entry = entries.iter_mut().find(|e| e.id == id && accept(e))?;
     if update.retract {
         entry.retracted = true;
     }

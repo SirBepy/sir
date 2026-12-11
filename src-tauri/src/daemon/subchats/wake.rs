@@ -78,7 +78,7 @@ pub(super) fn plan_is_open(state: &DaemonState, main_id: &str) -> bool {
         .registry
         .get(main_id)
         .and_then(|i| i.progress.plan)
-        .is_some_and(|steps| steps.iter().any(|s| s.status == "pending" || s.status == "active"))
+        .is_some_and(|steps| steps.iter().any(|s| s.is_open()))
         || super::run::has_open_run(main_id)
 }
 
