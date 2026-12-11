@@ -246,7 +246,8 @@ export class FeedCard {
       const back = [...before].filter((k) => !this.dismissed.has(k));
       const sameCards = recaps.map((c) => c.key).join() === this.recaps.map((c) => c.key).join();
       if (back.length === 0 && this.dismissed.size === before.size && this.restored.size === restored.size && sameCards) return;
-      back.forEach((k) => this.returning.add(k));
+      // `returning` holds card keys, and a mark is stored under a message key.
+      back.forEach((k) => this.returning.add(this.cardOfMark.get(k) ?? k));
       this.deps.schedule();
     } catch (err) {
       console.warn("[feed] reading the dismissed rows again failed; they stay as they were", err);

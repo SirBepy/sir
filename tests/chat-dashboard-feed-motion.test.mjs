@@ -323,6 +323,20 @@ describe("Feed motion", () => {
     await vi.waitFor(() => expect(item(pane, "b")).toBeNull(), { timeout: 3000 });
   });
 
+  it("slides in from the side a card another window restored, though its mark is stored under the message's key", async () => {
+    const { pane } = mount(today());
+    await ready(pane);
+    db.dismissed = { b: 1 };
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(item(pane, "b")).toBeNull(), { timeout: 3000 });
+    calls.length = 0;
+    db.dismissed = {};
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(item(pane, "b")).not.toBeNull(), { timeout: 3000 });
+    const b = item(pane, "b");
+    expect(animsOf(b.firstElementChild).some((c) => c.frames.some((f) => f.transform === "translateX(40%)"))).toBe(true);
+  });
+
   it("keeps a card unfolded inside a row in it until the row goes, and drops it before a revived row is measured", async () => {
     narrow = true;
     const now = Date.now();
