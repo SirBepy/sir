@@ -150,7 +150,8 @@ export class RodgeDraftEditor {
             this.draft = fresh;
             this.render();
             const el = this.textEl();
-            if (el && typed !== this.base) el.value = typed;
+            // Only words typed after the write went out replace what Gmail now holds.
+            if (el && typed !== text) el.value = typed;
             if (el && keep?.focus) {
               el.focus();
               el.setSelectionRange(keep.a, keep.b);
