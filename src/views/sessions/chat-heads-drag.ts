@@ -254,6 +254,7 @@ export function attachHeadDrag(listEl: HTMLElement, deps: HeadDragDeps): () => v
 
   const onMove = (e: PointerEvent): void => {
     if (!g || e.pointerId !== g.pointerId) return;
+    if (releasedUnseen(e)) { finish(true); return; }
     const dx = e.clientX - g.startX;
     const dy = e.clientY - g.startY;
     const dist = Math.hypot(dx, dy);
@@ -280,9 +281,16 @@ export function attachHeadDrag(listEl: HTMLElement, deps: HeadDragDeps): () => v
 
   const end = (e: PointerEvent, cancelled: boolean): void => {
     if (!g || e.pointerId !== g.pointerId) return;
+    finish(cancelled);
+  };
+
+  /** Ends the live gesture, whatever ended it. */
+  const finish = (cancelled: boolean): void => {
+    if (!g) return;
     const cur = g;
     g = null;
     clearTimeout(cur.timer);
+    try { cur.li.releasePointerCapture?.(cur.pointerId); } catch { /* the capture is already gone */ }
     // The click that follows a drop or a long-press arrives at once; one that never comes
     // (released off the head) must not eat Joe's next real click.
     if (cur.dragging || cur.lifted) setTimeout(() => { swallowClick = false; }, 60);
@@ -297,6 +305,28 @@ export function attachHeadDrag(listEl: HTMLElement, deps: HeadDragDeps): () => v
 
   const onUp = (e: PointerEvent): void => end(e, false);
   const onCancel = (e: PointerEvent): void => end(e, true);
+
+  // A gesture lives from pointerdown to pointerup, but the release can be lost: the button let go
+  // outside the window or over another surface before the head took pointer capture (it only
+  // does so after MOVE_PX), a re-render that swapped the head, a focus change. With no end the
+  // gesture stays armed and the next plain mouse move starts a drag of a head nobody is holding,
+  // which then follows the mouse. Every one of these ends it, so no path leaves it armed.
+  /** A mouse move with no button down: the release was lost. */
+  const releasedUnseen = (e: PointerEvent): boolean => !!g && e.pointerType === "mouse" && e.buttons === 0;
+  const onWinMove = (e: PointerEvent): void => { if (releasedUnseen(e)) finish(true); };
+  const onWinUp = (e: PointerEvent): void => { if (g && e.pointerId === g.pointerId) finish(e.type === "pointercancel"); };
+  // pointerup comes first on a healthy release, so a mouseup that finds a gesture lost its pointerup.
+  const onWinMouseUp = (): void => { if (g && !g.touch) finish(true); };
+  // The same pointer pressing again means the earlier gesture never ended.
+  const onWinDown = (e: PointerEvent): void => { if (g && e.pointerId === g.pointerId) finish(true); };
+  // Only the head's own capture counts: a touch holds an implicit capture on the element it
+  // landed on, and the head taking its explicit one makes THAT element lose its capture.
+  const onLostCapture = (e: PointerEvent): void => {
+    if (g?.dragging && e.pointerId === g.pointerId && e.target === g.li) finish(true);
+  };
+  const onWinBlur = (): void => finish(true);
+  const onHidden = (): void => { if (document.visibilityState === "hidden") finish(true); };
+  const onKey = (e: KeyboardEvent): void => { if (e.key === "Escape") finish(true); };
   // The heads slide under a resting pointer during a drag and each one that does would arm its
   // hover card; swallowed in the capture phase, before the card's own listener on this list.
   const onOver = (e: Event): void => { if (mine()) e.stopPropagation(); };
@@ -317,7 +347,27 @@ export function attachHeadDrag(listEl: HTMLElement, deps: HeadDragDeps): () => v
   listEl.addEventListener("click", onClick, true);
   listEl.addEventListener("mouseover", onOver, true);
   listEl.addEventListener("contextmenu", onContext, true);
+  // Capture on the window for the presses and the capture loss, so they run before the list's own
+  // handlers and whatever stops propagation on the way.
+  window.addEventListener("pointerdown", onWinDown, true);
+  window.addEventListener("pointermove", onWinMove, true);
+  window.addEventListener("pointerup", onWinUp, true);
+  window.addEventListener("pointercancel", onWinUp, true);
+  window.addEventListener("mouseup", onWinMouseUp, true);
+  window.addEventListener("lostpointercapture", onLostCapture, true);
+  window.addEventListener("blur", onWinBlur);
+  document.addEventListener("visibilitychange", onHidden);
+  window.addEventListener("keydown", onKey, true);
   return () => {
+    window.removeEventListener("pointerdown", onWinDown, true);
+    window.removeEventListener("pointermove", onWinMove, true);
+    window.removeEventListener("pointerup", onWinUp, true);
+    window.removeEventListener("pointercancel", onWinUp, true);
+    window.removeEventListener("mouseup", onWinMouseUp, true);
+    window.removeEventListener("lostpointercapture", onLostCapture, true);
+    window.removeEventListener("blur", onWinBlur);
+    document.removeEventListener("visibilitychange", onHidden);
+    window.removeEventListener("keydown", onKey, true);
     listEl.removeEventListener("pointerdown", onDown);
     listEl.removeEventListener("pointermove", onMove);
     listEl.removeEventListener("pointerup", onUp);
