@@ -73,19 +73,20 @@ pub(crate) struct Hit {
 /// highest word overlap wins and a tie goes to the later entry of the slice,
 /// so a caller passing candidates oldest first gets the newest.
 pub(crate) fn find_repeat(new_question: &str, candidates: &[Candidate]) -> Option<Hit> {
-    let new_text = normalise(new_question);
+    let rx = Rx::new();
+    let new_text = normalise(new_question, &rx);
     if new_text.is_empty() {
         return None;
     }
-    let new_anchors = anchors(&new_text);
+    let new_anchors = anchors(&new_text, &rx);
     let new_words = words(&new_text);
     let mut best: Option<Hit> = None;
     for c in candidates {
-        let text = normalise(&c.question);
+        let text = normalise(&c.question, &rx);
         if text.is_empty() {
             continue;
         }
-        let theirs = anchors(&text);
+        let theirs = anchors(&text, &rx);
         let shared: Vec<String> = new_anchors.intersection(&theirs).cloned().collect();
         if shared.is_empty() || vetoed(&new_anchors, &theirs) {
             continue;
@@ -102,7 +103,7 @@ pub(crate) fn find_repeat(new_question: &str, candidates: &[Candidate]) -> Optio
 }
 
 /// Lowercase, no markdown emphasis, single spaces, boilerplate removed.
-fn normalise(q: &str) -> String {
+fn normalise(q: &str, rx: &Rx) -> String {
     let mut s: String = q.chars().filter(|c| !matches!(c, '*' | '_')).collect::<String>().to_lowercase();
     s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     for b in BOILERPLATE {
@@ -110,8 +111,7 @@ fn normalise(q: &str) -> String {
         // strip them as separate words, never inside a longer word.
         s = remove_phrase(&s, b);
     }
-    let round = Regex::new(r"\bround \d+\b").unwrap();
-    let s = round.replace_all(&s, " ").into_owned();
+    let s = rx.round.replace_all(&s, " ").into_owned();
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -133,29 +133,46 @@ fn remove_phrase(s: &str, phrase: &str) -> String {
     out
 }
 
-/// `kind:value` anchors found in an already normalised text.
-fn anchors(text: &str) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let url = Regex::new(r#"https?://[^\s)>\]"'`]+"#).unwrap();
-    let mut rest = text.to_string();
-    for m in url.find_iter(text) {
-        out.insert(format!("url:{}", m.as_str().trim_end_matches(['.', ',', ';', ':'])));
+/// The patterns, compiled once per `find_repeat` call and shared by every candidate.
+struct Rx {
+    round: Regex,
+    url: Regex,
+    ticket: Regex,
+    version: Regex,
+    path: Regex,
+    quoted: Regex,
+}
+
+impl Rx {
+    fn new() -> Rx {
+        Rx {
+            round: Regex::new(r"\bround \d+\b").unwrap(),
+            url: Regex::new(r#"https?://[^\s)>\]"'`]+"#).unwrap(),
+            ticket: Regex::new(r"\b([a-z]{2,3})-(\d{2,6})\b").unwrap(),
+            version: Regex::new(r"\bv?\d+\.\d+\.\d+\b").unwrap(),
+            path: Regex::new(r"[\w./\\-]*[\w-]\.(?:rs|ts|tsx|js|mjs|md|json|css|toml|ps1|html|yml|yaml|jsonl)\b").unwrap(),
+            quoted: Regex::new(r"`([^`\s][^`]{1,60}[^`\s]|[^`\s]{3})`").unwrap(),
+        }
     }
-    rest = url.replace_all(&rest, " ").into_owned();
-    let ticket = Regex::new(r"\b([a-z]{2,3})-(\d{2,6})\b").unwrap();
-    for m in ticket.find_iter(&rest) {
+}
+
+/// `kind:value` anchors found in an already normalised text.
+fn anchors(text: &str, rx: &Rx) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for m in rx.url.find_iter(text) {
+        out.insert(format!("url:{}", m.as_str().trim_end_matches(['.', ',', ';', ':', '?', '!'])));
+    }
+    let rest = rx.url.replace_all(text, " ").into_owned();
+    for m in rx.ticket.find_iter(&rest) {
         out.insert(format!("ticket:{}", m.as_str()));
     }
-    let version = Regex::new(r"\bv?\d+\.\d+\.\d+\b").unwrap();
-    for m in version.find_iter(&rest) {
+    for m in rx.version.find_iter(&rest) {
         out.insert(format!("version:{}", m.as_str().trim_start_matches('v')));
     }
-    let path = Regex::new(r"[\w./\\-]*[\w-]\.(?:rs|ts|tsx|js|mjs|md|json|css|toml|ps1|html|yml|yaml|jsonl)\b").unwrap();
-    for m in path.find_iter(&rest) {
+    for m in rx.path.find_iter(&rest) {
         out.insert(format!("path:{}", m.as_str().trim_start_matches("./")));
     }
-    let quoted = Regex::new(r"`([^`\s][^`]{1,60}[^`\s]|[^`\s]{3})`").unwrap();
-    for c in quoted.captures_iter(&rest) {
+    for c in rx.quoted.captures_iter(&rest) {
         let v = c[1].to_string();
         // A backticked ticket or file is already an anchor of its own kind.
         if !out.iter().any(|a| a.ends_with(&format!(":{v}"))) {
@@ -221,8 +238,9 @@ mod tests {
 
     #[test]
     fn different_ticket_ids_veto_otherwise_identical_text() {
-        let old = "sc-56846 is intended behavior, not a bug: the group table lists a disabled biller with a line. Close it with no code change?";
-        let new = "sc-56792 is intended behavior, not a bug: the group table lists a disabled biller with a line. Close it with no code change?";
+        // Both name `biller.ts`, so only the veto stops the match.
+        let old = "sc-56846 is intended behavior, not a bug: the group table in `biller.ts` lists a disabled biller with a line. Close it with no code change?";
+        let new = "sc-56792 is intended behavior, not a bug: the group table in `biller.ts` lists a disabled biller with a line. Close it with no code change?";
         assert!(find_repeat(new, &[cand("D2", old)]).is_none());
     }
 
@@ -232,8 +250,10 @@ mod tests {
         let new = "Is this draft okay, or does it need changing?";
         assert!(find_repeat(new, &[cand("D3", old)]).is_none());
         // Even when both name an anchor, the boilerplate adds nothing to the overlap.
-        let a = "Reply to Lenar about `quick_reply` is ready. Is this draft okay, or does it need changing?";
-        let b = "Slack note on the `quick_reply` migration plan across all machines and phones. Is this draft okay, or does it need changing?";
+        // Shared anchor, and the boilerplate words would lift the overlap past
+        // the threshold if they were not stripped first.
+        let a = "Note on `quick_reply` rollout. Is this draft okay, or does it need changing?";
+        let b = "Slack message about `quick_reply` migration. Is this draft okay, or does it need changing?";
         assert!(find_repeat(b, &[cand("D4", a)]).is_none());
     }
 
@@ -269,8 +289,8 @@ mod tests {
 
     #[test]
     fn different_versions_veto() {
-        let a = "Ship 0.2.171 with the What's new entry for the chat sheet now?";
-        let b = "Ship 0.2.172 with the What's new entry for the chat sheet now?";
+        let a = "Ship 0.2.171 with the What's new entry in `changelog.ts` for the chat sheet now?";
+        let b = "Ship 0.2.172 with the What's new entry in `changelog.ts` for the chat sheet now?";
         assert!(find_repeat(b, &[cand("D6", a)]).is_none());
     }
 }
