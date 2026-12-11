@@ -194,7 +194,7 @@ pub fn after_save(state: &Arc<DaemonState>, session_id: &str) {
 fn drain_stale_saves(state: &Arc<DaemonState>) {
     let stale: Vec<(String, Vec<String>)> = chats()
         .iter_mut()
-        .filter(|(_, c)| c.saving.as_ref().is_some_and(|s| s.started.elapsed() >= IN_FLIGHT_LIMIT) && !c.held.is_empty())
+        .filter(|(_, c)| c.saving.as_ref().is_some_and(|s| s.started.elapsed() >= IN_FLIGHT_LIMIT) && !c.held.is_empty() && !compacting_in(c))
         .map(|(id, c)| {
             c.saving = None;
             (id.clone(), std::mem::take(&mut c.held))
