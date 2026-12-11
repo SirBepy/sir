@@ -105,8 +105,10 @@ export class RodgeDraftEditor {
   save(): Promise<boolean> {
     const el = this.textEl();
     const d = this.draft;
-    if (!el || !d || !this.dirty() || d.lossy) return Promise.resolve(true);
+    // A running save is awaited before anything else: while it is in flight the box still equals the old
+    // baseline, so the dirty check below would call it nothing to do and let Back close the card early.
     if (this.saving) return this.saving;
+    if (!el || !d || !this.dirty() || d.lossy) return Promise.resolve(true);
     const text = el.value;
     if (!text.trim()) {
       showToast("A draft cannot be saved empty.");
@@ -125,7 +127,9 @@ export class RodgeDraftEditor {
         if (!this.destroyed) {
           // What was typed while the write was in flight stays in the box; only what Gmail now holds is
           // taken as the saved baseline.
-          const typed = this.textEl()?.value ?? text;
+          const box = this.textEl();
+          const typed = box?.value ?? text;
+          const keep = box && { focus: document.activeElement === box, a: box.selectionStart, b: box.selectionEnd, top: box.scrollTop };
           try {
             this.draft = await invoke<RodgeDraftDetail>("rodge_draft_read", { id: d.id });
             showToast("Saved to your Gmail Drafts.");
@@ -138,6 +142,11 @@ export class RodgeDraftEditor {
             this.render();
             const el = this.textEl();
             if (el && typed !== text) el.value = typed;
+            if (el && keep?.focus) {
+              el.focus();
+              el.setSelectionRange(keep.a, keep.b);
+              el.scrollTop = keep.top;
+            }
           }
         }
         this.deps.onChanged();

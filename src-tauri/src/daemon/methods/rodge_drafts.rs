@@ -77,7 +77,7 @@ pub(crate) fn parse_detail(answer: &Value) -> Result<RodgeDraftDetail, &'static 
             created_at: text_of(answer, "createdAt", 64)?,
             to: list_of(answer, "to")?,
             cc: list_of(answer, "cc")?,
-            subject: text_of(answer, "subject", MAX_FIELD_CHARS)?,
+            subject: opt_text_of(answer, "subject", MAX_FIELD_CHARS)?.unwrap_or_default(),
             text: text_of(answer, "text", MAX_TEXT_CHARS)?,
             lossy: answer.get("lossy")?.as_bool()?,
         })
@@ -179,6 +179,9 @@ pub fn register_rodge_drafts(router: &mut Router, state: Arc<DaemonState>) {
             checked_id(&p.id)?;
             if p.text.is_none() && p.subject.is_none() {
                 return Err(RpcError::invalid_params("give a text or a subject"));
+            }
+            if p.subject.as_deref().is_some_and(|s| s.trim().is_empty() || s.chars().count() > MAX_FIELD_CHARS) {
+                return Err(RpcError::invalid_params("the subject is empty or too long"));
             }
             if p.text.as_deref().is_some_and(|t| t.trim().is_empty() || t.chars().count() > MAX_TEXT_CHARS) {
                 return Err(RpcError::invalid_params("the text is empty or too long"));
