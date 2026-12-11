@@ -68,6 +68,7 @@ fn proposal(e: &TriageEvent, rule: &str, now: i64) -> Proposal {
         filed_at: DateTime::<Utc>::to_rfc3339(&e.filed_at),
         rule: rule.to_string(),
         proposed_at: now,
+        ..Default::default()
     }
 }
 

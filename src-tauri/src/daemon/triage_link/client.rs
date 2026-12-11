@@ -102,8 +102,19 @@ pub async fn list_triage(url: &str, token: &str, since: &str, cursor: Option<&st
 }
 
 /// One MCP `tools/call` to rodge's loopback server, answered as the tool's own JSON. Shared by the
-/// triage poll and the Drafts panel (`rodge_drafts`), so the address pinning below is the one door.
-pub async fn call_tool(url: &str, token: &str, tool: &str, arguments: Value) -> Result<Value, FetchError> {
+/// triage poll, the dives (`dive::brief`) and the Drafts panel (`rodge_drafts`), so the address pinning
+/// below is the one door. The caller checks the answer field by field: rodge is another program.
+pub async fn call_tool(url: &str, token: &str, name: &str, arguments: Value) -> Result<Value, FetchError> {
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}});
+    let (content_type, bytes) = post_rpc(url, token, body.to_string()).await?;
+    tool_answer(&content_type, &bytes)
+}
+
+/// One JSON-RPC POST to rodge: the body is sent as given, and the status,
+/// content type and size are checked. Returns the content type and the raw body.
+/// The dive proxy forwards a worker's request through here too, so the loopback
+/// pinning and the no-redirect rule hold for it as well.
+pub async fn post_rpc(url: &str, token: &str, body: String) -> Result<(String, Vec<u8>), FetchError> {
     let u = check_url(url)?;
     let addrs = loopback_addrs(&u).await?;
     let host = u.host_str().unwrap_or_default().to_string();
@@ -115,13 +126,12 @@ pub async fn call_tool(url: &str, token: &str, tool: &str, arguments: Value) -> 
         .resolve_to_addrs(host.trim_matches(|c| c == '[' || c == ']'), &addrs)
         .build()
         .map_err(|_| FetchError::Unreachable)?;
-    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}});
     let mut res = client
         .post(u)
         .bearer_auth(token)
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream")
-        .body(body.to_string())
+        .body(body)
         .send()
         .await
         .map_err(|_| FetchError::Unreachable)?;
@@ -140,7 +150,7 @@ pub async fn call_tool(url: &str, token: &str, tool: &str, arguments: Value) -> 
         }
         bytes.extend_from_slice(&chunk);
     }
-    tool_answer(&content_type, &bytes)
+    Ok((content_type, bytes))
 }
 
 #[cfg(test)]

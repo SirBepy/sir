@@ -13,6 +13,12 @@ pub const DEFAULT_MAX_DIVES_PER_DAY: u32 = 6;
 /// `settings.json` cannot raise the caps past these.
 pub const HARD_MAX_DIVES_PER_HOUR: u32 = 10;
 pub const HARD_MAX_DIVES_PER_DAY: u32 = 40;
+/// One dive reads a conversation and some past mail and writes one draft: a
+/// couple of dozen rodge calls. The hard ceilings hold whatever the setting says.
+pub const DEFAULT_MAX_DIVE_CALLS: u32 = 30;
+pub const HARD_MAX_DIVE_CALLS: u32 = 60;
+pub const DEFAULT_MAX_DIVE_SECS: u32 = 600;
+pub const HARD_MAX_DIVE_SECS: u32 = 1800;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, ts_rs::TS)]
 #[serde(default)]
@@ -30,6 +36,14 @@ pub struct TriageLinkSettings {
     pub max_dives_per_hour: u32,
     /// At most this many proposed dives in any 24 hours.
     pub max_dives_per_day: u32,
+    /// Off by default. While off a proposal is still made a brief in rodge, but no
+    /// worker is ever started. Each dive costs roughly 10 to 25 calls of the
+    /// weekly cap, so this is its own switch, apart from `enabled`.
+    pub dives_enabled: bool,
+    /// Most rodge tool calls one dive may make (see `HARD_MAX_DIVE_CALLS`).
+    pub max_dive_calls: u32,
+    /// Longest one dive may run, in seconds (see `HARD_MAX_DIVE_SECS`).
+    pub max_dive_secs: u32,
 }
 
 impl Default for TriageLinkSettings {
@@ -40,6 +54,9 @@ impl Default for TriageLinkSettings {
             rodge_url: DEFAULT_RODGE_URL.to_string(),
             max_dives_per_hour: DEFAULT_MAX_DIVES_PER_HOUR,
             max_dives_per_day: DEFAULT_MAX_DIVES_PER_DAY,
+            dives_enabled: false,
+            max_dive_calls: DEFAULT_MAX_DIVE_CALLS,
+            max_dive_secs: DEFAULT_MAX_DIVE_SECS,
         }
     }
 }
@@ -57,6 +74,20 @@ impl TriageLinkSettings {
     pub fn day_cap(&self) -> u32 {
         self.max_dives_per_day.min(HARD_MAX_DIVES_PER_DAY)
     }
+
+    /// Whether the dive runner may start a worker at all: the link is active and
+    /// Joe turned dives on.
+    pub fn dives_active(&self) -> bool {
+        self.active() && self.dives_enabled
+    }
+
+    pub fn dive_call_cap(&self) -> u32 {
+        self.max_dive_calls.min(HARD_MAX_DIVE_CALLS)
+    }
+
+    pub fn dive_secs_cap(&self) -> u32 {
+        self.max_dive_secs.clamp(30, HARD_MAX_DIVE_SECS)
+    }
 }
 
 #[cfg(test)]
@@ -70,6 +101,18 @@ mod tests {
         assert!(s.enabled && !s.kill_switch);
         assert_eq!(s.rodge_url, DEFAULT_RODGE_URL);
         assert_eq!((s.max_dives_per_hour, s.max_dives_per_day), (DEFAULT_MAX_DIVES_PER_HOUR, DEFAULT_MAX_DIVES_PER_DAY));
+    }
+
+    #[test]
+    fn dives_are_off_by_default_need_the_link_on_and_have_hard_ceilings() {
+        let s = TriageLinkSettings { enabled: true, ..Default::default() };
+        assert!(s.active() && !s.dives_active());
+        let on = TriageLinkSettings { enabled: true, dives_enabled: true, ..Default::default() };
+        assert!(on.dives_active());
+        assert!(!TriageLinkSettings { kill_switch: true, ..on.clone() }.dives_active());
+        let wild = TriageLinkSettings { max_dive_calls: 9999, max_dive_secs: 999_999, ..Default::default() };
+        assert_eq!((wild.dive_call_cap(), wild.dive_secs_cap()), (HARD_MAX_DIVE_CALLS, HARD_MAX_DIVE_SECS));
+        assert_eq!(TriageLinkSettings { max_dive_secs: 0, ..Default::default() }.dive_secs_cap(), 30);
     }
 
     #[test]

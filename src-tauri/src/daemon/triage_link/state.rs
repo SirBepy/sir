@@ -38,6 +38,74 @@ pub struct Proposal {
     pub rule: String,
     /// Unix seconds, the daemon's own clock.
     pub proposed_at: i64,
+    /// rodge's brief id once `create_brief` answered; the dive runner works from rodge's own
+    /// list of approved briefs, so this is only the record that the brief was made.
+    pub brief_id: Option<String>,
+    /// `create_brief` tries so far; stops at `MAX_BRIEF_TRIES` so a rodge that refuses is not asked forever.
+    pub brief_tries: u32,
+}
+
+pub const MAX_BRIEF_TRIES: u32 = 3;
+pub const MAX_DIVES_KEPT: usize = 200;
+
+/// How a dive ended. A fixed word, never text a mail or a worker wrote.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DiveEnd {
+    /// A reply draft is in rodge.
+    Drafted,
+    /// The worker finished and found nothing to answer.
+    NothingToDo,
+    /// The worker failed or ended without reporting.
+    Failed,
+    TimedOut,
+    /// Hit its tool-call cap.
+    OverLimit,
+    /// Kept asking for tools it was never given: stopped. A mail may have been steering it.
+    RefusedCalls,
+    /// The link or the dive switch was turned off while it ran.
+    Stopped,
+    /// The daemon went away mid-dive; found on the next start.
+    Interrupted,
+}
+
+impl DiveEnd {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Drafted => "drafted",
+            Self::NothingToDo => "nothing_to_do",
+            Self::Failed => "failed",
+            Self::TimedOut => "timed_out",
+            Self::OverLimit => "over_limit",
+            Self::RefusedCalls => "refused_calls",
+            Self::Stopped => "stopped",
+            Self::Interrupted => "interrupted",
+        }
+    }
+}
+
+/// One deep dive, started or finished. Ids and fixed words only.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DiveRecord {
+    pub brief_id: String,
+    pub conversation_id: String,
+    pub started_at: i64,
+    #[serde(default)]
+    pub ended_at: Option<i64>,
+    #[serde(default)]
+    pub end: Option<DiveEnd>,
+    /// rodge's id of the reply draft (from rodge's own `create_draft` answer, never from the worker).
+    #[serde(default)]
+    pub draft_id: Option<String>,
+    /// Whether rodge was told how the brief ended (`set_brief_status`).
+    #[serde(default)]
+    pub rodge_told: bool,
+    /// Whether Jarvis was told.
+    #[serde(default)]
+    pub jarvis_told: bool,
+    /// `set_brief_status` tries so far; stops at `MAX_BRIEF_TRIES` so a brief Joe moved meanwhile is not retried forever.
+    #[serde(default)]
+    pub rodge_tries: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -57,6 +125,11 @@ pub struct TriageState {
     pub dive_times: Vec<i64>,
     #[serde(default)]
     pub proposals: VecDeque<Proposal>,
+    /// Unix seconds each worker was started, for the same caps the proposals obey.
+    #[serde(default)]
+    pub dive_starts: Vec<i64>,
+    #[serde(default)]
+    pub dives: VecDeque<DiveRecord>,
     #[serde(skip)]
     index: HashSet<String>,
 }
@@ -153,6 +226,60 @@ impl TriageState {
         }
     }
 
+    /// Why a worker may not be started at `now` (the same hour and day caps as proposals,
+    /// counted over worker starts), or `None` when it may.
+    pub fn start_cap_reached(&self, now: i64, settings: &TriageLinkSettings) -> Option<&'static str> {
+        let within = |secs: i64| self.dive_starts.iter().filter(|t| now - **t < secs).count() as u32;
+        if within(HOUR_SECS) >= settings.hour_cap() {
+            Some("hourly cap reached")
+        } else if within(DAY_SECS) >= settings.day_cap() {
+            Some("daily cap reached")
+        } else {
+            None
+        }
+    }
+
+    pub fn dive_for(&self, brief_id: &str) -> Option<&DiveRecord> {
+        self.dives.iter().find(|d| d.brief_id == brief_id)
+    }
+
+    pub fn dive_mut(&mut self, brief_id: &str) -> Option<&mut DiveRecord> {
+        self.dives.iter_mut().find(|d| d.brief_id == brief_id)
+    }
+
+    /// Records a worker start. The record is written (and saved by the caller) before the
+    /// worker exists, so a crash leaves a visible unfinished dive and never a second run.
+    pub fn record_start(&mut self, brief_id: &str, conversation_id: &str, now: i64) {
+        self.dive_starts.push(now);
+        self.dive_starts.retain(|t| now - *t < DAY_SECS);
+        self.dives.push_back(DiveRecord {
+            brief_id: brief_id.to_string(),
+            conversation_id: conversation_id.to_string(),
+            started_at: now,
+            ended_at: None,
+            end: None,
+            draft_id: None,
+            rodge_told: false,
+            jarvis_told: false,
+            rodge_tries: 0,
+        });
+        while self.dives.len() > MAX_DIVES_KEPT {
+            self.dives.pop_front();
+        }
+    }
+
+    /// Dives still open from a daemon that went away: closed as interrupted so they show
+    /// as ended, and so rodge can be told. Returns how many were found.
+    pub fn close_interrupted(&mut self, now: i64) -> usize {
+        let mut n = 0;
+        for d in self.dives.iter_mut().filter(|d| d.end.is_none()) {
+            d.end = Some(DiveEnd::Interrupted);
+            d.ended_at = Some(now);
+            n += 1;
+        }
+        n
+    }
+
     pub fn record_dive(&mut self, p: Proposal) {
         self.dive_times.push(p.proposed_at);
         self.dive_times.retain(|t| p.proposed_at - *t < DAY_SECS);
@@ -170,7 +297,7 @@ mod tests {
     const NOW: i64 = 1_800_000_000;
 
     fn p(id: &str, at: i64) -> Proposal {
-        Proposal { message_id: id.into(), conversation_id: "c".into(), filed_at: "2026-12-11T10:00:00Z".into(), rule: "r".into(), proposed_at: at }
+        Proposal { message_id: id.into(), conversation_id: "c".into(), filed_at: "2026-12-11T10:00:00Z".into(), rule: "r".into(), proposed_at: at, ..Default::default() }
     }
 
     #[test]

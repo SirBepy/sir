@@ -1,9 +1,9 @@
 //! The daemon's pull of rodge's triage events (Jarvis vision, design decided
 //! 2026-12-11). Conductor asks rodge for ids-only events with its own sign-in;
 //! rodge never pushes. The daemon applies the rule, so no chat decides anything.
-//! So far a match only becomes a proposed-dive record and a log line: no worker
-//! is started, no chat is spawned, no wake is queued. Read
-//! docs/architecture/triage-link.md before editing.
+//! A match becomes a proposed-dive record, then a brief in rodge (`dive`), and only a
+//! brief Joe approved there starts a locked-down worker, when he turned dives on.
+//! No chat is spawned. Read docs/architecture/triage-link.md before editing.
 //!
 //! Safety, in the order a hostile or buggy rodge would meet it: off by default
 //! (`Settings.triage_link`), a kill switch read before every call and every
@@ -13,6 +13,7 @@
 
 mod apply;
 pub(crate) mod client;
+pub mod dive;
 mod model;
 mod rule;
 mod state;
@@ -64,12 +65,15 @@ pub struct Poller {
     /// The token file `mcp_oauth` reads; `None` means there is no sign-in to use.
     oauth_store: Option<PathBuf>,
     state: TriageState,
+    /// Approved briefs this run could not claim in rodge (Joe moved them meanwhile). In memory only:
+    /// a restart asks again, which costs one refused call.
+    skipped: std::collections::HashSet<String>,
 }
 
 impl Poller {
     pub fn new(state_path: PathBuf, oauth_store: Option<PathBuf>, now: i64) -> Self {
         let state = TriageState::load(&state_path, now);
-        Self { state_path, oauth_store, state }
+        Self { state_path, oauth_store, state, skipped: Default::default() }
     }
 
     #[cfg(test)]
@@ -188,12 +192,17 @@ pub fn spawn(state: Arc<DaemonState>) {
     }
     let Ok(dir) = crate::settings::paths::data_dir() else { return };
     let mut poller = Poller::new(dir.join(STATE_FILE), crate::daemon::mcp_oauth::store_path(), now_secs());
+    let host = dive::ClaudeHost { state: state.clone() };
     tokio::spawn(async move {
         let mut backoff = Backoff::default();
         let mut last_failure = String::new();
         loop {
             let read = || state.settings.snapshot().triage_link;
             let outcome = poller.run_once(&read, now_secs()).await;
+            if matches!(outcome, Outcome::Polled(_)) {
+                // Briefs for what was just proposed, and at most one dive (which can take minutes: the next poll waits).
+                poller.dive_step(&read, now_secs(), &host).await;
+            }
             match &outcome {
                 Outcome::Failed(e) => {
                     // Said when it changes, so a rodge that is simply closed is one line, not one per retry.
