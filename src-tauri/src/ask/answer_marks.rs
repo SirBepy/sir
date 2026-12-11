@@ -88,9 +88,16 @@ impl AnswerState {
     /// The topics leave the Feed for `reason`. A topic already gone for the same reason and batch
     /// keeps its first time.
     pub fn set_gone(&mut self, keys: &[String], reason: GoneReason, batch: Option<&str>, now: i64) {
-        let batch = batch.map(str::trim).filter(|b| !b.is_empty()).map(str::to_string);
+        // Only a Clear all has an undo batch; any other reason carries none, so a batch undo
+        // never reaches a topic Joe answered or dismissed by hand.
+        let batch = batch.map(str::trim).filter(|b| !b.is_empty() && reason == GoneReason::ClearedAll).map(str::to_string);
         for k in keys_of(keys) {
             if self.gone.get(k).is_some_and(|g| g.reason == reason && g.batch == batch) {
+                continue;
+            }
+            // A stale Clear all (another window, the phone) must not take over a topic that is
+            // already gone for a real reason: undoing the batch would bring it back.
+            if reason == GoneReason::ClearedAll && self.gone.contains_key(k) {
                 continue;
             }
             self.gone.insert(k.to_string(), GoneMark { reason, at: now, batch: batch.clone() });
@@ -216,14 +223,25 @@ mod tests {
         s.set_gone(&k(&["solo"]), GoneReason::Dismissed, None, 1);
         s.set_gone(&k(&["a", "b", "c"]), GoneReason::ClearedAll, Some("batch-1"), 2);
         s.set_gone(&k(&["x"]), GoneReason::ClearedAll, Some("batch-0"), 0);
-        // `c` is cleared again by a later batch: the older batch's undo must leave it.
-        s.set_gone(&k(&["c"]), GoneReason::ClearedAll, Some("batch-2"), 3);
         s.clear_gone(&[], Some("batch-1"));
         let mut left: Vec<&str> = s.gone.keys().map(String::as_str).collect();
         left.sort();
-        assert_eq!(left, ["c", "solo", "x"]);
+        assert_eq!(left, ["solo", "x"]);
         s.clear_gone(&[], Some("batch-1"));
-        assert_eq!(s.gone.len(), 3, "a second undo of the same batch is a no-op");
+        assert_eq!(s.gone.len(), 2, "a second undo of the same batch is a no-op");
+    }
+
+    #[test]
+    fn a_clear_all_never_takes_over_a_topic_that_is_already_gone() {
+        let mut s = AnswerState::default();
+        s.set_gone(&k(&["done"]), GoneReason::Answered, None, 1);
+        s.set_gone(&k(&["done", "fresh"]), GoneReason::ClearedAll, Some("b1"), 2);
+        assert_eq!(s.gone["done"].reason, GoneReason::Answered);
+        s.clear_gone(&[], Some("b1"));
+        assert!(s.gone.contains_key("done") && !s.gone.contains_key("fresh"));
+        // A batch sent with any other reason is dropped, not stored.
+        s.set_gone(&k(&["x"]), GoneReason::Dismissed, Some("b2"), 3);
+        assert_eq!(s.gone["x"].batch, None);
     }
 
     #[test]
