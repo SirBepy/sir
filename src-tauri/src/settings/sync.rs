@@ -57,6 +57,7 @@ pub const MACHINE_LOCAL_KEYS: &[&str] = &[
     "retention",
     "routing", // rules name this machine's account ids
     "phone_link_session", // whether THIS machine's daemon serves the phone link session
+    "triage_link", // names this PC's own rodge, whose sign-in token lives only here
 ];
 
 pub fn is_personal(key: &str) -> bool {

@@ -100,6 +100,8 @@ fn emit_ipc_types() {
     out.push_str(&decl::<RouteFallback>());
     out.push_str(&decl::<RouteRule>());
     out.push_str(&decl::<RoutingConfig>());
+    // triage link (Settings.triage_link)
+    out.push_str(&decl::<TriageLinkSettings>());
     out.push_str(&decl::<ProjectConfig>());
     out.push_str(&decl::<MachineRef>());
     out.push_str(&decl::<PlanStepSnapshot>());

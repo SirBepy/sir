@@ -245,6 +245,8 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     api_credit::spawn_poller(state.clone());
     // Keeps every DeepSeek / OpenRouter account's balance and key cap fresh for the Accounts page.
     provider_usage::spawn_poller(state.clone());
+    // Pulls rodge's triage events when `Settings.triage_link` is on (off by default).
+    super::triage_link::spawn(state.clone());
 
     // Startup + periodic (every 24h) GC of leaked per-turn mcp-temp files
     // (`.mcp.json` / hook `.settings.json`) - see `claude_config::gc_temp_files`.

@@ -141,6 +141,10 @@ pub struct Settings {
     /// accept time, so flipping it needs no restart. Off until Bridge v2 round 12.
     #[serde(default)]
     pub phone_link_session: bool,
+    /// The daemon's pull of rodge's triage events (docs/architecture/triage-link.md).
+    /// Off by default; machine-local because it names this PC's own rodge.
+    #[serde(default)]
+    pub triage_link: super::triage_link::TriageLinkSettings,
     /// Tray-selected timed mute (1h / 3h / 1d). In-memory only: `serde(skip)`
     /// keeps it out of settings.json, so a restart clears it. The frontend
     /// never sees it either, which is why `save_settings` copies it across
@@ -225,6 +229,7 @@ impl Default for Settings {
             settings_generation: 0,
             routing: super::routing::RoutingConfig::default(),
             phone_link_session: false,
+            triage_link: super::triage_link::TriageLinkSettings::default(),
             timed_mute: None,
             extra: serde_json::Map::new(),
         }
