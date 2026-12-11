@@ -19,6 +19,8 @@ import type { Composer } from "../../../shared/chat/composer";
 import { CardTranscript, CARD_TRANSCRIPT_HTML } from "./chat-card-transcript";
 import { mountSubComposer } from "./sub-composer";
 import { STATE_WORD } from "./sub-rows";
+import { lastPlan } from "./chat-card";
+import { SubStepLine, type StepIn } from "./sub-step-line";
 import { glyphOf } from "./status-icon";
 import "./sub-pane.css";
 
@@ -52,6 +54,10 @@ export class SubPane {
   private readonly body: HTMLElement;
   private readonly nowEl: HTMLElement;
   private readonly boxEl: HTMLElement;
+  private readonly stepLine: SubStepLine;
+  /** A finished sub's last plan read from its history (the list carries none for it): undefined while unread. */
+  private readonly plans = new Map<string, StepIn[] | null>();
+  private readonly reading = new Set<string>();
   private transcript: CardTranscript | null = null;
   private comp: { id: string; root: HTMLElement; composer: Composer } | null = null;
   private sub: SubCardItem | null = null;
@@ -72,11 +78,17 @@ export class SubPane {
 
   constructor(private readonly deps: SubPaneDeps) {
     this.root = deps.host;
-    this.root.innerHTML = `<div class="sbp-head"><span class="sbp-id"><i class="sbp-kind ph" aria-hidden="true"></i><b class="sbp-name"></b><span class="sbp-state"></span></span><span class="sbp-r"><button type="button" class="sbp-btn" data-sp="full"><i class="ph ph-arrow-square-out" aria-hidden="true"></i>Full sub</button><button type="button" class="sbp-x" data-sp="close" aria-label="Close the sub" title="Close"><i class="ph ph-x" aria-hidden="true"></i></button></span></div><div class="sbp-swap"><div class="sbp-body"></div><div class="sbp-now" hidden><i class="sbp-ic ph" aria-hidden="true"></i><span class="sbp-now-text"></span><button type="button" class="sbp-stop" data-sp="stop" title="Stop" aria-label="Stop"></button></div><div class="sbp-box"></div></div>`;
+    this.root.innerHTML = `<div class="sbp-head"><span class="sbp-id"><i class="sbp-kind ph" aria-hidden="true"></i><b class="sbp-name"></b><span class="sbp-state"></span></span><span class="sbp-r"><button type="button" class="sbp-btn" data-sp="full"><i class="ph ph-arrow-square-out" aria-hidden="true"></i>Full sub</button><button type="button" class="sbp-x" data-sp="close" aria-label="Close the sub" title="Close"><i class="ph ph-x" aria-hidden="true"></i></button></span></div><div class="sbp-steps"></div><div class="sbp-swap"><div class="sbp-body"></div><div class="sbp-now" hidden><i class="sbp-ic ph" aria-hidden="true"></i><span class="sbp-now-text"></span><button type="button" class="sbp-stop" data-sp="stop" title="Stop" aria-label="Stop"></button></div><div class="sbp-box"></div></div>`;
     this.body = this.root.querySelector(".sbp-body")!;
     this.nowEl = this.root.querySelector(".sbp-now")!;
     this.boxEl = this.root.querySelector(".sbp-box")!;
+    this.stepLine = new SubStepLine(this.root.querySelector(".sbp-steps")!);
     this.root.addEventListener("click", this.onClick);
+  }
+
+  /** True while the full step list is open: Escape closes it before the pane and the sheet. */
+  get listOpen(): boolean {
+    return this.stepLine.isOpen;
   }
 
   /** The sub shown now, or null while the pane is shut. */
@@ -174,6 +186,7 @@ export class SubPane {
   }
 
   private teardownContent(): void {
+    this.stepLine.set(null, false);
     this.transcript?.destroy();
     this.transcript = null;
     this.body.replaceChildren();
@@ -198,6 +211,29 @@ export class SubPane {
     set(state, `· ${STATE_WORD[sub.kind]}`);
     if (state.dataset.st !== sub.kind) state.dataset.st = sub.kind;
     this.paintNow(sub, sub.kind);
+    this.paintSteps(sub);
+  }
+
+  /** The one-line plan: the sub's own steps, or for a finished sub with none listed its last write_plan
+   *  read from its history, the way the Plan card's Steps view does. */
+  private paintSteps(sub: SubCardItem): void {
+    const done = sub.kind === "finished";
+    let steps: readonly StepIn[] | null | undefined = sub.steps?.length ? sub.steps : null;
+    if (!steps && done) {
+      if (this.plans.has(sub.id)) steps = this.plans.get(sub.id);
+      else if (!this.reading.has(sub.id)) {
+        this.reading.add(sub.id);
+        const cwd = this.deps.instance(sub.id)?.cwd ?? this.deps.cwd();
+        void lastPlan(sub.id, cwd ? String(cwd) : null)
+          .then((p) => this.plans.set(sub.id, p))
+          .catch((e) => console.warn("[sub-pane] reading the plan failed:", e))
+          .finally(() => {
+            this.reading.delete(sub.id);
+            if (!this.disposed && this.sub?.id === sub.id) this.paintSteps(this.sub);
+          });
+      }
+    }
+    this.stepLine.set(steps, done);
   }
 
   /** The status line: the sub's own, never the main chat's node (that one drives the main chat's held
@@ -231,6 +267,7 @@ export class SubPane {
     if (this.swapTimer) clearTimeout(this.swapTimer);
     this.root.removeEventListener("click", this.onClick);
     this.teardownContent();
+    this.stepLine.dispose();
     this.root.replaceChildren();
     this.sub = null;
   }

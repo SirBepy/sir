@@ -843,7 +843,7 @@ export class ChatDashboard {
         messages,
         sessionId: () => this.renderer.sessionId ?? null,
         // The Plan card's list closes before the sheet (onKey above), when focus is in it.
-        yieldEscape: () => this.ui.planList && this.ownsFocus() && this.el.contains(document.activeElement),
+        yieldEscape: () => (this.ui.planList && this.ownsFocus() && this.el.contains(document.activeElement)) || !!this.subSplit?.panel.listOpen,
         onChange: (open) => {
           this.statusIcon?.setOpen(open);
           this.nowLine?.setOpen(open);

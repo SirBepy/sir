@@ -61,7 +61,7 @@ interface Read<T> {
   value: T;
 }
 
-async function lastPlan(chatId: string, cwd: string | null): Promise<PlanStepText[] | null> {
+export async function lastPlan(chatId: string, cwd: string | null): Promise<PlanStepText[] | null> {
   const { events } = await invoke<{ events: ChatEvent[] }>("load_dashboard_digest", { sessionId: chatId, ...(cwd ? { cwd } : {}) });
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]!;

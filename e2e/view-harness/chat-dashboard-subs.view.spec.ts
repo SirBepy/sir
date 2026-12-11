@@ -273,3 +273,4 @@ test.describe("chat dashboard / a sub's message box and menu", () => {
     await expect(page.locator("#session-pane .session-header .sub-back-btn")).toBeVisible();
   });
 });
+// Reviewed 2026-12-11: the sub pane gained a step line; assertions unchanged.

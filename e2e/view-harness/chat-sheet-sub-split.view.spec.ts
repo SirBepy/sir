@@ -262,3 +262,4 @@ test.describe("chat sheet / the sub split", () => {
     await expect(page.locator("#session-pane .session-messages")).toHaveCount(1);
   });
 });
+// Reviewed 2026-12-11: the sub pane gained a step line; assertions unchanged.

@@ -1,0 +1,138 @@
+// asserts: src/views/sessions/chat-dashboard/sub-step-line.ts, src/views/sessions/chat-dashboard/sub-step-line.css, src/views/sessions/chat-dashboard/sub-pane.ts, src/views/sessions/chat-dashboard/chat-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+
+// Round 6 of the desktop chat sheet: under the sub pane's header, the sub's plan is ONE line, "Step N of M"
+// plus the step's name, with a thin segmented bar; a click opens the whole list centred on the step in
+// hand; Escape, a press outside or the line again closes it. A sub with no plan draws no line.
+
+const MAIN = sessionInstance();
+const steps = (n: number, active: number) =>
+  Array.from({ length: n }, (_, i) => ({ text: `Write briefs ${i + 1}`, status: i < active ? "done" : i === active ? "active" : "pending" }));
+const plan = (p: { text: string; status: string }[]) => ({ plan: p, state_since: null });
+const long = sessionInstance({ session_id: "sub-long", pid: 202, name: "long-plan", subchat_of: "s1", busy: true, awaiting: null, progress: plan(steps(22, 13)) });
+const short = sessionInstance({ session_id: "sub-short", pid: 203, name: "short-plan", subchat_of: "s1", busy: true, awaiting: null, progress: plan(steps(3, 1)) });
+const none = sessionInstance({ session_id: "sub-none", pid: 204, name: "no-plan", subchat_of: "s1", busy: true, awaiting: null });
+const SESSIONS = [MAIN, long, short, none];
+const SPAWN = "mcp__cc_conductor__spawn_chat";
+const T0 = Date.UTC(2026, 10, 10, 13, 40);
+let n = 0;
+const spawn = (name: string, sid: string, ts: number) => {
+  const id = `sp${++n}`;
+  return [
+    { type: "tool_use", tool_name: SPAWN, input: { name, prompt: "go", cwd: "C:/Projects/alpha" }, id, timestamp: ts, parent_tool_use_id: null },
+    { type: "tool_result", tool_use_id: id, output: { type: "text", text: JSON.stringify({ ok: true, session_id: sid }) }, is_error: false, timestamp: ts },
+  ];
+};
+const HISTORY = {
+  events: [
+    ...spawn("long-plan", "sub-long", T0 + 1000),
+    ...spawn("short-plan", "sub-short", T0 + 2000),
+    ...spawn("no-plan", "sub-none", T0 + 2500),
+    { type: "user_message", content: [{ type: "text", text: "MAIN-LAST-MESSAGE" }], timestamp: T0 + 3000 },
+  ],
+  oldest_seq: 0, newest_seq: 100, has_more: false,
+};
+
+async function open(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1500, height: 800 });
+  await mountView(page, {
+    view: "sessions",
+    chatView: "dashboard",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE,
+      get_settings: { theme: "void", chatView: "dashboard", chatSheet: true },
+      list_instances: SESSIONS,
+      get_active_sessions: SESSIONS,
+      load_history_page: HISTORY,
+      get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      send_message: null,
+      cancel_turn: null,
+    },
+  });
+  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await page.locator("#session-pane .session-composer").first().waitFor();
+  await waitForPaneSettled(page);
+  await page.locator("#session-pane .cs-ib").click();
+  await expect(page.locator("#session-pane .cs-panel .submark")).toHaveCount(3);
+}
+
+const rows = (page: Page) => page.locator("#session-pane .cs-panel .submark");
+const sub = (page: Page) => page.locator("#session-pane .cs-sub");
+const line = (page: Page) => page.locator("#session-pane .cs-sub .sbp-prog");
+const settle = (page: Page) => page.waitForTimeout(450);
+const box = (page: Page, sel: string) => page.locator(sel).first().evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) };
+});
+
+test.describe("chat sheet / the sub's step line", () => {
+  test("a 22-step plan: one 34px line, Step 14 of 22 and the name, 22 thin segments", async ({ page }) => {
+    await open(page);
+    await rows(page).nth(0).click();
+    await settle(page);
+    await expect(line(page).locator(".sbp-prog-n")).toHaveText("Step 14 of 22");
+    await expect(line(page).locator(".sbp-prog-t")).toContainText("Write briefs 14");
+    expect((await box(page, "#session-pane .cs-sub .sbp-prog")).height).toBe(34);
+    await expect(sub(page).locator(".sbp-seg")).toHaveCount(22);
+    expect((await box(page, "#session-pane .cs-sub .sbp-seg")).height).toBe(2);
+    await expect(sub(page).locator(".sbp-seg--done")).toHaveCount(13);
+    await expect(sub(page).locator(".sbp-seg--active")).toHaveCount(1);
+    // The list is shut: nothing of it is on screen or tabbable.
+    await expect(sub(page).locator(".sbp-plist")).toBeHidden();
+    await capture(page.locator("#session-pane"), "chat-sheet-step-line-shut");
+  });
+
+  test("a click opens the whole list with the active step centred; Escape closes the list first, then the pane", async ({ page }) => {
+    await open(page);
+    await rows(page).nth(0).click();
+    await settle(page);
+    await line(page).click();
+    await settle(page);
+    await expect(sub(page).locator(".sbp-plist")).toBeVisible();
+    await expect(sub(page).locator(".sbp-step")).toHaveCount(22);
+    const list = await box(page, "#session-pane .cs-sub .sbp-plist-in");
+    const active = await box(page, "#session-pane .cs-sub .sbp-step--active");
+    expect(Math.abs((active.top + active.bottom) / 2 - (list.top + list.bottom) / 2)).toBeLessThanOrEqual(24);
+    await capture(page.locator("#session-pane"), "chat-sheet-step-line-open");
+    await page.keyboard.press("Escape");
+    await settle(page);
+    await expect(sub(page).locator(".sbp-plist")).toBeHidden();
+    await expect(sub(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await settle(page);
+    await expect(page.locator("#session-pane[data-sheet-split]")).toHaveCount(0);
+    await expect(page.locator("#session-pane .cs-panel")).toBeVisible();
+  });
+
+  test("a press outside the list and a second click on the line close it", async ({ page }) => {
+    await open(page);
+    await rows(page).nth(0).click();
+    await settle(page);
+    await line(page).click();
+    await expect(sub(page).locator(".sbp-plist")).toBeVisible();
+    await sub(page).locator(".sbp-head .sbp-name").click();
+    await settle(page);
+    await expect(sub(page).locator(".sbp-plist")).toBeHidden();
+    await line(page).click();
+    await line(page).click();
+    await settle(page);
+    await expect(sub(page).locator(".sbp-plist")).toBeHidden();
+  });
+
+  test("a short plan reads Step 2 of 3, and a sub with no plan draws no line and reserves no room", async ({ page }) => {
+    await open(page);
+    await rows(page).nth(1).click();
+    await settle(page);
+    await expect(line(page).locator(".sbp-prog-n")).toHaveText("Step 2 of 3");
+    await expect(sub(page).locator(".sbp-seg")).toHaveCount(3);
+    await capture(page.locator("#session-pane"), "chat-sheet-step-line-short");
+    await rows(page).nth(2).click();
+    await expect(sub(page).locator(".sbp-name")).toHaveText("no-plan");
+    await settle(page);
+    await expect(sub(page).locator(".sbp-steps")).toBeHidden();
+    const head = await box(page, "#session-pane .cs-sub .sbp-head");
+    const body = await box(page, "#session-pane .cs-sub .sbp-body");
+    expect(body.top).toBeLessThanOrEqual(head.bottom + 1);
+  });
+});

@@ -1,0 +1,165 @@
+/* The sub pane's one-line plan (sub-step-line.ts): the drawn `.prog` (34px, a 2px segmented bar along its
+   foot) and `.plist` (the full list over the pane). */
+
+.sbp-steps {
+  position: relative;
+  flex: none;
+  z-index: 2;
+  transition: opacity 100ms ease;
+}
+.sbp-steps[hidden] {
+  display: none;
+}
+.cs-sub[data-swap] .sbp-steps {
+  opacity: 0;
+}
+
+.sbp-prog {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-background);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease;
+}
+.sbp-prog-n {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sbp-prog-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sbp-prog-c {
+  flex: none;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  transition: rotate var(--motion-base) var(--motion-ease);
+}
+.sbp-steps[data-open] .sbp-prog-c {
+  rotate: 180deg;
+}
+@media (hover: hover) {
+  .sbp-prog:hover {
+    background: var(--color-surface-alt);
+  }
+}
+.sbp-prog:active {
+  background: var(--color-surface-alt);
+}
+.sbp-prog:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.sbp-bar {
+  position: absolute;
+  inset: auto 0 -1px 0;
+  display: flex;
+  gap: 2px;
+  height: 2px;
+  padding: 0 12px;
+  pointer-events: none;
+}
+.sbp-seg {
+  flex: 1;
+  border-radius: 1px;
+  background: var(--color-border);
+  transition: background var(--motion-base) ease;
+}
+.sbp-seg--done {
+  background: var(--color-success);
+}
+.sbp-seg--active {
+  background: var(--color-primary);
+}
+
+.sbp-plist {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 8px;
+  right: 8px;
+  max-height: min(320px, 55vh);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.4);
+  opacity: 0;
+  translate: 0 -4px;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--motion-base) ease, translate var(--motion-base) var(--motion-ease), visibility 0s linear var(--motion-base);
+}
+.sbp-steps[data-open] .sbp-plist {
+  opacity: 1;
+  translate: 0 0;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--motion-base) ease, translate var(--motion-base) var(--motion-ease), visibility 0s;
+}
+.sbp-plist-in {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px;
+  overscroll-behavior: contain;
+}
+.sbp-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+.sbp-step i {
+  flex: none;
+  margin-top: 1px;
+  font-size: 14px;
+}
+.sbp-plist-l {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sbp-step--done i {
+  color: var(--color-success);
+}
+.sbp-step--active {
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.sbp-step--active i {
+  color: var(--color-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sbp-plist {
+    translate: 0 0;
+  }
+  .sbp-prog-c {
+    transition: none;
+  }
+}
