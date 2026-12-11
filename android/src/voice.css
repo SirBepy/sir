@@ -1,9 +1,9 @@
 /* Bundled voice screens (voice.js). Tokens come from style.css. */
 :root {
-  --ok: #5fb878;
-  --warn: #d9a441;
-  --accent-soft: rgba(217, 119, 87, 0.14);
-  --surface-alt: #2a2a30;
+  --ok: #7af0c0;
+  --warn: #e0a24f;
+  --accent-soft: rgba(157, 125, 252, 0.14);
+  --surface-alt: #242334;
   --nav-h: calc(84px + var(--inset-bottom));
 }
 
@@ -248,7 +248,7 @@ i[data-ph] svg {
 .rec-btn.is-recording {
   background: var(--danger);
   color: #fff;
-  box-shadow: 0 0 0 12px rgba(224, 98, 90, 0.18);
+  box-shadow: 0 0 0 12px rgba(224, 82, 82, 0.18);
 }
 
 .safe-text {
@@ -269,7 +269,7 @@ i[data-ph] svg {
 }
 
 .safe-text[data-tone="ok"] {
-  border-color: rgba(95, 184, 120, 0.5);
+  border-color: rgba(122, 240, 192, 0.45);
 }
 
 .safe-text[data-tone="ok"] p {
@@ -344,13 +344,13 @@ i[data-ph] svg {
   border-radius: 999px;
   padding: 5px 10px;
   color: var(--text-dim);
-  background: rgba(154, 154, 162, 0.14);
+  background: rgba(139, 137, 169, 0.14);
   white-space: nowrap;
 }
 
 .state-badge[data-tone="warn"] {
   color: var(--warn);
-  background: rgba(217, 164, 65, 0.14);
+  background: rgba(224, 162, 79, 0.14);
 }
 
 .state-badge[data-tone="accent"] {
@@ -360,7 +360,7 @@ i[data-ph] svg {
 
 .state-badge[data-tone="ok"] {
   color: var(--ok);
-  background: rgba(95, 184, 120, 0.14);
+  background: rgba(122, 240, 192, 0.12);
 }
 
 .rec-progress {

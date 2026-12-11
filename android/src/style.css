@@ -1,12 +1,13 @@
 :root {
   color-scheme: dark;
-  --bg: #16161a;
-  --surface: #1f1f24;
-  --border: #2e2e35;
-  --text: #ececee;
-  --text-dim: #9a9aa2;
-  --accent: #d97757;
-  --danger: #e0625a;
+  --bg: #16151f;
+  --surface: #1e1d2b;
+  --border: #2d2c44;
+  --text: #e2e0f0;
+  --text-dim: #8b89a9;
+  --accent: #9d7dfc;
+  --danger: #e05252;
+  /* Values of the app's default theme "void" (vendor/tauri_kit styleguide themes/theme-void.css). */
   /* The names scrollbar.css (a copy of the SPA's) paints its thumb from. */
   --color-primary: var(--accent);
   --color-text-muted: var(--text-dim);
@@ -137,7 +138,7 @@ button {
   padding: 12px 16px;
   cursor: pointer;
   background: var(--accent);
-  color: #1a1a1a;
+  color: #16151f;
 }
 
 button:active {
@@ -183,8 +184,8 @@ button:disabled {
   width: 16px;
   height: 16px;
   border-width: 2px;
-  border-color: rgba(26, 26, 26, 0.35);
-  border-top-color: #1a1a1a;
+  border-color: rgba(22, 21, 31, 0.35);
+  border-top-color: #16151f;
 }
 
 @keyframes spin {
