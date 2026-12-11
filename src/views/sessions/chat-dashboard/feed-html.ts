@@ -19,6 +19,8 @@ import type { PreviewMeta } from "../../../types/ipc.generated";
 import type { FeedContextData, FeedContextMessage } from "./feed-api";
 import { topicKindOf } from "../../../shared/chat/dashboard/topic-kind";
 import { kindMarkHtml, midHtml, updatesHtml } from "./feed-card-anatomy";
+import { dayHeaderHtml, pinMarksHtml, pinnedHeaderHtml, PINNED_KEY } from "./feed-pins";
+import { trayHtml } from "./feed-swipe";
 import { tabsHtml, type FeedTab } from "./feed-tabs";
 
 /** What the Context fold has for one row, in memory only (one fetch per opened fold). */
@@ -277,14 +279,15 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const chat = row.writer.id ?? h.sessionId;
   const time = timeOf(row.at);
   const act = row.live ? "" : `<button type="button" class="fd-act fd-x" data-act="fd-x" title="Dismiss" aria-label="Dismiss"><i class="ph ph-x"></i></button>`;
-  const reply = `<button type="button" class="fd-act fd-reply" data-act="fd-reply" title="Reply (R)" aria-label="Reply" aria-keyshortcuts="R"><i class="ph ph-arrow-bend-up-left"></i></button>`;
+  // Two quiet buttons: the ⋯ menu (Reply, Pin, Mute, Open context, Dismiss: feed-menu.ts) and the x. A phone swipes instead (feed-swipe.ts).
+  const more = `<button type="button" class="fd-act fd-more" data-act="fd-more" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More"><i class="ph ph-dots-three"></i></button>`;
   const spin = row.live ? `<i class="ph ph-circle-notch fd-spin" title="Checking" aria-label="Checking"></i>` : "";
   const earlier = row.earlier > 0 ? `<div class="fd-earlier">+${row.earlier} earlier from this turn</div>` : "";
   const drafts = row.kind === "draft" ? `<button type="button" class="fd-open-drafts" data-act="fd-drafts" data-id="${escapeHtml(row.draftId ?? "")}"><i class="ph ph-arrow-square-out"></i>Open in Drafts</button>` : "";
   const resolved = isUnseenCleared(row);
   const reason = resolved ? `<span class="fd-reason">${escapeHtml(row.cleared ?? "")}</span>` : "";
   const fold = row.sources ? `${row.sources.length} ${row.sources.length === 1 ? "message" : "messages"}` : "Context";
-  const cls = ["fd-row", "mc-card", open ? "is-open" : "", resolved ? "is-resolved" : "", row.faded ? "is-seen" : "", row.live ? "is-live" : ""].filter(Boolean).join(" ");
+  const cls = ["fd-row", "mc-card", open ? "is-open" : "", resolved ? "is-resolved" : "", row.faded && !row.pinned ? "is-seen" : "", row.live ? "is-live" : ""].filter(Boolean).join(" ");
   const textHtml = body.trim()
     ? `<div class="fd-body"><div class="fd-text">${open ? linkDetails(renderMarkdown(body), row, h.details) : escapeHtml(plain)}</div></div>`
     : "";
@@ -292,11 +295,11 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const topicKind = row.topicKind ?? topicKindOf(row);
   // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
   return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
-    + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${reply}${act}</span></span></div>`
+    + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${more}${act}</span></span></div>`
     + `${midHtml(textHtml)}${updatesHtml(row, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(row, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${drafts}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`
       + `<div class="fd-ctx-w"><div class="fd-ctx-in">${ctxOpen ? ctxBodyHtml(row, h.ctx.get(row.key), h) : ""}</div></div></div>`)
-    + `</div></div>`;
+    + `</div>${trayHtml(row)}</div>`;
 }
 
 /** The ordered list: rows with a day divider where the day changes, once the rows span days. */
@@ -309,12 +312,19 @@ export interface FeedListItem {
 export function listItems(rows: readonly FeedRow[], h: FeedHtmlCtx, spans: boolean): FeedListItem[] {
   const out: FeedListItem[] = [];
   let day = "";
+  let pinned = false;
   for (const row of rows) {
-    if (spans && row.at > 0) {
+    // The pinned cards come first (the model sorts them so) under their own header, not a day's.
+    if (row.pinned) {
+      if (!pinned) {
+        pinned = true;
+        out.push({ key: PINNED_KEY, html: pinnedHeaderHtml() });
+      }
+    } else if (spans && row.at > 0) {
       const label = dayLabel(row.at, h.now);
       if (label !== day) {
         day = label;
-        out.push({ key: `day:${label}`, html: `<div class="fd-item" data-fd-item="day:${escapeHtml(label)}" role="presentation"><div class="fd-day">${escapeHtml(label)}</div></div>` });
+        out.push({ key: `day:${label}`, html: dayHeaderHtml(label) });
       }
     }
     out.push({ key: row.key, html: rowHtml(row, h) });
@@ -333,11 +343,11 @@ export function runHtml(run: { count: number; failed: string | null }): string {
   return `<div class="fd-item" data-fd-item="run"><div class="fd-row mc-card fd-run" role="${run.failed === null ? "status" : "alert"}" data-tone="${run.failed === null ? "primary" : "danger"}">${body}</div></div>`;
 }
 
-/** The header strip's content: the Feed | History tabs, and Recap & dismiss (dimmed with nothing to dismiss or while one runs;
- *  it belongs to the Feed tab, so it is `is-away` on History). */
-export function headHtml(tab: FeedTab, canRecap: boolean): string {
+/** The header strip's content: the Feed | History tabs, and Clear all (dimmed with nothing to clear; it belongs to the
+ *  Feed tab, so it is `is-away` on History). */
+export function headHtml(tab: FeedTab, canClear: boolean): string {
   return tabsHtml(tab)
-    + `<button type="button" class="fd-all${tab === "feed" ? "" : " is-away"}" data-act="fd-all" title="Recap these messages, then dismiss them"${canRecap ? "" : " disabled"}${tab === "feed" ? "" : " tabindex=\"-1\""}><i class="ph ph-list-checks"></i>Recap &amp; dismiss</button>`;
+    + `<button type="button" class="fd-all${tab === "feed" ? "" : " is-away"}" data-act="fd-all" title="Clear every card that is not pinned (Ctrl+Z brings them back)"${canClear ? "" : " disabled"}${tab === "feed" ? "" : " tabindex=\"-1\""}><i class="ph ph-broom"></i>Clear all</button>`;
 }
 
 /** The card's fixed frame: the header strip, the Feed's list and the History tab's, which waits `hidden`. */

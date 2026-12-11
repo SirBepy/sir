@@ -233,10 +233,26 @@ export async function installFeedMarks(
     };
     const core = w.__TAURI__.core;
     const orig = core.invoke;
-    const marks = { dismissed: { ...(o.dismissed ?? {}) } as Record<string, number>, restored: {} as Record<string, number>, seen: {} as Record<string, number> };
+    type Gone = { reason: string; at: number; batch: string | null };
+    const marks = {
+      dismissed: { ...(o.dismissed ?? {}) } as Record<string, number>, restored: {} as Record<string, number>, seen: {} as Record<string, number>,
+      pinned: {} as Record<string, number>, muted: {} as Record<string, number>, gone: {} as Record<string, Gone>,
+    };
     type Card = { key: string; settled: boolean };
     let recaps: Card[] = [];
-    const snapshot = () => ({ read: {}, threads: {}, questions: [], dismissed: { ...marks.dismissed }, restored: { ...marks.restored }, seen: { ...marks.seen }, recaps: [...recaps] });
+    const snapshot = () => ({ read: {}, threads: {}, questions: [], dismissed: { ...marks.dismissed }, restored: { ...marks.restored }, seen: { ...marks.seen }, pinned: { ...marks.pinned }, muted: { ...marks.muted }, gone: { ...marks.gone }, recaps: [...recaps] });
+    // The daemon's topic verbs (ask/answer_marks.rs): pin, mute and the Clear all batch.
+    const topic = (keys: string[], state: string, args: Record<string, unknown> | undefined): boolean => {
+      if (state === "pinned") keys.forEach((k) => { marks.pinned[k] ??= Date.now(); });
+      else if (state === "unpinned") keys.forEach((k) => { delete marks.pinned[k]; });
+      else if (state === "muted") keys.forEach((k) => { marks.muted[k] ??= Date.now(); });
+      else if (state === "unmuted") keys.forEach((k) => { delete marks.muted[k]; });
+      else if (state === "gone") keys.forEach((k) => { marks.gone[k] = { reason: String(args?.reason ?? "dismissed"), at: Date.now(), batch: (args?.batch as string | undefined) ?? null }; });
+      else if (state === "ungone") {
+        for (const [k, g] of Object.entries(marks.gone)) if (keys.includes(k) || (args?.batch && g.batch === args.batch)) delete marks.gone[k];
+      } else return false;
+      return true;
+    };
     const file = (keys: string[], state: string) => {
       // The daemon's `seen` verb: the newest time stands, and it is no dismissal.
       if (state === "seen") { for (const k of keys) marks.seen[k] = Math.max(marks.seen[k] ?? 0, Date.now()); return; }
@@ -269,7 +285,8 @@ export async function installFeedMarks(
       }
       if (cmd === "answers_state") return Promise.resolve(snapshot());
       if (cmd === "feed_mark") {
-        file((args?.keys as string[] | undefined) ?? [], args?.state as string);
+        const keys = (args?.keys as string[] | undefined) ?? [];
+        if (!topic(keys, args?.state as string, args)) file(keys, args?.state as string);
         return Promise.resolve(snapshot());
       }
       if (cmd === "feed_context") return Promise.resolve(o.context ?? { started_by: null, earlier: [], has_more: false });

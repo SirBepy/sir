@@ -46,6 +46,8 @@ beforeEach(() => {
       return maps();
     },
     async context() { return { started_by: null, earlier: [], has_more: false }; },
+    async clear() { return maps(); },
+    async unclear() { return maps(); },
     async recap(_sid, rows) {
       const one = { title: "One left", line: "", urgent: false, keys: rows.map((r) => r.key) };
       return db.settled ? { read: [], settled: [one] } : { read: [one], settled: [] };
@@ -131,6 +133,14 @@ function watchList(pane) {
   return log;
 }
 
+// The header button is Clear all since round 7; the recap still starts from a failed run's Try again (round 15 deletes it).
+function recapButton(pane) {
+  const b = document.createElement("button");
+  b.dataset.act = "fd-run-again";
+  pane.querySelector(".fd-host").appendChild(b);
+  return b;
+}
+
 describe("Feed motion", () => {
   it("dismissing the top row moves no other row: it leaves from its own place", async () => {
     const { pane } = mount(today());
@@ -170,7 +180,7 @@ describe("Feed motion", () => {
     expect(calls.every((c) => c.el === b || c.el === b.firstElementChild)).toBe(true);
   });
 
-  it("keeps the tabs and Recap & dismiss when a dismissed card reaches History", async () => {
+  it("keeps the tabs and Clear all when a dismissed card reaches History", async () => {
     const { pane } = mount(today());
     await ready(pane);
     const tabs = pane.querySelector(".fd-tabs");
@@ -231,7 +241,7 @@ describe("Feed motion", () => {
   it("opens the merged card as the recapped rows leave", async () => {
     const { pane } = mount(today());
     await ready(pane);
-    pane.querySelector(".fd-all").click();
+    recapButton(pane).click();
     await vi.waitFor(() => expect(order(pane).some((k) => k.startsWith("recap:"))).toBe(true), { timeout: 3000 });
     const card = item(pane, order(pane).find((k) => k.startsWith("recap:")));
     const opening = animsOf(card).find((c) => c.frames.some((f) => f.height === "0px"));
@@ -239,7 +249,7 @@ describe("Feed motion", () => {
     expect(opening.opts.delay).toBeGreaterThan(0);
   });
 
-  it("staggers Recap & dismiss and grows the empty note in as the rows go", async () => {
+  it("staggers Clear all and grows the empty note in as the rows go", async () => {
     // Everything already dealt with: no card is left to show.
     db.settled = true;
     const { pane } = mount(today());
@@ -252,6 +262,8 @@ describe("Feed motion", () => {
     expect(delays[1]).toBeGreaterThan(delays[0]);
     expect(delays[2]).toBeGreaterThan(delays[1]);
     expect(delays[2]).toBeLessThanOrEqual(250);
+    // The empty note arrives with the next draw, while the last rows are still closing.
+    await vi.waitFor(() => expect(item(pane, "empty")).not.toBeNull(), { timeout: 3000 });
     const empty = item(pane, "empty");
     expect(animsOf(empty).some((c) => c.frames.some((f) => f.height === "0px"))).toBe(true);
     await vi.waitFor(() => expect(order(pane)).toEqual(["empty"]), { timeout: 3000 });
@@ -288,7 +300,7 @@ describe("Feed motion", () => {
   it("lets an undone recap card go when the pointer leaves before the Feed derived again", async () => {
     const { pane } = mount(today());
     await ready(pane);
-    pane.querySelector(".fd-all").click();
+    recapButton(pane).click();
     await vi.waitFor(() => expect(order(pane)).toHaveLength(1), { timeout: 3000 });
     await vi.waitFor(() => expect(order(pane)[0]).toMatch(/^recap:/), { timeout: 3000 });
     const card = item(pane, order(pane)[0]);

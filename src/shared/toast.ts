@@ -44,10 +44,11 @@ function dismiss(toast: HTMLElement): void {
 /** Build, show, and auto-dismiss one toast in `#toastStack` (static host in
  * index.html, so every window that loads it - main, chats, schedule, detached
  * sessions - gets one). Every toast carries a close button, which never runs
- * `onClick`. No-op if the stack host isn't in the DOM. */
-export function showToast(text: string, opts?: ToastOptions): void {
+ * `onClick`. No-op if the stack host isn't in the DOM. Returns a function that
+ * closes this toast (a no-op when it is already gone). */
+export function showToast(text: string, opts?: ToastOptions): () => void {
   const stack = document.getElementById("toastStack");
-  if (!stack) return;
+  if (!stack) return () => {};
   const toast = document.createElement("div");
   toast.className = "toast";
   toast.setAttribute("role", "status");
@@ -77,4 +78,5 @@ export function showToast(text: string, opts?: ToastOptions): void {
   placeToastStack();
   afterPaint(() => toast.classList.add("show"));
   setTimeout(() => dismiss(toast), opts?.ttlMs ?? 5000);
+  return () => dismiss(toast);
 }

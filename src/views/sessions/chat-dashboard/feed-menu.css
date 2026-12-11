@@ -1,0 +1,176 @@
+/* Round 7 of the Feed cards (PLAN-topic-cards.md; frames v12-menu.png, muted-cleared-feed.png): the ⋯ menu,
+ * the PINNED header and the pin and bell marks, the touch swipe's tray, and the Clear all button. Theme
+ * tokens only; the pink is the one the History tab already uses (the themes have no pink token). */
+
+.fd-list {
+  --fd-pin: #f472b6;
+}
+
+/* ---- The PINNED header ---- */
+.fd-day-pin {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--fd-pin);
+}
+.fd-day-pin .ph-fill {
+  font-size: 11px;
+}
+
+/* ---- Marks on a card: a pink pin, a grey bell. They sit before the time and take their own width only. ---- */
+.fd-pin,
+.fd-muted {
+  flex: none;
+  font-size: 11px;
+}
+.fd-pin {
+  color: var(--fd-pin, #f472b6);
+}
+.fd-muted {
+  color: var(--color-text-muted);
+}
+
+/* ---- The ⋯ button next to the x: the same quiet hover button as .fd-act. ---- */
+.fd-more[aria-expanded="true"] {
+  opacity: 1;
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+}
+
+/* ---- The menu (session-ctx-menu.css supplies the frame). It fades in and settles a few pixels; no scale, since
+   position-dropdown measured its size. ---- */
+.fd-menu {
+  min-width: 190px;
+  opacity: 0;
+  translate: 0 -4px;
+  transition: opacity var(--motion-fast) var(--motion-ease), translate var(--motion-fast) var(--motion-ease);
+  outline: none;
+}
+.fd-menu.is-open {
+  opacity: 1;
+  translate: 0 0;
+}
+.fd-menu.is-closing {
+  pointer-events: none;
+}
+.fd-menu-item {
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+.fd-menu-item:active {
+  transform: scale(0.98);
+}
+.fd-menu-item:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  outline-offset: -2px;
+  background: var(--color-surface-alt);
+}
+.fd-menu-item.is-apart {
+  margin-top: 3px;
+  position: relative;
+}
+.fd-menu-item.is-apart::before {
+  content: "";
+  position: absolute;
+  inset: -3px 8px auto;
+  height: 1px;
+  background: var(--color-border);
+}
+.fd-menu-key {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+@media (max-width: 768px) {
+  /* A finger-sized row. */
+  .fd-menu-item {
+    min-height: 44px;
+  }
+  .fd-menu-key {
+    display: none;
+  }
+}
+
+/* ---- The swipe (feed-swipe.ts). The tray lies behind the row, on the item's right; the row moves by
+   --fd-sx as a `translate`, so the leave animation's own transform stays free. ---- */
+.fd-item {
+  position: relative;
+}
+.fd-item > .fd-row {
+  translate: var(--fd-sx, 0px) 0;
+}
+.fd-item.is-swiping > .fd-row {
+  cursor: grabbing;
+}
+/* The release hands its speed to the settle: --fd-settle is set per release. */
+.fd-item.is-settling > .fd-row {
+  transition: translate var(--fd-settle, 220ms) cubic-bezier(0.22, 1, 0.36, 1), background var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease),
+    opacity var(--motion-slow) var(--motion-ease);
+}
+/* Clipped only while swiping, so a card's focus ring is not cut at rest. */
+.fd-item.is-swipe-on {
+  overflow: clip;
+  border-radius: 10px;
+}
+@media (hover: none) {
+  /* A sideways drag is the swipe; the column still scrolls up and down. */
+  .fd-item > .fd-row {
+    touch-action: pan-y;
+  }
+}
+.fd-tray {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  visibility: hidden;
+  border-radius: 0 10px 10px 0;
+  overflow: hidden;
+}
+.fd-item.is-swipe-on > .fd-tray {
+  visibility: visible;
+}
+.fd-tray-b {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 66px;
+  padding: 0;
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease), filter var(--motion-fast) var(--motion-ease);
+}
+.fd-tray-b .ph {
+  font-size: 18px;
+}
+.fd-tray-b.is-danger {
+  background: color-mix(in srgb, var(--color-danger) 85%, var(--color-surface));
+  color: #fff;
+}
+.fd-tray-b:active {
+  filter: brightness(0.9);
+}
+
+/* ---- Clear all: the one bulk button. Its icon is the broom; the label is plain. ---- */
+.fd-all .ph {
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-menu,
+  .fd-menu-item,
+  .fd-item.is-settling > .fd-row {
+    transition-duration: 0.01ms;
+  }
+}

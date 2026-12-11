@@ -21,12 +21,25 @@ export interface FeedContextData {
   has_more: boolean;
 }
 
+/** One topic that left the Feed, as the daemon stores it (ask/answer_marks.rs `GoneMark`). */
+export interface FeedGone {
+  reason: string;
+  at: number;
+  batch: string | null;
+}
+
 /** What Joe dismissed or restored, as the daemon holds it per chat. */
 export interface FeedMarkMaps {
   dismissed: Record<string, number>;
   restored: Record<string, number>;
   /** Topic key to when Joe last opened or tapped the card (ms): what fades it (feed-seen.ts). */
   seen?: Record<string, number>;
+  /** Topic key to when Joe pinned it (ms): the card sits on top. */
+  pinned?: Record<string, number>;
+  /** Topic key to when Joe muted it (ms): its news stays out of the Feed, a question or a blocker still comes. */
+  muted?: Record<string, number>;
+  /** Topic key to why and when it left the Feed (a Clear all carries its undo batch). */
+  gone?: Record<string, FeedGone>;
   /** The cards of the chat's recaps. */
   recaps?: FeedRecapCard[];
 }
@@ -59,7 +72,11 @@ export interface FeedRecap {
 
 export interface FeedApi {
   load(sessionId: string, opts?: CallOptions): Promise<FeedMarkMaps>;
-  mark(sessionId: string, keys: string[], state: "dismissed" | "restored" | "seen"): Promise<FeedMarkMaps>;
+  mark(sessionId: string, keys: string[], state: "dismissed" | "restored" | "seen" | "pinned" | "unpinned" | "muted" | "unmuted"): Promise<FeedMarkMaps>;
+  /** Clear all: the topics leave the Feed as one undo batch (`feed_mark` `gone`, reason `cleared_all`). */
+  clear(sessionId: string, keys: string[], batch: string): Promise<FeedMarkMaps>;
+  /** Brings topics back: by key (a Restore from History) and/or every topic of an undo batch. */
+  unclear(sessionId: string, keys: string[], batch: string | null): Promise<FeedMarkMaps>;
   context(sessionId: string, key: string, before: number, limit: number): Promise<FeedContextData>;
   recap(sessionId: string, rows: FeedRecapRow[]): Promise<FeedRecap>;
   /** Stores a recap's cards and dismisses `keys`, or (`undo`) drops the cards and restores them. */
@@ -101,7 +118,12 @@ export function normaliseMarks(raw: unknown): FeedMarkMaps {
         }]
       : [],
   );
-  return { dismissed: map(s.dismissed), restored: map(s.restored), seen: map(s.seen), recaps };
+  const gone: Record<string, FeedGone> = {};
+  const rawGone = s.gone && typeof s.gone === "object" && !Array.isArray(s.gone) ? (s.gone as Record<string, Partial<FeedGone> | null>) : {};
+  for (const [k, g] of Object.entries(rawGone)) {
+    if (g && typeof g === "object") gone[k] = { reason: String(g.reason ?? "dismissed"), at: Number(g.at ?? 0), batch: typeof g.batch === "string" ? g.batch : null };
+  }
+  return { dismissed: map(s.dismissed), restored: map(s.restored), seen: map(s.seen), pinned: map(s.pinned), muted: map(s.muted), gone, recaps };
 }
 
 export function normaliseContext(raw: unknown): FeedContextData {
@@ -137,6 +159,12 @@ const daemonApi: FeedApi = {
   },
   async mark(sessionId, keys, state) {
     return normaliseMarks(await invoke<unknown>("feed_mark", { sessionId, keys, state }));
+  },
+  async clear(sessionId, keys, batch) {
+    return normaliseMarks(await invoke<unknown>("feed_mark", { sessionId, keys, state: "gone", reason: "cleared_all", batch }));
+  },
+  async unclear(sessionId, keys, batch) {
+    return normaliseMarks(await invoke<unknown>("feed_mark", { sessionId, keys, state: "ungone", batch }));
   },
   async context(sessionId, key, before, limit) {
     return normaliseContext(await invoke<unknown>("feed_context", { sessionId, key, before, limit }));

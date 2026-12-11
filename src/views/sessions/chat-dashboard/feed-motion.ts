@@ -63,9 +63,9 @@ function halt(item: HTMLElement): void {
   if (item.firstElementChild) stop(item.firstElementChild);
 }
 
-/** The exit: `swipe` for a row Joe dismissed, a fade for anything that leaves by itself. The item
- *  holds its final frame until the caller removes it. Returns how long that takes. */
-export function exitItem(item: HTMLElement, how: "swipe" | "fade", delay: number): number {
+/** The exit: `swipe` for a row Joe dismissed (to the right, `swipe-left` when a finger took it that way), a fade for
+ *  anything that leaves by itself. The item holds its final frame until the caller removes it. Returns how long that takes. */
+export function exitItem(item: HTMLElement, how: "swipe" | "swipe-left" | "fade", delay: number): number {
   const from = snapshot(item);
   halt(item);
   item.classList.remove("is-new", "is-entering");
@@ -75,10 +75,11 @@ export function exitItem(item: HTMLElement, how: "swipe" | "fade", delay: number
   }
   const inner = item.firstElementChild;
   if (inner) {
-    const duration = how === "swipe" ? SWIPE_MS : FADE_MS;
+    const swiped = how !== "fade";
+    const duration = swiped ? SWIPE_MS : FADE_MS;
     // The fade runs on its own gentler curve, or the row is invisible before it has visibly travelled.
     play(inner, [{ opacity: from.inner.opacity }, { opacity: 0 }], { duration, delay, easing: "ease", fill: "both" });
-    if (how === "swipe") play(inner, [{ transform: from.inner.transform }, { transform: "translateX(105%)" }], { duration, delay, fill: "both" });
+    if (swiped) play(inner, [{ transform: from.inner.transform }, { transform: `translateX(${how === "swipe-left" ? "-105%" : "105%"})` }], { duration, delay, fill: "both" });
   }
   play(item, [{ height: `${from.height}px`, marginBottom: from.margin }, { height: "0px", marginBottom: `-${gapOf(item)}px` }],
     { duration: COLLAPSE_MS, delay: delay + COLLAPSE_DELAY_MS, fill: "both" });

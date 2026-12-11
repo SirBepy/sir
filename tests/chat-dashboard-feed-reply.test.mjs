@@ -89,13 +89,19 @@ function ownAndSubRows(r) {
   r.onSubCardFrame({ session_id: "chat-1", card: subAnswer });
 }
 
+// Reply lives in the card's ⋯ menu since round 7 (R still does the same from the card).
+function pressReply(row) {
+  row.querySelector(".fd-more").click();
+  document.querySelector('.fd-menu .fd-menu-item[data-id="reply"]').click();
+}
+
 describe("Feed reply", () => {
   it("quotes the row in the strip when Reply is clicked, and sends this chat's own row to this chat led by the quote", async () => {
     const onSend = vi.fn(async () => {});
     const { pane, r, composer } = mountPane(onSend);
     feed(r, [userEvent("go"), ...send({ kind: "answer", verdict: "It copies Shortcut's shape", text: "Same interface." }, "a1")]);
     await drawn(pane, 1);
-    row(pane, "a1").querySelector(".fd-reply").click();
+    pressReply(row(pane, "a1"));
     const strip = pane.querySelector(".composer-reply");
     expect(strip.hidden).toBe(false);
     expect(strip.querySelector(".composer-reply-v").textContent).toBe("It copies Shortcut's shape");
@@ -117,7 +123,7 @@ describe("Feed reply", () => {
     await drawn(pane, 2);
     const subRow = pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"]`);
     expect(subRow).not.toBeNull();
-    subRow.querySelector(".fd-reply").click();
+    pressReply(subRow);
     expect(pane.querySelector(".composer-reply-note").textContent).toBe("to phone-ime only");
     const ta = pane.querySelector(".composer-textarea");
     typeInto(ta, "also check the phone");
@@ -138,7 +144,7 @@ describe("Feed reply", () => {
     const { pane, r } = mountPane(onSend);
     ownAndSubRows(r);
     await drawn(pane, 2);
-    pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"] .fd-reply`).click();
+    pressReply(pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"]`));
     expect(pane.querySelector(".composer-reply-note").textContent).toBe("phone-ime is gone: to this chat");
     const ta = pane.querySelector(".composer-textarea");
     typeInto(ta, "who has this now?");
@@ -156,7 +162,7 @@ describe("Feed reply", () => {
       const { pane, r } = mountPane(onSend);
       ownAndSubRows(r);
       await drawn(pane, 2);
-      pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"] .fd-reply`).click();
+      pressReply(pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"]`));
       typeInto(pane.querySelector(".composer-textarea"), "hello");
       enter(pane.querySelector(".composer-textarea"));
       await vi.waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
@@ -170,7 +176,7 @@ describe("Feed reply", () => {
     ownAndSubRows(r);
     r.subCardPool.push({ id: "fin-1", ts: 6000, parent_id: "chat-1", kind: "finish", sub_id: "sub-1", sub_name: "phone-ime", verdict: "Done", text: "t", facts: { merged: true } });
     await drawn(pane, 2);
-    pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"] .fd-reply`).click();
+    pressReply(pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"]`));
     typeInto(pane.querySelector(".composer-textarea"), "after the merge");
     enter(pane.querySelector(".composer-textarea"));
     await vi.waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
@@ -185,7 +191,7 @@ describe("Feed reply", () => {
     const { pane, r } = mountPane(onSend);
     ownAndSubRows(r);
     await drawn(pane, 2);
-    pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"] .fd-reply`).click();
+    pressReply(pane.querySelector(`.fd-row[data-fd-key="${subAnswer.id}"]`));
     expect(pane.querySelector(".composer-reply-note").textContent).toBe("to phone-ime only");
     state.sessions = [liveSub({ ended_at: "2026-11-29T09:00:00Z" })];
     const ta = pane.querySelector(".composer-textarea");

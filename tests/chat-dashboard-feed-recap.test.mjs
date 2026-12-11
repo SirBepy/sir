@@ -101,7 +101,18 @@ const standing = (pane) => [...pane.querySelectorAll(".fd-item:not(.is-leaving) 
 const verdicts = (pane) => standing(pane).map((el) => el.querySelector(".fd-verdict").textContent);
 const card = (pane, title) => standing(pane).find((el) => el.querySelector(".fd-verdict").textContent === title);
 const run = (pane) => pane.querySelector(".fd-item:not(.is-leaving) > .fd-run");
-const button = (pane) => pane.querySelector(".fd-all");
+// Round 7 replaced the header's Recap & dismiss with Clear all; the recap itself still starts from a failed run's
+// Try again (`fd-run-again`, round 15 deletes the whole feature), so these tests press one of those.
+const button = (pane) => {
+  let b = pane.querySelector(".fd-host > [data-test-recap]");
+  if (!b) {
+    b = document.createElement("button");
+    b.dataset.act = "fd-run-again";
+    b.dataset.testRecap = "";
+    pane.querySelector(".fd-host").appendChild(b);
+  }
+  return b;
+};
 const until = (fn) => vi.waitFor(fn, { timeout: 3000 });
 
 const THREE = () => [
@@ -137,13 +148,11 @@ const undo = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { ke
 describe("Recap & dismiss", () => {
   it("reads the rows in the Feed first, then swaps them for the merged cards", async () => {
     const { pane } = await feed();
-    expect(button(pane).textContent).toBe("Recap & dismiss");
     const call = await press(pane);
     expect(call.sid).toBe("chat-1");
     expect(call.rows.map((r) => r.key).sort()).toEqual(["a1", "b1", "d1"]);
     expect(call.rows.find((r) => r.key === "a1")).toMatchObject({ from: "this chat", sub_id: null, verdict: "It copies Shortcut's shape", text: "Same interface, bold. More", more: "[Why] One engine." });
     await until(() => expect(run(pane).textContent).toContain("Reading 3 messages and your answers..."));
-    expect(button(pane).disabled).toBe(true);
     expect(db.kept).toEqual([]);
     expect(standing(pane)).toHaveLength(3);
 
@@ -441,11 +450,13 @@ describe("Recap & dismiss", () => {
     expect(kept.sources).toEqual([{ key: "a", writer, tone: "primary", kind: "other", verdict: "", text: "", at: 0, details: [] }]);
   });
 
-  it("is dimmed, not gone, with nothing to dismiss, and a row's x never recaps", async () => {
+  it("Clear all is dimmed, not gone, with nothing to clear, and a row's x never recaps", async () => {
     const { pane } = await feed();
-    expect(button(pane).disabled).toBe(false);
+    const all = pane.querySelector(".fd-all");
+    expect(all.textContent).toBe("Clear all");
+    expect(all.disabled).toBe(false);
     for (const key of ["a1", "d1", "b1"]) pane.querySelector(`.fd-row[data-fd-key="${key}"] .fd-x`).click();
-    await until(() => expect(button(pane).disabled).toBe(true));
+    await until(() => expect(pane.querySelector(".fd-all").disabled).toBe(true));
     expect(db.recaps).toEqual([]);
   });
 

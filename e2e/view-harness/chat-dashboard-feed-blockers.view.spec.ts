@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (round 7: the header button is Clear all, Reply moved into the ⋯ menu): the recap tests start the recap from a Try again button now, the hover test reads the ⋯, the rest is unchanged.
 // Reviewed 2026-12-11 (FeedRow gains an optional `muted`; blocker rules unchanged).
 // Reviewed 2026-12-10 (a sub's do_this, correction and finish your_move/not_done rows reach the Feed, handoff rows leave it): two new tests cover both, the others are unchanged and pass.
 // Reviewed 2026-12-08 (Recap & dismiss puts its merged cards into the Feed, no pop-up): the header test drives the button, the card, its messages and a reload, passing.
@@ -54,6 +55,16 @@ const IOS_CHAT = [
   ...tool(SEND, { kind: "do_this", verdict: "Allow flutter in the hook", text: "Add flutter to the allowed commands." }),
   ...tool(SEND, { kind: "blocker", verdict: "ipa build failed, nothing uploaded", text: "`flutter build ipa` fails at archive." }),
 ];
+
+/** The header button is Clear all since round 7; the recap (round 15 deletes it) still starts from a failed run's Try again. */
+async function runRecap(page: Page): Promise<void> {
+  await feed(page).evaluate((el) => {
+    const again = document.createElement("button");
+    again.dataset.act = "fd-run-again";
+    (el.querySelector(".fd-host") ?? el).appendChild(again);
+    again.click();
+  });
+}
 
 async function openChat(page: Page, events: unknown[] = IOS_CHAT, subCards: unknown[] = [], olderPages = false, recap?: unknown): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 860 });
@@ -119,7 +130,7 @@ test.describe("chat dashboard Feed blockers", () => {
     await expect(f.locator(".fd-row")).toHaveCount(0);
   });
 
-  test("Recap & dismiss is always on the header and swaps the rows for merged cards in the Feed", async ({ page }) => {
+  test("a recap swaps the rows for merged cards in the Feed, and Clear all is always on the header", async ({ page }) => {
     await openChat(page, IOS_CHAT, [], false, {
       read: [{ title: "The build still fails", line: "Archive stops at the same step, and the hook blocks flutter.", urgent: true, keys: ["*"] }],
       settled: [],
@@ -129,8 +140,8 @@ test.describe("chat dashboard Feed blockers", () => {
     const all = f.locator(".fd-all");
     await page.mouse.move(5, 5);
     await expect(all).toHaveCSS("opacity", "1");
-    await expect(all).toHaveText("Recap & dismiss");
-    await all.click();
+    await expect(all).toHaveText("Clear all");
+    await runRecap(page);
     await expect(verdicts(page)).toHaveText(["The build still fails"]);
     await expect(page.locator("#modal-host .fd-recap")).toHaveCount(0);
     const card = f.locator(".fd-row").first();
@@ -165,7 +176,7 @@ test.describe("chat dashboard Feed blockers", () => {
     });
     await page.setViewportSize({ width: 390, height: 800 });
     const f = feed(page);
-    await f.locator(".fd-all").click();
+    await runRecap(page);
     await expect(verdicts(page)).toHaveText(["The build still fails"]);
     await animationsDone(f);
     const card = f.locator(".fd-row").first();
@@ -198,7 +209,7 @@ test.describe("chat dashboard Feed blockers", () => {
   });
 
   // Joe, 2026-12-04: "theres a big indentation for the time" - hidden Reply and x kept their space.
-  test("the time sits at the row's right edge, and Reply and x take its place on hover or keyboard focus", async ({ page }) => {
+  test("the time sits at the row's right edge, and the ⋯ and x take its place on hover or keyboard focus", async ({ page }) => {
     await openChat(page);
     const row = feed(page).locator(".fd-row").first();
     const at = row.locator(".fd-at");
@@ -213,7 +224,7 @@ test.describe("chat dashboard Feed blockers", () => {
 
     await row.hover({ position: { x: 100, y: 12 } });
     await expect(at).toHaveCSS("opacity", "0");
-    await expect(row.locator(".fd-reply")).toHaveCSS("opacity", "1");
+    await expect(row.locator(".fd-more")).toHaveCSS("opacity", "1");
     await expect(row.locator(".fd-x")).toHaveCSS("opacity", "1");
     // Nothing moves, and x lands where the time ended.
     expect(await row.boundingBox()).toEqual(box);

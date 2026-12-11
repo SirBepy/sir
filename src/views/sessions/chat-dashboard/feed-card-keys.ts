@@ -22,7 +22,7 @@ function standingRows(list: HTMLElement | null): HTMLElement[] {
 }
 
 /** Focus to the next row still standing (or the one before), so Delete can be pressed again after a dismiss. */
-function focusNeighbour(list: HTMLElement | null, row: HTMLElement, up = false): void {
+export function focusNeighbour(list: HTMLElement | null, row: HTMLElement, up = false): void {
   const all = Array.from(list?.querySelectorAll<HTMLElement>(".fd-item > .fd-row[data-fd-key]") ?? []);
   const i = all.indexOf(row);
   const standing = new Set(standingRows(list));

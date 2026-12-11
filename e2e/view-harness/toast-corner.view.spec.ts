@@ -52,3 +52,4 @@ for (const [name, size] of [["desktop", { width: 1280, height: 780 }], ["phone",
 }
 
 // Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-11: Feed round 7 (the card menu, pins, swipe, Clear all, showToast's close handle) leaves this spec's contract as it is.

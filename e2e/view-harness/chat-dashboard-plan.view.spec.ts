@@ -276,3 +276,4 @@ test.describe("the Plan card across a chat's life", () => {
 // Reviewed 2026-12-11 (topic cards round 6: a card the user opened or tapped fades, a seen mark is written; this spec's contract still holds).
 
 // pc-1953: dashboard-model do_this rule rechecked, contract holds.
+// Reviewed 2026-12-11: Feed round 7 (the card menu, pins, swipe, Clear all, showToast's close handle) leaves this spec's contract as it is.

@@ -1062,7 +1062,8 @@ test.describe("@changelog-assets", () => {
     const feed = await openFeed165(page);
     const r = feed.locator(".fd-row", { has: page.locator(".fd-verdict", { hasText: "Add the Trello key" }) });
     await r.hover();
-    await r.locator(".fd-reply").click();
+    await r.locator(".fd-more").click();
+    await page.locator('.fd-menu .fd-menu-item[data-id="reply"]').click();
     const strip = page.locator("#session-pane .composer-reply");
     await expect(strip).toBeVisible();
     await page.keyboard.type("Done, key added");
