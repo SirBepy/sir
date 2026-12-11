@@ -383,6 +383,14 @@
     showSetupScreen();
   }
 
+  // The voice screen's Retry: ends the backoff wait now instead of at the next tick.
+  window.__ccRetryNow = () => {
+    if (!countdownResolve) return;
+    const resolve = countdownResolve;
+    clearRetryTimers();
+    resolve();
+  };
+
   // Shared driver for both boot-time paths (URL health check, iroh tunnel
   // start). attemptOnce resolves true once it has kicked off navigation
   // itself, false to keep retrying. Exponential backoff 2s/4s/8s/16s/30s,

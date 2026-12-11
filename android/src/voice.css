@@ -149,6 +149,10 @@ i[data-ph] svg {
   font-size: 22px;
 }
 
+#rec-list {
+  margin-left: auto;
+}
+
 .icon-btn:active {
   background: var(--surface);
 }
@@ -386,68 +390,6 @@ i[data-ph] svg {
   }
 }
 
-/* The connection, only when it is a problem: a pill above the bar, tap to edit, closable. */
-.pc-pill {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--nav-h) + 10px);
-  z-index: 13;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  max-width: min(360px, 92vw);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  animation: v-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.pc-pill[hidden] {
-  display: none;
-}
-
-.pc-pill button {
-  background: transparent;
-  color: var(--text-dim);
-  font-weight: 500;
-}
-
-.pc-pill-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 6px 0 14px;
-  font-size: 13px;
-  text-align: left;
-}
-
-.pc-pill-main span {
-  white-space: nowrap;
-}
-
-.pc-pill-main b {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--danger);
-}
-
-.pc-pill[data-pc="unpaired"] .pc-pill-main b {
-  background: var(--text-dim);
-}
-
-.pc-pill-x {
-  flex: none;
-  width: 44px;
-  min-height: 44px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  font-size: 16px;
-}
-
 /* The bottom bar: the Sir page's phone bar (src/shared/phone-nav.css), same sizes, look and slide. */
 .vnav {
   position: fixed;
@@ -537,5 +479,56 @@ i[data-ph] svg {
 }
 
 .voice-toast[hidden] {
+  display: none;
+}
+
+/* The PC-offline bar: same footprint and slide as the bottom bar, which it replaces. */
+.pc-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pc-bar-text {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.pc-bar-text b {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.pc-bar[data-pc="unpaired"] .pc-bar-text b {
+  background: var(--text-dim);
+}
+
+.pc-bar-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.pc-bar-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.pc-bar-btn[hidden] {
   display: none;
 }

@@ -54,7 +54,6 @@
   <section id="voice-screen" class="voice-screen" hidden data-view="recorder">
     <div id="v-recorder" class="v-view">
       <header class="v-head">
-        <div class="brand"><span class="brand-dot"></span><h1>Sir</h1></div>
         <button type="button" id="rec-list" class="icon-btn" aria-label="Recordings"><i data-ph="list-bullets"></i></button>
       </header>
 
@@ -91,10 +90,13 @@
       <button type="button" class="vnav-btn" data-go="jarvis" aria-label="Jarvis"><i data-ph="user-sound"></i></button>
       <button type="button" class="vnav-btn" data-go="settings" aria-label="Settings"><i data-ph="gear"></i></button>
     </nav>
-    <!-- Shown only while the PC is not reachable; tap to edit the connection. -->
-    <div id="pc-pill" class="pc-pill" data-pc="offline" hidden>
-      <button type="button" id="home-edit" class="pc-pill-main"><b></b><span></span></button>
-      <button type="button" id="pc-pill-x" class="pc-pill-x" aria-label="Dismiss"><i data-ph="x"></i></button>
+    <!-- Takes the bottom bar's place while the PC is not reachable (offline or never paired). -->
+    <div id="pc-bar" class="vnav pc-bar" data-pc="offline" role="status">
+      <p class="pc-bar-text"><b></b><span></span></p>
+      <div class="pc-bar-actions">
+        <button type="button" id="pc-retry" class="pc-bar-btn">Retry</button>
+        <button type="button" id="home-edit" class="pc-bar-btn">Edit connection</button>
+      </div>
     </div>
     <p id="voice-toast" class="voice-toast" role="status" hidden></p>
   </section>

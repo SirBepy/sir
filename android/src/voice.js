@@ -22,7 +22,7 @@
 
   let view = "recorder";
   let touched = false; // any tap on a voice screen: the handoff must not pull Joe off it
-  let pc = { status: "unpaired", retry: 0 };
+  let pc = { status: "connecting", retry: 0 };
   let pendingHandoff = null;
   let st = null; // last state()
   let rows = [];
@@ -85,9 +85,7 @@
     view = name === "list" ? "list" : "recorder";
     for (const [k, node] of Object.entries(views)) node.hidden = k !== view;
     screen.dataset.view = view;
-    // A sub screen has no bar: it slides away and comes back with the recorder.
-    nav.classList.toggle("is-open", view === "recorder");
-    nav.inert = view !== "recorder";
+    // A sub screen has no bar: it slides away and comes back with the recorder (paintPc).
     refresh();
   }
 
@@ -166,17 +164,20 @@
     return PC_TEXT[pc.status] || PC_TEXT.unpaired;
   }
 
-  // The connection is shown only when it is a problem: a pill above the bar that opens
-  // the connection editor, closable until the state changes.
-  let pillDismissed = "";
+  // The connection shows only when it is a problem, and then it takes the bottom bar's
+  // place: what is wrong, Retry, and the connection editor.
   function paintPc() {
-    const pill = el("pc-pill");
-    const show = (pc.status === "offline" || pc.status === "unpaired") && pillDismissed !== pc.status && view === "recorder";
-    pill.hidden = !show;
-    pill.dataset.pc = pc.status;
-    if (show) {
-      pill.querySelector("span").textContent = pc.status === "unpaired" ? "Not connected to a PC. Tap to connect" : `${pcLine()}. Tap to edit`;
-    }
+    const bar = el("pc-bar");
+    const down = pc.status === "offline" || pc.status === "unpaired";
+    const onRecorder = view === "recorder";
+    nav.classList.toggle("is-open", onRecorder && !down);
+    nav.inert = !(onRecorder && !down);
+    bar.classList.toggle("is-open", onRecorder && down);
+    bar.inert = !(onRecorder && down);
+    bar.dataset.pc = pc.status;
+    bar.querySelector(".pc-bar-text span").textContent = pcLine();
+    el("pc-retry").hidden = pc.status === "unpaired";
+    el("home-edit").textContent = pc.status === "unpaired" ? "Connect a PC" : "Edit connection";
   }
 
   function paintHome() {
@@ -323,9 +324,9 @@
   el("rec-btn").addEventListener("click", onRecButton);
   el("rec-list").addEventListener("click", () => showView("list"));
   el("list-back").addEventListener("click", () => showView("recorder"));
-  el("pc-pill-x").addEventListener("click", () => {
-    pillDismissed = pc.status;
-    paintPc();
+  el("pc-retry").addEventListener("click", () => {
+    touched = true;
+    if (typeof window.__ccRetryNow === "function") window.__ccRetryNow();
   });
   el("rec-dismiss").addEventListener("click", () => {
     call("dismissError");
