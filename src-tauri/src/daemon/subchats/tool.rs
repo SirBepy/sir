@@ -42,9 +42,11 @@ use std::time::Duration;
 
 mod view;
 mod send;
+mod held;
 mod remote;
 pub use view::*;
 pub(crate) use send::*;
+pub(crate) use held::*;
 pub(super) use remote::*;
 
 pub const SUB_CALLER_REFUSAL: &str = "A sub does not use the subchat tool: it manages subs, and you are one. Ask Joe on a card with ask_user_question, and end your job with finish_subchat.";
