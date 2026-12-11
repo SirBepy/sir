@@ -9,7 +9,7 @@ const LAST_SEEN_KEY = "lastSeenAppVersion";
 const TTL_MS = 10000;
 
 function releaseUrl(version: string): string {
-  return `https://github.com/SirBepy/claude_conductor/releases/tag/tauri-v${version}`;
+  return `https://github.com/SirBepy/sir/releases/tag/tauri-v${version}`;
 }
 
 function openChangelog(version: string): void {

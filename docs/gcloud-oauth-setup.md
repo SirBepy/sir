@@ -21,7 +21,7 @@ Both need an active `gcloud auth login`, which is a browser sign-in only the acc
 
 The script prints these URLs for the project it just made. Menu wording and the exact paths are from memory of Google's "Google Auth Platform" console and are UNVERIFIED: check them on first use and correct this note.
 
-1. **Branding (consent screen).** `https://console.cloud.google.com/auth/branding?project=<id>`. Type: app name, user support email, homepage URL, privacy policy URL (this project's is `https://sirbepy.github.io/claude_conductor/privacy-policy.html`), developer contact email. The homepage and privacy URLs are required before publishing a production app.
+1. **Branding (consent screen).** `https://console.cloud.google.com/auth/branding?project=<id>`. Type: app name, user support email, homepage URL, privacy policy URL (this project's is `https://sirbepy.github.io/sir/privacy-policy.html`), developer contact email. The homepage and privacy URLs are required before publishing a production app.
 2. **Audience.** `.../auth/audience?project=<id>`. Choose External, add test users while in Testing, and press "Publish app" to leave Testing (refresh tokens of a Testing app expire after 7 days).
 3. **Create the OAuth client.** `.../auth/clients?project=<id>`, Create client. Pick Desktop app, or Web application and add its redirect URIs. In the dialog press "Download JSON": the client secret may be visible only at that moment.
 4. **Hand the JSON to the script**, which moves the values without printing them:

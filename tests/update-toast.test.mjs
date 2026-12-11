@@ -39,7 +39,7 @@ describe("setupUpdateToast", () => {
     expect(text).toBe("Updated to v0.2.200, restart to apply");
     opts.onClick();
     expect(h.openExternal).toHaveBeenCalledWith(
-      "https://github.com/SirBepy/claude_conductor/releases/tag/tauri-v0.2.200",
+      "https://github.com/SirBepy/sir/releases/tag/tauri-v0.2.200",
     );
   });
 

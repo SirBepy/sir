@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/SirBepy/claude_conductor/releases/latest"><img src="docs/readme/banner.png" alt="Sir: one cockpit for every Claude Code session" width="100%"></a>
+  <a href="https://github.com/SirBepy/sir/releases/latest"><img src="docs/readme/banner.png" alt="Sir: one cockpit for every Claude Code session" width="100%"></a>
 </p>
 
 <p align="center">
@@ -7,19 +7,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SirBepy/claude_conductor/releases/latest">Download</a> ·
+  <a href="https://github.com/SirBepy/sir/releases/latest">Download</a> ·
   <a href="#-features">Features</a> ·
   <a href="#-screenshots">Screenshots</a> ·
   <a href="#-guides">Guides</a> ·
-  <a href="https://sirbepy.github.io/claude_conductor/privacy-policy.html">Privacy</a>
+  <a href="https://sirbepy.github.io/sir/privacy-policy.html">Privacy</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/SirBepy/claude_conductor/releases/latest"><img src="https://img.shields.io/github/package-json/v/SirBepy/claude_conductor?style=for-the-badge&color=9d7dfc&labelColor=1e1d2b&label=version" alt="Version"></a>
-  <a href="https://github.com/SirBepy/claude_conductor/releases"><img src="https://img.shields.io/github/downloads/SirBepy/claude_conductor/total?style=for-the-badge&color=6e8fff&labelColor=1e1d2b" alt="Downloads"></a>
+  <a href="https://github.com/SirBepy/sir/releases/latest"><img src="https://img.shields.io/github/package-json/v/SirBepy/sir?style=for-the-badge&color=9d7dfc&labelColor=1e1d2b&label=version" alt="Version"></a>
+  <a href="https://github.com/SirBepy/sir/releases"><img src="https://img.shields.io/github/downloads/SirBepy/sir/total?style=for-the-badge&color=6e8fff&labelColor=1e1d2b" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white&labelColor=1e1d2b" alt="Tauri 2">
-  <a href="https://github.com/SirBepy/claude_conductor/commits/master"><img src="https://img.shields.io/github/last-commit/SirBepy/claude_conductor?style=for-the-badge&color=7af0c0&labelColor=1e1d2b" alt="Last commit"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/SirBepy/claude_conductor?style=for-the-badge&color=d97757&labelColor=1e1d2b" alt="MIT licence"></a>
+  <a href="https://github.com/SirBepy/sir/commits/master"><img src="https://img.shields.io/github/last-commit/SirBepy/sir?style=for-the-badge&color=7af0c0&labelColor=1e1d2b" alt="Last commit"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/SirBepy/sir?style=for-the-badge&color=d97757&labelColor=1e1d2b" alt="MIT licence"></a>
 </p>
 
 <p align="center">
@@ -145,9 +145,9 @@ flowchart LR
 ## 📦 Install
 
 <p>
-  <a href="https://github.com/SirBepy/claude_conductor/releases/latest"><img src="https://img.shields.io/badge/Windows-x64%20installer-0078D4?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCc+PHBhdGggZmlsbD0nd2hpdGUnIGQ9J00wIDBoMTF2MTFIMHpNMTMgMGgxMXYxMUgxM3pNMCAxM2gxMXYxMUgwek0xMyAxM2gxMXYxMUgxM3onLz48L3N2Zz4=&logoColor=white" alt="Windows"></a>
-  <a href="https://github.com/SirBepy/claude_conductor/releases/latest"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-1e1d2b?style=for-the-badge&logo=apple&logoColor=white" alt="macOS Apple Silicon"></a>
-  <a href="https://github.com/SirBepy/claude_conductor/releases"><img src="https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android"></a>
+  <a href="https://github.com/SirBepy/sir/releases/latest"><img src="https://img.shields.io/badge/Windows-x64%20installer-0078D4?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCc+PHBhdGggZmlsbD0nd2hpdGUnIGQ9J00wIDBoMTF2MTFIMHpNMTMgMGgxMXYxMUgxM3pNMCAxM2gxMXYxMUgwek0xMyAxM2gxMXYxMUgxM3onLz48L3N2Zz4=&logoColor=white" alt="Windows"></a>
+  <a href="https://github.com/SirBepy/sir/releases/latest"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-1e1d2b?style=for-the-badge&logo=apple&logoColor=white" alt="macOS Apple Silicon"></a>
+  <a href="https://github.com/SirBepy/sir/releases"><img src="https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android"></a>
 </p>
 
 | Platform | File | |
@@ -160,7 +160,7 @@ flowchart LR
 <details>
 <summary><b>Platform notes (macOS Gatekeeper, Linux, paused builds)</b></summary>
 
-Grab the latest build from the [Releases](https://github.com/SirBepy/claude_conductor/releases) page.
+Grab the latest build from the [Releases](https://github.com/SirBepy/sir/releases) page.
 
 All assets follow `Claude-Conductor_<version>_<os>_<arch>.<ext>`. Pick the row matching your machine.
 
