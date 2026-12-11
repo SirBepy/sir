@@ -68,17 +68,28 @@ fn git_ok(repo: &Path, args: &[&str]) -> Result<String, String> {
 /// Git with stderr kept, for the errors a caller shows (a bundle missing a
 /// prerequisite says so on stderr).
 fn git_verbose(repo: &Path, args: &[&str]) -> Result<String, String> {
-    let mut cmd = std::process::Command::new("git");
-    // `LC_ALL=C`: `import_file` reads git's English wording to tell a missing
-    // prerequisite from a broken bundle.
-    cmd.arg("-C").arg(repo).args(args).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
-    crate::util::process::hide_console(&mut cmd);
-    let out = cmd.output().map_err(|e| format!("could not run git: {e}"))?;
+    let out = git_output(repo, args, &[])?;
     if out.status.success() {
         Ok(text(&out.stdout))
     } else {
         Err(one_line(&text(&out.stderr), 300))
     }
+}
+
+/// The one place a machine-link git child is built: no prompts, English output, no
+/// console window, plus `extra_env` (`snapshot.rs` adds an author and an index file).
+/// Callers format their own error from the returned output, since each shows a
+/// different text.
+pub(super) fn git_output(repo: &Path, args: &[&str], extra_env: &[(&str, &std::ffi::OsStr)]) -> Result<std::process::Output, String> {
+    let mut cmd = std::process::Command::new("git");
+    // `LC_ALL=C`: `import_file` reads git's English wording to tell a missing
+    // prerequisite from a broken bundle.
+    cmd.arg("-C").arg(repo).args(args).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    crate::util::process::hide_console(&mut cmd);
+    cmd.output().map_err(|e| format!("could not run git: {e}"))
 }
 
 fn one_line(s: &str, max: usize) -> String {
@@ -185,10 +196,22 @@ fn make_bundle_capped(repo: &Path, tip: &str, exclude: Option<&str>, cap: usize)
             "{commits} commits would have to be sent, more than the {MAX_BUNDLE_COMMITS} a machine link carries at once. Fetch the project on the other machine first, then try again."
         ));
     }
-    let file = scratch_file(repo, "make")?;
+    bundle_of(repo, "make", &tip, Some(&exclude), cap)
+}
+
+/// Bundles `tip` (minus what `exclude` reaches) through a short-lived ref, which is
+/// removed again whether or not the bundle was made. `scratch_tag` names the scratch file.
+fn bundle_of(repo: &Path, scratch_tag: &str, tip: &str, exclude: Option<&str>, cap: usize) -> Result<Vec<u8>, String> {
+    let file = scratch_file(repo, scratch_tag)?;
     let name = format!("{BUNDLE_REF_PREFIX}{}", uuid::Uuid::new_v4().simple());
-    git_ok(repo, &["update-ref", &name, &tip])?;
-    let made = git_verbose(repo, &["bundle", "create", &file.to_string_lossy(), &name, &format!("^{exclude}")]);
+    git_ok(repo, &["update-ref", &name, tip])?;
+    let path = file.to_string_lossy();
+    let negated = exclude.map(|e| format!("^{e}"));
+    let mut args = vec!["bundle", "create", &*path, &name];
+    if let Some(n) = &negated {
+        args.push(n);
+    }
+    let made = git_verbose(repo, &args);
     let _ = git_ok(repo, &["update-ref", "-d", &name]);
     let result = made.and_then(|_| read_capped(&file, cap));
     let _ = std::fs::remove_file(&file);
@@ -203,14 +226,7 @@ pub fn make_snapshot_bundle(repo: &Path, commit: &str) -> Result<Vec<u8>, String
     if git_ok(repo, &["rev-list", "--parents", "--max-count=1", &commit])?.split_whitespace().count() != 1 {
         return Err("only a commit with no parent can be sent as a copy".to_string());
     }
-    let file = scratch_file(repo, "snapshot")?;
-    let name = format!("{BUNDLE_REF_PREFIX}{}", uuid::Uuid::new_v4().simple());
-    git_ok(repo, &["update-ref", &name, &commit])?;
-    let made = git_verbose(repo, &["bundle", "create", &file.to_string_lossy(), &name]);
-    let _ = git_ok(repo, &["update-ref", "-d", &name]);
-    let result = made.and_then(|_| read_capped(&file, MAX_BUNDLE_BYTES));
-    let _ = std::fs::remove_file(&file);
-    result
+    bundle_of(repo, "snapshot", &commit, None, MAX_BUNDLE_BYTES)
 }
 
 /// The bundle file's bytes, or the over-cap refusal decided from its size alone,
@@ -543,6 +559,22 @@ mod tests {
             assert!(pin_commit(&host, name, commit).is_err(), "{name} {commit}");
         }
         assert!(resolve_commit(&host, "refs/tags/v1").is_none());
+    }
+
+    #[test]
+    fn a_bundle_made_with_an_exclude_and_one_made_without_both_import() {
+        let (_h, home, _o, host) = home_and_host();
+        let base = resolve_commit(&home, "HEAD").unwrap();
+        let tip = commit(&home, "d.txt", "d\n");
+        let with_exclude = bundle_of(&home, "make", &tip, Some(&base), MAX_BUNDLE_BYTES).unwrap();
+        assert_eq!(import_bundle(&host, &with_exclude, "refs/cc-sub/ex/target").unwrap(), tip);
+
+        // The no-exclude door is the parentless snapshot commit.
+        let root = git_ok(&home, &["commit-tree", "-m", "copy", "HEAD^{tree}"]).unwrap();
+        let without = make_snapshot_bundle(&home, &root).unwrap();
+        let (_u, scratch) = unrelated_repo();
+        assert_eq!(import_bundle(&scratch, &without, "refs/cc-sub/snap/target").unwrap(), root);
+        assert!(git_ok(&home, &["for-each-ref", BUNDLE_REF_PREFIX]).unwrap().is_empty());
     }
 
     #[test]

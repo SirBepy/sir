@@ -11,7 +11,6 @@
 
 use super::git_sync;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// The most a copy may hold before compression, summed from the files on disk before git
 /// stores any of them, so a forgotten dataset is never written into the repository only to be
@@ -25,23 +24,19 @@ pub struct Snapshot {
 }
 
 fn git(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String> {
-    let mut cmd = Command::new("git");
-    cmd.arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        // A snapshot commit is nobody's work: a fixed name, so a machine with no git identity
-        // set up still makes one.
-        .env("GIT_AUTHOR_NAME", "Conductor")
-        .env("GIT_AUTHOR_EMAIL", "snapshot@localhost")
-        .env("GIT_COMMITTER_NAME", "Conductor")
-        .env("GIT_COMMITTER_EMAIL", "snapshot@localhost");
+    use std::ffi::OsStr;
+    // A snapshot commit is nobody's work: a fixed name, so a machine with no git identity
+    // set up still makes one.
+    let mut env: Vec<(&str, &OsStr)> = vec![
+        ("GIT_AUTHOR_NAME", OsStr::new("Conductor")),
+        ("GIT_AUTHOR_EMAIL", OsStr::new("snapshot@localhost")),
+        ("GIT_COMMITTER_NAME", OsStr::new("Conductor")),
+        ("GIT_COMMITTER_EMAIL", OsStr::new("snapshot@localhost")),
+    ];
     if let Some(index) = index {
-        cmd.env("GIT_INDEX_FILE", index);
+        env.push(("GIT_INDEX_FILE", index.as_os_str()));
     }
-    crate::util::process::hide_console(&mut cmd);
-    let out = cmd.output().map_err(|e| format!("could not run git: {e}"))?;
+    let out = git_sync::git_output(dir, args, &env)?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
