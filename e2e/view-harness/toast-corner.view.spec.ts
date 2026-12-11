@@ -50,3 +50,5 @@ for (const [name, size] of [["desktop", { width: 1280, height: 780 }], ["phone",
     await expect(toast).toHaveCount(0);
   });
 }
+
+// Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.

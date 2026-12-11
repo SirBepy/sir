@@ -1,6 +1,7 @@
 import { afterPaint } from "./after-paint";
 import "./toast.css";
 import { placeToastStack } from "./toast-place";
+import { prefersReducedMotion } from "./reduced-motion";
 
 interface ToastOptions {
   onClick?: () => void;
@@ -14,7 +15,7 @@ const LEAVE_MS = 200;
 function reflow(stack: Element, change: () => void): void {
   const was = new Map([...stack.children].map((el) => [el as HTMLElement, el.getBoundingClientRect().top]));
   change();
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  if (prefersReducedMotion()) return;
   for (const [el, top] of was) {
     const moved = el.isConnected ? top - el.getBoundingClientRect().top : 0;
     if (moved) {

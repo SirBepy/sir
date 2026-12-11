@@ -1,6 +1,8 @@
 // The chat card's slide tracks: how far one slide is, which one is in front, and the picture
 // slides' drag, which glides on after the pointer lets go and slows to a stop without snapping.
 
+import { prefersReducedMotion as reducedMotion } from "../../../shared/reduced-motion";
+
 /** The gap between slides (features-card.css), by track kind. */
 const GAP = { media: 10, questions: 16 } as const;
 /** Pointer travel under this is a click, not a drag (px). */
@@ -14,7 +16,7 @@ const RESTED_MS = 80;
 /** How far a drag past an end moves the slides, per pixel of pull. */
 const EDGE_GIVE = 0.3;
 
-export const reducedMotion = (): boolean => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export { reducedMotion };
 
 const isMedia = (track: HTMLElement): boolean => track.classList.contains("pf-track-media");
 

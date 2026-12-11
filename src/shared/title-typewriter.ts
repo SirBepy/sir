@@ -27,11 +27,9 @@ interface Run {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-const runs = new WeakMap<HTMLElement, Run>();
+import { prefersReducedMotion } from "./reduced-motion";
 
-function reducedMotion(): boolean {
-  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+const runs = new WeakMap<HTMLElement, Run>();
 
 function paint(el: HTMLElement, text: string): void {
   el.textContent = text || EMPTY_HOLD;
@@ -76,7 +74,7 @@ export function typeSwap(el: HTMLElement, next: string, opts: { from?: string; a
   // instances-changed fires constantly; an unchanged title must not rewrite the DOM.
   if (start === next && !prev && opts.from === undefined) return;
 
-  if (start === next || opts.animate === false || reducedMotion() || (start === "" && !prev)) {
+  if (start === next || opts.animate === false || prefersReducedMotion() || (start === "" && !prev)) {
     runs.delete(el);
     paint(el, next);
     return;

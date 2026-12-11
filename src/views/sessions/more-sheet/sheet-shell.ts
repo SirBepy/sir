@@ -5,6 +5,7 @@
 
 import { settlesOpen, trackVerticalDrag } from "./sheet-drag";
 import "./more-sheet.css";
+import { prefersReducedMotion } from "../../../shared/reduced-motion";
 
 const STIFFNESS = 420;
 const DAMPING = 2 * Math.sqrt(STIFFNESS);
@@ -80,7 +81,7 @@ export function createSheetShell(opts: SheetShellOpts): SheetShell {
         paint();
         if (!open) destroy();
       };
-      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+      if (prefersReducedMotion()) { done(); return; }
       // Without a finger's velocity the spring carries on from its current speed, so a tap mid-motion turns it round smoothly.
       if (velocity !== undefined) speed = velocity;
       let last = performance.now();

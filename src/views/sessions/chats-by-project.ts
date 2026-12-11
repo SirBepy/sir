@@ -14,6 +14,7 @@ import { registerOverlayBack } from "../../shared/back-button";
 import { hydrateProjectTechIcons } from "../../shared/projects";
 import { escapeHtml } from "../../shared/escape-html";
 import { state } from "./state";
+import { prefersReducedMotion } from "../../shared/reduced-motion";
 
 const SHOWN_PER_PROJECT = 4;
 const STATE_WORD = { asking: "asking you", working: "working", waiting: "waiting", idle: "not running" } as const;
@@ -137,7 +138,7 @@ function mountList(container: HTMLElement, close: () => void): void {
 /** Leaves a copy behind to fade out, since the menu itself is removed at once. */
 function fadeOut(menu: HTMLElement): void {
   if (!menu.animate) return;
-  const away = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "0 0" : "0 -6px";
+  const away = prefersReducedMotion() ? "0 0" : "0 -6px";
   const ghost = menu.cloneNode(true) as HTMLElement;
   ghost.className = "session-more-menu cbp-leaving";
   ghost.inert = true;

@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from "../../../shared/reduced-motion";
 // The AUQ card's minimize/expand state machine: the exit animation that plays
 // before the collapsed bar replaces the card, and the mid-exit reopen. Owns
 // only the exit-in-flight state; whether the card is minimized, and the render
@@ -40,7 +41,7 @@ export function createCollapseController(deps: CollapseControllerDeps): Collapse
     // to leaving the chat while the card is on its way down.
     if (collapsing) return true;
     const card = host.querySelector<HTMLElement>(".prompt-card");
-    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = prefersReducedMotion();
     const collapse = (): void => {
       setMinimized(true);
       render();

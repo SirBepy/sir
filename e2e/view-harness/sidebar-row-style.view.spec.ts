@@ -25,12 +25,12 @@
 import { test, expect } from "@playwright/test";
 import { SESSIONS_BASE_INVOKE, sessionInstance, mountView } from "./harness";
 
-// Drives the REAL sidebar, not markup strings: a "square" portrait can be
+// Drives the REAL sidebar, not markup strings: a "square" head can be
 // 46x59 while every screenshot still looks plausible, so the asserts below
 // measure rendered boxes.
 //
-// Todo 604: Classic deleted, Portrait won. This spec now covers Portrait
-// only - the old Classic-vs-Portrait comparison tests are gone.
+// The Classic style is deleted. This spec covers the one head style; the old
+// Classic comparison tests are gone.
 
 function instance(over: Parameters<typeof sessionInstance>[0] = {}) {
   return sessionInstance({
@@ -87,10 +87,10 @@ test.describe("view-harness / chat row style", () => {
         return { x: Math.round((r.left + r.width / 2) * 100) / 100, y: Math.round((r.top + r.height / 2) * 100) / 100 };
       };
       const face = rect(".chat-head-face");
-      const portrait = li.querySelector(".chat-head-portrait")!;
+      const picture = li.querySelector(".chat-head-portrait")!;
       return {
         w: Math.round(face.width), h: Math.round(face.height),
-        portraitRadius: getComputedStyle(portrait).borderRadius,
+        pictureRadius: getComputedStyle(picture).borderRadius,
         rings: li.querySelectorAll(".avatar-ring").length,
         faceMid: mid(".chat-head-face"), badge: mid(".chat-head-badge"),
       };
@@ -98,7 +98,7 @@ test.describe("view-harness / chat row style", () => {
 
     // Circle, not square-with-corners: the face is a bounding-box square and the picture resolves full-round.
     expect(box.w).toBe(box.h);
-    expect(box.portraitRadius).toBe("50%");
+    expect(box.pictureRadius).toBe("50%");
     // A head draws no status ring over its face.
     expect(box.rings).toBe(0);
     // The badge sits on the bottom edge, left of the face's centre.
@@ -115,7 +115,7 @@ test.describe("view-harness / chat row style", () => {
     await expect(row.locator(".avatar-status-dot")).toHaveCount(0);
 
     // needs-attention/rate-limited no longer paint a left-edge box-shadow/::before
-    // on portrait rows.
+    // on head rows.
     const stripes = await row.evaluate((li) => {
       const s = getComputedStyle(li);
       const before = getComputedStyle(li, "::before");

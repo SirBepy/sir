@@ -109,3 +109,5 @@ test.describe("view-harness / chats by project", () => {
     await expect(page.locator(".msheet")).toHaveAttribute("data-state", "open");
   });
 });
+
+// Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
