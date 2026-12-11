@@ -24,6 +24,9 @@ export class RodgeDraftEditor {
   private error: string | null = null;
   private saving: Promise<boolean> | null = null;
   private destroyed = false;
+  private base = "";
+  /** A Back whose save failed keeps the card; the next Back, with nothing typed in between, leaves it. */
+  private discardNext = false;
 
   constructor(private root: HTMLElement, private pointer: RodgeDraftPointer, private deps: RodgeEditorDeps) {
     this.root.addEventListener("click", this.onClick);
@@ -59,7 +62,7 @@ export class RodgeDraftEditor {
 
   private dirty(): boolean {
     const t = this.textEl();
-    return !!t && !!this.draft && t.value !== this.draft.text;
+    return !!t && !!this.draft && t.value !== this.base;
   }
 
   private render(): void {
@@ -92,7 +95,10 @@ export class RodgeDraftEditor {
         : "") +
       `<textarea class="dr-rodge-text" spellcheck="true" aria-label="Draft text"${d.lossy ? " readonly" : ""}></textarea>`;
     // The value is set as a property, never spliced into markup: the text is untrusted.
-    this.textEl()!.value = d.text;
+    const box = this.textEl()!;
+    box.value = d.text;
+    // The box's own reading of the text (it folds CRLF to LF) is the baseline, so an untouched draft is never dirty.
+    this.base = box.value;
   }
 
   private syncSave(): void {
@@ -127,21 +133,24 @@ export class RodgeDraftEditor {
         if (!this.destroyed) {
           // What was typed while the write was in flight stays in the box; only what Gmail now holds is
           // taken as the saved baseline.
-          const box = this.textEl();
-          const typed = box?.value ?? text;
-          const keep = box && { focus: document.activeElement === box, a: box.selectionStart, b: box.selectionEnd, top: box.scrollTop };
+          let fresh: RodgeDraftDetail;
           try {
-            this.draft = await invoke<RodgeDraftDetail>("rodge_draft_read", { id: d.id });
+            fresh = await invoke<RodgeDraftDetail>("rodge_draft_read", { id: d.id });
             showToast("Saved to your Gmail Drafts.");
           } catch (err) {
             // The write landed; only the read-back failed.
-            this.draft = { ...d, text };
+            fresh = { ...d, text };
             showToast(`Saved, but it could not be read back: ${reason(err)}`);
           }
           if (!this.destroyed) {
+            // Taken after the read-back, so typing during the whole round trip is kept.
+            const box = this.textEl();
+            const typed = box?.value ?? text;
+            const keep = box && { focus: document.activeElement === box, a: box.selectionStart, b: box.selectionEnd, top: box.scrollTop };
+            this.draft = fresh;
             this.render();
             const el = this.textEl();
-            if (el && typed !== text) el.value = typed;
+            if (el && typed !== this.base) el.value = typed;
             if (el && keep?.focus) {
               el.focus();
               el.setSelectionRange(keep.a, keep.b);
@@ -160,7 +169,10 @@ export class RodgeDraftEditor {
     return run;
   }
 
-  private onInput = (): void => this.syncSave();
+  private onInput = (): void => {
+    this.discardNext = false;
+    this.syncSave();
+  };
 
   private onKeydown = (ev: KeyboardEvent): void => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
@@ -172,12 +184,22 @@ export class RodgeDraftEditor {
   private onClick = (ev: MouseEvent): void => {
     const el = ev.target as HTMLElement;
     if (el.closest("[data-back]")) {
-      // A failed save keeps the card open, so the words are never lost on the way out.
+      // A failed save keeps the card open, so the words are never lost on the way out; pressing Back again
+      // (nothing typed since) is the way to give them up, for a draft Gmail no longer has or one emptied on purpose.
+      if (this.discardNext) {
+        this.deps.onBack();
+        return;
+      }
       void (async () => {
         let ok = await this.save();
         // Words typed while a save was running need their own save.
         if (ok && !this.destroyed && this.dirty()) ok = await this.save();
-        if (ok && !this.destroyed) this.deps.onBack();
+        if (this.destroyed) return;
+        if (ok) this.deps.onBack();
+        else {
+          this.discardNext = true;
+          showToast("Not saved. Press Back again to leave without saving.");
+        }
       })();
       return;
     }

@@ -140,6 +140,22 @@ test("Back saves an unsaved edit before leaving the card", async ({ page }) => {
   expect(await page.evaluate(() => (window as any).__rodge.updates)).toEqual([{ id: REPLY_ID, text: "Kratko." }]);
 });
 
+test("a Back whose save fails keeps the card, a second Back leaves it", async ({ page }) => {
+  const panel = await mountPanel(page);
+  await panel.locator(".dr-rodge").first().click();
+  await panel.locator(".dr-rodge-text").fill("Nesto.");
+  await page.evaluate(() => {
+    const tauri = (window as any).__TAURI__;
+    const prev = tauri.core.invoke;
+    tauri.core.invoke = (cmd: string, args: any) =>
+      cmd === "rodge_draft_update" ? Promise.reject(new Error("rodge answered HTTP 404")) : prev(cmd, args);
+  });
+  await panel.locator("[data-back]").click();
+  await expect(panel.locator(".dr-rodge-text")).toHaveValue("Nesto.");
+  await panel.locator("[data-back]").click();
+  await expect(panel.locator(".dr-rodge")).toHaveCount(2);
+});
+
 test("an open card with unsaved typing survives a list refresh that fails", async ({ page }) => {
   const panel = await mountPanel(page);
   await panel.locator(".dr-rodge").first().click();
