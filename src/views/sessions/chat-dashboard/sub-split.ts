@@ -36,6 +36,7 @@ export class SubSplit {
     if (!sub) return;
     if (!sheet.canSplit()) {
       this.deps.rows()?.setSelected(null);
+      sheet.close();
       this.deps.openSub(sub.id);
       return;
     }
@@ -80,6 +81,12 @@ export class SubSplit {
   /** The sub list moved: the pane's header and status line follow it. */
   sync(subs: readonly SubCardItem[]): void {
     this.subs = subs;
+    // A sub that left the list (merged, dropped) has no row to close it from: the pane goes with it.
+    const open = this.pane.subId;
+    if (open && this.deps.sheet.isSplit && !subs.some((s) => s.id === open)) {
+      this.deps.sheet.setSplit(false);
+      return;
+    }
     this.pane.sync(subs);
   }
 

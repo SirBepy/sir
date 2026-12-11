@@ -178,7 +178,11 @@ export class ChatSheet {
     this.dock.toggleAttribute("data-split", on);
     this.deps.pane.toggleAttribute(SHEET_SPLIT_ATTR, on);
     if (on) this.subHost.removeAttribute("inert");
-    else this.subHost.setAttribute("inert", "");
+    else {
+      // `inert` would drop focus held in the sub's box to the body, where the next Escape closes the sheet.
+      if (this.subHost.contains(document.activeElement)) this.focusChatBox();
+      this.subHost.setAttribute("inert", "");
+    }
     if (pinned) {
       const hold = (): void => {
         if (this.disposed || Date.now() > this.holdPinUntil) return;
@@ -190,6 +194,12 @@ export class ChatSheet {
     this.deps.onSplit?.(on);
   }
 
+  /** The chat's own message box: the sub pane's box (inside the dock) carries the same class. */
+  private focusChatBox(): void {
+    const own = Array.from(this.deps.pane.querySelectorAll<HTMLElement>(".composer-textarea")).find((el) => !this.dock.contains(el));
+    own?.focus({ preventScroll: true });
+  }
+
   close(): void {
     if (!this.opened) return;
     this.setSplit(false);
@@ -197,7 +207,7 @@ export class ChatSheet {
     cancelAnimationFrame(this.frame);
     // Focus inside the panel would be dropped by `inert`; the draft box gets it instead.
     if (this.panel.contains(document.activeElement)) {
-      this.deps.pane.querySelector<HTMLElement>(".composer-textarea")?.focus({ preventScroll: true });
+      this.focusChatBox();
     }
     this.panel.setAttribute("inert", "");
     delete this.dock.dataset.open;

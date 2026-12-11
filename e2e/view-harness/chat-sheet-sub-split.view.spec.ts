@@ -164,6 +164,29 @@ test.describe("chat sheet / the sub split", () => {
     await expect(page.locator("#session-pane[data-sheet-open]")).toHaveCount(0);
   });
 
+  test("shutting the pane hands focus back to the chat's own box, never the body or the sub's box", async ({ page }) => {
+    await open(page);
+    const ownBox = () => page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return !!a && a.matches(".composer-textarea") && !a.closest(".cs-sub");
+    });
+    await rows(page).nth(2).click();
+    await expect(sub(page)).toBeVisible();
+    await sub(page).locator(".sbp-box .composer-textarea").focus();
+    await page.keyboard.press("Escape");
+    await expect(split(page)).toHaveCount(0);
+    expect(await ownBox()).toBe(true);
+    await rows(page).nth(0).click();
+    await expect(sub(page)).toBeVisible();
+    await sub(page).locator(".sbp-x").click();
+    await expect(split(page)).toHaveCount(0);
+    expect(await ownBox()).toBe(true);
+    // The sheet is still open, and the next Escape closes it.
+    await expect(page.locator("#session-pane[data-sheet-open]")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#session-pane[data-sheet-open]")).toHaveCount(0);
+  });
+
   test("closing the sheet closes the pane first; a re-open starts with no pane", async ({ page }) => {
     await open(page);
     await rows(page).nth(0).click();
