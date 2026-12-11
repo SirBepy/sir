@@ -9,6 +9,7 @@ import { renderGroupSources } from "./group-source";
 import { refreshRepoGroups } from "../../../../shared/repo-groups";
 import { renderPaymentGroupRow } from "./payment-group-row";
 import "./project-settings.css";
+import { APP_NAME } from "../../../../shared/app-name";
 
 /** Fills a popup body or the dashboard page's rail with the project's settings
  *  (model and effort, account, tickets, browser, connectors, MCP servers, broker
@@ -92,7 +93,7 @@ function template() {
         <div class="ps-field" id="mcpServersControl"></div>
       </div>
       <div class="ps-group">
-        <div class="ps-group-title" title="Which API services (Shortcut, Linear, Figma ...) this project's chats may call through Conductor, which keeps the tokens out of the chat.">Broker services<span class="ps-src" data-src="broker_services"></span></div>
+        <div class="ps-group-title" title="Which API services (Shortcut, Linear, Figma ...) this project's chats may call through ${APP_NAME}, which keeps the tokens out of the chat.">Broker services<span class="ps-src" data-src="broker_services"></span></div>
         <div class="ps-field" id="brokerServicesControl"></div>
       </div>
       <div class="ps-group">

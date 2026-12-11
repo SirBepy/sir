@@ -167,3 +167,4 @@ test.describe("view-harness / pairing shell", () => {
     await expect(page.locator("#server-url")).toHaveValue("");
   });
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

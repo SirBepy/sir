@@ -379,7 +379,7 @@ test.describe("view-harness / Accounts & models", () => {
 });
 
 test.describe("view-harness / Accounts & models: provider figures", () => {
-  test("an Endpoint row shows what its provider says is left and the tokens Conductor counted, a plan row shows neither", async ({ page }) => {
+  test("an Endpoint row shows what its provider says is left and the tokens Sir counted, a plan row shows neither", async ({ page }) => {
     await mount(page, ROUTING, [SUB, CREDIT, KIMI, DEEPSEEK], {
       usage: {
         "acct-ds": usage("acct-ds", "deepseek", { balances: [{ currency: "USD", amount: 12.4 }], available: true }),
@@ -390,8 +390,8 @@ test.describe("view-harness / Accounts & models: provider figures", () => {
     const ds = usageSlot(page, "acct-ds");
     await expect(ds.locator(".mp-usage-fig")).toHaveText("$12.40 left");
     await expect(ds.locator(".mp-usage-fig")).toHaveClass(/\bis-ok\b/);
-    await expect(ds.locator(".mp-usage-tok")).toHaveText("1.8M tokens via Conductor this week");
-    await expect(ds.locator(".mp-usage-tok")).toHaveAttribute("title", /Usage outside Conductor is not included/);
+    await expect(ds.locator(".mp-usage-tok")).toHaveText("1.8M tokens via Sir this week");
+    await expect(ds.locator(".mp-usage-tok")).toHaveAttribute("title", /Usage outside Sir is not included/);
     await expect(ds.locator(".mp-usage-pill")).toHaveCount(0);
     const kimi = usageSlot(page, "acct-kimi");
     await expect(kimi.locator(".mp-usage-fig")).toContainText("5h 42%");

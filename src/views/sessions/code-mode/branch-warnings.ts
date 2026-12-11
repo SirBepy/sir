@@ -4,8 +4,9 @@
 // same repo.
 
 import type { Instance } from "../../../types/ipc.generated";
+import { APP_NAME } from "../../../shared/app-name";
 
-export const PEER_SESSION_WARNING = "Another Conductor session is active in this repo";
+export const PEER_SESSION_WARNING = `Another ${APP_NAME} session is active in this repo`;
 
 export function dirtyWarning(count: number): string | null {
   return count > 0 ? `${count} uncommitted file${count === 1 ? "" : "s"} will come with you` : null;

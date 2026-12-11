@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/SirBepy/claude_conductor/releases/latest"><img src="docs/readme/banner.png" alt="Claude Conductor: one cockpit for every Claude Code session" width="100%"></a>
+  <a href="https://github.com/SirBepy/claude_conductor/releases/latest"><img src="docs/readme/banner.png" alt="Sir: one cockpit for every Claude Code session" width="100%"></a>
 </p>
 
 <p align="center">
@@ -132,7 +132,7 @@ flowchart LR
   Phone["📱 Android app"] -- "iroh P2P" --> D
   Peer["🖥️ Paired machine"] <-- "iroh / URL" --> D
   subgraph PC["Your PC"]
-    App["🪟 Desktop app"] --- D(("Conductor<br/>daemon"))
+    App["🪟 Desktop app"] --- D(("Sir<br/>daemon"))
     D --- C["⚡ claude × N"]
   end
   D -- "usage API" --> AI["claude.ai"]
@@ -179,9 +179,9 @@ Download the `.dmg` matching your architecture:
 - Apple Silicon (M1/M2/M3/M4): `Claude-Conductor_<version>_macos_arm64.dmg`
 - Intel: `Claude-Conductor_<version>_macos_x64.dmg` (paused, build from source)
 
-Mount the DMG and drag **Claude Conductor** to Applications.
+Mount the DMG and drag **Sir** to Applications.
 
-**First launch (unsigned build workaround):** The app is not signed with an Apple Developer ID, so Gatekeeper refuses the normal double-click-open. Right-click **Claude Conductor** in Applications, choose **Open**, then confirm the "unidentified developer" prompt. Only needed once; subsequent launches and auto-updates work normally.
+**First launch (unsigned build workaround):** The app is not signed with an Apple Developer ID, so Gatekeeper refuses the normal double-click-open. Right-click **Sir** in Applications, choose **Open**, then confirm the "unidentified developer" prompt. Only needed once; subsequent launches and auto-updates work normally.
 
 ### Linux
 
@@ -252,7 +252,7 @@ Some sites, Google sign-in among them, refuse to sign in to a browser that is dr
 - **A normal window:** the browser opens as an ordinary Chrome window the first time a chat needs it, so you can sign in to Claude's accounts or finish a CAPTCHA or verification code a chat says it is stuck on. Minimize it when it is in the way. Chats are told to stop and message you at any such check, never to work around it.
 - **Requirements:** Chrome or Edge, and Node.js 20+ on PATH. The first browser call installs `@playwright/mcp` (pinned version, from a checked-in lockfile) into the app's data folder.
 - **Per chat:** each chat gets its own tab. The browser closes itself after 20 minutes unused.
-- **My browser, per chat:** instead of Claude's own Chrome, a chat can drive one of yours (Chrome, Edge or Brave) through the **Claude Conductor Browser Bridge** extension that ships with the app. Just tell the chat: "use my Brave", "use my Edge, Profile 1", "use your own browser". Only that chat switches; **Chats start on** in Settings sets where every chat begins, and the browser and profile folder rows there are what "my browser" falls back to. A chat's choice lasts until the app's background service restarts.
+- **My browser, per chat:** instead of Claude's own Chrome, a chat can drive one of yours (Chrome, Edge or Brave) through the **Sir Browser Bridge** extension that ships with the app. Just tell the chat: "use my Brave", "use my Edge, Profile 1", "use your own browser". Only that chat switches; **Chats start on** in Settings sets where every chat begins, and the browser and profile folder rows there are what "my browser" falls back to. A chat's choice lasts until the app's background service restarts.
   - **Several chats at once:** each chat works in a minimized window of its own in that browser and sees only its own tabs, so any number of chats can use your browser together, and you can keep working in your own windows meanwhile. A chat's window closes after 10 minutes without a browser call, or when the chat closes.
   - **Setup, once per browser profile:** the safest setup is a separate profile made for Claude, signed in only to the accounts you want it to use. In that profile open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the folder that Settings > Claude's browser > **Open folder** opens. Pairing is automatic: the app registers a native messaging host that only this extension can start, so there is no token to paste. Settings shows **Connected: Brave** once it is up. If the browser is closed when a chat needs it, the app starts it in the background without opening a window.
 - **A tab you already have open:** tell a chat "use my open tab" and it lists your open tabs (title and address only, never browser pages) and takes the one you name, without moving, raising or reloading it. A chat never closes an adopted tab: closing it or ending the chat only lets go of it. This needs the extension at version 1.2.0 or newer, so after updating the app reload it once (`brave://extensions`, **Reload**).
@@ -298,7 +298,7 @@ Any preview can be published to claude.ai from the preview panel's **More option
 <details>
 <summary><b>📱 Android companion app</b></summary>
 
-A thin native shell (`android/`) that connects to a running desktop Conductor instance over the
+A thin native shell (`android/`) that connects to a running desktop Sir instance over the
 network - it does not run Claude Code itself, it just renders the same remote-control web UI the
 desktop serves.
 
@@ -326,7 +326,7 @@ While it connects, the phone shows "Reaching your PC…" and keeps retrying on i
 countdown - tap **Edit connection** to go back and change the address.
 
 **App lock.** The first time the app opens on a phone that has a screen lock, it asks whether to
-lock Conductor (recommended); the answer can be changed later on the phone under Settings > Remote
+lock Sir (recommended); the answer can be changed later on the phone under Settings > Remote
 access > App lock. With the lock on, the phone asks for its own fingerprint or screen-lock PIN every
 time the app starts, and again after ten minutes in the background (the same section sets it, from
 every time up to an hour; picking a photo or file from inside the app does not count as leaving). The app keeps loading behind the lock
@@ -343,7 +343,7 @@ Paired devices can be revoked any time from Settings > Remote access on the desk
 <details>
 <summary><b>🖥️ Multi-machine</b></summary>
 
-Run Conductor on two machines (say a Windows PC and a Mac), pair them once, and each app's chat
+Run Sir on two machines (say a Windows PC and a Mac), pair them once, and each app's chat
 list shows both machines' chats together. A chat hosted on the other machine gets that machine's
 icon after its project name (dimmed when that machine is offline) and opens, streams, and accepts messages
 like a local one: its history, question and permission cards, stop, model/effort switch,
@@ -384,7 +384,7 @@ and character voice packs and icons one machine has are copied to the other (a f
 there is never replaced and nothing is deleted). Paths, ports, accounts, projects, chat-to-character
 picks and how long history is kept stay on their own machine.
 
-**Transport.** Conductor reaches a paired machine over a direct URL when one was given at pairing,
+**Transport.** Sir reaches a paired machine over a direct URL when one was given at pairing,
 and over iroh (the same peer-to-peer tunnel the phone uses) otherwise - no port
 forwarding needed either way. Both daemons need to be running for the pairing to work; if the
 other machine goes down, its chats stay in the list but dim out until it's reachable again.

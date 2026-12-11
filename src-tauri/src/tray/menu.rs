@@ -34,7 +34,7 @@ pub fn setup(app: &AppHandle) -> Result<()> {
         .icon_as_template(false)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("Claude Conductor")
+        .tooltip(crate::util::APP_NAME)
         .on_menu_event(|app, event| {
             log::info!("tray: menu event {:?}", event.id.as_ref());
             match event.id.as_ref() {
@@ -227,8 +227,12 @@ pub fn render_tray_now(app: &AppHandle) {
     // Gaming mode's only indicator besides the tray menu's own check item
     // (quiet affordance, no badge/toast) - see the tray menu's own doc.
     let gaming_mode_on = *state.gaming_mode.lock().unwrap();
-    let tooltip = if gaming_mode_on { "Claude Conductor (Gaming mode on)" } else { "Claude Conductor" };
-    let _ = tray.set_tooltip(Some(tooltip));
+    let tooltip = if gaming_mode_on {
+        format!("{} (Gaming mode on)", crate::util::APP_NAME)
+    } else {
+        crate::util::APP_NAME.to_string()
+    };
+    let _ = tray.set_tooltip(Some(tooltip.as_str()));
 }
 
 /// Taskbar flash / dock bounce for a session that just transitioned into
@@ -284,7 +288,7 @@ fn build_menu(app: &AppHandle, settings: &Settings, update: &serde_json::Value) 
         )
         .build()?;
     let mut builder = MenuBuilder::new(app)
-        .item(&MenuItemBuilder::with_id("open-chats", "Open Claude Conductor").build(app)?)
+        .item(&MenuItemBuilder::with_id("open-chats", format!("Open {}", crate::util::APP_NAME)).build(app)?)
         .item(&MenuItemBuilder::with_id("open-jarvis", "Jarvis").build(app)?);
     // Hidden while a widget host draws our widget: that host owns the overlay
     // surface for as long as it stays connected.

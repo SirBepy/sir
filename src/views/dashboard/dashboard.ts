@@ -39,6 +39,7 @@ import { computeSafePacePct, fmtResetDisplay, SESSION_WINDOW_MS, WEEKLY_WINDOW_M
 import { observeWidgetLayout, rebalanceWidgets, widgetsGridHtml } from "./widget-layout";
 import type { WidgetLayoutHandle } from "./widget-layout";
 import { failedWidgetIds } from "./widgets/load-failed";
+import { APP_NAME } from "../../shared/app-name";
 
 let refreshBusy = false;
 let lastAutoPollMs = 0;
@@ -252,7 +253,7 @@ function template() {
         >
           <i class="ph ph-list"></i>
         </button>
-        <h2>Claude Conductor</h2>
+        <h2>${APP_NAME}</h2>
         <div class="menu-anchor">
           <button class="icon-btn" id="dashMoreBtn" title="More options">
             <i class="ph ph-dots-three-vertical"></i>

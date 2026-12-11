@@ -12,6 +12,7 @@ import { api } from "../../../../shared/api";
 import type { ApiKeyStatus } from "../../../../types/ipc.generated";
 import { settingsHeader } from "../../ui";
 import "./api-keys.css";
+import { APP_NAME } from "../../../../shared/app-name";
 
 function apiKeyRowHtml(k: ApiKeyStatus): string {
   return `
@@ -57,7 +58,7 @@ function template() {
       <div class="view-body">
         <div class="kit-section">
           <div class="kit-section-title">Tracker tokens</div>
-          <p class="api-keys-explainer">Tokens for the services Claude reads through Conductor. Chats never see them.</p>
+          <p class="api-keys-explainer">Tokens for the services Claude reads through ${APP_NAME}. Chats never see them.</p>
           <div id="apiKeysList" class="api-keys-list"></div>
         </div>
       </div>

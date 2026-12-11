@@ -16,6 +16,7 @@ import "./boot-progress.css";
 import { createLoadCopy, createLoadDial, paintLoadDial } from "./load-dial";
 import { activeLoad, aggregateSnapshot } from "./load-progress";
 import { isRemote } from "./transport";
+import { APP_NAME } from "./app-name";
 
 /** The RPC methods `initBoot`'s gate actually waits on over the remote
  *  transport. `fetchTokens` and `fetchUsage` are excluded deliberately: the
@@ -73,7 +74,7 @@ export function mountBootProgress(): BootProgressHandle {
     const brand = document.createElement("div");
     brand.className = "boot-brand";
     brand.innerHTML = '<i class="ph ph-broadcast"></i>';
-    brand.append(document.createTextNode("Claude Conductor"));
+    brand.append(document.createTextNode(APP_NAME));
 
     const dial = createLoadDial();
     const copy = createLoadCopy("Connecting to your desktop");

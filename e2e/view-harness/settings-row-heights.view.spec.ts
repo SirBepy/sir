@@ -98,3 +98,4 @@ test("settings index keeps the compact 36px nav rows", async ({ page }) => {
   expect(heights.length).toBeGreaterThan(5);
   for (const h of heights) expect(h).toBe(36);
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

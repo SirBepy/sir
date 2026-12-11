@@ -16,6 +16,7 @@ import "../../../../shared/modal.css";
 import "../../../../shared/api-key-modal.css";
 import "../../../../shared/billing-chip.css";
 import "./models-providers.css";
+import { APP_NAME } from "../../../../shared/app-name";
 
 interface FormSpec<T> {
   ariaLabel: string;
@@ -117,7 +118,7 @@ const KEY_FIELD = `
   <div class="field">
     <label for="mpm-key">API key</label>
     <input type="password" id="mpm-key" class="aikm-field" autocomplete="off" spellcheck="false" placeholder="Paste the key value">
-    <div class="mp-modal-hint"><i class="ph ph-lock-key"></i> Stored by Conductor, chats never see it.</div>
+    <div class="mp-modal-hint"><i class="ph ph-lock-key"></i> Stored by ${APP_NAME}, chats never see it.</div>
   </div>`;
 
 const AUTH_OPTIONS = (selected: EndpointAuth): string =>

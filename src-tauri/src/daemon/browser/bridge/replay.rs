@@ -24,7 +24,7 @@ pub const PARK_TRIES: u32 = 40;
 /// tab is open, so it must not read as a close, and the model must not open a
 /// second one.
 pub const PARKED_MESSAGE: &str = "BLOCKED ON JOE: a password manager or another extension has its menu open on this page, so the browser will not let \
-Claude Conductor drive the tab right now. The tab is still open and nothing was lost: do not open a new one. Ask Joe to click away from the \
+Sir drive the tab right now. The tab is still open and nothing was lost: do not open a new one. Ask Joe to click away from the \
 field or close the menu, then retry this call.";
 
 /// Chrome refuses a debugger on a tab holding another extension's frame (the

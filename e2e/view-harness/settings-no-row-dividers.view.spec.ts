@@ -141,3 +141,4 @@ test("project settings rows draw no divider lines", async ({ page }) => {
 
   expectNoDividers(await rowBorders(page, "#project-config-host .ps-line"), 2);
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

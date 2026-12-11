@@ -16,6 +16,7 @@ import { renderBrokerServices } from "../../../sessions/project-dashboard/projec
 import { renderMcpServersList } from "../../../sessions/project-dashboard/project-config/mcp-servers-row";
 import "../../../sessions/project-dashboard/project-config/project-settings.css";
 import "../../../../shared/account-chip.css";
+import { APP_NAME } from "../../../../shared/app-name";
 
 const TRACKER_LABEL: Record<string, string> = { shortcut: "Shortcut", linear: "Linear", trello: "Trello" };
 const needsWorkspace = (kind: string) => kind in TRACKER_LABEL;
@@ -152,7 +153,7 @@ export async function renderGroupDefaults(host: HTMLElement, groupId: string): P
           <div class="ps-field" id="mcpServersControl"></div>
         </div>
         <div class="ps-group">
-          <div class="ps-group-title" title="Which API services (Shortcut, Linear, Figma ...) the group's chats may call through Conductor, which keeps the tokens out of the chat.">Broker services</div>
+          <div class="ps-group-title" title="Which API services (Shortcut, Linear, Figma ...) the group's chats may call through ${APP_NAME}, which keeps the tokens out of the chat.">Broker services</div>
           <div class="ps-field" id="groupBrokerControl"></div>
         </div>
       </div>

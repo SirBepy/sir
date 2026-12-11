@@ -93,11 +93,11 @@ describe("providerLine", () => {
     expect(l).toMatchObject({ atLimit: false, pct: 42.4 });
   });
 
-  it("the Conductor token line shows only once something was counted", () => {
+  it("the Sir token line shows only once something was counted", () => {
     expect(providerLine(undefined, tokens(0)).tokens).toBeNull();
     const l = providerLine(undefined, tokens(1_800_000));
-    expect(l.tokens).toBe("1.8M tokens via Conductor this week");
-    expect(l.tokensTitle).toContain("Usage outside Conductor is not included");
+    expect(l.tokens).toBe("1.8M tokens via Sir this week");
+    expect(l.tokensTitle).toContain("Usage outside Sir is not included");
   });
 });
 
@@ -201,7 +201,7 @@ describe("Accounts row slot", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(root.querySelector(".mp-usage")).toBe(slot);
     expect(slot.textContent).toContain("$12.40 left");
-    expect(slot.textContent).toContain("2M tokens via Conductor this week");
+    expect(slot.textContent).toContain("2M tokens via Sir this week");
   });
 
   it("an errored read keeps the muted unknown tone and puts the error in the tooltip only", () => {

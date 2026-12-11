@@ -214,7 +214,7 @@ pub(crate) fn drain_pending_nav(
 }
 
 // `(async)`: can build `session-chats` - see the module doc's deadlock rule.
-/// Surfaces the app (the tray's "Open Claude Conductor" calls
+/// Surfaces the app (the tray's "Open <app name>" calls
 /// `open_chats_window` directly; this serves a second launch).
 #[tauri::command(async)]
 pub fn open_dashboard(app: AppHandle) {

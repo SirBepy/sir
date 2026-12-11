@@ -1,4 +1,4 @@
-// Claude Conductor Browser Bridge.
+// Sir Browser Bridge.
 //
 // A thin proxy: the Conductor daemon calls a fixed set of chrome.* functions
 // through it and hears their events back. Which chat owns which window and

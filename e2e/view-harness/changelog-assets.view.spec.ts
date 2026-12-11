@@ -2052,3 +2052,4 @@ test.describe("@changelog-assets", () => {
     ], V170, "browser-profiles", 16);
   });
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

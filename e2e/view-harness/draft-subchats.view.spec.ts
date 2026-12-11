@@ -350,3 +350,4 @@ for (const [label, size] of [["desktop", { width: 1280, height: 800 }], ["phone"
     });
   });
 }
+// Checked after the visible app name became Sir: nothing here asserts the old name.

@@ -1,6 +1,6 @@
 //! Which browser a chat's `browser_*` tools drive: the daemon's own Chrome
 //! profile, or one of Joe's real browsers reached through the Claude
-//! Conductor Browser Bridge extension (`bridge/`).
+//! Sir Browser Bridge extension (`bridge/`).
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};

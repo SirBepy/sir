@@ -12,6 +12,7 @@ import {
 import { selectHtml, type SelectOption } from "../../ui";
 import { MODEL_RANK_COUNT, modelRank } from "../../../sessions/sidebar-row-visuals";
 import { defaultFor, mainHtml, ruleView, type DefaultSpec } from "./role-cards";
+import { APP_NAME } from "../../../../shared/app-name";
 
 /** The select value that reveals the free-text model field of an Endpoint account. */
 export const OTHER_MODEL = "__other__";
@@ -108,7 +109,7 @@ export function sheetBodyHtml(kindId: string, rule: RouteRule, ctx: SheetCtx, ot
     </div>
     <div class="kit-section"><div class="kit-section-title">When the account hits its limit</div>
       ${row("Then", selectHtml({ id: "sh-then", className: "kit-select mp-kit-sel", options: thenOpts, selected: fallbackValue(rule.fallback) }))}
-      <p class="hint">Checked when a chat starts: if the account is at its 5h or weekly limit, the chat moves to the fallback account, or starts blocked until the reset on Wait. A figure Conductor does not have never counts as a limit.</p>
+      <p class="hint">Checked when a chat starts: if the account is at its 5h or weekly limit, the chat moves to the fallback account, or starts blocked until the reset on Wait. A figure ${APP_NAME} does not have never counts as a limit.</p>
     </div>
     ${flex}`;
 }

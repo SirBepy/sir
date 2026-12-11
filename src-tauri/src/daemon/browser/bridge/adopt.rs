@@ -28,7 +28,7 @@ impl Bridge {
         let ext = self.adopt_ext(session_id, mine, None)?;
         let tabs = self.call(ext, "tabs.query", json!([{ "windowType": "normal" }])).await.map_err(|e| {
             if e.contains("not allowed") {
-                "Joe's browser still runs an older Claude Conductor Browser Bridge extension that cannot list tabs: tell Joe to reload it once (brave://extensions, edge://extensions or chrome://extensions, then Reload on the bridge).".to_string()
+                "Joe's browser still runs an older Sir Browser Bridge extension that cannot list tabs: tell Joe to reload it once (brave://extensions, edge://extensions or chrome://extensions, then Reload on the bridge).".to_string()
             } else {
                 e
             }

@@ -185,3 +185,4 @@ test.describe("view-harness / project payment group", () => {
 });
 
 // checked 2026-12-10: still holds after sub-kinds retry, pickRepo heading and override-sheet Escape changes
+// Checked after the visible app name became Sir: nothing here asserts the old name.

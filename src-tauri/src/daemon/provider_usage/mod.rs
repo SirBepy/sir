@@ -146,7 +146,7 @@ pub async fn refresh_account(state: &Arc<DaemonState>, account: &Account, fetche
 
 /// The "unknown" an opt-in account carries while its switch is off. Shown as a
 /// tooltip; the row's own switch is what says "off".
-pub const SWITCH_OFF_NOTE: &str = "Show plan usage is off for this account, so Conductor does not ask the provider";
+pub const SWITCH_OFF_NOTE: &str = "Show plan usage is off for this account, so Sir does not ask the provider";
 
 /// Turns an opt-in account's "Show plan usage" on or off, then reads (or
 /// clears) its figures at once. `Err` names why nothing changed.

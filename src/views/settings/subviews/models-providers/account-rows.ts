@@ -7,6 +7,7 @@ import { accountLook, billChipHtml } from "../../../../shared/provider-meta";
 import { badgeHtml } from "./role-cards";
 import { providerUsageSlotHtml } from "./provider-usage-rows";
 import "../../../../shared/billing-chip.css";
+import { APP_NAME } from "../../../../shared/app-name";
 
 /** The host of a base URL, for a row's status line; the whole string when it does not parse. */
 export function hostOf(url: string): string {
@@ -19,7 +20,7 @@ function statusLine(a: Account): string {
     const cfg = a.endpoint;
     const n = cfg?.models.length ?? 0;
     const models = n === 0 ? "any model id" : `${n} model${n === 1 ? "" : "s"}`;
-    return `Key stored by Conductor · ${cfg?.base_url ? hostOf(cfg.base_url) : "no URL yet"} · ${models}`;
+    return `Key stored by ${APP_NAME} · ${cfg?.base_url ? hostOf(cfg.base_url) : "no URL yet"} · ${models}`;
   }
   return a.email ? `Signed in as ${a.email}` : "Signed in with a browser";
 }

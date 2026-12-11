@@ -558,8 +558,8 @@ pub fn not_connected(want: &Mine) -> String {
         return NOT_CONNECTED.into();
     }
     format!(
-        "{} is not connected to Claude Conductor, and no other browser was used instead. Tell Joe with send_message to open a window of \
-that browser profile; if it still does not connect, the Claude Conductor Browser Bridge extension has to be added to it (Settings > \
+        "{} is not connected to Sir, and no other browser was used instead. Tell Joe with send_message to open a window of \
+that browser profile; if it still does not connect, the Sir Browser Bridge extension has to be added to it (Settings > \
 Claude's browser > Open folder). Use browser_target to switch only if Joe says so.",
         want.label()
     )
@@ -569,12 +569,12 @@ Claude's browser > Open folder). Use browser_target to switch only if Joe says s
 pub fn cannot_connect_message(want: &Mine, why: Unconnectable) -> String {
     let reason = match why {
         Unconnectable::NoSuchProfile => format!("{} has no such profile any more: pick another one in Settings > Claude's browser", want.app.label()),
-        Unconnectable::NoExtension => "that profile does not have the Claude Conductor Browser Bridge extension: it has to be added to it (Settings > Claude's browser > Open folder)".to_string(),
+        Unconnectable::NoExtension => "that profile does not have the Sir Browser Bridge extension: it has to be added to it (Settings > Claude's browser > Open folder)".to_string(),
     };
     format!("{} cannot be driven, and no other browser was used instead: {reason}. Tell Joe with send_message.", want.label())
 }
 
-pub const NOT_CONNECTED: &str = "Joe's browser is not connected to Claude Conductor: the Claude Conductor Browser Bridge extension \
+pub const NOT_CONNECTED: &str = "Joe's browser is not connected to Sir: the Sir Browser Bridge extension \
 is not running in it. Tell Joe with send_message to open that browser and check the extension is installed (Settings > Claude's \
 browser), or use browser_target to switch to Claude's own browser.";
 

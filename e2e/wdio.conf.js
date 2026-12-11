@@ -186,7 +186,7 @@ async function waitForServer(url, timeoutMs) {
       // this check the Tauri app loads the FOREIGN SPA and every spec dies with
       // a baffling `window.showView is not a function` / missing `#sidemenu`.
       // Require a marker unique to this app's index.html before proceeding.
-      if (lastBody.includes('id="sidemenu"') || lastBody.includes("<title>Claude Conductor</title>")) {
+      if (lastBody.includes('id="sidemenu"') || lastBody.includes("<title>Sir</title>")) {
         return;
       }
       // Reachable but wrong app — fail fast with an actionable message rather

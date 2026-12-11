@@ -1,6 +1,6 @@
 // "Claude's browser" section: the switch that gives chats the browser_* tools,
 // the opt-in script tool, the browser a chat starts on (Claude's own Chrome, or
-// one of Joe's own driven through the Claude Conductor Browser Bridge extension;
+// one of Joe's own driven through the Sir Browser Bridge extension;
 // a chat can switch itself with browser_target), Joe's names for his browser
 // profiles and which one is the default. A project's own choice is set on the
 // project (project-config/rows.ts).
@@ -9,6 +9,7 @@ import { repeat } from "lit-html/directives/repeat.js";
 import { api } from "../../../../shared/api";
 import { BROWSER_APP_LABEL, browserOptions, type BrowserRow } from "../../../../shared/browsers";
 import { toggleRow } from "../../ui";
+import { APP_NAME } from "../../../../shared/app-name";
 
 export const BROWSER_SETTING_KEY = "claudeBrowserEnabled";
 export const BROWSER_SCRIPT_KEY = "claudeBrowserScriptTool";
@@ -184,7 +185,7 @@ export function browserSectionTemplate(choice: BrowserChoice, state: BrowserStat
         label: "Let chats use a browser",
         inputId: "chatDefaultsBrowser",
         checked: choice.enabled,
-        tooltip: "New chats get the browser tools; an open chat gets them after a respawn. Claude's own browser is a separate Chrome profile for accounts made for Claude, never yours. My browser drives one of yours through the Claude Conductor Browser Bridge extension. Tell any chat \"use my browser\" or \"use your own\" to switch just that chat.",
+        tooltip: "New chats get the browser tools; an open chat gets them after a respawn. Claude's own browser is a separate Chrome profile for accounts made for Claude, never yours. My browser drives one of yours through the " + APP_NAME + " Browser Bridge extension. Tell any chat \"use my browser\" or \"use your own\" to switch just that chat.",
       })}
       ${toggleRow({
         label: "Script tool",

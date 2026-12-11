@@ -151,7 +151,7 @@ describe("this chat rows", () => {
 
     it("warns when another live session is in the same repo", async () => {
       const peer = { session_id: "b", cwd, ended_at: null };
-      expect(await notes([], [peer])).toEqual(["Another Conductor session is active in this repo"]);
+      expect(await notes([], [peer])).toEqual(["Another Sir session is active in this repo"]);
     });
 
     it("ignores this chat itself, an ended session and one in another repo", async () => {
@@ -164,7 +164,7 @@ describe("this chat rows", () => {
     it("lists the peer warning first, then the dirty one", async () => {
       const peer = { session_id: "b", cwd, ended_at: null };
       expect(await notes(["a.ts"], [peer])).toEqual([
-        "Another Conductor session is active in this repo",
+        "Another Sir session is active in this repo",
         "1 uncommitted file will come with you",
       ]);
     });

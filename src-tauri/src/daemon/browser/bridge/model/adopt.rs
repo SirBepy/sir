@@ -14,7 +14,7 @@ use super::{not_connected, ExtId, Held, Model, TabId, WindowId, NOT_CONNECTED};
 /// Rows a list shows; Joe can have hundreds of tabs open.
 const LIST_MAX: usize = 100;
 
-const RECONNECTING: &str = "Joe's browser is reconnecting to Claude Conductor: try browser_adopt_tab again in a moment.";
+const RECONNECTING: &str = "Joe's browser is reconnecting to Sir: try browser_adopt_tab again in a moment.";
 
 impl Model {
     /// Makes the chat of `key` when it has none, so a tab can be adopted before

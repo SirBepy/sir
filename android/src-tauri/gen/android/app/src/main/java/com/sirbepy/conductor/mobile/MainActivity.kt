@@ -107,7 +107,7 @@ class MainActivity : TauriActivity() {
   // Declining Play's update dialog needs no handling: the next start asks again.
   private val updateFlow =
     registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
-  // The "Lock Conductor?" ask dialog leaves `locked` false, but Play's update
+  // The "Lock Sir?" ask dialog leaves `locked` false, but Play's update
   // dialog would still cover it.
   private val inAppUpdate by lazy { InAppUpdate(this, updateFlow) { locked || askShowing } }
 
@@ -306,7 +306,7 @@ class MainActivity : TauriActivity() {
     if (askShowing || isFinishing) return
     askShowing = true
     AlertDialog.Builder(this)
-      .setTitle("Lock Conductor?")
+      .setTitle("Lock Sir?")
       .setMessage("This phone can control your PC's chats, so we recommend locking the app with your fingerprint or screen lock. You can change this later in Settings > Remote access > App lock.")
       .setCancelable(false)
       .setPositiveButton("Lock it (recommended)") { _, _ ->
@@ -398,7 +398,7 @@ class MainActivity : TauriActivity() {
       }
     })
     val info = BiometricPrompt.PromptInfo.Builder()
-      .setTitle("Unlock Conductor")
+      .setTitle("Unlock Sir")
       .setSubtitle("This phone can control your PC's chats")
       .setAllowedAuthenticators(UNLOCK_AUTHENTICATORS)
       .build()

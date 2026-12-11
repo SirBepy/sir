@@ -300,3 +300,4 @@ test.describe("view-harness / API-credit accounts", () => {
     await expect(overlay.locator('[data-acc-id="acct-credit"]')).toContainText("API credit");
   });
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

@@ -1,4 +1,4 @@
-//! Joe's own browsers, driven through the Claude Conductor Browser Bridge
+//! Joe's own browsers, driven through the Sir Browser Bridge
 //! extension (`browser-extension/` at the repo root). The extension only
 //! forwards a fixed set of `chrome.*` calls and their events over one
 //! WebSocket per browser profile; this module turns that into a separate

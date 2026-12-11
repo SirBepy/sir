@@ -48,3 +48,4 @@ test.describe("view-harness / boot", () => {
     expect(flashes).toEqual([]);
   });
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

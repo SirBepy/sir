@@ -5,7 +5,7 @@
   const PORT_SCHEME_KEY = "conductor_iroh_port_scheme";
   const HEALTH_TIMEOUT_MS = 5000;
   const UNREACHABLE_MESSAGE =
-    "Can’t reach your PC. Make sure Claude Conductor is running there and the tunnel is up.";
+    "Can’t reach your PC. Make sure Sir is running there and the tunnel is up.";
   const RETRY_BASE_MS = 2000;
   const RETRY_MAX_MS = 30000;
 

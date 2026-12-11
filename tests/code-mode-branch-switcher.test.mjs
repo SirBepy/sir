@@ -117,7 +117,7 @@ describe("code mode branch switcher", () => {
   it("warns, but does not block, when another session is live in the same repo", async () => {
     ipcMock.impl = ipc((cmd) => (cmd === "list_instances" ? [row("peer-session")] : undefined));
     const { host } = await mount({ sessionId: "own-session" });
-    expect(host.querySelector(".gc-peer-warn").textContent).toContain("Another Conductor session is active in this repo");
+    expect(host.querySelector(".gc-peer-warn").textContent).toContain("Another Sir session is active in this repo");
     expect(pick(host, "feat/claim-state").getAttribute("role")).toBe("button");
   });
 

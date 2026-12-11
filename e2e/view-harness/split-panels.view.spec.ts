@@ -616,3 +616,4 @@ test("the dashboard's account cards stack in the 400px panel, with no ring past 
   for (const c of cards) expect(c.overflow).toBeLessThanOrEqual(0);
   await page.screenshot({ path: `${SCREENSHOT_DIR}/dashboard-panel-stacked-cards.png` });
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

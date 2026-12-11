@@ -49,7 +49,7 @@ fn build_chats_window(app: &AppHandle) -> Result<(), String> {
         CHATS_WINDOW_LABEL,
         tauri::WebviewUrl::App(CHATS_WINDOW_URL.into()),
     )
-    .title(super::test_title("Claude Chats"))
+    .title(super::test_title(crate::util::APP_NAME))
     .inner_size(1280.0, 860.0)
     .min_inner_size(600.0, 400.0)
     .resizable(true)

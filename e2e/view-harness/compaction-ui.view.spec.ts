@@ -129,3 +129,4 @@ test("Settings > Chat defaults shows the compaction switch and size", async ({ p
   await expect(page.locator("#chatDefaultsCompactK")).toHaveValue("350");
   await capture(page.locator(".view-settings-chat-defaults"), "compaction-chat-defaults");
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

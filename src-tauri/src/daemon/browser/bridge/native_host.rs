@@ -69,14 +69,14 @@ fn serve(input: &mut impl Read, output: &mut impl Write, pairing: impl Fn() -> R
 fn pairing() -> Result<Value, String> {
     let dir = crate::settings::paths::data_dir().map_err(|e| e.to_string())?;
     let path = super::pairing_file(&dir, &crate::daemon::instance::instance_suffix());
-    let text = std::fs::read_to_string(&path).map_err(|_| "Claude Conductor is not running".to_string())?;
+    let text = std::fs::read_to_string(&path).map_err(|_| "Sir is not running".to_string())?;
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
 pub fn manifest(exe: &Path) -> Value {
     json!({
         "name": HOST_NAME,
-        "description": "Claude Conductor browser pairing",
+        "description": "Sir browser pairing",
         "path": exe,
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{EXTENSION_ID}/")],
@@ -228,8 +228,8 @@ mod tests {
     fn a_pairing_failure_is_an_error_reply_not_an_exit() {
         let input = [frame(&json!({ "type": "pair" })), frame(&json!({ "type": "keepalive" }))].concat();
         let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, || Err("Claude Conductor is not running".to_string()));
-        assert_eq!(replies(&out), [json!({ "error": "Claude Conductor is not running" }), json!({ "type": "pong" })]);
+        serve(&mut input.as_slice(), &mut out, || Err("Sir is not running".to_string()));
+        assert_eq!(replies(&out), [json!({ "error": "Sir is not running" }), json!({ "type": "pong" })]);
     }
 
     #[test]

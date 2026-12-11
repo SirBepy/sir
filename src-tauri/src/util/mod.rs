@@ -7,6 +7,13 @@ pub mod supervisor_client;
 pub mod text;
 pub mod time;
 
+/// The name people see for this app (tray, installer-free UI strings, extension
+/// messages). The hidden ids (bundle identifier, data dir, `cc_conductor`, crate
+/// names, `productName`, which keys the NSIS install folder) are deliberately
+/// not derived from it, so a rename of the visible name is one edit here and in
+/// `src/shared/app-name.ts`.
+pub const APP_NAME: &str = "Sir";
+
 /// A boxed, owned future: the shape the engine seams (voice triage, voice
 /// transcription, sleep-when-done) hand back so a test can swap in a stub.
 pub type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;

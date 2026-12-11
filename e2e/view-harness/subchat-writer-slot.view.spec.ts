@@ -186,3 +186,4 @@ test.describe("view-harness / queued sub (desktop hover)", () => {
     expect(colours[1]).not.toBe(colours[0]);
   });
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

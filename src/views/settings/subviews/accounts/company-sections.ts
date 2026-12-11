@@ -8,6 +8,7 @@ import { escapeHtml } from "../../../../shared/escape-html";
 import { BILLING, PROVIDER_META, billChipHtml, type AccountBadge, type ProviderId } from "../../../../shared/provider-meta";
 import { codexRowHtml } from "../models-providers/account-rows";
 import "../../../../shared/billing-chip.css";
+import { APP_NAME } from "../../../../shared/app-name";
 
 /** What a section's Add button or dashed row asks the page to open. */
 export type AddTarget = "anthropic" | EndpointPreset;
@@ -25,7 +26,7 @@ const TEXT: Readonly<Record<AddTarget, CompanyText>> = {
   kimi_code: { sub: "Coding subscription", none: "Run chats on Kimi with your subscription key." },
   deepseek: { sub: "Pay per token", none: "Run chats on DeepSeek with an API key." },
   openrouter: { sub: "Many companies behind one key", none: "One key, models from many companies." },
-  custom: { sub: "Any Anthropic-compatible URL", none: "Point Conductor at your own endpoint." },
+  custom: { sub: "Any Anthropic-compatible URL", none: `Point ${APP_NAME} at your own endpoint.` },
 };
 
 /** The order the sections appear in, after Anthropic. */

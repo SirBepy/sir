@@ -47,7 +47,8 @@ impl std::fmt::Display for NotFound {
         write!(
             f,
             ". Install it (https://claude.com/claude-code), or set {BIN_ENV} to its full path, \
-             then restart Claude Conductor."
+             then restart {}.",
+            crate::util::APP_NAME
         )
     }
 }

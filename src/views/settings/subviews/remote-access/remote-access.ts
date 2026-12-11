@@ -8,6 +8,7 @@ import {
 import { renderEntityList, renameFieldHtml, wireRenameFields } from "./entity-list";
 import { appLockSectionTemplate } from "./app-lock-section";
 import "./remote-access.css";
+import { APP_NAME } from "../../../../shared/app-name";
 
 function $(root: HTMLElement, sel: string): HTMLElement | null {
   return root.querySelector<HTMLElement>(sel);
@@ -166,7 +167,7 @@ function template() {
 
         <div class="kit-section">
           <p class="ra-explainer">
-            Control this app from your phone, or pair another Conductor machine, peer-to-peer from anywhere.
+            Control this app from your phone, or pair another ${APP_NAME} machine, peer-to-peer from anywhere.
             Off means no remote device can reach this machine.
           </p>
           <div class="kit-row">
@@ -193,7 +194,7 @@ function template() {
             </button>
           </div>
           <p class="ra-caption" style="margin-top:8px">
-            Another Conductor can pair with this machine using the same URL.
+            Another ${APP_NAME} can pair with this machine using the same URL.
           </p>
         </div>
 

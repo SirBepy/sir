@@ -107,7 +107,7 @@ pub(crate) async fn begin_sign_in(path: PathBuf, mcp_url: String) -> Result<Stri
     let reg: Value = c
         .post(&meta.registration_endpoint)
         .json(&serde_json::json!({
-            "client_name": "Claude Conductor",
+            "client_name": crate::util::APP_NAME,
             "redirect_uris": [redirect],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
@@ -174,7 +174,7 @@ async fn finish(
         // speculative connection as ECONNRESET) is skipped, never a failed sign-in.
         let Ok(Ok(n)) = tokio::time::timeout(CALLBACK_READ_WAIT, sock.read(&mut buf)).await else { continue };
         let got = parse_callback(&String::from_utf8_lossy(&buf[..n]), state);
-        let page = if got.is_some() { "Signed in. You can close this tab and return to Conductor." } else { "Not the sign-in callback." };
+        let page = if got.is_some() { "Signed in. You can close this tab and return to Sir." } else { "Not the sign-in callback." };
         let _ = sock
             .write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}", page.len()).as_bytes())
             .await;

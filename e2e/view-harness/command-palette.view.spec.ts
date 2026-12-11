@@ -90,7 +90,7 @@ test("Switch branch is a second step listing the repo's branches", async ({ page
   // The same two warnings Code mode's branch switcher shows before a checkout
   // (the harness's second chat shares this chat's folder).
   await expect(page.locator(".cp-note")).toHaveText([
-    "Another Conductor session is active in this repo",
+    "Another Sir session is active in this repo",
     "2 uncommitted files will come with you",
   ]);
   await capture(page, "command-palette-branch-stage");

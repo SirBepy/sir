@@ -193,3 +193,4 @@ test.describe("view-harness / project groups", () => {
     await capture(page.locator("#rail"), "pg-rail-own");
   });
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

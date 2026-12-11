@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Conductor",
+  "productName": "Sir",
   "version": "0.1.0",
   "identifier": "com.sirbepy.conductor.mobile",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Conductor",
+        "title": "Sir",
         "width": 420,
         "height": 900,
         "backgroundColor": "#16161a"

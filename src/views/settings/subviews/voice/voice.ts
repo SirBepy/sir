@@ -5,6 +5,7 @@ import { isRemote } from "../../../../shared/transport";
 import { settingsHeader, toggleRow } from "../../ui";
 import { populateMicPicker, wirePttCapture } from "../notifications/audio-devices";
 import "./voice.css";
+import { APP_NAME } from "../../../../shared/app-name";
 
 function $(id: string): HTMLElement | null {
   return document.getElementById(id);
@@ -58,7 +59,7 @@ function template() {
               <button type="button" id="pttClearBtn" class="btn-secondary ptt-clear" title="Clear binding" aria-label="Clear binding"><i class="ph ph-x"></i></button>
             </div>
           </div>
-          <div class="settings-caption">Hold this button (while Conductor is focused) to record voice, release to stop. Click Set, then press a key or mouse side-button. Tip: pick a mouse side-button or a non-printing key so it doesn't type into the box.</div>
+          <div class="settings-caption">Hold this button (while ${APP_NAME} is focused) to record voice, release to stop. Click Set, then press a key or mouse side-button. Tip: pick a mouse side-button or a non-printing key so it doesn't type into the box.</div>
           `}
         </div>
       </div>

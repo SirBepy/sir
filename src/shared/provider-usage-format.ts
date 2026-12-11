@@ -6,6 +6,7 @@
 
 import type { AccountTokens, ProviderUsage, UsageBalance, UsageWindow } from "../types/ipc.generated";
 import { formatTokens, resetUrgency } from "./formatters";
+import { APP_NAME } from "./app-name";
 
 const SYMBOL: Record<string, string> = { USD: "$", CNY: "¥", EUR: "€", GBP: "£" };
 
@@ -30,7 +31,7 @@ export interface ProviderLine {
   text: string;
   /** Why the figures are missing, for a tooltip. Never shown as a limit. */
   error: string | null;
-  /** "1.8M tokens via Conductor this week", or null while nothing was counted. */
+  /** "1.8M tokens via Sir this week", or null while nothing was counted. */
   tokens: string | null;
   /** A hover title with the 5h / today / 7 days split, when tokens were counted. */
   tokensTitle: string | null;
@@ -63,8 +64,8 @@ export function tokensLine(tokens: AccountTokens | undefined): Pick<ProviderLine
   const week = tokens?.seven_day ? sumOf(tokens.seven_day) : 0;
   if (!tokens || week <= 0) return { tokens: null, tokensTitle: null };
   return {
-    tokens: `${formatTokens(week)} tokens via Conductor this week`,
-    tokensTitle: `Counted from this account's chats in Conductor: ${formatTokens(sumOf(tokens.five_hour))} in the last 5h, ${formatTokens(sumOf(tokens.today))} today, ${formatTokens(week)} in 7 days. Usage outside Conductor is not included.`,
+    tokens: `${formatTokens(week)} tokens via ${APP_NAME} this week`,
+    tokensTitle: `Counted from this account's chats in ${APP_NAME}: ${formatTokens(sumOf(tokens.five_hour))} in the last 5h, ${formatTokens(sumOf(tokens.today))} today, ${formatTokens(week)} in 7 days. Usage outside ${APP_NAME} is not included.`,
   };
 }
 

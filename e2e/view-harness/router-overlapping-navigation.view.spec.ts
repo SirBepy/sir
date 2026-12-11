@@ -139,3 +139,4 @@ test("a render that settles after it timed out neither takes over the teardown s
 // Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.
 
 // pc-1931: teardownState also detaches the chat dashboard now; this spec still passes.
+// Checked after the visible app name became Sir: nothing here asserts the old name.

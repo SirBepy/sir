@@ -11,6 +11,7 @@ import { updateSettings } from "../../../../shared/settings-update";
 import { settingsHeader } from "../../ui";
 import { isRemote } from "../../../../shared/transport";
 import { readShellVersion } from "../../../../shared/shell-version";
+import { APP_NAME } from "../../../../shared/app-name";
 
 // Same on every platform: the release ends up with a signed darwin-aarch64
 // updater entry, so the Mac installs in-app like Windows does. publish-macos adds
@@ -88,7 +89,7 @@ export async function renderAboutView(root: HTMLElement): Promise<() => void> {
       : "onStartup";
 
   const deps: AboutPageDeps = {
-    appName: "Claude Conductor",
+    appName: APP_NAME,
     version: versionInfo.version,
     buildDate: versionInfo.build_date !== "unknown" ? versionInfo.build_date : undefined,
     installedAt: versionInfo.installed_at ?? undefined,

@@ -33,3 +33,4 @@ test("phone About says the app version was not reported when the shell never sen
   await page.locator(".about-phone-version").waitFor();
   await expect(page.locator(".about-phone-version")).toContainText("Not reported");
 });
+// Checked after the visible app name became Sir: nothing here asserts the old name.

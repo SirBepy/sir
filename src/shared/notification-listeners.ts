@@ -5,6 +5,7 @@ import { invoke } from "../shared/ipc";
 import { initModeMute, isConductorMuted } from "../shared/mode-mute";
 import { updateMissedPanel } from "../missed-panel";
 import type { ScheduledItem } from "../types/ipc.generated";
+import { APP_NAME } from "./app-name";
 
 // Scheduled items (messages / new chats) that missed their fire time (past the
 // grace window - see `daemon::schedule::compute_missed`). Global, not gated on
@@ -60,7 +61,7 @@ export function setupScheduleMissedPopup(): void {
         if (typeof Notification !== "undefined") {
           if (Notification.permission === "default") await Notification.requestPermission();
           if (Notification.permission === "granted") {
-            const n = new Notification("Claude Conductor", { body: text });
+            const n = new Notification(APP_NAME, { body: text });
             n.onclick = () => { window.focus(); void showView("schedule"); };
           }
         }
