@@ -18,21 +18,92 @@ use super::walker::{claude_projects_dir, encode_cwd_as_project_dir, transcript_f
 pub(crate) struct Pricing {
     pub input: f64,
     pub output: f64,
+    /// 5-minute cache-write tier (1.25x input).
     pub cache_write: f64,
+    /// 1-hour cache-write tier (2x input).
+    pub cache_write_1h: f64,
     pub cache_read: f64,
 }
 
-/// Picks a pricing row by lowercase substring of the model string. Unknown or
-/// empty models fall back to the sonnet row (the common middle tier).
+/// One price row: matched when the lowercase model string contains `needle`.
+/// Values are $/MTok: (input, output, cache read). Cache writes are derived
+/// (5m = 1.25x input, 1h = 2x input). Cache-read is listed per row because the
+/// newest models are not a flat 0.1x of input.
+struct PriceRow {
+    needle: &'static str,
+    input: f64,
+    output: f64,
+    cache_read: f64,
+}
+
+/// Per-model table, most specific needle first (first hit wins). Prices from the
+/// claude-api skill's model table (cached 2026-11-03). Cache-read for Fable 5.1,
+/// Sonnet 5 and Haiku 5.5 is not published there, so it is assumed 0.1x input.
+/// A bare alias ("opus", "sonnet") means the current model of that family.
+const PRICE_TABLE: &[PriceRow] = &[
+    PriceRow { needle: "fable-5-2", input: 8.0, output: 40.0, cache_read: 0.2 },
+    PriceRow { needle: "mythos-5-2", input: 8.0, output: 40.0, cache_read: 0.2 },
+    PriceRow { needle: "fable", input: 10.0, output: 50.0, cache_read: 1.0 },
+    PriceRow { needle: "mythos", input: 10.0, output: 50.0, cache_read: 1.0 },
+    PriceRow { needle: "opus-5-5", input: 4.0, output: 20.0, cache_read: 0.2 },
+    PriceRow { needle: "opus-5", input: 5.0, output: 25.0, cache_read: 0.5 },
+    PriceRow { needle: "opus-4-8", input: 5.0, output: 25.0, cache_read: 0.5 },
+    PriceRow { needle: "opus-4-7", input: 5.0, output: 25.0, cache_read: 0.5 },
+    PriceRow { needle: "opus-4-6", input: 5.0, output: 25.0, cache_read: 0.5 },
+    PriceRow { needle: "opus-4-5", input: 5.0, output: 25.0, cache_read: 0.5 },
+    // Opus 4 / 4.1 / 3 era.
+    PriceRow { needle: "opus-4-1", input: 15.0, output: 75.0, cache_read: 1.5 },
+    PriceRow { needle: "opus-4-2025", input: 15.0, output: 75.0, cache_read: 1.5 },
+    PriceRow { needle: "3-opus", input: 15.0, output: 75.0, cache_read: 1.5 },
+    PriceRow { needle: "opus", input: 4.0, output: 20.0, cache_read: 0.2 },
+    PriceRow { needle: "sonnet-5-5", input: 2.0, output: 10.0, cache_read: 0.1 },
+    PriceRow { needle: "sonnet-5", input: 2.0, output: 10.0, cache_read: 0.2 },
+    PriceRow { needle: "sonnet-4", input: 3.0, output: 15.0, cache_read: 0.3 },
+    PriceRow { needle: "sonnet-3", input: 3.0, output: 15.0, cache_read: 0.3 },
+    PriceRow { needle: "3-5-sonnet", input: 3.0, output: 15.0, cache_read: 0.3 },
+    PriceRow { needle: "3-7-sonnet", input: 3.0, output: 15.0, cache_read: 0.3 },
+    PriceRow { needle: "sonnet", input: 2.0, output: 10.0, cache_read: 0.1 },
+    PriceRow { needle: "haiku-5", input: 0.1, output: 0.5, cache_read: 0.01 },
+    PriceRow { needle: "haiku", input: 1.0, output: 5.0, cache_read: 0.1 },
+];
+
+/// Picks a pricing row from `PRICE_TABLE`. Unknown or empty models fall back to
+/// the legacy sonnet row (3/15), the common middle tier.
 pub(crate) fn pricing_for(model: &str) -> Pricing {
     let m = model.to_lowercase();
-    if m.contains("opus") {
-        Pricing { input: 15e-6, output: 75e-6, cache_write: 18.75e-6, cache_read: 1.5e-6 }
-    } else if m.contains("haiku") {
-        Pricing { input: 1e-6, output: 5e-6, cache_write: 1.25e-6, cache_read: 0.1e-6 }
-    } else {
-        // "sonnet" and the default both land here.
-        Pricing { input: 3e-6, output: 15e-6, cache_write: 3.75e-6, cache_read: 0.3e-6 }
+    let (input, output, cache_read) = PRICE_TABLE
+        .iter()
+        .find(|r| m.contains(r.needle))
+        .map(|r| (r.input, r.output, r.cache_read))
+        .unwrap_or((3.0, 15.0, 0.3));
+    Pricing {
+        input: input * 1e-6,
+        output: output * 1e-6,
+        cache_write: input * 1.25e-6,
+        cache_write_1h: input * 2.0e-6,
+        cache_read: cache_read * 1e-6,
+    }
+}
+
+/// Key that identifies one API reply across the several transcript lines Claude
+/// Code writes for it (one per content block). Every such line repeats the same
+/// `usage` (checked on a real transcript: no group had differing usage), so the
+/// first line seen is counted and the rest are skipped. `None` (no id and no
+/// requestId, e.g. older or stream-json lines) means "count it as before".
+fn reply_key(v: &serde_json::Value) -> Option<String> {
+    let id = v.get("message").and_then(|m| m.get("id")).and_then(|s| s.as_str());
+    let req = v.get("requestId").and_then(|s| s.as_str());
+    if id.is_none() && req.is_none() {
+        return None;
+    }
+    Some(format!("{}|{}", id.unwrap_or(""), req.unwrap_or("")))
+}
+
+/// True when `v` is an assistant usage line not yet counted; records its key.
+fn first_of_reply(v: &serde_json::Value, seen: &mut std::collections::HashSet<String>) -> bool {
+    match reply_key(v) {
+        Some(k) => seen.insert(k),
+        None => true,
     }
 }
 
@@ -59,9 +130,17 @@ fn line_drain(v: &serde_json::Value) -> Option<(f64, u64)> {
     let output = get("output_tokens");
     let cache_write = get("cache_creation_input_tokens");
     let cache_read = get("cache_read_input_tokens");
+    // The two write tiers price differently; without the split every write is
+    // priced as the 5m tier.
+    let tier = |k: &str| {
+        usage.get("cache_creation").and_then(|c| c.get(k)).and_then(|n| n.as_u64())
+    };
+    let write_1h = tier("ephemeral_1h_input_tokens").unwrap_or(0).min(cache_write);
+    let write_5m = cache_write - write_1h;
     let usd = input as f64 * p.input
         + output as f64 * p.output
-        + cache_write as f64 * p.cache_write
+        + write_5m as f64 * p.cache_write
+        + write_1h as f64 * p.cache_write_1h
         + cache_read as f64 * p.cache_read;
     let tokens = input + output + cache_write + cache_read;
     Some((usd, tokens))
@@ -92,6 +171,7 @@ pub fn transcript_drain_units(path: &Path, since: Option<SystemTime>) -> f64 {
     let Ok(file) = std::fs::File::open(path) else { return 0.0 };
     let reader = BufReader::new(file);
     let mut total = 0.0;
+    let mut seen = std::collections::HashSet::new();
     for line in reader.lines().map_while(|r| r.ok()) {
         if line.trim().is_empty() { continue }
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
@@ -102,7 +182,9 @@ pub fn transcript_drain_units(path: &Path, since: Option<SystemTime>) -> f64 {
             }
         }
         if let Some((usd, _)) = line_drain(&v) {
-            total += usd;
+            if first_of_reply(&v, &mut seen) {
+                total += usd;
+            }
         }
     }
     total
@@ -237,6 +319,7 @@ pub fn message_drains(path: &Path) -> Vec<MessageDrain> {
     }
 
     let mut next_user_index: u32 = 1;
+    let mut seen = std::collections::HashSet::new();
     for line in reader.lines().map_while(|r| r.ok()) {
         if line.trim().is_empty() { continue }
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
@@ -254,8 +337,10 @@ pub fn message_drains(path: &Path) -> Vec<MessageDrain> {
             continue;
         }
         if let Some((weight, tokens)) = line_drain(&v) {
-            cur_weight += weight;
-            cur_tokens += tokens;
+            if first_of_reply(&v, &mut seen) {
+                cur_weight += weight;
+                cur_tokens += tokens;
+            }
         }
     }
     // Flush the trailing group.
@@ -331,12 +416,105 @@ mod tests {
             &path,
             r#"{"type":"assistant","message":{"model":"claude-opus-4-8","usage":{"input_tokens":1000,"output_tokens":2000,"cache_creation_input_tokens":4000,"cache_read_input_tokens":8000}}}"#,
         ).unwrap();
-        let expected = 1000.0 * 15e-6
-            + 2000.0 * 75e-6
-            + 4000.0 * 18.75e-6
-            + 8000.0 * 1.5e-6;
+        // Opus 4.8 is $5/$25 (the old $15/$75 row was Opus 4 / 4.1).
+        let expected = 1000.0 * 5e-6
+            + 2000.0 * 25e-6
+            + 4000.0 * 6.25e-6
+            + 8000.0 * 0.5e-6;
         let got = transcript_drain_units(&path, None);
         assert!((got - expected).abs() < 1e-12, "got {got}, expected {expected}");
+    }
+
+    fn assert_row(model: &str, input: f64, output: f64, read: f64) {
+        let p = pricing_for(model);
+        let close = |a: f64, b: f64| (a - b * 1e-6).abs() < 1e-15;
+        assert!(close(p.input, input), "{model} input {}", p.input);
+        assert!(close(p.output, output), "{model} output {}", p.output);
+        assert!(close(p.cache_read, read), "{model} read {}", p.cache_read);
+        assert!(close(p.cache_write, input * 1.25), "{model} 5m write");
+        assert!(close(p.cache_write_1h, input * 2.0), "{model} 1h write");
+    }
+
+    #[test]
+    fn price_table_has_a_row_per_model() {
+        assert_row("claude-fable-5-2", 8.0, 40.0, 0.2);
+        assert_row("claude-fable-5-1", 10.0, 50.0, 1.0);
+        assert_row("claude-opus-5-5", 4.0, 20.0, 0.2);
+        assert_row("claude-opus-5", 5.0, 25.0, 0.5);
+        assert_row("claude-opus-4-8", 5.0, 25.0, 0.5);
+        assert_row("claude-opus-4-1-20250805", 15.0, 75.0, 1.5);
+        assert_row("claude-sonnet-5-5", 2.0, 10.0, 0.1);
+        assert_row("claude-sonnet-4-5", 3.0, 15.0, 0.3);
+        assert_row("claude-haiku-5-5", 0.1, 0.5, 0.01);
+        assert_row("claude-haiku-4-5", 1.0, 5.0, 0.1);
+        assert_row("opus", 4.0, 20.0, 0.2);
+    }
+
+    #[test]
+    fn cache_write_tiers_are_priced_separately() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        std::fs::write(
+            &path,
+            r#"{"type":"assistant","message":{"model":"claude-sonnet-4-5","usage":{"cache_creation_input_tokens":3000,"cache_creation":{"ephemeral_1h_input_tokens":2000,"ephemeral_5m_input_tokens":1000}}}}"#,
+        ).unwrap();
+        let expected = 1000.0 * 3.75e-6 + 2000.0 * 6e-6;
+        let got = transcript_drain_units(&path, None);
+        assert!((got - expected).abs() < 1e-12, "got {got}, expected {expected}");
+    }
+
+    fn reply_line(id: &str, req: &str, input: u64) -> String {
+        format!(
+            r#"{{"type":"assistant","requestId":"{req}","message":{{"id":"{id}","model":"claude-sonnet-4-5","usage":{{"input_tokens":{input},"output_tokens":0}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn one_reply_in_three_content_block_lines_counts_once() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let l = reply_line("msg_1", "req_1", 1000);
+        std::fs::write(&path, [l.clone(), l.clone(), l].join("\n")).unwrap();
+        let got = transcript_drain_units(&path, None);
+        assert!((got - 1000.0 * 3e-6).abs() < 1e-12, "got {got}");
+    }
+
+    #[test]
+    fn two_different_replies_count_twice() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let content = [reply_line("msg_1", "req_1", 1000), reply_line("msg_2", "req_2", 1000)].join("\n");
+        std::fs::write(&path, content).unwrap();
+        let got = transcript_drain_units(&path, None);
+        assert!((got - 2000.0 * 3e-6).abs() < 1e-12, "got {got}");
+    }
+
+    #[test]
+    fn lines_without_ids_still_count_each() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let l = r#"{"type":"assistant","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":1000,"output_tokens":0}}}"#;
+        std::fs::write(&path, [l, l].join("\n")).unwrap();
+        let got = transcript_drain_units(&path, None);
+        assert!((got - 2000.0 * 3e-6).abs() < 1e-12, "got {got}");
+    }
+
+    #[test]
+    fn message_drains_agrees_with_transcript_drain_on_repeated_lines() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let l = reply_line("msg_1", "req_1", 1000);
+        let content = [
+            r#"{"type":"user","message":{"role":"user","content":"hi"}}"#.to_string(),
+            l.clone(), l,
+            reply_line("msg_2", "req_2", 500),
+        ].join("\n");
+        std::fs::write(&path, content).unwrap();
+        let drains = message_drains(&path);
+        assert_eq!(drains.len(), 1);
+        assert_eq!(drains[0].tokens, 1000 + 500);
+        let units = transcript_drain_units(&path, None);
+        assert!((units - 1500.0 * 3e-6).abs() < 1e-12, "units {units}");
     }
 
     #[test]
