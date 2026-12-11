@@ -187,10 +187,32 @@ pub fn after_save(state: &Arc<DaemonState>, session_id: &str) {
     });
 }
 
+/// Hands what Joe typed during a save turn whose end never reached the pump to the
+/// chat's held queue. Past [`IN_FLIGHT_LIMIT`] the entry no longer counts as running
+/// ([`saving_in`]), and the only other way out for `held` is the next turn's end
+/// ([`take_finished`]), which a chat that stays quiet never produces.
+fn drain_stale_saves(state: &Arc<DaemonState>) {
+    let stale: Vec<(String, Vec<String>)> = chats()
+        .iter_mut()
+        .filter(|(_, c)| c.saving.as_ref().is_some_and(|s| s.started.elapsed() >= IN_FLIGHT_LIMIT) && !c.held.is_empty())
+        .map(|(id, c)| {
+            c.saving = None;
+            (id.clone(), std::mem::take(&mut c.held))
+        })
+        .collect();
+    for (id, held) in stale {
+        log::warn!("compaction: session {id} save step never ended, handing {} typed message(s) to the held queue", held.len());
+        restage(state, &id, held);
+    }
+}
+
 /// Interrupts each save-step turn that has run past [`SAVE_LIMIT`], once.
 /// The interrupt ends the turn, and that end starts the compaction, so a chat that
-/// cannot finish its save never holds the compaction off.
+/// cannot finish its save never holds the compaction off. A turn whose end never
+/// comes at all is forgotten after [`IN_FLIGHT_LIMIT`], and what Joe typed meanwhile
+/// goes out ([`drain_stale_saves`]).
 pub(super) async fn cut_off_overdue_saves(state: &Arc<DaemonState>) {
+    drain_stale_saves(state);
     let overdue: Vec<String> = chats()
         .iter_mut()
         .filter_map(|(id, c)| {

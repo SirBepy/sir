@@ -261,6 +261,15 @@ pub fn take_finished(session_id: &str, pid: u32) -> Option<Finished> {
     })
 }
 
+/// Whether the turn that just ended is an ordinary one, so the pump runs its usual
+/// turn-end checks ([`after_turn`], the context nudge). Only the daemon's own compaction
+/// or save turn is not: `take_finished` also hands back a held message with
+/// `was_compaction` false when a stale entry's turn ends, and that turn is an ordinary
+/// one whose checks must not be skipped just because a message came back with it.
+pub fn is_ordinary_turn_end(end: Option<&Finished>) -> bool {
+    !end.is_some_and(|e| e.was_compaction)
+}
+
 /// The child of `session_id` exited. A compaction it was running is over, and
 /// what Joe typed meanwhile goes to the chat's held queue, which the app sends
 /// once the chat is back, instead of being lost with the child.

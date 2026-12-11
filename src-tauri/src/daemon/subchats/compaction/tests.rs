@@ -903,6 +903,52 @@
         assert!(chats().get("ss-stale2").unwrap().saved_for.is_none());
     }
 
+    /// The held message a stale entry hands back rides on an ordinary turn's end, so the
+    /// pump must still run that turn's compaction check and context nudge; the end of the
+    /// daemon's own compaction or save turn runs neither.
+    #[test]
+    fn a_held_message_handed_back_with_an_ordinary_turn_end_still_gets_the_turn_end_checks() {
+        let _ = note_child("ss-ordinary", 66, false, true);
+        chats().get_mut("ss-ordinary").unwrap().saving = Some(save_turn(66, Duration::ZERO));
+        assert!(hold_typed("ss-ordinary", "do X"));
+        chats().get_mut("ss-ordinary").unwrap().saving.as_mut().unwrap().started =
+            Instant::now() - IN_FLIGHT_LIMIT - Duration::from_secs(1);
+        let end = take_finished("ss-ordinary", 66).expect("the held message is handed back");
+        assert_eq!(end.held, vec!["do X".to_string()]);
+        assert!(is_ordinary_turn_end(Some(&end)), "an ordinary turn ended, whatever came back with it");
+
+        assert!(is_ordinary_turn_end(None));
+        let _ = note_child("ss-ordinary2", 67, false, true);
+        chats().get_mut("ss-ordinary2").unwrap().saving = Some(save_turn(67, Duration::ZERO));
+        let save_end = take_finished("ss-ordinary2", 67).unwrap();
+        assert!(!is_ordinary_turn_end(Some(&save_end)), "a save turn's end starts the compaction instead");
+    }
+
+    /// The save turn's end never reached the pump and the chat stays quiet: nothing else
+    /// ends a turn, so the idle sweep itself hands what Joe typed to the held queue.
+    #[tokio::test]
+    async fn the_sweep_hands_a_stale_save_turns_typed_messages_to_the_held_queue() {
+        let st = state();
+        let _ = note_child("ss-drain", 68, false, true);
+        chats().get_mut("ss-drain").unwrap().saving = Some(save_turn(68, Duration::ZERO));
+        assert!(hold_typed("ss-drain", "typed during the save"));
+
+        cut_off_overdue_saves(&st).await;
+        assert_eq!(st.draft_store.held_count("ss-drain"), 0, "a running save keeps what was typed");
+
+        chats().get_mut("ss-drain").unwrap().saving.as_mut().unwrap().started =
+            Instant::now() - IN_FLIGHT_LIMIT - Duration::from_secs(1);
+        cut_off_overdue_saves(&st).await;
+        assert_eq!(st.draft_store.held_count("ss-drain"), 1, "the stale save's message goes out");
+        {
+            let all = chats();
+            let c = all.get("ss-drain").unwrap();
+            assert!(c.saving.is_none() && c.held.is_empty());
+        }
+        cut_off_overdue_saves(&st).await;
+        assert_eq!(st.draft_store.held_count("ss-drain"), 1, "once");
+    }
+
     /// A compaction that never ended (its entry is past the limit) is not what the next save
     /// turn's end is: the save entry is not wiped, and the end is taken as the save's.
     #[test]
