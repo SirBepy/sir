@@ -166,3 +166,5 @@ test.describe("chat dashboard Feed", () => {
 // Topic cards round 4: the ten kinds (topic-kind.ts) changed the kind mark; this spec's contract still holds.
 
 // Round 5 (Feed | History tabs): re-run green, the contract above still holds with the History pane beside the Feed list.
+
+// Reviewed 2026-12-11 (topic cards round 6: a card the user opened or tapped fades, a seen mark is written; this spec's contract still holds).

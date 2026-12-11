@@ -1,0 +1,140 @@
+// asserts: src/views/sessions/chat-dashboard/feed-seen.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-api.ts, src/shared/chat/dashboard/topic-feed.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, fireEvent, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// Seen and fade (PLAN-topic-cards.md round 6, frames q3-fade.png and feed-tabs.png), in a real engine:
+// a card fades once Joe opened or tapped it and closed it again, never for being on screen, never a
+// blocker or an only-you-can-do; the fade is a transition and a re-draw of an unchanged card does not
+// restart it; a History line never fades.
+
+const SEND = "mcp__cc_conductor__send_message";
+const STATUS = "mcp__cc_conductor__report_turn_status";
+const NOW = Date.now();
+
+let n = 0;
+const tool = (tool_name: string, input: Record<string, unknown>, at: number, id = `t${++n}`) => [
+  { type: "tool_use", tool_name, input, id, timestamp: at, parent_tool_use_id: null },
+  { type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: at },
+];
+const user = (text: string, at: number) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: at });
+
+const HISTORY = [
+  user("is the board id stored per project?", NOW - 600_000),
+  ...tool(SEND, { kind: "answer", verdict: "Yes, per project", text: "Each project keeps its own board id." }, NOW - 590_000),
+  ...tool(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal." }, NOW - 380_000),
+  ...tool(SEND, { kind: "blocker", verdict: "Stuck on auth", tone: "bad", text: "No token for the board." }, NOW - 60_000),
+  ...tool(STATUS, { status: "done" }, NOW - 59_000),
+];
+
+const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
+const row = (page: Page, topic: string) => feed(page).locator(`.fd-list .fd-item[data-fd-item="${topic}"] .fd-row`);
+const opacityOf = (page: Page, topic: string) => row(page, topic).evaluate((el) => Number(getComputedStyle(el).opacity));
+/** The row's opacity once its transition ran: the fade is animated, so a read right after the tap would be mid-way. */
+async function settled(page: Page, topic: string): Promise<number> {
+  await row(page, topic).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  return opacityOf(page, topic);
+}
+
+test.describe("Feed seen and fade, desktop", () => {
+  const SESSION = sessionInstance();
+
+  async function open(page: Page): Promise<void> {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await installFeedMarks(page, {});
+    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await expect(feed(page).locator(".fd-row")).toHaveCount(3);
+  }
+
+  test("nothing fades from being on screen; a tapped and closed card fades with a transition, a blocker never does", async ({ page }) => {
+    await open(page);
+    await page.waitForTimeout(600);
+    for (const t of ["own:answer", "own:do_this", "own:blocker"]) expect(await opacityOf(page, t)).toBe(1);
+
+    // Tap opens the card, a second tap closes it: it is seen, and the pointer goes away.
+    await row(page, "own:answer").click();
+    await expect(row(page, "own:answer")).toHaveClass(/is-open/);
+    await row(page, "own:answer").click();
+    await page.mouse.move(2, 2);
+    await expect(row(page, "own:answer")).toHaveClass(/is-seen/);
+    await expect.poll(() => settled(page, "own:answer")).toBeLessThan(0.7);
+    expect(await settled(page, "own:answer")).toBeGreaterThan(0.4);
+    const duration = await row(page, "own:answer").evaluate((el) => getComputedStyle(el).transitionDuration);
+    expect(duration).toContain("0.3s");
+
+    // The blocker and the only-you-can-do are tapped the same way and stay at full strength.
+    for (const t of ["own:blocker", "own:do_this"]) {
+      await row(page, t).click();
+      await row(page, t).click();
+    }
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(500);
+    for (const t of ["own:blocker", "own:do_this"]) {
+      await expect(row(page, t)).not.toHaveClass(/is-seen/);
+      expect(await opacityOf(page, t)).toBe(1);
+    }
+    // Pointing at a faded card brings it back to full strength.
+    await row(page, "own:answer").hover();
+    await expect.poll(() => settled(page, "own:answer")).toBe(1);
+    await capture(feed(page), "feed-seen-desktop");
+  });
+
+  test("a re-draw of a seen, unchanged card keeps its node and does not restart the fade", async ({ page }) => {
+    await open(page);
+    await row(page, "own:answer").click();
+    await row(page, "own:answer").click();
+    await page.mouse.move(2, 2);
+    await expect.poll(() => settled(page, "own:answer")).toBeLessThan(0.7);
+    const handle = await row(page, "own:answer").elementHandle();
+    // A report counts once its turn closed.
+    await fireEvent(page, `chat:${SESSION.session_id}`, [...tool(SEND, { kind: "report", verdict: "Trello is in", text: "It works." }, Date.now()), ...tool(STATUS, { status: "done" }, Date.now())]);
+    await expect(feed(page).locator(".fd-row")).toHaveCount(4);
+    await page.waitForTimeout(100);
+    expect(await handle!.evaluate((el, now) => el === now, await row(page, "own:answer").elementHandle())).toBe(true);
+    const running = await row(page, "own:answer").evaluate((el) => el.getAnimations().filter((a) => a.playState === "running").length);
+    expect(running).toBe(0);
+    expect(await opacityOf(page, "own:answer")).toBeLessThan(0.7);
+  });
+});
+
+test.describe("Feed seen and fade, phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+
+  test("a tapped and closed card fades on the phone, a blocker does not", async ({ page }) => {
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        // The phone's rpc mock is static: the marks it reads, and what the seen mark answers (the daemon's whole state).
+        answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {}, seen: {} },
+        feed_mark: { dismissed: {}, restored: {}, seen: { "own:answer": NOW + 3_600_000 } },
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await expect(feed(page).locator(".fd-row")).toHaveCount(3);
+    expect(await opacityOf(page, "own:answer")).toBe(1);
+    await row(page, "own:answer").tap();
+    await row(page, "own:answer").tap();
+    await expect(row(page, "own:answer")).toHaveClass(/is-seen/);
+    await expect.poll(() => settled(page, "own:answer")).toBeLessThan(0.7);
+    await row(page, "own:blocker").tap();
+    await row(page, "own:blocker").tap();
+    await expect(row(page, "own:blocker")).not.toHaveClass(/is-seen/);
+    expect(await settled(page, "own:blocker")).toBe(1);
+    await capture(page.locator("#session-pane"), "feed-seen-phone");
+  });
+});

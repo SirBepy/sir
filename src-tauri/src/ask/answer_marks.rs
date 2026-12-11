@@ -68,10 +68,13 @@ impl AnswerState {
         }
     }
 
-    /// Joe opened or tapped the cards. The first time stands.
+    /// Joe opened or tapped the cards. The newest time stands: a card counts as seen only when
+    /// Joe's time is after its latest change, so a second tap on a card that changed since must
+    /// move the mark forward (it never moves back).
     pub fn set_seen(&mut self, keys: &[String], now: i64) {
         for k in keys_of(keys) {
-            self.seen.entry(k.to_string()).or_insert(now);
+            let t = self.seen.entry(k.to_string()).or_insert(now);
+            *t = (*t).max(now);
         }
     }
 
@@ -193,7 +196,7 @@ mod tests {
         let once = s.clone();
         s.set_pinned(&k(&["a"]), true, 9);
         s.set_muted(&k(&["a"]), true, 9);
-        s.set_seen(&k(&["a"]), 9);
+        s.set_seen(&k(&["a"]), 1);
         s.set_ticked(&k(&["step"]), true, 9);
         s.set_gone(&k(&["a"]), GoneReason::Answered, None, 9);
         assert_eq!(s, once, "a repeat changes nothing, times included");
@@ -206,7 +209,17 @@ mod tests {
         s.clear_gone(&k(&["a"]), None);
         s.clear_gone(&k(&["a"]), None);
         assert!(s.pinned.is_empty() && s.muted.is_empty() && s.ticked.is_empty() && s.gone.is_empty());
-        assert_eq!(s.seen.get("a"), Some(&1), "seen has no undo: the first time stands");
+        assert_eq!(s.seen.get("a"), Some(&1), "seen has no undo");
+    }
+
+    #[test]
+    fn seen_moves_forward_when_a_changed_card_is_opened_again_and_never_back() {
+        let mut s = AnswerState::default();
+        s.set_seen(&k(&["a"]), 5);
+        s.set_seen(&k(&["a"]), 9);
+        assert_eq!(s.seen.get("a"), Some(&9), "a card that changed since is opened again: the mark follows");
+        s.set_seen(&k(&["a"]), 3);
+        assert_eq!(s.seen.get("a"), Some(&9), "an older time never pulls it back");
     }
 
     #[test]

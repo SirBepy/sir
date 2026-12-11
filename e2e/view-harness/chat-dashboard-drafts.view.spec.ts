@@ -141,3 +141,5 @@ test.describe("chat dashboard Feed drafts", () => {
 // Reviewed 2026-12-11 (a Feed row is one topic card with a kind mark, an empty visual slot and an N updates fold, drawn from the topic model): what this spec asserts is unchanged, run after it and passing.
 
 // Topic cards round 4: the ten kinds (topic-kind.ts) changed the kind mark; this spec's contract still holds.
+
+// Reviewed 2026-12-11 (topic cards round 6: a card the user opened or tapped fades, a seen mark is written; this spec's contract still holds).

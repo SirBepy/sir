@@ -133,7 +133,7 @@
   cursor: pointer;
   outline: none;
   transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease),
-    box-shadow var(--motion-base) var(--motion-ease), opacity var(--motion-base) var(--motion-ease);
+    box-shadow var(--motion-base) var(--motion-ease), opacity var(--motion-slow) var(--motion-ease);
 }
 .fd-row[data-tone="primary"],
 .fd-dcard[data-tone="primary"] { --fd-tone: var(--color-primary); }
@@ -423,6 +423,19 @@
 }
 @media (hover: hover) {
   .fd-row.is-resolved:hover {
+    opacity: 1;
+  }
+}
+
+/* A card Joe opened or tapped fades (round 6): colour kept, never on screen alone, never one that
+   still needs him (the model leaves `is-seen` off a question, a blocker, a draft). It returns to full
+   strength while he points at it, focuses it or has it open, and the fade is a transition, so a
+   re-draw of an unchanged card never restarts it. History lines never fade. */
+.fd-row.is-seen:not(.is-open, :focus-visible, .is-live) {
+  opacity: 0.55;
+}
+@media (hover: hover) {
+  .fd-row.is-seen:hover {
     opacity: 1;
   }
 }

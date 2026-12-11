@@ -26,13 +26,14 @@ const feed = (r, events) => { for (const ev of events) r.handleEvent(ev); };
 
 /** A daemon in memory: the marks it holds per chat, and what it was asked. */
 function fakeDaemon() {
-  const db = { dismissed: {}, restored: {}, marks: [], contexts: [], failMark: false };
-  const maps = () => ({ dismissed: { ...db.dismissed }, restored: { ...db.restored } });
+  const db = { dismissed: {}, restored: {}, seen: {}, marks: [], contexts: [], failMark: false };
+  const maps = () => ({ dismissed: { ...db.dismissed }, restored: { ...db.restored }, seen: { ...db.seen } });
   db.feedApi = {
     async load() { return maps(); },
     async mark(_sid, keys, state) {
       db.marks.push({ keys, state });
       if (db.failMark) throw new Error("daemon down");
+      if (state === "seen") { for (const k of keys) db.seen[k] = Math.max(db.seen[k] ?? 0, Date.now()); return maps(); }
       for (const k of keys) {
         if (state === "dismissed") { db.dismissed[k] = Date.now(); delete db.restored[k]; }
         else { db.restored[k] = Date.now(); delete db.dismissed[k]; }

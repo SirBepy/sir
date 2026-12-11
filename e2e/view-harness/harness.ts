@@ -233,11 +233,13 @@ export async function installFeedMarks(
     };
     const core = w.__TAURI__.core;
     const orig = core.invoke;
-    const marks = { dismissed: { ...(o.dismissed ?? {}) } as Record<string, number>, restored: {} as Record<string, number> };
+    const marks = { dismissed: { ...(o.dismissed ?? {}) } as Record<string, number>, restored: {} as Record<string, number>, seen: {} as Record<string, number> };
     type Card = { key: string; settled: boolean };
     let recaps: Card[] = [];
-    const snapshot = () => ({ read: {}, threads: {}, questions: [], dismissed: { ...marks.dismissed }, restored: { ...marks.restored }, recaps: [...recaps] });
+    const snapshot = () => ({ read: {}, threads: {}, questions: [], dismissed: { ...marks.dismissed }, restored: { ...marks.restored }, seen: { ...marks.seen }, recaps: [...recaps] });
     const file = (keys: string[], state: string) => {
+      // The daemon's `seen` verb: the newest time stands, and it is no dismissal.
+      if (state === "seen") { for (const k of keys) marks.seen[k] = Math.max(marks.seen[k] ?? 0, Date.now()); return; }
       const to = state === "restored" ? marks.restored : marks.dismissed;
       const from = state === "restored" ? marks.dismissed : marks.restored;
       for (const k of keys) { to[k] = Date.now(); delete from[k]; }

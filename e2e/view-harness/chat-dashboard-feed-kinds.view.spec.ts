@@ -126,3 +126,5 @@ test.describe("Feed card kinds, phone", () => {
 });
 
 // Round 5 (Feed | History tabs): re-run green, the contract above still holds with the History pane beside the Feed list.
+
+// Reviewed 2026-12-11 (topic cards round 6: a card the user opened or tapped fades, a seen mark is written; this spec's contract still holds).

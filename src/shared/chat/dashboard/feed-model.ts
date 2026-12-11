@@ -82,6 +82,8 @@ export interface FeedRow extends FeedCandidate {
   pinned?: boolean;
   /** Only a topic card: Joe muted the topic (the History filter's "Muted"). */
   muted?: boolean;
+  /** Only a topic card: Joe opened or tapped it since its latest change, and nothing on it needs him. It draws faded. */
+  faded?: boolean;
 }
 
 /** One message a recap card replaced, as the card keeps it: what it needs to be read and acted on

@@ -25,6 +25,8 @@ export interface FeedContextData {
 export interface FeedMarkMaps {
   dismissed: Record<string, number>;
   restored: Record<string, number>;
+  /** Topic key to when Joe last opened or tapped the card (ms): what fades it (feed-seen.ts). */
+  seen?: Record<string, number>;
   /** The cards of the chat's recaps. */
   recaps?: FeedRecapCard[];
 }
@@ -57,7 +59,7 @@ export interface FeedRecap {
 
 export interface FeedApi {
   load(sessionId: string, opts?: CallOptions): Promise<FeedMarkMaps>;
-  mark(sessionId: string, keys: string[], state: "dismissed" | "restored"): Promise<FeedMarkMaps>;
+  mark(sessionId: string, keys: string[], state: "dismissed" | "restored" | "seen"): Promise<FeedMarkMaps>;
   context(sessionId: string, key: string, before: number, limit: number): Promise<FeedContextData>;
   recap(sessionId: string, rows: FeedRecapRow[]): Promise<FeedRecap>;
   /** Stores a recap's cards and dismisses `keys`, or (`undo`) drops the cards and restores them. */
@@ -99,7 +101,7 @@ export function normaliseMarks(raw: unknown): FeedMarkMaps {
         }]
       : [],
   );
-  return { dismissed: map(s.dismissed), restored: map(s.restored), recaps };
+  return { dismissed: map(s.dismissed), restored: map(s.restored), seen: map(s.seen), recaps };
 }
 
 export function normaliseContext(raw: unknown): FeedContextData {

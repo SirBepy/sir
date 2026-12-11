@@ -231,3 +231,5 @@ test.describe("Feed History tab, phone", () => {
     await expect(lines(page)).toHaveCount(1);
   });
 });
+
+// Reviewed 2026-12-11 (topic cards round 6: a card the user opened or tapped fades, a seen mark is written; this spec's contract still holds).

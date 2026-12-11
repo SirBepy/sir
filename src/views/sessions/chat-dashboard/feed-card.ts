@@ -17,18 +17,20 @@
 
 import { showToast } from "../../../shared/toast";
 import { DRAFT_OPEN_EVENT } from "../../../shared/chat/chat-draft-card";
-import { dismissableKeys, spansDays, type FeedMarks, type FeedRecapCard, type FeedRow, type FeedState } from "../../../shared/chat/dashboard/feed-model";
+import { dismissableKeys, spansDays, type FeedRecapCard, type FeedRow, type FeedState } from "../../../shared/chat/dashboard/feed-model";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import { cachedSide, rememberSide } from "./answers-api";
 import { feedApi, type FeedMarkMaps } from "./feed-api";
 import { FeedRail } from "./feed-rail";
 import { enterItem, exitItem, reviveItem, staggerMs } from "./feed-motion";
 import { drawnState, markKeysOf } from "../../../shared/chat/dashboard/topic-feed";
+import type { TopicMarks } from "../../../shared/chat/dashboard/topic-model";
 import { frameHtml, headHtml, itemKeyOf, listItems, rowHtml, runHtml, sourceDetails, type FeedCtx, type FeedHtmlCtx } from "./feed-html";
 import { FeedHistory } from "./feed-history";
 import { scrollerOf, swapIn, syncTabs, TabScroll, type FeedTab } from "./feed-tabs";
 import { FeedFolds, growFrom } from "./feed-card-folds";
 import { handleRowKey, type KeyHost } from "./feed-card-keys";
+import { needsSeenMark } from "./feed-seen";
 import { cancelRecap, recapRun, RECAP_MAX_ROWS, startRecap, watchRecaps, type RecapResult } from "./feed-recap";
 import "./feed-card.css";
 
@@ -70,9 +72,11 @@ export class FeedCard {
   private state: FeedState | null = null;
   private dismissed = new Set<string>();
   private restored = new Set<string>();
+  /** Topic key to when Joe opened or tapped the card (ms): the daemon's `seen` marks, plus the ones just written. */
+  private seen: Record<string, number> = {};
   /** The merged cards of this chat's recaps, kept by the daemon with the marks. */
   private recaps: FeedRecapCard[] = [];
-  private marksObj: FeedMarks = { dismissed: this.dismissed, restored: this.restored };
+  private marksObj: TopicMarks = { dismissed: this.dismissed, restored: this.restored };
   private loadedFor: string | null = null;
   private loadingFor: string | null = null;
   /** The one flag the draw waits on: the chat whose dismissed state is known (read, failed or timed out). No row of a chat is drawn before this names it, so a dismissed row never flashes. */
@@ -135,7 +139,7 @@ export class FeedCard {
   });
   private readonly keyHost: KeyHost = {
     list: () => this.listEl, rail: this.rail, dismiss: (keys) => this.dismiss(keys),
-    replyTo: (key) => this.replyTo(key), toggleOpen: (key) => this.folds.toggleOpen(key), toggleDetail: (key, id, kb) => this.toggleDetail(key, id, kb),
+    replyTo: (key) => this.replyTo(key), toggleOpen: (key) => { this.markSeen(key); this.folds.toggleOpen(key); }, toggleDetail: (key, id, kb) => this.toggleDetail(key, id, kb),
   };
 
   private readonly onDocKey = (e: KeyboardEvent): void => this.docKey(e);
@@ -153,7 +157,7 @@ export class FeedCard {
   }
 
   /** What Joe dismissed or restored, for the dashboard's derive. A stable object while nothing changed. */
-  marks(): FeedMarks {
+  marks(): TopicMarks {
     return this.marksObj;
   }
 
@@ -352,6 +356,7 @@ export class FeedCard {
     for (const k of pending) if (!(k in maps.restored)) this.dismissed.add(k);
     this.restored = new Set(Object.keys(maps.restored));
     this.recaps = maps.recaps ?? [];
+    this.seen = { ...maps.seen };
     this.marksObj = this.freshMarks();
     // The chat head's unread count reads the answers store's copy.
     const side = sid ? cachedSide(sid) : undefined;
@@ -362,8 +367,32 @@ export class FeedCard {
     }
   }
 
-  private freshMarks(): FeedMarks {
-    return { dismissed: this.dismissed, restored: this.restored, recaps: this.recaps };
+  private freshMarks(): TopicMarks {
+    return { dismissed: this.dismissed, restored: this.restored, recaps: this.recaps, seen: this.seen };
+  }
+
+  /** Joe opened or tapped a card: it is seen, so it fades once nothing on it needs him. Never by being on screen. */
+  private markSeen(key: string): void {
+    const sid = this.deps.sessionId();
+    const row = this.rows.get(key);
+    if (!sid || !row || !needsSeenMark(row, this.seen)) return;
+    const before = this.seen[key];
+    const stamp = Date.now();
+    // The fade starts at once; a failed write puts this card back as it was and touches no other mark.
+    this.seen = { ...this.seen, [key]: stamp };
+    this.marksObj = this.freshMarks();
+    this.gen++;
+    this.deps.schedule();
+    void this.sync(sid, () => feedApi().mark(sid, [key], "seen")).then((ok) => {
+      if (ok || this.disposed || this.deps.sessionId() !== sid) return;
+      if (this.seen[key] !== stamp) return;
+      const next = { ...this.seen };
+      if (before === undefined) delete next[key];
+      else next[key] = before;
+      this.seen = next;
+      this.marksObj = this.freshMarks();
+      this.deps.schedule();
+    });
   }
 
   /** Dismisses rows: they animate out at once, the daemon keeps the mark, and Ctrl+Z can bring them back. */
@@ -847,6 +876,8 @@ export class FeedCard {
       return;
     }
     if (t.closest(".fd-dcard") && !act) return;
+    // A tap anywhere on a card but its x counts as seen; the x clears the card instead.
+    if (row && act?.dataset.act !== "fd-x") this.markSeen(key);
     if (act) {
       e.stopPropagation();
       this.act(act.dataset.act!, act, key);

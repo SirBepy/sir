@@ -105,7 +105,7 @@ describe("Feed reply", () => {
     await vi.waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
     expect(texts(onSend.mock.calls[0][0])).toEqual(["> Re: It copies Shortcut's shape\n\nship it"]);
     // Sending clears the row: the daemon is told it was dismissed.
-    await vi.waitFor(() => expect(marks).toEqual([{ keys: ["a1"], state: "dismissed" }]), { timeout: 3000 });
+    await vi.waitFor(() => expect(marks.filter((m) => m.state !== "seen")).toEqual([{ keys: ["a1"], state: "dismissed" }]), { timeout: 3000 });
     expect(strip.hidden).toBe(true);
   });
 
@@ -129,7 +129,7 @@ describe("Feed reply", () => {
     // The main chat is not told: nothing went through its own send path, and no send_message names it.
     expect(onSend).not.toHaveBeenCalled();
     expect(invoke.mock.calls.filter(([cmd, a]) => cmd === "send_message" && a?.sessionId === "chat-1")).toHaveLength(0);
-    await vi.waitFor(() => expect(marks).toEqual([{ keys: [subAnswer.id], state: "dismissed" }]), { timeout: 3000 });
+    await vi.waitFor(() => expect(marks.filter((m) => m.state !== "seen")).toEqual([{ keys: [subAnswer.id], state: "dismissed" }]), { timeout: 3000 });
   });
 
   it("falls back to this chat with the (from <sub>) lead when the sub is gone, and never writes to the sub", async () => {

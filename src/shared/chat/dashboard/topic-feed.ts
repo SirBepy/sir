@@ -42,6 +42,7 @@ function cardRow(card: TopicCard): FeedRow {
     reason: card.reason,
     pinned: card.pinned,
     muted: card.muted,
+    faded: card.fade,
   };
 }
 

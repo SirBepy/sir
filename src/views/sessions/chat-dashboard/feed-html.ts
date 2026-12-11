@@ -284,7 +284,7 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const resolved = isUnseenCleared(row);
   const reason = resolved ? `<span class="fd-reason">${escapeHtml(row.cleared ?? "")}</span>` : "";
   const fold = row.sources ? `${row.sources.length} ${row.sources.length === 1 ? "message" : "messages"}` : "Context";
-  const cls = ["fd-row", "mc-card", open ? "is-open" : "", resolved ? "is-resolved" : "", row.live ? "is-live" : ""].filter(Boolean).join(" ");
+  const cls = ["fd-row", "mc-card", open ? "is-open" : "", resolved ? "is-resolved" : "", row.faded ? "is-seen" : "", row.live ? "is-live" : ""].filter(Boolean).join(" ");
   const textHtml = body.trim()
     ? `<div class="fd-body"><div class="fd-text">${open ? linkDetails(renderMarkdown(body), row, h.details) : escapeHtml(plain)}</div></div>`
     : "";
