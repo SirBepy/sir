@@ -20,6 +20,14 @@ pub struct RodgeDraftPointer {
     pub sender: Option<String>,
 }
 
+/// A file on an opened draft: only its name is ever shown, never its bytes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, ts_rs::TS)]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub struct RodgeDraftFile {
+    pub id: String,
+    pub filename: String,
+}
+
 /// One opened draft as Gmail holds it right now. Untrusted text: draw it as text only.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, ts_rs::TS)]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
@@ -34,4 +42,9 @@ pub struct RodgeDraftDetail {
     pub text: String,
     /// Gmail holds formatting a save would flatten: rodge refuses an edit then.
     pub lossy: bool,
+    /// The draft's files in its order.
+    pub attachments: Vec<RodgeDraftFile>,
+    /// SHA-256 of exactly the recipients, subject, text and file names above (`triage_link::draft_digest`).
+    /// A Send carries it back so rodge refuses when the draft is no longer this mail.
+    pub digest: String,
 }

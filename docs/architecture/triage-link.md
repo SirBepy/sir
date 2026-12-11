@@ -43,7 +43,7 @@ After each poll, `Poller::dive_step` (`dive/step.rs`) does, in order: end dives 
 
 ## rodge drafts in the Drafts panel
 
-Joe's mail drafts live in rodge, and the text of each lives in his Gmail Drafts. The Drafts panel shows them as **pointer rows** and reads the text **live, only when a row is opened**. Design decided 2026-12-11 (Joe: "i need to ultimately be able to do it just from conductor if i want to"). There is no Send here: that is the next slice.
+Joe's mail drafts live in rodge, and the text of each lives in his Gmail Drafts. The Drafts panel shows them as **pointer rows** and reads the text **live, only when a row is opened**. Design decided 2026-12-11 (Joe: "i need to ultimately be able to do it just from conductor if i want to"). Send is the last section.
 
 ### Flow
 
@@ -63,4 +63,15 @@ Joe's mail drafts live in rodge, and the text of each lives in his Gmail Drafts.
 
 ### Not built
 
-Send, Discard, new draft, a live refresh event (the list reloads on open, window focus and after a save), phone access.
+Discard, new draft, a live refresh event (the list reloads on open, window focus and after a save), phone access.
+
+## Send from the Drafts panel
+
+Decided 2026-12-11 (Joe's cards). Rule of rodge's `2026-11-10-send-from-rodge-design.md` stays true: no MCP tool, chat or job can send mail. A send is Joe's click in this panel, through a credential no chat can hold. Rodge side: `2026-12-11-send-key-design.md` in the rodge repo.
+
+- **The send key** is made by Joe in rodge's web app (Connected apps, "Sending from your desktop app", "Make a send key"), shown once, pasted into the review step once. It is a rodge grant whose only scope `drafts.send` the MCP consent page can never offer, so it is not an MCP token and `/mcp` refuses it. It lives in `<data_dir>/rodge-send-key.json` (`methods/rodge_send.rs`), never in `settings.json`, never logged, never returned to the webview (`rodge_send_key_state` answers only `present`). Residual risk: any process running as Joe can read that file; an OS keychain is the next step.
+- **Flow.** The opened card's Send saves typed words first, then `drafts-rodge-send.ts` shows the whole mail (From, To, Cc, subject, file names, all the text) with "Send now" disabled for 1 s. Confirming starts a **30 s hold in the page** (`SEND_HOLD_MS`): "Sending in N s" with Undo, and nothing has gone to rodge. Undo, Back, closing the card or panel, or the app, cancels it; a hold that wakes 5 s or more past its end (the PC slept) is cancelled, not sent. Only when the hold ends does the page call `rodge_draft_send`.
+- **The digest.** `rodge_draft_read` returns `digest` beside the fields it parsed (`triage_link/draft_digest.rs`, same bytes as rodge's `send/digest.ts`, shared test vectors in both repos). A send passes the id and that digest back; rodge reads the draft again and refuses `send_changed` if it is not that mail, so a draft a chat edited during the hold never leaves unseen. The page never builds a digest and never sees the key.
+- **Daemon call.** `rodge_draft_send` POSTs `/send/drafts/:id` to the origin of `triage_link.rodge_url` through `client::pinned_client` (loopback only, no proxy, no redirect). Failures are fixed sentences (`SendError`); only a refusal that happened before Gmail was asked says "Nothing was sent", and a request that went out with no usable answer says the mail may have left and to check Sent (never an automatic retry). A dev or test daemon (`CC_DAEMON_INSTANCE`) and the kill switch refuse. Desktop pipe only: no `TRANSPORT_TABLE` row for `rodge_draft_send` or `rodge_send_key_*`.
+- **Hostile text.** Mail text only reaches the page as `textContent` or a textarea value and nothing in it is read by the send path (`drafts-rodge.view.spec.ts`). Rodge is the idempotency, audit and rate limit (20 an hour) layer.
+- **Real sends** are never tested except on a card-approved message to Joe's own address.

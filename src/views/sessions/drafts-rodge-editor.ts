@@ -3,11 +3,13 @@
 // card's DOM while it is open; nothing is stored. The text is untrusted (it can
 // quote a mail), so it is only ever set as textContent or a textarea value, never
 // as HTML. An edit is written back through rodge's update_draft on Save, Ctrl+S or
-// Back. There is no send here.
+// Back. Send opens the review step in drafts-rodge-send.ts (whole mail, then a
+// hold with Undo); the daemon makes the call, this card never holds the send key.
 
 import { invoke } from "../../shared/ipc";
 import { showToast } from "../../shared/toast";
 import { escapeHtml } from "../../shared/escape-html";
+import { RodgeSendFlow } from "./drafts-rodge-send";
 import type { RodgeDraftDetail, RodgeDraftPointer } from "../../types/ipc.generated";
 
 export interface RodgeEditorDeps {
@@ -25,6 +27,8 @@ export class RodgeDraftEditor {
   private saving: Promise<boolean> | null = null;
   private destroyed = false;
   private base = "";
+  /** The review and hold of a Send; while it runs it owns the card's DOM. */
+  private flow: RodgeSendFlow | null = null;
   /** A Back whose save failed keeps the card; the next Back, with nothing typed in between, leaves it. */
   private discardNext = false;
 
@@ -38,6 +42,9 @@ export class RodgeDraftEditor {
 
   destroy(): void {
     this.destroyed = true;
+    // A card closed during the hold cancels the send.
+    this.flow?.destroy();
+    this.flow = null;
     this.root.removeEventListener("click", this.onClick);
     this.root.removeEventListener("input", this.onInput);
     this.root.removeEventListener("keydown", this.onKeydown);
@@ -66,6 +73,7 @@ export class RodgeDraftEditor {
   }
 
   private render(): void {
+    if (this.flow) return;
     const d = this.draft;
     const title = d?.subject || this.pointer.subject || (this.pointer.kind === "new" ? "New mail" : "Reply");
     const head =
@@ -88,6 +96,7 @@ export class RodgeDraftEditor {
         `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"} in ${escapeHtml(d.inbox)} Drafts</span>` +
         `<span class="dr-grow"></span>` +
         `<button type="button" class="dr-learn" data-save disabled><i class="ph ph-floppy-disk"></i>Save</button>` +
+        `<button type="button" class="dr-learn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
       `</div>` +
       `<div class="dr-rodge-fields">${people("To", d.to)}${people("Cc", d.cc)}</div>` +
       (d.lossy
@@ -170,6 +179,33 @@ export class RodgeDraftEditor {
     return run;
   }
 
+  /** Saves what was typed first, so the review shows what Gmail holds, then hands the card to the review step. */
+  private async startSend(): Promise<void> {
+    const d = this.draft;
+    if (!d || d.lossy || this.flow) return;
+    if (!(await this.save())) return;
+    // Typing during the save is a draft the review would not show: save it too before anything is confirmed.
+    if (this.destroyed || this.flow || !this.draft || this.dirty()) {
+      if (!this.destroyed && this.dirty()) showToast("Save your last words first, then press Send.");
+      return;
+    }
+    if (!this.textEl()?.value.trim()) {
+      showToast("A draft cannot be sent empty.");
+      return;
+    }
+    this.flow = new RodgeSendFlow(this.root, this.draft, {
+      onBack: () => {
+        this.flow = null;
+        this.render();
+      },
+      onSent: () => {
+        this.flow = null;
+        this.deps.onChanged();
+        this.deps.onBack();
+      },
+    });
+  }
+
   private onInput = (): void => {
     this.discardNext = false;
     this.syncSave();
@@ -206,6 +242,10 @@ export class RodgeDraftEditor {
     }
     if (el.closest("[data-save]")) {
       void this.save();
+      return;
+    }
+    if (el.closest("[data-send]")) {
+      void this.startSend();
       return;
     }
     if (el.closest("[data-retry]")) {

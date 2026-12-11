@@ -10,7 +10,8 @@
 use crate::daemon::rpc::{parse_params, Router, RpcError};
 use crate::daemon::state::DaemonState;
 use crate::daemon::triage_link::client::{call_tool, FetchError};
-use crate::types::{RodgeDraftDetail, RodgeDraftPointer};
+use crate::daemon::triage_link::draft_digest;
+use crate::types::{RodgeDraftDetail, RodgeDraftFile, RodgeDraftPointer};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -68,18 +69,37 @@ pub(crate) fn parse_list(answer: &Value) -> Result<Vec<RodgeDraftPointer>, &'sta
     Ok(rows.iter().take(MAX_ROWS).filter_map(parse_pointer).collect())
 }
 
+fn files_of(v: &Value) -> Option<Vec<RodgeDraftFile>> {
+    let arr = v.get("attachments")?.as_array()?;
+    if arr.len() > 100 {
+        return None;
+    }
+    arr.iter().map(|f| Some(RodgeDraftFile { id: text_of(f, "id", MAX_FIELD_CHARS)?, filename: text_of(f, "filename", MAX_FIELD_CHARS)? })).collect()
+}
+
 pub(crate) fn parse_detail(answer: &Value) -> Result<RodgeDraftDetail, &'static str> {
     (|| {
+        let to = list_of(answer, "to")?;
+        let cc = list_of(answer, "cc")?;
+        let subject = opt_text_of(answer, "subject", MAX_FIELD_CHARS)?.unwrap_or_default();
+        let text = text_of(answer, "text", MAX_TEXT_CHARS)?;
+        let attachments = files_of(answer)?;
+        // The fingerprint is taken here, from the very values handed to the panel, so what the confirm step
+        // shows and what a Send vouches for cannot differ.
+        let files: Vec<(String, String)> = attachments.iter().map(|f| (f.id.clone(), f.filename.clone())).collect();
+        let digest = draft_digest::digest(&draft_digest::Mail { to: &to, cc: &cc, subject: &subject, text: &text, files: &files });
         Some(RodgeDraftDetail {
             id: id_of(answer)?,
             kind: kind_of(answer)?,
             inbox: text_of(answer, "inbox", MAX_FIELD_CHARS)?,
             created_at: text_of(answer, "createdAt", 64)?,
-            to: list_of(answer, "to")?,
-            cc: list_of(answer, "cc")?,
-            subject: opt_text_of(answer, "subject", MAX_FIELD_CHARS)?.unwrap_or_default(),
-            text: text_of(answer, "text", MAX_TEXT_CHARS)?,
+            to,
+            cc,
+            subject,
+            text,
             lossy: answer.get("lossy")?.as_bool()?,
+            attachments,
+            digest,
         })
     })()
     .ok_or("not a draft")
@@ -301,6 +321,25 @@ mod tests {
         assert!(parse_detail(&d).is_err());
         assert!(checked_id("not-an-id").is_err());
         assert!(checked_id(ID).is_ok());
+    }
+
+    #[test]
+    fn an_opened_draft_carries_its_file_names_and_the_digest_of_exactly_what_it_shows() {
+        let mut d = detail_json();
+        d["attachments"] = json!([{"id": "att-1", "filename": "ponuda.pdf", "mimeType": "application/pdf", "size": 10}]);
+        let one = parse_detail(&d).unwrap();
+        assert_eq!(one.attachments, vec![RodgeDraftFile { id: "att-1".into(), filename: "ponuda.pdf".into() }]);
+        assert_eq!(one.digest.len(), 64);
+        let same = parse_detail(&d).unwrap();
+        assert_eq!(one.digest, same.digest);
+        // Any word of the mail the confirm step shows changes the digest.
+        for (key, value) in [("text", json!("Drugi tekst")), ("subject", json!("Re: Druga")), ("to", json!(["netko@example.com"])), ("cc", json!(["tomo@example.com"])), ("attachments", json!([]))] {
+            let mut other = d.clone();
+            other[key] = value;
+            assert_ne!(parse_detail(&other).unwrap().digest, one.digest, "{key}");
+        }
+        d["attachments"] = json!([{"filename": "no-id.pdf"}]);
+        assert!(parse_detail(&d).is_err());
     }
 
     #[tokio::test]

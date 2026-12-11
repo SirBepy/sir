@@ -697,3 +697,68 @@
 
 .dr-rodge-text:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
 .dr-rodge-text[readonly] { color: var(--sb-muted); }
+
+/* ── sending one of rodge's drafts (review, then hold with Undo) ──────────── */
+
+.dr-sf-k { width: 36px; }
+
+/* The mail exactly as it will go: plain text, long lines wrapped, scrolling inside the card. */
+.dr-sf-text {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow: auto;
+  box-sizing: border-box;
+  margin: 8px 12px;
+  padding: 9px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+}
+
+.dr-sf-text:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+.dr-sf-actions { display: flex; align-items: center; gap: 6px; padding: 0 12px 4px; }
+
+/* The one button that sends: solid, so it never reads like the quiet dashed ones beside it. */
+.dr-sf-send {
+  margin-left: 0;
+  color: #fff;
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
+}
+
+.dr-sf-send:disabled { color: var(--sb-muted); background: transparent; border-color: var(--color-border); }
+@media (hover: hover) {
+  .dr-sf-send:hover:not(:disabled) { border-style: solid; filter: brightness(1.08); }
+}
+
+.dr-sf-hint { padding: 2px 12px 10px; }
+.dr-sf-key { padding: 4px 12px 8px; }
+.dr-sf-keyrow { display: flex; gap: 6px; padding-top: 4px; }
+
+.dr-sf-keyinput {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--control-h-sm);
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.dr-sf-keyinput:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+.dr-sf-hold { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px 12px; }
+.dr-sf-count { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dr-sf-brief { padding: 0; }
+.dr-sf-undo { margin-left: 0; height: var(--control-h); padding: 0 12px; font-size: 13px; }
+.dr-sf-forget { color: var(--sb-muted); border-color: transparent; }

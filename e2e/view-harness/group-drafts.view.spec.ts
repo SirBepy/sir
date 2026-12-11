@@ -134,3 +134,4 @@ test.describe("view-harness / header of a group main chat", () => {
 });
 
 // Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).
+// Checked against drafts-panel.css additions for the rodge Send flow (.dr-sf-*): contract unchanged.

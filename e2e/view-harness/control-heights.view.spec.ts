@@ -529,3 +529,4 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
 }
 
 // Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).
+// Checked against drafts-panel.css additions for the rodge Send flow (.dr-sf-*): contract unchanged.

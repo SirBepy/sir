@@ -13,6 +13,7 @@
 
 mod apply;
 pub(crate) mod client;
+pub(crate) mod draft_digest;
 pub mod dive;
 mod model;
 mod rule;

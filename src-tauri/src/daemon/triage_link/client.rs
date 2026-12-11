@@ -71,6 +71,21 @@ async fn loopback_addrs(u: &reqwest::Url) -> Result<Vec<SocketAddr>, FetchError>
     Ok(addrs)
 }
 
+/// The one client every bearer-carrying call to rodge goes through (the MCP calls here and the Send in
+/// `methods/rodge_send.rs`): loopback-only addresses, no proxy, no redirect.
+pub(crate) async fn pinned_client(u: &reqwest::Url) -> Result<reqwest::Client, FetchError> {
+    let addrs = loopback_addrs(u).await?;
+    let host = u.host_str().unwrap_or_default().to_string();
+    reqwest::Client::builder()
+        .timeout(CALL_TIMEOUT)
+        // A system proxy would be handed the bearer and would defeat the address pinning below.
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve_to_addrs(host.trim_matches(|c| c == '[' || c == ']'), &addrs)
+        .build()
+        .map_err(|_| FetchError::Unreachable)
+}
+
 /// The tool's own answer (`structuredContent`, else the JSON text block) out of
 /// a JSON-RPC reply, which may arrive as one JSON body or as one SSE event.
 fn tool_answer(content_type: &str, body: &[u8]) -> Result<Value, FetchError> {
@@ -116,16 +131,7 @@ pub async fn call_tool(url: &str, token: &str, name: &str, arguments: Value) -> 
 /// pinning and the no-redirect rule hold for it as well.
 pub async fn post_rpc(url: &str, token: &str, body: String) -> Result<(String, Vec<u8>), FetchError> {
     let u = check_url(url)?;
-    let addrs = loopback_addrs(&u).await?;
-    let host = u.host_str().unwrap_or_default().to_string();
-    let client = reqwest::Client::builder()
-        .timeout(CALL_TIMEOUT)
-        // A system proxy would be handed the bearer and would defeat the address pinning below.
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .resolve_to_addrs(host.trim_matches(|c| c == '[' || c == ']'), &addrs)
-        .build()
-        .map_err(|_| FetchError::Unreachable)?;
+    let client = pinned_client(&u).await?;
     let mut res = client
         .post(u)
         .bearer_auth(token)

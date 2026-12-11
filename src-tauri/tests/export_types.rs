@@ -106,6 +106,7 @@ fn emit_ipc_types() {
     // rodge's drafts in the Drafts panel (daemon/methods/rodge_drafts.rs)
     out.push_str(&decl::<RodgeDraftPointer>());
     out.push_str(&decl::<RodgeDraftDetail>());
+    out.push_str(&decl::<RodgeDraftFile>());
     out.push_str(&decl::<ProjectConfig>());
     out.push_str(&decl::<MachineRef>());
     out.push_str(&decl::<PlanStepSnapshot>());
