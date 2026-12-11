@@ -81,7 +81,6 @@
 }
 
 .v-note[hidden],
-.pc-chip[hidden],
 .btn-link[hidden] {
   display: none;
 }
@@ -101,39 +100,6 @@ i[data-ph] {
 i[data-ph] svg {
   width: 100%;
   height: 100%;
-}
-
-/* Connection state: a dot and one line on the screen, never a spinner that replaces it. */
-.pc-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-dim);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 6px 12px;
-}
-
-.pc-chip b {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-dim);
-}
-
-.pc-chip[data-pc="connecting"] b {
-  background: var(--warn);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.pc-chip[data-pc="offline"] b {
-  background: var(--danger);
-}
-
-.pc-chip[data-pc="online"] b {
-  background: var(--ok);
 }
 
 @keyframes pulse {
@@ -402,7 +368,6 @@ i[data-ph] svg {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc-chip b,
   .vnav-btn.is-recording i {
     animation: none;
   }
@@ -421,30 +386,66 @@ i[data-ph] svg {
   }
 }
 
-/* One quiet row to the recordings list, shaped like the app's rows. */
-.list-link {
-  width: 100%;
-  max-width: 320px;
-  min-height: 52px;
+/* The connection, only when it is a problem: a pill above the bar, tap to edit, closable. */
+.pc-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--nav-h) + 10px);
+  z-index: 13;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 14px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text);
-  background: var(--surface);
+  max-width: min(360px, 92vw);
+  background: var(--surface-alt);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 999px;
+  animation: v-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.pc-pill[hidden] {
+  display: none;
+}
+
+.pc-pill button {
+  background: transparent;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.pc-pill-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 6px 0 14px;
+  font-size: 13px;
   text-align: left;
 }
 
-.list-link > span {
-  flex: 1;
+.pc-pill-main span {
+  white-space: nowrap;
 }
 
-.list-link-go {
-  color: var(--text-dim);
+.pc-pill-main b {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.pc-pill[data-pc="unpaired"] .pc-pill-main b {
+  background: var(--text-dim);
+}
+
+.pc-pill-x {
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
 }
 
 /* The bottom bar: the Sir page's phone bar (src/shared/phone-nav.css), same sizes, look and slide. */
@@ -521,8 +522,8 @@ i[data-ph] svg {
 .voice-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--nav-h) + 12px);
-  z-index: 13;
+  bottom: calc(var(--nav-h) + 64px);
+  z-index: 14;
   margin: 0;
   max-width: min(320px, 86vw);
   transform: translateX(-50%);

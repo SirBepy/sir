@@ -55,7 +55,7 @@
     <div id="v-recorder" class="v-view">
       <header class="v-head">
         <div class="brand"><span class="brand-dot"></span><h1>Sir</h1></div>
-        <div class="pc-chip" data-pc="connecting"><b></b><span>Reaching your PC…</span></div>
+        <button type="button" id="rec-list" class="icon-btn" aria-label="Recordings"><i data-ph="list-bullets"></i></button>
       </header>
 
       <div class="v-body rec-body">
@@ -68,11 +68,6 @@
           <button type="button" id="rec-dismiss" class="btn-link" hidden>Dismiss</button>
         </div>
         <p id="home-unsupported" class="v-note v-note-error" hidden>Voice recording is not available on this phone.</p>
-        <button type="button" id="rec-list" class="list-link">
-          <i data-ph="list-bullets"></i><span id="rec-list-text">Recordings</span><i data-ph="caret-right" class="list-link-go"></i>
-        </button>
-        <p id="home-offline-note" class="v-note">Saved on this phone the moment you stop. It goes to your PC when it is back.</p>
-        <button type="button" id="home-edit" class="btn-quiet">Edit connection</button>
       </div>
     </div>
 
@@ -96,6 +91,11 @@
       <button type="button" class="vnav-btn" data-go="jarvis" aria-label="Jarvis"><i data-ph="user-sound"></i></button>
       <button type="button" class="vnav-btn" data-go="settings" aria-label="Settings"><i data-ph="gear"></i></button>
     </nav>
+    <!-- Shown only while the PC is not reachable; tap to edit the connection. -->
+    <div id="pc-pill" class="pc-pill" data-pc="offline" hidden>
+      <button type="button" id="home-edit" class="pc-pill-main"><b></b><span></span></button>
+      <button type="button" id="pc-pill-x" class="pc-pill-x" aria-label="Dismiss"><i data-ph="x"></i></button>
+    </div>
     <p id="voice-toast" class="voice-toast" role="status" hidden></p>
   </section>
 

@@ -166,21 +166,23 @@
     return PC_TEXT[pc.status] || PC_TEXT.unpaired;
   }
 
+  // The connection is shown only when it is a problem: a pill above the bar that opens
+  // the connection editor, closable until the state changes.
+  let pillDismissed = "";
   function paintPc() {
-    for (const chip of screen.querySelectorAll(".pc-chip")) {
-      chip.dataset.pc = pc.status;
-      chip.querySelector("span").textContent = pcLine();
+    const pill = el("pc-pill");
+    const show = (pc.status === "offline" || pc.status === "unpaired") && pillDismissed !== pc.status && view === "recorder";
+    pill.hidden = !show;
+    pill.dataset.pc = pc.status;
+    if (show) {
+      pill.querySelector("span").textContent = pc.status === "unpaired" ? "Not connected to a PC. Tap to connect" : `${pcLine()}. Tap to edit`;
     }
-    el("home-edit").textContent = pc.status === "unpaired" ? "Connect a PC" : "Edit connection";
-    el("home-offline-note").hidden = pc.status === "online";
   }
 
   function paintHome() {
     const supported = !bridge() ? false : st ? st.supported !== false : true;
     el("home-unsupported").hidden = supported;
     el("rec-btn").disabled = !supported;
-    const done = rows.filter((r) => r.state !== "recording");
-    el("rec-list-text").textContent = done.length ? `Recordings (${done.length})` : "Recordings";
   }
 
   function paintRecorder() {
@@ -208,9 +210,10 @@
     } else if (st && st.micPermission === false) {
       safe.querySelector("p").textContent = "Tap the button to allow the microphone, then it starts.";
     } else {
-      safe.querySelector("p").textContent =
-        "Tap to start. Every recording is saved on this phone the moment you stop, no PC needed.";
+      safe.querySelector("p").textContent = "";
     }
+    // Hidden by visibility, not display, so the big button never jumps when a note starts.
+    safe.style.visibility = safe.querySelector("p").textContent ? "visible" : "hidden";
     el("rec-dismiss").hidden = !err;
     nav.querySelector('[data-go="voice"]').classList.toggle("is-recording", rec);
   }
@@ -320,6 +323,10 @@
   el("rec-btn").addEventListener("click", onRecButton);
   el("rec-list").addEventListener("click", () => showView("list"));
   el("list-back").addEventListener("click", () => showView("recorder"));
+  el("pc-pill-x").addEventListener("click", () => {
+    pillDismissed = pc.status;
+    paintPc();
+  });
   el("rec-dismiss").addEventListener("click", () => {
     call("dismissError");
     refresh();
