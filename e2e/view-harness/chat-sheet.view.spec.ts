@@ -1,0 +1,273 @@
+// asserts: src/views/sessions/chat-dashboard/chat-sheet.ts, src/views/sessions/chat-dashboard/chat-sheet.css, src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/status-icon.css, src/views/sessions/chat-dashboard/chat-dashboard.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+
+// Round 2 of the desktop chat sheet: with the `chatSheet` setting on, the icon opens a sheet
+// that holds the chat's own live transcript, revealed upward by clipping, and the strip is gone.
+
+const SESSION = sessionInstance();
+const OTHER = sessionInstance({ session_id: "s2", pid: 102, name: "Other chat" });
+const SEND = "mcp__cc_conductor__send_message";
+const PLAN = "mcp__cc_conductor__write_plan";
+const T0 = Date.UTC(2026, 10, 10, 13, 40);
+const min = (m: number) => T0 + m * 60_000;
+let n = 0;
+const tool = (tool_name: string, input: Record<string, unknown>, ts = 0, id = `t${++n}`) => [
+  { type: "tool_use", tool_name, input, id, timestamp: ts, parent_tool_use_id: null },
+  { type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: ts },
+];
+const user = (text: string, ts = 0) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: ts });
+const steps = (labels: string[], done: number) => labels.map((text, i) => ({ text, status: i < done ? "done" : i === done ? "active" : "pending" }));
+function job(at: number, ask: string): unknown[] {
+  const labels = ["Read", "Change", "Test"];
+  const out: unknown[] = [user(ask, min(at)), ...tool(SEND, { kind: "plan", text: `Plan for ${ask}.` }, min(at))];
+  for (let d = 0; d <= labels.length; d++) out.push(...tool(PLAN, { steps: steps(labels, d) }, min(at + 1 + d)));
+  out.push(...tool(SEND, { kind: "report", verdict: `Done ${ask}`, tone: "good", text: "All of it works." }, min(at + 6)));
+  return out;
+}
+const HISTORY = [...Array.from({ length: 9 }, (_, i) => job(i * 20, `job number ${i + 1}`)).flat(), user("the last thing I said", min(300))];
+
+async function open(page: Page, opts: { more?: boolean; sessions?: ReturnType<typeof sessionInstance>[] } = {}): Promise<void> {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const sessions = opts.sessions ?? [SESSION];
+  await mountView(page, {
+    view: "sessions",
+    chatView: "dashboard",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE,
+      get_settings: { theme: "void", chatView: "dashboard", chatSheet: true },
+      list_instances: sessions,
+      get_active_sessions: sessions,
+      load_history_page: { events: HISTORY, oldest_seq: 40, newest_seq: 100, has_more: !!opts.more },
+      get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+    },
+  });
+  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await page.locator("#session-pane .session-composer").first().waitFor();
+  await waitForPaneSettled(page);
+  await expect(page.locator("#session-pane .cs-panel")).toHaveCount(1);
+}
+
+const pane = (page: Page) => page.locator("#session-pane");
+const panel = (page: Page) => page.locator("#session-pane .cs-panel");
+const msgs = (page: Page) => page.locator("#session-pane .cs-panel > .session-messages");
+const lead = (page: Page) => page.locator("#session-pane .cs-ib");
+const row = (page: Page) => page.locator("#session-pane .composer-shell .composer-row");
+const isOpen = (page: Page) => page.locator("#session-pane[data-sheet-open]");
+const clip = (page: Page) => panel(page).evaluate((el) => getComputedStyle(el).clipPath);
+
+test.describe("chat sheet / the reveal", () => {
+  test("shut: the real transcript stays laid out inside a clipped, inert panel and the strip is gone", async ({ page }) => {
+    await open(page);
+    // The transcript node moved into the sheet: it is never display:none (the renderer measures it).
+    await expect(page.locator("#session-pane > .session-messages")).toHaveCount(0);
+    const m = (await msgs(page).boundingBox())!;
+    expect(m.height).toBeGreaterThan(150);
+    expect(await msgs(page).evaluate((el) => getComputedStyle(el).display)).not.toBe("none");
+    // Pinned to its newest message while shut.
+    expect(await msgs(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(4);
+    expect(await clip(page)).toMatch(/^inset\(100%/);
+    await expect(panel(page)).toHaveAttribute("inert", "");
+    await expect(panel(page)).toBeHidden();
+    await expect(page.locator("#session-pane .session-messages")).toHaveCount(1);
+    // The strip with Joe's last message is not drawn with the sheet on.
+    await expect(page.locator("#session-pane .cdash-strip")).toBeHidden();
+    await expect(page.locator("#session-pane .cdash-strip")).toHaveText("");
+    // Open is 300ms on the app's ease, close is 200ms on the drawn ease-in curve.
+    const shut = await panel(page).evaluate((el) => { const s = getComputedStyle(el); return [s.transitionProperty, s.transitionDuration, s.transitionTimingFunction]; });
+    expect(shut[0]).toContain("clip-path");
+    expect(shut[1]).toContain("0.2s");
+    expect(shut[2]).toContain("cubic-bezier(0.4, 0, 1, 1)");
+    await lead(page).click();
+    const up = await panel(page).evaluate((el) => { const s = getComputedStyle(el); return [s.transitionDuration, s.transitionTimingFunction]; });
+    expect(up[0]).toContain("0.3s");
+    expect(up[1]).toContain("cubic-bezier(0.22, 1, 0.36, 1)");
+  });
+
+  test("the icon opens it: full frame, chevron, the box does not move, Joe's last message in view", async ({ page }) => {
+    await open(page);
+    const rest = (await row(page).boundingBox())!;
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    await expect.poll(() => clip(page)).toMatch(/^inset\(0px /);
+    await expect(panel(page)).toBeVisible();
+    await expect(panel(page)).not.toHaveAttribute("inert", "");
+    await expect(lead(page)).toHaveAttribute("aria-expanded", "true");
+    const face = (cls: string) => page.locator(`#session-pane .cs-face-${cls}`);
+    await expect(face("open")).toHaveCSS("opacity", "1");
+    await expect(face("idle")).toHaveCSS("opacity", "0");
+    await page.waitForTimeout(450);
+    // Nothing moved: the box is where it was, the sheet's bottom edge is the box's top edge.
+    expect(await row(page).boundingBox()).toEqual(rest);
+    const p = (await panel(page).boundingBox())!;
+    expect(Math.abs(p.y + p.height - rest.y)).toBeLessThanOrEqual(1);
+    // The sheet is as wide as the row and centred over the dashboard.
+    expect(Math.abs(p.x - rest.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(p.width - rest.width)).toBeLessThanOrEqual(1);
+    // Opens at the newest message: Joe's last one is on screen, inside the sheet.
+    const last = page.locator("#session-pane .cs-panel .msg.user", { hasText: "the last thing I said" });
+    await expect(last).toBeVisible();
+    const lb = (await last.boundingBox())!;
+    expect(lb.y).toBeGreaterThanOrEqual(p.y);
+    expect(lb.y + lb.height).toBeLessThanOrEqual(p.y + p.height);
+    await capture(pane(page), "chat-sheet-open");
+  });
+
+  test("icon, scrim and Escape close it; the shut sheet is inert and clipped again", async ({ page }) => {
+    await open(page);
+    const shutAgain = async () => {
+      await expect(isOpen(page)).toHaveCount(0);
+      await expect.poll(() => clip(page)).toMatch(/^inset\(100%/);
+      await expect(panel(page)).toHaveAttribute("inert", "");
+      await expect(page.locator("#session-pane .cs-face-open")).toHaveCSS("opacity", "0");
+    };
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    await lead(page).click();
+    await shutAgain();
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    await page.locator("#session-pane .cs-scrim").click({ position: { x: 6, y: 200 } });
+    await shutAgain();
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await shutAgain();
+  });
+
+  test("opening and closing keeps the draft box's text, caret and focus", async ({ page }) => {
+    await open(page);
+    const ta = page.locator("#session-pane .composer-shell .composer-textarea");
+    await ta.click();
+    await page.keyboard.type("half a thought");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    const state = () => ta.evaluate((el) => ({ focus: document.activeElement === el, v: (el as HTMLTextAreaElement).value, at: (el as HTMLTextAreaElement).selectionStart }));
+    expect(await state()).toEqual({ focus: true, v: "half a thought", at: 12 });
+    await page.keyboard.press("Escape");
+    await expect(isOpen(page)).toHaveCount(0);
+    expect(await state()).toEqual({ focus: true, v: "half a thought", at: 12 });
+  });
+
+  test("a question card closes the sheet first and the icon cannot open it behind the card", async ({ page }) => {
+    await open(page);
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    await page.evaluate(async () => {
+      const qm = await import("/views/sessions/permission-modal/index.ts");
+      qm.handleQuestionRequested({ id: "q-1", session_id: "s1", questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A", description: "a" }, { label: "B", description: "b" }] }] as never });
+    });
+    await page.locator(".prompt-card").waitFor();
+    await expect(isOpen(page)).toHaveCount(0);
+    await expect(panel(page)).toHaveAttribute("inert", "");
+    // Programmatic: the icon is under the card, but nothing may open the sheet while a card is up.
+    await lead(page).evaluate((el) => (el as HTMLElement).click());
+    await expect(isOpen(page)).toHaveCount(0);
+  });
+
+  test("Escape order: an Escape something nearer took leaves the sheet up; the plan list goes before the sheet", async ({ page }) => {
+    await open(page);
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    // Something that closes on Escape itself (the picture viewer here) takes the press: the sheet stays.
+    await page.evaluate(() => {
+      const o = document.createElement("div");
+      o.className = "lightbox-overlay";
+      o.id = "fake-lightbox";
+      document.body.appendChild(o);
+    });
+    await page.keyboard.press("Escape");
+    await expect(isOpen(page)).toHaveCount(1);
+    await page.evaluate(() => document.getElementById("fake-lightbox")!.remove());
+    await page.keyboard.press("Escape");
+    await expect(isOpen(page)).toHaveCount(0);
+
+    // The Plan card's list of earlier plans closes before the sheet does.
+    const card = page.locator("#session-pane .cdash-right .cdash-plan");
+    await card.locator("[data-act='plan-list']").click();
+    await expect(card).toHaveClass(/is-list/);
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(card).not.toHaveClass(/is-list/);
+    await expect(isOpen(page)).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(isOpen(page)).toHaveCount(0);
+  });
+
+  test("scrolling up in the sheet pages older history through the renderer's own pagination", async ({ page }) => {
+    await open(page, { more: true });
+    await lead(page).click();
+    await expect(isOpen(page)).toHaveCount(1);
+    await page.waitForTimeout(600);
+    const loads = async () => (await invokeCalls(page)).filter((c) => c.cmd === "load_history_page").length;
+    const before = await loads();
+    await msgs(page).evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
+    await expect.poll(loads).toBeGreaterThan(before);
+  });
+
+  test("five open/close/switch cycles leave one sheet, one transcript and no extra listener", async ({ page }) => {
+    await page.addInitScript(() => {
+      const counts: Record<string, number> = {};
+      const seen = new WeakMap<object, Set<string>>();
+      for (const target of [window, document] as EventTarget[]) {
+        const add = target.addEventListener.bind(target);
+        const rem = target.removeEventListener.bind(target);
+        const name = target === window ? "window" : "document";
+        target.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: unknown) => {
+          const key = `${name}:${type}`;
+          const ids = seen.get(fn as object) ?? new Set<string>();
+          if (!ids.has(key)) { ids.add(key); seen.set(fn as object, ids); counts[key] = (counts[key] ?? 0) + 1; }
+          add(type, fn, opts as never);
+        }) as typeof target.addEventListener;
+        target.removeEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: unknown) => {
+          const key = `${name}:${type}`;
+          const ids = seen.get(fn as object);
+          if (ids?.delete(key)) counts[key] = (counts[key] ?? 1) - 1;
+          rem(type, fn, opts as never);
+        }) as typeof target.removeEventListener;
+      }
+      (window as unknown as { __listenerCounts: Record<string, number> }).__listenerCounts = counts;
+    });
+    await open(page, { sessions: [SESSION, OTHER] });
+    const keys = ["window:cc-active-question-changed", "document:keydown", "document:click"];
+    const counts = () => page.evaluate((ks) => ks.map((k) => (window as unknown as { __listenerCounts: Record<string, number> }).__listenerCounts[k] ?? 0), keys);
+    const base = await counts();
+    for (let i = 0; i < 5; i++) {
+      await lead(page).click();
+      await expect(isOpen(page)).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(isOpen(page)).toHaveCount(0);
+      await page.locator(`#sessions-list li[data-session-id="${i % 2 === 0 ? "s2" : "s1"}"]`).click();
+      await page.locator("#session-pane .cs-panel").waitFor({ state: "attached" });
+      await waitForPaneSettled(page);
+    }
+    await expect(page.locator(".cs-dock")).toHaveCount(1);
+    await expect(page.locator(".cs-scrim")).toHaveCount(1);
+    await expect(page.locator("#session-pane .session-messages")).toHaveCount(1);
+    expect(await counts()).toEqual(base);
+  });
+
+  test("the setting off keeps today's layout: the transcript hides behind the dashboard and the strip draws", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard", chatSheet: false },
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: HISTORY, oldest_seq: 40, newest_seq: 100, has_more: false },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      },
+    });
+    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await page.locator("#session-pane .session-composer").first().waitFor();
+    await expect(page.locator("#session-pane .cs-dock")).toHaveCount(0);
+    await expect(page.locator("#session-pane > .session-messages")).toBeHidden();
+    await expect(page.locator("#session-pane .cdash-strip")).toBeVisible();
+  });
+});

@@ -64,16 +64,29 @@
   outline-offset: 1px;
 }
 
-/* Both faces stay in the DOM and cross-fade, so a state change never rebuilds an icon. */
+/* The faces stay in the DOM and cross-fade, so a state change never rebuilds an icon. Open: the
+   resting faces turn away to the right and the chevron turns in from the left. */
 .cs-face {
   grid-area: 1 / 1;
   position: relative;
   font-size: 17px;
-  transition: opacity var(--motion-fast) var(--motion-ease);
+  transition: opacity var(--motion-fast) var(--motion-ease), rotate var(--motion-base) var(--motion-ease);
 }
 .cs-ib[data-state="idle"] .cs-face-work,
 .cs-ib[data-state="busy"] .cs-face-idle {
   opacity: 0;
+}
+.cs-face-open {
+  opacity: 0;
+  rotate: -90deg;
+}
+.cs-lead[data-open] .cs-face-open {
+  opacity: 1;
+  rotate: 0deg;
+}
+.cs-lead[data-open] :is(.cs-face-idle, .cs-face-work) {
+  opacity: 0;
+  rotate: 90deg;
 }
 
 /* The light: a second copy of the glyph in the accent colour, masked to a spot that circles it. */
@@ -115,13 +128,17 @@
   translate: 0 3px;
   transition: opacity var(--motion-fast) var(--motion-ease), translate var(--motion-fast) var(--motion-ease);
 }
-.cs-lead:hover .cs-tip,
-.cs-lead:focus-within .cs-tip {
+.cs-lead:not([data-open]):hover .cs-tip,
+.cs-lead:not([data-open]):focus-within .cs-tip {
   opacity: 1;
   translate: 0 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cs-face-open,
+  .cs-lead[data-open] :is(.cs-face-idle, .cs-face-work) {
+    rotate: 0deg;
+  }
   .cs-face-work::after {
     animation: none;
   }

@@ -17,6 +17,7 @@ import { attachTabOf, deriveDashboard, deriveStrip, isOpenQuestion, sectionOn, t
 import { HistoryPrefixSource } from "./history-prefix-source";
 import { chatSheetOn } from "./chat-sheet-pref";
 import { StatusIcon } from "./status-icon";
+import { ChatSheet } from "./chat-sheet";
 import type { DashboardRows } from "../../../shared/chat/dashboard/history-prefix";
 import { handleAttachmentClick, handleCopyClick, handlePastedLogClick, handleSlashClick, handleTableFullscreen } from "../../../shared/chat/chat-click-handlers";
 import { createHandleBlockImageClick } from "../../../shared/chat/chat-renderer-click-handlers";
@@ -115,6 +116,8 @@ export class ChatDashboard {
   private idleEl: HTMLElement | null = null;
   /** The chat sheet's status icon, in the message box while the setting is on (status-icon.ts). */
   private statusIcon: StatusIcon | null = null;
+  /** The chat sheet that holds the live transcript while the setting is on (chat-sheet.ts). */
+  private sheet: ChatSheet | null = null;
   /** How many subs run right now: the phone's tab counts them. */
   private subsWorking = 0;
   private wasBusy = false;
@@ -468,7 +471,8 @@ export class ChatDashboard {
     const derived = deriveDashboard(input);
     if (rows.messages !== this.renderer.messages) derived.strip = deriveStrip({ messages: this.renderer.messages, plans: [] });
     this.applyUiRules(derived);
-    this.renderStripPart(derived);
+    const sheet = this.sheetOn();
+    this.renderStripPart(derived, sheet);
     this.renderZones(derived, busy);
     this.renderFeed(derived);
     this.renderPicks(derived);
@@ -476,7 +480,6 @@ export class ChatDashboard {
     this.renderFeatures(derived);
     // The phone's status line stays above the message box, on the Chat page.
     // With the chat sheet on, the status icon replaces the line above the box and the Plan card's foot.
-    const sheet = this.sheetOn();
     this.placeBar(!this.phone && !sheet && this.barMayMove());
     this.placeIdle(derived, busy || sheet);
     this.syncStatusIcon(sheet, derived);
@@ -632,12 +635,13 @@ export class ChatDashboard {
       .catch((err) => console.error("[chat-dashboard] reading the latest-message card setting failed", err));
   }
 
-  private renderStripPart(state: DashboardState): void {
+  private renderStripPart(state: DashboardState, sheet: boolean): void {
     if (this.phoneStrips.length) {
       for (const strip of this.phoneStrips) strip.draw(state.strip, this.ui, this.phoneCard, (root) => this.decorate(root));
       return;
     }
-    const html = renderStrip(state.strip, this.ui);
+    // The chat sheet shows Joe's messages (the whole transcript), so the strip is not drawn.
+    const html = sheet ? "" : renderStrip(state.strip, this.ui);
     if (html === this.stripHtml) return;
     this.stripHtml = html;
     this.stripEl.hidden = html === "";
@@ -807,13 +811,28 @@ export class ChatDashboard {
   /** `data-chat-sheet` on the pane is the one switch every sheet style hangs off; the icon follows it. */
   private syncStatusIcon(on: boolean, derived: DashboardState): void {
     if (!on) {
+      this.sheet?.dispose();
+      this.sheet = null;
       this.statusIcon?.dispose();
       this.statusIcon = null;
       this.pane.removeAttribute("data-chat-sheet");
       return;
     }
     this.pane.setAttribute("data-chat-sheet", "");
-    if (!this.statusIcon && this.barHome) this.statusIcon = new StatusIcon(this.barHome);
+    if (!this.statusIcon && this.barHome) this.statusIcon = new StatusIcon(this.barHome, () => this.sheet?.toggle());
+    const messages = this.renderer.container;
+    if (!this.sheet && this.pane.contains(messages)) {
+      this.sheet = new ChatSheet({
+        pane: this.pane,
+        host: this.el,
+        messages,
+        sessionId: () => this.renderer.sessionId ?? null,
+        // The Plan card's list closes before the sheet (onKey above), when focus is in it.
+        yieldEscape: () => this.ui.planList && this.ownsFocus() && this.el.contains(document.activeElement),
+        onChange: (open) => this.statusIcon?.setOpen(open),
+      });
+    }
+    this.sheet?.relayout();
     const zone = derived.right.find((z) => z.id === "plan");
     const since = zone && zone.id === "plan" ? zone.state.status.since ?? 0 : 0;
     this.statusIcon?.setIdleAt(Math.max(since, this.idleAt ?? 0) || null);
@@ -1020,6 +1039,8 @@ export class ChatDashboard {
     this.phone?.dispose();
     this.idleEl?.remove();
     this.idleEl = null;
+    this.sheet?.dispose();
+    this.sheet = null;
     this.statusIcon?.dispose();
     this.statusIcon = null;
     this.pane.removeAttribute("data-chat-sheet");

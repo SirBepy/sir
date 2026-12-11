@@ -139,3 +139,5 @@ test.describe("chat sheet / status icon", () => {
     await expect(page.locator("#session-pane[data-chat-sheet]")).toHaveCount(0);
   });
 });
+
+// Reviewed 2026-12-11 (chat sheet round 2 adds the open face to the icon; the idle, working and sub assertions here are unchanged)

@@ -1,0 +1,193 @@
+// The chat sheet (docs/architecture/chat-dashboard.md "Chat sheet"): the chat's own
+// transcript, revealed upward from the message box over the dashboard.
+//
+// The sheet MOVES the pane's real `.session-messages` into its panel and never
+// hides it with display:none: ChatRenderer pins to the bottom and paginates by
+// measuring that node, so it stays laid out at full size all the time and only its
+// frame is clipped (clip-path). A shut sheet is `inert` and `visibility:hidden`
+// after the exit, so nothing in it is tabbable or readable.
+
+import { isSettingsPopupOpen } from "../../../shared/settings-popup";
+import { isAnyModalOpen } from "../../../shared/modal-input-lock";
+import { ACTIVE_QUESTION_EVENT, activeCardFor } from "../permission-modal/question-state";
+import "./chat-sheet.css";
+
+export interface ChatSheetDeps {
+  /** The chat window; it carries `data-sheet-open` while the sheet is up. */
+  pane: HTMLElement;
+  /** The dashboard root: the sheet and its scrim are drawn over it. */
+  host: HTMLElement;
+  /** The pane's real `.session-messages` (the renderer's container). */
+  messages: HTMLElement;
+  sessionId: () => string | null;
+  /** True while something nearer than the sheet should take Escape first (the Plan card's list, with
+   *  focus in it); the later rounds add the sub pane's step list and the pane itself here. */
+  yieldEscape?: () => boolean;
+  /** Called after every open or close, for the icon's chevron. */
+  onChange: (open: boolean) => void;
+}
+
+/** Set on the pane while the sheet is up: the message box squares its top corners to join it. */
+export const SHEET_OPEN_ATTR = "data-sheet-open";
+
+export class ChatSheet {
+  private readonly dock: HTMLElement;
+  private readonly panel: HTMLElement;
+  private readonly scrim: HTMLElement;
+  private sizes: ResizeObserver | null = null;
+  private watched: Element | null = null;
+  private frame = 0;
+  private opened = false;
+  private disposed = false;
+
+  /** A question card covers the message box (and with it the icon), so the sheet gives way to it. */
+  private readonly onQuestion = (): void => {
+    // The card announces itself from inside its own constructor, before its `isMinimized` can
+    // answer (activeCardFor would throw there), so the look happens once it has finished building.
+    queueMicrotask(() => {
+      const sid = this.deps.sessionId();
+      if (this.opened && !this.disposed && sid && activeCardFor(sid)) this.close();
+    });
+  };
+  private readonly onScrim = (): void => this.close();
+
+  constructor(private readonly deps: ChatSheetDeps) {
+    const { host, messages } = deps;
+    this.scrim = document.createElement("div");
+    this.scrim.className = "cs-scrim";
+    this.dock = document.createElement("div");
+    this.dock.className = "cs-dock";
+    this.panel = document.createElement("div");
+    this.panel.className = "cs-panel";
+    this.panel.setAttribute("inert", "");
+    this.dock.appendChild(this.panel);
+    host.append(this.scrim, this.dock);
+    this.panel.appendChild(messages);
+    this.scrim.addEventListener("click", this.onScrim);
+    window.addEventListener(ACTIVE_QUESTION_EVENT, this.onQuestion);
+    document.addEventListener("keydown", this.onKey, true);
+    if (typeof ResizeObserver !== "undefined") {
+      this.sizes = new ResizeObserver(() => this.relayout());
+      this.sizes.observe(host);
+    }
+    this.relayout();
+    // Moving the node reset its scroll offset.
+    this.pin();
+  }
+
+  get isOpen(): boolean {
+    return this.opened;
+  }
+
+  /** A question card is on screen, which the sheet must never cover or open behind. */
+  private blocked(): boolean {
+    const sid = this.deps.sessionId();
+    return !!sid && !!activeCardFor(sid);
+  }
+
+  open(): void {
+    if (this.opened || this.disposed || this.blocked()) return;
+    this.opened = true;
+    this.relayout();
+    this.panel.removeAttribute("inert");
+    this.dock.dataset.open = "";
+    this.scrim.dataset.open = "";
+    this.deps.pane.setAttribute(SHEET_OPEN_ATTR, "");
+    // After the reveal has started, so the measure sees the final layout; an older scroll is never restored.
+    cancelAnimationFrame(this.frame);
+    this.frame = requestAnimationFrame(() => {
+      if (this.opened) this.pin();
+    });
+    this.deps.onChange(true);
+  }
+
+  close(): void {
+    if (!this.opened) return;
+    this.opened = false;
+    cancelAnimationFrame(this.frame);
+    // Focus inside the panel would be dropped by `inert`; the draft box gets it instead.
+    if (this.panel.contains(document.activeElement)) {
+      this.deps.pane.querySelector<HTMLElement>(".composer-textarea")?.focus({ preventScroll: true });
+    }
+    this.panel.setAttribute("inert", "");
+    delete this.dock.dataset.open;
+    delete this.scrim.dataset.open;
+    this.deps.pane.removeAttribute(SHEET_OPEN_ATTR);
+    this.deps.onChange(false);
+  }
+
+  toggle(): void {
+    if (this.opened) this.close();
+    else this.open();
+  }
+
+  /** Escape closes the sheet. Capture phase on the document: the global "Unfocus message box"
+   *  shortcut (a bubbling document listener that calls preventDefault on every Escape in the chat
+   *  view, so `defaultPrevented` says nothing) and the fab dial's panel close would otherwise
+   *  take the press first. The press is claimed only from the page, the message box or the
+   *  sheet's own surface, and never while something that closes on Escape itself is up. */
+  private readonly onKey = (e: KeyboardEvent): void => {
+    // An Escape that cancels an IME composition in the draft box is the IME's, not the sheet's.
+    if (e.key !== "Escape" || e.isComposing || !this.opened || this.escapeIsElsewhere(e)) return;
+    e.stopPropagation();
+    e.preventDefault();
+    this.close();
+  };
+
+  private escapeIsElsewhere(e: KeyboardEvent): boolean {
+    if (isSettingsPopupOpen() || isAnyModalOpen() || this.deps.yieldEscape?.()) return true;
+    const t = e.target as Element | null;
+    const mine = t === document.body || t === null || (t instanceof Element && (this.deps.pane.contains(t) && (t.matches(".composer-textarea, .cs-ib") || this.dock.contains(t))));
+    if (!mine) return true;
+    // A card answers Escape itself (a question card minimizes, a permission card denies).
+    if (document.querySelector("#prompt-card-host .prompt-card, #prompt-card-host .prompt-collapsed")) return true;
+    // The "/" popup, a statusbar popover, the picture viewer: each closes itself on this press.
+    return !!document.querySelector(".caret-popup:not([hidden]), .sb-popover, .lightbox-overlay");
+  }
+
+  /** Keeps the chat at its newest message; used on open and by a send while open. */
+  pin(): void {
+    const m = this.deps.messages;
+    m.scrollTop = m.scrollHeight;
+  }
+
+  /** Lines the dock up with the message row: same left and right edge, and its bottom
+   *  edge on the row's top edge, wherever the row has grown to. Run on a resize, and after
+   *  every dashboard draw (the composer may have mounted since). */
+  relayout(): void {
+    if (this.disposed) return;
+    const { host, pane } = this.deps;
+    const row = pane.querySelector<HTMLElement>(".composer-shell .composer-row");
+    if (row !== this.watched) {
+      if (this.watched) this.sizes?.unobserve(this.watched);
+      this.watched = row;
+      if (row) this.sizes?.observe(row);
+    }
+    if (!row) return;
+    const h = host.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (!h.width || !r.width) return;
+    const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
+    const s = this.dock.style;
+    // Literal names: scripts/check-css-vars.mjs finds a JS-set variable by its setProperty call.
+    if (s.getPropertyValue("--cs-left") !== px(r.left - h.left)) s.setProperty("--cs-left", px(r.left - h.left));
+    if (s.getPropertyValue("--cs-right") !== px(h.right - r.right)) s.setProperty("--cs-right", px(h.right - r.right));
+    if (s.getPropertyValue("--cs-join") !== px(h.bottom - r.top)) s.setProperty("--cs-join", px(h.bottom - r.top));
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    this.sizes?.disconnect();
+    this.sizes = null;
+    window.removeEventListener(ACTIVE_QUESTION_EVENT, this.onQuestion);
+    document.removeEventListener("keydown", this.onKey, true);
+    this.scrim.removeEventListener("click", this.onScrim);
+    this.deps.pane.removeAttribute(SHEET_OPEN_ATTR);
+    // Only a transcript still in the panel goes home: a pane rebuild has already moved it on.
+    if (this.panel.contains(this.deps.messages) && this.deps.host.isConnected) this.deps.host.after(this.deps.messages);
+    this.scrim.remove();
+    this.dock.remove();
+  }
+}

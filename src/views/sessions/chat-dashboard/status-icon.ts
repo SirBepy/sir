@@ -49,20 +49,33 @@ export class StatusIcon {
   private off: (() => void) | null;
   private lastTip = "";
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, private readonly onToggle: () => void = () => {}) {
     this.el = document.createElement("div");
     this.el.className = "cs-lead";
+    // Three faces stay in the DOM and cross-fade: the chat icon, the running call's icon, and the
+    // chevron the open sheet shows.
     this.el.innerHTML =
-      `<button type="button" class="cs-ib" data-state="idle">` +
+      `<button type="button" class="cs-ib" data-state="idle" aria-expanded="false">` +
       `<i class="ph ${IDLE_ICON} cs-face cs-face-idle"></i>` +
-      `<i class="ph ph-sparkle cs-face cs-face-work"></i></button>` +
+      `<i class="ph ph-sparkle cs-face cs-face-work"></i>` +
+      `<i class="ph ph-caret-down cs-face cs-face-open"></i></button>` +
       `<div class="cs-tip" role="tooltip"></div>`;
     this.button = this.el.querySelector<HTMLButtonElement>(".cs-ib")!;
+    this.button.addEventListener("click", () => this.onToggle());
+    // A press must not take focus from the draft Joe is typing: the box keeps its caret.
+    this.button.addEventListener("mousedown", (e) => e.preventDefault());
     this.workFace = this.el.querySelector<HTMLElement>(".cs-face-work")!;
     this.tip = this.el.querySelector<HTMLElement>(".cs-tip")!;
     host.appendChild(this.el);
     this.off = onThinkingChange(() => this.sync());
     this.sync();
+  }
+
+  /** The sheet is up: the icon turns to its chevron and the hover line steps aside. */
+  setOpen(open: boolean): void {
+    if (this.el.hasAttribute("data-open") === open) return;
+    this.el.toggleAttribute("data-open", open);
+    this.button.setAttribute("aria-expanded", String(open));
   }
 
   /** When the chat last went idle (the dashboard knows it), for the resting tip. */
