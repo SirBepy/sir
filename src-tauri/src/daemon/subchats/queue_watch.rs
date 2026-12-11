@@ -29,12 +29,19 @@ use std::time::Instant;
 /// Long enough that a start in flight (a launch, a slot handover) is never one.
 pub const WAKE_AFTER: chrono::Duration = chrono::Duration::minutes(5);
 
+/// Which daemon state (registry) a mark belongs to: the address of its `Arc`. Production
+/// has one, and a test builds its own; a pass prunes only its own marks, so a chat that left
+/// the registry loses its mark while a parallel test's marks stay.
+fn owner_of(state: &Arc<DaemonState>) -> usize {
+    Arc::as_ptr(state) as usize
+}
+
 #[derive(Default)]
 struct Watch {
-    /// Sub -> when it was first seen waiting with nothing in its way.
-    since: HashMap<String, DateTime<Utc>>,
+    /// (owner, sub) -> when it was first seen waiting with nothing in its way.
+    since: HashMap<(usize, String), DateTime<Utc>>,
     /// Subs whose main chat was woken for the stall it is in now.
-    woken: HashSet<String>,
+    woken: HashSet<(usize, String)>,
 }
 
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
@@ -130,14 +137,15 @@ pub(crate) fn tick_with(state: &Arc<DaemonState>, now: DateTime<Utc>, has_transc
         let mut guard = WATCH.lock().unwrap_or_else(|e| e.into_inner());
         let watch = guard.get_or_insert_with(Watch::default);
         let ids: HashSet<&str> = stalled.iter().map(|(i, _)| i.session_id.as_str()).collect();
-        // Only this registry's subs are judged, so a parallel test's registry does
-        // not clear another's marks; a sub that no longer stalls starts over.
-        watch.since.retain(|id, _| ids.contains(id.as_str()) || state.registry.get(id).is_none());
-        watch.woken.retain(|id| ids.contains(id.as_str()) || state.registry.get(id).is_none());
+        let owner = owner_of(state);
+        // A sub that no longer stalls (or left the registry) starts over; another
+        // registry's marks are not this pass's to judge.
+        watch.since.retain(|(o, id), _| *o != owner || ids.contains(id.as_str()));
+        watch.woken.retain(|(o, id)| *o != owner || ids.contains(id.as_str()));
         for (inst, stall) in stalled {
-            let since = *watch.since.entry(inst.session_id.clone()).or_insert(now);
+            let since = *watch.since.entry((owner, inst.session_id.clone())).or_insert(now);
             let waited = now.signed_duration_since(since);
-            if waited >= WAKE_AFTER && watch.woken.insert(inst.session_id.clone()) {
+            if waited >= WAKE_AFTER && watch.woken.insert((owner, inst.session_id.clone())) {
                 due.push((inst, stall, waited.num_minutes()));
             }
         }
@@ -158,8 +166,9 @@ pub(crate) fn tick_with(state: &Arc<DaemonState>, now: DateTime<Utc>, has_transc
 pub const MERGE_WAKE_AFTER: chrono::Duration = chrono::Duration::minutes(2);
 
 /// `sub id|since` of the dirty-files waits whose main chat was already woken, so a
-/// new refusal of the same sub (a later `since`) wakes again.
-static MERGE_WOKEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// new refusal of the same sub (a later `since`) wakes again. Keyed by [`owner_of`] too, and
+/// pruned each pass to the waits that still exist.
+static MERGE_WOKEN: Mutex<Option<HashSet<(usize, String)>>> = Mutex::new(None);
 
 /// The wake line for a merge held up by dirty files. Names the files and the two
 /// ways out, since the daemon touches another chat's uncommitted files only on Joe's card answer or for line-ending noise.
@@ -180,6 +189,11 @@ pub(crate) fn merge_tick(state: &Arc<DaemonState>, now: DateTime<Utc>) -> Vec<St
     use super::pending_merges::{self, Cause};
     let pending = pending_merges::all();
     let held = held::all();
+    let owner = owner_of(state);
+    // A refusal that was cleared (the merge landed, or a new refusal has a later `since`)
+    // can never be woken for again, so its mark goes.
+    let waiting: HashSet<String> = pending.iter().filter(|p| p.cause == Cause::DirtyFiles).map(|p| format!("{}|{}", p.sub_id, p.since)).collect();
+    MERGE_WOKEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).retain(|(o, key)| *o != owner || waiting.contains(key));
     let mut woken = Vec::new();
     for p in pending.iter().filter(|p| p.cause == Cause::DirtyFiles) {
         let Ok(since) = DateTime::parse_from_rfc3339(&p.since) else { continue };
@@ -193,7 +207,7 @@ pub(crate) fn merge_tick(state: &Arc<DaemonState>, now: DateTime<Utc>) -> Vec<St
             continue;
         }
         let key = format!("{}|{}", p.sub_id, p.since);
-        if !MERGE_WOKEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).insert(key) {
+        if !MERGE_WOKEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).insert((owner, key)) {
             continue;
         }
         let dependents = held.iter().filter(|h| h.after.as_deref().is_some_and(|a| a.lines().any(|l| l == p.sub_id))).count();
@@ -226,6 +240,10 @@ fn idle_chain_notice_at(state: &DaemonState, main_id: &str, now: Instant) -> Opt
     let queued: Vec<Held> = held::all()
         .into_iter()
         .filter(|h| state.registry.get(&h.sub_id).is_some_and(|i| i.subchat_of.as_deref() == Some(main_id) && i.ended_at.is_none() && i.end_reason.is_none()))
+        // The same two waits `stall_of` skips: a put-away family's start is withheld by the
+        // gate (or Joe's pause), and a worktree sub held without `after` is setting up its
+        // own tree. Neither is a stall, so neither blocks a Stop or wakes the main chat.
+        .filter(|h| !super::pause::held_back(state, &h.sub_id) && !(h.after.is_none() && super::worktree::is_worktree_sub(&h.sub_id)))
         .collect();
     if queued.is_empty() || held::parked_any(&queued) || queued.iter().any(|h| held::launch_moving(&h.sub_id, now)) {
         return None;
@@ -257,8 +275,8 @@ pub const IDLE_CHAIN_WAKE_AFTER: chrono::Duration = chrono::Duration::minutes(1)
 
 #[derive(Default)]
 struct IdleChains {
-    since: HashMap<String, DateTime<Utc>>,
-    woken: HashSet<String>,
+    since: HashMap<(usize, String), DateTime<Utc>>,
+    woken: HashSet<(usize, String)>,
 }
 
 static IDLE_CHAINS: Mutex<Option<IdleChains>> = Mutex::new(None);
@@ -287,15 +305,16 @@ pub(crate) fn idle_chain_tick(state: &Arc<DaemonState>, now: DateTime<Utc>) -> V
         let w = guard.get_or_insert_with(IdleChains::default);
         let stalled_ids: HashSet<&str> = stalled.iter().map(|(m, _, _)| m.as_str()).collect();
         let idle_ids: HashSet<&str> = stalled.iter().filter(|(_, _, idle)| *idle).map(|(m, _, _)| m.as_str()).collect();
-        // Only this registry's chats are judged, so a parallel test's marks stay.
-        w.since.retain(|m, _| idle_ids.contains(m.as_str()) || state.registry.get(m).is_none());
-        w.woken.retain(|m| stalled_ids.contains(m.as_str()) || state.registry.get(m).is_none());
+        let owner = owner_of(state);
+        // A chat that left the registry keeps no mark; another registry's stay.
+        w.since.retain(|(o, m), _| *o != owner || idle_ids.contains(m.as_str()));
+        w.woken.retain(|(o, m)| *o != owner || stalled_ids.contains(m.as_str()));
         for (main, text, idle) in stalled {
             if !idle {
                 continue;
             }
-            let since = *w.since.entry(main.clone()).or_insert(now);
-            if now.signed_duration_since(since) >= IDLE_CHAIN_WAKE_AFTER && w.woken.insert(main.clone()) {
+            let since = *w.since.entry((owner, main.clone())).or_insert(now);
+            if now.signed_duration_since(since) >= IDLE_CHAIN_WAKE_AFTER && w.woken.insert((owner, main.clone())) {
                 due.push((main, text));
             }
         }
@@ -561,6 +580,110 @@ mod tests {
         drop(launch);
         tick_with(&st, t0 + chrono::Duration::minutes(11), &no_transcript);
         assert_eq!(tick_with(&st, t0 + chrono::Duration::minutes(16), &no_transcript), vec!["sa-next".to_string()]);
+    }
+
+    /// pc-1860 item 4: a put-away family's start is withheld on purpose, so queued subs
+    /// that wait on it are not a stall.
+    #[test]
+    fn a_put_away_family_with_queued_subs_raises_no_idle_chain_notice_and_wakes_nobody() {
+        let _d = TempDataDir::new();
+        let st = state();
+        sub_of(&st, "pa-main", "pa-first", "first");
+        sub_of(&st, "pa-main", "pa-next", "next");
+        st.registry.set_subchat_finished("pa-first", true);
+        hold_behind(&st, "pa-next", "pa-first", "first");
+        assert!(idle_chain_notice(&st, "pa-main").is_some(), "control: the same queue on an open family is a stall");
+
+        crate::daemon::subchats::put_away::put_away(&st, "pa-main", Vec::new(), "2026-12-11T01:00:00Z").unwrap();
+
+        assert!(idle_chain_notice(&st, "pa-main").is_none(), "the gate withholds the start, nothing is stuck");
+        let t0 = Utc::now();
+        assert!(idle_chain_tick(&st, t0).is_empty());
+        assert!(idle_chain_tick(&st, t0 + chrono::Duration::minutes(5)).is_empty());
+        assert!(wakes_for(&st, "pa-main").is_empty());
+    }
+
+    /// pc-1860 item 4: a worktree sub held without `after` is still setting up its tree;
+    /// `stall_of` already skips it, and the idle chain agrees.
+    #[test]
+    fn a_worktree_sub_still_setting_up_raises_no_idle_chain_notice() {
+        let _d = TempDataDir::new();
+        let st = state();
+        sub_of(&st, "wt-main", "wt-tree", "writer");
+        held::hold(
+            &st,
+            Held {
+                sub_id: "wt-tree".into(),
+                reason: crate::daemon::subchats::worktree::SETUP_TEXT.into(),
+                after: None,
+                after_name: String::new(),
+                cleared: Vec::new(),
+                launch: held::LaunchSpec::default(),
+            },
+        )
+        .unwrap();
+        assert!(idle_chain_notice(&st, "wt-main").is_some(), "control: a held sub with no tree of its own is reported");
+        let mut brief: crate::daemon::subchats::SubchatBrief = crate::sessions::chat_config::get("wt-tree").unwrap().subchat.unwrap();
+        brief.worktree_at = Some(serde_json::from_value(serde_json::json!({"cwd": "x", "path": "x", "branch": "b"})).unwrap());
+        crate::sessions::chat_config::set_subchat("wt-tree", Some(brief));
+        assert!(idle_chain_notice(&st, "wt-main").is_none(), "its tree is being set up");
+        assert!(idle_chain_tick(&st, Utc::now() + chrono::Duration::minutes(5)).is_empty());
+    }
+
+    /// How many marks the three watches hold for `st`'s registry and ids starting `prefix`
+    /// (a dropped test's state can share an address with a later one).
+    fn marks(st: &Arc<DaemonState>, prefix: &str) -> usize {
+        let owner = owner_of(st);
+        let w = WATCH.lock().unwrap();
+        let i = IDLE_CHAINS.lock().unwrap();
+        let m = MERGE_WOKEN.lock().unwrap();
+        w.iter().map(|w| w.since.keys().chain(w.woken.iter()).filter(|(o, id)| *o == owner && id.starts_with(prefix)).count()).sum::<usize>()
+            + i.iter().map(|i| i.since.keys().chain(i.woken.iter()).filter(|(o, id)| *o == owner && id.starts_with(prefix)).count()).sum::<usize>()
+            + m.iter().map(|m| m.iter().filter(|(o, id)| *o == owner && id.starts_with(prefix)).count()).sum::<usize>()
+    }
+
+    fn remove_chat(st: &Arc<DaemonState>, id: &str) {
+        st.registry.mark_ended(id, crate::types::EndReason::Manual, "2026-12-11T00:00:00Z");
+        st.registry.prune_ended_keeping_newest(0);
+        assert!(st.registry.get(id).is_none());
+    }
+
+    /// pc-1860 item 11: the marks of a chat that left the registry were kept for good.
+    #[test]
+    fn a_removed_chat_or_a_settled_merge_leaves_no_mark_behind() {
+        use crate::daemon::subchats::pending_merges::{self, Cause};
+        let _d = TempDataDir::new();
+        let st = state();
+        // A stalled sub, woken once.
+        sub_of(&st, "pr-main", "pr-first", "first");
+        sub_of(&st, "pr-main", "pr-next", "next");
+        st.registry.set_subchat_finished("pr-first", true);
+        hold_behind(&st, "pr-next", "pr-first", "first");
+        let t0 = Utc::now();
+        tick_with(&st, t0, &no_transcript);
+        assert_eq!(tick_with(&st, t0 + WAKE_AFTER, &no_transcript), vec!["pr-next".to_string()]);
+        // An idle main chat, woken once.
+        assert_eq!(idle_chain_tick(&st, t0), Vec::<String>::new());
+        assert_eq!(idle_chain_tick(&st, t0 + IDLE_CHAIN_WAKE_AFTER), vec!["pr-main".to_string()]);
+        // A merge held by dirty files, woken once.
+        sub_of(&st, "pr-main", "pr-merge", "merging");
+        st.registry.set_subchat_finished("pr-merge", true);
+        pending_merges::store("pr-merge", Cause::DirtyFiles, vec!["a.uid".into()]);
+        let since = DateTime::parse_from_rfc3339(&pending_merges::get("pr-merge").unwrap().since).unwrap().with_timezone(&Utc);
+        assert_eq!(merge_tick(&st, since + MERGE_WAKE_AFTER), vec!["pr-merge".to_string()]);
+        assert_eq!(marks(&st, "pr-"), 5, "control: stall since and woken, idle since and woken, one merge");
+
+        // The merge settles: its mark goes with the wait.
+        pending_merges::remove("pr-merge");
+        merge_tick(&st, since + chrono::Duration::minutes(10));
+        let after_merge = marks(&st, "pr-");
+        // Both chats leave the registry: every other mark goes at the next pass.
+        remove_chat(&st, "pr-next");
+        remove_chat(&st, "pr-main");
+        tick_with(&st, t0 + chrono::Duration::minutes(20), &no_transcript);
+        idle_chain_tick(&st, t0 + chrono::Duration::minutes(20));
+        assert_eq!(after_merge, 4, "a settled merge keeps no mark");
+        assert_eq!(marks(&st, "pr-"), 0, "a removed chat keeps no mark");
     }
 
     #[test]

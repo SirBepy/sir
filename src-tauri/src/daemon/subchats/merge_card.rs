@@ -68,20 +68,54 @@ pub(super) fn commit_files(repo: &Path, files: &[String], subject: &str) -> Resu
     git_out(repo, &args).map(|_| ())
 }
 
-/// Throws away the uncommitted changes in `files`: a tracked file goes back to HEAD, an
-/// untracked one is deleted. A file that is already clean is left alone.
+/// How one file's uncommitted change is thrown away.
+enum Discard {
+    /// In HEAD: back to HEAD.
+    Restore,
+    /// In the index but not in HEAD (`git add` of a new file): out of the index and off disk.
+    Unstage,
+    /// Not tracked at all: deleted.
+    Delete,
+    /// Nothing there to discard.
+    Nothing,
+}
+
+/// Throws away the uncommitted changes in `files`: a tracked file goes back to HEAD, a staged
+/// new file leaves the index and disk, an untracked one is deleted. A file that is already
+/// clean is left alone. Every path is checked and sorted into its kind before the first one is
+/// touched, so a refused path discards nothing; a git failure part way names what was already
+/// discarded and what was not.
 pub(super) fn discard_files(repo: &Path, files: &[String]) -> Result<(), String> {
     let top = git_out(repo, &["rev-parse".into(), "--show-toplevel".into()])?;
     let top = Path::new(top.trim());
+    let mut plan: Vec<(&String, String, Discard)> = Vec::new();
     for f in files {
         if Path::new(f).is_absolute() || f.split('/').any(|part| part == "..") {
-            return Err(format!("refusing the path {f}"));
+            return Err(format!("refusing the path {f}, nothing was discarded"));
         }
         let spec = format!(":(top,literal){f}");
-        if git_out(repo, &["ls-files".into(), "--error-unmatch".into(), "--".into(), spec.clone()]).is_ok() {
-            git_out(repo, &["checkout".into(), "HEAD".into(), "--".into(), spec])?;
+        let in_head = git_out(repo, &["cat-file".into(), "-e".into(), format!("HEAD:{f}")]).is_ok();
+        let kind = if in_head {
+            Discard::Restore
+        } else if git_out(repo, &["ls-files".into(), "--error-unmatch".into(), "--".into(), spec.clone()]).is_ok() {
+            Discard::Unstage
         } else if top.join(f).is_file() {
-            std::fs::remove_file(top.join(f)).map_err(|e| format!("could not delete {f}: {e}"))?;
+            Discard::Delete
+        } else {
+            Discard::Nothing
+        };
+        plan.push((f, spec, kind));
+    }
+    for (i, (f, spec, kind)) in plan.iter().enumerate() {
+        let done = match kind {
+            Discard::Restore => git_out(repo, &["checkout".into(), "HEAD".into(), "--".into(), spec.clone()]).map(|_| ()),
+            Discard::Unstage => git_out(repo, &["rm".into(), "-f".into(), "-q".into(), "--".into(), spec.clone()]).map(|_| ()),
+            Discard::Delete => std::fs::remove_file(top.join(f)).map_err(|e| format!("could not delete {f}: {e}")),
+            Discard::Nothing => Ok(()),
+        };
+        if let Err(e) = done {
+            let names = |rows: &[(&String, String, Discard)]| rows.iter().map(|(f, _, _)| f.as_str()).collect::<Vec<_>>().join(", ");
+            return Err(format!("{e} (discarded before it: [{}]; not discarded: [{}])", names(&plan[..i]), names(&plan[i..])));
         }
     }
     Ok(())
@@ -214,5 +248,51 @@ mod tests {
         assert!(!root.join("new.uid").exists());
         assert!(root.join("mine.txt").exists(), "a file that was not named stays");
         assert!(discard_files(&root, &["../x".to_string()]).is_err());
+    }
+
+    /// pc-1860 item 5: a new file added to the index is in the index but not in HEAD, so
+    /// `checkout HEAD --` failed on it after the files before it were already thrown away.
+    #[test]
+    fn discarding_a_staged_new_file_takes_it_out_of_the_index_and_off_disk_with_the_rest() {
+        let (_d, root) = init();
+        std::fs::write(root.join("base.txt"), "changed\n").unwrap();
+        std::fs::write(root.join("staged.uid"), "staged\n").unwrap();
+        git_out(&root, &["add".into(), "--".into(), "staged.uid".into()]).unwrap();
+        std::fs::write(root.join("loose.uid"), "loose\n").unwrap();
+        let files = ["base.txt".to_string(), "staged.uid".to_string(), "loose.uid".to_string()];
+        discard_files(&root, &files).unwrap();
+        assert_eq!(status(&root).trim(), "", "nothing staged, changed or untracked is left");
+        assert!(!root.join("staged.uid").exists() && !root.join("loose.uid").exists());
+        // A staged new file that was already deleted from disk is dropped from the index too.
+        std::fs::write(root.join("gone.uid"), "x\n").unwrap();
+        git_out(&root, &["add".into(), "--".into(), "gone.uid".into()]).unwrap();
+        std::fs::remove_file(root.join("gone.uid")).unwrap();
+        discard_files(&root, &["gone.uid".to_string()]).unwrap();
+        assert_eq!(status(&root).trim(), "");
+    }
+
+    /// A path that is refused is found before anything is touched, so the files listed
+    /// ahead of it keep their changes: the list is discarded whole or not at all.
+    #[test]
+    fn a_refused_path_in_the_list_discards_nothing() {
+        let (_d, root) = init();
+        std::fs::write(root.join("base.txt"), "changed\n").unwrap();
+        std::fs::write(root.join("new.uid"), "new\n").unwrap();
+        let err = discard_files(&root, &["base.txt".to_string(), "new.uid".to_string(), "../x".to_string()]).unwrap_err();
+        assert!(err.contains("../x") && err.contains("nothing was discarded"), "{err}");
+        assert_eq!(std::fs::read_to_string(root.join("base.txt")).unwrap().trim_end(), "changed");
+        assert!(root.join("new.uid").exists());
+    }
+
+    #[test]
+    fn a_directory_named_in_the_list_is_left_alone_and_does_not_stop_the_rest() {
+        let (_d, root) = init();
+        std::fs::write(root.join("base.txt"), "changed\n").unwrap();
+        std::fs::write(root.join("new.uid"), "new\n").unwrap();
+        std::fs::create_dir(root.join("dir.uid")).unwrap();
+        std::fs::write(root.join("dir.uid").join("f"), "x").unwrap();
+        discard_files(&root, &["base.txt".to_string(), "dir.uid".to_string(), "new.uid".to_string()]).unwrap();
+        assert!(root.join("dir.uid").is_dir(), "only a file is deleted");
+        assert!(!root.join("new.uid").exists());
     }
 }
