@@ -78,6 +78,44 @@ pub struct BackEntry {
     /// serve says the same thing and a wake is never nudged a second time.
     #[serde(default)]
     pub plan_nudge: bool,
+    /// The sub reads as a numbered round of a job and nothing continues it (see
+    /// [`looks_like_round`], [`round_is_unfollowed`]). Decided at finish like `plan_nudge`.
+    #[serde(default)]
+    pub round_nudge: bool,
+}
+
+/// Whether `text` names a numbered round or step: "round 2", "Step 3", "part 1 of 4",
+/// "1 of 3". Tokens split on anything but letters and digits, so "Slack round 1:" and
+/// "round-2" both read; "around 2" and "Fix the bug" do not.
+fn looks_like_round(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let toks: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    let num = |t: &str| t.chars().all(|c| c.is_ascii_digit());
+    toks.windows(2).any(|w| matches!(w[0], "round" | "step" | "part" | "phase") && num(w[1]))
+        || toks.windows(3).any(|w| num(w[0]) && w[1] == "of" && num(w[2]))
+}
+
+/// True when `sub_id` (finished) reads as one round of a job, no other unfinished sub of
+/// its main chat shares its `feature`, and the main chat holds no open run. A queued sub
+/// has a registry row, so `live_subs` counts it. Only the brief's own words are read here;
+/// none of them reaches the rider (the sentence is fixed).
+fn round_is_unfollowed(state: &DaemonState, parent: &str, sub_id: &str, name: &str) -> bool {
+    let brief = crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat);
+    let task_line = brief.as_ref().map(|b| b.task.lines().next().unwrap_or("").to_string()).unwrap_or_default();
+    let feature = brief.as_ref().and_then(|b| b.feature.clone());
+    if ![name, task_line.as_str(), feature.as_deref().unwrap_or("")].iter().any(|t| looks_like_round(t)) {
+        return false;
+    }
+    if super::run::has_open_run(parent) {
+        return false;
+    }
+    let Some(feature) = feature else { return true };
+    !super::family::live_subs(state, parent).into_iter().filter(|m| m.sub_id != sub_id && !m.finished).any(|m| {
+        crate::sessions::chat_config::get(&m.sub_id)
+            .and_then(|c| c.subchat)
+            .and_then(|b| b.feature)
+            .is_some_and(|f| f.eq_ignore_ascii_case(&feature))
+    })
 }
 
 /// Joe sent a message to one element of a shared mockup. Holds
@@ -268,6 +306,9 @@ pub(crate) fn queue_in(root: &Path, state: &DaemonState, sub_id: &str) -> Option
         // A `report_back` sub's wake already carries the nudge (`wake.rs`), so the
         // rider repeats it only where no wake did.
         plan_nudge: !super::wake::wants_wake(sub_id) && super::wake::plan_is_open(state, &parent),
+        // The wake text does not carry the round sentence, so a waking sub (which the main
+        // chat is told about anyway) gets none here either, the same guard as the plan nudge.
+        round_nudge: !super::wake::wants_wake(sub_id) && round_is_unfollowed(state, &parent, sub_id, &who),
     };
     lines.push(Line::Entry(entry.clone()));
     lines.push(Line::Mark { sub_id: sub_id.to_string(), card_id: top });
@@ -502,7 +543,8 @@ pub(crate) fn peek_in(root: &Path, parent_id: &str) -> Option<Served> {
     let keys: Vec<(String, u32)> = entries.iter().map(|e| (e.sub_id.clone(), e.round)).collect();
     // Room for the header, a newline per line, and the cut note.
     let nudge = entries.iter().any(|e| e.plan_nudge).then_some(super::wake::PLAN_NUDGE);
-    let footer_room = 10 + nudge.map_or(0, |n| n.chars().count() + 1);
+    let round = entries.iter().any(|e| e.round_nudge).then_some(super::wake::ROUND_NUDGE);
+    let footer_room = 10 + [nudge, round].into_iter().flatten().map(|n| n.chars().count() + 1).sum::<usize>();
     let notes_room = notes_text.as_ref().map_or(0, |t| t.chars().count() + 1);
     let mut budget = BACK_CAP.saturating_sub(HEADER.chars().count() + footer_room + notes_room);
     let mut kept: Vec<String> = Vec::new();
@@ -527,6 +569,10 @@ pub(crate) fn peek_in(root: &Path, parent_id: &str) -> Option<Served> {
         text.push_str(&note);
     }
     if let Some(n) = nudge {
+        text.push('\n');
+        text.push_str(n);
+    }
+    if let Some(n) = round {
         text.push('\n');
         text.push_str(n);
     }
@@ -676,6 +722,117 @@ mod tests {
     fn set_plan(st: &DaemonState, id: &str, steps: &[(&str, &str)]) {
         let plan = steps.iter().map(|(t, s)| crate::types::PlanStepSnapshot { text: t.to_string(), status: s.to_string() }).collect();
         st.registry.set_plan(id, Some(plan));
+    }
+
+    fn set_brief(sub: &str, main: &str, task: &str, feature: Option<&str>, report_back: bool) {
+        let mut brief: super::super::SubchatBrief =
+            serde_json::from_str(&format!(r#"{{"parent":"{main}","task":"{task}","goal":"g","done_when":"d"}}"#)).unwrap();
+        brief.feature = feature.map(str::to_string);
+        brief.report_back = report_back;
+        crate::sessions::chat_config::set_subchat(sub, Some(brief));
+    }
+
+    #[test]
+    fn round_wording_is_read_from_numbered_rounds_only() {
+        for yes in ["Slack round 1", "Round 1 of 4", "step 3", "1 of 3", "part 2", "Slack: round-2 build"] {
+            assert!(looks_like_round(yes), "{yes}");
+        }
+        for no in ["Fix the bug", "around 2 pm", "round the corner", "part of the fix", "3 items of 5x", ""] {
+            assert!(!looks_like_round(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_round_sub_with_nothing_behind_it_gets_the_round_sentence_once() {
+        let _data = super::super::TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let st = state();
+        let (main, sub) = finished(dir.path(), &st, "back-round", "Slack round 1", "Built", "ok", 1);
+        set_brief(&sub, &main, "Build the Slack link", Some("Slack"), false);
+        let e = queue_in(dir.path(), &st, &sub).unwrap();
+        assert!(e.round_nudge);
+        let text = peek_in(dir.path(), &main).unwrap().text;
+        assert_eq!(text.matches(super::super::wake::ROUND_NUDGE).count(), 1, "{text}");
+        assert!(text.chars().count() <= BACK_CAP, "the sentence stays inside the budget");
+    }
+
+    #[test]
+    fn a_round_wording_in_the_task_or_feature_alone_counts() {
+        let _data = super::super::TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let st = state();
+        let (main, sub) = finished(dir.path(), &st, "back-roundtask", "Slack", "Built", "ok", 1);
+        set_brief(&sub, &main, "Round 1 of the Slack job\\nmore", None, false);
+        assert!(queue_in(dir.path(), &st, &sub).unwrap().round_nudge, "no feature, so nothing can continue it");
+    }
+
+    #[test]
+    fn a_sibling_of_the_same_feature_or_an_open_run_silences_the_round_sentence() {
+        let _data = super::super::TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let st = state();
+        let (main, sub) = finished(dir.path(), &st, "back-roundsib", "Slack round 1", "Built", "ok", 1);
+        set_brief(&sub, &main, "t", Some("Slack"), false);
+        add_sub(dir.path(), &st, &main, "back-roundsib-two", "Slack round 2", "Built", "ok", 1);
+        set_brief("back-roundsib-two", &main, "t", Some("slack"), false);
+        assert!(!queue_in(dir.path(), &st, &sub).unwrap().round_nudge, "a live sibling of the feature continues it");
+        // A sibling that already finished continues nothing.
+        let (main2, sub2) = finished(dir.path(), &st, "back-roundfin", "Slack round 2", "Built", "ok", 1);
+        set_brief(&sub2, &main2, "t", Some("Slack"), false);
+        add_sub(dir.path(), &st, &main2, "back-roundfin-one", "Slack round 1", "Built", "ok", 1);
+        set_brief("back-roundfin-one", &main2, "t", Some("Slack"), false);
+        st.registry.set_subchat_finished("back-roundfin-one", true);
+        assert!(queue_in(dir.path(), &st, &sub2).unwrap().round_nudge);
+        // Another feature does not count.
+        let (main3, sub3) = finished(dir.path(), &st, "back-roundoth", "Slack round 1", "Built", "ok", 1);
+        set_brief(&sub3, &main3, "t", Some("Slack"), false);
+        add_sub(dir.path(), &st, &main3, "back-roundoth-x", "Other", "Built", "ok", 1);
+        set_brief("back-roundoth-x", &main3, "t", Some("Gmail"), false);
+        assert!(queue_in(dir.path(), &st, &sub3).unwrap().round_nudge);
+    }
+
+    #[test]
+    fn an_open_run_silences_the_round_sentence() {
+        let _data = super::super::TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let st = state();
+        let (main, sub) = finished(dir.path(), &st, "back-roundrun", "Slack round 1", "Built", "ok", 1);
+        set_brief(&sub, &main, "t", Some("Slack"), false);
+        let root = crate::settings::paths::data_dir().unwrap();
+        super::super::run::save_in(&root, &super::super::run::Run { main_id: main.clone(), ..Default::default() }).unwrap();
+        assert!(!queue_in(dir.path(), &st, &sub).unwrap().round_nudge, "the run has the later rounds queued");
+    }
+
+    #[test]
+    fn a_plain_name_and_a_report_back_sub_get_no_round_sentence() {
+        let _data = super::super::TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let st = state();
+        let (main, sub) = finished(dir.path(), &st, "back-roundplain", "Fix the bug", "Built", "ok", 1);
+        set_brief(&sub, &main, "Fix it", Some("Bug"), false);
+        assert!(!queue_in(dir.path(), &st, &sub).unwrap().round_nudge);
+        assert!(!peek_in(dir.path(), &main).unwrap().text.contains("one round of a job"));
+        let (main2, sub2) = finished(dir.path(), &st, "back-roundwake", "Slack round 1", "Built", "ok", 1);
+        set_brief(&sub2, &main2, "t", Some("Slack"), true);
+        assert!(!queue_in(dir.path(), &st, &sub2).unwrap().round_nudge, "a waking sub is told by its wake");
+    }
+
+    #[test]
+    fn an_old_stored_entry_without_the_round_field_still_reads_and_two_round_finishes_say_it_once() {
+        let old: BackEntry = serde_json::from_str(r#"{"sub_id":"s","round":1,"name":"n"}"#).unwrap();
+        assert!(!old.round_nudge && !old.plan_nudge);
+        let _data = super::super::TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let st = state();
+        let (main, a) = finished(dir.path(), &st, "back-round2", "Slack round 1", "Built", "a", 1);
+        set_brief(&a, &main, "t", None, false);
+        add_sub(dir.path(), &st, &main, "back-round2-b", "Gmail round 1", "Built", "b", 1);
+        set_brief("back-round2-b", &main, "t", None, false);
+        queue_in(dir.path(), &st, &a).unwrap();
+        queue_in(dir.path(), &st, "back-round2-b").unwrap();
+        let text = peek_in(dir.path(), &main).unwrap().text;
+        assert_eq!(text.matches(super::super::wake::ROUND_NUDGE).count(), 1, "{text}");
+        assert!(text.chars().count() <= BACK_CAP);
     }
 
     #[test]

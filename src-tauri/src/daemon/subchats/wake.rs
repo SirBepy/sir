@@ -69,6 +69,12 @@ pub(super) fn wake_main_chat(state: &Arc<DaemonState>, target: &str, notice: Str
 pub(super) const PLAN_NUDGE: &str =
     "If a finished sub completed an open step of your plan, update the plan with write_plan, or with run_plan for a run plan.";
 
+/// The one sentence for a finished sub that reads as a numbered round of a job with nothing
+/// queued behind it (`back.rs` decides). Fixed text like [`PLAN_NUDGE`]: no sub name, no
+/// sub-written byte, no quote character.
+pub(super) const ROUND_NUDGE: &str =
+    "A finished sub looks like one round of a job and nothing continues it. If more rounds are planned, queue them with run_plan; if not, say the job is done.";
+
 /// Whether `main_id` has a plan to bring up to date: an open run plan, or a turn plan
 /// with a step still `pending` or `active` (the same "open" `plan_close` uses). A turn
 /// plan belongs to the turn that wrote it and the registry drops it when the next turn
@@ -376,6 +382,11 @@ mod tests {
     #[test]
     fn the_plan_nudge_is_fixed_text_naming_no_sub() {
         assert!(!PLAN_NUDGE.contains('\u{2014}') && !PLAN_NUDGE.contains('"') && !PLAN_NUDGE.contains("Sub "));
+    }
+
+    #[test]
+    fn the_round_nudge_is_fixed_text_naming_no_sub() {
+        assert!(!ROUND_NUDGE.contains('\u{2014}') && !ROUND_NUDGE.contains('"') && !ROUND_NUDGE.contains("Sub "));
     }
 
     #[test]
