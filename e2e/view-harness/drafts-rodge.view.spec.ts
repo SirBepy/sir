@@ -102,6 +102,15 @@ test("opening a row fetches the text live and draws it as text, never as HTML", 
   // No element came out of the hostile text, and its handler never ran.
   await expect(panel.locator("img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+});
+
+test("an opened draft, with an ordinary reply text (picture)", async ({ page }) => {
+  const panel = await mountPanel(page);
+  await page.evaluate(() => {
+    (window as any).__rodge.text = "Pozdrav Marta,\n\nhvala na ponudi. Cijena 4.200 EUR nam odgovara, pa mozemo potpisati ugovor do petka.\n\nLijep pozdrav,\nJoe";
+  });
+  await panel.locator(".dr-rodge").first().click();
+  await expect(panel.locator(".dr-rodge-text")).toHaveValue(/hvala na ponudi/);
   await page.screenshot({ path: `${SCREENSHOT_DIR}/rodge-drafts-open.png`, clip: { x: 0, y: 40, width: 400, height: 520 } });
 });
 
