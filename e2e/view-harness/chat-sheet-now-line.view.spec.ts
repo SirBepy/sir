@@ -151,3 +151,4 @@ test.describe("chat sheet / status line", () => {
     await expect(bar(page).locator(".thinking-detail")).toBeVisible();
   });
 });
+// Reviewed 2026-12-11 (the sheet's transcript draws Started sub rows, sub-rows.ts): what this spec asserts is unchanged, run after it and passing.

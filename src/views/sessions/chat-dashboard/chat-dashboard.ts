@@ -19,6 +19,7 @@ import { chatSheetOn } from "./chat-sheet-pref";
 import { StatusIcon } from "./status-icon";
 import { ChatSheet } from "./chat-sheet";
 import { SheetNowLine } from "./sheet-now-line";
+import { SubRows } from "./sub-rows";
 import type { DashboardRows } from "../../../shared/chat/dashboard/history-prefix";
 import { handleAttachmentClick, handleCopyClick, handlePastedLogClick, handleSlashClick, handleTableFullscreen } from "../../../shared/chat/chat-click-handlers";
 import { createHandleBlockImageClick } from "../../../shared/chat/chat-renderer-click-handlers";
@@ -121,6 +122,8 @@ export class ChatDashboard {
   private sheet: ChatSheet | null = null;
   /** The status line in the open sheet's foot; it holds the thinking bar while the sheet is up. */
   private nowLine: SheetNowLine | null = null;
+  /** The "Started sub" rows the open sheet draws in the transcript (sub-rows.ts). */
+  private subRows: SubRows | null = null;
   /** How many subs run right now: the phone's tab counts them. */
   private subsWorking = 0;
   private wasBusy = false;
@@ -486,6 +489,7 @@ export class ChatDashboard {
     this.placeBar(!this.phone && !sheet && this.barMayMove());
     this.placeIdle(derived, busy || sheet);
     this.syncStatusIcon(sheet, derived);
+    this.syncSubRows(sheet, subItems);
     this.phone?.setCounts(waitsOnJoe(derived, input), this.subsWorking);
     this.phone?.drawn();
     const planEl = this.zoneEls.get("plan")?.el;
@@ -853,6 +857,17 @@ export class ChatDashboard {
     this.nowLine?.setIdleAt(idleAt);
   }
 
+  /** The sheet's "Started sub" rows follow the sub list; without the sheet there are none. */
+  private syncSubRows(on: boolean, subs: SubCardItem[]): void {
+    if (!on) {
+      this.subRows?.dispose();
+      this.subRows = null;
+      return;
+    }
+    this.subRows ??= new SubRows({ renderer: this.renderer, mainId: () => this.renderer.sessionId ?? null, hover: this.features.hoverOf });
+    this.subRows.sync(subs);
+  }
+
   /** Focus is in this dashboard, or nowhere in particular. */
   private ownsFocus(): boolean {
     if (!this.el.isConnected) return false;
@@ -1057,6 +1072,8 @@ export class ChatDashboard {
     this.phone?.dispose();
     this.idleEl?.remove();
     this.idleEl = null;
+    this.subRows?.dispose();
+    this.subRows = null;
     this.sheet?.dispose();
     this.sheet = null;
     this.statusIcon?.dispose();
