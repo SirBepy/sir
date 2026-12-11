@@ -190,3 +190,4 @@ test.describe("chat dashboard / a rebuilt pane", () => {
     expect(await worstTop(page)).toBeGreaterThan(0.5);
   });
 });
+// Reviewed 2026-12-11 (the chat sheet status icon, behind the off-by-default chatSheet setting; the status line text moved into shared/chat/status-line.ts): nothing this spec asserts changed, and it passes.

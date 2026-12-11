@@ -6,6 +6,7 @@ import { capActivityText, type ActivityDetail } from "../../shared/chat/tool-met
 import { refreshNextChips } from "./next-chip-strip";
 import { formatElapsed } from "../../shared/time";
 import { turnCounts, type TurnAction } from "../../shared/chat/dashboard/plan-record";
+import { statusLine } from "../../shared/chat/status-line";
 
 /** The bar's markup, one copy for the established pane and the draft pane. The
  *  line is a button (it opens the detail block, the only route to Stop on a
@@ -210,6 +211,58 @@ export function isCurrentSessionBusy(): boolean {
   return isSessionActive(state.selectedId);
 }
 
+function currentStatusLine(busy: boolean, frozen: boolean, dash: boolean): string {
+  return statusLine({
+    busy,
+    frozen,
+    idleOnBackground: isIdleOnBackgroundWork(),
+    silent: Date.now() - _lastEventAt > NOT_RESPONDING_MS,
+    dash,
+    activity: _activity,
+    activityIdle: _activityIdle,
+    todoActivity: _todoActivity,
+    progressN: _progressN,
+    progressM: _progressM,
+  });
+}
+
+/** What the chat is doing now, for a surface that replaces the bar (the status icon). */
+export interface ThinkingSnapshot {
+  busy: boolean;
+  /** The same line the bar shows, "" while nothing runs and nothing is held. */
+  text: string;
+  /** The icon class of the running call. */
+  icon: string;
+  /** When the busy stretch began (ms), 0 while idle. */
+  startedAt: number;
+}
+
+const _listeners = new Set<() => void>();
+
+/** Calls `fn` after every bar update; returns its unsubscribe. */
+export function onThinkingChange(fn: () => void): () => void {
+  _listeners.add(fn);
+  return () => { _listeners.delete(fn); };
+}
+
+function startedAtMs(): number {
+  return _src?.activeTurnStartedAtMs
+    || (state.selectedId ? _busySinceById.get(state.selectedId) : undefined)
+    || Date.now();
+}
+
+export function thinkingSnapshot(): ThinkingSnapshot {
+  const busy = _pane ? isCurrentSessionBusy() : false;
+  if (!busy) return { busy: false, text: "", icon: "ph-sparkle", startedAt: 0 };
+  return { busy, text: currentStatusLine(true, false, true), icon: activityIcon(), startedAt: startedAtMs() };
+}
+
+function publishStatus(pane: HTMLElement, busy: boolean): void {
+  // The icon is the dashboard's: the draft pane and the phone never listen.
+  if (!inDashboard(pane) && !busy) return;
+  for (const fn of _listeners) fn();
+}
+
 export function updateThinkingBar(): void {
   const pane = _pane;
   if (!pane) return;
@@ -259,6 +312,7 @@ export function updateThinkingBar(): void {
     if (textEl) textEl.textContent = "";
     renderDetail(bar, false, false, dash);
     state.heldMessages?.renderChip();
+    publishStatus(pane, busy);
     return;
   }
   bar.removeAttribute("hidden");
@@ -269,19 +323,9 @@ export function updateThinkingBar(): void {
     // (the early return above covers idle-and-empty), so every label below it
     // describes a turn that is not running - `_activity` especially, which
     // keeps the last tool name and reads as "<tool>... - thinking…".
-    const silent = Date.now() - _lastEventAt > NOT_RESPONDING_MS;
-    if (!busy) textEl.textContent = frozen ? "Frozen - will send once unfrozen" : "Waiting to send";
-    else if (isIdleOnBackgroundWork()) textEl.textContent = "Idle - waiting on a background task";
-    else if (dash) {
-      if (_activity) textEl.textContent = _activityIdle ? `${_activity} - thinking…` : _activity;
-      else textEl.textContent = silent ? "Not responding - no output from the session" : "Thinking…";
-    } else if (_todoActivity !== null) textEl.textContent = _todoActivity;
-    else if (_progressN !== null) textEl.textContent = `Step ${_progressN} of ${_progressM}`;
-    else if (_activity) textEl.textContent = _activityIdle ? `${_activity} - thinking…` : _activity;
-    else if (silent) {
-      textEl.textContent = "Not responding - no output from the session";
-    } else textEl.textContent = "Thinking…";
+    textEl.textContent = currentStatusLine(busy, frozen, dash);
   }
+  publishStatus(pane, busy);
   const icon = bar.querySelector<HTMLElement>(".thinking-icon");
   if (icon) {
     icon.hidden = !(dash && busy);

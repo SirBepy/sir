@@ -130,3 +130,4 @@ test("Settings > Chat defaults shows the compaction switch and size", async ({ p
   await capture(page.locator(".view-settings-chat-defaults"), "compaction-chat-defaults");
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
+// Reviewed 2026-12-11 (the chat sheet status icon, behind the off-by-default chatSheet setting; the status line text moved into shared/chat/status-line.ts): nothing this spec asserts changed, and it passes.

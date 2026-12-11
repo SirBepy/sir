@@ -8,6 +8,7 @@ import {
 import { settingsData } from "../../../sessions/new-session-cache";
 import { settingsHeader, toggleRow } from "../../ui";
 import { CHAT_VIEW_CHANGED, PHONE_CARD_KEY, SECTIONS_KEY, readChatView, readPhoneCard, readSections, saveChatView, type ChatView, type PhoneCard } from "../../../sessions/chat-dashboard/chat-view-pref";
+import { readChatSheet, saveChatSheet } from "../../../sessions/chat-dashboard/chat-sheet-pref";
 import type { AutoCompact } from "../../../../shared/auto-compact";
 import { SECTION_DEFAULTS, sectionOn } from "../../../../shared/chat/dashboard/dashboard-model";
 import { kToTokens, readAutoCompact, tokensToK, withAutoCompact } from "../../../../shared/auto-compact";
@@ -41,7 +42,7 @@ export const OFFLOAD_KEY = "offloadReadOnlySubs";
 /** Settings key of the idle-hide switch; the daemon reads the same key (`Settings::auto_hide_idle_chats`). On until turned off. */
 export const AUTO_HIDE_KEY = "autoHideIdleChats";
 
-function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, phoneCard: PhoneCard, detail: ChatDetailView) {
+function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, phoneCard: PhoneCard, detail: ChatDetailView, sheet: boolean) {
   return html`
     <div class="view view-settings-chat-defaults">
       ${settingsHeader("Chat defaults")}
@@ -94,6 +95,12 @@ function template(models: string[], def: { model: string; effort: string }, chip
                 </select>
               </div>
               <p class="cd-hint">The card under the tabs of a main chat on your phone, with your latest message.</p>
+              ${toggleRow({
+                label: "Chat sheet (desktop)",
+                inputId: "chatDefaultsChatSheet",
+                checked: sheet,
+                tooltip: "Work in progress. A status icon at the left of the message box replaces the status line above it; hover it for what Claude is doing. Off until the chat sheet is finished.",
+              })}
               ${DASHBOARD_SECTIONS.map((sec) => toggleRow({
                 label: `Dashboard: ${sec.label}`,
                 inputId: `chatDefaultsSection-${sec.id}`,
@@ -167,7 +174,7 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
   if (!models.includes(def.model)) models = [...models, def.model];
 
   // Default on: an absent key resolves to true.
-  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readPhoneCard(getSettings()), readChatDetail(getSettings())), root);
+  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readPhoneCard(getSettings()), readChatDetail(getSettings()), readChatSheet(getSettings())), root);
 
   for (const id of Object.keys(SECTION_DEFAULTS)) {
     root.querySelector<HTMLInputElement>(`#chatDefaultsSection-${id}`)?.addEventListener("change", (e) => {
@@ -182,6 +189,11 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
     const value: ChatView = (e.currentTarget as HTMLSelectElement).value === "messages" ? "messages" : "dashboard";
     void saveChatView(value)
       .catch((err) => console.error("[chat-defaults] saving the chat view failed", err));
+  });
+
+  root.querySelector<HTMLInputElement>("#chatDefaultsChatSheet")?.addEventListener("change", (e) => {
+    void saveChatSheet((e.currentTarget as HTMLInputElement).checked)
+      .catch((err) => console.error("[chat-defaults] saving the chat sheet switch failed", err));
   });
 
   root.querySelector<HTMLSelectElement>("#chatDefaultsChatDetail")?.addEventListener("change", (e) => {

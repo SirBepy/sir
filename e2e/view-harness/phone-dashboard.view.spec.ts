@@ -266,3 +266,4 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
     await expect(pane(page).locator(".session-messages")).toBeVisible();
   });
 });
+// Reviewed 2026-12-11 (the chat sheet status icon, behind the off-by-default chatSheet setting; the status line text moved into shared/chat/status-line.ts): nothing this spec asserts changed, and it passes.

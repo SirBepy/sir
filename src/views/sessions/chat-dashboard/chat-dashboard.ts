@@ -15,6 +15,8 @@ import { AUQ_SKIPPED_TEXT } from "../../../shared/chat/chat-event-to-message";
 import { flushRenderNow } from "../../../shared/chat/flush-scheduler";
 import { attachTabOf, deriveDashboard, deriveStrip, isOpenQuestion, sectionOn, type DashboardInput, type DashboardState, type ZoneId } from "../../../shared/chat/dashboard/dashboard-model";
 import { HistoryPrefixSource } from "./history-prefix-source";
+import { chatSheetOn } from "./chat-sheet-pref";
+import { StatusIcon } from "./status-icon";
 import type { DashboardRows } from "../../../shared/chat/dashboard/history-prefix";
 import { handleAttachmentClick, handleCopyClick, handlePastedLogClick, handleSlashClick, handleTableFullscreen } from "../../../shared/chat/chat-click-handlers";
 import { createHandleBlockImageClick } from "../../../shared/chat/chat-renderer-click-handlers";
@@ -111,6 +113,8 @@ export class ChatDashboard {
   private idleAt: number | null = null;
   /** A main chat's resting line ("Idle since 04:20 PM"), drawn above the message box (placeIdle). */
   private idleEl: HTMLElement | null = null;
+  /** The chat sheet's status icon, in the message box while the setting is on (status-icon.ts). */
+  private statusIcon: StatusIcon | null = null;
   /** How many subs run right now: the phone's tab counts them. */
   private subsWorking = 0;
   private wasBusy = false;
@@ -471,8 +475,11 @@ export class ChatDashboard {
     this.renderTests(derived);
     this.renderFeatures(derived);
     // The phone's status line stays above the message box, on the Chat page.
-    this.placeBar(!this.phone && this.barMayMove());
-    this.placeIdle(derived, busy);
+    // With the chat sheet on, the status icon replaces the line above the box and the Plan card's foot.
+    const sheet = this.sheetOn();
+    this.placeBar(!this.phone && !sheet && this.barMayMove());
+    this.placeIdle(derived, busy || sheet);
+    this.syncStatusIcon(sheet, derived);
     this.phone?.setCounts(waitsOnJoe(derived, input), this.subsWorking);
     this.phone?.drawn();
     const planEl = this.zoneEls.get("plan")?.el;
@@ -790,6 +797,28 @@ export class ChatDashboard {
     el.hidden = false;
   }
 
+  /** The chat sheet's pieces draw on this chat (chat-sheet-pref.ts). */
+  private sheetOn(): boolean {
+    const sid = this.renderer.sessionId;
+    const isSub = !!state.sessions.find((s) => s.session_id === sid)?.subchat_of;
+    return chatSheetOn(this.layout, isSub);
+  }
+
+  /** `data-chat-sheet` on the pane is the one switch every sheet style hangs off; the icon follows it. */
+  private syncStatusIcon(on: boolean, derived: DashboardState): void {
+    if (!on) {
+      this.statusIcon?.dispose();
+      this.statusIcon = null;
+      this.pane.removeAttribute("data-chat-sheet");
+      return;
+    }
+    this.pane.setAttribute("data-chat-sheet", "");
+    if (!this.statusIcon && this.barHome) this.statusIcon = new StatusIcon(this.barHome);
+    const zone = derived.right.find((z) => z.id === "plan");
+    const since = zone && zone.id === "plan" ? zone.state.status.since ?? 0 : 0;
+    this.statusIcon?.setIdleAt(Math.max(since, this.idleAt ?? 0) || null);
+  }
+
   /** Focus is in this dashboard, or nowhere in particular. */
   private ownsFocus(): boolean {
     if (!this.el.isConnected) return false;
@@ -991,6 +1020,9 @@ export class ChatDashboard {
     this.phone?.dispose();
     this.idleEl?.remove();
     this.idleEl = null;
+    this.statusIcon?.dispose();
+    this.statusIcon = null;
+    this.pane.removeAttribute("data-chat-sheet");
     document.removeEventListener("click", this.onDocClick, true);
     document.removeEventListener("keydown", this.onKey);
     window.removeEventListener(ACTIVE_QUESTION_EVENT, this.onFlushed);

@@ -1,0 +1,141 @@
+// asserts: src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/status-icon.css, src/views/sessions/chat-dashboard/chat-sheet-pref.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/status-line.ts, src/views/sessions/session-thinking-bar.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+
+// Round 1 of the desktop chat sheet: with the `chatSheet` setting on, a status icon
+// sits at the left inside the message box and the status line above it is gone.
+
+const COMMAND = "rg -n prompt-card src";
+const history = (withCall: boolean) => ({
+  events: [
+    { type: "user_message", content: [{ type: "text", text: "Check the modal." }], timestamp: 0, remote_echo: false, is_meta: false },
+    ...(withCall ? [{ type: "tool_use", tool_name: "PowerShell", input: { command: COMMAND }, id: "tu-1", timestamp: 0, parent_tool_use_id: null }] : []),
+  ],
+  oldest_seq: 0,
+  newest_seq: 1,
+  has_more: false,
+});
+
+async function open(page: Page, opts: { busy: boolean; sheet: boolean }): Promise<void> {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const sess = sessionInstance({ busy: opts.busy, awaiting: null });
+  await mountView(page, {
+    view: "sessions",
+    chatView: "dashboard",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE,
+      get_settings: { theme: "void", chatView: "dashboard", chatSheet: opts.sheet },
+      list_instances: [sess],
+      get_active_sessions: [sess],
+      load_history_page: history(opts.busy),
+      get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+    },
+  });
+  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await page.locator("#session-pane .session-composer").first().waitFor();
+  await waitForPaneSettled(page);
+  await expect(page.locator("#session-pane .cdash")).toBeVisible();
+}
+
+const icon = (page: Page) => page.locator("#session-pane .composer-shell > .cs-lead");
+const field = (page: Page) => page.locator("#session-pane .composer-shell .composer-input-wrap");
+
+test.describe("chat sheet / status icon", () => {
+  test("idle: the chat icon sits inside the box, the hover line says Idle, and nothing moves", async ({ page }) => {
+    await open(page, { busy: false, sheet: true });
+    await expect(page.locator("#session-pane[data-chat-sheet]")).toHaveCount(1);
+    const ib = icon(page).locator(".cs-ib");
+    await expect(ib).toHaveAttribute("data-state", "idle");
+    const box = (await ib.boundingBox())!;
+    expect([box.width, box.height]).toEqual([30, 30]);
+    const wrap = (await field(page).boundingBox())!;
+    // Inside the field, at its left end.
+    expect(box.x).toBeGreaterThanOrEqual(wrap.x);
+    expect(box.x + box.width).toBeLessThan(wrap.x + 60);
+    expect(box.y).toBeGreaterThanOrEqual(wrap.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(wrap.y + wrap.height);
+    await expect(icon(page).locator(".cs-face-idle")).toHaveClass(/ph-chats-teardrop/);
+    // Nothing is left of the status line above the box.
+    await expect(page.locator("#session-pane .composer-shell > .session-thinking .thinking-row")).toBeHidden();
+    await expect(page.locator("#session-pane .cdash-idle")).toBeHidden();
+
+    const tip = icon(page).locator(".cs-tip");
+    await expect(tip).toHaveCSS("opacity", "0");
+    await ib.hover();
+    await expect(tip).toHaveCSS("opacity", "1");
+    await expect(tip).toHaveText(/^Idle( since .+)? · click to open the chat$/);
+    // The tip sits above the box and is left aligned with the icon.
+    const t = (await tip.boundingBox())!;
+    expect(t.y + t.height).toBeLessThan(wrap.y);
+    expect(Math.abs(t.x - box.x)).toBeLessThanOrEqual(1);
+    // Hovering reserves no space.
+    expect(await field(page).boundingBox()).toEqual(wrap);
+    await capture(page.locator("#session-pane"), "chat-sheet-icon-idle");
+  });
+
+  test("working: the call's icon with the light, the tip repeats the status line with the time", async ({ page }) => {
+    await open(page, { busy: true, sheet: true });
+    const ib = icon(page).locator(".cs-ib");
+    await expect(ib).toHaveAttribute("data-state", "busy");
+    const work = icon(page).locator(".cs-face-work");
+    await expect(work).toHaveCSS("opacity", "1");
+    await expect(icon(page).locator(".cs-face-idle")).toHaveCSS("opacity", "0");
+    expect(await work.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("cs-turn");
+    expect(await work.getAttribute("data-g")).toBeTruthy();
+
+    const rest = (await field(page).boundingBox())!;
+    await ib.hover();
+    const tip = icon(page).locator(".cs-tip");
+    await expect(tip).toHaveText(new RegExp(`^Running: ${COMMAND.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")} · \\d+:\\d{2} · click to open the chat$`));
+    expect(await field(page).boundingBox()).toEqual(rest);
+    await capture(page.locator("#session-pane"), "chat-sheet-icon-working");
+  });
+
+  test("a new call patches the icon class without restarting the light", async ({ page }) => {
+    await open(page, { busy: true, sheet: true });
+    const work = icon(page).locator(".cs-face-work");
+    await work.evaluate((el) => { (el as HTMLElement & { __keep?: boolean }).__keep = true; });
+    await page.evaluate(() => (window as unknown as { __setBusy: (i: string, b: boolean) => void }).__setBusy("", true));
+    expect(await work.evaluate((el) => (el as HTMLElement & { __keep?: boolean }).__keep === true)).toBe(true);
+    expect(await work.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("cs-turn");
+  });
+
+  test("the setting off keeps today's status line and draws no icon", async ({ page }) => {
+    await open(page, { busy: true, sheet: false });
+    await expect(page.locator("#session-pane[data-chat-sheet]")).toHaveCount(0);
+    await expect(page.locator("#session-pane .cs-lead")).toHaveCount(0);
+    await expect(page.locator("#session-pane .session-thinking .thinking-row")).toBeVisible();
+  });
+
+  test("a sub keeps today's layout even with the setting on", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const cwd = "C:/Projects/cv-site";
+    const main = sessionInstance({ session_id: "main", name: "CV redesign", pid: 101, cwd, busy: false, awaiting: null });
+    const sub = sessionInstance({ session_id: "sub-work", name: "Footer", pid: 102, cwd, subchat_of: "main", busy: true, awaiting: null });
+    const sessions = [main, sub];
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard", chatSheet: true },
+        list_instances: sessions,
+        get_active_sessions: sessions,
+        list_subchats_on: ["main"],
+        load_history_page: history(false),
+        load_dashboard_digest: { events: [] },
+        list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
+        list_done_history: { subs: [], total: 0 }, list_previews: [],
+        get_sub_brief: { brief: null },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await expect(page.locator("#session-pane .cs-lead")).toHaveCount(1);
+    await page.locator('#session-pane .cdash-plan .pf-ti[data-chat="sub-work"]').click({ button: "right" });
+    await page.locator(".sx-menu .smore-item", { hasText: /^Open$/ }).click();
+    await expect(page.locator("#session-pane .session-header .sub-back-btn")).toBeVisible();
+    await expect(page.locator("#session-pane .cs-lead")).toHaveCount(0);
+    await expect(page.locator("#session-pane[data-chat-sheet]")).toHaveCount(0);
+  });
+});

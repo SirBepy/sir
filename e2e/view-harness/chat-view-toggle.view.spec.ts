@@ -93,3 +93,4 @@ test("the palette flips the open chat between Dashboard and Messages in place", 
 });
 
 // Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
+// Reviewed 2026-12-11 (the chat sheet status icon, behind the off-by-default chatSheet setting; the status line text moved into shared/chat/status-line.ts): nothing this spec asserts changed, and it passes.

@@ -158,3 +158,4 @@ test.describe("dashboard status line: one place at a time", () => {
     await expect(page.locator("#session-pane .cdash")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-11 (the chat sheet status icon, behind the off-by-default chatSheet setting; the status line text moved into shared/chat/status-line.ts): nothing this spec asserts changed, and it passes.
