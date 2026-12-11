@@ -15,6 +15,16 @@ mod tool_schemas_retro;
 mod tool_schemas_subchat;
 pub(crate) mod tool_schemas_workflow;
 
+/// The tool names an MCP child lists for a chat whose child env does (`sub`) or does not
+/// carry `CC_SUBCHAT`: the `tools/list` answer, so a test can ask what a launch is offered.
+#[cfg(test)]
+pub(crate) fn listed_tool_names_for_test(sub: bool) -> Vec<String> {
+    tool_schemas::tool_list_response(&serde_json::json!(1), false, false, false, sub)["result"]["tools"]
+        .as_array()
+        .map(|t| t.iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect())
+        .unwrap_or_default()
+}
+
 /// Runs one tool call through the real `tools/call` routing with the HTTP transport swapped for
 /// `post`, as the broker's end-to-end tests do (the model's view of a call, without a `claude`).
 #[cfg(test)]

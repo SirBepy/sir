@@ -632,6 +632,9 @@ impl Drop for TempDataDir {
 }
 
 #[cfg(test)]
+mod tool_list_matrix_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::accounts::AccountKind;
