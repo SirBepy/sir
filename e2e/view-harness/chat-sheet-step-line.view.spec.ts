@@ -136,3 +136,5 @@ test.describe("chat sheet / the sub's step line", () => {
     expect(body.top).toBeLessThanOrEqual(head.bottom + 1);
   });
 });
+
+// Reviewed 2026-12-11 (the phone draws no latest-message strip, and its Settings row is gone): what this spec asserts is unchanged, run after it and passing.

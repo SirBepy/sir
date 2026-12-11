@@ -263,3 +263,5 @@ test.describe("chat sheet / the sub split", () => {
   });
 });
 // Reviewed 2026-12-11: the sub pane gained a step line; assertions unchanged.
+
+// Reviewed 2026-12-11 (the phone draws no latest-message strip, and its Settings row is gone): what this spec asserts is unchanged, run after it and passing.

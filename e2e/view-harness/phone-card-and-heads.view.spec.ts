@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (the phone draws no latest-message strip or earlier-messages list): the strip tests are replaced by one asserting its absence; the head-stack tests are unchanged except the fan-close tap no longer aims at the strip.
 // Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (chats by project: the shutdown pill splits into two buttons, the phone header gains a list button, the sidebar announces each render): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-08 (a group's chat head has no corner badge): what this spec asserts is unchanged, run after it and passing.
@@ -8,13 +9,13 @@
 // Reviewed 2026-12-05 (the phone's lone head in the header wears no ring at rest, and Back closes the chat's menu): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-05 (a hidden sub's background flush now asks the PC what it already sent before sending): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-05 (every put-away asks first, and the phone can reopen a put-away main chat): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/views/sessions/chat-dashboard/phone-strip.ts, src/views/sessions/chat-dashboard/phone-strip.css, src/views/sessions/chat-dashboard/chat-view-pref.ts, src/views/sessions/chat-heads.ts, src/views/sessions/chat-heads.css, src/views/sessions/chat-heads-drag.ts, src/views/sessions/sessions-dom-wiring.ts, src/views/sessions/sidebar.ts
+// asserts: src/views/sessions/chat-dashboard/phone-pages.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-heads.ts, src/views/sessions/chat-heads.css, src/views/sessions/chat-heads-drag.ts, src/views/sessions/sessions-dom-wiring.ts, src/views/sessions/sidebar.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // The phone's main chat, steps 4 and 5 (docs/design/phone-dashboard/): the
-// latest-message card on the two column pages, and a head stack folded down to
-// the open chat's head.
+// absence of a latest-message strip on the two column pages, and a head stack
+// folded down to the open chat's head.
 
 const chat = (id: string, name: string, pid: number, extra: Record<string, unknown> = {}) =>
   sessionInstance({ session_id: id, name, pid, cwd: "C:/Projects/conductor", project_id: "p-cc", awaiting: "done", ...extra });
@@ -41,7 +42,6 @@ const INVOKE = {
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
 const pane = (page: Page) => page.locator("#session-pane");
-const strip = (page: Page, i = 1) => pane(page).locator(`.cdp-col[data-page="${i}"] .cdash-strip`);
 const head = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]:not(.row-exiting)`);
 const heads = (page: Page) => page.locator("#sessions-list li.chat-head:not(.row-exiting)");
 const fanHead = (page: Page) => page.locator("#sessions-list li[data-heads-fan]:not(.row-exiting)");
@@ -56,73 +56,27 @@ async function open(page: Page, extra: Record<string, unknown> = {}): Promise<vo
   await mountViewPhone(page, { view: "sessions", invoke: { ...INVOKE, ...extra } });
   await head(page, "main").first().tap();
   await pane(page).locator(".cdp-tabs").waitFor();
-  await strip(page).locator(".cdash-strip-text").waitFor();
+  await pane(page).locator(".cdash-left > *").first().waitFor();
   await settled(page);
 }
 
-test.describe("view-harness / the phone's latest-message card", () => {
-  test("two lines at rest, with no sender or time, and a history icon without text or count", async ({ page }) => {
+test.describe("view-harness / the phone has no latest-message strip", () => {
+  test("neither column page draws the strip or its earlier-messages list, and nothing is left in their place", async ({ page }) => {
     await open(page);
-    const card = strip(page);
-    await expect(card).toHaveAttribute("data-card", "two-line");
-    await expect(card.locator(".cdash-strip-who")).toHaveCount(0);
-    await expect(card.locator(".cdash-strip-time")).toBeHidden();
-    const hist = card.locator(".cdash-strip-hist");
-    await expect(hist).toHaveText("");
-    await expect(hist.locator("i.ph-clock-counter-clockwise")).toHaveCount(1);
-    const rest = (await card.boundingBox())!.height;
-    expect(rest).toBeGreaterThanOrEqual(66);
-    expect(rest).toBeLessThanOrEqual(82);
-    // The Progress page has its own card.
-    await expect(strip(page, 2).locator(".cdash-strip-text")).toContainText("do it");
-    await capture(page, "phone-card-two-line");
-
-    await card.locator(".cdash-strip-msg").tap();
-    await expect(card.locator(".cdash-strip-time")).toBeVisible();
-    await expect(card.locator(".cdash-strip-msg")).toHaveAttribute("aria-expanded", "true");
-    await expect.poll(async () => (await card.boundingBox())!.height).toBeGreaterThan(rest + 20);
-    expect(await card.locator(".cdash-strip-text").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
-    await capture(page, "phone-card-two-line-open");
-    await card.locator(".cdash-strip-msg").tap();
-    await expect(card.locator(".cdash-strip-time")).toBeHidden();
-  });
-
-  test("the icon lists the earlier messages; picking one shows it, and closing returns to the latest", async ({ page }) => {
-    await open(page);
-    const card = strip(page);
-    const pop = card.locator(".cdash-pop");
-    await expect(pop).toBeHidden();
-    await card.locator(".cdash-strip-hist").tap();
-    await expect(pop.locator(".cdash-pop-row")).toHaveCount(2);
-    await expect(pop).toBeVisible();
-    await page.waitForTimeout(350);
-    await capture(page, "phone-card-history");
-    await pop.locator('.cdash-pop-row[data-i="0"]').tap();
-    await expect(pop).toBeHidden();
-    await expect(card.locator(".cdash-strip-text")).toContainText("can the phone show");
-    await expect(card.locator(".cdash-strip-time")).toBeVisible();
-    // Focus never jumps to the other page's card, which would scroll the pages.
-    await expect(pane(page).locator('.cdp-tab[data-page="1"]')).toHaveAttribute("aria-selected", "true");
-    await card.locator(".cdash-strip-msg").tap();
-    await expect(card.locator(".cdash-strip-text")).toContainText("do it");
-
-    await card.locator(".cdash-strip-hist").tap();
-    await expect(pop).toBeVisible();
-    await page.touchscreen.tap(20, 700);
-    await expect(pop).toBeHidden();
-  });
-
-  test("the desktop's setting turns it into one line", async ({ page }) => {
-    await open(page, { get_settings: { theme: "void", phoneLatestCard: "one-line" } });
-    const card = strip(page);
-    await expect(card).toHaveAttribute("data-card", "one-line");
-    const box = (await card.boundingBox())!;
-    expect(box.height).toBeLessThanOrEqual(56);
-    const hist = (await card.locator(".cdash-strip-hist").boundingBox())!;
-    const msg = (await card.locator(".cdash-strip-msg").boundingBox())!;
-    expect(hist.x).toBeGreaterThanOrEqual(msg.x + msg.width);
-    expect(Math.round(hist.width)).toBe(34);
-    await capture(page, "phone-card-one-line");
+    // Joe's message is in the history, so a strip would have had something to show.
+    await expect(pane(page).locator(".cdash-strip-msg, .cdash-strip-hist, .cdash-pop")).toHaveCount(0);
+    for (const i of [1, 2]) {
+      const col = pane(page).locator(`.cdp-col[data-page="${i}"]`);
+      await expect(col.locator(".cdash-strip")).toHaveCount(0);
+      // The page's first child is the column itself, so no empty band sits above the cards.
+      expect(await col.evaluate((el) => (el.firstElementChild as HTMLElement).classList.contains("cdash-col"))).toBe(true);
+    }
+    // The strip element the dashboard keeps for the desktop never takes room on the phone.
+    await expect(pane(page).locator(".cdash > .cdash-strip")).toBeHidden();
+    const dash = (await pane(page).locator(".cdp-dash").boundingBox())!;
+    const first = (await pane(page).locator(".cdash-left > *").first().boundingBox())!;
+    expect(first.y - dash.y).toBeLessThanOrEqual(24);
+    await capture(page, "phone-no-strip");
   });
 });
 
@@ -147,11 +101,9 @@ test.describe("view-harness / the phone's folded head stack", () => {
     await page.waitForTimeout(350);
     await capture(page, "phone-heads-fanned");
 
-    // A tap beside the heads closes the fan and reaches nothing under it, not even the card.
-    const under = (await strip(page).locator(".cdash-strip-msg").boundingBox())!;
-    await page.touchscreen.tap(under.x + under.width * 0.7, under.y + under.height / 2);
+    // A tap beside the heads closes the fan.
+    await page.touchscreen.tap(20, 700);
     await expect(heads(page)).toHaveCount(1);
-    await expect(strip(page).locator(".cdash-strip-msg")).toHaveAttribute("aria-expanded", "false");
 
     await fanHead(page).tap();
     await expect(head(page, "b")).toBeVisible();

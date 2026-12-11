@@ -2119,3 +2119,5 @@ const V171 = "0.2.171";
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
 // Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).
+
+// Reviewed 2026-12-11 (a 0.2.171 What's new item for the phone's removed message strip): what this spec asserts is unchanged, run after it and passing.

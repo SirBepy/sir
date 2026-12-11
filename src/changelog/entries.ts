@@ -13,6 +13,7 @@
 
 import statusIcon from "./img/0.2.171/status-icon.png";
 import chatSheet from "./img/0.2.171/chat-sheet.png";
+import phoneNoStrip from "./img/0.2.171/phone-no-strip.png";
 import sleepCountdown from "./img/0.2.170/sleep-countdown.png";
 import questionTop from "./img/0.2.170/question-top.png";
 import chatsByProject from "./img/0.2.170/chats-by-project.png";
@@ -126,6 +127,13 @@ export const ENTRIES: ChangelogEntry[] = [
         caption: "Hover the icon for the running step and how long it has run.",
         image: statusIcon,
         alt: "The message box icon with its hover line naming the file Claude is editing",
+      },
+      {
+        icon: "ph-device-mobile",
+        title: "A cleaner chat on your phone",
+        caption: "The bar with your last message is gone from Needs you and Progress. Read it on the Chat tab.",
+        image: phoneNoStrip,
+        alt: "The phone's Needs you page starting straight at the Feed, with no message bar above it",
       },
     ],
   },

@@ -57,8 +57,7 @@ import { showsSubs } from "../main-chat";
 import { collectSubItems } from "./subs-source";
 import { fetchSubCards } from "../../../shared/chat/subchat-cards";
 import type { SubCardItem } from "../../../shared/chat/dashboard/subs-model";
-import { CHAT_VIEW_CHANGED, dashboardLayout, readPhoneCard, readSections, type DashLayout, type PhoneCard } from "./chat-view-pref";
-import { PhoneStrip } from "./phone-strip";
+import { CHAT_VIEW_CHANGED, dashboardLayout, readSections, type DashLayout } from "./chat-view-pref";
 import { PHONE_VIEW, PhonePages } from "./phone-pages";
 import { waitsOnJoe } from "../../../shared/chat/dashboard/phone-counts";
 import { onSubchatsChange } from "../permission-modal/gating";
@@ -94,9 +93,6 @@ function isDashboardMainChat(sid: string | null | undefined): boolean {
   return !inst?.subchat_of && showsSubs(sid, state.sessions);
 }
 
-/** The phone card's look as last read, so the next chat's first frame does not guess again. */
-let lastPhoneCard: PhoneCard | undefined;
-
 export class ChatDashboard {
   /** How long after a failed drafts store read the next one may run. A static
    *  so a test can shorten it. */
@@ -108,8 +104,6 @@ export class ChatDashboard {
   private readonly rightEl: HTMLElement;
   private readonly zoneEls = new Map<ZoneId, { el: HTMLElement; html: string }>();
   private stripHtml = "";
-  private phoneStrips: PhoneStrip[] = [];
-  private phoneCard: PhoneCard = "two-line";
   private ui: DashUi = initialUi();
   /** The Plan zone's last derive: the pager steps through its jobs. */
   private plan: PlanState | null = null;
@@ -195,7 +189,7 @@ export class ChatDashboard {
   };
   private readonly onDocClick = (e: MouseEvent): void => {
     const strip = (e.target as Element).closest?.<HTMLElement>(".cdash-strip");
-    if (!this.ui.earlierOpen || (strip && (strip === this.stripEl || this.phone?.strips.includes(strip)))) return;
+    if (!this.ui.earlierOpen || (strip && strip === this.stripEl)) return;
     this.ui.earlierOpen = false;
     this.render();
   };
@@ -356,11 +350,9 @@ export class ChatDashboard {
     pane.setAttribute(DASH_ATTR, layout === "pages" ? PHONE_VIEW : "dashboard");
     if (layout === "pages") {
       this.phone = new PhonePages({
-        pane, dash: this.el, strip: this.stripEl, left: this.leftEl, right: this.rightEl,
+        pane, dash: this.el, left: this.leftEl, right: this.rightEl,
         onDropped: () => { if (current?.dash === this) detachChatDashboard(); else this.dispose(); },
       });
-      this.phoneStrips = this.phone.strips.map((el) => new PhoneStrip(el));
-      this.readCard();
     }
 
     if (this.bar && typeof MutationObserver !== "undefined") {
@@ -631,26 +623,9 @@ export class ChatDashboard {
     if (this.ui.stripPick !== null && this.ui.stripPick >= count) this.ui.stripPick = null;
   }
 
-  /** The cached settings draw the first frame; a fresh read follows, since the
-   *  card's look is picked on the desktop after this page loaded. */
-  private readCard(): void {
-    this.phoneCard = lastPhoneCard ?? readPhoneCard(getSettings());
-    void invoke<Record<string, unknown> | null>("get_settings", undefined, { background: true })
-      .then((fresh) => {
-        const card = readPhoneCard(fresh ?? {});
-        lastPhoneCard = card;
-        if (card === this.phoneCard) return;
-        this.phoneCard = card;
-        this.schedule();
-      })
-      .catch((err) => console.error("[chat-dashboard] reading the latest-message card setting failed", err));
-  }
-
   private renderStripPart(state: DashboardState, sheet: boolean): void {
-    if (this.phoneStrips.length) {
-      for (const strip of this.phoneStrips) strip.draw(state.strip, this.ui, this.phoneCard, (root) => this.decorate(root));
-      return;
-    }
+    // The phone has its own Chat page, so it draws no strip: the element stays hidden.
+    if (this.phone) return;
     // The chat sheet shows Joe's messages (the whole transcript), so the strip is not drawn.
     const html = sheet ? "" : renderStrip(state.strip, this.ui);
     if (html === this.stripHtml) return;
@@ -959,8 +934,6 @@ export class ChatDashboard {
     switch (name) {
       case "strip-expand":
         ui.stripExpanded = !ui.stripExpanded;
-        // The phone's card has no "Back to latest": closing an older message returns to the latest.
-        if (this.phone && !ui.stripExpanded) ui.stripPick = null;
         break;
       case "strip-earlier": ui.earlierOpen = !ui.earlierOpen; break;
       case "strip-pick": ui.stripPick = Number(t.dataset.i); ui.earlierOpen = false; ui.stripExpanded = true; break;
@@ -979,16 +952,13 @@ export class ChatDashboard {
     }
     // The redraw replaces the control that was used; keyboard users keep their place.
     const hadFocus = document.activeElement === t;
-    // The phone has a card per page, so focus stays with the one that was used.
     const home: HTMLElement = (name === "strip-pick" ? t.closest<HTMLElement>(".cdash-strip") : null) ?? this.el;
-    // The phone's cards patch in place: a control that survived the draw keeps focus itself.
-    const kept = this.phone !== null && name.startsWith("strip-") && name !== "strip-pick";
     const key = name === "strip-pick" ? "[data-act='strip-expand']" : t.dataset.step !== undefined
       ? `[data-act='step'][data-step="${t.dataset.step.replace(/["\\]/g, "\\$&")}"]`
       // The two tabs share one action, so the picked one is found by its tab id.
       : name === "links-tab" ? `[data-act='links-tab'][data-tab="${ui.linksTab}"]` : `[data-act='${name}']`;
     this.render();
-    if (hadFocus && !kept) home.querySelector<HTMLElement>(key)?.focus({ preventScroll: this.phone !== null });
+    if (hadFocus) home.querySelector<HTMLElement>(key)?.focus({ preventScroll: this.phone !== null });
     // The redraw is a new element, so the incoming list plays its one-shot fade here, not from the
     // card's HTML (which would differ on the next draw and replace the card for nothing).
     if (name === "links-tab" && t.dataset.tab !== shownTab) this.playTabIn();
