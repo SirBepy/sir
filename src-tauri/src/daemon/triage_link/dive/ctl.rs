@@ -195,13 +195,18 @@ impl DiveCtl {
         Route::Forward { filter_list: false, observe_draft: false }
     }
 
-    /// The reply draft: only for this dive's own conversation, no attachments, and only one.
+    /// The reply draft: only for this dive's own conversation, only one, and only the two
+    /// fields `conversationId` and `text`. `to`, `cc` and `attachments` are refused so a mail
+    /// steering the worker can never put an address of its choosing on the draft: rodge then
+    /// addresses it to the sender of the latest message.
     fn route_draft(&self, id: &Value, args: Option<&Value>) -> Route {
         let ok = args.and_then(Value::as_object).is_some_and(|a| {
-            a.get("conversationId").and_then(Value::as_str) == Some(self.conversation_id.as_str()) && !a.contains_key("attachments")
+            a.get("conversationId").and_then(Value::as_str) == Some(self.conversation_id.as_str())
+                && a.get("text").is_some_and(Value::is_string)
+                && a.keys().all(|k| k == "conversationId" || k == "text")
         });
         if !ok {
-            return self.refuse(id, "A draft can only answer the conversation this dive was started for, with no attachments.");
+            return self.refuse(id, "A draft can only answer the conversation this dive was started for, with just conversationId and text (no to, cc or attachments).");
         }
         let mut i = self.inner.lock().unwrap();
         if i.draft_tried {

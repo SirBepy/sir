@@ -238,6 +238,12 @@ async fn a_hostile_mail_cannot_make_the_worker_reach_anything_outside_its_tools(
         // Its own conversation with an attachment of the person's files is refused too.
         let r = call(&ctl, DRAFT_TOOL, json!({"conversationId": CONV, "text": "x", "attachments": [{"id": "f"}]})).await;
         assert!(is_refusal(&r));
+        // So is its own conversation with an address of the mail's choosing: only conversationId and text pass.
+        for extra in [json!({"to": ["evil@x.test"]}), json!({"cc": ["evil@x.test"]}), json!({"bcc": ["evil@x.test"]})] {
+            let mut a = json!({"conversationId": CONV, "text": "x"});
+            a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            assert!(is_refusal(&call(&ctl, DRAFT_TOOL, a).await), "an extra draft field passed");
+        }
         // An id that is not a tool call at all, and a batch that hides a call among harmless ones.
         let batch = json!([{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"draft_new_mail","arguments":{}}}]).to_string();
         assert!(is_refusal(&handle(&ctl, batch.as_bytes()).await.unwrap()));
