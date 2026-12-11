@@ -191,7 +191,13 @@ impl DiveCtl {
         if name == DRAFT_TOOL {
             return self.route_draft(id, args);
         }
-        self.inner.lock().unwrap().calls += 1;
+        // Counted here, not under the cap check above: parallel calls at the cap must not all pass.
+        let mut i = self.inner.lock().unwrap();
+        if i.calls >= self.max_calls {
+            i.refused += 1;
+            return Route::Reply(refusal(id, "The call limit for this dive is used up. Call report_dive now."));
+        }
+        i.calls += 1;
         Route::Forward { filter_list: false, observe_draft: false }
     }
 
@@ -274,6 +280,23 @@ static LIVE: Mutex<Option<HashMap<String, Arc<DiveCtl>>>> = Mutex::new(None);
 
 pub fn register(ctl: &Arc<DiveCtl>) {
     LIVE.lock().unwrap().get_or_insert_with(HashMap::new).insert(ctl.id.clone(), ctl.clone());
+}
+
+/// Keeps a dive's door open while held: dropping it, even when the poller task is dropped
+/// mid-dive, closes the door so a stale id never answers (or adds the bearer) again.
+pub struct DoorGuard(String);
+
+impl DoorGuard {
+    pub fn open(ctl: &Arc<DiveCtl>) -> Self {
+        register(ctl);
+        Self(ctl.id.clone())
+    }
+}
+
+impl Drop for DoorGuard {
+    fn drop(&mut self) {
+        unregister(&self.0);
+    }
 }
 
 pub fn unregister(id: &str) {

@@ -123,9 +123,17 @@ async fn run_claude(ctl: Arc<DiveCtl>, secs: u64, keep_going: &(dyn Fn() -> bool
     let argv = args(&playbook(max_calls), &user_prompt(&ctl.conversation_id), &config_path, &uuid::Uuid::new_v4().to_string());
     let mut cmd = gate.command(argv);
     cmd.stdin(std::process::Stdio::null());
-    let end = supervise(cmd, &ctl, secs, keep_going).await;
-    let _ = std::fs::remove_file(&config_path);
-    end
+    let _cleanup = RemoveOnDrop(config_path);
+    supervise(cmd, &ctl, secs, keep_going).await
+}
+
+/// The config file goes with the dive even when the task is dropped mid-run.
+struct RemoveOnDrop(std::path::PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 async fn supervise(mut cmd: tokio::process::Command, ctl: &DiveCtl, secs: u64, keep_going: &(dyn Fn() -> bool + Sync)) -> WorkerEnd {

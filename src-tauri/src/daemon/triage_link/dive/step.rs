@@ -158,10 +158,10 @@ impl Poller {
         report.started = Some(chosen.id.clone());
         log::info!("triage link: dive started for brief {} in conversation {}", chosen.id, chosen.conversation_id);
         let ctl = DiveCtl::new(&chosen.id, &chosen.conversation_id, &url, self.oauth_store.clone(), live.dive_call_cap());
-        super::ctl::register(&ctl);
+        let door = super::ctl::DoorGuard::open(&ctl);
         let keep_going = || settings().dives_active();
         let end = host.run(ctl.clone(), u64::from(live.dive_secs_cap()), &keep_going).await;
-        super::ctl::unregister(&ctl.id);
+        drop(door);
         let out = ctl.outcome();
         let how = decide(&end, &out);
         log::info!("triage link: dive for brief {} ended: {} ({} rodge calls)", chosen.id, how.word(), out.calls);
