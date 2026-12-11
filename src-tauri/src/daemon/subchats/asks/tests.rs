@@ -127,7 +127,8 @@ async fn moving_a_sub_that_waits_on_its_main_chat_lets_its_which_chat_call_go() 
     crate::daemon::subchats::reply::move_to_sidebar(&st, &w.asker).await.unwrap();
 
     assert!(!with(|b| b.waits(&w.asker)), "its main chat can no longer answer it");
-    assert!(rx.await.is_err(), "the waiting call is let go, not left to its timeout");
+    let settled = tokio::time::timeout(Duration::from_secs(5), rx).await.expect("the waiting call is let go, not left to its timeout");
+    assert!(settled.is_err());
 }
 
 #[tokio::test]

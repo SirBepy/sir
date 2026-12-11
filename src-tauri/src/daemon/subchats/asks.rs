@@ -503,8 +503,8 @@ pub async fn on_turn_end(state: &Arc<DaemonState>, sub: &str, session: Option<&A
 }
 
 /// Joe promoted `sub` to an ordinary chat while a sibling waited on it. The ask goes
-/// without stopping anything: the turn now running is Joe's, and the round's guard,
-/// its [`bound_round`] timer and the waiting call's own cancel must not reach it.
+/// without stopping anything: the chat is Joe's now, and the round's guard, its
+/// [`bound_round`] timer and the waiting call's own cancel must not reach its child.
 pub fn on_moved(sub: &str) {
     // Its own `which_chat` wait goes too: its main chat is no longer the one whose
     // answer `take_which_chat_answer` accepts, so the call would only hang to its timeout.
