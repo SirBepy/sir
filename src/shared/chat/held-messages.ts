@@ -333,6 +333,7 @@ export class HeldMessages {
     if (run) {
       this.sendingNow.delete(from);
       run.sid = to;
+      for (const kept of this.map.get(to)?.filter((i) => !items?.includes(i)) ?? []) run.mergedIn.add(kept);
       this.sendingNow.set(to, run);
     }
     if (this.attached && this.attached.sessionId === from) {
@@ -514,7 +515,7 @@ export class HeldMessages {
       if (sent || opts.onlyIfStalled || !live.rescue) return sent;
     }
     if (this.sid !== sid) return false;
-    const run: SendRun = { sid, holdCompletion: false, rescue: opts.onlyIfStalled === true, done: Promise.resolve(false) };
+    const run: SendRun = { sid, holdCompletion: false, rescue: opts.onlyIfStalled === true, mergedIn: new Set(), done: Promise.resolve(false) };
     this.sendingNow.set(sid, run);
     run.done = this.settleRun(run, opts);
     return run.done;
@@ -625,6 +626,9 @@ export class HeldMessages {
       if (!unsent) return;
       // That "Send now" claims after this one: unmarked, an item the PC put back reads as sent.
       if (this.sendingNow.has(sid)) {
+        // What the PC sent is not that run's to send: the rescue's `onCompletion`
+        // would send it again if its interrupt is refused.
+        this.dropDelivered(sid, (i) => asked.includes(i) && !unsent.includes(i));
         this.sync.keepLocal(unsent);
         return;
       }

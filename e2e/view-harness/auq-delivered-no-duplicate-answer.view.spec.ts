@@ -159,3 +159,5 @@ test.describe("view-harness / delivered answer sends no duplicate message", () =
     expect(result.extraText).toBe("<auq-extra/>Also check the CI logs while you're at it.");
   });
 });
+
+// pc-1940: held-send guards re-checked against this spec, still holds.

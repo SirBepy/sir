@@ -21,6 +21,8 @@ export interface SendRun {
   holdCompletion: boolean;
   /** The auto-rescue's own run, which only acts on a stalled turn. */
   rescue: boolean;
+  /** Items a rename put on this chat's list from the id it was renamed onto. */
+  mergedIn: Set<HeldItem>;
   /** Settles when the run has ended; a second `sendNow` waits on it. */
   done: Promise<boolean>;
 }
@@ -64,22 +66,25 @@ export class HeldMessagesSend {
     // a turn end acted on now would send them again, or start a turn this run
     // then interrupts. Its own flush below sends what is left.
     run.holdCompletion = true;
-    const { emptied, injected } = await this.claimHeld(sid).finally(() => { run.holdCompletion = false; });
+    const { emptied, injected } = await this.claimHeld(sid, run).finally(() => { run.holdCompletion = false; });
     if (injected) {
       // The running turn just received a message, so interrupting would kill
       // it before it acts. Whatever is still held (and the draft) waits for
       // the turn's own end, where onCompletion flushes it.
-      if (emptied) this.repushHeld(sid, emptied);
+      if (emptied) this.repushHeld(run.sid, emptied);
+      // Switched away during the claim: `a` is the old pane, and the composer, the
+      // render and the deferral now belong to the chat on screen.
+      if (this.host.activeSid() !== run.sid) return true;
       if (!a.isDraftEmpty()) {
         const draft = a.getDraftBlocks();
         a.clearComposer();
-        if (draft.length > 0) this.host.stageFor(sid, draft);
+        if (draft.length > 0) this.host.stageFor(run.sid, draft);
       }
       this.host.clearDeferral();
       a.onChange();
       // The turn may have ended while claimAll awaited: its completion
       // already fired, so nothing else would flush what was just parked.
-      if (!a.getIsBusy()) this.host.onCompletion(sid, false);
+      if (!a.getIsBusy()) this.host.onCompletion(run.sid, false);
       return true;
     }
     try {
@@ -128,7 +133,7 @@ export class HeldMessagesSend {
         /* outcome unknown: ask again a fuse later */
       }
       if (interrupted) {
-        emptied = (await this.claimHeld(a.sessionId)).emptied;
+        emptied = (await this.claimHeld(a.sessionId, run)).emptied;
         ended = await this.turnEnded(a);
       }
     } finally {
@@ -152,8 +157,10 @@ export class HeldMessagesSend {
   /** Take the daemon's held list. What it reports as already injected into the
    *  running turn is sent, so it is dropped here, not re-sent. `emptied` is null
    *  when nothing was claimed, and otherwise picks the local items the claim
-   *  took off the daemon's list: one staged after it has its own add. */
-  private async claimHeld(sid: string): Promise<{ emptied: HeldFilter | null; injected: boolean }> {
+   *  took off the daemon's list: one staged after it has its own add. An item a
+   *  rename merged in from the chat's new id is never one of them: it is on another
+   *  list there, though its id may equal a removed one. */
+  private async claimHeld(sid: string, run: SendRun): Promise<{ emptied: HeldFilter | null; injected: boolean }> {
     const snapshot = [...this.host.itemsOf(sid)];
     const claim = snapshot.length > 0 ? await this.host.sync.claimAll(sid, snapshot) : null;
     if (!claim) return { emptied: null, injected: false };
@@ -168,7 +175,7 @@ export class HeldMessagesSend {
     const injectedItems = new Set(injected);
     this.host.dropDelivered(sid, (i) => injectedItems.has(i));
     const wasHeld = new Set(snapshot);
-    return { emptied: (i) => wasHeld.has(i) || removedSet.has(i.id), injected: injected.length > 0 };
+    return { emptied: (i) => wasHeld.has(i) || (removedSet.has(i.id) && !run.mergedIn.has(i)), injected: injected.length > 0 };
   }
 
   /** Wait out an interrupted turn. False when it never ended. */

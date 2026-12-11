@@ -129,3 +129,5 @@ test.describe("view-harness / AUQ review-step extra message rides in the SAME se
     expect(result.stillHeld).toBe(false);
   });
 });
+
+// pc-1940: held-send guards re-checked against this spec, still holds.
