@@ -55,7 +55,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // A real chat opened in Dashboard view draws its zones from its own history:
-// Joe's latest message in the strip under the title, the Feed (Claude's answers,
+// Joe's latest message in the chat sheet (no strip), the Feed (Claude's answers,
 // blockers and reports as rows) in the left column, Plan in the right one,
 // the transcript hidden but still built underneath, and the composer where it
 // always is. In Messages view the same chat is the plain transcript.
@@ -124,19 +124,19 @@ const pane = (page: Page) => page.locator("#session-pane");
 const dash = (page: Page) => page.locator("#session-pane .cdash");
 
 test.describe("chat dashboard", () => {
-  test("a chat mid-job: strip and Feed on the left, Plan on the right, transcript hidden", async ({ page }) => {
+  test("a chat mid-job: Feed on the left, Plan on the right, transcript behind the sheet, no strip", async ({ page }) => {
     await openChat(page, MID_JOB, "dashboard");
     await expect(dash(page)).toBeVisible();
     await expect(page.locator("#session-pane .session-messages")).toBeHidden();
     // The composer stays where it always is, below the dashboard.
     await expect(page.locator("#session-pane .session-composer")).toBeVisible();
 
-    const strip = dash(page).locator(".cdash-strip");
-    await expect(strip.locator(".cdash-strip-msg")).toContainText("does it link tr- numbers");
-    await expect(strip.locator("[data-act='strip-earlier']")).toHaveText(/1 earlier/);
-    // Clamped at rest, whole once clicked.
-    const clamped = await strip.locator(".cdash-strip-text").evaluate((el) => el.scrollHeight > el.clientHeight + 1);
-    expect(clamped).toBe(true);
+    // The strip with Joe's last message is gone: the sheet holds it, with the earlier ones above it.
+    await expect(dash(page).locator(".cdash-strip")).toBeHidden();
+    await page.locator("#session-pane .cs-ib").click();
+    await expect(page.locator("#session-pane .cs-panel .msg.user").last()).toContainText("does it link tr- numbers");
+    await page.locator("#session-pane .cs-ib").click();
+    await expect(page.locator("#session-pane[data-sheet-open]")).toHaveCount(0);
 
     const left = dash(page).locator(".cdash-left");
     const right = dash(page).locator(".cdash-right");
@@ -168,11 +168,6 @@ test.describe("chat dashboard", () => {
     await expect(right.locator(".cdash-step-d")).toHaveText("tr-12 becomes a link only after Trello confirms card 12.");
     await capture(pane(page), "chat-dashboard-mid-job");
 
-    await strip.locator(".cdash-strip-msg").click();
-    await expect(strip.locator(".cdash-strip-msg")).toHaveClass(/open/);
-    await strip.locator("[data-act='strip-earlier']").click();
-    await expect(strip.locator(".cdash-pop-row")).toHaveCount(2);
-    await capture(pane(page), "chat-dashboard-earlier-open");
   });
 
   test("a finished job: the report is a green Feed row, the answered blocker is gone, and the Plan card keeps the finished steps", async ({ page }) => {
@@ -192,12 +187,12 @@ test.describe("chat dashboard", () => {
     await capture(pane(page), "chat-dashboard-result");
   });
 
-  test("a running turn: the status line sits at the foot of the Plan card, not above the message box", async ({ page }) => {
+  test("a running turn: the status icon is the indicator, the Plan card has no status foot and no line sits above the message box", async ({ page }) => {
     await openChat(page, [user("we should support trello as an option here")], "dashboard", sessionInstance({ busy: true, awaiting: null }));
     const plan = dash(page).locator(".cdash-right .cdash-plan");
-    await expect(plan.locator("[data-slot='status'] .session-thinking")).toBeVisible();
-    await expect(plan.locator(".thinking-text")).not.toHaveText("");
-    await expect(page.locator("#session-pane .composer-shell > .session-thinking")).toHaveCount(0);
+    await expect(page.locator("#session-pane .cs-ib")).toHaveAttribute("data-state", "busy");
+    await expect(plan.locator("[data-slot='status'] .session-thinking")).toHaveCount(0);
+    await expect(page.locator("#session-pane .composer-shell > .session-thinking")).toBeHidden();
     await capture(pane(page), "chat-dashboard-running");
   });
 

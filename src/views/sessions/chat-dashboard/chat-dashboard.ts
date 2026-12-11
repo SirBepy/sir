@@ -15,7 +15,7 @@ import { AUQ_SKIPPED_TEXT } from "../../../shared/chat/chat-event-to-message";
 import { flushRenderNow } from "../../../shared/chat/flush-scheduler";
 import { attachTabOf, deriveDashboard, deriveStrip, isOpenQuestion, sectionOn, type DashboardInput, type DashboardState, type ZoneId } from "../../../shared/chat/dashboard/dashboard-model";
 import { HistoryPrefixSource } from "./history-prefix-source";
-import { chatSheetOn } from "./chat-sheet-pref";
+import { chatSheetOn } from "./chat-sheet-gate";
 import { StatusIcon } from "./status-icon";
 import { ChatSheet } from "./chat-sheet";
 import { SheetNowLine } from "./sheet-now-line";
@@ -812,7 +812,7 @@ export class ChatDashboard {
     el.hidden = false;
   }
 
-  /** The chat sheet's pieces draw on this chat (chat-sheet-pref.ts). */
+  /** The chat sheet's pieces draw on this chat (chat-sheet-gate.ts). */
   private sheetOn(): boolean {
     const sid = this.renderer.sessionId;
     const isSub = !!state.sessions.find((s) => s.session_id === sid)?.subchat_of;

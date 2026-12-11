@@ -506,14 +506,14 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     await expect(plan(page).locator(".pf-none")).toHaveText("No chats in progress.");
   });
 
-  test("the Plan card is the switch and the lines only; the resting line sits above the message box", async ({ page }) => {
+  test("the Plan card is the switch and the lines only; the status icon, not a resting line, says the chat is idle", async ({ page }) => {
     await openMain(page);
     await expect(plan(page).locator(".cdash-pnav, .cdash-plan-lead, .cdash-result, .cdash-rsum, .cdash-status, .cdash-pstatus")).toHaveCount(0);
-    const idle = page.locator("#session-pane .cdash-idle");
-    await expect(idle).toBeVisible();
-    await expect(idle).toContainText(/Idle|Waiting on your answer/);
-    // Above the message box, in the pane's own column, not inside the dashboard.
-    expect(await idle.evaluate((e) => !e.closest(".cdash") && e.nextElementSibling?.classList.contains("session-composer"))).toBe(true);
+    // The resting "Idle since" line above the message box is the icon's hover line now.
+    await expect(page.locator("#session-pane .cdash-idle")).toBeHidden();
+    const icon = page.locator("#session-pane .composer-shell > .cs-lead .cs-ib");
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveAttribute("aria-label", /Idle|Waiting on your answer/);
   });
 });
 

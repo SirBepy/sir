@@ -1,9 +1,9 @@
-// asserts: src/shared/chat/status-line.ts, src/views/sessions/chat-dashboard/chat-sheet-pref.ts, src/views/sessions/chat-dashboard/status-icon.ts
+// asserts: src/shared/chat/status-line.ts, src/views/sessions/chat-dashboard/chat-sheet-gate.ts, src/views/sessions/chat-dashboard/status-icon.ts
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 
 const { statusLine } = await import("../src/shared/chat/status-line.ts");
-const { chatSheetOn, readChatSheet } = await import("../src/views/sessions/chat-dashboard/chat-sheet-pref.ts");
+const { chatSheetOn, readChatSheet } = await import("../src/views/sessions/chat-dashboard/chat-sheet-gate.ts");
 const { tipText } = await import("../src/views/sessions/chat-dashboard/status-icon.ts");
 
 const base = {
@@ -35,17 +35,12 @@ describe("statusLine", () => {
 });
 
 describe("chatSheetOn", () => {
-  const on = { chatSheet: true };
-  it("is off by default and for a missing key", () => {
-    expect(readChatSheet({})).toBe(false);
-    expect(chatSheetOn("desktop", false, {}, false)).toBe(false);
-  });
-  it("needs the setting, a desktop dashboard, a local window and a non-sub", () => {
-    expect(chatSheetOn("desktop", false, on, false)).toBe(true);
-    expect(chatSheetOn("desktop", true, on, false)).toBe(false);
-    expect(chatSheetOn("pages", false, on, false)).toBe(false);
-    expect(chatSheetOn(null, false, on, false)).toBe(false);
-    expect(chatSheetOn("desktop", false, on, true)).toBe(false);
+  it("needs a desktop dashboard, a local window and a non-sub, and no setting", () => {
+    expect(chatSheetOn("desktop", false, false)).toBe(true);
+    expect(chatSheetOn("desktop", true, false)).toBe(false);
+    expect(chatSheetOn("pages", false, false)).toBe(false);
+    expect(chatSheetOn(null, false, false)).toBe(false);
+    expect(chatSheetOn("desktop", false, true)).toBe(false);
   });
 });
 

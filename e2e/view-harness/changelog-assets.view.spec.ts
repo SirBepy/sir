@@ -1887,6 +1887,7 @@ test.describe("@changelog-assets", () => {
 
   // ---- 0.2.170 ---------------------------------------------------------------------------------
   const V170 = "0.2.170";
+const V171 = "0.2.171";
   const whenDone170 = (over: Record<string, unknown>) => ({
     action: "sleep", phase: "watching", countdown_remaining_secs: null, waiting_on: [], gave_up_reason: null, snoozed_until_unix_ms: null, ...over,
   });
@@ -2050,6 +2051,69 @@ test.describe("@changelog-assets", () => {
       (await page.locator(".cd-browser").first().boundingBox())!,
       (await page.locator("#chatDefaultsBrowserDefault").boundingBox())!,
     ], V170, "browser-profiles", 16);
+  });
+
+  test("0.2.171 the chat sheet", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    const sess = sessionInstance({ busy: false, awaiting: null });
+    const user = (text: string) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: 0 });
+    const reply = (id: string, verdict: string, text: string) => [
+      { type: "tool_use", tool_name: "mcp__cc_conductor__send_message", input: { kind: "report", verdict, tone: "good", text }, id, timestamp: 0, parent_tool_use_id: null },
+      { type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: 0 },
+    ];
+    const events = [user("add the due date to each card"), ...reply("r1", "Due dates are in", "Each card shows its due date."), user("and sort the list by it"), ...reply("r2", "Sorted by due date", "Soonest first, no due date last."), user("now check the tests still pass")];
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [sess],
+        get_active_sessions: [sess],
+        load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      },
+    });
+    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await page.locator("#session-pane .session-composer").first().waitFor();
+    await page.locator("#session-pane .cs-ib").click();
+    await page.waitForTimeout(700);
+    await page.addStyleTag({ content: NO_BANNER });
+    await shootUnion(page, [
+      (await page.locator("#session-pane .cs-panel").boundingBox())!,
+      (await page.locator("#session-pane .composer-shell .composer-row").boundingBox())!,
+    ], V171, "chat-sheet", 16);
+  });
+
+  test("0.2.171 the status icon", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    const sess = sessionInstance({ busy: true, awaiting: null });
+    const events = [
+      { type: "user_message", content: [{ type: "text", text: "add the due date to each card" }], timestamp: Date.now() - 42_000 },
+      { type: "tool_use", tool_name: "Edit", input: { file_path: "C:/repo/src/cards/due-date.ts", old_string: "a", new_string: "b" }, id: "live", timestamp: Date.now() - 40_000, parent_tool_use_id: null },
+    ];
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [sess],
+        get_active_sessions: [sess],
+        load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      },
+    });
+    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await page.locator("#session-pane .session-composer").first().waitFor();
+    await page.waitForTimeout(500);
+    await page.locator("#session-pane .cs-ib").hover();
+    await page.waitForTimeout(500);
+    await page.addStyleTag({ content: NO_BANNER });
+    await shootUnion(page, [
+      (await page.locator("#session-pane .cs-tip").boundingBox())!,
+      (await page.locator("#session-pane .composer-shell .composer-row").boundingBox())!,
+    ], V171, "status-icon", 60);
   });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.

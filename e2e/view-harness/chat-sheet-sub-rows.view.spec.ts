@@ -39,7 +39,7 @@ async function open(page: Page, chatView: "dashboard" | "messages" = "dashboard"
     chatView,
     invoke: {
       ...SESSIONS_BASE_INVOKE,
-      get_settings: { theme: "void", chatView, chatSheet: true },
+      get_settings: { theme: "void", chatView },
       list_instances: SESSIONS,
       get_active_sessions: SESSIONS,
       load_history_page: { events: HISTORY, oldest_seq: 40, newest_seq: 100, has_more: false },
@@ -123,25 +123,6 @@ test.describe("chat sheet / Started sub rows", () => {
     await expect(page.locator("#session-pane .turn-footer .tool-chip").first()).toBeVisible();
   });
 
-  test("with the sheet setting off there are no rows", async ({ page }) => {
-    await page.setViewportSize({ width: 1000, height: 700 });
-    await mountView(page, {
-      view: "sessions",
-      chatView: "dashboard",
-      invoke: {
-        ...SESSIONS_BASE_INVOKE,
-        get_settings: { theme: "void", chatView: "dashboard" },
-        list_instances: SESSIONS,
-        get_active_sessions: SESSIONS,
-        load_history_page: { events: HISTORY, oldest_seq: 40, newest_seq: 100, has_more: false },
-        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
-      },
-    });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
-    await page.locator("#session-pane .session-composer").first().waitFor();
-    await waitForPaneSettled(page);
-    await expect(page.locator("#session-pane .submark")).toHaveCount(0);
-  });
 });
 // Reviewed 2026-12-11: round 5 sub split touched chat-dashboard.ts, chat-sheet.* and sub-rows.ts; this spec's contract is unchanged.
 // Reviewed 2026-12-11: the sub pane gained a step line; assertions unchanged.

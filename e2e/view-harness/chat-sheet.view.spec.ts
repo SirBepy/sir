@@ -2,7 +2,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
 
-// Round 2 of the desktop chat sheet: with the `chatSheet` setting on, the icon opens a sheet
+// Round 2 of the desktop chat sheet: the icon opens a sheet
 // that holds the chat's own live transcript, revealed upward by clipping, and the strip is gone.
 
 const SESSION = sessionInstance();
@@ -35,7 +35,7 @@ async function open(page: Page, opts: { more?: boolean; sessions?: ReturnType<ty
     chatView: "dashboard",
     invoke: {
       ...SESSIONS_BASE_INVOKE,
-      get_settings: { theme: "void", chatView: "dashboard", chatSheet: true },
+      get_settings: { theme: "void", chatView: "dashboard" },
       list_instances: sessions,
       get_active_sessions: sessions,
       load_history_page: { events: HISTORY, oldest_seq: 40, newest_seq: 100, has_more: !!opts.more },
@@ -250,14 +250,14 @@ test.describe("chat sheet / the reveal", () => {
     expect(await counts()).toEqual(base);
   });
 
-  test("the setting off keeps today's layout: the transcript hides behind the dashboard and the strip draws", async ({ page }) => {
+  test("Messages view keeps the plain transcript: no sheet, no dashboard, no strip", async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 700 });
     await mountView(page, {
       view: "sessions",
-      chatView: "dashboard",
+      chatView: "messages",
       invoke: {
         ...SESSIONS_BASE_INVOKE,
-        get_settings: { theme: "void", chatView: "dashboard", chatSheet: false },
+        get_settings: { theme: "void", chatView: "messages" },
         list_instances: [SESSION],
         get_active_sessions: [SESSION],
         load_history_page: { events: HISTORY, oldest_seq: 40, newest_seq: 100, has_more: false },
@@ -267,8 +267,8 @@ test.describe("chat sheet / the reveal", () => {
     await page.locator("#sessions-list li[data-session-id]").first().click();
     await page.locator("#session-pane .session-composer").first().waitFor();
     await expect(page.locator("#session-pane .cs-dock")).toHaveCount(0);
-    await expect(page.locator("#session-pane > .session-messages")).toBeHidden();
-    await expect(page.locator("#session-pane .cdash-strip")).toBeVisible();
+    await expect(page.locator("#session-pane > .session-messages")).toBeVisible();
+    await expect(page.locator("#session-pane .cdash")).toHaveCount(0);
   });
 });
 

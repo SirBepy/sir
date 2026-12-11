@@ -35,7 +35,7 @@ Started 2026-11-06 in chat "Dashboard instead of chat" (session 763c45be).
   questions and plan is something that will always be active, i think we always show both, even
   when empty" (2026-11-10). Before the first plan the Plan card says "Nothing planned yet."; the
   Feed draws nothing until a message lands in it (the Answers card used to say "No answers yet").
-- **Joe's own messages** sit in a strip under the chat title: the latest as a clamped reminder
+- **Joe's own messages** sit in a strip under the chat title (a sub and the phone only; a desktop chat's sheet replaced it, see PLAN-desktop-chat): the latest as a clamped reminder
   (click to expand), "N earlier" beside it to open the rest. Reason: "we know what we wrote, we
   mostly need a reminder" (2026-11-07).
 - **Desktop first.** This document is the desktop design; the phone's own is `docs/design/phone-dashboard/README.md`.

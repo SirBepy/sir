@@ -1,5 +1,5 @@
 /* The chat sheet's status icon: the left end of the message box. Only drawn on a
-   pane the dashboard marks with data-chat-sheet (chat-sheet-pref.ts's gate). */
+   pane the dashboard marks with data-chat-sheet (chat-sheet-gate.ts's gate). */
 
 @property --cs-a {
   syntax: "<angle>";

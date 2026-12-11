@@ -37,27 +37,38 @@ const STAMP = "2026-11-18T10:00:00Z";
 const user = (text: string) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: 0 });
 const HISTORY: unknown[] = [user("check the old folder")];
 
+// The chat sheet (status icon, no Plan-card foot) is every desktop chat but a sub, so these
+// foot and line-above-the-box cases run on a sub, opened from its main chat as Joe does.
+const MAIN = sessionInstance({ session_id: "main", name: "Main chat", pid: 101, busy: false, awaiting: null });
+const asSub = (s: ReturnType<typeof sessionInstance>) => ({ ...s, subchat_of: "main", pid: 102 });
+const subInvoke = (sub: ReturnType<typeof sessionInstance>, extra: Record<string, unknown> = {}) => ({
+  ...SESSIONS_BASE_INVOKE,
+  list_instances: [MAIN, sub],
+  get_active_sessions: [MAIN, sub],
+  list_subchats_on: ["main"],
+  load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+  load_dashboard_digest: { events: [] },
+  list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
+  list_done_history: { subs: [], total: 0 }, list_previews: [],
+  get_sub_brief: { brief: null },
+  get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+  add_held_message: { id: 1, updated_at: STAMP },
+  update_held_message: { updated_at: STAMP },
+  remove_held_message: { updated_at: STAMP },
+  clear_held_messages: { updated_at: STAMP },
+  set_composer_draft: { updated_at: STAMP },
+  clear_composer_draft: { updated_at: STAMP },
+  ...extra,
+});
+
 async function openChat(page: Page, session = SESSION, extra: Record<string, unknown> = {}): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 860 });
-  await mountView(page, {
-    view: "sessions",
-    chatView: "dashboard",
-    invoke: {
-      ...SESSIONS_BASE_INVOKE,
-      list_instances: [session],
-      get_active_sessions: [session],
-      load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
-      get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
-      add_held_message: { id: 1, updated_at: STAMP },
-      update_held_message: { updated_at: STAMP },
-      remove_held_message: { updated_at: STAMP },
-      clear_held_messages: { updated_at: STAMP },
-      set_composer_draft: { updated_at: STAMP },
-      clear_composer_draft: { updated_at: STAMP },
-      ...extra,
-    },
-  });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  const sub = asSub(session);
+  await mountView(page, { view: "sessions", chatView: "dashboard", invoke: subInvoke(sub, extra) });
+  await page.locator('#sessions-list li[data-session-id="main"]').click();
+  await page.locator(`#session-pane .cdash-plan .pf-ti[data-chat="${sub.session_id}"]`).click({ button: "right" });
+  await page.locator(".sx-menu .smore-item", { hasText: /^Open$/ }).click();
+  await expect(page.locator("#session-pane .session-header .sub-back-btn")).toBeVisible();
   await expect(page.locator("#session-pane .cdash")).toBeVisible();
 }
 
@@ -93,18 +104,21 @@ test.describe("dashboard status line: one place at a time", () => {
     await expect(page.locator("#session-pane .cdash-plan")).not.toContainText(/idle since/i);
   });
 
-  test("with subs, a held message does not bring back the subs foot beside the line", async ({ page }) => {
-    const sub = sessionInstance({ session_id: "sub-1", name: "A sub", subchat_of: SESSION.session_id, busy: true, awaiting: null } as never);
-    await openChat(page, sessionInstance({ busy: true, awaiting: null }), { list_instances: [sessionInstance({ busy: true, awaiting: null }), sub] });
+  test("a main chat with a sub draws no foot and no idle line: the status icon is its one indicator, held or not", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const main = sessionInstance({ busy: true, awaiting: null });
+    const sub = sessionInstance({ session_id: "sub-1", name: "A sub", pid: 102, subchat_of: main.session_id, busy: true, awaiting: null });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: { ...subInvoke(sub), list_instances: [main, sub], get_active_sessions: [main, sub], list_subchats_on: [main.session_id] } });
+    await page.locator(`#sessions-list li[data-session-id="${main.session_id}"]`).click();
+    await expect(page.locator("#session-pane .cdash")).toBeVisible();
     const box = page.locator("#session-pane .session-composer .composer-textarea");
     await box.fill("one more thing");
     await box.press("Enter");
-    await expect(page.locator("#session-pane .held-count")).toHaveText("1");
-    // Anchor on the dashboard's own re-render (the line moved above the box) before the negative.
-    await expect(page.locator("#session-pane .composer-shell > .session-thinking")).toBeVisible();
+    await expect(page.locator("#session-pane .held-count")).toHaveCount(1);
+    await expect(page.locator("#session-pane .cs-ib")).toHaveAttribute("data-state", "busy");
     await expect(page.locator("#session-pane .cdash-plan .cdash-pstatus")).toHaveCount(0);
-    // The dashboard variant of the running line (its activity icon) draws above the message box too.
-    await expect(page.locator("#session-pane .composer-shell > .session-thinking .thinking-icon")).toHaveCSS("font-size", "14px");
+    await expect(page.locator("#session-pane .cdash-plan [data-slot='status'] .session-thinking")).toHaveCount(0);
+    await expect(page.locator("#session-pane .cdash-idle")).toBeHidden();
   });
 
   test("held messages on a chat that is not running keep the foot's own line (the bar only says Waiting to send)", async ({ page }) => {

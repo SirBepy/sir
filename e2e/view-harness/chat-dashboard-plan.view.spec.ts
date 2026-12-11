@@ -199,7 +199,7 @@ test.describe("the Plan card across a chat's life", () => {
     await capture(pane(page), "plan-5-last-job");
   });
 
-  test("a new plan takes the card; the old one is a step back, and the foot leads home", async ({ page }) => {
+  test("a new plan takes the card; the old one is a step back, and the pager leads home", async ({ page }) => {
     await openChat(page, [...TRELLO, ...FOLLOW_UP, ...DUE_DATES]);
     await expect(plan(page).locator(".cdash-h-t")).toHaveText("Plan");
     await expect(plan(page).locator(".cdash-pnav-mid")).toHaveText("1");
@@ -211,10 +211,11 @@ test.describe("the Plan card across a chat's life", () => {
     await expect(plan(page).locator(".cdash-pnav-mid")).toHaveText("1 / 2");
     const after = (await plan(page).locator("[data-act='plan-prev']").boundingBox())!;
     expect(Math.abs(after.x - before.x)).toBeLessThan(1);
-    await expect(plan(page).locator(".cdash-status.is-away")).toBeVisible();
+    // The Plan card has no status foot with the chat sheet: the pager's Newer arrow is the way back.
+    await expect(plan(page).locator(".cdash-status.is-away")).toBeHidden();
     await page.waitForTimeout(500);
     await capture(pane(page), "plan-7-earlier-plan");
-    await plan(page).locator(".cdash-status.is-away").click();
+    await plan(page).locator("[data-act='plan-next']").click();
     await expect(plan(page).locator(".cdash-h-t")).toHaveText("Plan");
   });
 
@@ -235,7 +236,7 @@ test.describe("the Plan card across a chat's life", () => {
     await expect(plan(page)).not.toHaveClass(/is-list/);
   });
 
-  test("a turn running: the status line says what Claude is doing, and opens to the turn's calls", async ({ page }) => {
+  test("a turn running: the icon and the open sheet's status line say what Claude is doing", async ({ page }) => {
     const running = [
       ...TRELLO, ...FOLLOW_UP,
       user("also show each card's due date"),
@@ -245,15 +246,15 @@ test.describe("the Plan card across a chat's life", () => {
       { type: "tool_use", tool_name: "Edit", input: { file_path: "C:/repo/src/trello/todo-chip.ts", old_string: "a", new_string: "b" }, id: "live-edit", timestamp: 0, parent_tool_use_id: null },
     ];
     await openChat(page, running, sessionInstance({ busy: true, awaiting: null }));
-    const bar = plan(page).locator("[data-slot='status'] .session-thinking");
-    await expect(bar).toBeVisible();
-    await expect(bar.locator(".thinking-text")).toContainText("todo-chip.ts");
-    await expect(bar.locator(".thinking-icon")).toHaveClass(/ph-pencil-simple/);
+    // A main chat's status is the icon (its hover line) and, opened, the sheet's foot; the Plan card has no foot.
+    const icon = page.locator("#session-pane .cs-ib");
+    await expect(icon).toHaveAttribute("data-state", "busy");
+    await expect(icon.locator(".cs-face-work")).toHaveClass(/ph-pencil-simple/);
+    await expect(icon).toHaveAttribute("aria-label", /todo-chip.ts/);
+    await expect(plan(page).locator("[data-slot='status'] .session-thinking")).toHaveCount(0);
+    await icon.click();
+    await expect(page.locator("#session-pane .cs-now .thinking-text")).toContainText("todo-chip.ts");
     await capture(pane(page), "plan-10-status-line");
-    await bar.locator(".thinking-main").click();
-    await expect(bar.locator(".thinking-counts")).toContainText("This turn:");
-    await expect(bar.locator(".thinking-trail-row")).toHaveCount(2);
-    await capture(plan(page), "plan-11-status-opened");
   });
 });
 // Reviewed 2026-11-30 against the Feed's context change (a sub row's Joe message, Joe-only fold, list markers): this spec's contract is unchanged.

@@ -41,7 +41,7 @@ async function open(page: Page): Promise<void> {
     chatView: "dashboard",
     invoke: {
       ...SESSIONS_BASE_INVOKE,
-      get_settings: { theme: "void", chatView: "dashboard", chatSheet: true },
+      get_settings: { theme: "void", chatView: "dashboard" },
       list_instances: SESSIONS,
       get_active_sessions: SESSIONS,
       load_history_page: HISTORY,

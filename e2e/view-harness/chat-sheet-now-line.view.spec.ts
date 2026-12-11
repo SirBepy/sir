@@ -23,10 +23,10 @@ async function open(page: Page, opts: { busy: boolean; sheet?: boolean }): Promi
   const sess = sessionInstance({ busy: opts.busy, awaiting: null });
   await mountView(page, {
     view: "sessions",
-    chatView: "dashboard",
+    chatView: opts.sheet === false ? "messages" : "dashboard",
     invoke: {
       ...SESSIONS_BASE_INVOKE,
-      get_settings: { theme: "void", chatView: "dashboard", chatSheet: opts.sheet ?? true },
+      get_settings: { theme: "void", chatView: opts.sheet === false ? "messages" : "dashboard" },
       list_instances: [sess],
       get_active_sessions: [sess],
       load_history_page: history(opts.busy),
@@ -41,7 +41,7 @@ async function open(page: Page, opts: { busy: boolean; sheet?: boolean }): Promi
   await page.locator("#sessions-list li[data-session-id]").first().click();
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
-  await expect(page.locator("#session-pane .cdash")).toBeVisible();
+  if (opts.sheet !== false) await expect(page.locator("#session-pane .cdash")).toBeVisible();
 }
 
 const lead = (page: Page) => page.locator("#session-pane .cs-ib");
@@ -143,7 +143,7 @@ test.describe("chat sheet / status line", () => {
     await expect(bar(page)).toHaveCount(1);
   });
 
-  test("the setting off, or a plain chat, keeps today's bar and its detail block", async ({ page }) => {
+  test("Messages view keeps today's bar and its detail block (a main chat's sheet drops the block)", async ({ page }) => {
     await open(page, { busy: true, sheet: false });
     await expect(page.locator("#session-pane .cs-now")).toHaveCount(0);
     await bar(page).locator(".thinking-main").click();

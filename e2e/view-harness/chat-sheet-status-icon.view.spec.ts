@@ -2,7 +2,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
 
-// Round 1 of the desktop chat sheet: with the `chatSheet` setting on, a status icon
+// Round 1 of the desktop chat sheet: a status icon
 // sits at the left inside the message box and the status line above it is gone.
 
 const COMMAND = "rg -n prompt-card src";
@@ -16,15 +16,16 @@ const history = (withCall: boolean) => ({
   has_more: false,
 });
 
+// `sheet: false` opens the same chat in Messages view, the one place a desktop chat has no icon.
 async function open(page: Page, opts: { busy: boolean; sheet: boolean }): Promise<void> {
   await page.setViewportSize({ width: 1000, height: 700 });
   const sess = sessionInstance({ busy: opts.busy, awaiting: null });
   await mountView(page, {
     view: "sessions",
-    chatView: "dashboard",
+    chatView: opts.sheet ? "dashboard" : "messages",
     invoke: {
       ...SESSIONS_BASE_INVOKE,
-      get_settings: { theme: "void", chatView: "dashboard", chatSheet: opts.sheet },
+      get_settings: { theme: "void", chatView: opts.sheet ? "dashboard" : "messages" },
       list_instances: [sess],
       get_active_sessions: [sess],
       load_history_page: history(opts.busy),
@@ -34,7 +35,7 @@ async function open(page: Page, opts: { busy: boolean; sheet: boolean }): Promis
   await page.locator("#sessions-list li[data-session-id]").first().click();
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
-  await expect(page.locator("#session-pane .cdash")).toBeVisible();
+  if (opts.sheet) await expect(page.locator("#session-pane .cdash")).toBeVisible();
 }
 
 const icon = (page: Page) => page.locator("#session-pane .composer-shell > .cs-lead");
@@ -100,14 +101,14 @@ test.describe("chat sheet / status icon", () => {
     expect(await work.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("cs-turn");
   });
 
-  test("the setting off keeps today's status line and draws no icon", async ({ page }) => {
+  test("Messages view keeps today's status line and draws no icon", async ({ page }) => {
     await open(page, { busy: true, sheet: false });
     await expect(page.locator("#session-pane[data-chat-sheet]")).toHaveCount(0);
     await expect(page.locator("#session-pane .cs-lead")).toHaveCount(0);
     await expect(page.locator("#session-pane .session-thinking .thinking-row")).toBeVisible();
   });
 
-  test("a sub keeps today's layout even with the setting on", async ({ page }) => {
+  test("a sub keeps today's layout", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const cwd = "C:/Projects/cv-site";
     const main = sessionInstance({ session_id: "main", name: "CV redesign", pid: 101, cwd, busy: false, awaiting: null });
@@ -118,7 +119,7 @@ test.describe("chat sheet / status icon", () => {
       chatView: "dashboard",
       invoke: {
         ...SESSIONS_BASE_INVOKE,
-        get_settings: { theme: "void", chatView: "dashboard", chatSheet: true },
+        get_settings: { theme: "void", chatView: "dashboard" },
         list_instances: sessions,
         get_active_sessions: sessions,
         list_subchats_on: ["main"],

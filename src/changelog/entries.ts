@@ -11,6 +11,8 @@
 // Keep it visual: a title of a few words, ONE short caption in plain words,
 // and a real screenshot. No release-note prose, no internals.
 
+import statusIcon from "./img/0.2.171/status-icon.png";
+import chatSheet from "./img/0.2.171/chat-sheet.png";
 import sleepCountdown from "./img/0.2.170/sleep-countdown.png";
 import questionTop from "./img/0.2.170/question-top.png";
 import chatsByProject from "./img/0.2.170/chats-by-project.png";
@@ -107,6 +109,26 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.171",
+    date: "2026-12-11",
+    items: [
+      {
+        icon: "ph-chats-teardrop",
+        title: "Open the chat from its message box",
+        caption: "One icon shows what Claude is doing. Click it to read the chat and Stop a turn.",
+        image: chatSheet,
+        alt: "The chat open above its message box, with the last messages and the status line",
+      },
+      {
+        icon: "ph-sparkle",
+        title: "See what Claude is doing",
+        caption: "Hover the icon for the running step and how long it has run.",
+        image: statusIcon,
+        alt: "The message box icon with its hover line naming the file Claude is editing",
+      },
+    ],
+  },
   {
     version: "0.2.170",
     date: "2026-12-08",
