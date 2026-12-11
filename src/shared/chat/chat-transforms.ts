@@ -31,14 +31,30 @@ export { eventToRenderedMessage, originSessionIdOf, extractAttachedFilePaths, ex
 // markup in the transcript.
 import { AUQ_ANSWER_RE } from "./chat-event-to-message";
 
+// Country-code TLDs that are also common file extensions: linkify-it reads a bare
+// "CLAUDE.md" or "run.sh" as the domain of a link. Only a schemeless (fuzzy) match
+// is dropped, so "https://x.md/a" and "www.x.md" still link, and every other
+// domain keeps linking. (`tlds("md", false)` would REPLACE the whole TLD list.)
+const FILE_LIKE_TLD_RE = /\.(?:md|sh|py|rs|pl|zip|mov)$/i;
+
+export function skipFileNameLinks(md: MarkdownIt): void {
+  const match = md.linkify.match.bind(md.linkify);
+  md.linkify.match = (text: string) => {
+    const found = match(text);
+    if (!found) return found;
+    const kept = found.filter((m) => m.schema !== "" || !FILE_LIKE_TLD_RE.test(m.text) || /^www\./i.test(m.text));
+    // markdown-it's linkify rule reads .length after test() passed, so an emptied
+    // result must be [] (null only comes from linkify-it when nothing matched).
+    return kept;
+  };
+}
+
 const md = new MarkdownIt({
   html: false,
   linkify: true,
   typographer: false,
 });
-// .md is the Moldova ccTLD — linkify-it treats "CLAUDE.md" as a bare URL.
-// Disable it so filenames never become links.
-md.linkify.tlds("md", false);
+skipFileNameLinks(md);
 
 // User messages: render single newlines as hard breaks so a multi-line message
 // the user typed (Shift+Enter) keeps its line breaks instead of collapsing into
@@ -50,7 +66,7 @@ const mdBreaks = new MarkdownIt({
   typographer: false,
   breaks: true,
 });
-mdBreaks.linkify.tlds("md", false);
+skipFileNameLinks(mdBreaks);
 md.use(keepFilePathsLiteral);
 mdBreaks.use(keepFilePathsLiteral);
 md.use(quoteSpeakers);
