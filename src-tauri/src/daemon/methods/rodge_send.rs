@@ -35,7 +35,14 @@ fn load_key(path: &std::path::Path) -> Option<String> {
 }
 
 fn store_key(path: &std::path::Path, key: &str) -> Result<(), RpcError> {
-    crate::util::write_json_atomic(path, &json!({ "key": key }).to_string()).map_err(|_| RpcError::internal("the send key could not be saved"))
+    crate::util::write_json_atomic(path, &json!({ "key": key }).to_string()).map_err(|_| RpcError::internal("the send key could not be saved"))?;
+    // Joe's account only: the key can send his mail. (Windows keeps the data folder to his profile already.)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 /// Why a send did not go out. Display is a fixed sentence: nothing rodge wrote reaches the panel or a log.
@@ -94,8 +101,10 @@ fn refusal(status: u16, body: &[u8]) -> SendError {
         (404, _) => SendError::Gone,
         (429, _) => SendError::Limit,
         (400, _) => SendError::Refused,
-        (502, Some("send_maybe_sent")) => SendError::MaybeSent,
-        (502, _) => SendError::MailDown,
+        // Only rodge's own coded "Gmail could not be asked" promises nothing left. Any other server error (a proxy's 502,
+        // a 500 or 504 on a slow Gmail send) leaves open whether the mail went.
+        (502, Some("mail_unavailable")) => SendError::MailDown,
+        (s, _) if s >= 500 => SendError::MaybeSent,
         (s, _) => SendError::Status(s),
     }
 }
@@ -120,7 +129,7 @@ pub(crate) async fn send_with(rodge_url: &str, key: &str, id: &str, digest: &str
     let mut bytes = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|_| SendError::MaybeSent)? {
         if bytes.len() + chunk.len() > MAX_ANSWER_BYTES {
-            return Err(if status == 200 { SendError::MaybeSent } else { refusal(status, b"") });
+            return Err(if status == 200 || status >= 500 { SendError::MaybeSent } else { refusal(status, b"") });
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -281,7 +290,11 @@ mod tests {
             (400, r#"{"error":"invalid_request"}"#, SendError::Refused),
             (502, r#"{"error":"mail_unavailable"}"#, SendError::MailDown),
             (502, r#"{"error":"send_maybe_sent"}"#, SendError::MaybeSent),
-            (500, r#"{"error":"<script>secret-detail</script>"}"#, SendError::Status(500)),
+            // A proxy's 502 or 504 and rodge's own 500 do not say the mail stayed.
+            (502, "<html>Bad Gateway</html>", SendError::MaybeSent),
+            (504, "", SendError::MaybeSent),
+            (500, r#"{"error":"<script>secret-detail</script>"}"#, SendError::MaybeSent),
+            (418, r#"{"error":"<script>secret-detail</script>"}"#, SendError::Status(418)),
         ] {
             let (url, _) = fake(status, body).await;
             let got = send_with(&url, KEY, ID, DIGEST).await.unwrap_err();

@@ -91,8 +91,10 @@ export class RodgeSendFlow {
     const d = this.draft;
     const to = d.to.join(", ");
     if (this.stage === "failed") {
+      // The daemon's sentences say "Nothing was sent" only when that is certain; any other failure may have left the mail.
+      const certain = this.failure.includes("Nothing was sent");
       this.root.innerHTML =
-        this.head("Not sent", "Back to the draft") +
+        this.head(certain ? "Not sent" : "Check your Sent folder", "Back to the draft") +
         `<div class="dr-rodge-body"><p class="dr-none dr-rodge-err" data-sf-error></p>` +
         `<button type="button" class="dr-learn" data-sf-back>Back to the draft</button></div>`;
       this.root.querySelector("[data-sf-error]")!.textContent = this.failure;
