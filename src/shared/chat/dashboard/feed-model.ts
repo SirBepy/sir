@@ -80,6 +80,8 @@ export interface FeedRow extends FeedCandidate {
   members?: FeedRow[];
   /** Only a topic card: Joe pinned it. A pinned line in History draws its icon pink. */
   pinned?: boolean;
+  /** Only a topic card: Joe muted the topic (the History filter's "Muted"). */
+  muted?: boolean;
 }
 
 /** One message a recap card replaced, as the card keeps it: what it needs to be read and acted on

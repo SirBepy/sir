@@ -16,6 +16,8 @@ import { dayLabel, spansDays, type FeedRow } from "../../../shared/chat/dashboar
 import { historyMarkOf, historyOrder, historyWindow } from "../../../shared/chat/dashboard/history-lines";
 import { topicKindOf } from "../../../shared/chat/dashboard/topic-kind";
 import { kindIcon, kindWord } from "./feed-card-anatomy";
+import { applyFilter, type HistoryFilter } from "../../../shared/chat/dashboard/history-filter";
+import { HistoryFilterBar } from "./feed-history-filter";
 import { enterItem, exitItem } from "./feed-motion";
 import { linkDetails, plainOf, replyPictureHtml, rowBody, rowVerdict } from "./feed-html";
 import "./feed-history.css";
@@ -77,10 +79,11 @@ const dayHtml = (label: string): Item => ({
 });
 
 /** The tab's list items: lines under their day, then "Show more" and the one-line hint. */
-export function historyItems(rows: readonly FeedRow[], open: ReadonlySet<string>, pages: number, now: number, sessionId: string | null): Item[] {
-  const ordered = historyOrder(rows);
+export function historyItems(rows: readonly FeedRow[], open: ReadonlySet<string>, pages: number, now: number, sessionId: string | null, filter?: HistoryFilter): Item[] {
+  const ordered = historyOrder(filter ? applyFilter(rows, filter) : rows);
   if (ordered.length === 0) {
-    return [{ key: "hist-empty", html: `<div class="fd-item" data-fd-item="hist-empty"><div class="fd-empty">Nothing cleared yet.</div></div>` }];
+    const word = rows.length > 0 && filter && filter.size > 0 ? "Nothing here matches the filter." : "Nothing cleared yet.";
+    return [{ key: "hist-empty", html: `<div class="fd-item" data-fd-item="hist-empty"><div class="fd-empty">${word}</div></div>` }];
   }
   const { shown, more } = historyWindow(ordered.length, pages);
   const spans = spansDays(ordered, now);
@@ -113,8 +116,14 @@ export class FeedHistory {
   /** Pages of `HISTORY_PAGE` lines asked for with "Show more". */
   private pages = 1;
   private drawnOnce = false;
+  /** The filter row at the top of the pane: not a keyed item, so a derive never touches it. */
+  private readonly bar = new HistoryFilterBar(() => {
+    this.pages = 1;
+    this.draw();
+  });
 
   constructor(readonly el: HTMLElement, private readonly deps: HistoryDeps) {
+    el.prepend(this.bar.el);
     el.addEventListener("click", this.onClick);
     el.addEventListener("keydown", this.onKey);
   }
@@ -132,7 +141,8 @@ export class FeedHistory {
     this.rows = [];
     this.pages = 1;
     this.drawnOnce = false;
-    this.el.replaceChildren();
+    this.bar.reset();
+    this.el.replaceChildren(this.bar.el);
   }
 
   /** The tab's lines changed, or the tab turned visible. A hidden tab is patched without motion: it has no height to animate. */
@@ -147,7 +157,7 @@ export class FeedHistory {
     const list = this.el;
     this.byKey.clear();
     for (const r of this.rows) this.byKey.set(r.key, r);
-    const wanted = historyItems(this.rows, this.open, this.pages, this.now, this.deps.sessionId());
+    const wanted = historyItems(this.rows, this.open, this.pages, this.now, this.deps.sessionId(), this.bar.value);
     // A line cleared while open has no open state to keep.
     for (const k of [...this.open]) if (!this.byKey.has(k)) this.open.delete(k);
     const keep = new Set(wanted.map((w) => w.key));

@@ -1,4 +1,5 @@
 // asserts: src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-card.ts, src/shared/chat/dashboard/topic-feed.ts
+// Reviewed 2026-12-11 (FeedRow gains an optional `muted`; the card's anatomy is unchanged).
 import { test, expect, type Page } from "@playwright/test";
 import { capture, fireEvent, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 

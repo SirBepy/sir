@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (FeedRow gains an optional `muted`; blocker rules unchanged).
 // Reviewed 2026-12-10 (a sub's do_this, correction and finish your_move/not_done rows reach the Feed, handoff rows leave it): two new tests cover both, the others are unchanged and pass.
 // Reviewed 2026-12-08 (Recap & dismiss puts its merged cards into the Feed, no pop-up): the header test drives the button, the card, its messages and a reload, passing.
 // Reviewed 2026-12-07 (the Feed's Dismiss all is now Recap & dismiss): the header test drove the button and its recap window.

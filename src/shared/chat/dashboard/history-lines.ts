@@ -17,10 +17,14 @@ export type HistoryMark = "answered" | "pinned" | "quiet";
 /** The reasons that say Joe answered: his own reply, or the daemon's `answered` mark. */
 const ANSWERED: ReadonlySet<string> = new Set(["Answered", "You replied"]);
 
+export function isAnswered(row: Pick<FeedRow, "reason">): boolean {
+  return row.reason !== null && ANSWERED.has(row.reason);
+}
+
 /** A line's colour: pinned outranks answered, because a pin is something Joe set by hand. */
 export function historyMarkOf(row: Pick<FeedRow, "reason" | "pinned">): HistoryMark {
   if (row.pinned) return "pinned";
-  return row.reason !== null && ANSWERED.has(row.reason) ? "answered" : "quiet";
+  return isAnswered(row) ? "answered" : "quiet";
 }
 
 /** Newest first, whatever the topic model's own order: the tab groups by day, and a pinned line sits

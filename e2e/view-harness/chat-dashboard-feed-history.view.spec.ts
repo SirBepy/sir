@@ -119,6 +119,41 @@ test.describe("Feed History tab, desktop", () => {
     await expect(lines(page)).toHaveCount(3);
     await expect(lines(page).first().locator(".fd-hl-t")).toHaveText("Stuck on auth");
   });
+
+  test("the filter row narrows History to one kind and clearing it brings every line back (round 5b)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await installFeedMarks(page, { dismissed: DISMISSED });
+    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    const f = feed(page);
+    await tab(page, "history").click();
+    await expect(lines(page)).toHaveCount(2);
+    const btn = f.locator(".fd-hf-btn");
+    await expect(f.locator(".fd-hf-opt").first()).toBeHidden();
+    await btn.click();
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
+    await expect(f.locator(".fd-hf-opt").first()).toBeVisible();
+    await capture(f, "feed-history-4-filter-open");
+    const kept = lines(page).first();
+    await kept.evaluate((el) => { (el as HTMLElement).dataset.probe = "same node"; });
+    await f.locator('.fd-hf-opt[data-opt="kind:only_you"]').click();
+    await expect(lines(page)).toHaveCount(1);
+    await expect(lines(page).first().locator(".fd-hl-t")).toHaveText("Add the Trello key");
+    await expect(kept).toHaveAttribute("data-probe", "same node");
+    await expect(f.locator(".fd-hf-n")).toHaveText("1");
+    await f.locator(".fd-hf-clear").click();
+    await expect(lines(page)).toHaveCount(2);
+    await expect(f.locator(".fd-hf-n")).toBeHidden();
+  });
 });
 
 test.describe("Feed History tab, phone", () => {
@@ -165,6 +200,34 @@ test.describe("Feed History tab, phone", () => {
     await fits(".fd-hl");
     await capture(page.locator("#session-pane"), "feed-history-phone");
     await back.tap();
+    await expect(lines(page)).toHaveCount(1);
+  });
+
+  test("the filter row and its options fit 390px and are touch-sized (round 5b)", async ({ page }) => {
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        answers_state: { read: {}, threads: {}, questions: [], dismissed: DISMISSED, restored: {} },
+        feed_mark: { dismissed: { e2: DISMISSED.e2 }, restored: { e1: NOW } },
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await tab(page, "history").tap();
+    await expect(lines(page)).toHaveCount(2);
+    await feed(page).locator(".fd-hf-btn").tap();
+    await expect(feed(page).locator(".fd-hf-opt").first()).toBeVisible();
+    const geo = await feed(page).locator(".fd-hf-opt").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { right: r.right, h: r.height }; }));
+    for (const g of geo) {
+      expect(g.right).toBeLessThanOrEqual(390);
+      expect(g.h).toBeGreaterThanOrEqual(32);
+    }
+    await capture(page.locator("#session-pane"), "feed-history-phone-filter");
+    await feed(page).locator('.fd-hf-opt[data-opt="kind:answer"]').tap();
     await expect(lines(page)).toHaveCount(1);
   });
 });
