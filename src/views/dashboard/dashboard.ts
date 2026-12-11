@@ -1,5 +1,5 @@
 import { html, render } from "lit-html";
-import { openSidemenu } from "../../shared/sidemenu";
+import { menuLead } from "../../shared/menu-lead";
 import "./dashboard.css";
 import "../../shared/account-chip.css";
 import "../../shared/kebab-menu.css";
@@ -245,14 +245,7 @@ function template() {
   return html`
     <div class="view view-dashboard">
       <div class="view-header">
-        <button
-          class="icon-btn burger"
-          title="Menu"
-          data-burger="true"
-          @click=${openSidemenu}
-        >
-          <i class="ph ph-list"></i>
-        </button>
+        ${menuLead()}
         <h2>${APP_NAME}</h2>
         <div class="menu-anchor">
           <button class="icon-btn" id="dashMoreBtn" title="More options">

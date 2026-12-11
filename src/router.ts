@@ -7,6 +7,7 @@ import { captureControlsBaseline } from "./shared/settings-save";
 import { isRemote } from "./shared/transport";
 import { noteView } from "./shared/on-screen-chat";
 import { syncAppRail } from "./shared/app-rail";
+import { syncPhoneNav } from "./shared/phone-nav";
 
 type RenderFn = (
   root: HTMLElement,
@@ -169,6 +170,7 @@ async function navigateNow(name: string): Promise<void> {
   }).updateSidemenuActive;
   updateActive?.(name);
   syncAppRail(name);
+  syncPhoneNav(name);
   // Update the hash WITHOUT adding a browser history entry. Pushing one (via
   // `location.hash = name`) is what let the phone's back button walk off the
   // SPA and close the app; the back-button trap owns history now. The hash

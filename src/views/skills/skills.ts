@@ -3,7 +3,7 @@ import { api } from "../../shared/api";
 import type { InstalledSkill } from "../../types/ipc.generated";
 import { readScopes, scopeSummary, type ScopeMap, type ScopeProject } from "../skill-detail/scope-editor";
 import { openSkillDetail } from "../../shared/open-skill-detail";
-import { openSidemenu } from "../../shared/sidemenu";
+import { menuLead } from "../../shared/menu-lead";
 import "./skills.css";
 
 let allSkills: InstalledSkill[] = [];
@@ -131,9 +131,7 @@ function template(): TemplateResult {
   return html`
     <div class="view view-skills">
       <div class="view-header">
-        <button class="icon-btn burger" title="Menu" data-burger="true" @click=${openSidemenu}>
-          <i class="ph ph-list"></i>
-        </button>
+        ${menuLead({ backTo: "settings" })}
         <h2>Skills</h2>
         <div style="width:32px"></div>
       </div>

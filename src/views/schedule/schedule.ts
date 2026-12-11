@@ -1,5 +1,5 @@
 import { html, render } from "lit-html";
-import { openSidemenu } from "../../shared/sidemenu";
+import { menuLead } from "../../shared/menu-lead";
 import { showView } from "../../shared/navigation";
 import { invoke } from "../../shared/ipc";
 import { askConfirm } from "../../shared/confirm";
@@ -272,14 +272,7 @@ function template() {
   return html`
     <div class="view view-schedule">
       <div class="view-header schedule-view-header">
-        <button
-          class="icon-btn burger"
-          title="Menu"
-          data-burger="true"
-          @click=${openSidemenu}
-        >
-          <i class="ph ph-list"></i>
-        </button>
+        ${menuLead()}
         <h2>Schedule</h2>
         <button
           class="icon-btn"

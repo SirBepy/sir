@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-11-23: Endpoint accounts and the Models & providers page do not change what this spec asserts.
 // asserts: src/views/dashboard/dashboard.ts
 import { test, expect, type Page } from "@playwright/test";

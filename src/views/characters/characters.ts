@@ -1,5 +1,5 @@
 import { html, render, type TemplateResult } from "lit-html";
-import { openSidemenu } from "../../shared/sidemenu";
+import { menuLead } from "../../shared/menu-lead";
 import { loadCharacters, invalidateCharactersCache, slotFillCount } from "../../shared/characters";
 import { hydrateCharacterAvatars } from "../../shared/projects";
 import { api, type Character } from "../../shared/api";
@@ -164,9 +164,7 @@ export async function renderCharactersView(root: HTMLElement): Promise<() => voi
     html`
       <div class="view view-characters">
         <div class="view-header">
-          <button class="icon-btn burger" title="Menu" data-burger="true" @click=${openSidemenu}>
-            <i class="ph ph-list"></i>
-          </button>
+          ${menuLead({ backTo: "settings" })}
           <h2>Characters</h2>
           <div class="view-header-actions">
             <div class="menu-anchor">

@@ -37,7 +37,7 @@ import { hiddenIdsOf, inPutAwayFamily } from "./put-away";
 import { DRAFT_STARTED_AT, finishedUnseen, headMark, isProjectMainChat, orderHeads, readHeadOrder, resolveWaiting, totalWaiting, unreadLabel } from "./chat-heads-model";
 import type { BadgeKind, HeadMark, HeadOrderItem, HeadTag, HeldAsker } from "./chat-heads-model";
 import type { ReconcileOpts } from "./sidebar-anim";
-import type { HeadsBarState } from "./chat-heads-bar";
+import type { HeadsBarState } from "../../shared/phone-nav";
 
 /** Per-window, in memory only: the stack starts open on launch and Joe's open or closed
  *  choice has no reason to outlive the window (design: "open/closed per window"). */
@@ -77,7 +77,7 @@ export interface HeadBuild {
   entries: HeadEntry[];
   /** On a phone with a chat open, the row key of that chat's head; else null. */
   fanKey: string | null;
-  /** The phone's bottom bar, which holds the stack's buttons there; null elsewhere. */
+  /** What the phone's navigation bar needs to know about the stack (shared/phone-nav.ts); null on the desktop. */
   bar: HeadsBarState | null;
   /** Ids of the visible chat heads in stack order: Ctrl+1..9 and the Ctrl+Up/Down walk. */
   openIds: string[];
@@ -540,10 +540,8 @@ export function buildHeadEntries(
     headsUi.open ? "" : countHtml(allWaiting),
   ));
   const fanKey = anchor?.id ?? null;
-  const bar: HeadsBarState | null = phone ? {
-    open: headsUi.open,
-    voice: voiceEntryAvailable() ? { recording: voiceRecording() } : null,
-  } : null;
+  // Only a narrow phone folds the stack; a wide remote browser has no fold, so the bar must not wait on one.
+  const bar: HeadsBarState | null = phone ? { open: headsUi.open } : null;
   if (!headsUi.open) return { entries, openIds, fanKey, bar };
 
   // The phone's eye under the stack is the way back, in the same place the + keeps.
@@ -573,8 +571,8 @@ export function buildHeadEntries(
       hiddenLive.length > 0 ? `<span class="chat-head-count is-neutral">${hiddenLive.length}</span>` : "",
     ));
     entries.push(newHead(false));
-  // The desktop's buttons are small ghosts under the stack; a phone's navigation stands in its bottom bar.
   } else if (!headsUi.showHidden) {
+    // The desktop's buttons are small ghosts under the stack; a phone's navigation stands in its bottom bar.
     if (hiddenLive.length > 0) {
       entries.push(controlHead(
         "__hidden", "chat-head-hidden chat-head-ghost", "ph-eye-slash", `Hidden chats (${hiddenLive.length})`,

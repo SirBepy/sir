@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (chats by project: the shutdown pill splits into two buttons, the phone header gains a list button, the sidebar announces each render): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-05 (the phone's lone head in the header wears no ring at rest, and Back closes the chat's menu): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.
@@ -40,15 +41,15 @@ async function mount(page: Page, hash?: string): Promise<void> {
 }
 
 test.describe("view-harness / phone closed chats (pc-1583)", () => {
-  test("the chat list has no ⋮ and no History item; the page header's burger opens the side menu", async ({ page }) => {
+  test("the chat list has no ⋮ and no History item; the phone has no burger or side menu", async ({ page }) => {
     await mount(page);
     await page.locator("#sessions-list li[data-session-id]").first().waitFor();
     // The ⋮ belongs to an open chat (it opens that chat's sheet); the list has none.
     await expect(page.locator("#viewMoreBtn")).toBeHidden();
     await expect(page.locator("#historyBtn")).toHaveCount(0);
     await expect(page.locator(".msheet")).toHaveCount(0);
-    await page.locator('[data-burger="true"]').first().click();
-    await expect(page.locator("#sidemenu")).toHaveClass(/\bopen\b/);
+    // The bottom bar is the phone's navigation (shared/phone-nav.ts): no burger, no side menu.
+    await expect(page.locator('.burger, [data-burger="true"], #sidemenu')).toHaveCount(0);
   });
 
   test("the project dashboard's History modal lists closed chats over the phone transport", async ({ page }) => {

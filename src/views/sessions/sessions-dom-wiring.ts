@@ -174,9 +174,18 @@ export function wireKeyboardShortcuts(listEl: HTMLElement): () => void {
     (e as CustomEvent<{ handled: boolean }>).detail.handled = true;
   };
   document.addEventListener("chat-heads-back", onHeadsBack);
+  // The phone bar's Chats button, pressed on this page: it puts the stack away, back onto the open chat.
+  // A chat with no head in the stack has no fold (no data-fan), and the tap still closes it.
+  const onNavChats = (): void => {
+    headsUi.open = false;
+    headsUi.showHidden = false;
+    renderSidebar(listEl);
+  };
+  document.addEventListener("phone-nav-chats", onNavChats);
 
   return () => {
     document.removeEventListener("chat-heads-back", onHeadsBack);
+    document.removeEventListener("phone-nav-chats", onNavChats);
     forgetHeadsFan();
     for (let i = 1; i <= 9; i++) {
       shortcuts.unregister(`open-chat-${i}`);
@@ -252,20 +261,13 @@ export function wireStaticListeners(
 
   // The stack's buttons: heads under it, or the phone's bottom bar beside the list.
   const pressControl = (target: EventTarget | null): boolean => {
-    const control = (target as HTMLElement).closest<HTMLElement>("[data-heads-toggle], [data-heads-new], [data-heads-hidden], [data-heads-back], [data-heads-voice], [data-heads-go], [data-heads-chats]");
+    const control = (target as HTMLElement).closest<HTMLElement>("[data-heads-toggle], [data-heads-new], [data-heads-hidden], [data-heads-back], [data-heads-voice]");
     if (!control) return false;
     // Leaves for the bundled recorder; nothing in the stack changes.
     if (control.dataset.headsVoice) { openVoiceRecorder(); return true; }
-    // The phone's bar goes to a place through the side menu's own item, so a place opens one way.
-    if (control.dataset.headsGo) { document.getElementById(control.dataset.headsGo)?.click(); return true; }
     if (control.dataset.headsNew) {
       void startNewSession(pane);
       if (isRemote()) headsUi.open = false;
-    } else if (control.dataset.headsChats) {
-      // Chats is the page the bar stands on: a tap puts the stack away, back onto the open chat.
-      // A chat with no head in the stack has no fold (no data-fan), and the tap still closes it.
-      headsUi.open = false;
-      headsUi.showHidden = false;
     } else if (control.dataset.headsToggle) headsUi.open = !headsUi.open;
     else if (control.dataset.headsHidden) headsUi.showHidden = true;
     else if (control.dataset.headsBack) headsUi.showHidden = false;

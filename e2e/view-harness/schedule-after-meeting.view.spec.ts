@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-01 (pc-1865: repeating rows gain an on/off switch and a switched-off row reads Off): this spec's items are one-shots, so its contract is unchanged and it passes.
 import { expect, test } from "@playwright/test";
 import { mountView } from "./harness";

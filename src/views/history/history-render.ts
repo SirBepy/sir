@@ -1,5 +1,5 @@
 import { html } from "lit-html";
-import { openSidemenu } from "../../shared/sidemenu";
+import { menuLead } from "../../shared/menu-lead";
 import { showView } from "../../shared/navigation";
 import { escapeHtml } from "../../shared/escape-html";
 import { chatMenuAttr } from "../../shared/chat/chat-menu-target";
@@ -54,14 +54,7 @@ export function template() {
   return html`
     <div class="view view-history">
       <div class="view-header">
-        <button
-          class="icon-btn burger"
-          title="Menu"
-          data-burger="true"
-          @click=${openSidemenu}
-        >
-          <i class="ph ph-list"></i>
-        </button>
+        ${menuLead()}
         <button
           class="icon-btn history-back"
           id="historyBackBtn"

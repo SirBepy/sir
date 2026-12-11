@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { invokeCalls, mountView } from "./harness";

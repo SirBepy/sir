@@ -51,6 +51,7 @@ import { installImageMenu } from "./shared/image-menu/image-menu";
 import { detachedSessionFromHash, previewSessionFromHash, codeSessionFromHash, fileWindowTargetFromHash } from "./boot/window-mode-hash";
 import { installChatsWindowMessaging } from "./boot/chats-window-messaging";
 import { mountAppRail } from "./shared/app-rail";
+import { mountPhoneNav } from "./shared/phone-nav";
 import { setupUpdateToast } from "./shared/update-toast";
 import "./missed-panel.css";
 
@@ -300,6 +301,10 @@ if (detachedSessionId) {
   // attribute, not a route), so register its back affordance here: back from an
   // open chat returns to the session list before back starts stepping views.
   if (isRemote()) {
+    // The bottom bar is the phone's navigation; the side menu and its burgers do not exist there.
+    document.getElementById("sidemenu")?.remove();
+    document.getElementById("sidemenuBackdrop")?.remove();
+    mountPhoneNav();
     initBackButton();
     // After the token gate above: registering the push handle is an authed RPC.
     void import("./shared/native-push").then((m) => m.installNativePush());

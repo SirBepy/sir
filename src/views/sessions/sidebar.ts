@@ -18,7 +18,7 @@ import { hydrateCharacterAvatars, hydrateProjectTechIcons } from "../../shared/p
 import { setRerenderCallback } from "./sidebar-ctx-menu";
 import { attachSidebarHoverCard } from "./sidebar-hover-card";
 import { HEAD_RECONCILE, buildHeadEntries, headsUi, rememberQuiet, setHeadTags, waitingRecheckDelay } from "./chat-heads";
-import { renderHeadsBar } from "./chat-heads-bar";
+import { setPhoneNavHeads } from "../../shared/phone-nav";
 import { ACTIVE_QUESTION_EVENT } from "./permission-modal/question-state";
 import { draftOwners, headTagsEqual, tagOf } from "./chat-heads-model";
 import type { HeadTag } from "./chat-heads-model";
@@ -534,7 +534,7 @@ export function renderSidebar(listEl: HTMLElement): void {
   else delete listEl.dataset.fan;
   listEl.classList.toggle("is-closed", !headsUi.open);
   listEl.classList.toggle("kbd-hint-active", headsUi.numbers);
-  renderHeadsBar(listEl, bar);
+  setPhoneNavHeads(bar);
   syncHintEntrance(listEl);
   followCards(listEl);
   // Heads render the generic machine glyph until list_machines lands; this

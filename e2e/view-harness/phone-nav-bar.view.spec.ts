@@ -1,0 +1,174 @@
+// asserts: src/shared/phone-nav.ts, src/shared/phone-nav.css, src/shared/menu-lead.ts, src/views/sessions/template.ts, src/views/dashboard/dashboard.ts, src/views/settings/ui.ts, src/views/skills/skills.ts, src/views/characters/characters.ts, src/views/history/history-render.ts, src/views/schedule/schedule.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// The phone's one navigation (Joe 2026-12-11): a bottom bar on the top-level screens
+// (Chats list, Dashboard, Settings), no burger anywhere, and no bar on any screen that
+// hangs off one of those: an open chat, a setting's page, History, Schedule, Skills.
+
+const PLAIN = sessionInstance({ session_id: "plain", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+const INVOKE = {
+  ...SESSIONS_BASE_INVOKE,
+  list_instances: [PLAIN], get_active_sessions: [PLAIN],
+  list_subchats_on: [],
+  list_session_characters: {},
+  get_project_icon: null,
+  get_project_tech: null,
+  list_installed_skills: [],
+  get_skill_usage_detail: { skill: "x", invocations: { total: 0, manual: 0, skill: 0, auto: 0 }, events: [] },
+  load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+};
+
+test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+const bar = (page: Page) => page.locator("#phone-nav");
+// History opens one closed chat that something queued; with none queued it bounces back to Chats.
+const goHistory = (page: Page) => page.evaluate(async () => {
+  const m = await import(/* @vite-ignore */ "/views/history/history.ts");
+  m.queueHistorySelect("closed-1");
+  await (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("history");
+});
+const go = (page: Page, view: string) => view === "history" ? goHistory(page) : page.evaluate((v) => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo(v), view);
+
+/** A picture of the screen at rest: the dev banner gone and the view's own fade-in finished. */
+async function shot(page: Page, label: string): Promise<void> {
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  await page.waitForTimeout(500);
+  await capture(page, label);
+}
+
+/** The bar has finished its slide: a shown bar rests in place, a hidden one is off screen. */
+async function settled(page: Page, shown: boolean): Promise<void> {
+  if (shown) await expect(bar(page)).toBeVisible();
+  else await expect(bar(page)).toBeHidden();
+}
+
+async function openChat(page: Page): Promise<void> {
+  await page.locator('#sessions-list li[data-session-id="plain"]').first().tap();
+  await page.locator("#session-pane .session-composer").waitFor();
+}
+
+test.describe("view-harness / the phone's bottom navigation bar", () => {
+  test("the Chats list, the Dashboard and the Settings index each carry the bar, lit on their own place", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    await settled(page, true);
+    await expect(bar(page).locator('[data-bar="chats"]')).toHaveClass(/is-on/);
+    await shot(page, "phone-nav-chats-list");
+
+    await go(page, "dashboard");
+    await settled(page, true);
+    await expect(bar(page).locator('[data-bar="dash"]')).toHaveClass(/is-on/);
+    await expect(bar(page).locator('[data-bar="chats"]')).not.toHaveClass(/is-on/);
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "on");
+    await shot(page, "phone-nav-dashboard");
+
+    await go(page, "settings");
+    await settled(page, true);
+    await expect(bar(page).locator('[data-bar="settings"]')).toHaveClass(/is-on/);
+    await shot(page, "phone-nav-settings");
+  });
+
+  test("the bar's places open their screens, Jarvis and the recorder leave the page", async ({ page }) => {
+    await mountViewPhone(page, { view: "dashboard", invoke: INVOKE });
+    await settled(page, true);
+    await bar(page).locator('[data-bar="settings"]').tap();
+    await expect(page.locator(".view-settings")).toBeVisible();
+    await bar(page).locator('[data-bar="chats"]').tap();
+    await expect(page.locator(".view-sessions")).toBeVisible();
+    await bar(page).locator('[data-bar="dash"]').tap();
+    await expect(page.locator(".view-dashboard")).toBeVisible();
+    // The recorder lives in the Android app only: no bridge here, no button.
+    await expect(bar(page).locator('[data-bar="voice"]')).toBeHidden();
+    await expect(bar(page).locator("[data-bar]:visible")).toHaveCount(4);
+  });
+
+  test("no screen has a burger, and no side menu exists", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    await expect(page.locator(".view-sessions")).toBeVisible();
+    for (const view of ["sessions", "dashboard", "settings", "skills", "characters", "history", "schedule"]) {
+      await go(page, view);
+      await expect(page.locator(`.view-${view === "sessions" ? "sessions" : view}`)).toBeVisible();
+      await expect(page.locator(".burger, [data-burger]"), view).toHaveCount(0);
+    }
+    await expect(page.locator("#sidemenu, #sidemenuBackdrop")).toHaveCount(0);
+  });
+
+  test("an open chat has no bar; the stack fanned over it brings the bar back", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    await settled(page, true);
+    await openChat(page);
+    await settled(page, false);
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
+    await shot(page, "phone-nav-chat-no-bar");
+
+    await page.locator("#sessions-list li[data-heads-fan]").tap();
+    await settled(page, true);
+    // Chats on that bar puts the stack away, back onto the chat.
+    await bar(page).locator('[data-bar="chats"]').tap();
+    await settled(page, false);
+    await expect(page.locator("#session-pane .session-composer")).toBeVisible();
+  });
+
+  test("the bar slides away and fades rather than vanishing, and comes back the same way", async ({ page }) => {
+    await mountViewPhone(page, { view: "dashboard", invoke: INVOKE });
+    await settled(page, true);
+    const style = () => bar(page).evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { transform: cs.transform, opacity: cs.opacity, duration: cs.transitionDuration };
+    });
+    await expect.poll(async () => (await style()).transform).toBe("none");
+    await go(page, "settings-voice");
+    await settled(page, false);
+    const away = await style();
+    expect(away.opacity).toBe("0");
+    expect(away.transform).not.toBe("none");
+    await go(page, "settings");
+    const back = await style();
+    // The way back animates too: a non-zero duration on both transform and opacity.
+    expect(back.duration.split(",").some((d) => parseFloat(d) > 0)).toBe(true);
+    await settled(page, true);
+    await expect.poll(async () => (await style()).opacity).toBe("1");
+  });
+
+  test("every screen that hangs off a top-level one goes without the bar", async ({ page }) => {
+    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
+    await settled(page, true);
+    const subs: Array<[string, string]> = [
+      ["settings-appearance", "settings-appearance"],
+      ["settings-voice", "settings-voice"],
+      ["settings-about", "settings-about"],
+      ["skills", "skills"],
+      ["characters", "characters"],
+      ["history", "history"],
+      ["schedule", "schedule"],
+    ];
+    for (const [view, name] of subs) {
+      await go(page, view);
+      await settled(page, false);
+      await expect(page.locator("body"), view).toHaveAttribute("data-phone-nav", "off");
+      await shot(page, `phone-nav-sub-${name}`);
+      await go(page, "settings");
+      await settled(page, true);
+    }
+  });
+
+  test("Skills and Characters hang off Settings, so their header is a way back to it", async ({ page }) => {
+    await mountViewPhone(page, { view: "skills", invoke: INVOKE });
+    await page.locator(".view-skills .menu-lead-back").tap();
+    await expect(page.locator(".view-settings")).toBeVisible();
+    await go(page, "characters");
+    await page.locator(".view-characters .menu-lead-back").tap();
+    await expect(page.locator(".view-settings")).toBeVisible();
+  });
+
+  test("a page's content ends above the bar instead of under it", async ({ page }) => {
+    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
+    await settled(page, true);
+    const gap = await page.evaluate(() => {
+      const body = document.querySelector(".view-settings .view-body")!.getBoundingClientRect();
+      const nav = document.getElementById("phone-nav")!.getBoundingClientRect();
+      return Math.round(nav.top - body.bottom);
+    });
+    expect(gap).toBeGreaterThanOrEqual(-1);
+  });
+});

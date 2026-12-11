@@ -1,5 +1,4 @@
 import { html, render } from "lit-html";
-import { openSidemenu } from "../../shared/sidemenu";
 import { settingsHeader, navRow } from "./ui";
 import { isRemote } from "../../shared/transport";
 import "./settings.css";
@@ -16,8 +15,6 @@ export async function renderSettingsView(
   root: HTMLElement,
 ): Promise<() => void> {
   render(template(), root);
-  const burger = root.querySelector<HTMLButtonElement>('[data-burger="true"]');
-  if (burger) burger.onclick = () => openSidemenu();
   return () => { /* nothing to tear down */ };
 }
 

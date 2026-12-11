@@ -1,19 +1,12 @@
 import { html } from "lit-html";
-import { openSidemenu } from "../../shared/sidemenu";
+import { menuLead } from "../../shared/menu-lead";
 import { isRemote } from "../../shared/transport";
 
 export function template() {
   return html`
     <div class="view view-sessions">
       <div class="view-header">
-        <button
-          class="icon-btn burger"
-          title="Menu"
-          data-burger="true"
-          @click=${openSidemenu}
-        >
-          <i class="ph ph-list"></i>
-        </button>
+        ${menuLead()}
         <h2>Chats</h2>
         <span class="when-done-hchip" id="when-done-chip-host" hidden></span>
         <span class="usage-dial-row" id="usage-dial-host" hidden></span>

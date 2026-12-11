@@ -3,6 +3,7 @@
 // to use these instead of their own copy-pasted markup).
 import { html, type TemplateResult } from "lit-html";
 import { escapeHtml } from "../../shared/escape-html";
+import { menuLead } from "../../shared/menu-lead";
 
 export { escapeHtml };
 
@@ -17,7 +18,7 @@ function globalNav(): LegacyGlobals {
 // ── Header ──────────────────────────────────────────────────────────────────
 
 export interface SettingsHeaderOpts {
-  /** Root-level pages show a burger (opens the side menu) instead of a back arrow. */
+  /** Root-level pages show the desktop's burger (nothing on the phone, whose bottom bar navigates) instead of a back arrow. */
   burger?: boolean;
   /** Route name the back arrow navigates to. Defaults to "settings". Ignored when burger is true. */
   backTo?: string;
@@ -28,8 +29,7 @@ export interface SettingsHeaderOpts {
 }
 
 /**
- * The standard `.view-header`: title plus either a burger icon-btn (root pages;
- * caller wires its onclick, e.g. `root.querySelector('[data-burger="true"]').onclick = () => openSidemenu()`)
+ * The standard `.view-header`: title plus either a burger icon-btn (root pages, see menuLead)
  * or a back icon-btn (subviews) that navigates to `opts.backTo ?? "settings"`
  * itself via the global `navigateTo`. Keeps the `icon-btn` / `back-to-settings`
  * class names so the existing CSS applies unchanged.
@@ -37,11 +37,7 @@ export interface SettingsHeaderOpts {
 export function settingsHeader(title: string, opts?: SettingsHeaderOpts): TemplateResult {
   const backTo = opts?.backTo ?? "settings";
   const button = opts?.burger
-    ? html`
-      <button class="icon-btn burger" title="Menu" data-burger="true">
-        <i class="ph ph-list"></i>
-      </button>
-    `
+    ? menuLead()
     : html`
       <button class="icon-btn back-to-settings" title="Back" @click=${() => (opts?.onBack ? opts.onBack() : void globalNav().navigateTo(backTo))}>
         <i class="ph ph-arrow-left"></i>

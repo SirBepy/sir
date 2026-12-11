@@ -37,15 +37,15 @@ describe("sidemenu markup", () => {
     expect(html).not.toMatch(/data-view="projects"/);
   });
 
-  it("home view template declares a burger button", () => {
-    // Home view migrated to src/views/dashboard; burger lives in the lit-html
-    // template there rather than in index.html.
-    const dashTs = readFileSync(
-      join(distDir, "views", "dashboard", "dashboard.ts"),
-      "utf8",
-    );
-    expect(dashTs).toMatch(/class="icon-btn burger"/);
-    expect(dashTs).toMatch(/data-burger="true"/);
+  it("home view draws its burger through menuLead, which the phone skips", () => {
+    // The desktop's burger lives in shared/menu-lead.ts so the phone, whose bottom bar
+    // is the navigation, can draw none.
+    const dashTs = readFileSync(join(distDir, "views", "dashboard", "dashboard.ts"), "utf8");
+    expect(dashTs).toMatch(/\$\{menuLead\(\)\}/);
+    const lead = readFileSync(join(distDir, "shared", "menu-lead.ts"), "utf8");
+    expect(lead).toMatch(/class="icon-btn burger"/);
+    expect(lead).toMatch(/data-burger="true"/);
+    expect(lead).toMatch(/if \(!isRemote\(\)\)/);
   });
 });
 
