@@ -623,7 +623,14 @@ export class HttpTransport implements Transport {
       case "drop_queued_sub":
         return this.rpc<T>(command, { session_id: args.sessionId ?? args.session_id }, opts);
       case "feed_mark":
-        return this.rpc<T>("feed_mark", { session_id: args.sessionId ?? args.session_id, keys: args.keys, state: args.state });
+        // `reason` and `batch` are the topic verbs' extras (`gone`, `ungone`); null reads as absent.
+        return this.rpc<T>("feed_mark", {
+          session_id: args.sessionId ?? args.session_id,
+          keys: args.keys,
+          state: args.state,
+          reason: args.reason ?? null,
+          batch: args.batch ?? null,
+        });
       case "feed_context":
         return this.rpc<T>("feed_context", {
           session_id: args.sessionId ?? args.session_id,

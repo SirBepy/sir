@@ -8,6 +8,7 @@
 //! An answer's key is the `send_message` tool_use id that drew it, or
 //! `ask:<thread id>` for the reply to a question Joe started with the card's +.
 
+use super::answer_marks::{GoneMark, GoneReason};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -56,6 +57,26 @@ pub struct AnswerState {
     /// so they have to survive a reload, a restart and the other device like the dismissals do.
     #[serde(default)]
     pub recaps: Vec<RecapCard>,
+    /// Topic key -> when Joe pinned it (ms). The verbs live in `answer_marks.rs`.
+    #[serde(default)]
+    #[ts(type = "Record<string, number>")]
+    pub pinned: BTreeMap<String, i64>,
+    /// Topic key -> when Joe muted it (ms). Mutes the Feed only.
+    #[serde(default)]
+    #[ts(type = "Record<string, number>")]
+    pub muted: BTreeMap<String, i64>,
+    /// Topic key -> when Joe first opened or tapped the card (ms).
+    #[serde(default)]
+    #[ts(type = "Record<string, number>")]
+    pub seen: BTreeMap<String, i64>,
+    /// Topic key -> why and when it left the Feed. Kept apart from `dismissed`, which stays the
+    /// row-level mark every existing reader depends on.
+    #[serde(default)]
+    pub gone: BTreeMap<String, GoneMark>,
+    /// Checklist step key -> when Joe ticked it (ms).
+    #[serde(default)]
+    #[ts(type = "Record<string, number>")]
+    pub ticked: BTreeMap<String, i64>,
 }
 
 /// One merged Feed card a recap wrote: one subject, and the messages it stands for.
@@ -99,6 +120,17 @@ const RECAPS_KEPT: usize = 40;
 pub enum FeedMark {
     Dismissed,
     Restored,
+    // The topic cards' verbs (`answer_marks.rs`). `Gone` and `Ungone` also take a reason and a
+    // batch id, which only the RPC handler passes; here they use the defaults.
+    Pinned,
+    Unpinned,
+    Muted,
+    Unmuted,
+    Seen,
+    Gone,
+    Ungone,
+    Ticked,
+    Unticked,
 }
 
 /// One message of the Feed's Context fold: Joe's own words or a `send_message` text of the chat.
@@ -140,16 +172,25 @@ impl AnswerState {
     /// Dismisses or restores Feed rows. The two maps are exclusive: the newest
     /// call for a key decides.
     pub fn feed_mark(&mut self, keys: &[String], mark: FeedMark, now: i64) {
+        match mark {
+            FeedMark::Dismissed | FeedMark::Restored => {}
+            FeedMark::Pinned => return self.set_pinned(keys, true, now),
+            FeedMark::Unpinned => return self.set_pinned(keys, false, now),
+            FeedMark::Muted => return self.set_muted(keys, true, now),
+            FeedMark::Unmuted => return self.set_muted(keys, false, now),
+            FeedMark::Seen => return self.set_seen(keys, now),
+            FeedMark::Gone => return self.set_gone(keys, GoneReason::default(), None, now),
+            FeedMark::Ungone => return self.clear_gone(keys, None),
+            FeedMark::Ticked => return self.set_ticked(keys, true, now),
+            FeedMark::Unticked => return self.set_ticked(keys, false, now),
+        }
         for k in keys.iter().map(|k| k.trim()).filter(|k| !k.is_empty()) {
-            match mark {
-                FeedMark::Dismissed => {
-                    self.restored.remove(k);
-                    self.dismissed.insert(k.to_string(), now);
-                }
-                FeedMark::Restored => {
-                    self.dismissed.remove(k);
-                    self.restored.insert(k.to_string(), now);
-                }
+            if mark == FeedMark::Dismissed {
+                self.restored.remove(k);
+                self.dismissed.insert(k.to_string(), now);
+            } else {
+                self.dismissed.remove(k);
+                self.restored.insert(k.to_string(), now);
             }
         }
     }
@@ -317,6 +358,7 @@ pub fn merge_into(into: &mut AnswerState, from: &AnswerState) {
     }
     // Oldest first again; the sort is stable, so one recap's own order stands.
     into.recaps.sort_by_key(|c| c.at);
+    into.merge_marks(from);
 }
 
 /// Hands `old`'s answer state to `new` on a respawn, then removes `old`'s file.

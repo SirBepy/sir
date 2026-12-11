@@ -14,6 +14,7 @@
 use super::super::rpc::{parse_params as parse, Router, RpcError, Transport};
 use super::super::state::DaemonState;
 use crate::daemon::machines::is_local_session;
+use crate::ask::answer_marks::GoneReason;
 use crate::ask::answer_state::{self, AnswerState, FeedContext, FeedMark, FeedMessage};
 use crate::types::now_epoch_ms as now_ms;
 use serde::Deserialize;
@@ -370,10 +371,24 @@ pub fn register_answers(router: &mut Router, state: Arc<DaemonState>) {
                 session_id: String,
                 keys: Vec<String>,
                 state: FeedMark,
+                /// `gone` only: why the topics left. Absent reads as `dismissed`.
+                #[serde(default)]
+                reason: Option<GoneReason>,
+                /// `gone` with reason `cleared_all` names the undo batch, and `ungone` with a
+                /// batch brings back every topic that batch cleared.
+                #[serde(default)]
+                batch: Option<String>,
             }
             let p: P = parse(params)?;
             if p.keys.len() > FEED_MARK_MAX_KEYS {
                 return Err(RpcError::invalid_params(format!("at most {FEED_MARK_MAX_KEYS} keys per call")));
+            }
+            let batch = p.batch.as_deref().map(str::trim).filter(|b| !b.is_empty());
+            if batch.is_some_and(|b| b.len() > FEED_KEY_MAX) {
+                return Err(RpcError::invalid_params(format!("a batch id is at most {FEED_KEY_MAX} characters")));
+            }
+            if p.state == FeedMark::Gone && p.reason == Some(GoneReason::ClearedAll) && batch.is_none() {
+                return Err(RpcError::invalid_params("reason cleared_all needs a batch id, so the clear can be undone as one"));
             }
             // Refused, never answered with an empty state: the caller takes a
             // successful mark as stored and drops its own copy of the keys.
@@ -381,8 +396,12 @@ pub fn register_answers(router: &mut Router, state: Arc<DaemonState>) {
                 return Err(RpcError::invalid_params("not a chat of this machine"));
             }
             let keys: Vec<String> = p.keys.into_iter().filter(|k| k.trim().len() <= FEED_KEY_MAX).collect();
-            let s = answer_state::update(&p.session_id, |s| s.feed_mark(&keys, p.state, now_ms()))
-                .map_err(|e| RpcError::internal(format!("{e:#}")))?;
+            let s = answer_state::update(&p.session_id, |s| match p.state {
+                FeedMark::Gone => s.set_gone(&keys, p.reason.unwrap_or_default(), batch, now_ms()),
+                FeedMark::Ungone => s.clear_gone(&keys, batch),
+                other => s.feed_mark(&keys, other, now_ms()),
+            })
+            .map_err(|e| RpcError::internal(format!("{e:#}")))?;
             state_json(&s)
         }
     });
@@ -885,11 +904,56 @@ mod tests {
         let reloaded = rpc(&router, "answers_state", json!({"session_id": "feed-rt"})).await.result.unwrap();
         assert!(reloaded["dismissed"]["b"].is_number() && reloaded["restored"]["a"].is_number());
 
-        let bad = rpc(&router, "feed_mark", json!({"session_id": "feed-rt", "keys": ["a"], "state": "gone"})).await;
+        let bad = rpc(&router, "feed_mark", json!({"session_id": "feed-rt", "keys": ["a"], "state": "bogus"})).await;
         assert!(bad.error.is_some(), "an unknown state is refused");
         let many: Vec<String> = (0..=FEED_MARK_MAX_KEYS).map(|i| i.to_string()).collect();
         let big = rpc(&router, "feed_mark", json!({"session_id": "feed-rt", "keys": many, "state": "dismissed"})).await;
         assert!(big.error.is_some(), "an oversized key list is refused");
+    }
+
+    #[tokio::test]
+    async fn feed_mark_takes_the_topic_verbs_and_undoes_a_clear_all_by_batch() {
+        use crate::daemon::session::new_session_map;
+        use crate::daemon::settings_cache::SettingsCache;
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let st = DaemonState::new(new_session_map(), SettingsCache::new(crate::types::Settings::default()));
+        let mut router = Router::new();
+        register_answers(&mut router, st);
+        let mark = |state: &str, keys: Value, extra: Value| {
+            let mut p = json!({"session_id": "feed-topics", "keys": keys, "state": state});
+            for (k, v) in extra.as_object().into_iter().flatten() {
+                p[k] = v.clone();
+            }
+            p
+        };
+
+        for verb in ["pinned", "muted", "seen", "ticked"] {
+            let r = rpc(&router, "feed_mark", mark(verb, json!(["t1"]), json!({}))).await;
+            assert!(r.error.is_none(), "{verb}: {:?}", r.error);
+        }
+        let s = rpc(&router, "answers_state", json!({"session_id": "feed-topics"})).await.result.unwrap();
+        for field in ["pinned", "muted", "seen", "ticked"] {
+            assert!(s[field]["t1"].is_number(), "{field}");
+        }
+        rpc(&router, "feed_mark", mark("unpinned", json!(["t1"]), json!({}))).await;
+
+        // A clear without a batch id cannot be undone as one, so it is refused naming the fix.
+        let refused = rpc(&router, "feed_mark", mark("gone", json!(["a"]), json!({"reason": "cleared_all"}))).await;
+        assert!(refused.error.as_ref().is_some_and(|e| e.message.contains("batch")), "{:?}", refused.error);
+        let bad_reason = rpc(&router, "feed_mark", mark("gone", json!(["a"]), json!({"reason": "bogus"}))).await;
+        assert!(bad_reason.error.is_some());
+
+        rpc(&router, "feed_mark", mark("gone", json!(["solo"]), json!({"reason": "answered"}))).await;
+        let r = rpc(&router, "feed_mark", mark("gone", json!(["a", "b"]), json!({"reason": "cleared_all", "batch": "clear-1"}))).await;
+        let s = r.result.unwrap();
+        assert_eq!(s["gone"]["a"]["reason"], "cleared_all");
+        assert_eq!(s["gone"]["a"]["batch"], "clear-1");
+        assert!(s["pinned"]["t1"].is_null());
+
+        let r = rpc(&router, "feed_mark", mark("ungone", json!([]), json!({"batch": "clear-1"}))).await;
+        let s = r.result.unwrap();
+        assert!(s["gone"]["a"].is_null() && s["gone"]["b"].is_null());
+        assert_eq!(s["gone"]["solo"]["reason"], "answered", "only the batch's own keys come back");
     }
 
     #[test]

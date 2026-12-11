@@ -864,7 +864,9 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // Write: the Feed's dismiss and undo, opaque row keys (capped in count and length) into
     // one chat's own answer state, strictly weaker than `send_message`. PM with the same
     // hosted-here clamp for a peer, and not in peer_scope SEE_ONLY, so a view-only peer may
-    // only mark chats it started.
+    // only mark chats it started. The topic cards' verbs (pin, mute, seen, gone with a reason
+    // and an undo batch id, ticked) ride this same row: they are the same kind of opaque key
+    // into the same per-chat state, with the same key count and length caps.
     ("feed_mark", PM),
     // Read-only: Joe's own messages behind one Feed row, read out of that chat's transcript,
     // or, for a sub's answer card (`card:` keys), out of the daemon's record of what Joe sent

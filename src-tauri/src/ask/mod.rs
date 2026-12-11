@@ -3,6 +3,7 @@
 //! live session's stdin, so nothing it produces reaches Claude's prompt stream;
 //! the only way back in is a message Joe sends himself.
 
+pub mod answer_marks;
 pub mod answer_state;
 pub mod sidecar;
 pub mod store;

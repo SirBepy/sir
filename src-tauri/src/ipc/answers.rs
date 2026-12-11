@@ -32,11 +32,15 @@ pub async fn feed_mark(
     session_id: String,
     keys: Vec<String>,
     state: String,
+    reason: Option<String>,
+    batch: Option<String>,
     app_state: State<'_, AppState>,
 ) -> Result<Value, String> {
     let client = app_state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    // `reason` and `batch` only mean something to the topic verbs `gone` and `ungone`; a null is
+    // read as absent by the daemon.
     client
-        .call("feed_mark", json!({"session_id": session_id, "keys": keys, "state": state}))
+        .call("feed_mark", json!({"session_id": session_id, "keys": keys, "state": state, "reason": reason, "batch": batch}))
         .await
         .map_err(|e| e.to_string())
 }
