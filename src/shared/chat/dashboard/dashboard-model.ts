@@ -19,7 +19,8 @@ import { isOwnMessage, isReport, messageKindOf, stepFinished, TURN_STATUS_TOOL, 
 import { AUQ_SKIPPED_TEXT, extractAuqAnswerText, stripAuqAnswerBlock, stripAuqExtraBlock } from "../chat-event-to-message";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import { buildAnswerItems, isLivePending, plainUserText, toMs, type AnswerItem, type AnswerSide } from "./answers-model";
-import { buildFeed, type FeedCandidate, type FeedMarks, type FeedState, type FeedWriter } from "./feed-model";
+import type { FeedCandidate, FeedMarks, FeedState, FeedWriter } from "./feed-model";
+import { feedStateOf } from "./topic-feed";
 import { waitTarget, type SubCardItem } from "./subs-model";
 import { buildDoneFeatures, buildFeatures, type DoneSubRecord, type FeatureSource, type FeaturesState } from "./features-model";
 import type { ChatKind } from "../chat-kinds";
@@ -840,7 +841,7 @@ function blockerContext(card: SubCardEntry): Pick<FeedCandidate, "contextKey" | 
 export function deriveFeed(ctx: DeriveCtx): FeedState | null {
   const cands = feedCandidates(ctx);
   if (cands.length === 0 && !ctx.input.feed) return null;
-  const state = buildFeed(cands, ctx.input.feed);
+  const state = feedStateOf(cands, ctx.input.feed);
   return state.live.length === 0 && state.hidden.length === 0 ? null : state;
 }
 

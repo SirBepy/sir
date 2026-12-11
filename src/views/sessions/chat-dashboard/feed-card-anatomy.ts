@@ -1,0 +1,49 @@
+// The pieces every Feed card shares (PLAN-topic-cards.md round 3, frame q-anat.png): the kind mark
+// before the title (1), the body (2 and 3), the visual slot on the right (4), the quiet actions (5)
+// and the time (6). Pure string builders like feed-html.ts, which composes them into a row. A card
+// draws no status word and no New dot: what it is shows in its mark, and what happened to it in its
+// time and its fade.
+
+import { escapeHtml } from "../../../shared/escape-html";
+import type { FeedKind, FeedRow, FeedTone } from "../../../shared/chat/dashboard/feed-model";
+
+/** The kind mark: a Phosphor icon and the plain words its tooltip says. Round 4 finishes the ten kinds. */
+const KIND_MARKS: Readonly<Record<FeedKind, { icon: string; word: string }>> = {
+  answer: { icon: "ph-chat-circle-text", word: "Answer" },
+  blocker: { icon: "ph-warning-octagon", word: "Stuck" },
+  do_this: { icon: "ph-hand-pointing", word: "Only you can do this" },
+  draft: { icon: "ph-paper-plane-tilt", word: "Draft to send" },
+  preview: { icon: "ph-monitor-play", word: "Something to look at" },
+  report: { icon: "ph-check-circle", word: "Done" },
+  recap: { icon: "ph-list-checks", word: "Summary" },
+  other: { icon: "ph-chat-teardrop", word: "Message" },
+};
+
+/** The kind's words, for a tooltip or a label. */
+export function kindWord(kind: FeedKind): string {
+  return (KIND_MARKS[kind] ?? KIND_MARKS.other).word;
+}
+
+/** (1) The mark before the title: it carries the kind at a glance, in the tone's colour. Decorative: the row's own label names it. */
+export function kindMarkHtml(kind: FeedKind, tone: FeedTone): string {
+  const m = KIND_MARKS[kind] ?? KIND_MARKS.other;
+  return `<span class="fd-kind" data-tone="${tone}" title="${escapeHtml(m.word)}" aria-hidden="true"><i class="ph ${m.icon}"></i></span>`;
+}
+
+/** (4) The slot on the right of the body, where a card's picture or chart goes (round 14 fills it). It is empty, and an empty slot takes no room. */
+export function visualSlotHtml(): string {
+  return `<div class="fd-vis"></div>`;
+}
+
+/** The body (2, 3) and the slot beside it, as one block. A card with no text has neither. */
+export function midHtml(bodyHtml: string): string {
+  return bodyHtml ? `<div class="fd-mid">${bodyHtml}${visualSlotHtml()}</div>` : "";
+}
+
+/** The fold of a card's other messages: "N updates", closed until clicked. `entries` is only built while it is open. */
+export function updatesHtml(row: FeedRow, open: boolean, entries: string): string {
+  const n = (row.members?.length ?? 0) - 1;
+  if (n < 1) return "";
+  return `<div class="fd-upd${open ? " is-open" : ""}"><button type="button" class="fd-upd-t" data-act="fd-upd" aria-expanded="${open}"><span>${n} ${n === 1 ? "update" : "updates"}</span><i class="ph ph-caret-down"></i></button>`
+    + `<div class="fd-upd-w"><div class="fd-upd-in">${open ? entries : ""}</div></div></div>`;
+}

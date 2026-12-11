@@ -116,7 +116,7 @@ describe("Feed card", () => {
     threeRows(r);
     await drawn(pane);
     row(pane, "a1").click();
-    feed(r, send({ kind: "do_this", verdict: "Another", text: "More." }, "d2"));
+    feed(r, send({ kind: "report", verdict: "Another", text: "More." }, "d2"));
     await drawn(pane, 4);
     expect(row(pane, "a1").classList.contains("is-open")).toBe(true);
   });
@@ -259,10 +259,12 @@ describe("Feed card", () => {
     const { pane, r } = mountPane();
     threeRows(r);
     await drawn(pane);
-    feed(r, send({ kind: "do_this", verdict: "Another", text: "More." }, "d2"));
+    feed(r, send({ kind: "report", verdict: "Another", text: "More." }, "d2"));
     await drawn(pane, 4);
-    feed(r, send({ kind: "do_this", verdict: "And another", text: "More." }, "d3"));
-    await drawn(pane, 5);
+    // A third message on a topic that is already a card rewrites that card: the derive runs, the card stays one.
+    feed(r, send({ kind: "report", verdict: "And another", text: "More." }, "d3"));
+    await vi.waitFor(() => expect(row(pane, "d3")).not.toBeNull(), { timeout: 3000 });
+    expect(rows(pane)).toHaveLength(4);
     expect(loads).toBe(1);
   });
 

@@ -269,7 +269,8 @@ describe("chat dashboard layout", () => {
     r.sessionId = "sess-wait";
     new ChatDashboard(pane, r);
     feed(r, [userEvent("go"), ...blocker("Held by the gate", ["Gate 2"]), ...todo(), ...blocker("Stuck on auth")]);
-    await settled(() => expect(pane.querySelectorAll(".cdash-left .fd-row")).toHaveLength(3));
+    // The two blockers are one topic, one card: it shows the newest, and the other is one update away.
+    await settled(() => expect(pane.querySelectorAll(".cdash-left .fd-row")).toHaveLength(2));
     const rows = [...pane.querySelectorAll(".cdash-left .fd-row")];
     for (const row of rows) {
       const at = row.querySelector(".fd-at");
@@ -277,7 +278,7 @@ describe("chat dashboard layout", () => {
       expect(at.getAttribute("title")).toBe(new Date(written).toLocaleString());
     }
     const by = (verdict) => rows.find((row) => row.querySelector(".fd-verdict").textContent === verdict);
-    expect(by("Held by the gate").dataset.tone).toBe("border");
+    expect(by("Stuck on auth").querySelector(".fd-upd-t").textContent).toContain("1 update");
     expect(by("Stuck on auth").dataset.tone).toBe("danger");
     expect(by("Log in").dataset.tone).toBe("warning");
     // The Dismiss controls and their daemon marks are covered by chat-dashboard-feed-card.test.mjs.

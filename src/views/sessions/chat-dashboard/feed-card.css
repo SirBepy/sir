@@ -7,8 +7,14 @@
 .cdash-feed .fd-row {
   background: var(--color-surface-alt);
 }
-.cdash-feed .fd-row:hover {
-  background: color-mix(in srgb, var(--color-text) 4%, var(--color-surface-alt));
+@media (hover: hover) {
+  .cdash-feed .fd-row:hover {
+    background: color-mix(in srgb, var(--color-text) 4%, var(--color-surface-alt));
+  }
+}
+/* A press is a background change: a scaled full-width row would make the list jitter. */
+.cdash-feed .fd-row:active:not(.is-live) {
+  background: color-mix(in srgb, var(--color-text) 7%, var(--color-surface-alt));
 }
 
 .fd-head {
@@ -179,8 +185,10 @@
 .fd-row.is-hl {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--fd-tone) 60%, transparent);
 }
-.fd-row:hover {
-  background: color-mix(in srgb, var(--color-text) 3%, var(--color-surface));
+@media (hover: hover) {
+  .fd-row:hover {
+    background: color-mix(in srgb, var(--color-text) 3%, var(--color-surface));
+  }
 }
 .fd-row:focus-visible,
 .fd-row.is-ringed {
@@ -192,6 +200,32 @@
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+}
+/* (1) The kind mark before the title: quiet, in the tone's colour, and it takes no room beyond its own box. */
+.fd-kind {
+  --fd-mark: var(--color-text-muted);
+  display: inline-grid;
+  flex: none;
+  align-self: center;
+  place-items: center;
+  color: var(--fd-mark);
+  font-size: 14px;
+  /* Drawn at once with the card; a colour change (a card turning from news to stuck) fades. */
+  transition: color var(--motion-base) var(--motion-ease);
+}
+.fd-kind[data-tone="primary"] { --fd-mark: var(--color-primary); }
+.fd-kind[data-tone="danger"] { --fd-mark: var(--color-danger); }
+.fd-kind[data-tone="warning"] { --fd-mark: var(--color-warning); }
+.fd-kind[data-tone="success"] { --fd-mark: var(--color-success); }
+/* (2, 4) The body and the slot beside it, where a card's picture or chart sits on the right. The empty slot takes no room. */
+.fd-mid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 10px;
+}
+.fd-vis:empty {
+  display: none;
 }
 .fd-verdict {
   min-width: 0;
@@ -278,14 +312,23 @@
   cursor: pointer;
   opacity: 0;
   transition: opacity var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease),
-    background var(--motion-fast) var(--motion-ease);
+    background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .fd-row:is(:hover, :focus-visible, :has(:focus-visible)) .fd-act {
   opacity: 1;
 }
-.fd-act:hover {
-  color: var(--color-text);
-  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+@media (hover: hover) {
+  .fd-act:hover {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  }
+}
+.fd-act:active {
+  transform: scale(0.94);
+}
+.fd-act:focus-visible {
+  opacity: 1;
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
 }
 
 /* The one text: two lines closed, all of it open. */
@@ -330,6 +373,70 @@
 .fd-earlier {
   font-size: 11px;
   color: var(--color-text-muted);
+}
+
+/* "N updates": the card's other messages, closed until clicked. Always reachable, never hover-only. */
+.fd-upd {
+  margin-top: 2px;
+  font-size: 12.5px;
+}
+.fd-upd-t {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  /* A finger-sized hit box that draws no taller than the 11px line (the negative margin cancels the padding). */
+  padding: 6px 8px;
+  margin: -6px -8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-upd-t:hover {
+    color: var(--color-text);
+  }
+}
+.fd-upd-t:active {
+  transform: scale(0.97);
+}
+.fd-upd-t:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+.fd-upd-t .ph {
+  font-size: 10px;
+  transition: transform var(--motion-base) var(--motion-ease);
+}
+.fd-upd.is-open .fd-upd-t .ph {
+  transform: rotate(180deg);
+}
+/* Closed content is hidden from the keyboard and the screen reader once the close has run. */
+.fd-upd-w {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow);
+}
+.fd-upd.is-open .fd-upd-w {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.fd-upd-in {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+/* The gap above the entries is a margin inside the clipped box, not padding on it: padding would
+   hold the closed fold open by 6px and jump on every toggle. */
+.fd-upd-in > .fd-o:first-child {
+  margin-top: 6px;
 }
 
 /* A resolved sub message Joe has not dismissed: dimmed well below a standing row and below one the
@@ -426,8 +533,10 @@
 .fd-ctx-t:focus-visible {
   opacity: 1;
 }
-.fd-ctx-t:hover {
-  color: var(--color-text);
+@media (hover: hover) {
+  .fd-ctx-t:hover {
+    color: var(--color-text);
+  }
 }
 .fd-ctx-t .ph {
   font-size: 10px;
@@ -520,6 +629,8 @@
   }
   .fd-ctx-w,
   .fd-ctx-t .ph,
+  .fd-upd-w,
+  .fd-upd-t .ph,
   .fd-row {
     transition: none;
   }

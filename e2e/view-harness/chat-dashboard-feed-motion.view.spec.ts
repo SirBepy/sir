@@ -73,7 +73,8 @@ async function freezeAt(page: Page, act: string, ms: number) {
       };
     }
     w.__hold = true;
-    const name = (n: Node) => (n as HTMLElement).dataset?.fdItem ?? "";
+    // A topic card is keyed by its topic, but each test names it by its newest message's key, which its row carries.
+    const name = (n: Node) => (n as HTMLElement).querySelector?.<HTMLElement>(":scope > .fd-row")?.dataset.fdKey ?? (n as HTMLElement).dataset?.fdItem ?? "";
     const moved: string[] = [];
     const obs = new MutationObserver((recs) => recs.forEach((r) => r.removedNodes.forEach((n) => moved.push(name(n)))));
     obs.observe(list, { childList: true });

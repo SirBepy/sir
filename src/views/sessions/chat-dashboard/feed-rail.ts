@@ -9,7 +9,7 @@
 import type { ChatDetail } from "../../../shared/chat/chat-details";
 import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { detailKey, nudge, wantedTop, type CardWant } from "../../../shared/chat/dashboard/feed-rail-model";
-import { detailCardHtml } from "./feed-html";
+import { detailCardHtml, itemKeyOf } from "./feed-html";
 import "./feed-rail.css";
 
 /** The one-column breakpoint of chat-dashboard.css (`@media (max-width: 720px)`): below it the dashboard stacks. */
@@ -199,7 +199,7 @@ export class FeedRail {
     if (card) return this.highlight(card.dataset.fdCard ?? null);
     const link = target?.closest<HTMLElement>(".fd-dlink");
     const row = link?.closest<HTMLElement>("[data-fd-key]");
-    this.highlight(link && row ? detailKey(row.dataset.fdKey ?? "", link.dataset.d ?? "") : null);
+    this.highlight(link && row ? detailKey(itemKeyOf(row), link.dataset.d ?? "") : null);
   }
 
   /** Lays the cards out again: after a row moved, the list resized or a card came or went. Once per frame. */
@@ -273,7 +273,7 @@ export class FeedRail {
     const keys = new Set(this.openRefs.keys());
     for (const l of this.deps.links()) {
       const row = l.closest<HTMLElement>("[data-fd-key]");
-      const on = !!row && keys.has(detailKey(row.dataset.fdKey ?? "", l.dataset.d ?? ""));
+      const on = !!row && keys.has(detailKey(itemKeyOf(row), l.dataset.d ?? ""));
       l.classList.toggle("is-on", on);
       l.setAttribute("aria-expanded", String(on));
     }

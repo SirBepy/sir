@@ -251,36 +251,33 @@ test.describe("chat dashboard Feed blockers", () => {
     await openChat(page, [user("listen for the players")], cards, true);
 
     const f = feed(page);
-    // Newest first. The newest card stands (a sub the list does not hold says nothing); each of
-    // the sub's earlier ones was replaced by a later one.
-    await expect(verdicts(page)).toHaveText(["The 4th wish idea, for you", "A player asks about a 4th wish", "Site needs a push gate"]);
+    // One sub is one topic card (round 3): the newest message is its face and the sub's two earlier ones,
+    // the one from the history prefix included, wait under "2 updates" instead of behind the eye, so Joe
+    // still sees every message of the sub until he dismisses the card.
+    await expect(verdicts(page)).toHaveText(["The 4th wish idea, for you"]);
     const rows = f.locator(".fd-row");
+    await expect(rows).toHaveCount(1);
     await expect(rows.nth(0)).toHaveAttribute("data-tone", "danger");
     await expect(f.locator(".fd-eye")).toHaveCount(0);
     await page.mouse.move(5, 5);
     await expect(rows.nth(0)).toHaveCSS("opacity", "1");
-    for (const i of [1, 2]) {
-      await expect(rows.nth(i)).toHaveAttribute("data-tone", "border");
-      // Only "Resolved": no other mark sits beside it (Joe, 2026-12-04).
-      await expect(rows.nth(i).locator(".fd-top > span:not(.fd-verdict):not(.fd-meta)")).toHaveText(["Resolved"]);
-      await expect(rows.nth(i)).toHaveCSS("opacity", "0.45");
-    }
-    // The row from the history prefix enters after the others: let its entrance end before the shot.
-    await f.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
-    await capture(f, "feed-resolved-dimmed-v2");
-
-    // Full strength while pointed at.
-    await rows.nth(1).hover();
-    await expect(rows.nth(1)).toHaveCSS("opacity", "1");
-    await expect(rows.nth(1).locator(".fd-reply")).toHaveCSS("opacity", "1");
-    await rows.nth(1).locator(".fd-x").click();
-    await expect(verdicts(page)).toHaveText(["The 4th wish idea, for you", "Site needs a push gate"]);
-    await f.locator(".fd-all").click();
-    await expect(f.locator(".fd-row")).toHaveCount(0);
-    await f.locator(".fd-eye").click();
-    // The one dismissed by hand, and the recap's card that holds the other two.
-    await expect(f.locator(".fd-row.is-off .fd-reason")).toHaveText(["Dealt with", "Dismissed"]);
+    // A card draws no status word: the old "Resolved" label and the dimming are gone.
+    await expect(rows.nth(0).locator(".fd-top > span:not(.fd-verdict):not(.fd-meta):not(.fd-kind)")).toHaveCount(0);
     await expect(f.locator(".fd-row.is-resolved")).toHaveCount(0);
+    const fold = rows.nth(0).locator(".fd-upd-t");
+    await expect(fold).toHaveText("2 updates");
+    await fold.click();
+    await expect(rows.nth(0).locator(".fd-o-v")).toHaveText(["A player asks about a 4th wish", "Site needs a push gate"]);
+    // The history prefix's row enters after the others: let its entrance end before the shot.
+    await f.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    await capture(f, "feed-sub-card-updates");
+
+    // Dismissing the card writes a mark for each of its three messages and moves the card behind the eye.
+    await rows.nth(0).hover();
+    await rows.nth(0).locator(".fd-x").click();
+    await expect(f.locator(".fd-row:not(.is-off)")).toHaveCount(0);
+    await f.locator(".fd-eye").click();
+    await expect(f.locator(".fd-row.is-off .fd-reason")).toHaveText(["Dismissed"]);
   });
 
   // Joe, 2026-12-10 (feed audit): "sometimes I just don't get those for some reason". A sub's finish

@@ -15,8 +15,6 @@
 // menu of the chat that wrote the row (chatMenuAttr, no menu code of its own). A row never leaves
 // while the pointer or keyboard focus is on the Feed; it goes once they leave.
 
-import { previewDocument } from "../permission-modal/option-preview-doc";
-import { inlineLocalImages, prefetchLocalImages } from "../permission-modal/option-preview-images";
 import { showToast } from "../../../shared/toast";
 import { DRAFT_OPEN_EVENT } from "../../../shared/chat/chat-draft-card";
 import { dismissableKeys, spansDays, type FeedMarks, type FeedRecapCard, type FeedRow, type FeedState } from "../../../shared/chat/dashboard/feed-model";
@@ -25,7 +23,10 @@ import { cachedSide, rememberSide } from "./answers-api";
 import { feedApi, type FeedMarkMaps } from "./feed-api";
 import { FeedRail } from "./feed-rail";
 import { enterItem, exitItem, reviveItem, staggerMs } from "./feed-motion";
-import { ctxBodyHtml, emptyCtx, frameHtml, headHtml, listItems, mergeCtx, noContext, rowHtml, runHtml, sourceDetails, type FeedCtx, type FeedHtmlCtx } from "./feed-html";
+import { drawnState, markKeysOf } from "../../../shared/chat/dashboard/topic-feed";
+import { frameHtml, headHtml, itemKeyOf, listItems, rowHtml, runHtml, sourceDetails, type FeedCtx, type FeedHtmlCtx } from "./feed-html";
+import { FeedFolds, growFrom } from "./feed-card-folds";
+import { handleRowKey, type KeyHost } from "./feed-card-keys";
 import { cancelRecap, recapRun, RECAP_MAX_ROWS, startRecap, watchRecaps, type RecapResult } from "./feed-recap";
 import "./feed-card.css";
 
@@ -33,8 +34,6 @@ import "./feed-card.css";
 const EYE_OUT_MS = 180;
 /** Ctrl+Z reaches back this many dismisses. */
 const UNDO_MAX = 20;
-/** Messages one Show earlier steps back. */
-const EARLIER_STEP = 2;
 /** After a failed read of the marks, how long before the next draw tries again. */
 const RETRY_MS = 20_000;
 /** Recap cards open as the rows they replace are leaving, not before. */
@@ -84,8 +83,13 @@ export class FeedCard {
   private eye = false;
   private readonly open = new Set<string>();
   private readonly ctxOpen = new Set<string>();
+  /** Cards whose "N updates" fold is open. */
+  private readonly updOpen = new Set<string>();
   private readonly ctx = new Map<string, FeedCtx>();
+  /** The drawn cards by key (a topic card's key, or a recap card's own), live and in History. */
   private readonly rows = new Map<string, FeedRow>();
+  /** Which card each message key (what a mark is stored under) belongs to. */
+  private readonly cardOfMark = new Map<string, string>();
   /** The markup each drawn item was last built from: an unchanged one is never touched. */
   private readonly htmls = new Map<string, string>();
   /** The pending removal of each leaving item (a revived one cancels it), and when its exit starts. */
@@ -120,6 +124,17 @@ export class FeedCard {
     decorate: (root) => this.deps.decorate(root),
     closed: (key) => this.refreshHtml(key),
   });
+  /** Opening a row, its Context fold and its N updates fold (feed-card-folds.ts). */
+  private readonly folds = new FeedFolds({
+    open: this.open, ctxOpen: this.ctxOpen, updOpen: this.updOpen, ctx: this.ctx, rail: this.rail,
+    row: (key) => this.rows.get(key), item: (key) => this.item(key), build: (html) => this.build(html), hctx: () => this.hctx(),
+    cache: (key, html) => { this.htmls.set(key, html); }, decorate: (root) => this.deps.decorate(root),
+    sessionId: () => this.deps.sessionId(), epoch: () => this.epoch,
+  });
+  private readonly keyHost: KeyHost = {
+    list: () => this.listEl, rail: this.rail, dismiss: (keys) => this.dismiss(keys), restore: (keys) => this.restore(keys),
+    replyTo: (key) => this.replyTo(key), toggleOpen: (key) => this.folds.toggleOpen(key), toggleDetail: (key, id, kb) => this.toggleDetail(key, id, kb),
+  };
 
   private readonly onDocKey = (e: KeyboardEvent): void => this.docKey(e);
   private readonly onWindowFocus = (): void => void this.reread();
@@ -145,7 +160,7 @@ export class FeedCard {
     if (this.disposed) return;
     this.ensureLoaded();
     if (host !== this.host) this.attach(host);
-    this.state = state;
+    this.state = state && drawnState(state);
     this.draw();
   }
 
@@ -278,8 +293,10 @@ export class FeedCard {
     this.rail.closeAll();
     this.open.clear();
     this.ctxOpen.clear();
+    this.updOpen.clear();
     this.ctx.clear();
     this.rows.clear();
+    this.cardOfMark.clear();
     this.htmls.clear();
     this.returning.clear();
     this.gen++;
@@ -344,10 +361,12 @@ export class FeedCard {
   /** Dismisses rows: they animate out at once, the daemon keeps the mark, and Ctrl+Z can bring them back. */
   dismiss(keys: string[]): void {
     const sid = this.deps.sessionId();
-    const live = keys.filter((k) => this.rows.get(k) && !this.rows.get(k)!.live && !this.rows.get(k)!.reason);
+    // A card's marks are its messages' keys: dismissing the card dismisses each of them.
+    const cards = keys.flatMap((k) => { const r = this.rows.get(k); return r && !r.live && !r.reason ? [r] : []; });
+    const live = cards.flatMap((r) => [...markKeysOf(r)]);
     if (!sid || live.length === 0) return;
     // Behind the eye a dismissed row stays, muted: the draw patches it where it is.
-    if (!this.eye) live.forEach((k, i) => this.leave(this.item(k), "swipe", staggerMs(i)));
+    if (!this.eye) cards.forEach((r, i) => this.leave(this.item(r.key), "swipe", staggerMs(i)));
     const step = this.remember({ keys: live });
     this.applyLocal(live, "dismissed");
     void this.send(sid, live, "dismissed", () => {
@@ -371,14 +390,15 @@ export class FeedCard {
   /** Recap & dismiss: the rows are read, and merged cards take their place once that lands. */
   private recap(): void {
     const sid = this.deps.sessionId();
-    const rows = dismissableKeys(this.state?.live ?? []).flatMap((k) => this.rows.get(k) ?? []).slice(0, RECAP_MAX_ROWS);
+    // The recap reads messages, not cards: a topic card stands for each message it holds.
+    const rows = dismissableKeys(this.state?.live ?? []).flatMap((k) => { const r = this.rows.get(k); return r?.members?.length ? r.members : r ? [r] : []; }).slice(0, RECAP_MAX_ROWS);
     if (sid) void startRecap(sid, rows);
   }
 
   /** A recap of the shown chat landed: the rows leave and the cards open, in one Ctrl+Z step. */
   private land(sid: string, { cards, keys }: RecapResult): boolean {
     if (this.disposed || this.deps.sessionId() !== sid || this.marksReadyFor !== sid) return false;
-    keys.forEach((k, i) => this.leave(this.item(k), "swipe", staggerMs(i)));
+    keys.forEach((k, i) => this.leave(this.item(this.cardOfMark.get(k) ?? k), "swipe", staggerMs(i)));
     // A row Joe dismissed by hand during the wait stays dismissed through an undo.
     const mine = keys.filter((k) => !this.dismissed.has(k));
     const step = this.remember({ keys: mine, cards });
@@ -439,7 +459,13 @@ export class FeedCard {
     revert();
   }
 
+  /** Brings cards back: each card's messages are restored. */
   restore(keys: string[]): void {
+    this.restoreMarks(keys.flatMap((k) => { const r = this.rows.get(k); return r ? [...markKeysOf(r)] : [k]; }));
+  }
+
+  /** Restores messages by the keys their marks are stored under (an undo step holds those, not the cards'). */
+  private restoreMarks(keys: string[]): void {
     const sid = this.deps.sessionId();
     if (!sid || keys.length === 0) return;
     this.applyLocal(keys, "restored");
@@ -452,8 +478,10 @@ export class FeedCard {
     for (const k of keys) {
       from.delete(k);
       to.add(k);
-      if (state === "restored") this.returning.add(k);
-      else this.returning.delete(k);
+      // `returning` names cards: a restored card slides in from the side it was swiped to.
+      const card = this.cardOfMark.get(k) ?? k;
+      if (state === "restored") this.returning.add(card);
+      else this.returning.delete(card);
     }
     this.marksObj = this.freshMarks();
     this.gen++;
@@ -470,7 +498,7 @@ export class FeedCard {
     const step = this.undo.pop();
     if (!step) return false;
     if (step.cards) this.unkeep(step.cards, step.keys);
-    else this.restore(step.keys);
+    else this.restoreMarks(step.keys);
     return true;
   }
 
@@ -496,7 +524,7 @@ export class FeedCard {
 
   private hctx(): FeedHtmlCtx {
     return {
-      sessionId: this.deps.sessionId(), open: this.open, ctxOpen: this.ctxOpen, ctx: this.ctx,
+      sessionId: this.deps.sessionId(), open: this.open, updOpen: this.updOpen, ctxOpen: this.ctxOpen, ctx: this.ctx,
       task: (id) => this.deps.task(id), previews: this.deps.previews(), now: Date.now(), eye: this.eye,
       details: this.rail.keys(), inline: this.rail.inline(),
     };
@@ -508,7 +536,8 @@ export class FeedCard {
     if (!s) return [];
     // Joe's newest mark counts before the derive that carries it: the pointer leaving draws from the
     // old state, which would turn a leaving row around and then hold it under the focus.
-    if (!this.eye) return s.live.filter((r) => (r.live || !this.dismissed.has(r.key)) && (!r.sources || this.recaps.some((c) => c.key === r.key)));
+    // A card goes with its last message: one still standing keeps it.
+    if (!this.eye) return s.live.filter((r) => (r.live || !markKeysOf(r).every((k) => this.dismissed.has(k))) && (!r.sources || this.recaps.some((c) => c.key === r.key)));
     return [...s.live, ...s.hidden].sort((a, b) => (b.at - a.at) || (b.order - a.order));
   }
 
@@ -527,9 +556,11 @@ export class FeedCard {
     if (gated) return;
     const rows = this.shown();
     this.rows.clear();
+    this.cardOfMark.clear();
     for (const r of [...(this.state?.live ?? []), ...(this.state?.hidden ?? [])]) {
       // A recap card's detail links open the details of the messages behind it.
       this.rows.set(r.key, r.sources ? { ...r, details: sourceDetails(r.sources) } : r);
+      for (const k of markKeysOf(r)) this.cardOfMark.set(k, r.key);
     }
     // A card whose row folded, left or lost its detail goes before the rows are drawn from it.
     this.rail.prune(this.rows, this.open);
@@ -550,7 +581,7 @@ export class FeedCard {
       if (k && k !== "empty") existing.set(k, el);
     }
     const active = document.activeElement as HTMLElement | null;
-    const focusKey = active?.closest<HTMLElement>("[data-fd-key]")?.dataset.fdKey ?? null;
+    const focusKey = active?.closest<HTMLElement>("[data-fd-key]") ? itemKeyOf(active) : null;
     // A focused detail link keeps focus when its row is patched, so Enter/Esc keep working from it.
     const focusLink = active?.classList.contains("fd-dlink") ? active.dataset.d ?? null : null;
     const held = !this.flush && this.holding();
@@ -608,7 +639,7 @@ export class FeedCard {
         // The recap's wait turns into its failure in place: the item grows to it.
         const was = w.key === "run" ? el.offsetHeight : 0;
         this.patch(el, w.html);
-        this.growFrom(el, was);
+        growFrom(el, was);
         built.push(el);
         this.htmls.set(w.key, w.html);
         if (focusKey === w.key && !el.contains(document.activeElement)) {
@@ -781,7 +812,7 @@ export class FeedCard {
     const t = e.target as HTMLElement;
     const act = t.closest<HTMLElement>("[data-act^='fd-']");
     const row = t.closest<HTMLElement>("[data-fd-key]");
-    const key = row?.dataset.fdKey ?? "";
+    const key = itemKeyOf(row);
     // A card unfolded inside its row has its own x, and a click on its text is not a click on the row.
     const cardX = t.closest<HTMLElement>("[data-fd-rail-act='close']");
     if (cardX) {
@@ -800,7 +831,7 @@ export class FeedCard {
     if (!row || t.closest(INTERACTIVE)) return;
     // Selecting text to copy it is not a click to fold.
     if (window.getSelection()?.toString()) return;
-    this.toggleOpen(key);
+    this.folds.toggleOpen(key);
   };
 
   private act(name: string, el: HTMLElement, key: string): void {
@@ -817,8 +848,9 @@ export class FeedCard {
         this.flush = true;
         this.draw();
         break;
-      case "fd-ctx": this.toggleCtx(key); break;
-      case "fd-earlier": void this.loadCtx(key, true); break;
+      case "fd-ctx": this.folds.toggleCtx(key); break;
+      case "fd-upd": this.folds.toggleUpdates(key); break;
+      case "fd-earlier": void this.folds.loadCtx(key, true); break;
       case "fd-from": this.deps.openSub(el.dataset.sub ?? ""); break;
       case "fd-detail": this.toggleDetail(key, el.dataset.d ?? ""); break;
       case "fd-drafts": window.dispatchEvent(new CustomEvent(DRAFT_OPEN_EVENT, { detail: { id: el.dataset.id ?? "" } })); break;
@@ -826,75 +858,7 @@ export class FeedCard {
     }
   }
 
-  private readonly onKey = (e: KeyboardEvent): void => {
-    const t = e.target as HTMLElement;
-    const row = t.closest<HTMLElement>("[data-fd-key]");
-    if (!row) return;
-    // Focus can still sit in a leaving row. Delete and the arrows move on to a neighbour; what is typed
-    // there is swallowed, so it clicks nothing and never reaches the composer. Chords like Ctrl+Z pass.
-    if (row.closest(".fd-item.is-leaving")) {
-      const moves = e.key === "Delete" || e.key === "ArrowDown" || e.key === "ArrowUp";
-      const typed = (e.key.length === 1 || e.key === "Enter") && !e.ctrlKey && !e.metaKey && !e.altKey;
-      const closes = e.key === "Escape" && !!t.closest(".fd-dlink, .fd-dcard");
-      if (!moves && !typed && !closes) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (moves) this.focusNeighbour(row, e.key === "ArrowUp");
-      return;
-    }
-    const key = row.dataset.fdKey!;
-    const onRow = t === row;
-    const onLink = t.classList.contains("fd-dlink");
-    if (e.key === "Escape" && (onLink || t.closest(".fd-dcard"))) {
-      const card = t.closest<HTMLElement>(".fd-dcard");
-      if (card) {
-        e.stopPropagation();
-        this.rail.closeFromCard(card);
-      } else if (this.rail.closeNewestOf(key)) {
-        // The composer's own Esc handling is not for this key press.
-        e.stopPropagation();
-      }
-      return;
-    }
-    if (onLink && (e.key === "Enter" || e.key === " ")) {
-      // A span is no button: the key opens the link, and Space must not reach the composer's stray-input relay.
-      e.preventDefault();
-      e.stopPropagation();
-      this.toggleDetail(key, t.dataset.d ?? "", true);
-      return;
-    }
-    if (e.key === "Delete" && !t.closest("input, textarea, [contenteditable], .fd-dcard")) {
-      e.preventDefault();
-      e.stopPropagation();
-      // A row still being written has no dismiss: Delete leaves it and the focus where they are.
-      if (row.classList.contains("is-live")) return;
-      this.focusNeighbour(row);
-      if (row.classList.contains("is-off")) this.restore([key]);
-      else this.dismiss([key]);
-    } else if (onRow && e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // Not typed into the composer by its stray-input relay: the key is the row's.
-      e.preventDefault();
-      e.stopPropagation();
-      this.replyTo(key);
-    } else if (onRow && (e.key === "Enter" || e.key === " ")) {
-      // Space on a focused row must not reach the composer's stray-input relay.
-      e.preventDefault();
-      e.stopPropagation();
-      this.toggleOpen(key);
-    } else if (e.key === "F10" && e.shiftKey || e.key === "ContextMenu") {
-      e.preventDefault();
-      e.stopPropagation();
-      const r = row.getBoundingClientRect();
-      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 24, clientY: r.top + 20 }));
-    } else if (onRow && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      const rows = this.standingRows();
-      const next = rows[rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1)];
-      if (next) {
-        e.preventDefault();
-        next.focus();
-      }
-    }
-  };
+  private readonly onKey = (e: KeyboardEvent): void => handleRowKey(e, this.keyHost);
 
   /** Reply (the hover button or R): the row is quoted above the message box, and sending clears it. */
   private replyTo(key: string): void {
@@ -902,21 +866,6 @@ export class FeedCard {
     // A row behind the eye is a record, not something to answer.
     if (!row || row.reason) return;
     this.deps.reply(row, () => this.dismiss([key]));
-  }
-
-  /** The rows not on their way out. */
-  private standingRows(): HTMLElement[] {
-    return Array.from(this.listEl?.querySelectorAll<HTMLElement>(".fd-item:not(.is-leaving) > .fd-row[data-fd-key]") ?? []);
-  }
-
-  /** Focus to the next row still standing (or the one before), so Delete can be pressed again after a dismiss. */
-  private focusNeighbour(row: HTMLElement, up = false): void {
-    const all = Array.from(this.listEl?.querySelectorAll<HTMLElement>(".fd-item > .fd-row[data-fd-key]") ?? []);
-    const i = all.indexOf(row);
-    const standing = new Set(this.standingRows());
-    const below = all.slice(i + 1).find((r) => standing.has(r));
-    const above = all.slice(0, Math.max(i, 0)).reverse().find((r) => standing.has(r));
-    (up ? above ?? below : below ?? above)?.focus({ preventScroll: true });
   }
 
   /** Ctrl+Z restores the last dismiss, never while Joe types something in a text field. */
@@ -964,52 +913,7 @@ export class FeedCard {
     this.listEl?.querySelectorAll(".is-ringed").forEach((r) => r.classList.remove("is-ringed"));
   }
 
-  // ---- Open row and Context fold -------------------------------------------------------
-
-  /** Opens or closes a row in place: its text grows to the whole message (height animated), nothing is rebuilt. */
-  private toggleOpen(key: string): void {
-    const item = this.item(key);
-    const row = this.rows.get(key);
-    const el = item?.querySelector<HTMLElement>(".fd-row");
-    if (!item || !row || !el) return;
-    // The text is clamped while closed.
-    const clamped = el.querySelector<HTMLElement>(".fd-body");
-    const from = clamped?.offsetHeight ?? 0;
-    const open = !this.open.has(key);
-    if (open) this.open.add(key); else this.open.delete(key);
-    // Folding a row takes its detail cards with it, and a recap card's messages.
-    if (!open) this.rail.closeRow(key);
-    if (!open && row.sources && this.ctxOpen.has(key)) this.toggleCtx(key);
-    el.classList.toggle("is-open", open);
-    if (open) this.loadReplyPicture(el, row);
-    const text = el.querySelector<HTMLElement>(".fd-text");
-    if (text) {
-      const fresh = this.build(rowHtml(row, this.hctx())).querySelector<HTMLElement>(".fd-text");
-      if (fresh) text.innerHTML = fresh.innerHTML;
-      if (open) this.deps.decorate(text);
-    }
-    this.htmls.set(key, rowHtml(row, this.hctx()));
-    if (clamped) this.growFrom(clamped, from);
-  }
-
-  /** The element's height moves from what it was to what its new content needs. */
-  private growFrom(el: HTMLElement, was: number): void {
-    const to = el.offsetHeight;
-    if (was <= 0 || to === was || typeof el.animate !== "function") return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    el.animate([{ height: `${was}px` }, { height: `${to}px` }], { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-  }
-
-  /** A reply's picture can name local files, which are read only once the row is opened. */
-  private loadReplyPicture(el: HTMLElement, row: FeedRow): void {
-    const html = row.replyPreview;
-    if (!html) return;
-    const chat = row.writer.id ?? this.hctx().sessionId ?? undefined;
-    void prefetchLocalImages([html], chat, row.key).then((landed) => {
-      const frame = el.querySelector<HTMLIFrameElement>(".fd-pic-frame");
-      if (landed && frame) frame.srcdoc = previewDocument(inlineLocalImages(html, chat, row.key));
-    });
-  }
+  // ---- Detail cards --------------------------------------------------------------------
 
   /** A detail link was used: its card opens in the rail (or in the row), or closes when it is open. */
   private toggleDetail(key: string, id: string, fromKeyboard = false): void {
@@ -1029,61 +933,4 @@ export class FeedCard {
   }
 
   private readonly onOver = (e: PointerEvent): void => this.rail.highlightFrom(e.target as HTMLElement);
-
-  private toggleCtx(key: string): void {
-    const item = this.item(key);
-    const row = this.rows.get(key);
-    const fold = item?.querySelector<HTMLElement>(".fd-ctx");
-    if (!item || !row || !fold) return;
-    const open = !this.ctxOpen.has(key);
-    // A recap card's messages are read in the open card: its detail links need the row open.
-    if (open && row.sources && !this.open.has(key)) this.toggleOpen(key);
-    if (open) this.ctxOpen.add(key); else this.ctxOpen.delete(key);
-    fold.classList.toggle("is-open", open);
-    fold.querySelector(".fd-ctx-t")?.setAttribute("aria-expanded", String(open));
-    if (open) {
-      this.patchCtx(key);
-      // A failed first read tries again each time the fold opens.
-      if (!this.ctx.get(key)?.loaded && row.contextKey) void this.loadCtx(key, false);
-    }
-    this.htmls.set(key, rowHtml(row, this.hctx()));
-  }
-
-  /** Reads the row's turn from the chat's transcript: the first read finds the message that started
-   *  it and 2 before it, each Show earlier steps back 2 more. */
-  private async loadCtx(key: string, more: boolean): Promise<void> {
-    const row = this.rows.get(key);
-    // Only this chat's own messages carry a key the transcript can find.
-    const sid = this.deps.sessionId();
-    if (!row || !sid || !row.contextKey) return;
-    const cur = this.ctx.get(key) ?? emptyCtx();
-    if (cur.loading) return;
-    const epoch = this.epoch;
-    this.ctx.set(key, { ...cur, loading: true });
-    if (!more) this.patchCtx(key);
-    try {
-      const page = await feedApi().context(sid, row.contextKey, more ? cur.earlier.length : 0, EARLIER_STEP);
-      if (epoch !== this.epoch) return;
-      this.ctx.set(key, mergeCtx(cur, page, !more));
-    } catch (err) {
-      if (epoch !== this.epoch) return;
-      console.warn("[feed] reading the context failed", err);
-      // Not "loaded": opening the fold again reads once more.
-      this.ctx.set(key, { ...cur, loading: false, failed: true });
-    }
-    this.patchCtx(key);
-    const now = this.rows.get(key);
-    // Joe has nothing earlier in this chat: the fold has nothing to hold, so it goes.
-    if (now && noContext(now, this.ctx.get(key))) this.item(key)?.querySelector(".fd-ctx")?.remove();
-    if (now) this.htmls.set(key, rowHtml(now, this.hctx()));
-  }
-
-  private patchCtx(key: string): void {
-    const row = this.rows.get(key);
-    const inner = this.item(key)?.querySelector<HTMLElement>(".fd-ctx-in");
-    if (!row || !inner) return;
-    inner.innerHTML = ctxBodyHtml(row, this.ctx.get(key), this.hctx());
-    // A quote is markdown: the transcript's passes (links, code) apply to it.
-    this.deps.decorate(inner);
-  }
 }

@@ -69,6 +69,12 @@ export interface FeedRow extends FeedCandidate {
   reason: string | null;
   /** Only a recap card: the messages it replaced, oldest first. */
   sources?: FeedSource[];
+  /** Only a topic card (topic-feed.ts), where `key` is the topic key, the node's identity: the key of the newest message it shows. */
+  headKey?: string;
+  /** The message keys Joe's marks are stored under: dismissing or restoring the card writes every one. */
+  memberKeys?: string[];
+  /** The standing messages of the topic, newest first (the head is one of them); empty for a card in History. */
+  members?: FeedRow[];
 }
 
 /** One message a recap card replaced, as the card keeps it: what it needs to be read and acted on
@@ -128,6 +134,8 @@ export interface FeedState {
   live: FeedRow[];
   /** Rows behind the eye (dismissed by hand or cleared by a rule), newest first. */
   hidden: FeedRow[];
+  /** The same messages as topic cards, one row per topic (topic-feed.ts): what the Feed draws while the `topicCards` flag is on. */
+  cards?: FeedState;
 }
 
 /** The eye never lists more than this many: it is a way back, not a history. */

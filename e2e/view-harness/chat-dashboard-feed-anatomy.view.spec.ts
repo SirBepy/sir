@@ -1,0 +1,177 @@
+// asserts: src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-card.ts, src/shared/chat/dashboard/topic-feed.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, fireEvent, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// The card anatomy every Feed row shares (PLAN-topic-cards.md round 3, frame q-anat.png), in a real
+// engine on desktop and on a phone: the kind mark, the title, one line of body, the empty visual slot
+// that takes no room, the time at the right edge, quiet actions. A hover moves nothing, the "N updates"
+// fold opens with a transition, and a card is one node across an update.
+
+const SEND = "mcp__cc_conductor__send_message";
+const STATUS = "mcp__cc_conductor__report_turn_status";
+const NOW = Date.now();
+
+let n = 0;
+const tool = (tool_name: string, input: Record<string, unknown>, at: number, id = `t${++n}`) => [
+  { type: "tool_use", tool_name, input, id, timestamp: at, parent_tool_use_id: null },
+  { type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: at },
+];
+const user = (text: string, at: number) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: at });
+
+/** Four kinds, and the answer topic twice (a turn apart) so its card carries one update. */
+const HISTORY = [
+  user("is the board id stored per project?", NOW - 600_000),
+  ...tool(SEND, { kind: "answer", verdict: "Yes, per project", text: "Each project keeps its own board id, so a second project never shares one." }, NOW - 590_000),
+  ...tool(STATUS, { status: "done" }, NOW - 589_000),
+  user("and the tunnel?", NOW - 400_000),
+  ...tool(SEND, { kind: "answer", verdict: "The tunnel is a separate row", text: "It has its own key." }, NOW - 390_000),
+  ...tool(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal." }, NOW - 380_000),
+  ...tool(SEND, { kind: "report", verdict: "Trello is in", tone: "good", text: "Trello works next to Shortcut and Linear.", done: ["Board id per project"] }, NOW - 370_000),
+  ...tool(SEND, { kind: "blocker", verdict: "Stuck on auth", tone: "bad", text: "No token for the board." }, NOW - 60_000),
+  // A report counts once the turn that sent it closed.
+  ...tool(STATUS, { status: "done" }, NOW - 59_000),
+];
+
+const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
+const card = (page: Page, topic: string) => feed(page).locator(`.fd-item[data-fd-item="${topic}"]`);
+
+test.describe("Feed card anatomy, desktop", () => {
+  const SESSION = sessionInstance();
+
+  async function open(page: Page): Promise<void> {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await installFeedMarks(page, {});
+    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await expect(feed(page).locator(".fd-row")).toHaveCount(4);
+    await expect(feed(page).locator(".fd-item.is-new")).toHaveCount(0);
+  }
+
+  test("every card draws the mark, the title, a clamped body and the time, and the empty slot takes no room", async ({ page }) => {
+    await open(page);
+    const rows = feed(page).locator(".fd-row");
+    for (let i = 0; i < 4; i++) {
+      const r = rows.nth(i);
+      await expect(r.locator(".fd-top > .fd-kind .ph")).toHaveCount(1);
+      await expect(r.locator(".fd-verdict")).toBeVisible();
+      await expect(r.locator(".fd-meta .fd-at")).toBeVisible();
+      await expect(r.locator(".fd-mid .fd-vis")).toHaveCount(1);
+      const slot = await r.locator(".fd-vis").boundingBox();
+      expect(slot === null || (slot.width === 0 && slot.height === 0)).toBe(true);
+      // The body is clamped to the two lines q-anat.png draws until the card is opened.
+      const lines = await r.locator(".fd-mid .fd-text").evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { overflow: cs.overflow, clamp: cs.getPropertyValue("-webkit-line-clamp") };
+      });
+      expect(lines.overflow).toBe("hidden");
+      expect(lines.clamp).toBe("2");
+    }
+    // No status word, no New dot, nothing but the kind mark, the title, the time and the actions in the top line.
+    await expect(feed(page).locator(".fd-new, .fd-dot, .fd-badge, .fd-status")).toHaveCount(0);
+    await expect(feed(page)).not.toContainText(/\b(Unread|Waiting|Pending)\b/);
+    await capture(page.locator("#session-pane"), "feed-anatomy-desktop");
+  });
+
+  test("a hover shifts no card, the actions fade in beside the time without moving it", async ({ page }) => {
+    await open(page);
+    const r = card(page, "own:blocker").locator(".fd-row");
+    const boxes = () => feed(page).locator(".fd-row").evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }));
+    const at = () => r.locator(".fd-at").evaluate((el) => el.getBoundingClientRect().right);
+    await page.mouse.move(5, 5);
+    const before = await boxes();
+    const atBefore = await at();
+    await r.hover();
+    await expect(r.locator(".fd-x")).toHaveCSS("opacity", "1");
+    expect(await boxes()).toEqual(before);
+    expect(Math.abs((await at()) - atBefore)).toBeLessThanOrEqual(0);
+    await capture(feed(page), "feed-anatomy-desktop-hover");
+  });
+
+  test("N updates is folded, opens with a transition and grows only that card", async ({ page }) => {
+    await open(page);
+    const c = card(page, "own:answer");
+    const t = c.locator(".fd-upd-t");
+    await expect(t).toHaveText("1 update");
+    const w = c.locator(".fd-upd-w");
+    const style = await w.evaluate((el) => { const cs = getComputedStyle(el); return { prop: cs.transitionProperty, dur: cs.transitionDuration }; });
+    expect(style.prop).toContain("grid-template-rows");
+    expect(parseFloat(style.dur)).toBeGreaterThan(0);
+    const closed = await w.evaluate((el) => el.getBoundingClientRect().height);
+    expect(closed).toBe(0);
+    const other = card(page, "own:blocker");
+    await page.mouse.move(5, 5);
+    const topBefore = await other.evaluate((el) => el.getBoundingClientRect().top);
+    await t.click();
+    await expect(c.locator(".fd-upd")).toHaveClass(/is-open/);
+    await expect(c.locator(".fd-o-v")).toHaveText(["Yes, per project"]);
+    await expect.poll(() => w.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(10);
+    // The card above it does not move; only what is under it travels.
+    expect(await other.evaluate((el) => el.getBoundingClientRect().top)).toBe(topBefore);
+    await capture(feed(page), "feed-anatomy-desktop-updates-open");
+    await t.click();
+    await expect(c.locator(".fd-upd")).not.toHaveClass(/is-open/);
+  });
+
+  test("a message landing on a topic patches its card: the same node, no entrance replayed", async ({ page }) => {
+    await open(page);
+    const handle = await card(page, "own:answer").elementHandle();
+    const blocker = await card(page, "own:blocker").elementHandle();
+    await expect(card(page, "own:answer").locator(".fd-upd-t")).toHaveText("1 update");
+    await fireEvent(page, `chat:${SESSION.session_id}`, tool(SEND, { kind: "answer", verdict: "Both are separate rows", text: "Each has its own key." }, Date.now()));
+    await expect(card(page, "own:answer").locator(".fd-verdict")).toHaveText("Both are separate rows");
+    await expect(card(page, "own:answer").locator(".fd-upd-t")).toHaveText("2 updates");
+    // The same nodes: the answer card was patched (and rose above the blocker), the blocker was not rebuilt.
+    expect(await handle!.evaluate((el, now) => el === now, await card(page, "own:answer").elementHandle())).toBe(true);
+    expect(await blocker!.evaluate((el, now) => el === now, await card(page, "own:blocker").elementHandle())).toBe(true);
+    const replays = await feed(page).evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => (a as CSSAnimation).animationName === "fd-in").length);
+    expect(replays).toBe(0);
+    await expect(feed(page).locator(".fd-item.is-new")).toHaveCount(0);
+  });
+});
+
+test.describe("Feed card anatomy, phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+
+  test("the same anatomy fits 390px: nothing overflows and the time stays at the right edge", async ({ page }) => {
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    const rows = page.locator("#session-pane .cdash-left .fd-row");
+    await expect(rows).toHaveCount(4);
+    await expect(page.locator("#session-pane .cdash-left .fd-item.is-new")).toHaveCount(0);
+    for (let i = 0; i < 4; i++) {
+      const r = rows.nth(i);
+      await expect(r.locator(".fd-top > .fd-kind .ph")).toHaveCount(1);
+      const geo = await r.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        const at = el.querySelector(".fd-at")!.getBoundingClientRect();
+        return { right: b.right, left: b.left, atRight: at.right, scroll: el.scrollWidth - el.clientWidth };
+      });
+      expect(geo.right).toBeLessThanOrEqual(390);
+      expect(geo.left).toBeGreaterThanOrEqual(0);
+      expect(geo.atRight).toBeLessThanOrEqual(geo.right);
+      expect(geo.scroll).toBeLessThanOrEqual(1);
+      const slot = await r.locator(".fd-vis").boundingBox();
+      expect(slot === null || slot.width === 0).toBe(true);
+    }
+    await capture(page.locator("#session-pane"), "feed-anatomy-phone");
+  });
+});

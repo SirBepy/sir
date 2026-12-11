@@ -258,3 +258,5 @@ test.describe("view-harness / AUQ reply slide on the phone", () => {
     await expect(active(page)).toHaveAttribute("data-panel", "-1");
   });
 });
+
+// Reviewed 2026-12-11 (a Feed row is one topic card with a kind mark, an empty visual slot and an N updates fold, drawn from the topic model): what this spec asserts is unchanged, run after it and passing.

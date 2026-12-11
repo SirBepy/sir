@@ -1,7 +1,9 @@
 // The Feed's markup (feed-card.ts owns the DOM and the behaviour). Pure string builders, so a
 // unit test can read a row without a document. Every chat mark goes through chatMenuAttr (the
 // right-click menu of the chat that wrote the row) and the model-and-effort words are never
-// drawn here: a row shows no names, kinds or avatars (docs/chat-dashboard-feed-spec.md, section 2).
+// drawn here: a row shows no names or avatars, and its kind is a small icon, never a word
+// (feed-card-anatomy.ts, docs/chat-dashboard-feed-spec.md, section 2). A row is a topic card: its
+// `data-fd-item` is the topic key and its `data-fd-key` the newest message's key.
 
 import { previewDocument } from "../permission-modal/option-preview-doc";
 import { inlineLocalImages } from "../permission-modal/option-preview-images";
@@ -15,6 +17,7 @@ import { dayLabel, isUnseenCleared, type FeedRow, type FeedSource } from "../../
 import { detailKey } from "../../../shared/chat/dashboard/feed-rail-model";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import type { FeedContextData, FeedContextMessage } from "./feed-api";
+import { kindMarkHtml, midHtml, updatesHtml } from "./feed-card-anatomy";
 
 /** What the Context fold has for one row, in memory only (one fetch per opened fold). */
 export interface FeedCtx {
@@ -47,6 +50,8 @@ export interface FeedHtmlCtx {
   sessionId: string | null;
   /** Keys of the open rows. */
   open: ReadonlySet<string>;
+  /** Keys of the cards whose "N updates" fold is open. */
+  updOpen?: ReadonlySet<string>;
   /** Keys whose Context fold is open. */
   ctxOpen: ReadonlySet<string>;
   ctx: ReadonlyMap<string, FeedCtx>;
@@ -88,6 +93,11 @@ export function rowVerdict(row: FeedRow): string {
 /** The row's message as one plain line, for the Reply strip. */
 export function rowSnippet(row: FeedRow): string {
   return plainOf(split(row).body);
+}
+
+/** The key of the list item a node sits in: a card's identity, which a click or a key press on any part of it names. */
+export function itemKeyOf(el: Element | null): string {
+  return el?.closest<HTMLElement>(".fd-item")?.dataset.fdItem ?? "";
 }
 
 const timeOf = (ms: number): string => (ms ? localTime(new Date(ms)) : "");
@@ -243,6 +253,16 @@ export function replyPictureHtml(row: FeedRow, chat: string | null): string {
   return `<div class="fd-pic"><div class="fd-pic-in"><iframe class="fd-pic-frame" sandbox="" tabindex="-1" aria-hidden="true" loading="lazy" srcdoc="${escapeHtml(doc)}"></iframe></div></div>`;
 }
 
+/** The card's other messages, newest first, each as it was written (its detail links read as plain words: only the newest message's open in the rail). */
+function updateEntriesHtml(row: FeedRow, h: FeedHtmlCtx): string {
+  return (row.members ?? []).filter((m) => m.key !== row.headKey).map((m) => {
+    const { verdict, body } = split(m);
+    const when = m.at ? `<time class="fd-at" title="${escapeHtml(new Date(m.at).toLocaleString())}">${escapeHtml(`${dayLabel(m.at, h.now)} ${timeOf(m.at)}`)}</time>` : "";
+    const text = body.trim() ? `<div class="fd-text fd-o-text">${linkDetails(renderMarkdown(body), { ...m, details: [] }, h.details)}</div>` : "";
+    return `<div class="fd-o"><div class="fd-o-top"><span class="fd-o-v">${escapeHtml(verdict)}</span>${when}</div>${text}</div>`;
+  }).join("");
+}
+
 /** One row. The edge colour is the kind; a row behind the eye loses it and says why. */
 export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const { verdict, body } = split(row);
@@ -266,9 +286,11 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const textHtml = body.trim()
     ? `<div class="fd-body"><div class="fd-text">${open ? linkDetails(renderMarkdown(body), row, h.details) : escapeHtml(plain)}</div></div>`
     : "";
-  return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.key)}" data-tone="${off ? "border" : row.tone}" data-kind="${row.kind}"${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
-    + `<div class="fd-top"><span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${reply}${act}</span></span></div>`
-    + `${textHtml}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${drafts}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}`
+  const tone = off ? "border" : row.tone;
+  // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
+  return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}"${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
+    + `<div class="fd-top">${kindMarkHtml(row.kind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${reply}${act}</span></span></div>`
+    + `${midHtml(textHtml)}${updatesHtml(row, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(row, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${drafts}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`
       + `<div class="fd-ctx-w"><div class="fd-ctx-in">${ctxOpen ? ctxBodyHtml(row, h.ctx.get(row.key), h) : ""}</div></div></div>`)
     + `</div></div>`;

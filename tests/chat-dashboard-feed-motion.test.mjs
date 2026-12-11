@@ -103,8 +103,10 @@ const today = () => [userEvent("go"), ...send("a", "answer", Date.now() - 3000),
 const twoDays = () => [userEvent("go"), ...send("a", "answer", Date.now() - DAY), ...send("b", "do_this", Date.now() - 2000), ...send("c", "blocker", Date.now() - 1000)];
 
 const list = (pane) => pane.querySelector(".fd-list");
-const item = (pane, key) => list(pane).querySelector(`:scope > [data-fd-item="${key}"]`);
-const order = (pane) => [...list(pane).children].map((el) => el.dataset.fdItem);
+// An item is a topic card, named by its topic; these tests name each by the message it shows (its row's data-fd-key), a day header by its own key.
+const nameOf = (el) => el.querySelector(":scope > .fd-row")?.dataset.fdKey ?? el.dataset?.fdItem;
+const item = (pane, key) => [...list(pane).children].find((el) => nameOf(el) === key) ?? null;
+const order = (pane) => [...list(pane).children].map(nameOf);
 const wait = (ms) => new Promise((res) => setTimeout(res, ms));
 async function ready(pane, n = 3) {
   await vi.waitFor(() => expect(pane.querySelectorAll(".fd-row")).toHaveLength(n), { timeout: 3000 });
@@ -121,8 +123,8 @@ function watchList(pane) {
   const log = [];
   const obs = new MutationObserver((recs) => {
     for (const r of recs) {
-      r.removedNodes.forEach((n) => log.push(`-${n.dataset?.fdItem}`));
-      r.addedNodes.forEach((n) => log.push(`+${n.dataset?.fdItem}`));
+      r.removedNodes.forEach((n) => log.push(`-${nameOf(n)}`));
+      r.addedNodes.forEach((n) => log.push(`+${nameOf(n)}`));
     }
   });
   obs.observe(list(pane), { childList: true });
