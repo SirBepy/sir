@@ -267,10 +267,13 @@ mod tests {
     #[test]
     fn best_overlap_wins_and_a_tie_goes_to_the_newest() {
         let q = "Should the daemon refuse the repeat ask in src/daemon/hooks_server/question.rs for pc-1968?";
-        let weaker = cand("D8", "pc-1968: should the daemon refuse a repeat ask? Also unrelated words about colours and fonts.");
+        let weaker = cand("D8", &format!("{q} Plus extra words about colours, fonts and spacing."));
         let same_old = cand("D9", q);
         let same_new = cand("D10", q);
-        assert_eq!(find_repeat(q, &[same_old, weaker.clone_for_test(), same_new]).unwrap().id, "D10");
+        assert_eq!(find_repeat(q, &[same_old.clone_for_test(), same_new, weaker.clone_for_test()]).unwrap().id, "D10");
+        // The weaker one is a real match with a lower score, so it is the ranking that excludes it.
+        let low = find_repeat(q, &[weaker]).expect("weaker still matches alone");
+        assert!(low.score < 1.0 && low.id == "D8");
     }
 
     impl Candidate {
@@ -282,7 +285,7 @@ mod tests {
     #[test]
     fn shared_url_is_an_anchor_and_open_card_has_no_answer() {
         let old = Candidate { id: "card-1".into(), question: "Is https://example.com/docs/api the right place to link for the biller guide?".into(), answer: None, who: "s".into() };
-        let hit = find_repeat("Should the biller guide link to https://example.com/docs/api, is that the right place?", &[old]).expect("repeat");
+        let hit = find_repeat("Should the biller guide link to the right place, https://example.com/docs/api?", &[old]).expect("repeat");
         assert_eq!(hit.answer, None);
         assert_eq!(hit.shared_anchors, vec!["url:https://example.com/docs/api".to_string()]);
     }
