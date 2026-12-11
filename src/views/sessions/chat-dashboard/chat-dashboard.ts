@@ -20,6 +20,8 @@ import { StatusIcon } from "./status-icon";
 import { ChatSheet } from "./chat-sheet";
 import { SheetNowLine } from "./sheet-now-line";
 import { SubRows } from "./sub-rows";
+import { SubSplit } from "./sub-split";
+import { CHAT_KIND_INFO, guessKind } from "../../../shared/chat/chat-kinds";
 import type { DashboardRows } from "../../../shared/chat/dashboard/history-prefix";
 import { handleAttachmentClick, handleCopyClick, handlePastedLogClick, handleSlashClick, handleTableFullscreen } from "../../../shared/chat/chat-click-handlers";
 import { createHandleBlockImageClick } from "../../../shared/chat/chat-renderer-click-handlers";
@@ -124,6 +126,8 @@ export class ChatDashboard {
   private nowLine: SheetNowLine | null = null;
   /** The "Started sub" rows the open sheet draws in the transcript (sub-rows.ts). */
   private subRows: SubRows | null = null;
+  /** The sub pane beside the open sheet and the click that opens it (sub-split.ts). */
+  private subSplit: SubSplit | null = null;
   /** How many subs run right now: the phone's tab counts them. */
   private subsWorking = 0;
   private wasBusy = false;
@@ -820,6 +824,8 @@ export class ChatDashboard {
     if (!on) {
       this.nowLine?.dispose();
       this.nowLine = null;
+      this.subSplit?.dispose();
+      this.subSplit = null;
       this.sheet?.dispose();
       this.sheet = null;
       this.statusIcon?.dispose();
@@ -842,8 +848,10 @@ export class ChatDashboard {
           this.statusIcon?.setOpen(open);
           this.nowLine?.setOpen(open);
         },
+        onSplit: (open) => this.subSplit?.onSplit(open),
       });
     }
+    if (!this.subSplit && this.sheet) this.subSplit = this.newSubSplit(this.sheet);
     if (!this.nowLine && this.sheet && this.bar) {
       const bar = this.bar;
       this.nowLine = new SheetNowLine({ host: this.sheet.nowHost, bar, sendHome: () => this.sendBarHome(), whenShut: (fn) => this.sheet!.whenShut(fn) });
@@ -866,6 +874,24 @@ export class ChatDashboard {
     }
     this.subRows ??= new SubRows({ renderer: this.renderer, mainId: () => this.renderer.sessionId ?? null, hover: this.features.hoverOf });
     this.subRows.sync(subs);
+    this.subSplit?.sync(subs);
+  }
+
+  /** The sub pane's own wiring; the pane never draws the main chat's data. */
+  private newSubSplit(sheet: ChatSheet): SubSplit {
+    return new SubSplit({
+      host: this.el,
+      sheet,
+      rows: () => this.subRows,
+      mainId: () => this.renderer.sessionId ?? null,
+      instance: (id) => state.sessions.find((x) => x.session_id === id),
+      cwd: () => this.renderer.paginator.cwdHint ?? null,
+      kindIcon: (sub) => CHAT_KIND_INFO[this.subKinds.kinds.get(sub.id) ?? guessKind(sub.name)].icon,
+      answer: (subId, cardId) => void reopenQuestionCard(subId, cardId),
+      openSub: (subId) => {
+        void import("../active-session").then(({ subchatNavFor }) => subchatNavFor(this.pane).open(subId));
+      },
+    });
   }
 
   /** Focus is in this dashboard, or nowhere in particular. */
@@ -1072,6 +1098,8 @@ export class ChatDashboard {
     this.phone?.dispose();
     this.idleEl?.remove();
     this.idleEl = null;
+    this.subSplit?.dispose();
+    this.subSplit = null;
     this.subRows?.dispose();
     this.subRows = null;
     this.sheet?.dispose();

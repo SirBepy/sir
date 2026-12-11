@@ -1,0 +1,261 @@
+/* The sub pane beside the open chat sheet (sub-pane.ts). Values are the drawn page's
+   (desktop-sub-split `.subp`, `.sh`) and the sub's message box of desktop-open-items section 4.
+   The pane is a sibling of the sheet's panel inside the dock: it must not be clipped by the panel's
+   reveal, and it slides in 24px with an 80ms delay once the sheet has begun to narrow. */
+
+.cs-sub {
+  position: absolute;
+  top: 0;
+  right: 0;
+  /* The frame runs down to the message row's foot, so the sub's box sits level with the chat's own. */
+  bottom: calc(-1 * var(--cs-row-h, 46px));
+  left: calc(var(--cs-main-w) + 10px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-background);
+  box-shadow: 0 -12px 36px rgb(0 0 0 / 0.45);
+  overflow: hidden;
+  opacity: 0;
+  translate: 24px 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--motion-base) ease, translate var(--motion-base) var(--motion-ease), visibility 0s linear var(--motion-base);
+}
+.cs-dock[data-open][data-split] .cs-sub {
+  opacity: 1;
+  translate: 0 0;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--motion-base) ease 80ms, translate var(--motion-slow) var(--motion-ease) 80ms, visibility 0s;
+}
+
+.sbp-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: 12.5px;
+}
+.sbp-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  transition: opacity 100ms ease;
+}
+.sbp-kind {
+  flex: none;
+  font-size: 15px;
+  color: var(--color-text-muted);
+}
+.sbp-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sbp-state {
+  flex: none;
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+.sbp-state[data-st="working"] {
+  color: var(--color-primary);
+}
+.sbp-state[data-st="asking"] {
+  color: var(--color-warning);
+}
+.sbp-state[data-st="finished"] {
+  color: var(--st-done);
+}
+.sbp-r {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.sbp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease;
+}
+.sbp-x {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+@media (hover: hover) {
+  .sbp-btn:hover {
+    background: var(--color-surface-alt);
+  }
+  .sbp-x:hover {
+    background: var(--color-surface-alt);
+    color: var(--color-text);
+  }
+}
+.sbp-btn:active,
+.sbp-x:active {
+  background: var(--color-surface-alt);
+}
+.sbp-btn:focus-visible,
+.sbp-x:focus-visible,
+.sbp-stop:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Everything under the head: the transcript, the status line and the box fade together on a switch. */
+.sbp-swap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  transition: opacity 100ms ease;
+}
+.cs-sub[data-swap] :is(.sbp-swap, .sbp-id) {
+  opacity: 0;
+}
+
+.sbp-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 0 12px;
+}
+/* The transcript's own scroller (features-card.css .pf-msgs) at the pane's width. */
+.sbp-body .pf-msgs {
+  padding: 10px 12px 8px 0;
+  justify-content: flex-end;
+}
+
+/* The sub's own status line, the drawn `.now` row. */
+.sbp-now {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 6px 0 8px;
+  border-top: 1px dashed var(--color-border);
+  font-size: 12px;
+  color: var(--color-text);
+  font-weight: 500;
+}
+.sbp-now[hidden] {
+  display: none;
+}
+.sbp-ic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+  font-size: 15px;
+  color: var(--color-text-muted);
+}
+.sbp-now[data-st="working"] .sbp-ic {
+  color: color-mix(in srgb, var(--color-primary) 35%, var(--color-surface));
+}
+.sbp-ic[data-g]::after {
+  content: attr(data-g);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-primary);
+  -webkit-mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
+  mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
+  animation: cs-turn 1.1s linear infinite;
+}
+.sbp-now-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sbp-stop {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-danger);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+.sbp-stop[hidden] {
+  display: none;
+}
+.sbp-stop::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+@media (hover: hover) {
+  .sbp-stop:hover {
+    background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+  }
+}
+.sbp-stop:active {
+  background: color-mix(in srgb, var(--color-danger) 26%, transparent);
+}
+
+/* The sub's message box: the app's own Composer (sub-composer.ts), laid out like the chat's. */
+.sbp-box {
+  flex: none;
+  padding: 6px 8px 8px;
+}
+.sbp-box .sbp-msg {
+  gap: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-sub {
+    translate: 0 0;
+    transition: opacity var(--motion-base) ease, visibility 0s linear var(--motion-base);
+  }
+  .cs-dock[data-open][data-split] .cs-sub {
+    transition: opacity var(--motion-base) ease 80ms, visibility 0s;
+  }
+  .sbp-ic[data-g]::after {
+    animation: none;
+  }
+}

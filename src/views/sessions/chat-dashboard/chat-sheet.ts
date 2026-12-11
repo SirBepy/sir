@@ -25,10 +25,19 @@ export interface ChatSheetDeps {
   yieldEscape?: () => boolean;
   /** Called after every open or close, for the icon's chevron. */
   onChange: (open: boolean) => void;
+  /** Called when the split opens or shuts (the pane beside the sheet), whichever way it happened. */
+  onSplit?: (open: boolean) => void;
 }
 
 /** Set on the pane while the sheet is up: the message box squares its top corners to join it. */
 export const SHEET_OPEN_ATTR = "data-sheet-open";
+/** Set on the pane while the sheet is split: the message box narrows to the chat's half. */
+export const SHEET_SPLIT_ATTR = "data-sheet-split";
+/** The split needs this much room in the dashboard (decided in PLAN-desktop-chat.md: under it the
+ *  click opens the sub the old way). */
+export const SPLIT_MIN_WIDTH = 900;
+/** How long the split's layout transition runs; the pinned bottom and the dock's edges follow it. */
+const SPLIT_MS = 340;
 
 export class ChatSheet {
   private readonly dock: HTMLElement;
@@ -36,10 +45,18 @@ export class ChatSheet {
   private readonly scrim: HTMLElement;
   /** The foot of the panel, under the transcript: the status line lives here (sheet-now-line.ts). */
   readonly nowHost: HTMLElement;
+  /** The sub pane's slot, beside the panel (sub-pane.ts). Not inside the panel: the panel's reveal clips it. */
+  readonly subHost: HTMLElement;
   private sizes: ResizeObserver | null = null;
   private watched: Element | null = null;
   private frame = 0;
   private opened = false;
+  private split = false;
+  /** Until this time the row is moving (the box narrows with the split), so its edges say nothing about the dock. */
+  private settlingUntil = 0;
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** While the split's transition runs the transcript is held at its newest message if it was there. */
+  private holdPinUntil = 0;
   private disposed = false;
 
   /** A question card covers the message box (and with it the icon), so the sheet gives way to it. */
@@ -68,6 +85,10 @@ export class ChatSheet {
     this.nowHost = document.createElement("div");
     this.nowHost.className = "cs-now";
     this.panel.appendChild(this.nowHost);
+    this.subHost = document.createElement("div");
+    this.subHost.className = "cs-sub";
+    this.subHost.setAttribute("inert", "");
+    this.dock.appendChild(this.subHost);
     this.scrim.addEventListener("click", this.onScrim);
     window.addEventListener(ACTIVE_QUESTION_EVENT, this.onQuestion);
     document.addEventListener("keydown", this.onKey, true);
@@ -129,8 +150,49 @@ export class ChatSheet {
     this.deps.onChange(true);
   }
 
+  get isSplit(): boolean {
+    return this.split;
+  }
+
+  /** True when the dashboard is wide enough to carry the pane beside the sheet. */
+  canSplit(): boolean {
+    return this.deps.host.getBoundingClientRect().width >= SPLIT_MIN_WIDTH;
+  }
+
+  /** Narrows the sheet to the left and slides the sub pane in beside it (or the way back). The chat's
+   *  transcript keeps its newest message in view while it narrows, and the message box narrows with it. */
+  setSplit(on: boolean): void {
+    if (this.disposed || on === this.split || (on && !this.opened)) return;
+    this.split = on;
+    const m = this.deps.messages;
+    const pinned = m.scrollHeight - m.scrollTop - m.clientHeight < 40;
+    // Freeze the dock's edges before the row starts to move: its rect is the unsplit one right now.
+    this.relayout();
+    this.settlingUntil = Date.now() + SPLIT_MS;
+    this.holdPinUntil = this.settlingUntil;
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = null;
+      this.relayout();
+    }, SPLIT_MS);
+    this.dock.toggleAttribute("data-split", on);
+    this.deps.pane.toggleAttribute(SHEET_SPLIT_ATTR, on);
+    if (on) this.subHost.removeAttribute("inert");
+    else this.subHost.setAttribute("inert", "");
+    if (pinned) {
+      const hold = (): void => {
+        if (this.disposed || Date.now() > this.holdPinUntil) return;
+        this.pin();
+        requestAnimationFrame(hold);
+      };
+      requestAnimationFrame(hold);
+    }
+    this.deps.onSplit?.(on);
+  }
+
   close(): void {
     if (!this.opened) return;
+    this.setSplit(false);
     this.opened = false;
     cancelAnimationFrame(this.frame);
     // Focus inside the panel would be dropped by `inert`; the draft box gets it instead.
@@ -159,7 +221,9 @@ export class ChatSheet {
     if (e.key !== "Escape" || e.isComposing || !this.opened || this.escapeIsElsewhere(e)) return;
     e.stopPropagation();
     e.preventDefault();
-    this.close();
+    // The sub pane gives way first (the plan list, when the step line lands, before that).
+    if (this.split) this.setSplit(false);
+    else this.close();
   };
 
   private escapeIsElsewhere(e: KeyboardEvent): boolean {
@@ -198,14 +262,22 @@ export class ChatSheet {
     const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
     const s = this.dock.style;
     // Literal names: scripts/check-css-vars.mjs finds a JS-set variable by its setProperty call.
-    if (s.getPropertyValue("--cs-left") !== px(r.left - h.left)) s.setProperty("--cs-left", px(r.left - h.left));
-    if (s.getPropertyValue("--cs-right") !== px(h.right - r.right)) s.setProperty("--cs-right", px(h.right - r.right));
+    // The split moves the row (the box narrows to the chat's half) and the dock's own split edges are
+    // fixed in css, so while it is split or settling the row's sides are not read: the unsplit ones stay.
+    if (!this.split && Date.now() >= this.settlingUntil) {
+      if (s.getPropertyValue("--cs-left") !== px(r.left - h.left)) s.setProperty("--cs-left", px(r.left - h.left));
+      if (s.getPropertyValue("--cs-right") !== px(h.right - r.right)) s.setProperty("--cs-right", px(h.right - r.right));
+    }
     if (s.getPropertyValue("--cs-join") !== px(h.bottom - r.top)) s.setProperty("--cs-join", px(h.bottom - r.top));
+    // The sub pane's frame runs down to the row's foot.
+    if (s.getPropertyValue("--cs-row-h") !== px(r.height)) s.setProperty("--cs-row-h", px(r.height));
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.deps.pane.removeAttribute(SHEET_SPLIT_ATTR);
     cancelAnimationFrame(this.frame);
     this.sizes?.disconnect();
     this.sizes = null;

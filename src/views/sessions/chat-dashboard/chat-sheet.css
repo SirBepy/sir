@@ -24,6 +24,8 @@
 /* The dock's edges are the message row's (set by chat-sheet.ts), so the sheet's frame and the box
    read as one piece. Before the composer has mounted, the row's own centred column stands in. */
 .cs-dock {
+  /* The chat's half while the sub pane is beside it (the drawn split: sheet 760 to 500, dock to 12px). */
+  --cs-main-w: 500px;
   position: absolute;
   z-index: 41;
   top: 10px;
@@ -31,12 +33,20 @@
   right: var(--cs-right, max(18px, calc((100% - 900px) / 2 + 6px)));
   bottom: var(--cs-join, -20px);
   pointer-events: none;
+  transition: left var(--motion-slow) var(--motion-ease), right var(--motion-slow) var(--motion-ease);
+}
+.cs-dock[data-split] {
+  left: 12px;
+  right: 12px;
 }
 
 /* Laid out at full size always (the transcript renderer measures it); `clip-path` hides it. */
 .cs-panel {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -50,14 +60,17 @@
   visibility: hidden;
   /* The close curve is the drawn one, an ease-in on purpose: Joe approved that exact motion. `visibility`
      flips after the exit so nothing in a shut sheet is reachable. */
-  transition: clip-path var(--motion-base) cubic-bezier(0.4, 0, 1, 1), visibility 0s linear var(--motion-base);
+  transition: clip-path var(--motion-base) cubic-bezier(0.4, 0, 1, 1), visibility 0s linear var(--motion-base), width var(--motion-slow) var(--motion-ease);
   pointer-events: none;
 }
 .cs-dock[data-open] .cs-panel {
   clip-path: inset(0 0 0 0 round 12px 12px 0 0);
   visibility: visible;
-  transition: clip-path var(--motion-slow) var(--motion-ease), visibility 0s;
+  transition: clip-path var(--motion-slow) var(--motion-ease), visibility 0s, width var(--motion-slow) var(--motion-ease);
   pointer-events: auto;
+}
+.cs-dock[data-split] .cs-panel {
+  width: var(--cs-main-w);
 }
 
 /* The transcript keeps the app's own message styles; only its column padding is the sheet's. */
@@ -75,6 +88,15 @@
 .session-pane[data-chat-sheet][data-sheet-open] .composer-shell .composer-input-wrap {
   border-radius: 0 0 6px 6px;
   transition: box-shadow 0.15s, border-radius var(--motion-fast) ease;
+}
+
+/* The split: the message box narrows to the chat's half with the sheet and keeps its left edge on it. */
+.session-pane[data-chat-sheet] .composer-shell {
+  transition: margin var(--motion-slow) var(--motion-ease);
+}
+.session-pane[data-chat-sheet][data-sheet-split] .composer-shell {
+  margin-left: 12px;
+  margin-right: calc(100% - 12px - 500px);
 }
 
 /* Reduced motion: no travel, a fade of the same length. */

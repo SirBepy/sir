@@ -73,7 +73,7 @@ export function glyphFor(kind: SubCardKind): string {
   }
 }
 
-const STATE_WORD: Record<SubCardKind, string> = {
+export const STATE_WORD: Record<SubCardKind, string> = {
   finished: "finished", working: "working", asking: "asking you", queued: "queued",
   waiting: "waiting", paused: "paused", limited: "limited", stopped: "stopped",
 };

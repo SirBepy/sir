@@ -143,3 +143,4 @@ test.describe("chat sheet / Started sub rows", () => {
     await expect(page.locator("#session-pane .submark")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-11: round 5 sub split touched chat-dashboard.ts, chat-sheet.* and sub-rows.ts; this spec's contract is unchanged.
