@@ -150,3 +150,5 @@ test("no favourites set means no strip at all", async ({ page }) => {
   await page.keyboard.up("Shift");
   await page.keyboard.up("Control");
 });
+
+// Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).

@@ -262,8 +262,8 @@ export function wireStaticListeners(
       void startNewSession(pane);
       if (isRemote()) headsUi.open = false;
     } else if (control.dataset.headsChats) {
-      // Chats is the page the bar stands on: a tap puts the fanned stack away, back onto the open chat.
-      if (!listEl.dataset.fan) return true;
+      // Chats is the page the bar stands on: a tap puts the stack away, back onto the open chat.
+      // A chat with no head in the stack has no fold (no data-fan), and the tap still closes it.
       headsUi.open = false;
       headsUi.showHidden = false;
     } else if (control.dataset.headsToggle) headsUi.open = !headsUi.open;

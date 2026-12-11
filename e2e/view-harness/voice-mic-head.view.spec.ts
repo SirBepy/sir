@@ -112,3 +112,5 @@ test("no mic head without the app's bridge or on an older bridge", async ({ page
   await mountSessionsList(older, chats, { is_daemon_connected: true });
   await expect(older.locator("#sessions-list li.chat-head-voice")).toHaveCount(0);
 });
+
+// Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).

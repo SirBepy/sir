@@ -91,3 +91,5 @@ test("the palette flips the open chat between Dashboard and Messages in place", 
   await expect(dash(page)).toBeVisible();
   await expect(transcript(page)).toBeHidden();
 });
+
+// Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).

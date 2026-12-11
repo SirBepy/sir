@@ -263,3 +263,5 @@ test.describe("view-harness / the phone's folded head stack", () => {
     expect(await heads(page).first().getAttribute("data-session-id")).toBe("b");
   });
 });
+
+// Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).

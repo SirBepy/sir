@@ -90,3 +90,5 @@ test("a reshuffled badge number doesn't replay the entrance while Ctrl stays hel
   await page.keyboard.up("Control");
   await expect(list).not.toHaveClass(/kbd-hint-active/);
 });
+
+// Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).

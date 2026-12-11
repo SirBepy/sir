@@ -145,17 +145,20 @@ export class ModelEffortPopover {
     };
     // Only the newest pick may undo itself: an older one failing late must not repaint over it.
     let latest = 0;
+    // The last value the session confirmed. A failed pick returns here, not to the pick before
+    // it: that one may have failed too, and the head must not keep showing it as chosen.
+    let saved = committed;
     const pick = (i: number): void => {
       const next = options[i];
       if (next === undefined || i === committed) return;
-      const before = committed;
       const mine = ++latest;
       paint(i);
       committed = i;
       void commitChoice(next, cfg).then((ok) => {
-        if (ok || mine !== latest) return;
-        committed = before;
-        paint(before);
+        if (ok) { saved = i; return; }
+        if (mine !== latest) return;
+        committed = saved;
+        paint(saved);
       });
     };
     buttons.forEach((b, i) => b.addEventListener("click", () => pick(i)));
@@ -173,6 +176,7 @@ export class ModelEffortPopover {
       const i = options.indexOf(keyOf(v) as T);
       if (i < 0 || i === committed) return;
       committed = i;
+      saved = i;
       paint(i);
     };
   }

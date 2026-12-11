@@ -200,3 +200,5 @@ test.describe("view-harness / chat heads wrap instead of scrolling", () => {
     expect(columns).toBe(1);
   });
 });
+
+// Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).

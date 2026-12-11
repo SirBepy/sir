@@ -148,3 +148,5 @@ test.describe("view-harness / chat heads toggle on the phone", () => {
     await expect(head(page, "a")).toBeVisible();
   });
 });
+
+// Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).

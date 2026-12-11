@@ -201,3 +201,5 @@ test.describe("view-harness / the phone's chat sheet", () => {
     await expect(page.locator(".view-settings, #view-settings").first()).toBeVisible();
   });
 });
+
+// Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
