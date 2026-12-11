@@ -23,6 +23,9 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+mod pairing;
+pub use pairing::*;
+
 /// The most entries kept for one machine. A sub that talks all through a long
 /// outage must not grow the file without end; the oldest entry goes first.
 pub const MAX_PER_MACHINE: usize = 500;
@@ -185,75 +188,6 @@ fn settle_at(path: &Path, id: &str, delivered: bool) -> std::io::Result<()> {
         c.entries[at].attempts = c.entries[at].attempts.saturating_add(1);
     }
     write_at(path, &c)
-}
-
-/// Whether the machines registry still pairs a machine an entry waits for.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub enum Pairing {
-    Paired,
-    /// The registry file was read cleanly and holds no such peer: nothing will ever carry its entries.
-    Absent,
-    /// The registry file could not be read (locked, damaged): it says nothing about the machine.
-    Unknown,
-}
-
-/// The pairing of `machine_id`. The in-memory registry answers `Paired`; for a machine it does not
-/// hold, the registry file has to say so too, because the registry falls back to an empty list when its
-/// file cannot be read, and an unreadable file must not read as "everything was unpaired".
-pub fn pairing_of(registry: &crate::daemon::machines::MachineRegistry, machine_id: &str) -> Pairing {
-    if registry.peer(machine_id).is_some() {
-        return Pairing::Paired;
-    }
-    // A registry that lost its list to a damaged file rewrites it clean, and without this the
-    // rewritten file would "prove" every earlier pairing gone.
-    if !registry.loaded_clean() {
-        return Pairing::Unknown;
-    }
-    let suffix = crate::daemon::instance::instance_suffix();
-    let file = registry.app_data().join(format!("machines{suffix}.json"));
-    let listed = match std::fs::read_to_string(&file) {
-        Ok(raw) => match serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) {
-            // A registry file is an object whose `peers` is a list or missing (the registry's serde
-            // default is empty); any other shape is one `MachineRegistry::load` would not read either.
-            Ok(Value::Object(file)) => match file.get("peers") {
-                None => false,
-                Some(Value::Array(peers)) => peers.iter().any(|p| p.get("machine_id").and_then(Value::as_str) == Some(machine_id)),
-                Some(_) => return Pairing::Unknown,
-            },
-            _ => return Pairing::Unknown,
-        },
-        // No registry file yet: nobody is paired.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        Err(_) => return Pairing::Unknown,
-    };
-    // Listed in the file but not held in memory: the two disagree, which proves nothing.
-    if listed {
-        Pairing::Unknown
-    } else {
-        Pairing::Absent
-    }
-}
-
-/// Drops what waits for a machine that is no longer paired: all of it when the registry says so
-/// ([`Pairing::Absent`]), only entries older than [`MAX_UNVERIFIED_AGE_DAYS`] when it could not say
-/// ([`Pairing::Unknown`]), nothing for a paired machine. The event numbers stay, so a number is
-/// still never reused. Returns how many entries went.
-fn prune_unpaired_at(path: &Path, machine_id: &str, pairing: Pairing, now: chrono::DateTime<chrono::Utc>) -> std::io::Result<usize> {
-    if pairing == Pairing::Paired {
-        return Ok(0);
-    }
-    let mut c = try_read_at(path)?;
-    let before = c.entries.len();
-    let too_old = |e: &Entry| {
-        chrono::DateTime::parse_from_rfc3339(&e.created_at).is_ok_and(|t| now.signed_duration_since(t) > chrono::Duration::days(MAX_UNVERIFIED_AGE_DAYS))
-    };
-    c.entries.retain(|e| e.machine_id != machine_id || (pairing == Pairing::Unknown && !too_old(e)));
-    let dropped = before - c.entries.len();
-    if dropped > 0 {
-        write_at(path, &c)?;
-        log::warn!("subchats: dropped {dropped} queued call(s) for {machine_id}, which is not paired any more ({pairing:?})");
-    }
-    Ok(dropped)
 }
 
 /// Leaves an entry as it is: the link was down, which says nothing about the entry.

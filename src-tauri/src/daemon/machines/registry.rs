@@ -327,6 +327,23 @@ impl MachineRegistry {
         !self.unread && damaged_at.map_or(true, |at| now_secs().saturating_sub(at) > remembered)
     }
 
+    /// Whether the registry FILE lists `machine_id`, read fresh from disk. `None` when
+    /// the file cannot say: unreadable, not JSON, or a shape `load` would not read either
+    /// (an object whose `peers` is a list or missing). A missing file lists nobody.
+    pub fn file_lists_peer(&self, machine_id: &str) -> Option<bool> {
+        let raw = match std::fs::read_to_string(registry_path(&self.app_data)) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(false),
+            Err(_) => return None,
+        };
+        let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) else { return None };
+        match file.get("peers") {
+            None => Some(false),
+            Some(serde_json::Value::Array(peers)) => Some(peers.iter().any(|p| p.get("machine_id").and_then(serde_json::Value::as_str) == Some(machine_id))),
+            Some(_) => None,
+        }
+    }
+
     pub fn self_machine(&self) -> Option<SelfMachine> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).self_.clone()
     }
