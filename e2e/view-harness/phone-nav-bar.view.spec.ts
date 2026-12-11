@@ -82,6 +82,31 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     await expect(bar(page).locator("[data-bar]:visible")).toHaveCount(4);
   });
 
+  test("in the Android app the bar has five places, the recorder second, and it opens the recorder", async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __recorderOpened: number }).__recorderOpened = 0;
+      (window as unknown as { ConductorVoice: unknown }).ConductorVoice = {
+        openRecorder: () => { (window as unknown as { __recorderOpened: number }).__recorderOpened++; return '{"ok":true}'; },
+        state: () => '{"status":"idle"}',
+      };
+    });
+    await mountViewPhone(page, { view: "dashboard", invoke: INVOKE });
+    await settled(page, true);
+    const places = bar(page).locator("[data-bar]:visible");
+    await expect(places).toHaveCount(5);
+    expect(await places.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar))).toEqual(["chats", "voice", "dash", "jarvis", "settings"]);
+    await shot(page, "phone-nav-dashboard-five-tabs");
+    await bar(page).locator('[data-bar="voice"]').tap();
+    expect(await page.evaluate(() => (window as unknown as { __recorderOpened: number }).__recorderOpened)).toBe(1);
+    await go(page, "settings");
+    await settled(page, true);
+    await expect(places).toHaveCount(5);
+    await shot(page, "phone-nav-settings-five-tabs");
+    await go(page, "sessions");
+    await settled(page, true);
+    await shot(page, "phone-nav-chats-list-five-tabs");
+  });
+
   test("no screen has a burger, and no side menu exists", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
     await expect(page.locator(".view-sessions")).toBeVisible();
