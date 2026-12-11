@@ -347,3 +347,5 @@ test.describe("chat dashboard Feed blockers", () => {
 // Reviewed 2026-12-11 (the phone draws no latest-message strip, and its Settings row is gone): what this spec asserts is unchanged, run after it and passing.
 
 // Rechecked 2026-12-11 for the topic model round (feedCandidates and splitFeed extracted from deriveFeed and buildFeed, behaviour unchanged).
+
+// Topic cards round 4: the ten kinds (topic-kind.ts) changed the kind mark; this spec's contract still holds.

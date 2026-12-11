@@ -181,6 +181,20 @@
 .fd-dcard[data-tone="success"] { --fd-tone: var(--color-success); }
 .fd-row[data-tone="border"],
 .fd-dcard[data-tone="border"] { --fd-tone: var(--color-border); }
+/* The ten kinds (q3-kinds-fade.png): what needs Joe wears the amber edge, news keeps its own tone, and a card
+   that waits on someone else or reminds him is quiet grey. A card in History (is-off) keeps its grey edge. */
+.fd-row:not(.is-off):is([data-topic-kind="yes_no"], [data-topic-kind="question"], [data-topic-kind="draft"], [data-topic-kind="look"]) {
+  --fd-tone: var(--color-warning);
+}
+.fd-row:not(.is-off):is([data-topic-kind="waiting"], [data-topic-kind="reminder"]) {
+  --fd-tone: var(--color-border);
+}
+.fd-row[data-topic-kind="yes_no"] .fd-kind,
+.fd-row[data-topic-kind="question"] .fd-kind,
+.fd-row[data-topic-kind="draft"] .fd-kind,
+.fd-row[data-topic-kind="look"] .fd-kind { --fd-mark: var(--color-warning); }
+.fd-row[data-topic-kind="waiting"] .fd-kind,
+.fd-row[data-topic-kind="reminder"] .fd-kind { --fd-mark: var(--color-text-muted); }
 /* The row a hovered detail card (or its link) belongs to. */
 .fd-row.is-hl {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--fd-tone) 60%, transparent);

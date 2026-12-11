@@ -6,6 +6,7 @@
 // dismissals and says which rows are live and which sit behind the eye.
 
 import type { ChatDetail } from "../chat-details";
+import type { TopicKind } from "./topic-kind";
 
 /** The kind's edge colour, as a theme token name (feed-card.css maps each to `--color-*`). */
 export type FeedTone = "primary" | "danger" | "border" | "warning" | "success";
@@ -73,6 +74,8 @@ export interface FeedRow extends FeedCandidate {
   headKey?: string;
   /** The message keys Joe's marks are stored under: dismissing or restoring the card writes every one. */
   memberKeys?: string[];
+  /** Only a topic card: which of the ten kinds it is (topic-kind.ts). The row's `kind` stays what the message was. */
+  topicKind?: TopicKind;
   /** The standing messages of the topic, newest first (the head is one of them); empty for a card in History. */
   members?: FeedRow[];
 }

@@ -175,3 +175,5 @@ test.describe("Feed card anatomy, phone", () => {
     await capture(page.locator("#session-pane"), "feed-anatomy-phone");
   });
 });
+
+// Topic cards round 4: the ten kinds (topic-kind.ts) changed the kind mark; this spec's contract still holds.

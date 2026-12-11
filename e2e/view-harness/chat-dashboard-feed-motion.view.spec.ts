@@ -198,3 +198,5 @@ test("reduced motion fades the row and moves nothing sideways", async ({ page })
   expect(mid.heightNow).toBeCloseTo(mid.heightBefore, 0);
   await release(page);
 });
+
+// Topic cards round 4: the ten kinds (topic-kind.ts) changed the kind mark; this spec's contract still holds.

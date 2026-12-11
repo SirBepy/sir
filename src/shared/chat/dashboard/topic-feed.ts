@@ -33,6 +33,7 @@ function cardRow(card: TopicCard): FeedRow {
     ...card.head,
     key: card.key,
     headKey: card.head.key,
+    topicKind: card.topicKind,
     // A card in History carries every message it stands for: restoring it brings them all back.
     memberKeys: (live ? card.members : card.rows).map((m) => m.key),
     members: live ? card.members : [],

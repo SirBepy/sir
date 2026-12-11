@@ -19,10 +19,12 @@
 
 import type { FeedCandidate, FeedKind, FeedMarks, FeedRow, FeedTone, FeedWriter } from "./feed-model";
 import { NO_MARKS, splitFeed } from "./feed-model";
+import { topicKindOf, type TopicKind } from "./topic-kind";
 import { legacyTopicKeyOfRowKey, topicKeyOf, type TopicCandidate } from "./topic-keys";
 
 export { topicKeyOf, legacyTopicKeyOfRowKey } from "./topic-keys";
 export type { TopicCandidate } from "./topic-keys";
+export { topicKindOf, TOPIC_KINDS, type TopicKind } from "./topic-kind";
 
 /** Why a topic left the Feed, as the daemon stores it (ask/answer_marks.rs `GoneReason`). */
 export type TopicGoneReason = "answered" | "opened" | "ticked" | "dismissed" | "cleared_all";
@@ -47,7 +49,10 @@ export interface TopicCard {
   key: string;
   /** The row the card shows: the newest member that asks for Joe, else the newest member. */
   head: FeedRow;
+  /** What the message was (the daemon-facing alias, kept until round 15). */
   kind: FeedKind;
+  /** Which of the ten kinds the card draws as (topic-kind.ts): what the view reads. */
+  topicKind: TopicKind;
   tone: FeedTone;
   verdict: string;
   text: string;
@@ -90,15 +95,18 @@ export const NO_TOPIC_MARKS: TopicMarks = NO_MARKS;
 /** Kinds whose row waits for Joe. A stuck blocker, a thing only he can do and a draft ready to send. */
 const ASKING_KINDS: ReadonlySet<FeedKind> = new Set(["blocker", "do_this", "draft"]);
 
+/** A blocker that waits on a sub or a ticket (tone "border") is the waiting kind: it is not Joe's to read, so it is news. */
+const isWaiting = (c: Pick<TopicCandidate, "kind" | "tone">): boolean => c.kind === "blocker" && c.tone === "border";
+
 /** A row that waits for Joe: it brings a gone topic back and fades never. */
-export function asksJoe(c: Pick<TopicCandidate, "kind" | "asks">): boolean {
-  return c.asks === true || ASKING_KINDS.has(c.kind);
+export function asksJoe(c: Pick<TopicCandidate, "kind" | "tone" | "asks">): boolean {
+  return c.asks === true || (ASKING_KINDS.has(c.kind) && !isWaiting(c));
 }
 
 /** A row a muted topic still shows: a question or a blocker (Joe, 2026-12-11). An only-you-can-do
  *  and a draft are news the mute hides. */
-export function breaksMute(c: Pick<TopicCandidate, "kind" | "asks">): boolean {
-  return c.asks === true || c.kind === "blocker";
+export function breaksMute(c: Pick<TopicCandidate, "kind" | "tone" | "asks">): boolean {
+  return c.asks === true || (c.kind === "blocker" && !isWaiting(c));
 }
 
 const newest = (a: FeedCandidate, b: FeedCandidate): number => (b.at - a.at) || (b.order - a.order);
@@ -129,7 +137,7 @@ function cardOf(
   // A card Joe saw and that then changed is new again, so seen means "after its latest change".
   const seen = seenAt > 0 && seenAt >= at;
   return {
-    key, head, kind: head.kind, tone: head.tone, verdict: head.verdict, text: head.text, at, writer: head.writer,
+    key, head, kind: head.kind, topicKind: topicKindOf(head), tone: head.tone, verdict: head.verdict, text: head.text, at, writer: head.writer,
     members, rows, earlier: Math.max(0, members.length - 1) + members.reduce((n, m) => n + m.earlier, 0),
     live: members.some((m) => m.live),
     needsJoe,

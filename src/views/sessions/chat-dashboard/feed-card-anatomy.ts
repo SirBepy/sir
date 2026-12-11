@@ -5,28 +5,32 @@
 // time and its fade.
 
 import { escapeHtml } from "../../../shared/escape-html";
-import type { FeedKind, FeedRow, FeedTone } from "../../../shared/chat/dashboard/feed-model";
+import type { FeedRow, FeedTone } from "../../../shared/chat/dashboard/feed-model";
+import type { TopicKind } from "../../../shared/chat/dashboard/topic-kind";
 
-/** The kind mark: a Phosphor icon and the plain words its tooltip says. Round 4 finishes the ten kinds. */
-const KIND_MARKS: Readonly<Record<FeedKind, { icon: string; word: string }>> = {
-  answer: { icon: "ph-chat-circle-text", word: "Answer" },
-  blocker: { icon: "ph-warning-octagon", word: "Stuck" },
-  do_this: { icon: "ph-hand-pointing", word: "Only you can do this" },
+/** The kind mark: a Phosphor icon and the plain words its tooltip says, one per kind of q3-kinds-fade.png. */
+const KIND_MARKS: Readonly<Record<TopicKind, { icon: string; word: string }>> = {
+  yes_no: { icon: "ph-question", word: "Yes or no" },
+  question: { icon: "ph-chat-circle-dots", word: "Question" },
   draft: { icon: "ph-paper-plane-tilt", word: "Draft to send" },
-  preview: { icon: "ph-monitor-play", word: "Something to look at" },
-  report: { icon: "ph-check-circle", word: "Done" },
-  recap: { icon: "ph-list-checks", word: "Summary" },
-  other: { icon: "ph-chat-teardrop", word: "Message" },
+  only_you: { icon: "ph-hand-pointing", word: "Only you can do this" },
+  look: { icon: "ph-monitor-play", word: "Something to look at" },
+  stuck: { icon: "ph-warning-octagon", word: "Stuck" },
+  done: { icon: "ph-check-circle", word: "Done" },
+  answer: { icon: "ph-chat-circle-text", word: "Answer" },
+  waiting: { icon: "ph-hourglass", word: "Waiting on someone else" },
+  reminder: { icon: "ph-alarm", word: "Reminder" },
+  note: { icon: "ph-chat-teardrop", word: "Message" },
 };
 
 /** The kind's words, for a tooltip or a label. */
-export function kindWord(kind: FeedKind): string {
-  return (KIND_MARKS[kind] ?? KIND_MARKS.other).word;
+export function kindWord(kind: TopicKind): string {
+  return (KIND_MARKS[kind] ?? KIND_MARKS.note).word;
 }
 
 /** (1) The mark before the title: it carries the kind at a glance, in the tone's colour. Decorative: the row's own label names it. */
-export function kindMarkHtml(kind: FeedKind, tone: FeedTone): string {
-  const m = KIND_MARKS[kind] ?? KIND_MARKS.other;
+export function kindMarkHtml(kind: TopicKind, tone: FeedTone): string {
+  const m = KIND_MARKS[kind] ?? KIND_MARKS.note;
   return `<span class="fd-kind" data-tone="${tone}" title="${escapeHtml(m.word)}" aria-hidden="true"><i class="ph ${m.icon}"></i></span>`;
 }
 

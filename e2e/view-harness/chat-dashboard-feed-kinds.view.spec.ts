@@ -1,0 +1,125 @@
+// asserts: src/shared/chat/dashboard/topic-kind.ts, src/shared/chat/dashboard/topic-model.ts, src/shared/chat/dashboard/topic-feed.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css
+import { test, expect, type Page } from "@playwright/test";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// The kinds of a Feed card (PLAN-topic-cards.md round 4, frame q3-kinds-fade.png) in a real engine, on
+// desktop and on a phone: each source the Feed has today draws its own kind (mark, words, edge), a
+// blocker that waits on someone else is the quiet waiting card and not a stuck one, and no card says
+// progress or draws a status word.
+
+const SEND = "mcp__cc_conductor__send_message";
+const STATUS = "mcp__cc_conductor__report_turn_status";
+const NOW = Date.now();
+
+let n = 0;
+const tool = (tool_name: string, input: Record<string, unknown>, at: number, id = `t${++n}`) => [
+  { type: "tool_use", tool_name, input, id, timestamp: at, parent_tool_use_id: null },
+  { type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: at },
+];
+const user = (text: string, at: number) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: at });
+
+/** Answer, only-you-can-do, done and stuck: four kinds from one transcript. */
+const HISTORY = [
+  user("is the board id stored per project?", NOW - 600_000),
+  ...tool(SEND, { kind: "answer", verdict: "Yes, per project", text: "Each project keeps its own board id." }, NOW - 590_000),
+  ...tool(STATUS, { status: "done" }, NOW - 589_000),
+  user("and the tunnel?", NOW - 400_000),
+  ...tool(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal." }, NOW - 380_000),
+  ...tool(SEND, { kind: "report", verdict: "Trello is in", tone: "good", text: "Trello works next to Shortcut and Linear.", done: ["Board id per project"] }, NOW - 370_000),
+  ...tool(SEND, { kind: "blocker", verdict: "Stuck on auth", tone: "bad", text: "No token for the board." }, NOW - 60_000),
+  ...tool(STATUS, { status: "done" }, NOW - 59_000),
+];
+
+/** A blocker that names what it waits on. */
+const WAITING = [
+  user("ship it?", NOW - 400_000),
+  ...tool(SEND, { kind: "blocker", verdict: "Waiting on Airion", tone: "bad", text: "The link question blocks the ticket.", waiting_on: ["Airion's answer"] }, NOW - 60_000),
+  ...tool(STATUS, { status: "done" }, NOW - 59_000),
+];
+
+const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
+const kinds = async (page: Page): Promise<string[]> =>
+  feed(page).locator(".fd-row").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.topicKind ?? ""));
+
+test.describe("Feed card kinds, desktop", () => {
+  const SESSION = sessionInstance();
+
+  async function open(page: Page, history: unknown[], count: number): Promise<void> {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
+      },
+    });
+    await installFeedMarks(page, {});
+    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await expect(feed(page).locator(".fd-row")).toHaveCount(count);
+  }
+
+  test("each source draws its own kind: mark, plain words and edge, and a stuck card is never done", async ({ page }) => {
+    await open(page, HISTORY, 4);
+    expect((await kinds(page)).sort()).toEqual(["answer", "done", "only_you", "stuck"]);
+    const words: Record<string, string> = { answer: "Answer", done: "Done", only_you: "Only you can do this", stuck: "Stuck" };
+    for (const [kind, word] of Object.entries(words)) {
+      const row = feed(page).locator(`.fd-row[data-topic-kind="${kind}"]`);
+      await expect(row.locator(".fd-top > .fd-kind")).toHaveAttribute("title", word);
+    }
+    // The stuck card is the blocker, and the done card is the report: the two never swap.
+    await expect(feed(page).locator('.fd-row[data-topic-kind="stuck"]')).toHaveAttribute("data-kind", "blocker");
+    await expect(feed(page).locator('.fd-row[data-topic-kind="done"]')).toHaveAttribute("data-kind", "report");
+    const icons = await feed(page).locator(".fd-row .fd-kind .ph").evaluateAll((els) => els.map((e) => e.className));
+    expect(new Set(icons).size).toBe(4);
+    // Edges: stuck is red, only-you-can-do is amber, done is green.
+    const edge = (kind: string) => feed(page).locator(`.fd-row[data-topic-kind="${kind}"]`).evaluate((e) => getComputedStyle(e).borderLeftColor);
+    const colours = await Promise.all(["stuck", "only_you", "done"].map(edge));
+    expect(new Set(colours).size).toBe(3);
+    // No progress card and no status word anywhere.
+    await expect(feed(page)).not.toContainText(/\b(Progress|Unread|Pending|steps)\b/i);
+    await capture(feed(page), "feed-kinds-desktop");
+  });
+
+  test("a blocker that waits on someone else is the quiet waiting card, grey, not stuck", async ({ page }) => {
+    await open(page, WAITING, 1);
+    expect(await kinds(page)).toEqual(["waiting"]);
+    const row = feed(page).locator(".fd-row");
+    await expect(row.locator(".fd-top > .fd-kind")).toHaveAttribute("title", "Waiting on someone else");
+    const [edge, border] = await row.evaluate((e) => [getComputedStyle(e).borderLeftColor, getComputedStyle(document.body).getPropertyValue("--color-border")]);
+    expect(edge).not.toBe("rgb(229, 160, 64)");
+    expect(border).not.toBe("");
+    await capture(feed(page), "feed-kinds-waiting");
+  });
+});
+
+test.describe("Feed card kinds, phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+
+  test("the four kinds fit 390px with their marks and nothing overflows", async ({ page }) => {
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    const rows = page.locator("#session-pane .cdash-left .fd-row");
+    await expect(rows).toHaveCount(4);
+    const got = await rows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.topicKind ?? "").sort());
+    expect(got).toEqual(["answer", "done", "only_you", "stuck"]);
+    for (let i = 0; i < 4; i++) {
+      const geo = await rows.nth(i).evaluate((el) => ({ right: el.getBoundingClientRect().right, scroll: el.scrollWidth - el.clientWidth }));
+      expect(geo.right).toBeLessThanOrEqual(390);
+      expect(geo.scroll).toBeLessThanOrEqual(1);
+    }
+    await capture(page.locator("#session-pane"), "feed-kinds-phone");
+  });
+});
