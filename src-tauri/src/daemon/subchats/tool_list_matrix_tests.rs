@@ -96,8 +96,8 @@ fn a_spawned_sub_gets_the_tool_on_its_first_launch_and_on_every_relaunch() {
     agree(&st, "mx-spawned", "continue of a finished sub");
 }
 
-/// A queued or held sub has a row and no child; the child it gets when it starts
-/// is launched from that row.
+/// A queued sub has a row and no child; the child it gets when it starts is launched
+/// from that row. (A held sub's `held.json` entry is not exercised here.)
 #[test]
 fn a_queued_or_held_sub_row_launches_with_the_tool() {
     let _data = TempDataDir::new();
@@ -156,12 +156,13 @@ async fn a_sub_moved_back_to_the_sidebar_is_launched_as_a_plain_chat() {
     agree(&st, "mx-back", "after Move to sidebar");
 }
 
-/// A schedule's `new_chat` never becomes a sub: `fire_new_chat` spawns a plain chat
-/// (at most one with "Use subchats" on, which becomes the project's main chat), and
-/// `plain_kind` only names the routing rule's kind. The todo's first guess was a
-/// scheduled chat routed as a sub of the project's main chat; nothing in the fire
-/// path can do that, and this keeps it so. A fired chat that Joe later moves in goes
-/// through the cases above.
+/// A schedule's `new_chat` is not made a sub by `schedule_fire.rs`: `fire_new_chat`
+/// spawns a plain chat (at most one with "Use subchats" on, which becomes the
+/// project's main chat), and `plain_kind` only names the routing rule's kind. The
+/// todo's first guess was a scheduled chat routed as a sub of the project's main
+/// chat. This is a source guard on that one file, not a behaviour test of its callees
+/// (`spawn_session`, `prepare_new_main`); a sub marking added there would need a case
+/// above. A fired chat that Joe later moves in goes through the cases above.
 #[test]
 fn the_scheduled_fire_path_never_marks_a_chat_as_a_sub() {
     let src = include_str!("../schedule_fire.rs");
