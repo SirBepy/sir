@@ -26,6 +26,9 @@ pub(crate) mod drafts;
 // the drafts half of the per-turn injection, todo 666) calls this module's
 // handlers directly - same non-RPC shape as `channel` above.
 pub(crate) mod drafts_store;
+// The one "is this chat a group's main chat, and which repos merge" rule that
+// `drafts_store` and `user_todos` share.
+mod group_repos;
 // Phone mirror of `ipc::drain::chat_drains` (todo 1022): named `drain` to
 // match `ipc/drain.rs`, distinct from the unrelated `tokens::drain` module.
 mod drain;

@@ -21,9 +21,10 @@ import type { MessageDraft, Person } from "../../types/ipc.generated";
 /** A draft as a project group's main chat lists it: the daemon tags each with the repo that stores it. */
 export type RepoDraft = MessageDraft & { repo_id?: string; repo_name?: string };
 
-/** The repo chip, drawn only on a merged group list (the daemon sends no repo name elsewhere). */
-export function repoChipHtml(d: MessageDraft): string {
-  const name = (d as RepoDraft).repo_name;
+/** The repo chip, drawn only on a merged group list (the daemon sends no repo name elsewhere).
+ *  Your Todos draws the same chip on its merged cards, so it takes any row that may carry `repo_name`. */
+export function repoChipHtml(d: object): string {
+  const name = (d as { repo_name?: string }).repo_name;
   return name ? `<span class="dr-repo" title="Stored in ${escapeHtml(name)}">${escapeHtml(name)}</span>` : "";
 }
 

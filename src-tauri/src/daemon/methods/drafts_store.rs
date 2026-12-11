@@ -126,7 +126,7 @@ pub(crate) fn list_message_drafts_in(
 ) -> Result<Value, String> {
     let project_id = caller_project(state, session_id)?;
     let everyone = vault.map(people::list_at).unwrap_or_default();
-    let Some(repos) = group::merged_repos(&state.settings.snapshot(), &project_id, session_id) else {
+    let Some(repos) = super::group_repos::merged_repos(&state.settings.snapshot(), &project_id, session_id) else {
         let mut drafts = list_for(root, &project_id);
         let used = annotate(&mut drafts, &everyone);
         return Ok(json!({"drafts": drafts, "people": used}));

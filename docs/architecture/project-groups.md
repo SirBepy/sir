@@ -1,6 +1,6 @@
 # Project groups (repo groups)
 
-Read before editing `src-tauri/src/settings/repo_groups.rs`, `src-tauri/src/types/repo_group.rs`, `daemon/subchats/group.rs`, `daemon/methods/drafts_store/group.rs`, `src/shared/repo-groups.ts`, or the group UI (Settings > Project groups, the Ctrl+N group row, the combined git chip, the group Backlog and Drafts, the group's head and header).
+Read before editing `src-tauri/src/settings/repo_groups.rs`, `src-tauri/src/types/repo_group.rs`, `daemon/subchats/group.rs`, `daemon/methods/drafts_store/group.rs`, `daemon/methods/group_repos.rs`, `daemon/methods/user_todos.rs`, `src/shared/repo-groups.ts`, or the group UI (Settings > Project groups, the Ctrl+N group row, the combined git chip, the group Backlog and Drafts, the group's head and header).
 
 Several repos worked on as one product (Zirtue = zng-app, zng-api, zng-admin and one more) are a **group** over today's separate projects. The repos stay projects with their own folder, chats, drafts, todos and notes; the group only ties them together. This doc starts with the data and its rules, then covers each place a group shows up.
 
@@ -98,6 +98,15 @@ Drafts stay stored per repo (`message_drafts` per project id); nothing is copied
 - **Panel.** A draft row and a done line carry a `.dr-repo` chip (the repo name, quiet pill) only when `repo_name` is present. Grouping by person, place and ticket is unchanged and runs over the merged list.
 - **Header account chip.** A group main chat's header (`session-header.ts` `paintAccount`) shows a small non-clickable `.header-account-chip` after the group name: the shared account icon badge and label (`header-account-chip.ts`, markup `account-chip`), titled "Billed to <label>". The account shows exactly once: `session-header.css` hides this tag while the pane's statusline holds an account chip (`.sb-account`, drawn with two or more accounts) or is still mounting, so it is visible only with a single account or no statusline account. Moving the chat to another account stays in the statusbar chip. Every other header draws none. On the phone this tag is not drawn: `http-transport.ts` has no `list_repo_groups`, and a main chat's swipe-page header hides it (the account is a chip in the menu's sheet).
 - Tests: `drafts_store.rs` `a_draft_written_in_a_sibling_repo_shows_in_the_group_main_chats_list_with_its_repo`, `the_group_main_chat_edits_a_sibling_repos_draft_in_that_repo`; `e2e/view-harness/group-drafts.view.spec.ts`.
+
+## Your Todos in a group
+
+The same rule as Drafts, one shared function: `daemon/methods/group_repos.rs` `merged_repos` (the group's main chat only; `drafts_store/group.rs` and `user_todos.rs` both call it). Cards stay stored per repo (`user-todos/<project id>.json`); nothing is copied.
+
+- **`list_user_todos`** for a group's main chat returns every member repo's cards (home first), each JSON carrying extra `repo_id` and `repo_name` keys added at list time (not on the stored `UserTodo`, no generated type). `todos-panel.ts` draws the Drafts panel's own `.dr-repo` chip (`repoChipHtml`) in the card's meta line when `repo_name` is there. A plain chat lists its own repo with no repo keys.
+- **Writes** go to the owning repo: `resolve_id` takes the repos in scope and returns `(owner repo, full id)` (an exact id wins in the first repo holding it, else the prefix must be unique across all), so the model's `rewrite|done|drop` and Joe's tick reach a sibling's card. `add` always saves in the caller's own repo. `mark_todos_seen` and `clear_archived_todos` run over every repo in scope. A chat that is not the group's main chat can never reach another repo's card. The change event names the owning repo; the panel refetches on any `user-todos-changed`, so a sibling's change refreshes it.
+- **Prompt block.** `render_for_injection` merges the open cards of every repo (still capped at `MAX_INJECTED`), each line ends `, repo: <name>`, and one extra line says the list is a group's and where a new card is saved. "Changed by him since your last turn" stays this chat's own cards.
+- Tests: `user_todos.rs` `the_group_main_chat_*`, `mark_seen_and_clear_archived_reach_every_repo_*`, `the_prompt_block_of_a_group_main_chat_*`; `e2e/view-harness/todos-panel.view.spec.ts` (repo chip).
 
 ## Settings UI and inheritance
 

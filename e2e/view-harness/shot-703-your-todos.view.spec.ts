@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (a group main chat's Your Todos cards carry the Drafts panel's repo chip; repoChipHtml takes any row): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-13 (draft todos): a draft's scope now reads the draft folder's project through the dashboard snapshot; a real chat's scope and everything this spec asserts are unchanged, and it passes.
 import { expect, test, type Page } from "@playwright/test";
 import { capture, mountView } from "./harness";

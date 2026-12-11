@@ -1,3 +1,4 @@
+// Reviewed 2026-12-11 (a group main chat's Your Todos cards carry the Drafts panel's repo chip; repoChipHtml takes any row): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.
 // asserts: src/views/sessions/todos-panel.ts, src/views/sessions/pane-windows/panels.ts, src/views/sessions/split-panels/split.ts, src/views/sessions/pending-pane.ts
 import { test, expect, type Page } from "@playwright/test";

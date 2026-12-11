@@ -14,6 +14,8 @@ import { state } from "./state";
 import { resolveTarget } from "./project-dashboard/draft-dashboard";
 import type { DashSnapshot } from "./project-dashboard/types";
 import type { UserTodo } from "../../types/ipc.generated";
+import { repoChipHtml } from "./drafts-panel-render";
+import "./drafts-panel.css"; // the shared `.dr-repo` chip
 import "./todos-panel.css";
 
 /** `here` is always on the board and never stored, hence absent here. */
@@ -27,8 +29,11 @@ export interface TodosPanelHandle {
   destroy(): void;
 }
 
+/** A card as a project group's main chat lists it: the daemon adds the repo that stores it. */
+type RepoTodo = UserTodo & { repo_id?: string; repo_name?: string };
+
 interface TodosView {
-  todos: UserTodo[];
+  todos: RepoTodo[];
   columns: string[];
 }
 
@@ -264,7 +269,7 @@ class TodosPanel implements TodosPanelHandle {
     `;
   }
 
-  private cardHtml(t: UserTodo): string {
+  private cardHtml(t: RepoTodo): string {
     const cls = [
       "td-card",
       t.state === "done" ? "is-done" : "",
@@ -288,7 +293,7 @@ class TodosPanel implements TodosPanelHandle {
         <button type="button" class="td-box" data-act="toggle" aria-label="Toggle done"><i class="ph-fill ph-check"></i></button>
         <div class="td-text">${renderText(t.text)}${prev}</div>
       </div>
-      <div class="td-meta">${pills.join("")}${why}
+      <div class="td-meta">${pills.join("")}${why}${repoChipHtml(t)}
         <span class="td-origin"${chatMenuAttr(t.origin_session_id)}><span class="td-origin-dot"></span>${escapeHtml(t.origin_label || "unknown")}</span>
         ${t.updated_at ? `<span>${agoText(t.updated_at)}</span>` : ""}
       </div>
