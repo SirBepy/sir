@@ -48,53 +48,31 @@
     </div>
   </main>
 
-  <!-- Bundled voice screens: work with no PC or network (voice.js, ConductorVoice bridge). -->
-  <section id="voice-screen" class="voice-screen" hidden data-view="home">
-    <div id="v-home" class="v-view">
+  <!-- Bundled voice screens: work with no PC or network (voice.js, ConductorVoice bridge).
+       Two screens: the recorder (home and record in one, with the bottom bar) and the
+       recordings list (a sub screen, the bar slides away). -->
+  <section id="voice-screen" class="voice-screen" hidden data-view="recorder">
+    <div id="v-recorder" class="v-view">
       <header class="v-head">
         <div class="brand"><span class="brand-dot"></span><h1>Sir</h1></div>
         <div class="pc-chip" data-pc="connecting"><b></b><span>Reaching your PC…</span></div>
       </header>
 
-      <button type="button" id="home-banner" class="rec-banner" hidden><b></b><span></span></button>
-
-      <div class="v-body home-body">
-        <button type="button" id="home-mic" class="mic-hero" aria-labelledby="home-mic-label">
-          <i data-ph="microphone"></i>
-        </button>
-        <p id="home-mic-label" class="mic-hero-label">Record a voice note</p>
-        <p id="home-offline-note" class="v-note">Saved on this phone the moment you stop. It goes to your PC when it is back.</p>
-        <p id="home-unsupported" class="v-note v-note-error" hidden>Voice recording is not available on this phone.</p>
-
-        <section id="home-recent" class="v-card" hidden>
-          <h2>Recent</h2>
-          <ul id="home-recent-list" class="rec-list"></ul>
-          <button type="button" id="home-all" class="btn-link"></button>
-        </section>
-        <p id="home-empty" class="v-note">No recordings yet.</p>
-      </div>
-
-      <footer class="v-foot">
-        <button type="button" id="home-open" class="btn-primary" hidden><i data-ph="arrow-square-out"></i>Open Sir</button>
-        <button type="button" id="home-edit" class="btn-quiet">Edit connection</button>
-      </footer>
-    </div>
-
-    <div id="v-recorder" class="v-view" hidden>
-      <header class="v-head">
-        <button type="button" id="rec-back" class="icon-btn" aria-label="Back"><i data-ph="caret-left"></i></button>
-        <h2 class="v-title">Record</h2>
-        <button type="button" id="rec-list" class="icon-btn" aria-label="Recordings"><i data-ph="list-bullets"></i></button>
-      </header>
       <div class="v-body rec-body">
         <div id="rec-timer" class="rec-timer" aria-live="off">00:00</div>
         <p id="rec-label" class="rec-label">Ready</p>
         <div id="rec-meter" class="rec-meter" aria-hidden="true"></div>
-        <button type="button" id="rec-btn" class="rec-btn"><i data-ph="microphone"></i></button>
+        <button type="button" id="rec-btn" class="rec-btn" aria-label="Start recording"><i data-ph="microphone"></i></button>
         <div id="rec-safe" class="safe-text" data-tone="neutral">
           <p></p>
           <button type="button" id="rec-dismiss" class="btn-link" hidden>Dismiss</button>
         </div>
+        <p id="home-unsupported" class="v-note v-note-error" hidden>Voice recording is not available on this phone.</p>
+        <button type="button" id="rec-list" class="list-link">
+          <i data-ph="list-bullets"></i><span id="rec-list-text">Recordings</span><i data-ph="caret-right" class="list-link-go"></i>
+        </button>
+        <p id="home-offline-note" class="v-note">Saved on this phone the moment you stop. It goes to your PC when it is back.</p>
+        <button type="button" id="home-edit" class="btn-quiet">Edit connection</button>
       </div>
     </div>
 
@@ -109,6 +87,16 @@
         <ul id="list-items" class="rec-list"></ul>
       </div>
     </div>
+
+    <!-- Same five places, icons and look as the Sir page's phone bar (src/shared/phone-nav.css). -->
+    <nav id="voice-nav" class="vnav is-open" aria-label="Navigation">
+      <button type="button" class="vnav-btn" data-go="chats" aria-label="Chats"><i data-ph="chats-circle"></i></button>
+      <button type="button" class="vnav-btn is-on" data-go="voice" aria-label="Record a voice note" aria-current="page"><i data-ph="microphone"></i></button>
+      <button type="button" class="vnav-btn" data-go="dash" aria-label="Dashboard"><i data-ph="squares-four"></i></button>
+      <button type="button" class="vnav-btn" data-go="jarvis" aria-label="Jarvis"><i data-ph="user-sound"></i></button>
+      <button type="button" class="vnav-btn" data-go="settings" aria-label="Settings"><i data-ph="gear"></i></button>
+    </nav>
+    <p id="voice-toast" class="voice-toast" role="status" hidden></p>
   </section>
 
   <section id="connecting-screen" class="connecting-screen" hidden>

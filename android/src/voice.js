@@ -7,7 +7,8 @@
 
   const el = (id) => document.getElementById(id);
   const screen = el("voice-screen");
-  const views = { home: el("v-home"), recorder: el("v-recorder"), list: el("v-list") };
+  const views = { recorder: el("v-recorder"), list: el("v-list") };
+  const nav = el("voice-nav");
 
   const STATE_LABEL = {
     saved: { text: "Saved on phone", icon: "device-mobile", tone: "neutral" },
@@ -19,7 +20,7 @@
     recording: { text: "Recording", icon: "microphone", tone: "accent" },
   };
 
-  let view = "home";
+  let view = "recorder";
   let touched = false; // any tap on a voice screen: the handoff must not pull Joe off it
   let pc = { status: "unpaired", retry: 0 };
   let pendingHandoff = null;
@@ -80,9 +81,13 @@
   }
 
   function showView(name) {
-    view = name;
-    for (const [k, node] of Object.entries(views)) node.hidden = k !== name;
-    screen.dataset.view = name;
+    // Home and the recorder are one screen; only the recordings list is separate.
+    view = name === "list" ? "list" : "recorder";
+    for (const [k, node] of Object.entries(views)) node.hidden = k !== view;
+    screen.dataset.view = view;
+    // A sub screen has no bar: it slides away and comes back with the recorder.
+    nav.classList.toggle("is-open", view === "recorder");
+    nav.inert = view !== "recorder";
     refresh();
   }
 
@@ -166,7 +171,6 @@
       chip.dataset.pc = pc.status;
       chip.querySelector("span").textContent = pcLine();
     }
-    el("home-open").hidden = !(pc.status === "online" && pendingHandoff);
     el("home-edit").textContent = pc.status === "unpaired" ? "Connect a PC" : "Edit connection";
     el("home-offline-note").hidden = pc.status === "online";
   }
@@ -174,17 +178,9 @@
   function paintHome() {
     const supported = !bridge() ? false : st ? st.supported !== false : true;
     el("home-unsupported").hidden = supported;
-    el("home-mic").disabled = !supported;
-    const rec = recording();
-    el("home-mic-label").textContent = rec ? "Recording, tap to open" : "Record a voice note";
-    el("home-mic").classList.toggle("is-recording", rec);
-    el("home-mic").querySelector("i").dataset.ph = "microphone";
-
-    const recent = rows.filter((r) => r.state !== "recording").slice(0, 3);
-    el("home-recent").hidden = recent.length === 0;
-    el("home-recent-list").replaceChildren(...recent.map(rowNode));
-    el("home-all").textContent = `All recordings (${rows.filter((r) => r.state !== "recording").length})`;
-    el("home-empty").hidden = rows.length > 0;
+    el("rec-btn").disabled = !supported;
+    const done = rows.filter((r) => r.state !== "recording");
+    el("rec-list-text").textContent = done.length ? `Recordings (${done.length})` : "Recordings";
   }
 
   function paintRecorder() {
@@ -216,14 +212,11 @@
         "Tap to start. Every recording is saved on this phone the moment you stop, no PC needed.";
     }
     el("rec-dismiss").hidden = !err;
-    el("rec-list").hidden = false;
+    nav.querySelector('[data-go="voice"]').classList.toggle("is-recording", rec);
   }
 
   function paintClock() {
     el("rec-timer").textContent = fmtClock(elapsedNow());
-    const bar = el("home-banner");
-    bar.hidden = !(recording() && view === "home");
-    if (!bar.hidden) bar.querySelector("span").textContent = `Recording ${fmtClock(elapsedNow())}`;
   }
 
   const BARS = 24;
@@ -324,25 +317,33 @@
     touched = true;
   });
 
-  el("home-mic").addEventListener("click", () => {
-    touched = true;
-    showView("recorder");
-    if (!recording()) startRecording();
-  });
-  el("home-all").addEventListener("click", () => showView("list"));
-  el("home-banner").addEventListener("click", () => showView("recorder"));
   el("rec-btn").addEventListener("click", onRecButton);
-  el("rec-back").addEventListener("click", () => showView("home"));
   el("rec-list").addEventListener("click", () => showView("list"));
-  el("list-back").addEventListener("click", () => showView("home"));
+  el("list-back").addEventListener("click", () => showView("recorder"));
   el("rec-dismiss").addEventListener("click", () => {
     call("dismissError");
     refresh();
   });
-  el("home-open").addEventListener("click", () => {
+  // The bar's other four places live in the Sir page on the PC: they hand off to it
+  // when the PC is reachable, and say so when it is not (recording is never touched).
+  let toastTimer = null;
+  function toast(text) {
+    const t = el("voice-toast");
+    t.textContent = text;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (t.hidden = true), 2600);
+  }
+  nav.addEventListener("click", (ev) => {
+    const key = ev.target.closest("[data-go]")?.dataset.go;
+    if (!key || key === "voice") return;
     const go = pendingHandoff;
-    pendingHandoff = null;
-    if (go) go();
+    if (go) {
+      pendingHandoff = null;
+      go();
+    } else {
+      toast(pc.status === "unpaired" ? "Connect a PC to open Sir." : "Your PC is not reachable yet. Recording works without it.");
+    }
   });
 
   // Native side calls this on every recorder or index change.
@@ -367,7 +368,7 @@
   window.VoiceUi = {
     show(name) {
       setScreenVisible(true);
-      showView(name || "home");
+      showView(name || "recorder");
     },
     hide() {
       pendingHandoff = null;
@@ -388,7 +389,7 @@
       // Fresh state, not the cache: the tick only runs while the screen is shown,
       // and a recording keeps running behind a hidden screen.
       readState();
-      return recording() || (!screen.hidden && (view !== "home" || touched));
+      return recording() || (!screen.hidden && (view !== "recorder" || touched));
     },
     offerHandoff(go) {
       pendingHandoff = go;
