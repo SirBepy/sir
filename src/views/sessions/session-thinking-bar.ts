@@ -37,7 +37,7 @@ export function wireThinkingBar(pane: HTMLElement, onStop: () => void): void {
     } else if (t.closest(".thinking-copy")) {
       const text = _src?.lastActivityDetail?.text;
       if (text) void navigator.clipboard.writeText(text);
-    } else if (t.closest(".thinking-main:not(:disabled)")) {
+    } else if (t.closest(".thinking-main:not(:disabled)") && !inSheet(bar)) {
       bar.classList.toggle("is-open");
       updateThinkingBar();
     }
@@ -128,6 +128,11 @@ export interface ThinkingBarSource {
  *  the turn's calls and lists the latest ones. */
 function inDashboard(pane: HTMLElement): boolean {
   return pane.getAttribute("data-chat-view") === "dashboard";
+}
+
+/** The bar sits in the chat sheet's foot (sheet-now-line.ts): there the opened block is not drawn. */
+function inSheet(bar: HTMLElement): boolean {
+  return !!bar.closest(".cs-now");
 }
 
 /** The icon of the call the line describes, or a quiet default. */
@@ -325,12 +330,13 @@ export function updateThinkingBar(): void {
     // keeps the last tool name and reads as "<tool>... - thinking…".
     textEl.textContent = currentStatusLine(busy, frozen, dash);
   }
-  publishStatus(pane, busy);
   const icon = bar.querySelector<HTMLElement>(".thinking-icon");
   if (icon) {
     icon.hidden = !(dash && busy);
     if (dash && busy) icon.className = `ph thinking-icon ${activityIcon()}`;
   }
+  // After the icon: a listener (the sheet's lit icon) reads its final class.
+  publishStatus(pane, busy);
   renderDetail(bar, busy, showStop, dash);
   paintElapsed();
   state.heldMessages?.renderChip();
@@ -370,7 +376,8 @@ function paintElapsed(): void {
 /** The opened block: the full command or path, then tool, time, step. Redrawn only
  *  when its content changes, so a text selection inside it survives the stream. */
 function renderDetail(bar: HTMLElement, busy: boolean, showStop: boolean, dash = false): void {
-  if (!busy) bar.classList.remove("is-open");
+  // The sheet's status line has no opened block (Joe, 2026-12-11): the transcript shows every call.
+  if (!busy || inSheet(bar)) bar.classList.remove("is-open");
   const open = busy && bar.classList.contains("is-open");
   bar.querySelector(".thinking-main")?.setAttribute("aria-expanded", String(open));
   const host = bar.querySelector<HTMLElement>(".thinking-detail");

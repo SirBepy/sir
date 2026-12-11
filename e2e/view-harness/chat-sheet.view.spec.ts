@@ -271,3 +271,5 @@ test.describe("chat sheet / the reveal", () => {
     await expect(page.locator("#session-pane .cdash-strip")).toBeVisible();
   });
 });
+
+// Reviewed 2026-12-11 (chat sheet round 3: the status line moves into the open sheet; assertions here unchanged)

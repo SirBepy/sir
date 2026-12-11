@@ -90,3 +90,154 @@
     transition: opacity var(--motion-slow) ease, visibility 0s;
   }
 }
+
+/* The status line at the sheet's foot (sheet-now-line.ts): the thinking bar's own node, restyled to the
+   drawn `.now` row. 32px, a dashed rule above, the call's lit icon, the text, the elapsed time and a red
+   stop square. No caret and no opened block here: the transcript already shows every call. */
+.cs-now {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  border-top: 1px dashed var(--color-border);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.cs-now .session-thinking {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-style: normal;
+  font-size: inherit;
+}
+.cs-now .session-thinking[hidden] {
+  display: none;
+}
+.cs-now .thinking-detail,
+.cs-now .thinking-caret,
+.cs-now .thinking-main::before {
+  display: none;
+}
+.cs-now .thinking-row {
+  min-height: 32px;
+  padding: 0 6px 0 8px;
+  gap: 7px;
+}
+.cs-now .thinking-main {
+  gap: 7px;
+  min-height: 32px;
+  cursor: default;
+  color: var(--color-text);
+  font-weight: 500;
+}
+.cs-now .thinking-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-now .thinking-icon {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+  font-size: 15px;
+  color: color-mix(in srgb, var(--color-primary) 35%, var(--color-surface));
+}
+.cs-now .thinking-icon[hidden] {
+  display: none;
+}
+/* The light, as on the status icon: a second copy of the glyph masked to a circling spot. */
+.cs-now .thinking-icon[data-g]::after {
+  content: attr(data-g);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-primary);
+  -webkit-mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
+  mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
+  animation: cs-turn 1.1s linear infinite;
+}
+.cs-now .thinking-slot {
+  min-width: 0;
+  gap: 4px;
+}
+.cs-now .thinking-slot .thinking-elapsed {
+  font-size: 12px;
+  opacity: 1;
+}
+/* Stop is always there while a turn runs (no hover reveal), a 24px square target with the red square. */
+.cs-now .thinking-pause-btn {
+  position: static;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 0;
+  color: var(--color-danger);
+  opacity: 1;
+  pointer-events: auto;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+.cs-now .thinking-pause-btn[hidden] {
+  display: none;
+}
+.cs-now .thinking-pause-btn i {
+  display: none;
+}
+.cs-now .thinking-pause-btn::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+@media (hover: hover) {
+  .cs-now .thinking-pause-btn:hover {
+    background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+    border: 0;
+  }
+}
+.cs-now .thinking-pause-btn:active {
+  background: color-mix(in srgb, var(--color-danger) 26%, transparent);
+}
+.cs-now .thinking-pause-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* A resting chat: the same row with the chat icon and "Idle since ...". */
+.cs-idle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 6px 0 8px;
+}
+.cs-idle > i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-size: 15px;
+}
+.cs-now:has(.session-thinking:not([hidden])) .cs-idle {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-now .thinking-icon[data-g]::after {
+    animation: none;
+  }
+}

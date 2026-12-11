@@ -27,7 +27,7 @@ export function tipText(snap: { busy: boolean; text: string; startedAt: number }
 /** The glyph a Phosphor class draws, read once per class: the light is a second
  *  copy of the glyph (`data-g`) masked to a moving spot, so it must be the same character. */
 const glyphs = new Map<string, string>();
-function glyphOf(i: HTMLElement): string {
+export function glyphOf(i: HTMLElement): string {
   const cls = [...i.classList].find((c) => c.startsWith("ph-")) ?? "";
   const hit = glyphs.get(cls);
   if (hit !== undefined) return hit;

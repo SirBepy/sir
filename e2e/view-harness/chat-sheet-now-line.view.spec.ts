@@ -1,0 +1,153 @@
+// asserts: src/views/sessions/chat-dashboard/sheet-now-line.ts, src/views/sessions/chat-dashboard/chat-sheet.ts, src/views/sessions/chat-dashboard/chat-sheet.css, src/views/sessions/session-thinking-bar.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+
+// Round 3 of the desktop chat sheet: the open sheet's foot holds the thinking bar's own node as
+// the status line (lit call icon, text, elapsed time, red Stop square); the detail block is gone
+// there and a plain chat keeps it.
+
+const COMMAND = "rg -n prompt-card src";
+const STAMP = "2026-12-11T10:00:00Z";
+const history = (withCall: boolean) => ({
+  events: [
+    { type: "user_message", content: [{ type: "text", text: "Check the modal." }], timestamp: 0, remote_echo: false, is_meta: false },
+    ...(withCall ? [{ type: "tool_use", tool_name: "PowerShell", input: { command: COMMAND }, id: "tu-1", timestamp: 0, parent_tool_use_id: null }] : []),
+  ],
+  oldest_seq: 0,
+  newest_seq: 1,
+  has_more: false,
+});
+
+async function open(page: Page, opts: { busy: boolean; sheet?: boolean }): Promise<void> {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const sess = sessionInstance({ busy: opts.busy, awaiting: null });
+  await mountView(page, {
+    view: "sessions",
+    chatView: "dashboard",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE,
+      get_settings: { theme: "void", chatView: "dashboard", chatSheet: opts.sheet ?? true },
+      list_instances: [sess],
+      get_active_sessions: [sess],
+      load_history_page: history(opts.busy),
+      cancel_turn: null,
+      get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      add_held_message: { id: 1, updated_at: STAMP },
+      update_held_message: { updated_at: STAMP },
+      remove_held_message: { updated_at: STAMP },
+      clear_held_messages: { updated_at: STAMP },
+    },
+  });
+  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await page.locator("#session-pane .session-composer").first().waitFor();
+  await waitForPaneSettled(page);
+  await expect(page.locator("#session-pane .cdash")).toBeVisible();
+}
+
+const lead = (page: Page) => page.locator("#session-pane .cs-ib");
+const now = (page: Page) => page.locator("#session-pane .cs-panel > .cs-now");
+const bar = (page: Page) => page.locator("#session-pane .session-thinking");
+const stop = (page: Page) => page.locator("#session-pane .cs-now .thinking-pause-btn");
+const cancels = async (page: Page) => (await invokeCalls(page)).filter((c) => c.cmd === "cancel_turn").length;
+
+test.describe("chat sheet / status line", () => {
+  test("working: the bar's own node moves into the sheet's foot and says what runs, with the time and a red Stop", async ({ page }) => {
+    await open(page, { busy: true });
+    await lead(page).click();
+    await expect(page.locator("#session-pane[data-sheet-open]")).toHaveCount(1);
+    // The same node as the pane's one bar, not a copy.
+    await expect(bar(page)).toHaveCount(1);
+    await expect(now(page).locator(".session-thinking")).toBeVisible();
+    await expect(now(page).locator(".thinking-text")).toHaveText(`Running: ${COMMAND}`);
+    await expect(now(page).locator(".thinking-elapsed")).toHaveText(/^\d+:\d{2}$/);
+    const row = (await now(page).boundingBox())!;
+    expect(row.height).toBeGreaterThanOrEqual(32);
+    expect(row.height).toBeLessThan(40);
+    expect(await now(page).evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("dashed");
+    // The lit call icon: a 24px cell with the circling light.
+    const icon = now(page).locator(".thinking-icon");
+    await expect(icon).toBeVisible();
+    expect((await icon.boundingBox())!.width).toBe(24);
+    expect(await icon.getAttribute("data-g")).toBeTruthy();
+    expect(await icon.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("cs-turn");
+    // Stop: a 24px target, red, titled Stop, with no hover needed.
+    await expect(stop(page)).toHaveAttribute("title", "Stop");
+    await expect(stop(page)).toHaveCSS("opacity", "1");
+    expect((await stop(page).boundingBox())!.width).toBe(24);
+    expect(await stop(page).evaluate((el) => getComputedStyle(el).color)).toBe(await page.evaluate(() => {
+      const probe = document.createElement("i");
+      probe.style.color = "var(--color-danger)";
+      document.body.append(probe);
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    }));
+    await capture(page.locator("#session-pane"), "chat-sheet-now-working");
+  });
+
+  test("Stop cancels the turn from the open sheet; there is none while the sheet is shut", async ({ page }) => {
+    await open(page, { busy: true });
+    await expect(stop(page)).toHaveCount(0);
+    await expect(bar(page).locator(".thinking-row")).toBeHidden();
+    await lead(page).click();
+    await stop(page).click();
+    await expect.poll(() => cancels(page)).toBe(1);
+  });
+
+  test("the elapsed time ticks in place: the row and its nodes are never rebuilt", async ({ page }) => {
+    await open(page, { busy: true });
+    await lead(page).click();
+    const el = now(page).locator(".thinking-elapsed").first();
+    await el.evaluate((n) => { (n as HTMLElement & { __keep?: boolean }).__keep = true; });
+    const first = await el.textContent();
+    await expect.poll(async () => await el.textContent(), { timeout: 5000 }).not.toBe(first);
+    expect(await el.evaluate((n) => (n as HTMLElement & { __keep?: boolean }).__keep === true)).toBe(true);
+  });
+
+  test("the opened detail block is unreachable in the sheet and the bar returns home after the close", async ({ page }) => {
+    await open(page, { busy: true });
+    await lead(page).click();
+    await expect(now(page).locator(".thinking-caret")).toBeHidden();
+    await now(page).locator(".thinking-main").evaluate((el) => (el as HTMLElement).click());
+    // A beat for a wrongly opened block to show up before asserting its absence.
+    await page.waitForTimeout(150);
+    await expect(bar(page)).not.toHaveClass(/is-open/);
+    await expect(now(page).locator(".thinking-detail")).toBeHidden();
+    await lead(page).click();
+    await expect(page.locator("#session-pane[data-sheet-open]")).toHaveCount(0);
+    await expect(page.locator("#session-pane .composer-shell > .session-thinking")).toHaveCount(1);
+    await expect(now(page).locator(".session-thinking")).toHaveCount(0);
+  });
+
+  test("idle: the foot says when the chat went idle", async ({ page }) => {
+    await open(page, { busy: false });
+    await lead(page).click();
+    await expect(now(page).locator(".cs-idle")).toBeVisible();
+    await expect(now(page).locator(".cs-idle-text")).toHaveText(/^Idle( since .+)?$/);
+    await expect(now(page).locator(".cs-idle .ph-chats-teardrop")).toBeVisible();
+    await capture(page.locator("#session-pane"), "chat-sheet-now-idle");
+  });
+
+  test("a held message keeps anchoring to the same node inside the open sheet, and Stop steps aside for it", async ({ page }) => {
+    await open(page, { busy: true });
+    const box = page.locator("#session-pane .session-composer .composer-textarea");
+    await box.fill("and the config files");
+    await box.press("Enter");
+    await expect(page.locator("#session-pane .held-count")).toHaveText("1");
+    await lead(page).click();
+    // The chip stays in the message box; its list opens out of the bar, which now sits in the sheet.
+    await page.locator("#session-pane .held-chip").click();
+    await expect(now(page).locator(".held-dropdown")).toBeVisible();
+    await expect(now(page).locator(".held-send-now")).toBeVisible();
+    await expect(stop(page)).toBeHidden();
+    await expect(bar(page)).toHaveCount(1);
+  });
+
+  test("the setting off, or a plain chat, keeps today's bar and its detail block", async ({ page }) => {
+    await open(page, { busy: true, sheet: false });
+    await expect(page.locator("#session-pane .cs-now")).toHaveCount(0);
+    await bar(page).locator(".thinking-main").click();
+    await expect(bar(page)).toHaveClass(/is-open/);
+    await expect(bar(page).locator(".thinking-detail")).toBeVisible();
+  });
+});

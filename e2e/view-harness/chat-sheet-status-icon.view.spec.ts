@@ -141,3 +141,5 @@ test.describe("chat sheet / status icon", () => {
 });
 
 // Reviewed 2026-12-11 (chat sheet round 2 adds the open face to the icon; the idle, working and sub assertions here are unchanged)
+
+// Reviewed 2026-12-11 (chat sheet round 3: the status line moves into the open sheet; assertions here unchanged)

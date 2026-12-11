@@ -18,6 +18,7 @@ import { HistoryPrefixSource } from "./history-prefix-source";
 import { chatSheetOn } from "./chat-sheet-pref";
 import { StatusIcon } from "./status-icon";
 import { ChatSheet } from "./chat-sheet";
+import { SheetNowLine } from "./sheet-now-line";
 import type { DashboardRows } from "../../../shared/chat/dashboard/history-prefix";
 import { handleAttachmentClick, handleCopyClick, handlePastedLogClick, handleSlashClick, handleTableFullscreen } from "../../../shared/chat/chat-click-handlers";
 import { createHandleBlockImageClick } from "../../../shared/chat/chat-renderer-click-handlers";
@@ -118,6 +119,8 @@ export class ChatDashboard {
   private statusIcon: StatusIcon | null = null;
   /** The chat sheet that holds the live transcript while the setting is on (chat-sheet.ts). */
   private sheet: ChatSheet | null = null;
+  /** The status line in the open sheet's foot; it holds the thinking bar while the sheet is up. */
+  private nowLine: SheetNowLine | null = null;
   /** How many subs run right now: the phone's tab counts them. */
   private subsWorking = 0;
   private wasBusy = false;
@@ -811,6 +814,8 @@ export class ChatDashboard {
   /** `data-chat-sheet` on the pane is the one switch every sheet style hangs off; the icon follows it. */
   private syncStatusIcon(on: boolean, derived: DashboardState): void {
     if (!on) {
+      this.nowLine?.dispose();
+      this.nowLine = null;
       this.sheet?.dispose();
       this.sheet = null;
       this.statusIcon?.dispose();
@@ -829,13 +834,23 @@ export class ChatDashboard {
         sessionId: () => this.renderer.sessionId ?? null,
         // The Plan card's list closes before the sheet (onKey above), when focus is in it.
         yieldEscape: () => this.ui.planList && this.ownsFocus() && this.el.contains(document.activeElement),
-        onChange: (open) => this.statusIcon?.setOpen(open),
+        onChange: (open) => {
+          this.statusIcon?.setOpen(open);
+          this.nowLine?.setOpen(open);
+        },
       });
+    }
+    if (!this.nowLine && this.sheet && this.bar) {
+      const bar = this.bar;
+      this.nowLine = new SheetNowLine({ host: this.sheet.nowHost, bar, sendHome: () => this.sendBarHome(), whenShut: (fn) => this.sheet!.whenShut(fn) });
+      if (this.sheet.isOpen) this.nowLine.setOpen(true);
     }
     this.sheet?.relayout();
     const zone = derived.right.find((z) => z.id === "plan");
     const since = zone && zone.id === "plan" ? zone.state.status.since ?? 0 : 0;
-    this.statusIcon?.setIdleAt(Math.max(since, this.idleAt ?? 0) || null);
+    const idleAt = Math.max(since, this.idleAt ?? 0) || null;
+    this.statusIcon?.setIdleAt(idleAt);
+    this.nowLine?.setIdleAt(idleAt);
   }
 
   /** Focus is in this dashboard, or nowhere in particular. */
@@ -846,7 +861,8 @@ export class ChatDashboard {
   }
 
   private sendBarHome(): void {
-    if (!this.bar || !this.barHome || this.bar.parentElement === this.barHome) return;
+    // While the sheet holds it, only the line itself sends it home (after the exit has finished).
+    if (!this.bar || !this.barHome || this.bar.parentElement === this.barHome || this.nowLine?.holding) return;
     this.barHome.insertBefore(this.bar, this.barHome.querySelector(".session-composer"));
   }
 
@@ -1035,6 +1051,8 @@ export class ChatDashboard {
     this.unlistenDrafts = null;
     if (this.draftsTimer !== null) clearTimeout(this.draftsTimer);
     this.draftsTimer = null;
+    this.nowLine?.dispose();
+    this.nowLine = null;
     this.sendBarHome();
     this.phone?.dispose();
     this.idleEl?.remove();

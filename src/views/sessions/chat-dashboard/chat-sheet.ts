@@ -34,6 +34,8 @@ export class ChatSheet {
   private readonly dock: HTMLElement;
   private readonly panel: HTMLElement;
   private readonly scrim: HTMLElement;
+  /** The foot of the panel, under the transcript: the status line lives here (sheet-now-line.ts). */
+  readonly nowHost: HTMLElement;
   private sizes: ResizeObserver | null = null;
   private watched: Element | null = null;
   private frame = 0;
@@ -63,6 +65,9 @@ export class ChatSheet {
     this.dock.appendChild(this.panel);
     host.append(this.scrim, this.dock);
     this.panel.appendChild(messages);
+    this.nowHost = document.createElement("div");
+    this.nowHost.className = "cs-now";
+    this.panel.appendChild(this.nowHost);
     this.scrim.addEventListener("click", this.onScrim);
     window.addEventListener(ACTIVE_QUESTION_EVENT, this.onQuestion);
     document.addEventListener("keydown", this.onKey, true);
@@ -77,6 +82,29 @@ export class ChatSheet {
 
   get isOpen(): boolean {
     return this.opened;
+  }
+
+  /** Runs once the panel's exit transition has finished (or at once when it is not moving). */
+  whenShut(fn: () => void): () => void {
+    let done = false;
+    const run = (): void => {
+      if (done) return;
+      done = true;
+      this.panel.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+      fn();
+    };
+    const onEnd = (e: TransitionEvent): void => {
+      if (e.target === this.panel && e.propertyName === "clip-path") run();
+    };
+    // transitionend never fires when motion is off or the panel is not rendered; the timer is the net.
+    const timer = setTimeout(run, 320);
+    this.panel.addEventListener("transitionend", onEnd);
+    return () => {
+      done = true;
+      this.panel.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+    };
   }
 
   /** A question card is on screen, which the sheet must never cover or open behind. */
