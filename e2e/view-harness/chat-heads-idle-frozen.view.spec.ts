@@ -196,3 +196,5 @@ test.describe("view-harness / idle-frozen chat with an open question card", () =
   });
 });
 // Reviewed 2026-11-30 against the Feed's context change (a sub row's Joe message, Joe-only fold, list markers): this spec's contract is unchanged.
+
+// Rechecked 2026-12-11 for the topic model round (feedCandidates and splitFeed extracted from deriveFeed and buildFeed, behaviour unchanged).

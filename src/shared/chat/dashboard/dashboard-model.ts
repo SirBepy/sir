@@ -838,6 +838,15 @@ function blockerContext(card: SubCardEntry): Pick<FeedCandidate, "contextKey" | 
  *  (`input.feed`) sit on top. The liveness rules are the ones the old cards used, judged without
  *  Joe's removals so a dismissed row is still known and can be brought back with the eye. */
 export function deriveFeed(ctx: DeriveCtx): FeedState | null {
+  const cands = feedCandidates(ctx);
+  if (cands.length === 0 && !ctx.input.feed) return null;
+  const state = buildFeed(cands, ctx.input.feed);
+  return state.live.length === 0 && state.hidden.length === 0 ? null : state;
+}
+
+/** The Feed's rows before Joe's marks: every message that can be a row, each with its liveness rule's verdict in `cleared`.
+ *  `deriveFeed` folds them with the marks; the topic model (topic-model.ts) groups them into cards. */
+export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   const { input, lastJoe: typed } = ctx;
   const msgs = input.messages;
   const touch = lastJoeTouch(msgs, typed);
@@ -959,9 +968,7 @@ export function deriveFeed(ctx: DeriveCtx): FeedState | null {
     }
   }
 
-  if (cands.length === 0 && !input.feed) return null;
-  const state = buildFeed(cands, input.feed);
-  return state.live.length === 0 && state.hidden.length === 0 ? null : state;
+  return cands;
 }
 
 export type Column = "left" | "right";

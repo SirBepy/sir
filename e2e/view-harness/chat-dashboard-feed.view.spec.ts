@@ -157,3 +157,5 @@ test.describe("chat dashboard Feed", () => {
     await capture(page.locator("#session-pane"), "chat-dashboard-feed-context-list");
   });
 });
+
+// Rechecked 2026-12-11 for the topic model round (feedCandidates and splitFeed extracted from deriveFeed and buildFeed, behaviour unchanged).

@@ -1,0 +1,214 @@
+// The topic model of the living Feed cards (PLAN-topic-cards.md, round 2). Pure, no UI and no
+// daemon: it takes the `FeedCandidate`s `deriveFeed` builds and Joe's marks, and returns one
+// `TopicCard` per topic key (topic-keys.ts).
+//
+// It sits on top of `splitFeed` (feed-model.ts) and keeps every rule below it: the liveness of a
+// blocker, a sub's answers that only Joe clears, a reply-slide row born dismissed, a restored row,
+// the fold of one turn's sends. An old `dismissed` key hides the row it always hid, and the topic
+// follows from its rows: a topic with no row left standing is in History.
+//
+// What this layer adds, per topic:
+//   merge      new info is one more member of the same card; the key never changes.
+//   gone       Joe cleared the card (`gone` mark). It stays gone until a LATER change needs him:
+//              a question, a blocker, a draft ready, an only-you-can-do. Plain news does not
+//              bring it back. A hand-off still being checked cannot be gone.
+//   mute       the Feed hides a muted topic's plain news; questions and blockers still come
+//              through. Muting never touches sounds or push (Joe, 2026-12-11).
+//   pin        pinned cards sort first, in both lists.
+//   seen       Joe opened or tapped the card; it fades unless it still needs him.
+
+import type { FeedCandidate, FeedKind, FeedMarks, FeedRow, FeedTone, FeedWriter } from "./feed-model";
+import { NO_MARKS, splitFeed } from "./feed-model";
+import { legacyTopicKeyOfRowKey, topicKeyOf, type TopicCandidate } from "./topic-keys";
+
+export { topicKeyOf, legacyTopicKeyOfRowKey } from "./topic-keys";
+export type { TopicCandidate } from "./topic-keys";
+
+/** Why a topic left the Feed, as the daemon stores it (ask/answer_marks.rs `GoneReason`). */
+export type TopicGoneReason = "answered" | "opened" | "ticked" | "dismissed" | "cleared_all";
+
+export interface TopicGone {
+  reason?: TopicGoneReason | string;
+  at?: number;
+  batch?: string | null;
+}
+
+/** Joe's marks: the row-level ones every Feed reader uses, plus the topic-level ones of round 1.
+ *  The maps are the daemon's own shape (key to time, ms); every field may be missing. */
+export interface TopicMarks extends FeedMarks {
+  pinned?: Readonly<Record<string, number>>;
+  muted?: Readonly<Record<string, number>>;
+  seen?: Readonly<Record<string, number>>;
+  gone?: Readonly<Record<string, TopicGone>>;
+}
+
+export interface TopicCard {
+  /** The topic key: the card's identity, stable for good. Its DOM node is keyed on it. */
+  key: string;
+  /** The row the card shows: the newest member that asks for Joe, else the newest member. */
+  head: FeedRow;
+  kind: FeedKind;
+  tone: FeedTone;
+  verdict: string;
+  text: string;
+  /** When the card last changed (its head's time, ms). */
+  at: number;
+  writer: FeedWriter;
+  /** Members standing in the Feed, newest first (`head` is one of them). Empty in History. */
+  members: FeedRow[];
+  /** Every row of the topic, standing or not, newest first. */
+  rows: FeedRow[];
+  /** Standing members other than the head: "and N earlier". */
+  earlier: number;
+  /** A hand-off still being checked: the card draws a spinner and cannot be cleared. */
+  live: boolean;
+  /** Something on the card waits for Joe (a question, a blocker, a draft, an only-you-can-do): it never fades and never mutes. */
+  needsJoe: boolean;
+  pinned: boolean;
+  muted: boolean;
+  /** Joe opened or tapped the card after its latest change (ms, 0 when not). */
+  seenAt: number;
+  /** Draws faded: seen, and nothing on it needs him. */
+  fade: boolean;
+  /** History only: why the card is there ("Dismissed", "Read", "answered", "Muted"). Null in the Feed. */
+  reason: string | null;
+  /** History only: the `gone` mark that put it there, null when a row rule or an old dismissal did. */
+  gone: TopicGone | null;
+}
+
+export interface TopicState {
+  /** Cards standing in the Feed: pinned first, then newest first. */
+  feed: TopicCard[];
+  /** Cards in History, pinned first, then newest first. Uncapped: the History tab caps what it draws. */
+  history: TopicCard[];
+  /** Every row key (also the sends folded into a row) to its topic key: how an old `dismissed` or `restored` key finds its card. */
+  byRowKey: ReadonlyMap<string, string>;
+}
+
+export const NO_TOPIC_MARKS: TopicMarks = NO_MARKS;
+
+/** Kinds whose row waits for Joe. A stuck blocker, a thing only he can do and a draft ready to send. */
+const ASKING_KINDS: ReadonlySet<FeedKind> = new Set(["blocker", "do_this", "draft"]);
+
+/** A row that waits for Joe: it brings a gone topic back and fades never. */
+export function asksJoe(c: Pick<TopicCandidate, "kind" | "asks">): boolean {
+  return c.asks === true || ASKING_KINDS.has(c.kind);
+}
+
+/** A row a muted topic still shows: a question or a blocker (Joe, 2026-12-11). An only-you-can-do
+ *  and a draft are news the mute hides. */
+export function breaksMute(c: Pick<TopicCandidate, "kind" | "asks">): boolean {
+  return c.asks === true || c.kind === "blocker";
+}
+
+const newest = (a: FeedCandidate, b: FeedCandidate): number => (b.at - a.at) || (b.order - a.order);
+const has = (map: Readonly<Record<string, number>> | undefined, key: string): boolean =>
+  !!map && Object.prototype.hasOwnProperty.call(map, key);
+const timeOf = (map: Readonly<Record<string, number>> | undefined, key: string): number =>
+  has(map, key) ? Number(map![key]) || 1 : 0;
+
+/** A gone topic, a key a topic of the same name never had: reads `at` as 0 when the mark has none. */
+function goneOf(marks: TopicMarks, key: string): TopicGone | null {
+  const g = marks.gone && Object.prototype.hasOwnProperty.call(marks.gone, key) ? marks.gone[key] : undefined;
+  return g && typeof g === "object" ? g : null;
+}
+
+function cardOf(
+  key: string,
+  members: FeedRow[],
+  rows: FeedRow[],
+  marks: TopicMarks,
+  reason: string | null,
+  gone: TopicGone | null,
+): TopicCard {
+  // The head is the newest member that asks for Joe, so a plain note never buries a stuck blocker.
+  const head = members.length > 0 ? members.find((m) => asksJoe(m)) ?? members[0]! : rows[0]!;
+  const needsJoe = members.some((m) => asksJoe(m));
+  const at = head.at;
+  const seenAt = timeOf(marks.seen, key);
+  // A card Joe saw and that then changed is new again, so seen means "after its latest change".
+  const seen = seenAt > 0 && seenAt >= at;
+  return {
+    key, head, kind: head.kind, tone: head.tone, verdict: head.verdict, text: head.text, at, writer: head.writer,
+    members, rows, earlier: Math.max(0, members.length - 1) + members.reduce((n, m) => n + m.earlier, 0),
+    live: members.some((m) => m.live),
+    needsJoe,
+    pinned: has(marks.pinned, key),
+    muted: has(marks.muted, key),
+    seenAt: seen ? seenAt : 0,
+    fade: seen && !needsJoe && reason === null,
+    reason, gone,
+  };
+}
+
+function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: boolean): string {
+  if (gone) {
+    const r = typeof gone.reason === "string" ? gone.reason : "dismissed";
+    return r === "cleared_all" ? "Dismissed" : r === "answered" ? "Answered" : r === "opened" ? "Dealt with" : r === "ticked" ? "Done" : "Dismissed";
+  }
+  if (muted) return "Muted";
+  return rows.find((r) => r.reason)?.reason ?? "Dismissed";
+}
+
+const byPinThenNewest = (a: TopicCard, b: TopicCard): number =>
+  (Number(b.pinned) - Number(a.pinned)) || newest(a.head, b.head);
+
+/** The topic cards of a chat: its candidates, grouped by topic and judged against Joe's marks. */
+export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks = NO_TOPIC_MARKS): TopicState {
+  const topicOfCand = new Map<string, string>(cands.map((c) => [c.key, topicKeyOf(c)]));
+  const { live, hidden } = splitFeed(cands, marks);
+  const byRowKey = new Map<string, string>();
+  const topicOf = (r: FeedRow): string => {
+    // A recap card's row is not a candidate: its key is its topic. A row built by splitFeed keeps its candidate's key.
+    const k = topicOfCand.get(r.key) ?? topicKeyOf(r);
+    byRowKey.set(r.key, k);
+    for (const f of r.folded ?? []) byRowKey.set(f.key, k);
+    return k;
+  };
+
+  const standing = new Map<string, FeedRow[]>();
+  const all = new Map<string, FeedRow[]>();
+  const push = (m: Map<string, FeedRow[]>, k: string, r: FeedRow): void => {
+    const list = m.get(k);
+    if (list) list.push(r);
+    else m.set(k, [r]);
+  };
+  for (const r of live) {
+    const k = topicOf(r);
+    push(standing, k, r);
+    push(all, k, r);
+  }
+  for (const r of hidden) push(all, topicOf(r), r);
+
+  const feed: TopicCard[] = [];
+  const history: TopicCard[] = [];
+  for (const [key, rowsRaw] of all) {
+    const rows = [...rowsRaw].sort(newest);
+    const gone = goneOf(marks, key);
+    const muted = has(marks.muted, key);
+    let members = [...(standing.get(key) ?? [])].sort(newest);
+
+    // A hand-off still being checked cannot be cleared, so a `gone` mark does not hold it.
+    if (gone && !members.some((m) => m.live)) {
+      const goneAt = Number(gone.at) || 0;
+      // Only a later change that needs Joe brings the card back; what came before it was dealt with.
+      members = members.filter((m) => m.at > goneAt && asksJoe(m));
+    }
+    if (muted && members.length > 0) {
+      const kept = members.filter((m) => breaksMute(m) || m.live);
+      members = kept;
+    }
+
+    if (members.length > 0) feed.push(cardOf(key, members, rows, marks, null, null));
+    else history.push(cardOf(key, [], rows, marks, historyReason(rows, gone, muted && (standing.get(key)?.length ?? 0) > 0), gone));
+  }
+  feed.sort(byPinThenNewest);
+  history.sort(byPinThenNewest);
+  return { feed, history, byRowKey };
+}
+
+/** The topic key an old row key (what `dismissed` and `restored` hold) stands for: the topic of the row it named while that
+ *  row is still derived, else what the key's own shape says, else null. */
+export function topicKeyOfRowKey(state: Pick<TopicState, "byRowKey">, rowKey: string): string | null {
+  return state.byRowKey.get(rowKey) ?? legacyTopicKeyOfRowKey(rowKey);
+}

@@ -187,6 +187,13 @@ function recapRow(card: FeedRecapCard, index: number, current: ReadonlyMap<strin
 
 /** Joe's marks and the rules' clears applied: live rows first, then the eye's. */
 export function buildFeed(cands: readonly FeedCandidate[], marks: FeedMarks = NO_MARKS): FeedState {
+  const state = splitFeed(cands, marks);
+  return { live: state.live, hidden: state.hidden.slice(0, FEED_HIDDEN_MAX) };
+}
+
+/** `buildFeed` without the eye's cap: the topic model (topic-model.ts) groups every row, so the
+ *  cap is applied to what it shows, not to what it reads. */
+export function splitFeed(cands: readonly FeedCandidate[], marks: FeedMarks = NO_MARKS): FeedState {
   const live: FeedRow[] = [];
   const hidden: FeedRow[] = [];
   const cards = marks.recaps ?? [];
@@ -208,7 +215,7 @@ export function buildFeed(cands: readonly FeedCandidate[], marks: FeedMarks = NO
   }
   live.sort(byNewest);
   hidden.sort(byNewest);
-  return { live, hidden: hidden.slice(0, FEED_HIDDEN_MAX) };
+  return { live, hidden };
 }
 
 /** A row of the list that a rule cleared and Joe has not dismissed: he sees it, but nothing waits on him. */
