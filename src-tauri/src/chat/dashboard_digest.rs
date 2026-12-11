@@ -19,14 +19,16 @@
 //!
 //! The scan is forward and cached per transcript by the byte offset it reached
 //! (transcripts are append-only), so a window that opens the same chat again
-//! only parses what was written since.
+//! only parses what was written since. A file shorter than the scan, or no longer
+//! holding the first and last bytes the scan saw (replaced by another transcript),
+//! is scanned from the start.
 
 use crate::chat::history_page::{truncate_tool_result, IMAGE_INLINE_MAX_B64};
 use crate::chat::parser::parse_line;
 use crate::types::chat::{ChatEvent, ContentBlock};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -56,6 +58,11 @@ const CACHE_MAX: usize = 8;
 #[derive(Default)]
 struct Scan {
     scanned: u64,
+    /// The first and last bytes of what was scanned ([`edges`]), read back at the next scan:
+    /// a file replaced by a same-length or longer one no longer holds them, which `len`
+    /// alone cannot tell. The head matters as much as the tail, because a line ends in
+    /// metadata (a timestamp, the type) that two different transcripts can share.
+    edges: Vec<u8>,
     events: Vec<(u64, ChatEvent)>,
     kept_ids: HashSet<String>,
     /// The cache clock at this scan's last use: the lowest is evicted first.
@@ -127,8 +134,9 @@ fn is_blank_user(ev: &ChatEvent) -> bool {
 fn advance(path: &Path, scan: &mut Scan) -> Result<(), String> {
     let mut f = File::open(path).map_err(|e| format!("open {}: {}", path.display(), e))?;
     let len = f.metadata().map_err(|e| e.to_string())?.len();
-    if len < scan.scanned {
-        // Shorter than what was read: not the file the scan saw. Start over.
+    if len < scan.scanned || !edges_unchanged(&mut f, scan) {
+        // Shorter than what was read, or no longer holding the bytes the scan ended on:
+        // not the file the scan saw. Start over.
         *scan = Scan::default();
     }
     if len == scan.scanned {
@@ -163,7 +171,29 @@ fn advance(path: &Path, scan: &mut Scan) -> Result<(), String> {
         offset += n as u64;
     }
     scan.scanned = offset;
+    scan.edges = edges(reader.get_mut(), offset);
     Ok(())
+}
+
+/// How many bytes at each end of the scanned prefix are compared to spot a replaced file.
+const EDGE_CHECK: u64 = 128;
+
+/// The first and the last up to [`EDGE_CHECK`] bytes of the first `upto` bytes of `f`
+/// (all of them when there are fewer); empty when they cannot be read.
+fn edges(f: &mut File, upto: u64) -> Vec<u8> {
+    let n = upto.min(EDGE_CHECK);
+    let mut out = vec![0u8; (2 * n) as usize];
+    let (head, tail) = out.split_at_mut(n as usize);
+    let read = f.seek(SeekFrom::Start(0)).and_then(|_| f.read_exact(head)).and_then(|_| f.seek(SeekFrom::Start(upto - n))).and_then(|_| f.read_exact(tail));
+    if read.is_err() {
+        return Vec::new();
+    }
+    out
+}
+
+/// Whether the bytes the last scan ended on and began with are still where it left them.
+fn edges_unchanged(f: &mut File, scan: &Scan) -> bool {
+    scan.edges.is_empty() || edges(f, scan.scanned) == scan.edges
 }
 
 /// The kept events of every line that starts before `before_seq` (a history
@@ -306,6 +336,39 @@ mod tests {
         write!(f, "{{\"type\":\"user\"").unwrap();
         drop(f);
         assert_eq!(read_digest(&p, None).unwrap().len(), 3);
+    }
+
+    fn user_texts(evs: &[ChatEvent]) -> Vec<String> {
+        evs.iter()
+            .filter_map(|e| match e {
+                ChatEvent::UserMessage { content, .. } => content.iter().find_map(|b| match b {
+                    ContentBlock::Text { text } => Some(text.clone()),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// pc-1815: only a file shorter than the scan was noticed, so a transcript replaced by a
+    /// same-length or longer one kept the old file's events and skipped the new one's start.
+    #[test]
+    fn a_transcript_replaced_by_a_same_length_or_longer_file_is_scanned_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("t.jsonl");
+        write(&p, &[user("old one"), user("old two")]);
+        assert_eq!(user_texts(&read_digest(&p, None).unwrap()), ["old one", "old two"]);
+        // Same length, other content.
+        write(&p, &[user("new one"), user("new two")]);
+        assert_eq!(user_texts(&read_digest(&p, None).unwrap()), ["new one", "new two"]);
+        // Longer, other content (the first lines are not the old ones either).
+        write(&p, &[user("xxx one"), user("xxx two"), user("xxx three")]);
+        assert_eq!(user_texts(&read_digest(&p, None).unwrap()), ["xxx one", "xxx two", "xxx three"]);
+        // An ordinary append still reads only the new line.
+        let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
+        writeln!(f, "{}", user("xxx four")).unwrap();
+        drop(f);
+        assert_eq!(user_texts(&read_digest(&p, None).unwrap()).len(), 4);
     }
 
     #[test]

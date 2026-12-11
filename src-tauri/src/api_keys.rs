@@ -190,6 +190,20 @@ pub fn set_key(path: &Path, name: &str, value: &str) -> Result<(), String> {
     std::fs::write(path, updated).map_err(|e| e.to_string())
 }
 
+/// `name=value` into the env-style file at `path`, whatever the name (a secret card's own
+/// key, not one of the registry's), under the same lock as [`set_key`]: the card's write is
+/// a whole-file read, edit and write too, and an unlocked one could drop a key `set_key`
+/// wrote in between.
+pub(crate) fn write_env_value(path: &Path, name: &str, value: &str) -> Result<(), String> {
+    let _guard = ENV_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let updated = rewrite_env(&existing, name, value)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(path, updated).map_err(|e| e.to_string())
+}
+
 // ---- Broker store (API token broker) -----------------------------------------
 //
 // `.env` keeps the plaintext path (`set_key`). The broker's own store is a JSON
@@ -504,6 +518,26 @@ mod tests {
         set_key(&path, "LINEAR_API_KEY", "new-key").unwrap();
         let written = std::fs::read_to_string(&path).unwrap();
         assert_eq!(written, "# keep me\r\nOTHER=1\r\nLINEAR_API_KEY=new-key\r\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// pc-1815: the secret card's write (`write_env_value`) was an unlocked whole-file writer
+    /// beside `set_key`; it now waits for the same lock.
+    #[test]
+    fn write_env_value_waits_for_another_writer_of_the_env_file() {
+        let dir = std::env::temp_dir().join(format!("api_keys_test_value_lock_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join(".env");
+        let held = ENV_WRITE_LOCK.lock().unwrap();
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || write_env_value(&path, "ANY_KEY", "v").unwrap())
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!path.exists(), "a second writer read and wrote the file while the first still held it");
+        drop(held);
+        writer.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n"), "ANY_KEY=v\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

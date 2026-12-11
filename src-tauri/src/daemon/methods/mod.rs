@@ -113,6 +113,7 @@ pub use github_repos::register_github_repos;
 pub use files::register_files;
 pub use gaming_mode::register_gaming_mode;
 pub use chat_heads_order::{register_chat_heads_order, CHAT_HEADS_ORDER_KEY};
+pub use chat_seen::register_chat_seen;
 pub use hidden_chats::register_hidden_chats;
 pub use history::register_history;
 pub use jarvis::register_jarvis;

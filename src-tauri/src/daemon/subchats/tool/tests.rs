@@ -904,6 +904,31 @@
         assert_eq!(std::fs::read(path).unwrap(), vec![0u8, 1, 2, 3], "the image bytes were written where the mention points");
     }
 
+    /// pc-1815: a sub that ended before it took a held follow-up with a pasted image handed
+    /// the text back on its card with the image dropped. The card now carries the same
+    /// `<file:..>` mention a delivery would have.
+    #[tokio::test]
+    async fn a_held_follow_up_with_an_image_for_a_sub_that_ended_keeps_the_image_on_its_card() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, _sent) = setup("tool-gone-img");
+        sub(&st, &main, "tool-gone-img-a", "Footer", "t");
+        let (item, _) = st.draft_store.add_held(
+            "tool-gone-img-a",
+            vec![
+                ContentBlock::Text { text: "look at this".into() },
+                ContentBlock::Image { mime: "image/png".into(), data: "AAECAw==".into() },
+            ],
+        );
+        followup::link("tool-gone-img-a", item, &followup::add("tool-gone-img-a", "look at this"));
+        st.registry.mark_ended("tool-gone-img-a", crate::types::EndReason::Manual, "2026-11-05T01:00:00Z");
+        let sent: Sent = Arc::new(Mutex::new(Vec::new()));
+        assert!(!flush_when_idle(&st, "tool-gone-img-a", item, Duration::from_millis(5), resume_ok(&sent)).await);
+        assert!(sent.lock().unwrap().is_empty(), "an ended sub is sent nothing");
+        let card = undelivered_card(&st).await.expect("the text came back on a card");
+        let q = card["payload"]["questions"][0]["question"].as_str().unwrap();
+        assert!(q.contains("> look at this") && q.contains("<file:") && q.contains(".png>"), "the image survives on the card: {q}");
+    }
+
     /// The flush used to give up after 30 minutes and leave the text in the queue
     /// while "Passed to X" stayed on screen. It now waits as long as the sub lives,
     /// and a sub that ends first hands the text back on a card.

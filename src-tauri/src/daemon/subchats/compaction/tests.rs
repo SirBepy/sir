@@ -678,6 +678,17 @@
         assert!(!main.contains('\u{2014}'), "no em dash");
     }
 
+    /// The chat is told the limit the idle sweep really enforces: a test build's limit is 50
+    /// seconds, so a hard-coded "5 minutes" would be caught here.
+    #[test]
+    fn the_save_ask_names_the_limit_the_sweep_enforces() {
+        use super::save_step::{ask_text, SAVE_LIMIT};
+        let text = ask_text(false);
+        assert_eq!(SAVE_LIMIT, Duration::from_secs(50), "premise: a test build's limit is not whole minutes");
+        assert!(text.contains("cut off after 50 seconds"), "{text}");
+        assert!(!text.contains("5 minutes"), "{text}");
+    }
+
     /// After a save turn the trigger's quiet-time test is not repeated (the save
     /// turn was the chat's last activity), but its size test is: the CLI may have
     /// compacted the chat meanwhile.

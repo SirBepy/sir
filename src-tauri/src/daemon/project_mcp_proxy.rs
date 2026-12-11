@@ -75,6 +75,12 @@ pub(crate) fn proxy_url(hook_port: u16, upstream: &str) -> String {
     format!("http://127.0.0.1:{hook_port}/mcp-proxy/{id}")
 }
 
+/// Whether `id` was handed out by [`proxy_url`]. The route checks it before it reads a body,
+/// so a caller that guesses ids cannot make the daemon buffer megabytes per try.
+pub(crate) fn is_known(id: &str) -> bool {
+    upstream_of(id).is_some()
+}
+
 fn upstream_of(id: &str) -> Option<String> {
     ROUTES.lock().unwrap().iter().find(|(i, _)| i == id).map(|(_, u)| u.clone())
 }

@@ -44,7 +44,8 @@ pub fn freeze_after() -> Duration {
     *AFTER.get_or_init(|| parse_freeze_secs(std::env::var(FREEZE_SECS_ENV).ok().as_deref()))
 }
 
-fn describe(d: Duration) -> String {
+/// A duration in the words a chat is told: whole minutes as "N minutes", anything else in seconds.
+pub(super) fn describe(d: Duration) -> String {
     let secs = d.as_secs();
     if secs % 60 == 0 {
         format!("{} minutes", secs / 60)

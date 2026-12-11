@@ -50,11 +50,6 @@ pub(crate) fn on_blocker_in(
     blocker_in(root, state, parent, sub_id, card, false)
 }
 
-pub fn on_blocker_for(state: &Arc<DaemonState>, parent: &str, sub_id: &str, card: BlockerCard) -> Option<CardEntry> {
-    let root = crate::settings::paths::data_dir().ok()?;
-    on_blocker_in(&root, state, parent, sub_id, card)
-}
-
 /// A visiting sub's `blocker`, queued for its home, which draws it. `by_app` is carried so the
 /// home stores the app's own card as such and a resolved problem takes it down there too.
 fn queue_remote_blocker(state: &Arc<DaemonState>, sub_id: &str, card: BlockerCard, by_app: bool) -> bool {

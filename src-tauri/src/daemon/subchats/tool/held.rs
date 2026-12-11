@@ -76,7 +76,6 @@ where
             return false;
         };
         let blocks = item.blocks.clone();
-        let text = text_of(&blocks);
         if sub_is_gone(state, sub_id) {
             if state.draft_store.remove_held(sub_id, item_id).is_some() {
                 crate::daemon::methods::drafts::sync_held_count(state, sub_id);
@@ -86,7 +85,8 @@ where
                 let entry = followup::entry_of(sub_id, item_id);
                 followup::forget_link(sub_id, item_id);
                 if !entry.is_empty() && followup::claim_entry(sub_id, &entry) {
-                    followup::raise_undelivered(state, sub_id, &[text]).await;
+                    // With its images as `<file:..>` mentions, so the card keeps what Joe pasted.
+                    followup::raise_undelivered(state, sub_id, &[delivery_text(sub_id, &blocks)]).await;
                 }
             }
             return false;
@@ -171,17 +171,6 @@ pub(in super::super) fn delivery_text(sub_id: &str, blocks: &[ContentBlock]) -> 
         parts.push("(An attachment was sent here but could not be delivered.)".to_string());
     }
     parts.join("\n")
-}
-
-pub(super) fn text_of(blocks: &[ContentBlock]) -> String {
-    blocks
-        .iter()
-        .filter_map(|b| match b {
-            ContentBlock::Text { text } => Some(text.as_str()),
-            ContentBlock::Image { .. } => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// The sub's row is gone or ended: nothing will ever take the text.

@@ -82,7 +82,9 @@ pub(super) fn plan_is_open(state: &DaemonState, main_id: &str) -> bool {
         || super::run::has_open_run(main_id)
 }
 
-/// The wake text. Ids, name and status only.
+/// The wake text. Ids, name and status only. Only tests build it bare: production always
+/// goes through [`notice_with_plan`] so the plan nudge decision is made once.
+#[cfg(test)]
 pub fn notice(name: &str, sub_id: &str, round: u32) -> String {
     notice_with_plan(name, sub_id, round, false)
 }

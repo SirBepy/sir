@@ -4,7 +4,7 @@
 //! the oneshot - a write failure must report an error, never a false "saved".
 //!
 //! Secret hygiene (load-bearing): `value` lives only as a local in
-//! this file, on the path params -> `rewrite_env` -> `std::fs::write`. It is
+//! this file, on the path params -> `write_env_value` -> `std::fs::write`. It is
 //! never logged, never placed in a prompt payload or notifier publish, never
 //! interpolated into a panic/expect/error message, and `Body` below derives
 //! only `Deserialize` - never `Debug` - so an accidental `{b:?}` log can't
@@ -45,12 +45,8 @@ pub(crate) async fn write_secret(
             return Err(reason);
         }
     }
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
-    let updated = crate::api_keys::rewrite_env(&existing, key, value)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, &updated).map_err(|e| e.to_string())?;
+    // The one `.env` writer lock, shared with the Settings page's `set_key`.
+    crate::api_keys::write_env_value(&path, key, value)?;
 
     let cwd = session_id.and_then(|sid| state.registry.get(sid)).map(|i| i.cwd);
     record_lifetime(session_id, cwd, &path, key, temporary, created_file);

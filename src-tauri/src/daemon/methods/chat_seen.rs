@@ -55,14 +55,15 @@ fn ids_of(params: Option<&Value>) -> Result<Vec<String>, RpcError> {
     validated_ids(params, "session_ids", MAX_IDS)
 }
 
-/// Stores the mark for `session_id` at `at_ms` in the store at `path`. A peer machine only
-/// marks chats this daemon hosts: it has no say over a chat it merely mirrors, and an id it
-/// names that is not ours stores nothing.
-fn mark_at(state: &DaemonState, transport: &Transport, path: &Path, session_id: &str, at_ms: i64) -> Result<Value, RpcError> {
+/// Stores the mark for `session_id` at `at_ms` in the store at `path`. Only a chat this
+/// daemon hosts is marked, whoever asks: a peer has no say over a chat it merely mirrors (a
+/// mirrored id from Joe's own windows is routed to its host before it gets here), and any
+/// other id would add a `ChatConfig` entry that nothing ever prunes. Such an id stores nothing.
+fn mark_at(state: &DaemonState, path: &Path, session_id: &str, at_ms: i64) -> Result<Value, RpcError> {
     if !valid_id(session_id) {
         return Err(RpcError::invalid_params(format!("session_id must be a string of 1 to {MAX_ID_LEN} characters")));
     }
-    if matches!(transport, Transport::PeerMachine(_)) && !is_local_session(state, session_id) {
+    if !is_local_session(state, session_id) {
         return Ok(json!({ "viewed_at": 0 }));
     }
     Ok(json!({ "viewed_at": chat_config::set_viewed_at(path, session_id, at_ms) }))
@@ -108,7 +109,7 @@ async fn list_at(state: &Arc<DaemonState>, transport: &Transport, path: &Path, i
 pub fn register_chat_seen(router: &mut Router, state: Arc<DaemonState>) {
     router.register("chat_seen_mark", {
         let state = state.clone();
-        move |params, ctx| {
+        move |params, _ctx| {
             let state = state.clone();
             async move {
                 let session_id = params
@@ -118,7 +119,7 @@ pub fn register_chat_seen(router: &mut Router, state: Arc<DaemonState>) {
                     .unwrap_or("")
                     .to_string();
                 let Some(path) = crate::sessions::chat_config::config_path() else { return Err(RpcError::internal("no data dir".to_string())) };
-                mark_at(&state, &ctx.transport, &path, &session_id, crate::types::now_epoch_ms())
+                mark_at(&state, &path, &session_id, crate::types::now_epoch_ms())
             }
         }
     });
@@ -144,14 +145,22 @@ mod tests {
         DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()))
     }
 
+    /// A state that hosts the chats `ids`.
+    fn state_hosting(ids: &[&str]) -> Arc<DaemonState> {
+        let st = state();
+        for id in ids {
+            st.registry.upsert_interactive(id, Path::new("."), "proj", "2026-12-11T00:00:00Z");
+        }
+        st
+    }
+
     #[test]
     fn a_mark_is_stored_and_never_lowered() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("chat-config.json");
-        let st = state();
-        let t = Transport::Phone;
-        assert_eq!(mark_at(&st, &t, &path, "c1", 800).unwrap(), json!({ "viewed_at": 800 }));
-        assert_eq!(mark_at(&st, &t, &path, "c1", 300).unwrap(), json!({ "viewed_at": 800 }), "a late older view keeps the mark");
+        let st = state_hosting(&["c1"]);
+        assert_eq!(mark_at(&st, &path, "c1", 800).unwrap(), json!({ "viewed_at": 800 }));
+        assert_eq!(mark_at(&st, &path, "c1", 300).unwrap(), json!({ "viewed_at": 800 }), "a late older view keeps the mark");
         assert_eq!(chat_config::viewed_marks_at(&path, &["c1".to_string()])["c1"], 800);
     }
 
@@ -161,29 +170,31 @@ mod tests {
         let path = tmp.path().join("chat-config.json");
         let st = state();
         for bad in ["", &"x".repeat(MAX_ID_LEN + 1)] {
-            assert!(mark_at(&st, &Transport::Phone, &path, bad, 5).is_err());
+            assert!(mark_at(&st, &path, bad, 5).is_err());
         }
         assert!(!path.exists());
     }
 
+    /// pc-1815: a well-formed id that names no chat here (a typo, a deleted chat, a mirrored
+    /// chat of a peer) used to add an empty `ChatConfig` entry per call that nothing pruned.
     #[test]
-    fn a_peer_machine_marks_only_chats_this_daemon_hosts() {
+    fn an_id_no_chat_here_has_stores_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("chat-config.json");
-        let st = state();
-        let peer = Transport::PeerMachine("mach-b".into());
-        let out = mark_at(&st, &peer, &path, "not-ours", 900).unwrap();
-        assert_eq!(out, json!({ "viewed_at": 0 }));
-        assert!(chat_config::viewed_marks_at(&path, &["not-ours".to_string()]).is_empty(), "a peer cannot store a mark for a chat it only mirrors");
+        let st = state_hosting(&["real"]);
+        assert_eq!(mark_at(&st, &path, "garbage-id", 900).unwrap(), json!({ "viewed_at": 0 }));
+        assert!(!path.exists(), "no store was even written for an unknown chat");
+        assert_eq!(mark_at(&st, &path, "real", 900).unwrap(), json!({ "viewed_at": 900 }), "a hosted chat is still marked");
+        assert_eq!(chat_config::viewed_marks_at(&path, &["garbage-id".to_string()]).len(), 0);
     }
 
     #[tokio::test]
     async fn the_list_returns_the_marks_of_the_asked_chats_only() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("chat-config.json");
-        let st = state();
-        mark_at(&st, &Transport::Phone, &path, "a", 100).unwrap();
-        mark_at(&st, &Transport::Phone, &path, "b", 200).unwrap();
+        let st = state_hosting(&["a", "b"]);
+        mark_at(&st, &path, "a", 100).unwrap();
+        mark_at(&st, &path, "b", 200).unwrap();
         let got = list_at(&st, &Transport::Phone, &path, vec!["a".into(), "never".into()]).await;
         assert_eq!(got, BTreeMap::from([("a".to_string(), 100)]));
         let from_peer = list_at(&st, &Transport::PeerMachine("m".into()), &path, vec!["a".into(), "b".into()]).await;
