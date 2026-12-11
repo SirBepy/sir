@@ -12,7 +12,7 @@ Deploy: GitHub Releases; CI builds Windows (NSIS) and Apple Silicon macOS (DMG, 
 
 ## Structure
 
-`src-tauri/src/` Rust backend, `src/` frontend SPA, `src-tauri/tauri.conf.json` Tauri config, `android/` a SEPARATE minimal Tauri 2 Android crate (own workspace + lockfile) whose bundled shell just stores a server URL and hands off to the daemon-served SPA
+`src-tauri/src/` Rust backend, `src/` frontend SPA, `crates/` link-session crates, `src-tauri/tauri.conf.json` Tauri config, `android/` a SEPARATE minimal Tauri 2 Android crate (own workspace + lockfile) whose bundled shell just stores a server URL and hands off to the daemon-served SPA
 
 ## Commands
 
