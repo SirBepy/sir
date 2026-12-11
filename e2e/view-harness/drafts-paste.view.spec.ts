@@ -160,3 +160,5 @@ test("a Slack paste reads in the app's colours and survives save, reopen and Cop
 });
 
 // Re-run after pc-1931 items 10 and 11 (loose list items, failed-save switch): still passes.
+
+// Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).

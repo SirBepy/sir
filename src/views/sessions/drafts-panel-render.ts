@@ -16,7 +16,7 @@ import {
   type PlatformGroup,
   type TicketGroup,
 } from "./drafts-grouping";
-import type { MessageDraft, Person } from "../../types/ipc.generated";
+import type { MessageDraft, Person, RodgeDraftPointer } from "../../types/ipc.generated";
 
 /** A draft as a project group's main chat lists it: the daemon tags each with the repo that stores it. */
 export type RepoDraft = MessageDraft & { repo_id?: string; repo_name?: string };
@@ -34,6 +34,9 @@ export function repoChipHtml(d: object): string {
 export interface RenderCtx {
   readonly drafts: MessageDraft[];
   readonly people: Person[];
+  /** rodge's waiting drafts (pointers only), and a line to show when rodge answered wrongly. */
+  readonly rodge: RodgeDraftPointer[];
+  readonly rodgeNote: string | null;
   readonly sessionId: string | null;
   readonly showDone: boolean;
   readonly tab: string;
@@ -107,8 +110,34 @@ function eyeHtml(ctx: RenderCtx, anyDone: boolean, extra = ""): string {
   );
 }
 
+/** rodge's waiting drafts as pointer rows: who it answers and its subject, with a dot for "not
+ *  sent yet". Only what rodge itself keeps; the text is read when a row is opened. Everything
+ *  here came from mail, so it goes through `escapeHtml` and nowhere else. */
+export function rodgeHtml(ctx: RenderCtx): string {
+  if (ctx.rodge.length === 0 && !ctx.rodgeNote) return "";
+  const now = Date.now();
+  const rows = ctx.rodge.map((d) => {
+    const who = d.sender ?? (d.kind === "new" ? "New mail" : "Reply");
+    const status = d.kind === "reply" ? "Reply, not sent" : "New mail, not sent";
+    return (
+      `<button type="button" class="dr-card dr-rodge" data-rodge="${escapeHtml(d.id)}" title="${escapeHtml(`Waiting in ${d.inbox} Drafts`)}">` +
+        `<span class="dr-card-top">` +
+          `<span class="dr-pending" title="Not sent yet"></span>` +
+          (d.sender ? avatarHtml(d.sender) : "") +
+          `<span class="dr-topic">${escapeHtml(who)}</span>` +
+          `<span class="dr-when">${shortDate(d.created_at, now)}</span>` +
+        `</span>` +
+        `<span class="dr-rodge-sub">${d.subject ? `${escapeHtml(d.subject)} - ` : ""}${status}</span>` +
+      `</button>`
+    );
+  }).join("");
+  const note = ctx.rodgeNote ? `<p class="dr-none">${escapeHtml(ctx.rodgeNote)}</p>` : "";
+  return `<h3 class="dr-group">Mail in rodge</h3>${rows}${note}`;
+}
+
 export function listHtml(ctx: RenderCtx): string {
   if (ctx.drafts.length === 0) {
+    if (ctx.rodge.length > 0 || ctx.rodgeNote) return rodgeHtml(ctx);
     return (
       `<div class="dr-empty">` +
         `<i class="ph ph-note-pencil"></i>` +
@@ -137,7 +166,7 @@ export function listHtml(ctx: RenderCtx): string {
   } else {
     html += eyeHtml(ctx, anyDone, " floating");
   }
-  return html + (tracker ? trackerListHtml(ctx, tracker.tickets) : peopleListHtml(ctx, g));
+  return html + (tracker ? trackerListHtml(ctx, tracker.tickets) : rodgeHtml(ctx) + peopleListHtml(ctx, g));
 }
 
 function peopleListHtml(ctx: RenderCtx, g: DraftGroups): string {

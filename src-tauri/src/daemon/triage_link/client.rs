@@ -94,6 +94,16 @@ fn tool_answer(content_type: &str, body: &[u8]) -> Result<Value, FetchError> {
 
 /// `list_triage(since, cursor, limit)`. `since` is an ISO instant Conductor made.
 pub async fn list_triage(url: &str, token: &str, since: &str, cursor: Option<&str>, limit: u32) -> Result<Value, FetchError> {
+    let mut arguments = json!({ "since": since, "limit": limit });
+    if let Some(c) = cursor {
+        arguments["cursor"] = json!(c);
+    }
+    call_tool(url, token, "list_triage", arguments).await
+}
+
+/// One MCP `tools/call` to rodge's loopback server, answered as the tool's own JSON. Shared by the
+/// triage poll and the Drafts panel (`rodge_drafts`), so the address pinning below is the one door.
+pub async fn call_tool(url: &str, token: &str, tool: &str, arguments: Value) -> Result<Value, FetchError> {
     let u = check_url(url)?;
     let addrs = loopback_addrs(&u).await?;
     let host = u.host_str().unwrap_or_default().to_string();
@@ -105,11 +115,7 @@ pub async fn list_triage(url: &str, token: &str, since: &str, cursor: Option<&st
         .resolve_to_addrs(host.trim_matches(|c| c == '[' || c == ']'), &addrs)
         .build()
         .map_err(|_| FetchError::Unreachable)?;
-    let mut arguments = json!({ "since": since, "limit": limit });
-    if let Some(c) = cursor {
-        arguments["cursor"] = json!(c);
-    }
-    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_triage", "arguments": arguments}});
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}});
     let mut res = client
         .post(u)
         .bearer_auth(token)

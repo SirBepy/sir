@@ -506,3 +506,5 @@ test("the footer stays inside the card and the toolbar stays reachable at the re
 
   await page.screenshot({ path: `${SCREENSHOT_DIR}/drafts-panel-360x390.png`, clip: hostBox });
 });
+
+// Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).

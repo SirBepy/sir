@@ -132,3 +132,5 @@ test.describe("view-harness / header of a group main chat", () => {
     await expect(page.locator("#session-pane .session-header .header-account-chip")).toHaveCount(0);
   });
 });
+
+// Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).

@@ -2053,3 +2053,5 @@ test.describe("@changelog-assets", () => {
   });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
+
+// Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).

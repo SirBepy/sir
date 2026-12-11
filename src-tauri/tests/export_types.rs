@@ -102,6 +102,9 @@ fn emit_ipc_types() {
     out.push_str(&decl::<RoutingConfig>());
     // triage link (Settings.triage_link)
     out.push_str(&decl::<TriageLinkSettings>());
+    // rodge's drafts in the Drafts panel (daemon/methods/rodge_drafts.rs)
+    out.push_str(&decl::<RodgeDraftPointer>());
+    out.push_str(&decl::<RodgeDraftDetail>());
     out.push_str(&decl::<ProjectConfig>());
     out.push_str(&decl::<MachineRef>());
     out.push_str(&decl::<PlanStepSnapshot>());

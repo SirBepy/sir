@@ -1,8 +1,8 @@
 # Triage link
 
-Read before editing `src-tauri/src/daemon/triage_link/`, `Settings.triage_link` (`src-tauri/src/types/triage_link.rs`) or anything that lets rodge's events start work in Conductor.
+Read before editing `src-tauri/src/daemon/triage_link/`, `src-tauri/src/daemon/methods/rodge_drafts.rs`, `src/views/sessions/drafts-rodge-editor.ts`, `Settings.triage_link` (`src-tauri/src/types/triage_link.rs`) or anything that lets rodge's events start work in Conductor.
 
-The daemon PULLS rodge's triage events; rodge never pushes (a push to the hook port 27182 has no auth and loses events while Conductor is closed). Design decided 2026-12-11. This slice only reads and records: **no chat is spawned, no worker started, no Jarvis wake queued, and `scheduled-items.json` is untouched** (the daemon stays its only writer). The dive playbook, Drafts pointer rows and Send are later slices.
+The daemon PULLS rodge's triage events; rodge never pushes (a push to the hook port 27182 has no auth and loses events while Conductor is closed). Design decided 2026-12-11. This slice only reads and records: **no chat is spawned, no worker started, no Jarvis wake queued, and `scheduled-items.json` is untouched** (the daemon stays its only writer). The dive playbook and Send are later slices; the Drafts panel's rodge rows are the last section.
 
 ## Flow
 
@@ -28,3 +28,27 @@ The daemon PULLS rodge's triage events; rodge never pushes (a push to the hook p
 - **Transport is plain HTTP on loopback, no TLS.** The link proves Conductor to rodge (the token). It does NOT prove rodge to Conductor: Conductor trusts whatever answers on `localhost:5190`.
 - **What a hostile process on this PC could do.** Running as Joe, it can already read `mcp-oauth.json` and `settings.json`, which is far more than this link gives it. A process that binds rodge's port while rodge is down would be sent the bearer (valid up to an hour, mail.read scope) and could feed fake events; the same is true of the project-MCP proxy. What the link then does with fake events: ids only, enum-checked, once each, at most the hard caps, and only a record plus a log line. It could raise the caps or turn the link on by editing `settings.json`, still bounded by the hard ceilings. It cannot start a chat or reach the daemon's RPC through this link, which adds no method and no `TRANSPORT_TABLE` row. Before any later slice lets a proposal start a worker, pin rodge's identity (something stronger than the port) and re-read this section.
 - **Not built here**: a Settings screen (turn it on by editing `triage_link` in `settings.json`), a status RPC, the Jarvis voice. The setting is machine-local (`MACHINE_LOCAL_KEYS`).
+
+## rodge drafts in the Drafts panel
+
+Joe's mail drafts live in rodge, and the text of each lives in his Gmail Drafts. The Drafts panel shows them as **pointer rows** and reads the text **live, only when a row is opened**. Design decided 2026-12-11 (Joe: "i need to ultimately be able to do it just from conductor if i want to"). There is no Send here: that is the next slice.
+
+### Flow
+
+1. The panel's `refresh()` calls the `rodge_drafts_list` RPC. The daemon asks rodge's `list_drafts` tool (scope `drafts.write`) and returns rows: id, kind (`reply` or `new`), inbox, created time, and for a reply the conversation's subject and the sender. A new mail has neither until opened. Rodge keeps no draft text, so the list cannot carry any.
+2. Opening a row calls `rodge_draft_read` (rodge's `read_draft`, which reads Gmail live): To, Cc, subject, text, `lossy`. The result lives in the open card's DOM only.
+3. Save, Ctrl+S or Back calls `rodge_draft_update` (rodge's `update_draft`, text only) and then reads the draft again, so the card shows what Gmail now holds. A draft rodge marks `lossy` (formatting only Gmail can keep) is read-only here.
+
+### Rules
+
+- **Never stored.** No file, setting, cache, log line or event carries a subject, sender or text. The panel keeps the pointer rows in memory for the open panel and the card's text in its DOM; closing drops both.
+- **Untrusted text.** Everything rodge returns came from mail or from a model. Rows go through `escapeHtml`; the card sets the text as a textarea `value` and recipients and subject through `escapeHtml`. Never `innerHTML` a rodge string, never render it as markdown. `drafts-rodge.view.spec.ts` pins this with a hostile `<img onerror>` body.
+- **The daemon checks the shape.** `parse_list` and `parse_detail` check every field (a uuid id, kind `reply`/`new`, string lengths, `lossy` a bool); a bad row is dropped, a wrong shape fails the call. A failure is a fixed sentence (`FetchError`'s Display), never rodge's own words.
+- **One door to rodge.** All calls go through `triage_link::client::call_tool`: loopback address only, every resolved address pinned, no redirect, no proxy, the bearer from the Settings sign-in for exactly `Settings.triage_link.rodge_url`. The panel needs only `triage_link.kill_switch` to be off, not `enabled` (that gates the poll); a dev or test daemon (any instance suffix) makes no call, so it cannot rotate Joe's refresh token.
+- **Desktop pipe only.** The three methods have no `TRANSPORT_TABLE` row, so a phone or peer machine cannot read draft text through the daemon.
+- **A closed or signed-out rodge shows nothing** in the panel; an answer rodge got wrong shows one quiet line.
+- The panel's count (the Drafts icon on the split strip) includes rodge's waiting drafts.
+
+### Not built
+
+Send, Discard, new draft, a live refresh event (the list reloads on open, window focus and after a save), phone access.

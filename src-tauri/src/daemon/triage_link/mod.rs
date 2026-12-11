@@ -12,7 +12,7 @@
 //! hard caps on proposed dives per hour and per day.
 
 mod apply;
-mod client;
+pub(crate) mod client;
 mod model;
 mod rule;
 mod state;

@@ -60,6 +60,7 @@ mod lifecycle;
 mod link_journal;
 mod machines;
 mod mcp_servers;
+mod rodge_drafts;
 /// `find_person`/`remember_person` and the per-turn people block; the vault
 /// reader itself is `crate::people`.
 pub(crate) mod people;
@@ -124,6 +125,7 @@ pub use lifecycle::{register, register_notifier, register_settings};
 pub use link_journal::register_link_journal;
 pub use machines::register_machines;
 pub use mcp_servers::register_mcp_servers;
+pub use rodge_drafts::register_rodge_drafts;
 pub use api_credit::register_api_credit;
 pub use provider_usage::register_provider_usage;
 pub use answers::register_answers;

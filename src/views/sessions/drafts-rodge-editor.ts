@@ -1,0 +1,167 @@
+// One of rodge's drafts, opened: its recipients, subject and text are fetched live
+// from Gmail Drafts through rodge when the row is opened and live only in this
+// card's DOM while it is open; nothing is stored. The text is untrusted (it can
+// quote a mail), so it is only ever set as textContent or a textarea value, never
+// as HTML. An edit is written back through rodge's update_draft on Save, Ctrl+S or
+// Back. There is no send here.
+
+import { invoke } from "../../shared/ipc";
+import { showToast } from "../../shared/toast";
+import { escapeHtml } from "../../shared/escape-html";
+import type { RodgeDraftDetail, RodgeDraftPointer } from "../../types/ipc.generated";
+
+export interface RodgeEditorDeps {
+  onBack(): void;
+  onChanged(): void;
+}
+
+function reason(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export class RodgeDraftEditor {
+  private draft: RodgeDraftDetail | null = null;
+  private error: string | null = null;
+  private saving: Promise<boolean> | null = null;
+  private destroyed = false;
+
+  constructor(private root: HTMLElement, private pointer: RodgeDraftPointer, private deps: RodgeEditorDeps) {
+    this.root.addEventListener("click", this.onClick);
+    this.root.addEventListener("input", this.onInput);
+    this.root.addEventListener("keydown", this.onKeydown);
+    this.render();
+    void this.load();
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.root.removeEventListener("click", this.onClick);
+    this.root.removeEventListener("input", this.onInput);
+    this.root.removeEventListener("keydown", this.onKeydown);
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const d = await invoke<RodgeDraftDetail>("rodge_draft_read", { id: this.pointer.id });
+      if (this.destroyed) return;
+      this.draft = d;
+      this.error = null;
+    } catch (err) {
+      if (this.destroyed) return;
+      this.error = reason(err);
+    }
+    this.render();
+  }
+
+  private textEl(): HTMLTextAreaElement | null {
+    return this.root.querySelector<HTMLTextAreaElement>(".dr-rodge-text");
+  }
+
+  private dirty(): boolean {
+    const t = this.textEl();
+    return !!t && !!this.draft && t.value !== this.draft.text;
+  }
+
+  private render(): void {
+    const d = this.draft;
+    const title = d?.subject || this.pointer.subject || (this.pointer.kind === "new" ? "New mail" : "Reply");
+    const head =
+      `<div class="dr-top"><div class="dr-head">` +
+        `<button type="button" class="icon-btn-sq dr-icon" data-back title="Back to drafts"><i class="ph ph-arrow-left"></i></button>` +
+        `<span class="dr-title">${escapeHtml(title)}</span>` +
+      `</div></div>`;
+    if (!d) {
+      const body = this.error
+        ? `<p class="dr-none dr-rodge-err">${escapeHtml(this.error)}</p><button type="button" class="dr-learn" data-retry>Try again</button>`
+        : `<p class="dr-none">Reading from Gmail...</p>`;
+      this.root.innerHTML = head + `<div class="dr-rodge-body">${body}</div>`;
+      return;
+    }
+    const people = (label: string, list: string[]) =>
+      list.length ? `<div class="dr-rodge-line"><span class="dr-rodge-k">${label}</span><span class="dr-rodge-v">${escapeHtml(list.join(", "))}</span></div>` : "";
+    this.root.innerHTML =
+      head +
+      `<div class="dr-meta">` +
+        `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"} in ${escapeHtml(d.inbox)} Drafts</span>` +
+        `<span class="dr-grow"></span>` +
+        `<button type="button" class="dr-learn" data-save disabled><i class="ph ph-floppy-disk"></i>Save</button>` +
+      `</div>` +
+      `<div class="dr-rodge-fields">${people("To", d.to)}${people("Cc", d.cc)}</div>` +
+      (d.lossy
+        ? `<p class="dr-none dr-rodge-note">This draft has formatting only Gmail can keep, so it is read-only here.</p>`
+        : "") +
+      `<textarea class="dr-rodge-text" spellcheck="true" aria-label="Draft text"${d.lossy ? " readonly" : ""}></textarea>`;
+    // The value is set as a property, never spliced into markup: the text is untrusted.
+    this.textEl()!.value = d.text;
+  }
+
+  private syncSave(): void {
+    const btn = this.root.querySelector<HTMLButtonElement>("[data-save]");
+    if (btn) btn.disabled = !this.dirty() || this.saving !== null;
+  }
+
+  /** Writes the edit through rodge's update_draft, then reads the draft again so what is shown is what
+   *  Gmail now holds. Resolves false when nothing was written because of an error. */
+  save(): Promise<boolean> {
+    const el = this.textEl();
+    const d = this.draft;
+    if (!el || !d || !this.dirty() || d.lossy) return Promise.resolve(true);
+    if (this.saving) return this.saving;
+    const text = el.value;
+    if (!text.trim()) {
+      showToast("A draft cannot be saved empty.");
+      return Promise.resolve(false);
+    }
+    this.syncSave();
+    const run = (async () => {
+      try {
+        await invoke("rodge_draft_update", { id: d.id, text });
+        if (!this.destroyed) {
+          this.draft = await invoke<RodgeDraftDetail>("rodge_draft_read", { id: d.id });
+          this.render();
+          showToast("Saved to your Gmail Drafts.");
+        }
+        this.deps.onChanged();
+        return true;
+      } catch (err) {
+        console.error("[drafts-rodge] update failed", err);
+        showToast(`Not saved: ${reason(err)}`);
+        return false;
+      } finally {
+        this.saving = null;
+        if (!this.destroyed) this.syncSave();
+      }
+    })();
+    this.saving = run;
+    return run;
+  }
+
+  private onInput = (): void => this.syncSave();
+
+  private onKeydown = (ev: KeyboardEvent): void => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
+      ev.preventDefault();
+      void this.save();
+    }
+  };
+
+  private onClick = (ev: MouseEvent): void => {
+    const el = ev.target as HTMLElement;
+    if (el.closest("[data-back]")) {
+      // A failed save keeps the card open, so the words are never lost on the way out.
+      void this.save().then((ok) => {
+        if (ok && !this.destroyed) this.deps.onBack();
+      });
+      return;
+    }
+    if (el.closest("[data-save]")) {
+      void this.save();
+      return;
+    }
+    if (el.closest("[data-retry]")) {
+      this.error = null;
+      this.render();
+      void this.load();
+    }
+  };
+}

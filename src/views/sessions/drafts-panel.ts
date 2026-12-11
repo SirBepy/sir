@@ -11,9 +11,10 @@
 import { invoke } from "../../shared/ipc";
 import { getTransport, type Unlisten } from "../../shared/transport";
 import { DraftsEditor } from "./drafts-editor";
+import { RodgeDraftEditor } from "./drafts-rodge-editor";
 import { listHtml, personHtml, ticketHtml, type RenderCtx } from "./drafts-panel-render";
 import { isOpen } from "./drafts-grouping";
-import type { MessageDraft, Person } from "../../types/ipc.generated";
+import type { MessageDraft, Person, RodgeDraftPointer } from "../../types/ipc.generated";
 import "./drafts-panel.css";
 
 export interface DraftsPanelHandle {
@@ -37,6 +38,11 @@ class DraftsPanel implements DraftsPanelHandle {
   private root: HTMLElement;
   private drafts: MessageDraft[] = [];
   private people: Person[] = [];
+  /** rodge's waiting drafts as pointer rows. Only ids and headers: a draft's text is fetched when it is opened. */
+  private rodge: RodgeDraftPointer[] = [];
+  private rodgeNote: string | null = null;
+  private rodgeOpenId: string | null = null;
+  private rodgeEditor: RodgeDraftEditor | null = null;
   private sessionId: string | null = null;
   private view: View = { kind: "list" };
   /** "people", or a tracker group's key. */
@@ -57,6 +63,8 @@ class DraftsPanel implements DraftsPanelHandle {
     return {
       get drafts() { return panel.drafts; },
       get people() { return panel.people; },
+      get rodge() { return panel.rodge; },
+      get rodgeNote() { return panel.rodgeNote; },
       get sessionId() { return panel.sessionId; },
       get showDone() { return panel.showDone; },
       get tab() { return panel.tab; },
@@ -89,6 +97,7 @@ class DraftsPanel implements DraftsPanelHandle {
     this.showDone = false;
     this.openId = null;
     this.pendingOpenId = null;
+    this.closeRodge();
     this.render();
     this.refresh();
   }
@@ -102,7 +111,42 @@ class DraftsPanel implements DraftsPanelHandle {
     this.refresh();
   }
 
+  /** Open drafts plus rodge's waiting ones: the split strip's count. */
+  private reportCount(): void {
+    const now = Date.now();
+    this.onOpenCount?.(this.drafts.filter((d) => isOpen(d, now)).length + this.rodge.length);
+  }
+
+  /** The pointer rows of rodge's drafts. Not tied to a chat: they are Joe's mail, whichever project is open.
+   *  A rodge that is closed or not signed in shows nothing; an answer it got wrong shows one quiet line. */
+  private refreshRodge(): void {
+    void invoke<{ drafts: RodgeDraftPointer[] }>("rodge_drafts_list")
+      .then((view) => {
+        this.rodge = Array.isArray(view?.drafts) ? view.drafts : [];
+        this.rodgeNote = null;
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.rodge = [];
+        // Only the daemon's two fixed sentences for "rodge answered wrongly" earn a line; closed, signed out,
+        // switched off or any other failure leaves the panel as it was.
+        this.rodgeNote = /^rodge(?: answered HTTP|'s answer was refused)/.test(msg) ? msg : null;
+      })
+      .then(() => {
+        if (this.rodgeOpenId && !this.rodge.some((d) => d.id === this.rodgeOpenId) && !this.rodgeEditor) this.rodgeOpenId = null;
+        this.reportCount();
+        this.render();
+      });
+  }
+
+  private closeRodge(): void {
+    this.rodgeEditor?.destroy();
+    this.rodgeEditor = null;
+    this.rodgeOpenId = null;
+  }
+
   refresh(): void {
+    this.refreshRodge();
     const sid = this.sessionId;
     if (!sid) return;
     void invoke<DraftsView>("list_message_drafts", { sessionId: sid })
@@ -111,8 +155,7 @@ class DraftsPanel implements DraftsPanelHandle {
         if (this.sessionId !== sid) return;
         this.drafts = Array.isArray(view?.drafts) ? view.drafts : [];
         this.people = Array.isArray(view?.people) ? view.people : [];
-        const now = Date.now();
-        this.onOpenCount?.(this.drafts.filter((d) => isOpen(d, now)).length);
+        this.reportCount();
         if (this.pendingOpenId) {
           const wanted = this.pendingOpenId;
           this.pendingOpenId = null;
@@ -125,6 +168,7 @@ class DraftsPanel implements DraftsPanelHandle {
 
   destroy(): void {
     this.disposeEditor();
+    this.closeRodge();
     this.root.removeEventListener("click", this.onClick);
     if (this.unlisten) {
       try { this.unlisten(); } catch { /* ignore */ }
@@ -159,6 +203,20 @@ class DraftsPanel implements DraftsPanelHandle {
   // ── Render ──────────────────────────────────────────────────────────────
 
   private render(): void {
+    const pointer = this.rodgeOpenId ? this.rodge.find((d) => d.id === this.rodgeOpenId) : undefined;
+    if (this.rodgeOpenId && pointer) {
+      // The open card keeps itself across a list refresh; only a first open builds it.
+      if (this.rodgeEditor) return;
+      this.disposeEditor();
+      this.root.innerHTML = "";
+      this.lastHtml = null;
+      this.rodgeEditor = new RodgeDraftEditor(this.root, pointer, {
+        onBack: () => this.closeRodge2(),
+        onChanged: () => this.refreshRodge(),
+      });
+      return;
+    }
+    if (this.rodgeEditor) this.closeRodge();
     const open = this.drafts.find((d) => d.id === this.openId);
     if (this.openId && !open) {
       // Deleted underneath us, or a scope change: fall back to the list rather
@@ -192,6 +250,12 @@ class DraftsPanel implements DraftsPanelHandle {
     this.lastHtml = html;
     // A live refresh repaints the whole list; keep the reader where they were.
     this.root.scrollTop = scroll;
+  }
+
+  private closeRodge2(): void {
+    this.closeRodge();
+    this.lastHtml = null;
+    this.render();
   }
 
   private closeEditor(): void {
@@ -230,6 +294,12 @@ class DraftsPanel implements DraftsPanelHandle {
     }
     if (el.closest("[data-list]")) {
       this.view = { kind: "list" };
+      this.render();
+      return;
+    }
+    const rodge = el.closest<HTMLElement>("[data-rodge]");
+    if (rodge) {
+      this.rodgeOpenId = rodge.dataset.rodge ?? null;
       this.render();
       return;
     }
