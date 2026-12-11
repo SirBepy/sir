@@ -48,11 +48,15 @@ mod setup;
 mod update;
 mod land;
 mod sweep;
+mod launch;
+mod leave;
 pub use create::*;
 pub use setup::*;
 pub(crate) use update::*;
 pub use land::*;
 pub(super) use sweep::*;
+pub use launch::*;
+pub use leave::*;
 
 /// What a worktree sub's row says while its tree is being set up.
 pub const SETUP_TEXT: &str = "setting up its worktree";
@@ -211,87 +215,6 @@ pub(crate) fn landing_now(sub_id: &str) -> bool {
     info_of(sub_id).is_some_and(|info| merging(&project_key(Path::new(&info.repo))))
 }
 
-// ---- before a start or a continue -----------------------------------------------------------
-
-/// Words for a branch that could not be brought up to date.
-fn update_blocker(info: &WorktreeInfo, update: Update) -> Option<Blocked> {
-    match update {
-        Update::Done => None,
-        Update::Conflict(files) => match conflict_landing(info, files) {
-            Landing::Blocked(b) => Some(b),
-            _ => None,
-        },
-        Update::Failed(why) => Some(Blocked {
-            verdict: "Not up to date",
-            text: format!("Its branch could not be brought up to date with {}: {why}. It carries on from where it was, and its worktree keeps every commit.", info.target),
-            points: Vec::new(),
-            cause: Cause::Other,
-        }),
-    }
-}
-
-/// A continued sub's first step: its branch is brought up to date with the target
-/// before its message is sent. A conflict does not stop the message (the sub is
-/// the one who resolves it); like any failure here it wakes the main chat
-/// (`plumbing`), never a card for Joe.
-pub async fn before_continue(state: &Arc<DaemonState>, sub_id: &str) {
-    let Some(info) = info_of(sub_id) else { return };
-    // A closed sub brought back is not closed any more: the boot sweep must not
-    // take its tree the next time its row ends some other way.
-    if let Some(holder) = holder_of(&info) {
-        let _ = std::fs::remove_file(holder.join(CLOSED_MARK));
-    }
-    // A visiting sub's target is a branch of its home machine, which this clone
-    // need not have: the home brings the branch up to date itself (`sub_update_branch`).
-    if super::is_visiting(sub_id) {
-        // Still counted, so a build folder delete that began before this continue skips
-        // itself (and one running now finishes first), as for any other sub.
-        let id = sub_id.to_string();
-        let _ = tokio::task::spawn_blocking(move || note_continued(&id)).await;
-        return;
-    }
-    let id = sub_id.to_string();
-    let blocker = tokio::task::spawn_blocking(move || {
-        // Before anything else, and off the async thread: it can wait on a delete.
-        note_continued(&id);
-        let lock = repo_lock(Path::new(&info.repo));
-        let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
-        let update = update_branch(&id, &info);
-        update_blocker(&info, update)
-    })
-    .await
-    .unwrap_or(None);
-    if let Some(b) = blocker {
-        // The sub was just told about this very conflict and is continuing to
-        // resolve it, so a card saying "tell the sub" would only repeat itself.
-        if b.cause == Cause::Conflict && super::merge_followup::was_told(sub_id) {
-            return;
-        }
-        super::plumbing::report(state, sub_id, super::plumbing::Problem::NotUpToDate, b.text, b.points);
-    }
-}
-
-/// Runs in the held launch, before the child starts: sets the tree up and brings
-/// its branch up to date. `Err` stops the launch, so a sub never runs in a tree
-/// that is not ready; the launch's caller hands the error to the main chat.
-pub async fn before_launch(state: &Arc<DaemonState>, sub_id: &str) -> Result<(), String> {
-    let Some(info) = info_of(sub_id) else { return Ok(()) };
-    let setup_info = info.clone();
-    let setup = tokio::task::spawn_blocking(move || ensure_setup(&setup_info)).await.unwrap_or_else(|e| Err(e.to_string()));
-    // The setup can take minutes, and the sub may have ended meanwhile (its main
-    // chat gone, Joe's End it), which removes the tree it was just given: a failed
-    // setup or a missing tree is then no problem to report to a chat that has
-    // nothing to fix.
-    if state.registry.get(sub_id).is_none_or(|i| i.ended_at.is_some()) {
-        return Err(super::held::ENDED_BEFORE_START.to_string());
-    }
-    if let Err(why) = setup {
-        log::warn!("subchats: the worktree of {sub_id} at {} could not be set up: {why}", info.path);
-        return Err(format!("its worktree at {} could not be set up: {why}", info.path));
-    }
-    before_continue(state, sub_id).await;
-    Ok(())
-}
 
 // ---- removing: worktree/removal.rs ---------------------------------------------------------------
 
@@ -357,103 +280,6 @@ pub(super) fn on_ended(_state: &Arc<DaemonState>, sub_id: &str) {
     }
 }
 
-// ---- leaving the sub role --------------------------------------------------------------------------
-
-/// Commits on the sub's branch that the target lacks, `None` when it has no tree
-/// or the branch is gone. A branch that exists but cannot be counted (the target
-/// ref is missing, git failed) reads as one commit: it may hold work, and
-/// `remove_if_safe_onto` keeps such a tree the same way.
-fn unmerged_count(info: &WorktreeInfo) -> Option<u32> {
-    let repo = Path::new(&info.repo);
-    branch_exists(repo, &info.branch).then(|| count(repo, &format!("{}..{}", branch_ref(&info.target), branch_ref(&info.branch))).unwrap_or(1))
-}
-
-/// Whether the sub's own worktree branch holds commits its target lacks (a merge
-/// refused for some cause, or never run). Closing such a sub strands them, because
-/// `subchat merge` refuses an ended sub. A visiting sub is never unmerged here: its
-/// target is a branch of its home machine, and the home lands its commits.
-pub(super) fn has_unmerged(sub_id: &str) -> bool {
-    #[cfg(test)]
-    COUNTED_ON.lock().unwrap_or_else(|p| p.into_inner()).insert(sub_id.to_string(), std::thread::current().id());
-    !super::is_visiting(sub_id) && info_of(sub_id).and_then(|i| unmerged_count(&i)).is_some_and(|n| n > 0)
-}
-
-/// [`has_unmerged`] for an async caller: the `git rev-list` behind it runs on the
-/// blocking pool, so a tick that asks about many subs never holds up a runtime worker.
-/// A count that could not run reads as unmerged: the sub stays open.
-pub(super) async fn has_unmerged_off_worker(sub_id: &str) -> bool {
-    let id = sub_id.to_string();
-    tokio::task::spawn_blocking(move || has_unmerged(&id)).await.unwrap_or(true)
-}
-
-/// The thread [`has_unmerged`] last ran on for each sub, for the test that proves the
-/// age close counts off the async worker.
-#[cfg(test)]
-static COUNTED_ON: Mutex<std::collections::BTreeMap<String, std::thread::ThreadId>> = Mutex::new(std::collections::BTreeMap::new());
-
-#[cfg(test)]
-fn counted_on(sub_id: &str) -> Option<std::thread::ThreadId> {
-    COUNTED_ON.lock().unwrap_or_else(|p| p.into_inner()).get(sub_id).copied()
-}
-
-/// The subs of `parent` (running or finished, not ended) whose worktree branch
-/// holds commits the target lacks, with how many. Closing the main chat would end
-/// them and leave those commits on a branch nobody is looking at, so the close
-/// approval names them.
-pub fn unmerged_subs(state: &DaemonState, parent: &str) -> Vec<(String, u32)> {
-    state
-        .registry
-        .list()
-        .into_iter()
-        .filter(|i| i.subchat_of.as_deref() == Some(parent) && i.ended_at.is_none())
-        .filter_map(|i| {
-            let n = unmerged_count(&info_of(&i.session_id)?).filter(|n| *n > 0)?;
-            Some((super::spawn::label(&i), n))
-        })
-        .collect()
-}
-
-/// A worktree sub just left the sub role (Joe's "Move to sidebar", or the main
-/// chat is gone and the sub was promoted): clearing its brief took the tree with
-/// it, so nothing would merge it or remove it any more. This lands its commits at
-/// once, the same merge a finish does, and always says in the main chat's window
-/// where the branch is: the chat keeps the worktree as its folder, so it cannot be
-/// removed under it. A refused merge is a `blocker` card naming the branch and
-/// path. `parent` is the chat the sub had; with no window left to show it, the
-/// app log carries the same words.
-pub async fn on_moved(state: &Arc<DaemonState>, sub_id: &str, info: WorktreeInfo, parent: Option<String>) {
-    let (id, tree) = (sub_id.to_string(), info.clone());
-    let outcome = tokio::task::spawn_blocking(move || {
-        let ahead = unmerged_count(&tree).unwrap_or(0);
-        (ahead, land(&id, &tree))
-    })
-    .await;
-    let Ok((ahead, landing)) = outcome else { return };
-    let where_it_is = format!("It keeps its worktree at {} as its folder, on branch {}.", info.path, info.branch);
-    // Only a refused merge is Joe's to act on. A clean move (merged, or nothing to
-    // merge) is a fact for the app log: a `blocker` card for it would sit in Waiting
-    // on you with nothing to do about it.
-    let blocker = match landing {
-        Landing::Blocked(b) => {
-            log::warn!("subchats: {sub_id} left the sub role with its branch {} not merged: {}", info.branch, b.text);
-            Blocked {
-                text: format!("{} {where_it_is} It is a normal chat now: tell it to resolve this and merge the branch.", b.text),
-                ..b
-            }
-        }
-        Landing::Merged => {
-            log::info!("subchats: {sub_id} left the sub role, {ahead} commit(s) merged into {}; it keeps its worktree at {} on branch {}", info.target, info.path, info.branch);
-            return;
-        }
-        Landing::Nothing => {
-            log::info!("subchats: {sub_id} left the sub role, its branch has nothing {} lacks; it keeps its worktree at {}", info.target, info.path);
-            return;
-        }
-    };
-    let Some(parent) = parent else { return };
-    let card = BlockerCard { text: blocker.text, verdict: blocker.verdict.to_string(), tone: Some("bad".into()), points: blocker.points };
-    card_log::on_app_blocker_for(state, &parent, sub_id, card);
-}
 
 // ---- facts and restart ---------------------------------------------------------------------------
 
