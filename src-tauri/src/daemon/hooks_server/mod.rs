@@ -11,6 +11,7 @@
 
 mod activity;
 mod api_broker;
+mod ask_dedupe;
 mod api_broker_card;
 mod api_broker_http;
 #[cfg(test)]
