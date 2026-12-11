@@ -104,8 +104,8 @@ impl AnswerState {
         }
     }
 
-    /// Brings topics back, by key and/or by undo batch. A key that a later batch cleared again is
-    /// only brought back by that batch, never by an older one.
+    /// Brings topics back, by key and/or by undo batch. A key keeps the batch that first cleared
+    /// it (a later Clear all skips a topic already gone), so only that batch brings it back.
     pub fn clear_gone(&mut self, keys: &[String], batch: Option<&str>) {
         for k in keys_of(keys) {
             self.gone.remove(k);
