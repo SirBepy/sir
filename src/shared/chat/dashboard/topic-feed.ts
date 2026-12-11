@@ -7,7 +7,8 @@
 // `topicCards` is the one flag. It is a code constant, not a setting: nothing about it is worth
 // keeping across a restart, and the tests flip it through `setTopicCards`.
 
-import { FEED_HIDDEN_MAX, NO_MARKS, buildFeed, type FeedMarks, type FeedRow, type FeedState } from "./feed-model";
+import { NO_MARKS, buildFeed, type FeedMarks, type FeedRow, type FeedState } from "./feed-model";
+import { HISTORY_MAX } from "./history-lines";
 import { buildTopics, type TopicCard, type TopicCandidate, type TopicMarks } from "./topic-model";
 
 let enabled = true;
@@ -39,13 +40,14 @@ function cardRow(card: TopicCard): FeedRow {
     members: live ? card.members : [],
     live: card.live,
     reason: card.reason,
+    pinned: card.pinned,
   };
 }
 
-/** What `buildFeed` returns, as cards: one row per topic, with the History capped like the eye was. */
+/** What `buildFeed` returns, as cards: one row per topic, and the History tab's lines capped at `HISTORY_MAX`. */
 export function topicFeedState(cands: readonly TopicCandidate[], marks: FeedMarks | TopicMarks): FeedState {
   const topics = buildTopics(cands, marks);
-  return { live: topics.feed.map(cardRow), hidden: topics.history.map(cardRow).slice(0, FEED_HIDDEN_MAX) };
+  return { live: topics.feed.map(cardRow), hidden: topics.history.map(cardRow).slice(0, HISTORY_MAX) };
 }
 
 /** The Feed's state for the chat: the message rows every reader of the derive knows (the counts, the tests of the rules), and, while

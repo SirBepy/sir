@@ -78,6 +78,8 @@ export interface FeedRow extends FeedCandidate {
   topicKind?: TopicKind;
   /** The standing messages of the topic, newest first (the head is one of them); empty for a card in History. */
   members?: FeedRow[];
+  /** Only a topic card: Joe pinned it. A pinned line in History draws its icon pink. */
+  pinned?: boolean;
 }
 
 /** One message a recap card replaced, as the card keeps it: what it needs to be read and acted on
@@ -141,7 +143,8 @@ export interface FeedState {
   cards?: FeedState;
 }
 
-/** The eye never lists more than this many: it is a way back, not a history. */
+/** The message-row list (the Feed without topic cards) never keeps more than this many cleared rows.
+ *  The topic cards' History has its own cap, `HISTORY_MAX` (history-lines.ts). */
 export const FEED_HIDDEN_MAX = 40;
 
 export const NO_MARKS: FeedMarks = { dismissed: new Set(), restored: new Set() };

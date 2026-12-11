@@ -142,7 +142,8 @@ test.describe("chat dashboard", () => {
     const right = dash(page).locator(".cdash-right");
     await expect(left.locator(".cdash-slot")).toHaveCount(1);
     await expect(left.locator(".cdash-slot").nth(0)).toHaveAttribute("data-zone", "feed");
-    await expect(left.locator(".cdash-feed .fd-h .cdash-h-t")).toHaveText("Feed");
+    // The Feed has no title word: its Feed | History tabs are the header.
+    await expect(left.locator(".cdash-feed .fd-head .fd-tab")).toHaveText(["Feed", "History"]);
     // Newest first: the standing blocker, then the answer, each closed with a kind-coloured edge.
     await expect(left.locator(".fd-row")).toHaveCount(2);
     await expect(left.locator(".fd-row").nth(0)).toHaveAttribute("data-kind", "blocker");
@@ -179,7 +180,7 @@ test.describe("chat dashboard", () => {
     await expect(report).toHaveAttribute("data-tone", "success");
     // Joe wrote after the blocker, so it no longer waits on him: it sits behind the eye, not in the list.
     await expect(left.locator(".fd-row[data-kind='blocker']")).toHaveCount(0);
-    await expect(left.locator(".fd-eye")).toBeVisible();
+    await expect(left.locator(".fd-hl")).toHaveCount(1);
     await expect(right.locator(".fd-row")).toHaveCount(0);
     await expect(right.locator(".cdash-plan .cdash-h-t")).toHaveText("Plan");
     await expect(right.locator(".cdash-plan .cdash-step--done")).toHaveCount(4);
@@ -209,7 +210,8 @@ test.describe("chat dashboard", () => {
         const out: string[] = [];
         for (const zone of root.querySelectorAll<HTMLElement>(".cdash-zone")) {
           const id = zone.closest<HTMLElement>(".cdash-slot")?.dataset.zone ?? zone.className;
-          const title = zone.querySelector<HTMLElement>(".cdash-h .cdash-h-t");
+          // The Feed's header is its Feed | History switch (feed-tabs.ts), which stands in for a title word.
+          const title = zone.querySelector<HTMLElement>(".cdash-h .cdash-h-t, .fd-head .fd-tabs");
           if (!title) { out.push(`${id}: no title`); continue; }
           // A zone without the .cdash-card frame has no border, so its title floats above the cards it holds.
           const cs = getComputedStyle(zone);

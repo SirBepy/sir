@@ -19,6 +19,7 @@ import type { PreviewMeta } from "../../../types/ipc.generated";
 import type { FeedContextData, FeedContextMessage } from "./feed-api";
 import { topicKindOf } from "../../../shared/chat/dashboard/topic-kind";
 import { kindMarkHtml, midHtml, updatesHtml } from "./feed-card-anatomy";
+import { tabsHtml, type FeedTab } from "./feed-tabs";
 
 /** What the Context fold has for one row, in memory only (one fetch per opened fold). */
 export interface FeedCtx {
@@ -60,8 +61,6 @@ export interface FeedHtmlCtx {
   task(chatId: string): string;
   previews: readonly PreviewMeta[];
   now: number;
-  /** Rows behind the eye are drawn too. */
-  eye: boolean;
   /** `detailKey`s of the open detail cards: their links draw tinted. */
   details: ReadonlySet<string>;
   /** No room for the rail (a one-column window, or no dashboard grid): an open detail unfolds inside its row. */
@@ -89,6 +88,11 @@ function split(row: FeedRow): { verdict: string; body: string } {
 /** The words a row leads with, and what the Reply strip quotes. */
 export function rowVerdict(row: FeedRow): string {
   return split(row).verdict;
+}
+
+/** The text under the words a row leads with, as written (markdown): what an opened card or History line reads. */
+export function rowBody(row: FeedRow): string {
+  return split(row).body;
 }
 
 /** The row's message as one plain line, for the Reply strip. */
@@ -264,30 +268,27 @@ function updateEntriesHtml(row: FeedRow, h: FeedHtmlCtx): string {
   }).join("");
 }
 
-/** One row. The edge colour is the kind; a row behind the eye loses it and says why. */
+/** One row. The edge colour is the kind. A cleared topic is a History line (feed-history.ts), never a row. */
 export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const { verdict, body } = split(row);
   const open = h.open.has(row.key);
-  const off = row.reason !== null;
   const ctxOpen = h.ctxOpen.has(row.key);
   const plain = plainOf(body);
   const chat = row.writer.id ?? h.sessionId;
   const time = timeOf(row.at);
-  const act = off
-    ? `<button type="button" class="fd-act fd-restore" data-act="fd-restore" title="Bring it back" aria-label="Bring it back"><i class="ph ph-arrow-counter-clockwise"></i></button>`
-    : row.live ? "" : `<button type="button" class="fd-act fd-x" data-act="fd-x" title="Dismiss" aria-label="Dismiss"><i class="ph ph-x"></i></button>`;
-  const reply = off ? "" : `<button type="button" class="fd-act fd-reply" data-act="fd-reply" title="Reply (R)" aria-label="Reply" aria-keyshortcuts="R"><i class="ph ph-arrow-bend-up-left"></i></button>`;
+  const act = row.live ? "" : `<button type="button" class="fd-act fd-x" data-act="fd-x" title="Dismiss" aria-label="Dismiss"><i class="ph ph-x"></i></button>`;
+  const reply = `<button type="button" class="fd-act fd-reply" data-act="fd-reply" title="Reply (R)" aria-label="Reply" aria-keyshortcuts="R"><i class="ph ph-arrow-bend-up-left"></i></button>`;
   const spin = row.live ? `<i class="ph ph-circle-notch fd-spin" title="Checking" aria-label="Checking"></i>` : "";
   const earlier = row.earlier > 0 ? `<div class="fd-earlier">+${row.earlier} earlier from this turn</div>` : "";
   const drafts = row.kind === "draft" ? `<button type="button" class="fd-open-drafts" data-act="fd-drafts" data-id="${escapeHtml(row.draftId ?? "")}"><i class="ph ph-arrow-square-out"></i>Open in Drafts</button>` : "";
   const resolved = isUnseenCleared(row);
-  const reason = off || resolved ? `<span class="fd-reason">${escapeHtml((off ? row.reason : row.cleared) ?? "")}</span>` : "";
+  const reason = resolved ? `<span class="fd-reason">${escapeHtml(row.cleared ?? "")}</span>` : "";
   const fold = row.sources ? `${row.sources.length} ${row.sources.length === 1 ? "message" : "messages"}` : "Context";
-  const cls = ["fd-row", "mc-card", open ? "is-open" : "", off ? "is-off" : "", resolved ? "is-resolved" : "", row.live ? "is-live" : ""].filter(Boolean).join(" ");
+  const cls = ["fd-row", "mc-card", open ? "is-open" : "", resolved ? "is-resolved" : "", row.live ? "is-live" : ""].filter(Boolean).join(" ");
   const textHtml = body.trim()
     ? `<div class="fd-body"><div class="fd-text">${open ? linkDetails(renderMarkdown(body), row, h.details) : escapeHtml(plain)}</div></div>`
     : "";
-  const tone = off ? "border" : row.tone;
+  const tone = row.tone;
   const topicKind = row.topicKind ?? topicKindOf(row);
   // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
   return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
@@ -332,16 +333,14 @@ export function runHtml(run: { count: number; failed: string | null }): string {
   return `<div class="fd-item" data-fd-item="run"><div class="fd-row mc-card fd-run" role="${run.failed === null ? "status" : "alert"}" data-tone="${run.failed === null ? "primary" : "danger"}">${body}</div></div>`;
 }
 
-/** The header strip's content: the title, Recap & dismiss (dimmed with nothing to dismiss or while one runs) and the eye. */
-export function headHtml(eye: boolean, hiddenCount: number, canRecap: boolean): string {
-  const eyeBtn = hiddenCount > 0 || eye
-    ? `<button type="button" class="fd-eye" data-act="fd-eye" aria-pressed="${eye}" title="${eye ? "Hide dismissed rows" : `Show ${hiddenCount} dismissed`}" aria-label="${eye ? "Hide dismissed rows" : "Show dismissed rows"}"><i class="ph ${eye ? "ph-eye" : "ph-eye-slash"}"></i></button>`
-    : "";
-  return `<h4 class="cdash-h fd-h"><i class="ph ph-chats-teardrop"></i><span class="cdash-h-t">Feed</span></h4>`
-    + `<button type="button" class="fd-all" data-act="fd-all" title="Recap these messages, then dismiss them"${canRecap ? "" : " disabled"}><i class="ph ph-list-checks"></i>Recap &amp; dismiss</button>${eyeBtn}`;
+/** The header strip's content: the Feed | History tabs, and Recap & dismiss (dimmed with nothing to dismiss or while one runs;
+ *  it belongs to the Feed tab, so it is `is-away` on History). */
+export function headHtml(tab: FeedTab, canRecap: boolean): string {
+  return tabsHtml(tab)
+    + `<button type="button" class="fd-all${tab === "feed" ? "" : " is-away"}" data-act="fd-all" title="Recap these messages, then dismiss them"${canRecap ? "" : " disabled"}${tab === "feed" ? "" : " tabindex=\"-1\""}><i class="ph ph-list-checks"></i>Recap &amp; dismiss</button>`;
 }
 
-/** The card's fixed frame: the header strip and the list's host. */
-export function frameHtml(eye: boolean, hiddenCount: number): string {
-  return `<div class="fd-head">${headHtml(eye, hiddenCount, false)}</div><div class="fd-list" role="list"></div>`;
+/** The card's fixed frame: the header strip, the Feed's list and the History tab's, which waits `hidden`. */
+export function frameHtml(): string {
+  return `<div class="fd-head">${headHtml("feed", false)}</div><div class="fd-list" role="list"></div><div class="fd-hist" role="list" hidden></div>`;
 }

@@ -123,3 +123,5 @@ test.describe("Feed card kinds, phone", () => {
     await capture(page.locator("#session-pane"), "feed-kinds-phone");
   });
 });
+
+// Round 5 (Feed | History tabs): re-run green, the contract above still holds with the History pane beside the Feed list.

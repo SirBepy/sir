@@ -170,14 +170,14 @@ describe("Feed motion", () => {
     expect(calls.every((c) => c.el === b || c.el === b.firstElementChild)).toBe(true);
   });
 
-  it("keeps the header's title and Recap & dismiss when the eye appears", async () => {
+  it("keeps the tabs and Recap & dismiss when a dismissed card reaches History", async () => {
     const { pane } = mount(today());
     await ready(pane);
-    const title = pane.querySelector(".fd-h");
+    const tabs = pane.querySelector(".fd-tabs");
     const all = pane.querySelector(".fd-all");
     x(pane, "b");
-    await vi.waitFor(() => expect(pane.querySelector(".fd-eye")).not.toBeNull(), { timeout: 3000 });
-    expect(pane.querySelector(".fd-h")).toBe(title);
+    await vi.waitFor(() => expect(pane.querySelector(".fd-hl")).not.toBeNull(), { timeout: 3000 });
+    expect(pane.querySelector(".fd-tabs")).toBe(tabs);
     expect(pane.querySelector(".fd-all")).toBe(all);
   });
 
@@ -375,7 +375,7 @@ describe("Feed motion", () => {
     pane.querySelector(".fd-host").dispatchEvent(new Event("pointerenter"));
     db.dismissed = { a: 1 };
     window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(() => expect(pane.querySelector(".fd-eye")).not.toBeNull(), { timeout: 3000 });
+    await vi.waitFor(() => expect(pane.querySelector(".fd-hl")).not.toBeNull(), { timeout: 3000 });
     expect(a.classList.contains("is-leaving")).toBe(false);
     expect(yesterday.classList.contains("is-leaving")).toBe(false);
     expect(todayHead.classList.contains("is-leaving")).toBe(false);
@@ -454,20 +454,18 @@ describe("Feed motion", () => {
     expect(rowEl.querySelector(".fd-dcard")).not.toBeNull();
   });
 
-  it("keeps the row's node when a dismiss shows it muted behind the eye", async () => {
+  it("files a dismissed card as a History line and touches no other Feed row", async () => {
     const { pane } = mount(today());
     await ready(pane);
-    x(pane, "a");
-    await vi.waitFor(() => expect(item(pane, "a")).toBeNull(), { timeout: 3000 });
-    pane.querySelector(".fd-eye").click();
-    await vi.waitFor(() => expect(item(pane, "a")).not.toBeNull(), { timeout: 3000 });
-    const b = item(pane, "b");
-    const row = b.firstElementChild;
+    const a = item(pane, "a");
+    const bRow = item(pane, "b").firstElementChild;
     const log = watchList(pane);
-    x(pane, "b");
-    await vi.waitFor(() => expect(row.classList.contains("is-off")).toBe(true), { timeout: 3000 });
-    expect(item(pane, "b")).toBe(b);
-    expect(b.firstElementChild).toBe(row);
-    expect(log).toEqual([]);
+    x(pane, "c");
+    await vi.waitFor(() => expect(pane.querySelectorAll(".fd-hl")).toHaveLength(1), { timeout: 3000 });
+    await vi.waitFor(() => expect(order(pane)).toEqual(["b", "a"]), { timeout: 3000 });
+    expect(item(pane, "a")).toBe(a);
+    expect(item(pane, "b").firstElementChild).toBe(bRow);
+    // The list only lost the dismissed card: nothing else was added, removed or moved.
+    expect(log).toEqual(["-c"]);
   });
 });

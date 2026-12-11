@@ -28,6 +28,11 @@ export function kindWord(kind: TopicKind): string {
   return (KIND_MARKS[kind] ?? KIND_MARKS.note).word;
 }
 
+/** The kind's Phosphor class, for a mark drawn somewhere other than a card (the History line's icon). */
+export function kindIcon(kind: TopicKind): string {
+  return (KIND_MARKS[kind] ?? KIND_MARKS.note).icon;
+}
+
 /** (1) The mark before the title: it carries the kind at a glance, in the tone's colour. Decorative: the row's own label names it. */
 export function kindMarkHtml(kind: TopicKind, tone: FeedTone): string {
   const m = KIND_MARKS[kind] ?? KIND_MARKS.note;

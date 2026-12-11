@@ -78,7 +78,9 @@ async function openChat(page: Page, events: unknown[] = IOS_CHAT, subCards: unkn
 }
 
 const feed = (page: Page) => page.locator("#session-pane .cdash .cdash-feed");
-const verdicts = (page: Page) => feed(page).locator(".fd-row:not(.is-off) .fd-verdict");
+const verdicts = (page: Page) => feed(page).locator(".fd-row .fd-verdict");
+const lines = (page: Page) => feed(page).locator(".fd-hl");
+const history = (page: Page) => feed(page).locator('.fd-tab[data-tab="history"]').click();
 
 test.describe("chat dashboard Feed blockers", () => {
   test("keeps only the blocker that still stands, says when it was written, and dismisses rows on request", async ({ page }) => {
@@ -98,7 +100,7 @@ test.describe("chat dashboard Feed blockers", () => {
     // The two older blockers came in the same turn (the fresh bundle was relayed, not Joe's), so
     // they fold into the newest one and nothing stale is left to dismiss.
     await expect(f.locator(".fd-row").first().locator(".fd-earlier")).toHaveText("+2 earlier from this turn");
-    await expect(f.locator(".fd-eye")).toHaveCount(0);
+    await expect(lines(page)).toHaveCount(0);
 
     // The x shows on hover and takes the row off the list.
     const first = f.locator(".fd-row").first();
@@ -113,7 +115,7 @@ test.describe("chat dashboard Feed blockers", () => {
     expect((await invokeCalls(page)).some((c) => c.cmd === "feed_mark" && (c.args as { state?: string }).state === "dismissed")).toBe(true);
     await f.locator(".fd-row").first().hover();
     await f.locator(".fd-row .fd-x").click();
-    await expect(f.locator(".fd-row:not(.is-off)")).toHaveCount(0);
+    await expect(f.locator(".fd-row")).toHaveCount(0);
   });
 
   test("Recap & dismiss is always on the header and swaps the rows for merged cards in the Feed", async ({ page }) => {
@@ -130,7 +132,7 @@ test.describe("chat dashboard Feed blockers", () => {
     await all.click();
     await expect(verdicts(page)).toHaveText(["The build still fails"]);
     await expect(page.locator("#modal-host .fd-recap")).toHaveCount(0);
-    const card = f.locator(".fd-row:not(.is-off)").first();
+    const card = f.locator(".fd-row").first();
     await expect(card).toHaveAttribute("data-kind", "recap");
     await expect(card).toHaveAttribute("data-tone", "danger");
     await animationsDone(f);
@@ -145,14 +147,14 @@ test.describe("chat dashboard Feed blockers", () => {
     await animationsDone(f);
     await capture(f, "feed-recap-card-open");
 
-    // The two rows it replaced are not listed again behind the eye, and the card dismisses alone.
-    await expect(f.locator(".fd-eye")).toHaveCount(0);
+    // The two rows it replaced are not listed again in History, and the card dismisses alone.
+    await expect(lines(page)).toHaveCount(0);
     await card.hover();
     await card.locator(".fd-x").click();
     await page.mouse.move(5, 5);
     await expect(f.locator(".fd-row")).toHaveCount(0);
-    await f.locator(".fd-eye").click();
-    await expect(f.locator(".fd-row.is-off .fd-reason")).toHaveText(["Dismissed"]);
+    await history(page);
+    await expect(lines(page)).toHaveAttribute("title", "Dismissed");
   });
 
   test("on a phone width the recap card fits, with its buttons big enough to tap", async ({ page }) => {
@@ -165,7 +167,7 @@ test.describe("chat dashboard Feed blockers", () => {
     await f.locator(".fd-all").click();
     await expect(verdicts(page)).toHaveText(["The build still fails"]);
     await animationsDone(f);
-    const card = f.locator(".fd-row:not(.is-off)").first();
+    const card = f.locator(".fd-row").first();
     await card.locator(".fd-ctx-t").click();
     await animationsDone(f);
     expect(await f.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -190,7 +192,7 @@ test.describe("chat dashboard Feed blockers", () => {
     await openChat(page, [user("merge the subs")], cards);
     await expect(verdicts(page)).toHaveText(["Merge conflict"]);
     // Nothing else sits behind the eye either: the success and the retraction are no rows at all.
-    await expect(feed(page).locator(".fd-eye")).toHaveCount(0);
+    await expect(lines(page)).toHaveCount(0);
     await capture(feed(page), "feed-no-success-card");
   });
 
@@ -258,7 +260,7 @@ test.describe("chat dashboard Feed blockers", () => {
     const rows = f.locator(".fd-row");
     await expect(rows).toHaveCount(1);
     await expect(rows.nth(0)).toHaveAttribute("data-tone", "danger");
-    await expect(f.locator(".fd-eye")).toHaveCount(0);
+    await expect(lines(page)).toHaveCount(0);
     await page.mouse.move(5, 5);
     await expect(rows.nth(0)).toHaveCSS("opacity", "1");
     // A card draws no status word: the old "Resolved" label and the dimming are gone.
@@ -272,12 +274,12 @@ test.describe("chat dashboard Feed blockers", () => {
     await f.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
     await capture(f, "feed-sub-card-updates");
 
-    // Dismissing the card writes a mark for each of its three messages and moves the card behind the eye.
+    // Dismissing the card writes a mark for each of its three messages and moves the card to History.
     await rows.nth(0).hover();
     await rows.nth(0).locator(".fd-x").click();
-    await expect(f.locator(".fd-row:not(.is-off)")).toHaveCount(0);
-    await f.locator(".fd-eye").click();
-    await expect(f.locator(".fd-row.is-off .fd-reason")).toHaveText(["Dismissed"]);
+    await expect(f.locator(".fd-row")).toHaveCount(0);
+    await history(page);
+    await expect(lines(page)).toHaveAttribute("title", "Dismissed");
   });
 
   // Joe, 2026-12-10 (feed audit): "sometimes I just don't get those for some reason". A sub's finish

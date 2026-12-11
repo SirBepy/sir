@@ -171,7 +171,7 @@ test("Recap & dismiss lets the rows go in a stagger and the empty note opens as 
   expect(mid.moved).toEqual([]);
   await release(page);
   await expect(feed.locator(".fd-row")).toHaveCount(0);
-  await expect(feed.locator(".fd-empty")).toBeVisible();
+  await expect(feed.locator(".fd-list .fd-empty")).toBeVisible();
   await capture(feed, "feed-motion-all-2-after");
 });
 
@@ -184,7 +184,7 @@ test("the merged card opens its height while the recapped rows leave", async ({ 
   expect(card.height).toBeGreaterThan(0);
   await release(page);
   await expect(feed.locator(".fd-row")).toHaveCount(1);
-  await expect.poll(() => feed.locator(".fd-item").evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(card.height);
+  await expect.poll(() => feed.locator(".fd-list > .fd-item").evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(card.height);
   await capture(feed, "feed-motion-recap-2-after");
 });
 

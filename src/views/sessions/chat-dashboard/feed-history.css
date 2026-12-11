@@ -1,0 +1,303 @@
+/* The Feed's History tab (feed-history.ts, feed-tabs.ts; frames h1-tabs.png and q5-hist.png): one line per
+   topic that left the Feed. Theme tokens only. Nothing here fades: a line is read already, and dimming it
+   would make it look unavailable. */
+
+/* ---- The tabs: the Plan card's Doing | Done switch (features-card.css .pf-tab), here beside Recap & dismiss. */
+.fd-tabs {
+  flex: none;
+  /* What the Plan card's header (.cdash-h) hands its switch. */
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+/* Recap & dismiss belongs to the Feed tab: on History it fades out in place, so the tabs never move. */
+.fd-head .fd-all {
+  transition: opacity var(--motion-fast) var(--motion-ease), visibility 0s linear 0s, color var(--motion-fast) var(--motion-ease),
+    background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+.fd-head .fd-all.is-away {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s, var(--motion-fast), 0s, 0s, 0s;
+}
+
+/* ---- The two panes. The inactive one is `hidden`; the one that arrives fades in (the Doing | Done swap). */
+.fd-list[hidden],
+.fd-hist[hidden] {
+  display: none;
+}
+.fd-list.is-swap,
+.fd-hist.is-swap {
+  animation: fd-swap var(--motion-base) var(--motion-ease);
+}
+@keyframes fd-swap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@keyframes fd-swap-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fd-list.is-swap,
+  .fd-hist.is-swap {
+    animation-name: fd-swap-fade;
+  }
+}
+
+/* ---- The list ------------------------------------------------------------------------------------ */
+.fd-hist {
+  /* The pink of a pinned line: the themes have no pink token, and the drawn frames use this one. */
+  --fd-pin: #f472b6;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.fd-hl {
+  position: relative;
+  padding: 0 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+/* One hairline between lines, inset like the lines are; the last line of a day has none to its divider. */
+.fd-hi + .fd-hi > .fd-hl::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: color-mix(in srgb, var(--color-border) 70%, transparent);
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-hl:hover {
+    background: color-mix(in srgb, var(--color-text) 5%, transparent);
+  }
+}
+.fd-hl:active {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+.fd-hl:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+/* An opened line sits on the alt surface like a Feed card, and its hairlines step aside. */
+.fd-hl.is-open {
+  background: var(--color-surface-alt);
+}
+.fd-hl.is-open::before,
+.fd-hi:has(> .fd-hl.is-open) + .fd-hi > .fd-hl::before {
+  opacity: 0;
+}
+
+.fd-hl-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 31px;
+}
+/* The kind's icon: grey, except an answered line (teal) and a pinned one (pink). */
+.fd-hl-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--color-text-muted);
+  font-size: 15px;
+  transition: color var(--motion-base) var(--motion-ease);
+}
+.fd-hl[data-mark="answered"] .fd-hl-mark {
+  color: var(--color-primary);
+}
+.fd-hl[data-mark="pinned"] .fd-hl-mark {
+  color: var(--fd-pin);
+}
+.fd-hl-t {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fd-hl.is-open .fd-hl-t {
+  white-space: normal;
+}
+.fd-hl-meta {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 24px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.fd-hl-at {
+  white-space: nowrap;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+/* The way back overlays the time on hover or keyboard focus and keeps no space of its own; on touch the
+   opened line's button is the way. */
+.fd-hl-undo {
+  position: absolute;
+  top: 50%;
+  right: -3px;
+  display: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0;
+  translate: 0 -50%;
+  transition: opacity var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease),
+    background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-hl-undo {
+    display: inline-grid;
+  }
+  .fd-hl:is(:hover, :focus-visible, :has(:focus-visible)) .fd-hl-undo {
+    opacity: 1;
+  }
+  /* Not :focus-within: a clicked line keeps focus, and its time must come back. */
+  .fd-hl:is(:hover, :focus-visible, :has(:focus-visible)) .fd-hl-at {
+    opacity: 0;
+  }
+  .fd-hl-undo:hover {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  }
+}
+.fd-hl-undo:active {
+  background: color-mix(in srgb, var(--color-text) 16%, transparent);
+}
+.fd-hl-undo:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+
+/* ---- The opened body: height from 0fr to 1fr, so it opens and closes without a measured number. */
+.fd-hl-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-base) var(--motion-ease);
+}
+.fd-hl.is-open .fd-hl-more {
+  grid-template-rows: 1fr;
+}
+.fd-hl-in {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 0 0 24px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-text);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+.fd-hl.is-open .fd-hl-in {
+  padding-bottom: 8px;
+  opacity: 1;
+}
+.fd-hl-text p {
+  margin: 0 0 6px;
+}
+.fd-hl-text > :last-child {
+  margin-bottom: 0;
+}
+/* A reply's picture: the line's own body opens and closes it, so it is always open inside. */
+.fd-hl .fd-pic {
+  grid-template-rows: 1fr;
+  margin-top: 0;
+  opacity: 1;
+}
+.fd-hl-src {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+}
+.fd-hl-sv {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.fd-hl-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 6px 0 0 -6px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-hl-back:hover {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  }
+}
+.fd-hl-back:active {
+  transform: scale(0.97);
+}
+.fd-hl-back:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+@media (max-width: 768px) {
+  .fd-hl-back {
+    min-height: 32px;
+  }
+}
+
+/* ---- Show more and the hint ---------------------------------------------------------------------- */
+.fd-hl-morebtn {
+  display: block;
+  width: 100%;
+  min-height: 31px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-hl-morebtn:hover {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-text) 5%, transparent);
+  }
+}
+.fd-hl-morebtn:active {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+.fd-hl-morebtn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+.fd-hl-hint {
+  margin: 6px 8px 0;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+}

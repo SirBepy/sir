@@ -1,0 +1,170 @@
+// asserts: src/shared/chat/dashboard/history-lines.ts, src/views/sessions/chat-dashboard/feed-history.ts, src/views/sessions/chat-dashboard/feed-history.css, src/views/sessions/chat-dashboard/feed-tabs.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// The Feed | History tabs and the one-line History (PLAN-topic-cards.md round 5, frames feed-tabs.png,
+// h1-tabs.png, q5-hist.png and phone-tabs.png) in a real engine: a topic Joe dismissed is one quiet line
+// in History (kind mark, title, time, no status word), tapping it reads it open in place, and the way back
+// puts it in the Feed. Desktop and phone width.
+
+const SEND = "mcp__cc_conductor__send_message";
+const NOW = Date.now();
+
+const tool = (tool_name: string, input: Record<string, unknown>, at: number, id: string) => [
+  { type: "tool_use", tool_name, input, id, timestamp: at, parent_tool_use_id: null },
+  { type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: at },
+];
+const user = (text: string, at: number) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: at });
+
+/** Three topics: e1 and e2 are dismissed in the daemon's marks below, e3 stands. */
+const HISTORY = [
+  user("is the board id stored per project?", NOW - 600_000),
+  ...tool(SEND, { kind: "answer", verdict: "Yes, per project", text: "Each project keeps its own **board id**." }, NOW - 590_000, "e1"),
+  ...tool(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal." }, NOW - 380_000, "e2"),
+  ...tool(SEND, { kind: "blocker", verdict: "Stuck on auth", tone: "bad", text: "No token for the board." }, NOW - 60_000, "e3"),
+];
+const DISMISSED = { e1: NOW - 5_000, e2: NOW - 4_000 };
+
+const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
+const tab = (page: Page, id: "feed" | "history") => feed(page).locator(`.fd-tab[data-tab="${id}"]`);
+const lines = (page: Page) => feed(page).locator(".fd-hl");
+
+test.describe("Feed History tab, desktop", () => {
+  const SESSION = sessionInstance();
+
+  test("a dismissed topic is one quiet line: read it open, put it back, and the Feed keeps its own card", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await installFeedMarks(page, { dismissed: DISMISSED });
+    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    const f = feed(page);
+    await expect(f.locator(".fd-row")).toHaveCount(1);
+
+    // Two tabs in the Plan card's own switch; the Feed is the pressed one and History stays out of sight.
+    await expect(tab(page, "feed")).toHaveAttribute("aria-pressed", "true");
+    await expect(tab(page, "history")).toHaveAttribute("aria-pressed", "false");
+    await expect(tab(page, "feed")).toHaveClass(/pf-tab/);
+    await expect(f.locator(".fd-hist")).toBeHidden();
+    await expect(f.locator(".fd-all")).toBeVisible();
+    await capture(f, "feed-history-1-feed-tab");
+
+    await tab(page, "history").click();
+    await expect(tab(page, "history")).toHaveAttribute("aria-pressed", "true");
+    await expect(f.locator(".fd-list")).toBeHidden();
+    // Recap & dismiss belongs to the Feed: it fades out while the tabs stay where they are.
+    await expect(f.locator(".fd-all")).toBeHidden();
+    await expect(lines(page)).toHaveCount(2);
+    await expect(lines(page).locator(".fd-hl-t")).toHaveText(["Add the Trello key", "Yes, per project"]);
+    // The kind is the icon (a plain-word tooltip), the reason is the line's tooltip, and no word says either.
+    await expect(lines(page).nth(0).locator(".fd-hl-mark")).toHaveAttribute("title", "Only you can do this");
+    await expect(lines(page).nth(1).locator(".fd-hl-mark")).toHaveAttribute("title", "Answer");
+    await expect(lines(page).nth(0)).toHaveAttribute("title", "Dismissed");
+    await expect(lines(page).nth(0).locator(".fd-hl-top")).not.toContainText(/Dismissed|Read|Resolved/);
+    // Nothing fades here: a line is as bright as any text.
+    await expect(lines(page).nth(0)).toHaveCSS("opacity", "1");
+    await capture(f, "feed-history-2-lines");
+
+    // A tap reads it open in place; its body is the message as written.
+    const answer = lines(page).nth(1);
+    await answer.click();
+    await expect(answer).toHaveClass(/is-open/);
+    await expect(answer.locator(".fd-hl-text strong")).toHaveText("board id");
+    await expect(answer.locator(".fd-hl-back")).toBeVisible();
+    await expect.poll(() => answer.locator(".fd-hl-in").evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(20);
+    await capture(f, "feed-history-3-open");
+
+    // The way back: the line leaves History, the topic is back in the Feed, and a restored mark is written.
+    await answer.locator(".fd-hl-back").click();
+    await expect(lines(page)).toHaveCount(1);
+    expect((await invokeCalls(page)).some((c) => c.cmd === "feed_mark" && (c.args as { state?: string }).state === "restored")).toBe(true);
+    await tab(page, "feed").click();
+    await expect(f.locator(".fd-list")).toBeVisible();
+    await expect(f.locator(".fd-row .fd-verdict")).toHaveText(["Stuck on auth", "Yes, per project"]);
+  });
+
+  test("dismissing a card adds its line to History and the Feed cards never lose their nodes to a tab round trip", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await installFeedMarks(page, { dismissed: DISMISSED });
+    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    const f = feed(page);
+    const card = f.locator(".fd-row");
+    await expect(card).toHaveCount(1);
+    await card.evaluate((el) => { (el as HTMLElement).dataset.probe = "same node"; });
+    await tab(page, "history").click();
+    await tab(page, "feed").click();
+    await expect(card).toHaveAttribute("data-probe", "same node");
+    await card.hover();
+    await card.locator(".fd-x").click();
+    await expect(f.locator(".fd-row")).toHaveCount(0);
+    await tab(page, "history").click();
+    await expect(lines(page)).toHaveCount(3);
+    await expect(lines(page).first().locator(".fd-hl-t")).toHaveText("Stuck on auth");
+  });
+});
+
+test.describe("Feed History tab, phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+
+  test("the tabs and the lines fit 390px, a tap reads a line, and the way back is a real touch target", async ({ page }) => {
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        // The phone's rpc mock is static: the marks it reads, and what putting e1 back answers.
+        answers_state: { read: {}, threads: {}, questions: [], dismissed: DISMISSED, restored: {} },
+        feed_mark: { dismissed: { e2: DISMISSED.e2 }, restored: { e1: NOW } },
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await expect(feed(page).locator(".fd-row")).toHaveCount(1);
+    await tab(page, "history").tap();
+    await expect(lines(page)).toHaveCount(2);
+    const fits = async (sel: string) => {
+      const geo = await feed(page).locator(sel).evaluateAll((els) => els.map((el) => ({ right: el.getBoundingClientRect().right, over: el.scrollWidth - el.clientWidth })));
+      for (const g of geo) {
+        expect(g.right).toBeLessThanOrEqual(390);
+        expect(g.over).toBeLessThanOrEqual(1);
+      }
+    };
+    await fits(".fd-tabs");
+    await fits(".fd-hl");
+    // A line is a comfortable row to tap.
+    const h = await lines(page).first().evaluate((el) => el.getBoundingClientRect().height);
+    expect(h).toBeGreaterThanOrEqual(30);
+    // No hover on touch: the arrow is not drawn over the time, the open line's button is the way back.
+    await expect(lines(page).first().locator(".fd-hl-undo")).toBeHidden();
+    await lines(page).nth(1).tap();
+    await expect(lines(page).nth(1)).toHaveClass(/is-open/);
+    const back = lines(page).nth(1).locator(".fd-hl-back");
+    await expect(back).toBeVisible();
+    expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+    await fits(".fd-hl");
+    await capture(page.locator("#session-pane"), "feed-history-phone");
+    await back.tap();
+    await expect(lines(page)).toHaveCount(1);
+  });
+});

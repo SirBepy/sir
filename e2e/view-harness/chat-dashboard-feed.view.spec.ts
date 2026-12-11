@@ -163,3 +163,5 @@ test.describe("chat dashboard Feed", () => {
 // Reviewed 2026-12-11 (a Feed row is one topic card with a kind mark, an empty visual slot and an N updates fold, drawn from the topic model): what this spec asserts is unchanged, run after it and passing.
 
 // Topic cards round 4: the ten kinds (topic-kind.ts) changed the kind mark; this spec's contract still holds.
+
+// Round 5 (Feed | History tabs): re-run green, the contract above still holds with the History pane beside the Feed list.

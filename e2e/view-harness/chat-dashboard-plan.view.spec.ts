@@ -147,9 +147,9 @@ test.describe("the Plan card across a chat's life", () => {
     await expect(plan(page).locator(".cdash-step--done")).toHaveCount(5);
     await expect(plan(page).locator(".cdash-result")).toHaveCount(0);
     await capture(pane(page), "plan-14-report-dismissed");
-    await left.locator(".fd-eye").click();
-    await expect(left.locator(".fd-row.is-off .fd-verdict")).toHaveText("Built, not pushed");
-    await expect(left.locator(".fd-row.is-off .fd-reason")).toHaveText("Dismissed");
+    await left.locator('.fd-tab[data-tab="history"]').click();
+    await expect(left.locator(".fd-hl .fd-hl-t")).toHaveText("Built, not pushed");
+    await expect(left.locator(".fd-hl")).toHaveAttribute("title", "Dismissed");
     await capture(pane(page), "plan-15-report-behind-the-eye");
   });
 
@@ -194,8 +194,8 @@ test.describe("the Plan card across a chat's life", () => {
     // Joe wrote since, so the report row went behind the eye with its reason; the answer to his follow-up stands.
     const left = page.locator("#session-pane .cdash-left");
     await expect(left.locator(".fd-row[data-kind='report']")).toHaveCount(0);
-    await left.locator(".fd-eye").click();
-    await expect(left.locator(".fd-row.is-off[data-kind='report'] .fd-reason")).toHaveText("You replied");
+    await left.locator('.fd-tab[data-tab="history"]').click();
+    await expect(left.locator(".fd-hl[data-topic-kind='done']")).toHaveAttribute("title", "You replied");
     await capture(pane(page), "plan-5-last-job");
   });
 

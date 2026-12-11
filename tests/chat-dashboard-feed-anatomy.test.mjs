@@ -55,7 +55,7 @@ function mountPane() {
   const dash = new ChatDashboard(pane, r);
   return { pane, r, dash };
 }
-const items = (pane) => [...pane.querySelectorAll(".fd-item:not(.is-leaving)")];
+const items = (pane) => [...pane.querySelectorAll(".fd-list > .fd-item:not(.is-leaving)")];
 const card = (pane, topic) => pane.querySelector(`.fd-item[data-fd-item="${topic}"]`);
 const drawn = (pane, n) => vi.waitFor(() => expect(items(pane)).toHaveLength(n), { timeout: 3000 });
 

@@ -68,42 +68,6 @@
     padding: 6px 10px;
   }
 }
-.fd-eye {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: 15px;
-  cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease),
-    opacity var(--motion-fast) var(--motion-ease);
-}
-@starting-style {
-  .fd-eye {
-    opacity: 0;
-  }
-}
-.fd-eye.is-gone {
-  opacity: 0;
-  pointer-events: none;
-}
-.fd-eye:hover {
-  color: var(--color-text);
-  background: color-mix(in srgb, var(--color-text) 10%, transparent);
-}
-.fd-eye[aria-pressed="true"] {
-  color: var(--color-primary);
-}
-/* Recap & dismiss already takes the right side. */
-.fd-all + .fd-eye {
-  margin-left: 0;
-}
-
 .fd-list {
   display: flex;
   flex-direction: column;
@@ -182,11 +146,11 @@
 .fd-row[data-tone="border"],
 .fd-dcard[data-tone="border"] { --fd-tone: var(--color-border); }
 /* The ten kinds (q3-kinds-fade.png): what needs Joe wears the amber edge, news keeps its own tone, and a card
-   that waits on someone else or reminds him is quiet grey. A card in History (is-off) keeps its grey edge. */
-.fd-row:not(.is-off):is([data-topic-kind="yes_no"], [data-topic-kind="question"], [data-topic-kind="draft"], [data-topic-kind="look"]) {
+   that waits on someone else or reminds him is quiet grey. */
+.fd-row:is([data-topic-kind="yes_no"], [data-topic-kind="question"], [data-topic-kind="draft"], [data-topic-kind="look"]) {
   --fd-tone: var(--color-warning);
 }
-.fd-row:not(.is-off):is([data-topic-kind="waiting"], [data-topic-kind="reminder"]) {
+.fd-row:is([data-topic-kind="waiting"], [data-topic-kind="reminder"]) {
   --fd-tone: var(--color-border);
 }
 .fd-row[data-topic-kind="yes_no"] .fd-kind,
@@ -283,32 +247,31 @@
 }
 
 /* Reply and x take the time's place while the row is hovered or has keyboard focus, so the hidden
-   buttons keep no space. On touch, and for a dismissed row's restore arrow (always shown), they sit
-   beside the time instead. */
+   buttons keep no space. On touch they sit beside the time instead. */
 .fd-acts {
   display: inline-flex;
   gap: 2px;
   margin-left: -2px;
 }
 @media (hover: hover) {
-  .fd-row:not(.is-off) .fd-meta {
+  .fd-row .fd-meta {
     position: relative;
     justify-content: flex-end;
     /* The two buttons' width, so a short 24-hour time never lets them spill onto the title. */
     min-width: 42px;
   }
-  .fd-row:not(.is-off) .fd-acts {
+  .fd-row .fd-acts {
     position: absolute;
     top: 50%;
     right: 0;
     margin: 0;
     translate: 0 -50%;
   }
-  .fd-row:not(.is-off) .fd-meta .fd-at {
+  .fd-row .fd-meta .fd-at {
     transition: opacity var(--motion-fast) var(--motion-ease);
   }
   /* Not :focus-within: a clicked row keeps focus, and its time must come back. */
-  .fd-row:not(.is-off):is(:hover, :focus-visible, :has(:focus-visible)) .fd-meta .fd-at {
+  .fd-row:is(:hover, :focus-visible, :has(:focus-visible)) .fd-meta .fd-at {
     opacity: 0;
   }
 }
@@ -453,8 +416,8 @@
   margin-top: 6px;
 }
 
-/* A resolved sub message Joe has not dismissed: dimmed well below a standing row and below one the
-   eye shows (.is-off), at full strength while he points at it, focuses it or has it open. */
+/* A resolved sub message Joe has not dismissed: dimmed well below a standing row, at full strength while
+   he points at it, focuses it or has it open. */
 .fd-row.is-resolved:not(.is-open, :focus-within) {
   opacity: 0.45;
 }
@@ -464,13 +427,6 @@
   }
 }
 
-/* A dismissed or cleared row, shown by the eye: muted, its edge gone grey. */
-.fd-row.is-off {
-  opacity: 0.62;
-}
-.fd-row.is-off .fd-act {
-  opacity: 1;
-}
 .fd-row.is-live {
   cursor: default;
 }

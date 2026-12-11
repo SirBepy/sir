@@ -47,7 +47,7 @@ function feedWith(card, withJoe = true) {
   return f?.live.find((x) => x.key === card.id);
 }
 
-const html = (row, ctx = emptyCtx()) => ctxBodyHtml(row, ctx, { sessionId: "main", open: new Set(), ctxOpen: new Set(), ctx: new Map(), task: () => "", previews: [], now: 0, eye: false });
+const html = (row, ctx = emptyCtx()) => ctxBodyHtml(row, ctx, { sessionId: "main", open: new Set(), ctxOpen: new Set(), ctx: new Map(), task: () => "", previews: [], now: 0 });
 
 describe("a sub's card the daemon stamped with Joe's message", () => {
   for (const kind of Object.keys(CARDS)) {

@@ -5,8 +5,8 @@
 
 /** The same curve as `--motion-ease`. */
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
-/** `.fd-list`'s gap (feed-card.css): a closed item takes its share back, or the list jumps by it on removal. */
-const GAP_PX = 8;
+/** The list's row gap (`.fd-list` 8px, `.fd-hist` 0): a closed item takes its share back, or the list jumps by it on removal. */
+const gapOf = (item: HTMLElement): number => (item.parentElement ? parseFloat(getComputedStyle(item.parentElement).rowGap) || 0 : 0);
 // An exit (270ms in all) runs a little faster than an entrance (ENTER_LAG_MS + ENTER_MS).
 const SWIPE_MS = 180;
 const FADE_MS = 150;
@@ -80,7 +80,7 @@ export function exitItem(item: HTMLElement, how: "swipe" | "fade", delay: number
     play(inner, [{ opacity: from.inner.opacity }, { opacity: 0 }], { duration, delay, easing: "ease", fill: "both" });
     if (how === "swipe") play(inner, [{ transform: from.inner.transform }, { transform: "translateX(105%)" }], { duration, delay, fill: "both" });
   }
-  play(item, [{ height: `${from.height}px`, marginBottom: from.margin }, { height: "0px", marginBottom: `-${GAP_PX}px` }],
+  play(item, [{ height: `${from.height}px`, marginBottom: from.margin }, { height: "0px", marginBottom: `-${gapOf(item)}px` }],
     { duration: COLLAPSE_MS, delay: delay + COLLAPSE_DELAY_MS, fill: "both" });
   return delay + COLLAPSE_DELAY_MS + COLLAPSE_MS;
 }
@@ -101,7 +101,7 @@ export function enterItem(item: HTMLElement, from: "above" | "side", delay = 0):
   }
   const height = item.offsetHeight;
   clip(item, delay + ENTER_MS);
-  play(item, [{ height: "0px", marginBottom: `-${GAP_PX}px` }, { height: `${height}px`, marginBottom: "0px" }],
+  play(item, [{ height: "0px", marginBottom: `-${gapOf(item)}px` }, { height: `${height}px`, marginBottom: "0px" }],
     { duration: ENTER_MS, delay, fill: "backwards" });
   if (item.firstElementChild) {
     play(item.firstElementChild, [{ transform: from === "side" ? "translateX(40%)" : "translateY(-6px)", opacity: 0, offset: 0 }],

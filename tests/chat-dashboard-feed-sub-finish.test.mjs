@@ -96,7 +96,7 @@ describe("a sub's finish carrying a question in the Feed", () => {
     const row = feedOf(r).live.find((x) => x.key === "ans-1");
     expect(row.contextKey).toBeNull();
     expect(row.joeText).toContain("I wonder if i shouldnt");
-    const html = ctxBodyHtml(row, emptyCtx(), { sessionId: "main", open: new Set(), ctxOpen: new Set(), ctx: new Map(), task: () => "", previews: [], now: 0, eye: false });
+    const html = ctxBodyHtml(row, emptyCtx(), { sessionId: "main", open: new Set(), ctxOpen: new Set(), ctx: new Map(), task: () => "", previews: [], now: 0 });
     expect(html).toContain("I wonder if i shouldnt");
     expect(html).toContain("From other");
   });

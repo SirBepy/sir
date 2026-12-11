@@ -89,22 +89,22 @@ async function openChat(page: Page): Promise<void> {
 const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
 
 test.describe("chat dashboard Feed drafts", () => {
-  test("lists each draft once as a row, newest first, and keeps the copied one behind the eye", async ({ page }) => {
+  test("lists each draft once as a row, newest first, and keeps the copied one in History", async ({ page }) => {
     await openChat(page);
     const f = feed(page);
     await expect(f).toBeVisible();
-    const rows = f.locator(".fd-row[data-kind='draft']:not(.is-off)");
+    const rows = f.locator(".fd-row[data-kind='draft']");
     await expect(rows).toHaveCount(2);
     // The verdict is the topic; the closed text leads with who it is for.
     await expect(rows.nth(0).locator(".fd-verdict")).toHaveText("Fix shipped");
     await expect(rows.nth(1).locator(".fd-verdict")).toHaveText("When v0.2.150 lands");
     await expect(rows.nth(0).locator(".fd-text")).toContainText("For sc-1234 #1.");
-    // A copied draft is not something to send any more: it waits behind the eye with its reason.
+    // A copied draft is not something to send any more: it waits in History with its reason as the tooltip.
     await expect(f.locator(".fd-row", { hasText: "Weekly status" })).toHaveCount(0);
-    await f.locator(".fd-eye").click();
-    const copied = f.locator(".fd-row.is-off[data-kind='draft']");
-    await expect(copied.locator(".fd-verdict")).toHaveText("Weekly status");
-    await expect(copied.locator(".fd-reason")).toHaveText("Copied");
+    await f.locator('.fd-tab[data-tab="history"]').click();
+    const copied = f.locator(".fd-hl[data-topic-kind='draft']");
+    await expect(copied.locator(".fd-hl-t")).toHaveText("Weekly status");
+    await expect(copied).toHaveAttribute("title", "Copied");
     await capture(page.locator("#session-pane"), "chat-dashboard-feed-drafts");
   });
 

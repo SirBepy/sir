@@ -11,7 +11,6 @@ export interface KeyHost {
   list(): HTMLElement | null;
   readonly rail: FeedRail;
   dismiss(keys: string[]): void;
-  restore(keys: string[]): void;
   replyTo(key: string): void;
   toggleOpen(key: string): void;
   toggleDetail(key: string, id: string, fromKeyboard: boolean): void;
@@ -73,8 +72,7 @@ export function handleRowKey(e: KeyboardEvent, h: KeyHost): void {
     // A row still being written has no dismiss: Delete leaves it and the focus where they are.
     if (row.classList.contains("is-live")) return;
     focusNeighbour(h.list(), row);
-    if (row.classList.contains("is-off")) h.restore([key]);
-    else h.dismiss([key]);
+    h.dismiss([key]);
   } else if (onRow && e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     // Not typed into the composer by its stray-input relay: the key is the row's.
     e.preventDefault();

@@ -33,7 +33,7 @@ const HISTORY = [
 ];
 
 const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
-const card = (page: Page, topic: string) => feed(page).locator(`.fd-item[data-fd-item="${topic}"]`);
+const card = (page: Page, topic: string) => feed(page).locator(`.fd-list .fd-item[data-fd-item="${topic}"]`);
 
 test.describe("Feed card anatomy, desktop", () => {
   const SESSION = sessionInstance();

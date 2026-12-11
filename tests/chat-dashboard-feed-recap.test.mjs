@@ -174,17 +174,20 @@ describe("Recap & dismiss", () => {
     expect(merged.querySelector(".fd-o-text").textContent.trim()).toBe("No token.");
   });
 
-  it("files what was already dealt with behind the eye, and never lists a covered message twice", async () => {
+  it("files what was already dealt with in History, and never lists a covered message twice", async () => {
     const { pane } = await recapped();
     expect(verdicts(pane)).toEqual(["The token may still be live"]);
-    pane.querySelector(".fd-eye").click();
-    await until(() => expect(verdicts(pane)).toHaveLength(2));
-    const done = card(pane, "Bridge copy settled");
-    expect(done.classList.contains("is-off")).toBe(true);
-    expect(done.querySelector(".fd-reason").textContent).toBe("Dealt with");
-    expect(done.querySelector(".fd-ctx-t").textContent).toBe("2 messages");
-    expect(card(pane, "Stuck on auth")).toBeUndefined();
-    expect(card(pane, "Paste the key")).toBeUndefined();
+    const lines = () => [...pane.querySelectorAll(".fd-hl")];
+    await until(() => expect(lines()).toHaveLength(1));
+    pane.querySelector('.fd-tab[data-tab="history"]').click();
+    const done = lines().find((el) => el.querySelector(".fd-hl-t").textContent === "Bridge copy settled");
+    expect(done.title).toBe("Dealt with");
+    expect(done.querySelector(".fd-hl-mark")).not.toBeNull();
+    // Reading the line reads the two messages the card summed up.
+    done.click();
+    expect([...done.querySelectorAll(".fd-hl-sv")].map((el) => el.textContent).sort()).toEqual(["It copies Shortcut's shape", "Paste the key"]);
+    // The messages the card covers are not lines of their own.
+    expect(lines().map((el) => el.querySelector(".fd-hl-t").textContent)).toEqual(["Bridge copy settled"]);
   });
 
   it("opens a card's messages with their own detail links", async () => {
@@ -241,7 +244,7 @@ describe("Recap & dismiss", () => {
     const cards = [{ key: "recap:d", at: 2, title: "Replies", line: "", urgent: false, settled: false, covers: [], sources: [source("dr1", "Bruno"), source("dr2", "Ana")] }];
     const [row] = buildFeed([], { dismissed: new Set(), restored: new Set(), recaps: cards }).live;
     const host = document.createElement("div");
-    host.innerHTML = rowHtml(row, { sessionId: "chat-1", open: new Set(), ctxOpen: new Set(), ctx: new Map(), task: () => "", previews: [], now: 3, eye: false, details: new Set(), inline: false });
+    host.innerHTML = rowHtml(row, { sessionId: "chat-1", open: new Set(), ctxOpen: new Set(), ctx: new Map(), task: () => "", previews: [], now: 3, details: new Set(), inline: false });
     expect([...host.querySelectorAll('[data-act="fd-drafts"]')].map((b) => [b.textContent, b.dataset.id])).toEqual([["Draft for Bruno", "dr1"], ["Draft for Ana", "dr2"]]);
   });
 
@@ -289,10 +292,10 @@ describe("Recap & dismiss", () => {
     await until(() => expect(verdicts(pane)).toEqual(["Rotate the token"]));
     const merged = card(pane, "Rotate the token");
     expect(merged.querySelector(".fd-ctx-t").textContent).toBe("2 messages");
-    // The card it replaced is reached through this one, so it is not listed behind the eye.
-    pane.querySelector(".fd-eye").click();
-    await until(() => expect(card(pane, "Bridge copy settled")).toBeDefined());
-    expect(card(pane, "The token may still be live")).toBeUndefined();
+    // The card it replaced is reached through this one, so it is not listed in History.
+    const titles = () => [...pane.querySelectorAll(".fd-hl .fd-hl-t")].map((el) => el.textContent);
+    await until(() => expect(titles()).toContain("Bridge copy settled"));
+    expect(titles()).not.toContain("The token may still be live");
   });
 
   it("reads the sends folded into a row, since they leave with it", async () => {

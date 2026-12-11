@@ -135,16 +135,11 @@ test.describe("view-harness / AUQ reply slide", () => {
     await openChat(page, DESKTOP, "dashboard");
     const feed = page.locator("#session-pane .cdash-left .cdash-feed");
     await expect(feed.locator(".fd-row")).toHaveCount(0);
-    await feed.locator('[data-act="fd-eye"]').click();
-    const row = feed.locator(".fd-row");
+    await feed.locator('.fd-tab[data-tab="history"]').click();
+    // The reply sits in History as one line, its reason the tooltip; reading it opens the picture.
+    const row = feed.locator(".fd-hl");
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText("Dismissed");
-    // A closed row's folded picture adds no height under the text.
-    const spare = () => row.evaluate((el) => {
-      const pic = el.querySelector<HTMLElement>(".fd-pic")!;
-      return pic.getBoundingClientRect().bottom - pic.previousElementSibling!.getBoundingClientRect().bottom;
-    });
-    await expect.poll(spare).toBeLessThanOrEqual(0.5);
+    await expect(row).toHaveAttribute("title", "Dismissed");
     await page.waitForTimeout(700);
     await row.click();
     await expect(row).toHaveClass(/is-open/);

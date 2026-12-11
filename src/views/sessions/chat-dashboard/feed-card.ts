@@ -8,8 +8,8 @@
 // feed-motion.ts.
 //
 // Behaviour kept here: click opens a row (every row starts closed), x or Delete dismisses with an
-// animated exit, Ctrl+Z restores the last dismiss from an in-memory stack, the eye shows dismissed
-// rows muted with their reason, Recap & dismiss in the header replaces the rows with one merged card per subject
+// animated exit, Ctrl+Z restores the last dismiss from an in-memory stack, the History tab lists what left
+// the Feed (feed-history.ts, one line each, with the way back), Recap & dismiss in the header replaces the rows with one merged card per subject
 // (feed-recap.ts reads them; a card's fold holds the messages it replaced), the Context fold
 // (Joe's own messages only) reads the chat's transcript through `feed_context`, and right-click or Shift+F10 opens the chat
 // menu of the chat that wrote the row (chatMenuAttr, no menu code of its own). A row never leaves
@@ -25,13 +25,13 @@ import { FeedRail } from "./feed-rail";
 import { enterItem, exitItem, reviveItem, staggerMs } from "./feed-motion";
 import { drawnState, markKeysOf } from "../../../shared/chat/dashboard/topic-feed";
 import { frameHtml, headHtml, itemKeyOf, listItems, rowHtml, runHtml, sourceDetails, type FeedCtx, type FeedHtmlCtx } from "./feed-html";
+import { FeedHistory } from "./feed-history";
+import { scrollerOf, swapIn, syncTabs, TabScroll, type FeedTab } from "./feed-tabs";
 import { FeedFolds, growFrom } from "./feed-card-folds";
 import { handleRowKey, type KeyHost } from "./feed-card-keys";
 import { cancelRecap, recapRun, RECAP_MAX_ROWS, startRecap, watchRecaps, type RecapResult } from "./feed-recap";
 import "./feed-card.css";
 
-/** The eye button's fade (feed-card.css, `.fd-eye.is-gone`). */
-const EYE_OUT_MS = 180;
 /** Ctrl+Z reaches back this many dismisses. */
 const UNDO_MAX = 20;
 /** After a failed read of the marks, how long before the next draw tries again. */
@@ -80,7 +80,11 @@ export class FeedCard {
   private readyTimer: number | null = null;
   /** The first rows drawn after the wait animate in (staggered) instead of appearing. */
   private intro = false;
-  private eye = false;
+  /** Which tab shows. In memory only: a refresh opens on the Feed, where what needs Joe is. */
+  private tab: FeedTab = "feed";
+  private readonly tabScroll = new TabScroll();
+  private histEl: HTMLElement | null = null;
+  private history: FeedHistory | null = null;
   private readonly open = new Set<string>();
   private readonly ctxOpen = new Set<string>();
   /** Cards whose "N updates" fold is open. */
@@ -100,8 +104,6 @@ export class FeedCard {
   private readonly undo: { keys: string[]; cards?: FeedRecapCard[] }[] = [];
   private readonly unwatch: () => void;
   private pointerIn = false;
-  /** The next draw drops rows no longer wanted even under the pointer: Joe asked for it (the eye), so waiting would feel broken. */
-  private flush = false;
   private drawnOnce = false;
   /** The chat whose rows are drawn. */
   private shownFor: string | null = null;
@@ -132,7 +134,7 @@ export class FeedCard {
     sessionId: () => this.deps.sessionId(), epoch: () => this.epoch,
   });
   private readonly keyHost: KeyHost = {
-    list: () => this.listEl, rail: this.rail, dismiss: (keys) => this.dismiss(keys), restore: (keys) => this.restore(keys),
+    list: () => this.listEl, rail: this.rail, dismiss: (keys) => this.dismiss(keys),
     replyTo: (key) => this.replyTo(key), toggleOpen: (key) => this.folds.toggleOpen(key), toggleDetail: (key, id, kb) => this.toggleDetail(key, id, kb),
   };
 
@@ -178,6 +180,9 @@ export class FeedCard {
     this.host = null;
     this.listEl = null;
     this.headEl = null;
+    this.history?.dispose();
+    this.history = null;
+    this.histEl = null;
     this.htmls.clear();
     this.drawnOnce = false;
     // The leave event goes to the old host, so a pointer that was over it would otherwise count as still there.
@@ -289,7 +294,10 @@ export class FeedCard {
     this.marksReadyFor = null;
     this.clearReadyTimer();
     this.retryAt = 0;
-    this.eye = false;
+    this.tab = "feed";
+    this.tabScroll.reset();
+    this.history?.reset();
+    this.applyTab(false);
     this.undo.length = 0;
     this.rail.closeAll();
     this.open.clear();
@@ -306,7 +314,6 @@ export class FeedCard {
     this.drawnOnce = false;
     this.intro = false;
     this.listEl?.replaceChildren();
-    this.headEl?.querySelector(".fd-eye")?.remove();
     if (this.headEl) delete this.headEl.dataset.sig;
   }
 
@@ -366,8 +373,7 @@ export class FeedCard {
     const cards = keys.flatMap((k) => { const r = this.rows.get(k); return r && !r.live && !r.reason ? [r] : []; });
     const live = cards.flatMap((r) => [...markKeysOf(r)]);
     if (!sid || live.length === 0) return;
-    // Behind the eye a dismissed row stays, muted: the draw patches it where it is.
-    if (!this.eye) cards.forEach((r, i) => this.leave(this.item(r.key), "swipe", staggerMs(i)));
+    cards.forEach((r, i) => this.leave(this.item(r.key), "swipe", staggerMs(i)));
     const step = this.remember({ keys: live });
     this.applyLocal(live, "dismissed");
     void this.send(sid, live, "dismissed", () => {
@@ -510,9 +516,16 @@ export class FeedCard {
     this.host = host;
     host.innerHTML = `<div class="fd-card"></div>`;
     const card = host.firstElementChild as HTMLElement;
-    card.innerHTML = frameHtml(false, 0);
+    card.innerHTML = frameHtml();
     this.headEl = card.querySelector<HTMLElement>(".fd-head");
     this.listEl = card.querySelector<HTMLElement>(".fd-list");
+    this.histEl = card.querySelector<HTMLElement>(".fd-hist");
+    this.history = new FeedHistory(this.histEl!, {
+      restore: (key) => this.restore([key]),
+      decorate: (root) => this.deps.decorate(root),
+      sessionId: () => this.deps.sessionId(),
+    });
+    this.applyTab(false);
     host.addEventListener("click", this.onClick);
     host.addEventListener("keydown", this.onKey);
     host.addEventListener("pointerenter", this.onEnter);
@@ -526,20 +539,19 @@ export class FeedCard {
   private hctx(): FeedHtmlCtx {
     return {
       sessionId: this.deps.sessionId(), open: this.open, updOpen: this.updOpen, ctxOpen: this.ctxOpen, ctx: this.ctx,
-      task: (id) => this.deps.task(id), previews: this.deps.previews(), now: Date.now(), eye: this.eye,
+      task: (id) => this.deps.task(id), previews: this.deps.previews(), now: Date.now(),
       details: this.rail.keys(), inline: this.rail.inline(),
     };
   }
 
-  /** Rows to draw: the live ones, plus the hidden ones muted while the eye is on. */
+  /** Rows to draw: the live ones (what left is on the History tab). */
   private shown(): FeedRow[] {
     const s = this.state;
     if (!s) return [];
     // Joe's newest mark counts before the derive that carries it: the pointer leaving draws from the
     // old state, which would turn a leaving row around and then hold it under the focus.
     // A card goes with its last message: one still standing keeps it.
-    if (!this.eye) return s.live.filter((r) => (r.live || !markKeysOf(r).every((k) => this.dismissed.has(k))) && (!r.sources || this.recaps.some((c) => c.key === r.key)));
-    return [...s.live, ...s.hidden].sort((a, b) => (b.at - a.at) || (b.order - a.order));
+    return s.live.filter((r) => (r.live || !markKeysOf(r).every((k) => this.dismissed.has(k))) && (!r.sources || this.recaps.some((c) => c.key === r.key)));
   }
 
   private holding(): boolean {
@@ -565,11 +577,8 @@ export class FeedCard {
     }
     // A card whose row folded, left or lost its detail goes before the rows are drawn from it.
     this.rail.prune(this.rows, this.open);
-    const hiddenCount = this.state?.hidden.length ?? 0;
-    // The pointer is on the eye button when it goes off, and nothing was dismissed: those rows only fade.
-    const eyeOff = this.flush && !this.eye;
-    if (hiddenCount === 0) this.eye = false;
-    this.drawHead(hiddenCount);
+    this.drawHead();
+    this.history?.update(this.state?.hidden ?? [], this.tab === "history", Date.now());
     const h = this.hctx();
     const wanted = listItems(rows.map((r) => this.rows.get(r.key) ?? r), h, spansDays(rows, h.now));
     const run = h.sessionId ? recapRun(h.sessionId) : null;
@@ -585,8 +594,7 @@ export class FeedCard {
     const focusKey = active?.closest<HTMLElement>("[data-fd-key]") ? itemKeyOf(active) : null;
     // A focused detail link keeps focus when its row is patched, so Enter/Esc keep working from it.
     const focusLink = active?.classList.contains("fd-dlink") ? active.dataset.d ?? null : null;
-    const held = !this.flush && this.holding();
-    this.flush = false;
+    const held = this.holding();
     const dismissedNow = new Set((this.state?.hidden ?? []).filter((r) => r.reason === "Dismissed").map((r) => r.key));
     // Rows first, then the day headers: a header waits for the rows under it.
     const gone = [...existing].filter(([k]) => !keep.has(k)).sort(([a], [b]) => Number(a.startsWith("day:")) - Number(b.startsWith("day:")));
@@ -603,7 +611,7 @@ export class FeedCard {
       // Nor does the header over such a row, or any header while the list is to have none: the row would move up.
       if (isDay && stuck.size > 0 && (dayless || this.rowsUnder(el).some((r) => stuck.has(r)))) continue;
       existing.delete(k);
-      this.leave(el, !eyeOff && dismissedNow.has(k) ? "swipe" : "fade", isDay ? this.delayUnder(el) : 0);
+      this.leave(el, dismissedNow.has(k) ? "swipe" : "fade", isDay ? this.delayUnder(el) : 0);
     }
     const entering: [HTMLElement, "above" | "side"][] = [];
     const built: HTMLElement[] = [];
@@ -672,30 +680,47 @@ export class FeedCard {
     this.rail.relayout();
   }
 
-  /** The header strip, patched: its title and Recap & dismiss stay the same nodes when the eye comes or goes. */
-  private drawHead(hiddenCount: number): void {
+  /** The header strip, patched: the tabs and Recap & dismiss stay the same nodes when the tab changes. */
+  private drawHead(): void {
     const head = this.headEl;
     if (!head) return;
     const sid = this.deps.sessionId();
     const busy = !!sid && recapRun(sid)?.failed === null;
-    const html = headHtml(this.eye, hiddenCount, !busy && dismissableKeys(this.state?.live ?? []).length > 0);
+    const html = headHtml(this.tab, !busy && dismissableKeys(this.state?.live ?? []).length > 0);
     if (head.dataset.sig === html) return;
     head.dataset.sig = html;
     const fresh = document.createElement("div");
     fresh.innerHTML = html;
+    syncTabs(head, this.tab);
     const all = head.querySelector<HTMLButtonElement>(".fd-all");
-    if (all) all.disabled = fresh.querySelector<HTMLButtonElement>(".fd-all")?.disabled ?? false;
-    const next = fresh.querySelector<HTMLElement>(".fd-eye");
-    const have = head.querySelector<HTMLElement>(".fd-eye");
-    if (next && have) {
-      for (const a of Array.from(next.attributes)) have.setAttribute(a.name, a.value);
-      have.replaceChildren(...Array.from(next.childNodes));
-    } else if (next) {
-      head.appendChild(next);
-    } else if (have) {
-      have.classList.add("is-gone");
-      window.setTimeout(() => { if (have.classList.contains("is-gone")) have.remove(); }, EYE_OUT_MS);
+    const next = fresh.querySelector<HTMLButtonElement>(".fd-all");
+    if (!all || !next) return;
+    all.disabled = next.disabled;
+    all.classList.toggle("is-away", next.classList.contains("is-away"));
+    if (next.hasAttribute("tabindex")) all.setAttribute("tabindex", "-1");
+    else all.removeAttribute("tabindex");
+  }
+
+  /** Shows the pane of the tab: the other is `hidden`. A pane that arrives fades in, like Doing | Done. */
+  private applyTab(animate: boolean): void {
+    const feed = this.tab === "feed";
+    for (const [el, on] of [[this.listEl, feed], [this.histEl, !feed]] as const) {
+      if (!el) continue;
+      const was = el.hidden;
+      el.hidden = !on;
+      if (on && was && animate) swapIn(el);
     }
+  }
+
+  /** A tab was chosen: each tab keeps its own place in the column. */
+  private setTab(tab: FeedTab): void {
+    if (tab === this.tab) return;
+    const scroller = scrollerOf(this.listEl);
+    this.tabScroll.save(this.tab, scroller);
+    this.tab = tab;
+    this.applyTab(true);
+    this.tabScroll.restore(tab, scroller);
+    this.draw();
   }
 
   /** The first draw after the wait: a CSS entrance, staggered. */
@@ -838,17 +863,11 @@ export class FeedCard {
   private act(name: string, el: HTMLElement, key: string): void {
     switch (name) {
       case "fd-x": this.dismiss([key]); break;
-      case "fd-restore": this.restore([key]); break;
       case "fd-reply": this.replyTo(key); break;
       case "fd-all":
       case "fd-run-again": this.recap(); break;
       case "fd-run-cancel": cancelRecap(this.deps.sessionId() ?? ""); break;
-      case "fd-eye":
-        this.eye = !this.eye;
-        // The pointer is on the eye button, so the hold would keep the muted rows on screen after Joe turned them off.
-        this.flush = true;
-        this.draw();
-        break;
+      case "fd-tab": this.setTab(el.dataset.tab === "history" ? "history" : "feed"); break;
       case "fd-ctx": this.folds.toggleCtx(key); break;
       case "fd-upd": this.folds.toggleUpdates(key); break;
       case "fd-earlier": void this.folds.loadCtx(key, true); break;
@@ -864,7 +883,7 @@ export class FeedCard {
   /** Reply (the hover button or R): the row is quoted above the message box, and sending clears it. */
   private replyTo(key: string): void {
     const row = this.rows.get(key);
-    // A row behind the eye is a record, not something to answer.
+    // A topic in History is a record, not something to answer.
     if (!row || row.reason) return;
     this.deps.reply(row, () => this.dismiss([key]));
   }

@@ -2,7 +2,7 @@
 // asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-api.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts
 
 // The Feed zone in a real dashboard (docs/chat-dashboard-feed-spec.md): colour-edged rows, dismiss by
-// the x, Delete and Recap & dismiss (its tests are chat-dashboard-feed-recap.test.mjs), Ctrl+Z, the eye, the Context fold and the one-time upload of the
+// the x, Delete and Recap & dismiss (its tests are chat-dashboard-feed-recap.test.mjs), Ctrl+Z, the History tab, the Context fold and the one-time upload of the
 // old Waiting removals, against a fake daemon.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -159,21 +159,29 @@ describe("Feed card", () => {
     expect(db.marks.map((m) => m.state)).toEqual(["dismissed"]);
   });
 
-  it("shows dismissed rows muted with their reason behind the eye, and a restore button brings one back", async () => {
+  it("files a dismissed row as one line in History with its reason as the tooltip, and the arrow brings it back", async () => {
     const { pane, r } = mountPane();
     threeRows(r);
     await drawn(pane);
-    expect(pane.querySelector(".fd-eye")).toBeNull();
+    expect(pane.querySelectorAll(".fd-hl")).toHaveLength(0);
     row(pane, "a1").querySelector(".fd-x").click();
-    await vi.waitFor(() => expect(pane.querySelector(".fd-eye")).not.toBeNull(), { timeout: 3000 });
-    expect(pane.querySelector(".fd-eye").getAttribute("aria-pressed")).toBe("false");
-    pane.querySelector(".fd-eye").click();
-    await vi.waitFor(() => expect(row(pane, "a1")?.classList.contains("is-off")).toBe(true), { timeout: 3000 });
-    expect(row(pane, "a1").dataset.tone).toBe("border");
-    expect(row(pane, "a1").querySelector(".fd-reason").textContent).toBe("Dismissed");
-    row(pane, "a1").querySelector(".fd-restore").click();
-    await vi.waitFor(() => expect(row(pane, "a1")?.classList.contains("is-off")).toBe(false), { timeout: 3000 });
+    await vi.waitFor(() => expect(pane.querySelectorAll(".fd-hl")).toHaveLength(1), { timeout: 3000 });
+    // The line is in the History pane, which stays hidden until its tab is pressed.
+    expect(pane.querySelector(".fd-hist").hidden).toBe(true);
+    pane.querySelector('.fd-tab[data-tab="history"]').click();
+    expect(pane.querySelector(".fd-hist").hidden).toBe(false);
+    expect(pane.querySelector(".fd-list").hidden).toBe(true);
+    const line = pane.querySelector(".fd-hl");
+    expect(line.title).toBe("Dismissed");
+    expect(line.querySelector(".fd-hl-mark")).not.toBeNull();
+    // A line draws no status word: the title and the time only.
+    expect(line.querySelector(".fd-hl-top").textContent.trim()).toContain("It copies Shortcut's shape");
+    expect(line.querySelector(".fd-reason")).toBeNull();
+    line.querySelector(".fd-hl-undo").click();
+    await vi.waitFor(() => expect(pane.querySelectorAll(".fd-hl")).toHaveLength(0), { timeout: 3000 });
     expect(db.marks.at(-1)).toEqual({ keys: ["a1"], state: "restored" });
+    pane.querySelector('.fd-tab[data-tab="feed"]').click();
+    expect(row(pane, "a1")).not.toBeNull();
   });
 
   it("puts a row back and says so when the daemon cannot save the dismiss", async () => {
@@ -219,18 +227,16 @@ describe("Feed card", () => {
     expect(row(pane, "d1").querySelector(".fd-ctx")).not.toBeNull();
   });
 
-  it("drops the muted rows at once when the eye goes off, even with the pointer on the Feed", async () => {
+  it("keeps every Feed row's node across a round trip to History", async () => {
     const { pane, r } = mountPane();
     threeRows(r);
     await drawn(pane);
-    row(pane, "a1").querySelector(".fd-x").click();
-    await vi.waitFor(() => expect(pane.querySelector(".fd-eye")).not.toBeNull(), { timeout: 3000 });
-    pane.querySelector(".fd-host").dispatchEvent(new Event("pointerenter"));
-    pane.querySelector(".fd-eye").click();
-    await vi.waitFor(() => expect(row(pane, "a1")?.classList.contains("is-off")).toBe(true), { timeout: 3000 });
-    pane.querySelector(".fd-eye").click();
-    // The muted row is already on its way out (the leave animation keeps it in the DOM a moment).
-    expect(live(pane).map((el) => el.dataset.fdKey)).not.toContain("a1");
+    const before = ["a1", "b1", "d1"].map((k) => row(pane, k));
+    pane.querySelector('.fd-tab[data-tab="history"]').click();
+    expect(pane.querySelector('.fd-tab[data-tab="history"]').getAttribute("aria-pressed")).toBe("true");
+    pane.querySelector('.fd-tab[data-tab="feed"]').click();
+    expect(["a1", "b1", "d1"].map((k) => row(pane, k))).toEqual(before);
+    expect(before.every((el) => el.isConnected)).toBe(true);
   });
 
   it("keeps a mark made while an older one is still unanswered, whatever order the replies land in", async () => {
@@ -282,7 +288,9 @@ describe("Feed card", () => {
     feed(r, [toolUseEvent("Bash", { command: "ls" }, "t1")]);
     await vi.waitFor(() => expect(row(pane, "b1")).not.toBeNull(), { timeout: 3000 });
     expect(row(pane, "a1").classList.contains("is-open")).toBe(false);
-    expect(pane.querySelector(".fd-eye")).toBeNull();
+    // The other chat starts on the Feed tab with no History lines of the last one.
+    expect(pane.querySelector('.fd-tab[data-tab="feed"]').getAttribute("aria-pressed")).toBe("true");
+    expect(pane.querySelectorAll(".fd-hl")).toHaveLength(0);
   });
 
   it("reads the Context fold again when it is opened after a failed read", async () => {
@@ -364,7 +372,7 @@ describe("Feed card", () => {
       const seen = watchRows(pane);
       threeRows(r);
       await new Promise((res) => setTimeout(res, 120));
-      expect(pane.querySelectorAll(".fd-item")).toHaveLength(0);
+      expect(pane.querySelectorAll(".fd-list .fd-item")).toHaveLength(0);
       expect(pane.querySelector(".fd-empty")).toBeNull();
       expect(pane.querySelector(".cdash-feed").classList.contains("is-loading")).toBe(true);
       g.open();
