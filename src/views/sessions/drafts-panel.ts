@@ -43,6 +43,7 @@ class DraftsPanel implements DraftsPanelHandle {
   private rodgeNote: string | null = null;
   private rodgeOpenId: string | null = null;
   private rodgeEditor: RodgeDraftEditor | null = null;
+  private destroyed = false;
   private sessionId: string | null = null;
   private view: View = { kind: "list" };
   /** "people", or a tracker group's key. */
@@ -97,7 +98,6 @@ class DraftsPanel implements DraftsPanelHandle {
     this.showDone = false;
     this.openId = null;
     this.pendingOpenId = null;
-    this.closeRodge();
     this.render();
     this.refresh();
   }
@@ -133,6 +133,7 @@ class DraftsPanel implements DraftsPanelHandle {
         this.rodgeNote = /^rodge(?: answered HTTP|'s answer was refused)/.test(msg) ? msg : null;
       })
       .then(() => {
+        if (this.destroyed) return;
         if (this.rodgeOpenId && !this.rodge.some((d) => d.id === this.rodgeOpenId) && !this.rodgeEditor) this.rodgeOpenId = null;
         this.reportCount();
         this.render();
@@ -167,6 +168,7 @@ class DraftsPanel implements DraftsPanelHandle {
   }
 
   destroy(): void {
+    this.destroyed = true;
     this.disposeEditor();
     this.closeRodge();
     this.root.removeEventListener("click", this.onClick);
@@ -203,10 +205,11 @@ class DraftsPanel implements DraftsPanelHandle {
   // ── Render ──────────────────────────────────────────────────────────────
 
   private render(): void {
+    // An open card keeps itself whatever a list refresh says (rodge restarting, the draft sent in Gmail):
+    // it holds unsaved typing, and only Back or a failed-free save closes it.
+    if (this.rodgeOpenId && this.rodgeEditor) return;
     const pointer = this.rodgeOpenId ? this.rodge.find((d) => d.id === this.rodgeOpenId) : undefined;
     if (this.rodgeOpenId && pointer) {
-      // The open card keeps itself across a list refresh; only a first open builds it.
-      if (this.rodgeEditor) return;
       this.disposeEditor();
       this.root.innerHTML = "";
       this.lastHtml = null;

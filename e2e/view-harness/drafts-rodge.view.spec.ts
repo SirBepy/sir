@@ -41,7 +41,7 @@ async function mountPanel(page: Page, opts: { rodge?: "ok" | "down" | "wrong" } 
           case "list_message_drafts":
             return Promise.resolve({ drafts: [] });
           case "rodge_drafts_list":
-            if (mode === "down") return Promise.reject(new Error("rodge is not reachable"));
+            if (mode === "down" || store.down) return Promise.reject(new Error("rodge is not reachable"));
             if (mode === "wrong") return Promise.reject(new Error("rodge's answer was refused: no drafts list"));
             return Promise.resolve({ drafts: store.pointers });
           case "rodge_draft_read": {
@@ -129,6 +129,18 @@ test("Back saves an unsaved edit before leaving the card", async ({ page }) => {
   await panel.locator("[data-back]").click();
   await expect(panel.locator(".dr-rodge")).toHaveCount(2);
   expect(await page.evaluate(() => (window as any).__rodge.updates)).toEqual([{ id: REPLY_ID, text: "Kratko." }]);
+});
+
+test("an open card with unsaved typing survives a list refresh that fails", async ({ page }) => {
+  const panel = await mountPanel(page);
+  await panel.locator(".dr-rodge").first().click();
+  await panel.locator(".dr-rodge-text").fill("Jos nesnimljeno.");
+  await page.evaluate(() => {
+    (window as any).__rodge.down = true;
+    (window as any).__draftsHandle.refresh();
+  });
+  await page.waitForTimeout(150);
+  await expect(panel.locator(".dr-rodge-text")).toHaveValue("Jos nesnimljeno.");
 });
 
 test("a rodge that is closed shows nothing, one that answered wrongly shows one quiet line", async ({ page }) => {

@@ -115,18 +115,33 @@ export class RodgeDraftEditor {
     this.syncSave();
     const run = (async () => {
       try {
-        await invoke("rodge_draft_update", { id: d.id, text });
+        try {
+          await invoke("rodge_draft_update", { id: d.id, text });
+        } catch (err) {
+          console.error("[drafts-rodge] update failed", err);
+          showToast(`Not saved: ${reason(err)}`);
+          return false;
+        }
         if (!this.destroyed) {
-          this.draft = await invoke<RodgeDraftDetail>("rodge_draft_read", { id: d.id });
-          this.render();
-          showToast("Saved to your Gmail Drafts.");
+          // What was typed while the write was in flight stays in the box; only what Gmail now holds is
+          // taken as the saved baseline.
+          const typed = this.textEl()?.value ?? text;
+          try {
+            this.draft = await invoke<RodgeDraftDetail>("rodge_draft_read", { id: d.id });
+            showToast("Saved to your Gmail Drafts.");
+          } catch (err) {
+            // The write landed; only the read-back failed.
+            this.draft = { ...d, text };
+            showToast(`Saved, but it could not be read back: ${reason(err)}`);
+          }
+          if (!this.destroyed) {
+            this.render();
+            const el = this.textEl();
+            if (el && typed !== text) el.value = typed;
+          }
         }
         this.deps.onChanged();
         return true;
-      } catch (err) {
-        console.error("[drafts-rodge] update failed", err);
-        showToast(`Not saved: ${reason(err)}`);
-        return false;
       } finally {
         this.saving = null;
         if (!this.destroyed) this.syncSave();
@@ -149,9 +164,12 @@ export class RodgeDraftEditor {
     const el = ev.target as HTMLElement;
     if (el.closest("[data-back]")) {
       // A failed save keeps the card open, so the words are never lost on the way out.
-      void this.save().then((ok) => {
+      void (async () => {
+        let ok = await this.save();
+        // Words typed while a save was running need their own save.
+        if (ok && !this.destroyed && this.dirty()) ok = await this.save();
         if (ok && !this.destroyed) this.deps.onBack();
-      });
+      })();
       return;
     }
     if (el.closest("[data-save]")) {
