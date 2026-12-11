@@ -208,11 +208,15 @@
   line-height: 1.5;
   color: var(--color-text);
   opacity: 0;
-  transition: opacity var(--motion-fast) var(--motion-ease);
+  /* A closed body is out of the tab order and the reading order once it has faded. */
+  visibility: hidden;
+  transition: opacity var(--motion-fast) var(--motion-ease), visibility 0s linear var(--motion-fast);
 }
 .fd-hl.is-open .fd-hl-in {
   padding-bottom: 8px;
   opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
 }
 .fd-hl-text p {
   margin: 0 0 6px;

@@ -62,6 +62,19 @@ describe("History lines", () => {
     expect(line.classList.contains("is-open")).toBe(false);
   });
 
+  it("leaves no focusable body in a line that was folded, and hands focus on when a focused line is put back", async () => {
+    history.update([row("a"), row("b")], true, NOW);
+    const [a, b] = lines();
+    a.click();
+    expect(a.querySelector(".fd-hl-back")).not.toBeNull();
+    a.click();
+    await vi.waitFor(() => expect(a.querySelector(".fd-hl-in").childElementCount).toBe(0), { timeout: 2000 });
+    a.querySelector(".fd-hl-undo").focus();
+    a.querySelector(".fd-hl-undo").click();
+    expect(restored).toEqual(["a"]);
+    expect(document.activeElement).toBe(b);
+  });
+
   it("keeps an open line, its node and its body through a re-derive", () => {
     history.update([row("a"), row("b")], true, NOW);
     const a = lines()[0];

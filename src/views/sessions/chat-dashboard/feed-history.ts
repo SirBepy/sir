@@ -229,8 +229,24 @@ export class FeedHistory {
     }
     line.classList.toggle("is-open", open);
     line.setAttribute("aria-expanded", String(open));
+    if (!open) this.dropBody(key);
     // The cache names what a patch would draw, so an unchanged line is not rebuilt under the open one.
     this.htmls.set(key, historyLineHtml(row, open, this.deps.sessionId()));
+  }
+
+  /** A closed line keeps nothing focusable: once its height transition ran, the body goes (CSS hides it meanwhile). */
+  private dropBody(key: string): void {
+    window.setTimeout(() => {
+      if (this.open.has(key)) return;
+      this.item(key)?.querySelector<HTMLElement>(".fd-hl-in")?.replaceChildren();
+    }, 320);
+  }
+
+  /** A line leaving by keyboard hands focus to its neighbour, so the arrow keys and Tab carry on from where they were. */
+  private keepFocus(line: HTMLElement): void {
+    if (!line.contains(document.activeElement)) return;
+    const lines = Array.from(this.el.querySelectorAll<HTMLElement>(".fd-item:not(.is-leaving) .fd-hl"));
+    (lines[lines.indexOf(line) + 1] ?? lines[lines.indexOf(line) - 1])?.focus();
   }
 
   private readonly onClick = (e: MouseEvent): void => {
@@ -245,6 +261,7 @@ export class FeedHistory {
     }
     if (act?.dataset.act === "hl-restore" && key) {
       e.stopPropagation();
+      if (line) this.keepFocus(line);
       this.deps.restore(key);
       return;
     }

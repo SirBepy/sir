@@ -3,7 +3,7 @@
 // entry without a cycle. dashboard-model.ts's `deriveFeed` turns the chat's messages
 // into `FeedCandidate`s with its own liveness rules (ownBlockerLive, subBlockerLive,
 // the answers model); this file folds one turn's sends into one row, applies Joe's
-// dismissals and says which rows are live and which sit behind the eye.
+// dismissals and says which rows are live and which sit in History.
 
 import type { ChatDetail } from "../chat-details";
 import type { TopicKind } from "./topic-kind";
@@ -66,7 +66,7 @@ export interface FeedRow extends FeedCandidate {
   earlier: number;
   /** Those sends, newest first: never drawn, but they leave with the row, so the recap reads them. */
   folded?: FeedCandidate[];
-  /** Why the row sits behind the eye ("Dismissed", "Read"); null on a live row. */
+  /** Why the row sits in History ("Dismissed", "Read"); null on a live row. */
   reason: string | null;
   /** Only a recap card: the messages it replaced, oldest first. */
   sources?: FeedSource[];
@@ -137,7 +137,7 @@ export interface FeedMarks {
 export interface FeedState {
   /** Rows to draw, newest first. */
   live: FeedRow[];
-  /** Rows behind the eye (dismissed by hand or cleared by a rule), newest first. */
+  /** Rows in History (dismissed by hand or cleared by a rule), newest first. */
   hidden: FeedRow[];
   /** The same messages as topic cards, one row per topic (topic-feed.ts): what the Feed draws while the `topicCards` flag is on. */
   cards?: FeedState;
