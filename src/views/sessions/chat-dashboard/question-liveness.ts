@@ -17,6 +17,7 @@ import { cardQuestionTexts, questionTextsOf, sameQuestions } from "../../../shar
 import { rowMs } from "../../../shared/chat/dashboard/dashboard-model";
 import { getTransport } from "../../../shared/transport";
 import { findPendingPromptsForSession } from "../permission-modal/remote-prompt-poll";
+import { cardAlreadyAnswered } from "./question-answered";
 import type { QuestionRequestedPayload } from "../permission-modal/types";
 
 /** Announced on `window` once a card was settled outside the dashboard (a click
@@ -94,6 +95,10 @@ export interface LivenessOptions {
   onScreenId: () => string | null;
   /** When the chat painted before its skip marks answered, else null (`ChatRenderer.sidesPendingSince`). */
   skipMarksPendingSince?: () => number | null;
+  /** Whether this card's answer already left this window (answered-gate's sources, the default): a click
+   *  would refuse to reopen it, so a row still reading "open" is read as skipped. Asked on
+   *  every apply, never remembered, so a take-back of the answer brings the card back. */
+  answered?: (cardId: string) => boolean;
 }
 
 /** Watches one chat's open question cards against the daemon's held prompts. */
@@ -127,16 +132,21 @@ export class QuestionLiveness {
    *  as skipped for the derive: plans count rows by index. */
   apply(messages: readonly RenderedMessage[], skippedText: string, now: number = Date.now()): readonly RenderedMessage[] {
     const marksHold = this.marksHold(now);
-    if (this.settled.size === 0 && !marksHold && !this.hasUnjudged()) {
-      for (const m of messages) if (m.kind === "question" && m.text === undefined && m.id) this.drawn.add(m.id);
+    const onScreen = this.o.onScreenId();
+    const answeredOf = this.o.answered ?? ((id: string) => cardAlreadyAnswered(this.o.sessionId(), id));
+    const isAnswered = (m: RenderedMessage): boolean => m.id !== onScreen && answeredOf(m.id!);
+    const openCards = messages.filter((m) => m.kind === "question" && m.text === undefined && !!m.id && !m.failed);
+    const anyAnswered = openCards.some(isAnswered);
+    if (this.settled.size === 0 && !marksHold && !this.hasUnjudged() && !anyAnswered) {
+      for (const m of openCards) this.drawn.add(m.id!);
       return messages;
     }
-    const onScreen = this.o.onScreenId();
     let hit = false;
     const out = messages.map((m) => {
       if (m.kind !== "question" || m.text !== undefined || !m.id) return m;
+      const answered = isAnswered(m);
       const waits = m.id !== onScreen && this.awaitsRead(m.id);
-      const held = this.settled.has(m.id) || waits || (m.id !== onScreen && marksHold && !this.drawn.has(m.id) && this.isOld(m, now));
+      const held = answered || this.settled.has(m.id) || waits || (m.id !== onScreen && marksHold && !this.drawn.has(m.id) && this.isOld(m, now));
       if (!held) {
         // Once drawn, a card is not taken back by a later reload's wait for marks.
         this.drawn.add(m.id);
@@ -145,7 +155,7 @@ export class QuestionLiveness {
       if (waits) this.drewWithout = true;
       hit = true;
       // Only a settled card is dead; one merely waiting for its verdict must not read as skipped for good.
-      return this.settled.has(m.id) ? { ...m, text: skippedText } : { ...m, text: skippedText, heldBack: true };
+      return answered || this.settled.has(m.id) ? { ...m, text: skippedText } : { ...m, text: skippedText, heldBack: true };
     });
     return hit ? out : messages;
   }

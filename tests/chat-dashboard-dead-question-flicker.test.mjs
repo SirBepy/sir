@@ -41,6 +41,7 @@ const { ChatDashboard } = await import("../src/views/sessions/chat-dashboard/cha
 const { state } = await import("../src/views/sessions/state.ts");
 const { QuestionLiveness } = await import("../src/views/sessions/chat-dashboard/question-liveness.ts");
 const { thinkingBarHtml } = await import("../src/views/sessions/session-thinking-bar.ts");
+const { unsettleQuestion } = await import("../src/views/sessions/permission-modal/gating.ts");
 
 const ASK = "mcp__cc_conductor__ask_user_question";
 const ACK = '{"acknowledged":true,"note":"the card is now waiting for their answer."}';
@@ -119,6 +120,8 @@ const skips = () => invokeMock.mock.calls.filter(([cmd, a]) => cmd === "respond_
 
 beforeEach(() => {
   document.body.innerHTML = "";
+  // Every chat here reuses the card id q-old, which a real prompt id never is (uuids): an answered mark from one test must not outlive it.
+  unsettleQuestion("q-old");
   invokeMock.mockReset();
   heldRef.value = [];
   heldRef.marks = [];

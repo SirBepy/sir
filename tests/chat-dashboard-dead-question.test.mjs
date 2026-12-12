@@ -41,6 +41,7 @@ const { deadQuestionCards, QuestionLiveness, LIVENESS_GRACE_MS, QUESTION_SETTLED
 const { clearUnreopenableCard } = await import("../src/views/sessions/permission-modal/dismiss-open-questions.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 const { thinkingBarHtml } = await import("../src/views/sessions/session-thinking-bar.ts");
+const { unsettleQuestion } = await import("../src/views/sessions/permission-modal/gating.ts");
 
 const ASK = "mcp__cc_conductor__ask_user_question";
 const ACK = '{"acknowledged":true,"note":"the card is now waiting for their answer."}';
@@ -111,6 +112,8 @@ const settleTick = () => new Promise((res) => setTimeout(res, 150));
 
 beforeEach(() => {
   document.body.innerHTML = "";
+  // Every chat here reuses the card id q-old, which a real prompt id never is (uuids): an answered mark from one test must not outlive it.
+  unsettleQuestion("q-old");
   invokeMock.mockReset();
   heldRef.value = [];
   heldRef.fail = false;
