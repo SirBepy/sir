@@ -1,16 +1,12 @@
 // "Chats by project": every project that has chats open, with each chat's type icon in its state
-// colour. On the desktop it drops from the "N chats" half of the shutdown pill; on the phone it is
-// a bottom sheet behind a header button.
+// colour. It drops from the "N chats" half of the shutdown pill (desktop only).
 
 import "./chats-by-project.css";
 import { CHAT_STATE_ORDER, chatsByProject, SIDEBAR_RENDERED_EVENT, type ListChat, type ListProject } from "./chats-by-project-model";
 import { chatKindGlyphHtml } from "./chat-kind-glyph";
 import { createMoreMenu } from "./more-menu-base";
-import { createSheetShell, type SheetShell } from "./more-sheet/sheet-shell";
 import { loadAnimEnabled, reconcileList } from "./sidebar-anim";
 import { loadHiddenSessions } from "./sessions-helpers";
-import { closeAllMenus, registerMenuCloser } from "./menu-registry";
-import { registerOverlayBack } from "../../shared/back-button";
 import { hydrateProjectTechIcons } from "../../shared/projects";
 import { escapeHtml } from "../../shared/escape-html";
 import { state } from "./state";
@@ -176,41 +172,4 @@ export function toggleChatsByProjectPopover(button: HTMLElement): void {
 
 export function closeChatsByProjectPopover(): void {
   popover.close();
-}
-
-let sheet: { shell: SheetShell; release: () => void } | null = null;
-
-/** Gone at once: the view is leaving, or another menu takes over. */
-export function closeChatsByProjectSheet(): void {
-  const open = sheet;
-  if (!open) return;
-  open.release();
-  open.shell.destroy();
-}
-registerMenuCloser(closeChatsByProjectSheet);
-
-export function openChatsByProjectSheet(): void {
-  if (sheet) return;
-  closeAllMenus();
-  (document.activeElement as HTMLElement | null)?.blur?.();
-  const release = (): void => {
-    unregisterBack();
-    document.removeEventListener("keydown", onKey, true);
-    if (sheet?.shell === shell) sheet = null;
-  };
-  const shell = createSheetShell({ label: "Chats by project", onShutting: release, holdsBackdrop: () => false });
-  const onKey = (e: KeyboardEvent): void => {
-    if (e.key !== "Escape") return;
-    e.stopPropagation();
-    shell.settle(false);
-  };
-  const unregisterBack = registerOverlayBack(() => { shell.settle(false); return true; });
-  document.addEventListener("keydown", onKey, true);
-  const body = document.createElement("div");
-  body.className = "cbp-sheet";
-  shell.panel.appendChild(body);
-  mountList(body, () => shell.settle(false));
-  sheet = { shell, release };
-  shell.panel.focus({ preventScroll: true });
-  shell.settle(true);
 }

@@ -316,3 +316,5 @@ test("desktop keeps the side-by-side split: Preview shrinks the chat instead of 
   });
   expect(chatRight).toBeLessThanOrEqual(rail.x + 1);
 });
+
+// Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.

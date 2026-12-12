@@ -93,3 +93,5 @@ test("a reshuffled badge number doesn't replay the entrance while Ctrl stays hel
 });
 
 // Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
+
+// Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.

@@ -206,3 +206,5 @@ test.describe("view-harness / the phone's chat sheet", () => {
 // Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
 
 // Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
+
+// Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.

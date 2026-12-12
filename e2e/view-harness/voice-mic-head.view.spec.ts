@@ -115,3 +115,5 @@ test("no mic head without the app's bridge or on an older bridge", async ({ page
 });
 
 // Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
+
+// Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.

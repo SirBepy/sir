@@ -197,3 +197,5 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     expect(gap).toBeGreaterThanOrEqual(-1);
   });
 });
+
+// Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.

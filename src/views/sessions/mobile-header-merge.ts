@@ -6,7 +6,7 @@
 import { isMobileViewport, onMobileViewportChange } from "../../shared/mobile-viewport";
 
 /** In the order they sit in the chat header. */
-const MERGED_IDS = ["chatsByProjectBtn", "viewMoreBtn"];
+const MERGED_IDS = ["viewMoreBtn"];
 
 /** The live button plus where it sits on desktop, so it can go home again. */
 interface Home {

@@ -215,3 +215,5 @@ test.describe("view-harness / chat heads on the phone", () => {
     await expect(head(page, "s-plan")).toBeVisible();
   });
 });
+
+// Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.

@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import { capture, mountView, mountViewPhone, sessionInstance, SESSIONS_BASE_INVOKE } from "./harness";
 
 // "Chats by project": the "N chats" half of the shutdown pill lists the open chats under their
-// project; the phone, which has no pill, opens the same list as a sheet from the header.
+// project; the phone has no pill and no button for the list.
 
 const sub = (id: string, name: string, over: Parameters<typeof sessionInstance>[0] = {}) =>
   sessionInstance({ session_id: id, name, subchat_of: "main", busy: true, awaiting: null, ...over });
@@ -80,33 +80,12 @@ test.describe("view-harness / chats by project", () => {
     await expect(page.locator(".session-header")).toContainText("Solo chat");
   });
 
-  test("the phone opens the list as a bottom sheet from the header", async ({ page }) => {
+  test("the phone header has no chats-by-project button", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await page.locator("#chatsByProjectBtn").click();
-
-    const sheet = page.locator(".msheet");
-    await expect(sheet).toHaveAttribute("data-state", "open");
-    await expect(sheet.locator(".cbp-project .cbp-name")).toHaveText(["alpha", "beta"]);
-    const row = await sheet.locator(".cbp-chat .cbp-btn").first().boundingBox();
-    expect(row!.height).toBeGreaterThanOrEqual(44);
-    await page.waitForFunction(() => getComputedStyle(document.querySelector(".msheet")!).getPropertyValue("--msheet-at") === "1");
-    await capture(page, "chats-by-project-phone");
-
-    await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0);
-
-    // In an open chat the list's header is hidden, so the button moves into the chat's own.
-    await page.locator("#chatsByProjectBtn").click();
-    await page.locator('.msheet .cbp-chat [data-cbp-open="solo"]').click();
-    const inChat = page.locator(".session-header-trail > #chatsByProjectBtn");
-    await expect(inChat).toBeVisible();
-    const button = await inChat.boundingBox();
-    expect(button!.x + button!.width).toBeLessThanOrEqual(390);
-    await expect(page.locator(".msheet")).toHaveCount(0);
-    await capture(page, "chats-by-project-phone-in-chat");
-    await inChat.click();
-    await expect(page.locator(".msheet")).toHaveAttribute("data-state", "open");
+    await expect(page.locator("#viewMoreBtn")).toHaveCount(1);
+    await expect(page.locator("#chatsByProjectBtn")).toHaveCount(0);
+    await expect(page.locator("[data-when-done-count]")).toHaveCount(0);
   });
 });
 

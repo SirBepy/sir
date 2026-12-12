@@ -75,3 +75,5 @@ test.describe("view-harness / phone closed chats (pc-1583)", () => {
     expect(listCalls).toHaveLength(0);
   });
 });
+
+// Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.

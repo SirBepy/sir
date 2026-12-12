@@ -203,3 +203,5 @@ test.describe("view-harness / chat heads wrap instead of scrolling", () => {
 });
 
 // Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
+
+// Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
