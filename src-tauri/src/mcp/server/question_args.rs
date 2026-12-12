@@ -14,6 +14,26 @@ use crate::mcp::tool_schemas::{OPTION_BADGES, QUESTION_DOMAINS, QUESTION_KINDS};
 /// the same value (`hooks_server::tiny_question::KIND_YES_NO`).
 pub const KIND_YES_NO: &str = "yes_no";
 
+/// The earlier card ids the call says it differs from (`differs_from`): a list of ids, or
+/// one id as a plain string. Empty when the call has none. Anything else is refused, because
+/// a quietly ignored override would leave the asker believing a repeat was let through on purpose.
+pub fn normalize_differs_from(args: &Value) -> Result<Vec<String>, String> {
+    let bad = || {
+        "`differs_from` is a list of the earlier card ids named in the refusal (for example [\"D12\"]). \
+Nothing was shown to the user - call ask_user_question again."
+            .to_string()
+    };
+    let ids: Vec<&Value> = match args.get("differs_from") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items.iter().collect(),
+        Some(one @ Value::String(_)) => vec![one],
+        Some(_) => return Err(bad()),
+    };
+    ids.into_iter()
+        .map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).ok_or_else(bad))
+        .collect()
+}
+
 /// What the call's `kind` asks for, checked against the (already normalized)
 /// `questions`. `Ok(None)` is an ordinary question card and changes nothing.
 /// `Ok(Some(questions))` is a tiny yes/no: exactly one question carrying only its
@@ -715,6 +735,18 @@ mod tests {
         assert!(err.contains("`final_stamp` is not allowed"), "{err}");
         let err = refused(json!({"kind": "yes_no", "questions": [{"question": "  "}]}));
         assert!(err.contains("`question` needs the words to ask"), "{err}");
+    }
+
+    #[test]
+    fn differs_from_is_a_list_of_ids_one_id_or_absent_and_anything_else_is_refused() {
+        assert_eq!(normalize_differs_from(&json!({})), Ok(vec![]));
+        assert_eq!(normalize_differs_from(&json!({"differs_from": null})), Ok(vec![]));
+        assert_eq!(normalize_differs_from(&json!({"differs_from": ["D12", " card-7 "]})), Ok(vec!["D12".into(), "card-7".into()]));
+        assert_eq!(normalize_differs_from(&json!({"differs_from": "D12"})), Ok(vec!["D12".into()]));
+        for bad in [json!(true), json!({"id": "D1"}), json!([1]), json!([""]), json!(["D1", "  "])] {
+            let err = normalize_differs_from(&json!({ "differs_from": bad })).unwrap_err();
+            assert!(err.contains("`differs_from` is a list"), "{bad}: {err}");
+        }
     }
 
     #[test]

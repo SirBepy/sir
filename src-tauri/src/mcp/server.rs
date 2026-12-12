@@ -599,6 +599,26 @@ mod tests {
         assert_ne!(bodies[2]["id"], json!("toolu_02def"), "only the question prompt is keyed by the tool_use id");
     }
 
+    /// `differs_from` reaches the daemon as a list (a lone id too), only when set, and a malformed
+    /// one is refused here before anything is posted.
+    #[test]
+    fn a_questions_differs_from_reaches_the_daemon_and_a_bad_one_is_refused() {
+        use super::super::dispatch::dispatch_tool_meta;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        POSTED_BODIES.with(|b| b.borrow_mut().clear());
+        let q = json!([{"question": "q?"}]);
+        for args in [json!({"questions": q}), json!({"questions": q, "differs_from": ["D12"]}), json!({"questions": q, "differs_from": "D13"})] {
+            dispatch_tool_meta(&rt, &json!(1), TOOL_QUESTION, &args, None, "s1", 1234, fake_http_post);
+        }
+        let bodies = POSTED_BODIES.with(|b| b.borrow().clone());
+        assert!(bodies[0].get("differs_from").is_none(), "an ordinary call's body is unchanged");
+        assert_eq!(bodies[1]["differs_from"], json!(["D12"]));
+        assert_eq!(bodies[2]["differs_from"], json!(["D13"]));
+        let refused = dispatch_tool_meta(&rt, &json!(2), TOOL_QUESTION, &json!({"questions": q, "differs_from": 5}), None, "s1", 1234, fake_http_post);
+        assert_eq!(refused["result"]["isError"], json!(true));
+        assert_eq!(POSTED_BODIES.with(|b| b.borrow().len()), 3, "a refused call posts nothing");
+    }
+
     #[test]
     fn a_daemon_refusal_of_close_session_reaches_the_model_as_an_error() {
         fn refusing_post(_rt: &tokio::runtime::Runtime, _url: &str, _body: Value) -> Result<Value, String> {

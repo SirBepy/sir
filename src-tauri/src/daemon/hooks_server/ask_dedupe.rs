@@ -1,14 +1,13 @@
 //! Decides whether a new `ask_user_question` repeats a card that is already
-//! open or was answered recently (pc-1968, round 1: the pure matcher only).
+//! open or was answered recently (pc-1968, round 1: the pure matcher).
 //!
-//! Nothing calls this yet. Round 2 wires it into `question.rs`'s
-//! `on_question_request`: candidates are the other askers' open cards in the
-//! same main chat plus live card answers from the last 14 days (the
-//! decisions log's `Entry` rows, `answer` = the entry body), a hit refuses the
-//! ask with the earlier D id and answer as data unless the asker passes
-//! `differs_from`, and every hit or override goes to `ask-dedupe.jsonl`.
-//! Round 3 may wake the second asker when the open card it duplicated is
-//! answered; round 4 documents it for subs.
+//! `ask_dedupe_gate` (round 2) builds the candidates for `question.rs`'s
+//! `on_question_request`: the other askers' open cards in the same main chat
+//! plus live card answers from the last 14 days (the decisions log's `Entry`
+//! rows, `answer` = the entry body). A hit refuses the ask with the earlier id
+//! and answer as data unless the asker passes `differs_from`, and every hit or
+//! override goes to `ask-dedupe.jsonl`. Round 3 may wake the second asker when
+//! the open card it duplicated is answered; round 4 documents it for subs.
 //!
 //! The rule is deliberately narrow, because a wrongly refused question is
 //! worse than a repeated one: a match needs at least one shared anchor
@@ -19,8 +18,6 @@
 //! chat of the design study.
 //!
 //! Pure: no I/O, no clock, no statics.
-
-#![allow(dead_code)]
 
 use regex::Regex;
 use std::collections::BTreeSet;
@@ -50,12 +47,15 @@ const STOP: &[&str] = &[
 ];
 
 /// One earlier question: an open card (no answer yet) or a settled one.
+#[derive(Clone)]
 pub(crate) struct Candidate {
     /// The decisions-log id (`D12`) for a settled card, the card id for an open one.
     pub id: String,
     pub question: String,
     pub answer: Option<String>,
-    /// Who asked it (sub id). The caller drops the asker's own cards.
+    /// Who asked it (sub id). The caller drops the asker's own cards before building
+    /// the list, so the matcher itself never reads this.
+    #[allow(dead_code)]
     pub who: String,
 }
 

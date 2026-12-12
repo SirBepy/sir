@@ -74,6 +74,10 @@ pub(super) struct QuestRequestBody {
     /// (`tiny_question`); absent for every ordinary card.
     #[serde(default)]
     kind: Option<String>,
+    /// Earlier card ids (`D12`, or an open card's id) the asker says this question is not a
+    /// repeat of; see `ask_dedupe_gate`.
+    #[serde(default)]
+    differs_from: Vec<String>,
 }
 
 /// True if `input` is a well-formed AskUserQuestion-shaped tool call (used by
@@ -241,6 +245,14 @@ pub(super) async fn on_question_request(
         }
         tiny_question::stamp(&mut payload);
     }
+    // A final stamp is a sub ending its job, never a repeat of anyone's question.
+    if let Some(sid) = body.session_id.as_deref().filter(|_| !body.final_stamp) {
+        if let Some(refusal) =
+            super::ask_dedupe_gate::check(&ctx.state, sid, &body.id, &body.questions, &body.differs_from).await
+        {
+            return (StatusCode::OK, Json(refusal));
+        }
+    }
     if body.final_stamp {
         // Refused before anything is posted or registered: a non-sub's stamp
         // would show facts for a chat that has no brief to check them against.
@@ -366,6 +378,9 @@ pub(super) async fn ask_question_decision(ctx: &Arc<HookCtx>, body: Value) -> Va
     post_fire_and_forget_question(ctx, &id, payload, session_id.as_deref(), "AskUserQuestion").await;
     deny_decision(&fire_and_forget_note("AskUserQuestion"))
 }
+
+#[cfg(test)]
+mod dedupe_tests;
 
 #[cfg(test)]
 mod tests {

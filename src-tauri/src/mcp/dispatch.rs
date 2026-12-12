@@ -130,6 +130,11 @@ fn prompt_tools(ctx: &Ctx, name: &str) -> Option<Value> {
             if tiny {
                 body["kind"] = json!(question_args::KIND_YES_NO);
             }
+            match question_args::normalize_differs_from(&ctx.args) {
+                Ok(ids) if ids.is_empty() => {}
+                Ok(ids) => body["differs_from"] = json!(ids),
+                Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
+            }
             // Only sent when set, so an ordinary question's body is unchanged.
             match question_args::normalize_reply(&ctx.args["reply"], &questions) {
                 Ok(Some(reply)) => body["reply"] = reply,
