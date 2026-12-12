@@ -1,4 +1,4 @@
-/* Round 7 of the Feed cards (PLAN-topic-cards.md; frames v12-menu.png, muted-cleared-feed.png): the ⋯ menu,
+/* Round 7 of the Feed cards (PLAN-topic-cards.md; frames v12-menu.png, muted-cleared-feed.png): the card menu,
  * the PINNED header and the pin and bell marks, the touch swipe's tray, and the Clear all button. Theme
  * tokens only; the pink is the one the History tab already uses (the themes have no pink token). */
 
@@ -28,13 +28,6 @@
 }
 .fd-muted {
   color: var(--color-text-muted);
-}
-
-/* ---- The ⋯ button next to the x: the same quiet hover button as .fd-act. ---- */
-.fd-more[aria-expanded="true"] {
-  opacity: 1;
-  color: var(--color-text);
-  background: color-mix(in srgb, var(--color-text) 10%, transparent);
 }
 
 /* ---- The menu (session-ctx-menu.css supplies the frame). It fades in and settles a few pixels; no scale, since

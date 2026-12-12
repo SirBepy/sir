@@ -209,7 +209,7 @@ test.describe("chat dashboard Feed blockers", () => {
   });
 
   // Joe, 2026-12-04: "theres a big indentation for the time" - hidden Reply and x kept their space.
-  test("the time sits at the row's right edge, and the ⋯ and x take its place on hover or keyboard focus", async ({ page }) => {
+  test("the time sits at the row's right edge, and the x takes its place on hover or keyboard focus", async ({ page }) => {
     await openChat(page);
     const row = feed(page).locator(".fd-row").first();
     const at = row.locator(".fd-at");
@@ -224,7 +224,6 @@ test.describe("chat dashboard Feed blockers", () => {
 
     await row.hover({ position: { x: 100, y: 12 } });
     await expect(at).toHaveCSS("opacity", "0");
-    await expect(row.locator(".fd-more")).toHaveCSS("opacity", "1");
     await expect(row.locator(".fd-x")).toHaveCSS("opacity", "1");
     // Nothing moves, and x lands where the time ended.
     expect(await row.boundingBox()).toEqual(box);

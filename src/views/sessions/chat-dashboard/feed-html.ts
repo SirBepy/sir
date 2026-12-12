@@ -279,8 +279,7 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const chat = row.writer.id ?? h.sessionId;
   const time = timeOf(row.at);
   const act = row.live ? "" : `<button type="button" class="fd-act fd-x" data-act="fd-x" title="Dismiss" aria-label="Dismiss"><i class="ph ph-x"></i></button>`;
-  // Two quiet buttons: the ⋯ menu (Reply, Pin, Mute, Open context, Dismiss: feed-menu.ts) and the x. A phone swipes instead (feed-swipe.ts).
-  const more = `<button type="button" class="fd-act fd-more" data-act="fd-more" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More"><i class="ph ph-dots-three"></i></button>`;
+  // One quiet button, the x. The card's menu opens on a right click or a long press (feed-menu.ts), and a phone swipes (feed-swipe.ts).
   const spin = row.live ? `<i class="ph ph-circle-notch fd-spin" title="Checking" aria-label="Checking"></i>` : "";
   const earlier = row.earlier > 0 ? `<div class="fd-earlier">+${row.earlier} earlier from this turn</div>` : "";
   const drafts = row.kind === "draft" ? `<button type="button" class="fd-open-drafts" data-act="fd-drafts" data-id="${escapeHtml(row.draftId ?? "")}"><i class="ph ph-arrow-square-out"></i>Open in Drafts</button>` : "";
@@ -295,7 +294,7 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const topicKind = row.topicKind ?? topicKindOf(row);
   // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
   return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
-    + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${more}${act}</span></span></div>`
+    + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>`
     + `${midHtml(textHtml)}${updatesHtml(row, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(row, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${drafts}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`
       + `<div class="fd-ctx-w"><div class="fd-ctx-in">${ctxOpen ? ctxBodyHtml(row, h.ctx.get(row.key), h) : ""}</div></div></div>`)

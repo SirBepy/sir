@@ -2,8 +2,8 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
-// Round 7 of the living topic cards (PLAN-topic-cards.md; frames v12-menu.png, muted-cleared-feed.png): the ⋯
-// menu on every card, pins on top under a PINNED header, Mute (the Feed only), Clear all as one undo batch that
+// Round 7 of the living topic cards (PLAN-topic-cards.md; frames v12-menu.png, muted-cleared-feed.png): the
+// menu on every card's right click, pins on top under a PINNED header, Mute (the Feed only), Clear all as one undo batch that
 // Ctrl+Z and the toast bring back, and the touch swipe with its tray, driven with real touch events.
 
 const SESSION = sessionInstance();
@@ -63,37 +63,44 @@ async function menuInside(page: Page): Promise<void> {
   expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
 }
 
+/** A right click on the card's text: the menu opens where the pointer landed. */
+async function openMenuOn(card: Locator, at: "left" | "right" = "left"): Promise<void> {
+  const box = (await card.boundingBox())!;
+  await card.click({ button: "right", position: { x: at === "left" ? 140 : Math.max(20, box.width - 110), y: 14 } });
+}
+
 test.describe("Feed round 7 on a desktop", () => {
-  test("the ⋯ opens a menu with the card's actions, Escape closes it and puts focus back", async ({ page }) => {
+  test("a right click opens a menu with the card's actions at the pointer, Escape closes it and puts focus back", async ({ page }) => {
     await openDesktop(page);
     const card = byVerdict(page, "Yes, per project");
     await card.hover();
-    // Two quiet buttons on a hover: the ⋯ and the x.
-    await expect(card.locator(".fd-acts button")).toHaveCount(2);
-    await card.locator(".fd-more").click();
+    // One quiet button on a hover: the x. The menu has no button of its own.
+    await expect(card.locator(".fd-acts button")).toHaveCount(1);
+    await openMenuOn(card);
     await expect(menu(page)).toBeVisible();
     await expect(menu(page).locator(".fd-menu-item span")).toContainText(["Reply", "Pin to top", "Mute this topic", "Dismiss"]);
+    // The writing chat's own menu (every row carries its chat mark) must not open beside it.
+    await expect(page.locator(".session-ctx-menu:not(.fd-menu)")).toHaveCount(0);
     await animationsDone(menu(page));
     await capture(page, "feed-r7-menu-desktop");
     await menuInside(page);
     await page.keyboard.press("Escape");
     await expect(menu(page)).toHaveCount(0);
-    await expect(card.locator(".fd-more")).toBeFocused();
-    // The keyboard opens it too, on the first item, and the arrows walk it.
-    await page.keyboard.press("Enter");
+    await expect(card).toBeFocused();
+    // The context-menu key opens it too, on the first item, and the arrows walk it.
+    await page.keyboard.press("ContextMenu");
     await expect(menu(page).locator(".fd-menu-item").first()).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(menu(page).locator(".fd-menu-item").nth(1)).toBeFocused();
     await page.keyboard.press("Escape");
   });
 
-  test("the menu stays on screen from the last card of a short window and from the right edge", async ({ page }) => {
+  test("the menu stays on screen from the last card of a short window and from a click near the right edge", async ({ page }) => {
     await openDesktop(page, { width: 700, height: 430 });
-    for (const text of ["Yes, per project", "Trello is in"]) {
+    for (const [text, side] of [["Yes, per project", "left"], ["Trello is in", "right"]] as const) {
       const card = byVerdict(page, text);
       await card.scrollIntoViewIfNeeded();
-      await card.hover();
-      await card.locator(".fd-more").click();
+      await openMenuOn(card, side);
       await expect(menu(page)).toBeVisible();
       await menuInside(page);
       await page.keyboard.press("Escape");
@@ -106,8 +113,7 @@ test.describe("Feed round 7 on a desktop", () => {
     const before = await verdicts(page).allTextContents();
     const last = before[before.length - 1]!;
     const card = byVerdict(page, last);
-    await card.hover();
-    await card.locator(".fd-more").click();
+    await openMenuOn(card);
     await menu(page).locator('.fd-menu-item[data-id="pin"]').click();
     await expect(feed(page).locator(".fd-day-pin")).toHaveText("Pinned");
     await expect(verdicts(page).first()).toHaveText(last);
@@ -115,8 +121,7 @@ test.describe("Feed round 7 on a desktop", () => {
     await expect(card.locator(".fd-pin")).toHaveCSS("color", "rgb(244, 114, 182)");
     expect((await invokeCalls(page)).some((c) => c.cmd === "feed_mark" && (c.args as { state?: string }).state === "pinned")).toBe(true);
     await capture(feed(page), "feed-r7-pinned");
-    await card.hover();
-    await card.locator(".fd-more").click();
+    await openMenuOn(card);
     await expect(menu(page).locator('.fd-menu-item[data-id="pin"]')).toHaveText(/Unpin/);
     await menu(page).locator('.fd-menu-item[data-id="pin"]').click();
     await expect(feed(page).locator(".fd-day-pin")).toHaveCount(0);
@@ -126,14 +131,12 @@ test.describe("Feed round 7 on a desktop", () => {
   test("Mute takes a news card off the Feed and keeps a blocker on it with a bell", async ({ page }) => {
     await openDesktop(page);
     const news = byVerdict(page, "Trello is in");
-    await news.hover();
-    await news.locator(".fd-more").click();
+    await openMenuOn(news);
     await menu(page).locator('.fd-menu-item[data-id="mute"]').click();
     await expect(byVerdict(page, "Trello is in")).toHaveCount(0);
     await expect(page.locator("#toastStack .toast-msg")).toContainText("Muted this topic");
     const blocker = byVerdict(page, "Stuck on the hook");
-    await blocker.hover();
-    await blocker.locator(".fd-more").click();
+    await openMenuOn(blocker);
     await menu(page).locator('.fd-menu-item[data-id="mute"]').click();
     await expect(blocker.locator(".fd-muted")).toBeVisible();
     await expect(blocker).toBeVisible();
@@ -143,8 +146,7 @@ test.describe("Feed round 7 on a desktop", () => {
   test("Clear all takes every card that is not pinned as one batch, and Ctrl+Z brings back exactly those", async ({ page }) => {
     await openDesktop(page);
     const pinned = byVerdict(page, "Yes, per project");
-    await pinned.hover();
-    await pinned.locator(".fd-more").click();
+    await openMenuOn(pinned);
     await menu(page).locator('.fd-menu-item[data-id="pin"]').click();
     await expect(feed(page).locator(".fd-day-pin")).toBeVisible();
     const total = await rows(page).count();
@@ -283,6 +285,8 @@ test.describe("Feed round 7 on a phone", () => {
     // Closing the menu that the tray's More opened shuts the tray too.
     await expect(item).not.toHaveClass(/is-swiped/);
     // A press on a card whose tray is open only shuts the tray; it does not open the card.
+    // The tray's settle back is a transition: measure the card once it came to rest.
+    await animationsDone(item);
     const again = (await row.boundingBox())!;
     await drag(page, Math.round(again.x + again.width * 0.8), Math.round(again.x + again.width * 0.8) - 90, y, 12, 30);
     await expect(item).toHaveClass(/is-swiped/);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-menu.ts, src/views/sessions/chat-dashboard/feed-pins.ts, src/views/sessions/chat-dashboard/feed-clear-all.ts, src/views/sessions/chat-dashboard/feed-swipe.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-api.ts
 
-// PLAN-topic-cards.md round 7: the ⋯ menu, pins on top, Mute (the Feed only), and Clear all as one undo
+// PLAN-topic-cards.md round 7: the card menu, pins on top, Mute (the Feed only), and Clear all as one undo
 // batch that Ctrl+Z and the toast bring back, against a fake daemon that keeps the marks.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -15,6 +15,7 @@ const { thinkingBarHtml } = await import("../src/views/sessions/session-thinking
 const { setAnswersApi } = await import("../src/views/sessions/chat-dashboard/answers-api.ts");
 const { setFeedApi } = await import("../src/views/sessions/chat-dashboard/feed-api.ts");
 const { emptyStore } = await import("../src/shared/chat/dashboard/answers-model.ts");
+const { setChatMenuOpener } = await import("../src/shared/chat/chat-menu-target.ts");
 const { feedMenuItems, closeFeedMenu, rebindFeedMenuAnchor } = await import("../src/views/sessions/chat-dashboard/feed-menu.ts");
 const { clearableCards, clearedText, newBatchId } = await import("../src/views/sessions/chat-dashboard/feed-clear-all.ts");
 const { restOf, rubberBand } = await import("../src/views/sessions/chat-dashboard/feed-swipe.ts");
@@ -106,29 +107,34 @@ async function threeCards() {
 }
 // A closed menu stays in the DOM for its 120ms leave, so the open one is the one not closing.
 const openMenu = () => document.querySelector(".fd-menu:not(.is-closing)");
+// The menu opens on a right click (or long press, or the context-menu key, which reports no spot).
+const rightClick = (el, spot = { x: 40, y: 40 }) => {
+  const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: spot.x, clientY: spot.y });
+  el.dispatchEvent(e);
+  return e;
+};
 const menuOf = (pane, key) => {
-  card(pane, key).querySelector(".fd-more").click();
+  rightClick(card(pane, key));
   return openMenu();
 };
 const pick = (id) => openMenu().querySelector(`.fd-menu-item[data-id="${id}"]`).click();
 
-describe("the ⋯ menu", () => {
-  it("lists Reply, Pin to top, Mute this topic and Dismiss under the card's ⋯ and closes on Escape with focus back on it", async () => {
+describe("the card menu", () => {
+  it("lists Reply, Pin to top, Mute this topic and Dismiss on a right click and closes on Escape with focus back on the card", async () => {
     const pane = await threeCards();
     const menu = menuOf(pane, "a1");
     expect(menu.getAttribute("role")).toBe("menu");
     const labels = [...menu.querySelectorAll(".fd-menu-item")].map((i) => i.querySelector("span").textContent);
-    // Open context shows where the card has a context to read.
-    expect(labels.filter((l) => l !== "Open context")).toEqual(["Reply", "Pin to top", "Mute this topic", "Dismiss"]);
-    expect(card(pane, "a1").querySelector(".fd-more").getAttribute("aria-expanded")).toBe("true");
+    // The card's own Context line opens the fold, so the menu does not repeat it.
+    expect(labels).toEqual(["Reply", "Pin to top", "Mute this topic", "Dismiss"]);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    expect(card(pane, "a1").querySelector(".fd-more").getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(card(pane, "a1").querySelector(".fd-more"));
+    expect(openMenu()).toBeNull();
+    expect(document.activeElement).toBe(card(pane, "a1"));
   });
 
   it("offers no Dismiss on a card still being checked, and Unpin once pinned", () => {
-    expect(feedMenuItems({ live: true, pinned: false, muted: false }, false).map((i) => i.id)).toEqual(["reply", "pin", "mute"]);
-    expect(feedMenuItems({ live: false, pinned: true, muted: true }, true).map((i) => i.label)).toEqual(["Reply", "Unpin", "Unmute this topic", "Open context", "Dismiss"]);
+    expect(feedMenuItems({ live: true, pinned: false, muted: false }).map((i) => i.id)).toEqual(["reply", "pin", "mute"]);
+    expect(feedMenuItems({ live: false, pinned: true, muted: true }).map((i) => i.label)).toEqual(["Reply", "Unpin", "Unmute this topic", "Dismiss"]);
   });
 
   it("opening the menu is no tap on the card: it marks nothing seen and the card does not fade", async () => {
@@ -142,25 +148,114 @@ describe("the ⋯ menu", () => {
     await vi.waitFor(() => expect(db.calls.some((c) => c.state === "seen")).toBe(true), { timeout: 3000 });
   });
 
-  it("stays shut-able by its own ⋯ after the card is re-drawn under it", async () => {
+  it("opens at the pointer on a right click, takes the right click from the chat menu, and leaves a link, a card body and selected text their own menu", async () => {
+    const pane = await threeCards();
+    const opener = vi.fn();
+    setChatMenuOpener(opener);
+    const e = rightClick(card(pane, "a1"), { x: 120, y: 90 });
+    // The document-level chat menu never sees the click: it would open the writer chat's menu over this one.
+    expect(e.defaultPrevented).toBe(true);
+    expect(card(pane, "a1").closest("[data-chat-menu-id]")).not.toBeNull();
+    expect(opener).not.toHaveBeenCalled();
+    setChatMenuOpener(null);
+    const menu = openMenu();
+    expect(menu).not.toBeNull();
+    expect(menu.style.left).toBe("120px");
+    expect(menu.style.top).toBe("94px");
+    closeFeedMenu();
+    // The context-menu key reports no spot: the menu hangs under the card and the first item takes focus.
+    rightClick(card(pane, "d1"), { x: 0, y: 0 });
+    expect(openMenu()).not.toBeNull();
+    expect(document.activeElement).toBe(openMenu().querySelector(".fd-menu-item"));
+    closeFeedMenu();
+    const link = document.createElement("a");
+    link.href = "https://example.com";
+    card(pane, "a1").appendChild(link);
+    rightClick(link);
+    expect(openMenu()).toBeNull();
+    const body = document.createElement("div");
+    body.className = "mc-root";
+    body.dataset.msgId = "x";
+    card(pane, "a1").appendChild(body);
+    rightClick(body);
+    expect(openMenu()).toBeNull();
+  });
+
+  it("the context-menu key opens it under the card with the first item focused, whatever button and spot the browser reports", async () => {
+    const pane = await threeCards();
+    // Chromium reports the key's contextmenu as button 0 with the element's centre in one build and -1 in another.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
+    rightClick(card(pane, "d1"), { x: 105, y: 439 });
+    expect(openMenu()).not.toBeNull();
+    expect(document.activeElement).toBe(openMenu().querySelector(".fd-menu-item"));
+  });
+
+  it("a right click after a key-opened menu opens it again at the pointer, and a press cancels a menu key still pending", async () => {
+    const pane = await threeCards();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
+    rightClick(card(pane, "d1"), { x: 105, y: 439 });
+    // The press that starts a right click closes the keyboard menu from the same card, and the click must open it afresh.
+    card(pane, "d1").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(openMenu()).toBeNull();
+    rightClick(card(pane, "d1"), { x: 70, y: 50 });
+    expect(openMenu()).not.toBeNull();
+    expect(openMenu().style.left).toBe("70px");
+    closeFeedMenu();
+    // A menu key pressed with no card focused, then a mouse press and right click: the pointer, not the key.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
+    card(pane, "a1").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    rightClick(card(pane, "a1"), { x: 90, y: 60 });
+    expect(openMenu().style.left).toBe("90px");
+  });
+
+  it("leaves a file chip its own menu and does not stop the click for the chat view's other menus", async () => {
+    const pane = await threeCards();
+    const chip = document.createElement("span");
+    chip.className = "file-ref";
+    card(pane, "a1").appendChild(chip);
+    rightClick(chip);
+    expect(openMenu()).toBeNull();
+    const seen = vi.fn();
+    pane.addEventListener("contextmenu", seen);
+    rightClick(card(pane, "d1"));
+    expect(seen).toHaveBeenCalled();
+    pane.removeEventListener("contextmenu", seen);
+  });
+
+  it("a second right click on another card moves the menu there, and a press on the same card is an ordinary outside press", async () => {
     const pane = await threeCards();
     menuOf(pane, "a1");
+    card(pane, "d1").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(openMenu()).toBeNull();
+    rightClick(card(pane, "d1"));
+    expect(openMenu()).not.toBeNull();
+    // Pressing the card the menu hangs from closes it, and the right click that follows opens it again.
+    card(pane, "d1").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(openMenu()).toBeNull();
+    rightClick(card(pane, "d1"));
+    expect(openMenu()).not.toBeNull();
+  });
+
+  it("follows the swipe tray's More to its new node when the card is re-drawn under an open menu", async () => {
+    const pane = await threeCards();
     const item = card(pane, "a1").parentElement;
-    // A re-draw swaps the row's children, the ⋯ button with them.
-    const old = item.querySelector(".fd-more");
+    const old = item.querySelector(".fd-tray [data-act='fd-more']");
+    old.click();
+    expect(openMenu()).not.toBeNull();
+    // A re-draw swaps the tray's button for a new node.
     const fresh = old.cloneNode(true);
     fresh.setAttribute("aria-expanded", "false");
     old.replaceWith(fresh);
     rebindFeedMenuAnchor(item);
     expect(fresh.getAttribute("aria-expanded")).toBe("true");
-    // A press on the new ⋯ is the toggle that closes the menu, and the click after it does not reopen it.
+    // A press on the new More is the toggle that closes the menu, and the click after it does not reopen it.
     fresh.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     expect(openMenu()).toBeNull();
     fresh.click();
     expect(openMenu()).toBeNull();
   });
 
-  it("closes on a scroll that moves its card, not on one elsewhere in the page, and on Tab with focus on the ⋯", async () => {
+  it("closes on a scroll that moves its card, not on one elsewhere in the page, and on Tab with focus on the card", async () => {
     const pane = await threeCards();
     menuOf(pane, "a1");
     const elsewhere = document.createElement("div");
@@ -173,7 +268,7 @@ describe("the ⋯ menu", () => {
     expect(menu).not.toBeNull();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
     expect(openMenu()).toBeNull();
-    expect(document.activeElement).toBe(card(pane, "a1").querySelector(".fd-more"));
+    expect(document.activeElement).toBe(card(pane, "a1"));
   });
 
   it("dismisses from the menu like the x does", async () => {

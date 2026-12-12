@@ -89,9 +89,9 @@ function ownAndSubRows(r) {
   r.onSubCardFrame({ session_id: "chat-1", card: subAnswer });
 }
 
-// Reply lives in the card's ⋯ menu since round 7 (R still does the same from the card).
+// Reply lives in the card's right-click menu since round 7 (R still does the same from the card).
 function pressReply(row) {
-  row.querySelector(".fd-more").click();
+  row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
   document.querySelector('.fd-menu .fd-menu-item[data-id="reply"]').click();
 }
 

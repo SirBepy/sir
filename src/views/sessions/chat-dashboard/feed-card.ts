@@ -10,10 +10,10 @@
 // Behaviour kept here: click opens a row (every row starts closed), x or Delete dismisses with an
 // animated exit, Ctrl+Z restores the last dismiss, mute or Clear all from an in-memory stack, the History tab lists what left
 // the Feed (feed-history.ts, one line each, with the way back), Clear all in the header takes every card that is not pinned as one
-// undo batch (feed-clear-all.ts), the ⋯ menu and the touch swipe (feed-menu.ts, feed-swipe.ts) pin, mute, reply and dismiss, a stored
+// undo batch (feed-clear-all.ts), the card menu (a right click or long press) and the touch swipe (feed-menu.ts, feed-swipe.ts) pin, mute, reply and dismiss, a stored
 // legacy recap card still reads (feed-recap.ts), the Context fold
-// (Joe's own messages only) reads the chat's transcript through `feed_context`, and right-click or Shift+F10 opens the chat
-// menu of the chat that wrote the row (chatMenuAttr, no menu code of its own). A row never leaves
+// (Joe's own messages only) reads the chat's transcript through `feed_context`, and a right click or Shift+F10 on a row opens the card
+// menu above (onCardMenu), taking the click from the writing chat's menu that chatMenuAttr's mark would open. A row never leaves
 // while the pointer or keyboard focus is on the Feed; it goes once they leave.
 
 import { showToast } from "../../../shared/toast";
@@ -27,14 +27,14 @@ import { FeedRail } from "./feed-rail";
 import { enterItem, exitItem, reviveItem, staggerMs } from "./feed-motion";
 import { drawnState, markKeysOf } from "../../../shared/chat/dashboard/topic-feed";
 import type { TopicMarks } from "../../../shared/chat/dashboard/topic-model";
-import { frameHtml, headHtml, itemKeyOf, listItems, noContext, rowHtml, runHtml, sourceDetails, type FeedCtx, type FeedHtmlCtx } from "./feed-html";
+import { frameHtml, headHtml, itemKeyOf, listItems, rowHtml, runHtml, sourceDetails, type FeedCtx, type FeedHtmlCtx } from "./feed-html";
 import { FeedHistory } from "./feed-history";
 import { scrollerOf, swapIn, syncTabs, TabScroll, type FeedTab } from "./feed-tabs";
 import { FeedFolds, growFrom } from "./feed-card-folds";
 import { focusNeighbour, handleRowKey, type KeyHost } from "./feed-card-keys";
 import { needsSeenMark } from "./feed-seen";
 import { batchOf, clearableCards, showClearedToast, type ClearBatch } from "./feed-clear-all";
-import { closedByPressOn, closeFeedMenu, feedMenuItems, openFeedMenu, rebindFeedMenuAnchor, type FeedMenuId } from "./feed-menu";
+import { closedByPressOn, closeFeedMenu, contextMenuFromKey, feedMenuItems, openFeedMenu, rebindFeedMenuAnchor, type FeedMenuId } from "./feed-menu";
 import { captureTops, daysShown, pinSignature, playFlip } from "./feed-pins";
 import { FeedSwipe } from "./feed-swipe";
 import { cancelRecap, recapRun, RECAP_MAX_ROWS, startRecap, watchRecaps, type RecapResult } from "./feed-recap";
@@ -199,6 +199,7 @@ export class FeedCard {
   detach(): void {
     if (this.host) {
       this.host.removeEventListener("click", this.onClick);
+      this.host.removeEventListener("contextmenu", this.onCardMenu);
       this.host.removeEventListener("keydown", this.onKey);
       this.host.removeEventListener("pointerenter", this.onEnter);
       this.host.removeEventListener("pointerleave", this.onLeave);
@@ -734,18 +735,18 @@ export class FeedCard {
     });
   }
 
-  // ---- The ⋯ menu ----------------------------------------------------------------------
+  // ---- The card menu ----------------------------------------------------------------------
 
-  private openMenu(key: string, anchor: HTMLElement, fromKeyboard: boolean): void {
+  private openMenu(key: string, anchor: HTMLElement, fromKeyboard: boolean, at?: { x: number; y: number }): void {
     const row = this.rows.get(key);
     if (!row || row.reason || !this.item(key)) return;
     // The press that closed this anchor's menu ends in this click: it is not a second open.
     if (closedByPressOn(anchor)) return;
     const inTray = !!anchor.closest(".fd-tray");
     openFeedMenu({
-      anchor, fromKeyboard,
-      items: feedMenuItems(row, !noContext(row, this.ctx.get(key))),
-      restore: () => this.item(key)?.querySelector<HTMLElement>(".fd-more") ?? anchor,
+      anchor, fromKeyboard, at,
+      items: feedMenuItems(row),
+      restore: () => this.item(key)?.querySelector<HTMLElement>("[data-fd-key]") ?? anchor,
       // A Dismiss from the tray's menu carries the row on to the left, so the tray is left open for it to leave from.
       afterClose: (picked) => { if (inTray) { if (picked === "dismiss") this.swipe?.forget(); else this.swipe?.closeTray(); } },
       pick: (id) => this.pickMenu(id, key, fromKeyboard),
@@ -757,7 +758,6 @@ export class FeedCard {
       case "reply": this.replyTo(key); break;
       case "pin": this.togglePin(key); break;
       case "mute": this.toggleMute(key); break;
-      case "context": this.folds.toggleCtx(key); break;
       case "dismiss": {
         const row = this.item(key)?.querySelector<HTMLElement>(".fd-row");
         if (row) focusNeighbour(this.listEl, row);
@@ -787,6 +787,7 @@ export class FeedCard {
     });
     this.applyTab(false);
     host.addEventListener("click", this.onClick);
+    host.addEventListener("contextmenu", this.onCardMenu);
     host.addEventListener("keydown", this.onKey);
     host.addEventListener("pointerenter", this.onEnter);
     host.addEventListener("pointerleave", this.onLeave);
@@ -1113,6 +1114,23 @@ export class FeedCard {
     window.setTimeout(() => { if (!this.disposed) this.draw(); }, 0);
   };
 
+  /** A right click, a long press or the context-menu key on a card opens its menu. A link, a field, a card's own
+   *  body and a selection of text keep the menu they already have. */
+  private readonly onCardMenu = (e: MouseEvent): void => {
+    if (e.defaultPrevented) return;
+    const t = e.target as HTMLElement;
+    const row = t.closest<HTMLElement>(".fd-row[data-fd-key]");
+    if (!row || t.closest("a[href], input, textarea, [contenteditable], iframe, img, video, .file-ref, .fd-dcard, .fd-dlink, .fd-tray, .mc-root")) return;
+    if (window.getSelection()?.toString().trim()) return;
+    const key = itemKeyOf(row);
+    if (!this.rows.get(key)) return;
+    // The claim: the document's chat menu and the shown-badly menu both stand down for a prevented event.
+    e.preventDefault();
+    // The context-menu key (or Shift+F10) puts the menu under the card and focuses its first item; a mouse and a long press open it at the pointer.
+    const keyboard = contextMenuFromKey(e);
+    this.openMenu(key, row, keyboard, keyboard ? undefined : { x: e.clientX, y: e.clientY });
+  };
+
   private readonly onClick = (e: MouseEvent): void => {
     const t = e.target as HTMLElement;
     const act = t.closest<HTMLElement>("[data-act^='fd-']");
@@ -1132,7 +1150,7 @@ export class FeedCard {
       return;
     }
     if (t.closest(".fd-dcard") && !act) return;
-    // A tap anywhere on a card but its x and its ⋯ counts as seen: the x clears the card, and the menu is a place to act, not to read.
+    // A tap anywhere on a card but its x and the tray's More counts as seen: the x clears the card, and the menu is a place to act, not to read.
     if (row && act?.dataset.act !== "fd-x" && act?.dataset.act !== "fd-more") this.markSeen(key);
     if (act) {
       e.stopPropagation();

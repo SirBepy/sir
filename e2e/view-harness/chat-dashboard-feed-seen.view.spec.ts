@@ -139,3 +139,4 @@ test.describe("Feed seen and fade, phone", () => {
   });
 });
 // Reviewed 2026-12-11: Feed round 7 (the card menu, pins, swipe, Clear all, showToast's close handle) leaves this spec's contract as it is.
+// Reviewed for the Feed card menu on a right click (round 7 follow-up): this spec passes unchanged.

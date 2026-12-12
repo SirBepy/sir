@@ -78,14 +78,14 @@ describe("Feed card anatomy", () => {
     expect(c.textContent).not.toMatch(/\b(New|Unread|Waiting|Pending)\b/);
   });
 
-  it("keeps two quiet buttons on the row: the ⋯ menu (which holds Reply) and Dismiss", async () => {
+  it("keeps one quiet button on the row, Dismiss: the menu (which holds Reply) opens on a right click", async () => {
     const { pane, r } = mountPane();
     feed(r, [userEvent("go"), ...send({ kind: "answer", verdict: "Yes", text: "It does." }, "a1")]);
     await drawn(pane, 1);
     const c = card(pane, "own:answer");
-    expect(c.querySelector(".fd-acts .fd-more")).not.toBeNull();
+    expect(c.querySelector(".fd-acts .fd-more")).toBeNull();
     expect(c.querySelector(".fd-acts .fd-x")).not.toBeNull();
-    expect(c.querySelectorAll(".fd-acts button").length).toBeLessThanOrEqual(2);
+    expect(c.querySelectorAll(".fd-acts button").length).toBe(1);
   });
 
   it("folds a topic's other messages under one 'N updates' line that opens and closes", async () => {

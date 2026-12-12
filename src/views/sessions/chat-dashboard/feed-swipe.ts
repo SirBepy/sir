@@ -1,9 +1,9 @@
 // The swipe on a Feed card (PLAN-topic-cards.md round 7, frame v12-menu.png, phone: "swipe left for
-// actions"). A finger drags the card left over a tray holding More (the ⋯ menu) and Dismiss. A short
+// actions"). A finger drags the card left over a tray holding More (the card menu) and Dismiss. A short
 // drag that carries on past half the tray opens it; a long or fast one dismisses the card straight
 // away. It follows the polish bar for a drag: the card moves with the finger, rubber-bands past the
 // edges, and a release hands its velocity to the settle, which snaps by where the card would come to
-// rest. Only a touch pointer swipes; a mouse has the ⋯ and the x.
+// rest. Only a touch pointer swipes; a mouse has the right click and the x.
 //
 // The row moves by the CSS variable `--fd-sx` on its item (feed-card.css reads it as the row's
 // `translate`), never by a style on the row: a re-draw patches the row's attributes in place and
