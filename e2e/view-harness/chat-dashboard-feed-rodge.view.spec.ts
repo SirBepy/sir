@@ -431,3 +431,4 @@ test("on a phone the opened card fits the screen", async ({ page }) => {
   await capture(c, "feed-r10-rodge-open-phone");
 });
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
+// Reviewed 2026-12-12 (topic cards round 12, tiny yes/no): the contract this spec asserts still holds.

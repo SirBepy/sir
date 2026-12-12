@@ -1,0 +1,89 @@
+// asserts: src/views/sessions/chat-dashboard/feed-yesno.ts, src/views/sessions/chat-dashboard/feed-yesno.css, src/views/sessions/chat-dashboard/tiny-source.ts, src/shared/chat/dashboard/tiny-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, installFeedMarks, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// Round 12 of the living topic cards (PLAN-topic-cards.md; frame q3-kinds-fade.png "Yes or no"): a chat asks a tiny
+// yes/no, the daemon stores it and raises no floating card, and the Feed shows it with Yes and No and a reply box. An
+// answer leaves the card at once and goes to Claude once its undo window has passed; Ctrl+Z inside the window brings
+// the question back and nothing is sent.
+
+const SESSION = sessionInstance();
+const QUESTION = "Ship the migration tonight?";
+
+const PENDING = [{
+  id: "tiny-1", event: "question-requested", ts: 0,
+  payload: { session_id: SESSION.session_id, tiny: true, kind: "yes_no", questions: [{ question: QUESTION }] },
+}];
+
+const INVOKE = {
+  ...SESSIONS_BASE_INVOKE,
+  get_settings: { theme: "void", chatView: "dashboard" },
+  list_instances: [SESSION],
+  get_active_sessions: [SESSION],
+  load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+  ask_list_threads: [],
+  list_previews: [],
+  list_pending_prompts: PENDING,
+  respond_tiny_question: { ok: true, delivered: true },
+  send_message: null,
+};
+
+async function openChat(page: Page): Promise<void> {
+  await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
+  await installFeedMarks(page);
+  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+}
+
+const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
+const card = (page: Page) => feed(page).locator(".fd-row[data-topic-kind='yes_no']");
+const calls = async (page: Page, cmd: string) => (await invokeCalls(page)).filter((c) => c.cmd === cmd).map((c) => c.args as Record<string, unknown>);
+
+for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a phone", { width: 390, height: 844 }]] as const) {
+  test.describe(`Feed tiny yes/no on ${name}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize(size);
+      await openChat(page);
+    });
+
+    test("the question is a card with Yes, No and a reply box, and it fits", async ({ page }) => {
+      const c = card(page);
+      await expect(c).toHaveCount(1);
+      await expect(c.locator(".fd-verdict")).toHaveText(QUESTION);
+      await expect(c.locator(".fd-yn-b")).toHaveText(["Yes", "No"]);
+      await expect(c.locator(".fd-yn-in")).toHaveAttribute("placeholder", "Or type a reply");
+      await expect(c.locator(".fd-yn-send")).toBeDisabled();
+      const box = (await c.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+      expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      if (size.width < 500) for (const b of await c.locator(".fd-yn-b").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(33);
+      await capture(c, `feed-r12-tiny-${size.width}`);
+    });
+
+    test("Yes clears the card at once and Ctrl+Z inside the undo window brings it back with nothing sent", async ({ page }) => {
+      const c = card(page);
+      await c.locator(".fd-yn-b.is-yes").click();
+      await expect(c).toHaveCount(0);
+      await page.keyboard.press("Control+z");
+      await expect(c).toHaveCount(1);
+      await expect(c.locator(".fd-yn-b")).toHaveText(["Yes", "No"]);
+      await page.waitForTimeout(7000);
+      expect(await calls(page, "respond_tiny_question")).toHaveLength(0);
+    });
+
+    test("an answer left alone is sent to the asking chat after the undo window", async ({ page }) => {
+      await card(page).locator(".fd-yn-b", { hasText: "No" }).click();
+      await expect.poll(async () => (await calls(page, "respond_tiny_question")).length, { timeout: 12000 }).toBe(1);
+      expect((await calls(page, "respond_tiny_question"))[0]).toMatchObject({ id: "tiny-1", sessionId: SESSION.session_id, answer: "No" });
+    });
+
+    test("a typed reply is the answer", async ({ page }) => {
+      const c = card(page);
+      await c.locator(".fd-yn-in").fill("Only after the backup");
+      await expect(c.locator(".fd-yn-send")).toBeEnabled();
+      await c.locator(".fd-yn-in").press("Enter");
+      await expect(c).toHaveCount(0);
+      await expect.poll(async () => (await calls(page, "respond_tiny_question")).length, { timeout: 12000 }).toBe(1);
+      expect((await calls(page, "respond_tiny_question"))[0]).toMatchObject({ answer: "Only after the backup" });
+    });
+  });
+}

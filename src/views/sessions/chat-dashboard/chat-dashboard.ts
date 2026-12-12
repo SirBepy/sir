@@ -41,6 +41,7 @@ import type { PlanState } from "../../../shared/chat/dashboard/dashboard-model";
 import { AnswersSource } from "./answers-side";
 import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { FeedCard } from "./feed-card";
+import { TinySource } from "./tiny-source";
 import { mergedSubs, planReply, replyTargetFor, subReachable } from "./feed-reply";
 import { sendToSub } from "./sub-composer";
 import { sendRevision } from "../drafts-revise";
@@ -138,6 +139,7 @@ export class ChatDashboard {
   private readonly answers: AnswersSource;
   /** The Feed zone keeps its rows inside its own host (feed-card.ts). */
   private readonly feed: FeedCard;
+  private readonly tiny: TinySource;
   /** The Autopilot picks card (picks-card.ts). */
   private readonly picks: PicksCard;
   /** The Test progress card (test-progress-card.ts). */
@@ -220,7 +222,9 @@ export class ChatDashboard {
     this.rightEl = this.el.querySelector(".cdash-right")!;
     this.bar = pane.querySelector<HTMLElement>(".session-thinking");
     this.answers = new AnswersSource({ sessionId: () => renderer.sessionId, onChange: () => this.schedule() });
+    this.tiny = new TinySource({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule(), unsent: (id) => this.feed.restoreTiny(id) });
     this.feed = new FeedCard({
+      tiny: this.tiny,
       sessionId: () => renderer.sessionId ?? null,
       task: (id) => this.subKinds.tasks.get(id) ?? "",
       previews: () => this.previews.list,
@@ -453,7 +457,9 @@ export class ChatDashboard {
     this.subsWorking = subItems.filter((i) => i.kind === "working").length;
     this.refreshFinishTimes(subItems);
     this.feed.ensureLoaded();
+    this.tiny.ensure();
     const input: DashboardInput = {
+      tiny: this.tiny.side(),
       messages,
       plans: rows.plans,
       busy,
@@ -1075,6 +1081,7 @@ export class ChatDashboard {
     this.agoTimer = null;
     this.barObserver?.disconnect();
     this.answers.dispose();
+    this.tiny.dispose();
     this.feed.dispose();
     this.picks.dispose();
     this.tests.dispose();

@@ -4,7 +4,7 @@
 //
 // There is no "progress with steps" kind: it was dropped, and a sub's progress lives in the Doing section.
 //
-//   yes_no     a tiny question answered in the Feed       unfed until rounds 11 and 12
+//   yes_no     a tiny question answered in the Feed       fed by tiny-model.ts (`topicKind`)
 //   question   a bigger question or a rating              fed by `asks` (the card log), none today
 //   draft      a draft to send                            kind "draft"
 //   only_you   something only Joe can do                  kind "do_this"
@@ -31,7 +31,7 @@ export interface KindSource {
   kind: FeedKind;
   tone: FeedTone;
   asks?: boolean;
-  /** Set by a source that has a tiny yes/no or a reminder (rounds 11 to 13); no source sets it yet. */
+  /** Set by a source that has a tiny yes/no (tiny-model.ts) or a reminder (round 13). */
   topicKind?: TopicKind;
 }
 

@@ -1,0 +1,205 @@
+// The tiny yes/no cards' source (PLAN-topic-cards.md round 12): reads the daemon's pending prompts for the shown chat,
+// keeps the ones Joe answered, and sends an answer once its undo window has passed. The daemon publishes no frame for a
+// tiny question (nothing may draw a floating card), so a read is the only way the Feed learns of one: on every derive
+// (spaced out), on a timer while the dashboard is open, and when the window gets its focus back.
+//
+// An answer is not sent at the tap. The card leaves at once and Ctrl+Z (or the toast) brings it back, which is only
+// honest if nothing has reached Claude yet; the send follows `TINY_UNDO_MS` later, or sooner when the dashboard goes
+// (another chat, a hidden window, a reload), so an answer is never lost to the wait.
+
+import { invoke } from "../../../shared/ipc";
+import { showToast } from "../../../shared/toast";
+import type { TinyRef } from "../../../shared/chat/dashboard/feed-model";
+import { tinyAnswerWords, tinyPromptsOf, type TinyAnswered, type TinyPrompt, type TinySide } from "../../../shared/chat/dashboard/tiny-model";
+
+/** How long an answer waits for an undo. */
+export const TINY_UNDO_MS = 6000;
+/** The timer's read, while the dashboard is open. */
+const POLL_MS = 5000;
+/** Derives can come in bursts (a streaming chat): reads are never closer than this. */
+const MIN_GAP_MS = 2500;
+
+export interface TinyDeps {
+  sessionId(): string | null;
+  /** The dashboard derives again. */
+  schedule(): void;
+  /** An answer never reached the daemon (the link failed): the card comes back as the question it was. */
+  unsent(id: string): void;
+}
+
+interface Pending {
+  /** The chat whose Feed showed the card: a failed send restores the card only while that chat is still shown. */
+  chat: string | null;
+  timer: ReturnType<typeof setTimeout>;
+  ref: TinyRef;
+  question: string;
+  text: string;
+}
+
+/** What `respond_tiny_question` answers (daemon/methods/tiny_question.rs). */
+interface TinyReply {
+  ok?: boolean;
+  error?: string;
+  delivered?: boolean;
+}
+
+export class TinySource {
+  private open: TinyPrompt[] = [];
+  private readonly answered = new Map<string, TinyAnswered>();
+  private readonly firstSeen = new Map<string, number>();
+  private readonly pending = new Map<string, Pending>();
+  private chat: string | null = null;
+  private readAt = 0;
+  private reading = false;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private disposed = false;
+  private readonly onFocus = (): void => void this.read(true);
+  private readonly onHide = (): void => {
+    if (document.visibilityState === "hidden") this.flush();
+  };
+  private readonly onPageHide = (): void => this.flush();
+
+  constructor(private readonly deps: TinyDeps) {}
+
+  /** What the derive reads. */
+  side(): TinySide {
+    return { open: this.open, answered: [...this.answered.values()] };
+  }
+
+  /** Called before each derive: follows the shown chat and reads again when the last read is old enough. */
+  ensure(): void {
+    if (this.disposed) return;
+    const sid = this.deps.sessionId();
+    // A rebuild can leave the id unset for a moment: that is not another chat, and it must not cut an undo window short.
+    if (!sid) return;
+    if (sid !== this.chat) this.reset(sid);
+    if (this.timer === null && typeof window !== "undefined") {
+      this.timer = setInterval(() => void this.read(false), POLL_MS);
+      window.addEventListener("focus", this.onFocus);
+      window.addEventListener("pagehide", this.onPageHide);
+      document.addEventListener("visibilitychange", this.onHide);
+    }
+    void this.read(false);
+  }
+
+  /** Another chat is shown: what waited to be sent goes first, and nothing of the last chat's cards carries over. */
+  private reset(sid: string | null): void {
+    this.flush();
+    this.chat = sid;
+    this.open = [];
+    this.answered.clear();
+    this.firstSeen.clear();
+    this.readAt = 0;
+  }
+
+  private async read(force: boolean): Promise<void> {
+    const sid = this.chat;
+    if (this.disposed || !sid || this.reading) return;
+    if (!force && (Date.now() - this.readAt < MIN_GAP_MS || (typeof document !== "undefined" && document.visibilityState === "hidden"))) return;
+    this.reading = true;
+    this.readAt = Date.now();
+    try {
+      const list = await invoke<unknown>("list_pending_prompts", undefined, { background: true });
+      if (this.disposed || this.chat !== sid) return;
+      const next = tinyPromptsOf(list, sid, this.firstSeen, Date.now());
+      for (const p of next) this.firstSeen.set(p.id, p.at);
+      const sig = (l: readonly TinyPrompt[]): string => l.map((p) => `${p.id}@${p.at}`).join("|");
+      if (sig(next) === sig(this.open)) return;
+      this.open = next;
+      this.deps.schedule();
+    } catch (err) {
+      console.warn("[feed] reading the tiny yes/no questions failed; the cards stay as they were", err);
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  /** Joe answered: the card is answered now, and the answer is sent after the undo window. Returns what undoes it. */
+  answer(ref: TinyRef, question: string, text: string): { undo: () => boolean } {
+    const words = tinyAnswerWords(text);
+    const prompt = this.open.find((p) => p.id === ref.id) ?? this.answered.get(ref.id);
+    this.answered.set(ref.id, { id: ref.id, asker: ref.asker, question, at: prompt?.at ?? Date.now(), answer: words });
+    const timer = setTimeout(() => void this.send(ref.id), TINY_UNDO_MS);
+    const mine: Pending = { chat: this.chat, timer, ref, question, text: words };
+    this.pending.set(ref.id, mine);
+    return {
+      // False once the answer has gone: the card cannot come back to a question Claude was already told. Bound to this
+      // answer, never looked up by id, so an old undo cannot cancel a later answer to the same question.
+      undo: () => {
+        if (this.pending.get(ref.id) !== mine) return false;
+        clearTimeout(mine.timer);
+        this.pending.delete(ref.id);
+        this.answered.delete(ref.id);
+        this.deps.schedule();
+        return true;
+      },
+    };
+  }
+
+  /** Sends every answer still waiting (the dashboard is going, or the window is hidden). */
+  flush(): void {
+    for (const id of [...this.pending.keys()]) void this.send(id);
+  }
+
+  private async send(id: string): Promise<void> {
+    const p = this.pending.get(id);
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.pending.delete(id);
+    let reply: TinyReply;
+    try {
+      reply = await invoke<TinyReply>("respond_tiny_question", { id, sessionId: p.ref.asker, answer: p.text });
+    } catch (err) {
+      // The link failed: nothing reached the daemon, so the question is still open and the card comes back.
+      console.warn("[feed] respond_tiny_question failed", err);
+      if (this.disposed || p.chat !== this.chat) {
+        showToast("Your answer could not be sent. The question is still waiting in its chat.");
+        return;
+      }
+      showToast("Your answer could not be sent. The question is back in the Feed.");
+      this.answered.delete(id);
+      this.deps.unsent(id);
+      return;
+    }
+    if (reply.ok !== true) {
+      // The daemon holds no such question any more (answered in another window, or the chat ended): the card stays answered.
+      showToast(`Not sent: ${reply.error ?? "the daemon refused it"}`);
+      return;
+    }
+    // The answer reaches the model as the ordinary answer message, unless the daemon already put it in-band.
+    if (reply.delivered !== true) await this.tell(p);
+    this.readAt = 0;
+    void this.read(true);
+  }
+
+  private async tell(p: Pending): Promise<void> {
+    const { formatAnswersAsMessage } = await import("../permission-modal/question-state");
+    const { auqAnswerSentinel } = await import("../../../shared/chat/chat-transforms");
+    const { resolveCwdForSession } = await import("../permission-modal/gating");
+    const { holdWhileBusy } = await import("../permission-modal/question-submit");
+    const { isSessionBusyError } = await import("../../../shared/session-busy");
+    const text = `${auqAnswerSentinel(p.ref.id)}${formatAnswersAsMessage([{ question: p.question }], { [p.question]: p.text })}`;
+    const blocks = [{ type: "text" as const, text }];
+    const sid = p.ref.asker;
+    try {
+      await invoke("send_message", { sessionId: sid, cwd: resolveCwdForSession(sid) ?? ".", blocks });
+    } catch (err) {
+      // A chat still mid-turn takes the answer on its held queue, as every question card's answer does.
+      if (isSessionBusyError(err) && (await holdWhileBusy(sid, blocks))) return;
+      console.warn("[feed] sending a yes/no answer failed", err);
+      showToast(`Answer delivery failed: ${String(err)}`);
+    }
+  }
+
+  dispose(): void {
+    this.flush();
+    this.disposed = true;
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    if (typeof window !== "undefined") {
+      window.removeEventListener("focus", this.onFocus);
+      window.removeEventListener("pagehide", this.onPageHide);
+      document.removeEventListener("visibilitychange", this.onHide);
+    }
+  }
+}

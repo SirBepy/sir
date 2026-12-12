@@ -64,6 +64,20 @@ export interface FeedCandidate {
   details?: ChatDetail[];
   /** The steps the message asks Joe to do (two or more, topic-clearing.ts): the card draws them as a checklist and clears when every one is ticked. */
   steps?: string[];
+  /** Only a tiny yes/no (tiny-model.ts): the prompt it answers. The card draws Yes, No and a reply box. */
+  tiny?: TinyRef;
+  /** A source that knows the card's kind says it (a tiny yes/no); every other row is told from its `kind` and `tone`. */
+  topicKind?: TopicKind;
+}
+
+/** The daemon's open tiny yes/no a card stands for (`ask_user_question` with `kind: "yes_no"`). */
+export interface TinyRef {
+  /** The prompt's id: `respond_tiny_question` takes it. */
+  id: string;
+  /** The chat that asked: the answer goes to it. A sub's card shows in its main chat, so this is not always the dashboard's chat. */
+  asker: string;
+  /** What Joe answered, once he did: the card then carries no buttons. */
+  answer?: string;
 }
 
 export interface FeedRow extends FeedCandidate {
@@ -79,8 +93,6 @@ export interface FeedRow extends FeedCandidate {
   headKey?: string;
   /** The message keys Joe's marks are stored under: dismissing or restoring the card writes every one. */
   memberKeys?: string[];
-  /** Only a topic card: which of the ten kinds it is (topic-kind.ts). The row's `kind` stays what the message was. */
-  topicKind?: TopicKind;
   /** The standing messages of the topic, newest first (the head is one of them); empty for a card in History. */
   members?: FeedRow[];
   /** Only a topic card: Joe pinned it. A pinned line in History draws its icon pink. */

@@ -19,7 +19,8 @@
 import { showToast } from "../../../shared/toast";
 import { breaksMute } from "../../../shared/chat/dashboard/topic-model";
 import { rodgeIdOfKey } from "../../../shared/chat/dashboard/rodge-drafts-model";
-import { dismissableKeys, type FeedRecapCard, type FeedRow, type FeedState } from "../../../shared/chat/dashboard/feed-model";
+import { dismissableKeys, type FeedRecapCard, type FeedRow, type FeedState, type TinyRef } from "../../../shared/chat/dashboard/feed-model";
+import { submittedReply, syncReplyButton } from "./feed-yesno";
 import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 import { draftCardOf, draftsById } from "../../../shared/chat/dashboard/draft-card-model";
 import { FeedDrafts } from "./feed-draft-card";
@@ -81,6 +82,8 @@ export interface FeedDeps {
   rodgeDrafts(): readonly RodgeDraftPointer[];
   /** A rodge draft was saved or sent: the dashboard reads rodge's list again. */
   refreshRodge(): void;
+  /** The tiny yes/no questions' source: an answer is held for its undo window before it is sent (tiny-source.ts). */
+  tiny?: { answer(ref: TinyRef, question: string, text: string): { undo: () => boolean } };
 }
 
 /** One Ctrl+Z step. `keys` are message keys (what `dismissed` is stored under). */
@@ -95,9 +98,11 @@ interface UndoStep {
   lift?: string[];
   /** The last tick of a checklist: the step the undo unticks, so the card stands again with it open. */
   untick?: string[];
+  /** A tiny yes/no's answer, still held: takes it back and says whether it could. False once it was sent, and the card stays answered. */
+  cancel?: () => boolean;
 }
 
-const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed, .fd-dr-rodge";
+const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed, .fd-dr-rodge, .fd-yn";
 
 export class FeedCard {
   private host: HTMLElement | null = null;
@@ -247,6 +252,8 @@ export class FeedCard {
       this.host.removeEventListener("focusout", this.onFocusOut);
       this.host.removeEventListener("contextmenu", this.onContext, true);
       this.host.removeEventListener("pointerover", this.onOver);
+      this.host.removeEventListener("submit", this.onReplySubmit);
+      this.host.removeEventListener("input", syncReplyButton);
     }
     this.swipe?.dispose();
     this.swipe = null;
@@ -634,6 +641,10 @@ export class FeedCard {
   }
 
   private undoStep(step: UndoStep): void {
+    if (step.cancel && !step.cancel()) {
+      showToast("Too late to undo: Claude already has that answer.");
+      return;
+    }
     if (step.batch) this.unclear(step.batch);
     else if (step.unmute) this.setMuted([step.unmute], false);
     else if (step.lift) this.unclearAs(step);
@@ -721,14 +732,14 @@ export class FeedCard {
   /** A card leaves for a reason of Joe's own: his answer, the thing an opener opened, the last tick of a checklist. It goes at once,
    *  as a dismissal does (the `dismissed` marks beside it are what the chat heads' counts read), and the `gone` mark keeps the reason
    *  for History. Ctrl+Z brings it back. */
-  private clearAs(keys: string[], why: ClearWhy, opts: { how?: "swipe" | "fade"; delay?: number; untick?: string[] } = {}): void {
+  private clearAs(keys: string[], why: ClearWhy, opts: { how?: "swipe" | "fade"; delay?: number; untick?: string[]; cancel?: () => boolean } = {}): boolean {
     const sid = this.deps.sessionId();
     const cards = keys.flatMap((k) => { const r = this.rows.get(k); return r && !r.live && !r.reason && !r.sources ? [r] : []; });
     const messages = cards.flatMap((r) => [...markKeysOf(r)]);
-    if (!sid || messages.length === 0) return;
+    if (!sid || messages.length === 0) return false;
     const topics = cards.map((r) => r.key);
     cards.forEach((r, i) => this.leave(this.item(r.key), opts.how ?? "swipe", (opts.delay ?? 0) + staggerMs(i)));
-    const step = this.remember({ keys: messages, lift: topics, ...(opts.untick ? { untick: opts.untick } : {}) });
+    const step = this.remember({ keys: messages, lift: topics, ...(opts.untick ? { untick: opts.untick } : {}), ...(opts.cancel ? { cancel: opts.cancel } : {}) });
     // A finger has no Ctrl+Z: the toast is the undo, for a few seconds, as a dismissal's History line is after that.
     const closeToast = showToast(`${CLEAR_WORDS[why]}. Click to undo.`, {
       onClick: () => { if (this.undo.includes(step)) { this.forget(step); this.undoStep(step); } closeToast(); },
@@ -748,9 +759,28 @@ export class FeedCard {
       this.restoreMarks(messages);
       this.forget(step);
       closeToast();
+      // The card is back, so the held answer must not go.
+      opts.cancel?.();
       if (opts.untick) this.setTicked(opts.untick, false);
       showToast("Could not save that. The card is back.");
     });
+    return true;
+  }
+
+  /** A tiny yes/no was answered (a button, or a typed reply): the card leaves as any answered card does, and the answer is sent
+   *  once its undo window has passed. Ctrl+Z or the toast inside that window takes the answer back. */
+  private answerTiny(key: string, text: string): void {
+    const row = this.rows.get(key);
+    const tiny = row?.tiny;
+    if (!row || !tiny || row.reason || tiny.answer !== undefined || !this.deps.tiny) return;
+    const question = row.verdict === "Yes or no?" ? (row.text ?? "").trim() : row.verdict;
+    const held = this.deps.tiny.answer(tiny, question, text);
+    if (!this.clearAs([key], "answered", { cancel: held.undo })) held.undo();
+  }
+
+  /** A tiny answer never reached the daemon: the question stands again. */
+  restoreTiny(id: string): void {
+    this.restore([`tiny:${id}`]);
   }
 
   /** Takes an answered, opened or ticked-off card back: its messages return, its `gone` mark lifts and the step it was cleared by is unticked. */
@@ -923,6 +953,8 @@ export class FeedCard {
     host.addEventListener("focusout", this.onFocusOut);
     host.addEventListener("contextmenu", this.onContext, true);
     host.addEventListener("pointerover", this.onOver);
+    host.addEventListener("submit", this.onReplySubmit);
+    host.addEventListener("input", syncReplyButton);
     this.rail.attach(host, this.listEl!);
     this.swipe = new FeedSwipe(host, {
       canDismiss: (key) => { const r = this.rows.get(key); return !!r && !r.live && !r.reason; },
@@ -1213,8 +1245,9 @@ export class FeedCard {
     for (const a of Array.from(next.attributes)) row.setAttribute(a.name, a.value);
     row.classList.toggle("is-ringed", ringed);
     // An opened draft's editor (or rodge draft's, with its send in a hold) stays the same node (its caret and typed text are in it): what is around it is replaced.
-    const editor = row.querySelector<HTMLElement>(":scope > .fd-dr-ed, :scope > .fd-dr-rodge");
-    const nextEditor = next.querySelector<HTMLElement>(":scope > .fd-dr-ed, :scope > .fd-dr-rodge");
+    // A tiny yes/no's reply box is kept the same way, so a re-draw does not eat what Joe is typing.
+    const editor = row.querySelector<HTMLElement>(":scope > .fd-dr-ed, :scope > .fd-dr-rodge, :scope > .fd-yn");
+    const nextEditor = next.querySelector<HTMLElement>(":scope > .fd-dr-ed, :scope > .fd-dr-rodge, :scope > .fd-yn");
     const steps = row.querySelector<HTMLElement>(":scope > .fd-steps");
     const nextSteps = next.querySelector<HTMLElement>(":scope > .fd-steps");
     if (editor && nextEditor) {
@@ -1380,11 +1413,17 @@ export class FeedCard {
       case "fd-dr-unsent": void this.drafts.setState(key, "needs-you"); break;
       case "fd-dr-archive": void this.drafts.setState(key, "archived"); break;
       case "fd-dr-goto": this.goToDraft(el.dataset.id ?? ""); break;
+      case "fd-yn": this.answerTiny(key, el.dataset.answer === "no" ? "no" : "yes"); break;
       default: break;
     }
   }
 
   private readonly onKey = (e: KeyboardEvent): void => handleRowKey(e, this.keyHost);
+
+  private readonly onReplySubmit = (e: Event): void => {
+    const reply = submittedReply(e);
+    if (reply) this.answerTiny(reply.key, reply.text);
+  };
 
   /** Reply (the hover button or R): the row is quoted above the message box, and sending clears it. */
   private replyTo(key: string): void {

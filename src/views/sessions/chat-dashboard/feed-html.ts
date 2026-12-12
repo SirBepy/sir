@@ -26,6 +26,7 @@ import { draftBodyHtml, draftSentMetaHtml } from "./feed-draft-html";
 import { dayHeaderHtml, pinMarksHtml, pinnedHeaderHtml, PINNED_KEY } from "./feed-pins";
 import { trayHtml } from "./feed-swipe";
 import { tabsHtml, type FeedTab } from "./feed-tabs";
+import { yesNoHtml } from "./feed-yesno";
 
 /** What the Context fold has for one row, in memory only (one fetch per opened fold). */
 export interface FeedCtx {
@@ -306,7 +307,7 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
   return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
     + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}${draftSentMetaHtml(dcard)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>`
-    + `${isDraft ? draftBodyHtml(row, dcard, open, plainOf) : midHtml(textHtml)}${isDraft ? "" : checklistHtml(row.checklist)}${updatesHtml(row, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(row, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}`
+    + `${isDraft ? draftBodyHtml(row, dcard, open, plainOf) : midHtml(textHtml)}${isDraft ? "" : checklistHtml(row.checklist)}${updatesHtml(row, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(row, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}${yesNoHtml(row)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`
       + `<div class="fd-ctx-w"><div class="fd-ctx-in">${ctxOpen ? ctxBodyHtml(row, h.ctx.get(row.key), h) : ""}</div></div></div>`)
     + `</div>${trayHtml(row)}</div>`;

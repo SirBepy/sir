@@ -29,6 +29,7 @@ import { derivePicks, type PicksSide, type PicksState } from "./picks-model";
 import { deriveTestProgress, type TestProgressSide, type TestProgressState } from "./test-progress-model";
 import { changedFiles, extractFiles, extractLinks, type ChangedFile, type FileItem, type LinkItem } from "./links-model";
 import { rodgeCandidates } from "./rodge-drafts-model";
+import { tinyCandidates, type TinySide } from "./tiny-model";
 import { buildDraftsState, type DraftsState, type DraftStoreSide } from "./drafts-model";
 import { cardQuestionTexts, findOpenCardForPrompt } from "../question-texts";
 import { SUBCARD_TOOL, subCardRow, type SubCardEntry } from "../subchat-cards";
@@ -75,6 +76,8 @@ export interface DashboardInput {
   draftStore?: DraftStoreSide;
   /** rodge's waiting Gmail drafts as pointer rows, once read (rodge-drafts-model.ts); empty while rodge is closed or signed out. */
   rodgeDrafts?: readonly RodgeDraftPointer[];
+  /** The tiny yes/no questions waiting in this chat's Feed (and the ones Joe just answered), once read (tiny-source.ts). */
+  tiny?: TinySide;
   /** Joe's per-section overrides (Settings > Chat defaults), by zone id. */
   sections?: Readonly<Record<string, boolean>>;
   /** The question card open by the message box for this chat, if any: the Plan card's
@@ -990,6 +993,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   }
 
   cands.push(...rodgeCandidates(input.rodgeDrafts));
+  cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
   return cands;
 }
 

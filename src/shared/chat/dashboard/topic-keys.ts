@@ -35,6 +35,9 @@ export function topicKeyOf(c: Partial<TopicCandidate>): string {
   if (c.kind === "recap" && key) return key;
   const draft = clean(c.draftId);
   if (c.kind === "draft") return draft ? `draft:${draft}` : key || `loose:${c.order ?? 0}`;
+  // A tiny yes/no is its own card: two open ones must never fold into one topic.
+  const tiny = clean(c.tiny?.id);
+  if (tiny) return `tiny:${tiny}`;
   const ticket = clean(c.ticketId);
   if (ticket) return `ticket:${ticket}`;
   const writer = c.writer;
