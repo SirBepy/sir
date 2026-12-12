@@ -331,6 +331,12 @@ function pointsAtOpenCard(msgs: readonly RenderedMessage[], i: number): boolean 
   return msgs.some((q, j) => j < i && isOpenQuestion(q));
 }
 
+/** A do_this with a copy payload or numbered/bulleted steps tells Joe something the card does not, so it is
+ *  never "only pointing at" a card. */
+function hasRealContent(m: RenderedMessage): boolean {
+  return !!m.card?.copy?.trim() || /^\s*(\d+[.)]|[-*])\s+\S/m.test(m.text ?? "");
+}
+
 /** One job of the chat as the Plan card draws it: a plan with the messages
  *  around it, or a report that came with no plan. */
 export interface PlanJob {
@@ -920,7 +926,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
         const elsewhere = blockerTargets(m, input.subs).length > 0;
         cands.push({ ...base(m, i, key), kind: "blocker", tone: elsewhere ? "border" : "danger", verdict, text, cleared: ownBlockerLive(input, i, touch) ? null : "Resolved" });
       } else if (k === "do_this") {
-        if (i > typed && pointsAtOpenCard(msgs, i)) return;
+        if (i > typed && pointsAtOpenCard(msgs, i) && !hasRealContent(m)) return;
         cands.push({ ...base(m, i, key), kind: "do_this", tone: "warning", verdict, text, cleared: i > typed ? null : "You replied" });
       } else if (k === "artifact" && previewSlugOf(m)) {
         cands.push({ ...base(m, i, key), kind: "preview", tone: "primary", verdict, text, previewSlug: previewSlugOf(m)!, cleared: i < newestPreview ? "Replaced" : null });

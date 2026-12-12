@@ -124,6 +124,16 @@ describe("chat dashboard model", () => {
     expect(onJoe(before).map((r) => r.kind)).toEqual(["do_this"]);
   });
 
+  it("keeps a do_this with steps or a copy payload when an older card still reads as open (pc-1953)", () => {
+    // A free-text answer that parses as no resolution leaves the first card's text unset, so it still reads as
+    // open when the do_this lands; a do_this that carries real steps is never only pointing at a card.
+    const steps = { kind: "do_this", verdict: "Not enabled", text: "1. Open the console\n2. Click Enable\n3. Come back", copy: "https://example.com/enable" };
+    const c = chat().joe("go").ask("Did you click Enable?", "q1").send(steps).ask("Did it work?", "q2");
+    expect(onJoe(c).map((r) => r.kind)).toEqual(["do_this"]);
+    const copyOnly = chat().joe("go").ask("Which?", "q1").send({ kind: "do_this", verdict: "Link", text: "Paste it", copy: "x" });
+    expect(onJoe(copyOnly).map((r) => r.kind)).toEqual(["do_this"]);
+  });
+
   it("has no question zone: an open question card draws no zone, only a Plan card line", () => {
     expect(Object.keys(ZONES)).not.toContain("question");
     const d = chat().joe("go").ask("Which one?", "qa").dash();

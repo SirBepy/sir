@@ -533,3 +533,5 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
 
 // Reviewed 2026-12-11 (a Feed row is one topic card with a kind mark, an empty visual slot and an N updates fold, drawn from the topic model): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
+
+// pc-1953: dashboard-model do_this rule rechecked, contract holds.
