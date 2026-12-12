@@ -40,6 +40,8 @@ pub(crate) fn restore(state: &Arc<DaemonState>, path: Option<&Path>) -> Vec<Stri
     let interrupted = resume_interrupted::interrupted_sessions(
         &snapshot,
         crate::sessions::chat_state::get,
+        // The registry is not populated yet, so the transcript is found from the row's own cwd.
+        |s| crate::daemon::hooks_server::context_cap::opted_in_at(&s.cwd, &s.session_id),
         chrono::Utc::now().timestamp_millis(),
     );
     let restored = persistence::populate_registry(&state.registry, snapshot);

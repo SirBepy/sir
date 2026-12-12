@@ -50,6 +50,14 @@ pub(crate) fn view(state: &Arc<DaemonState>, session_id: &str) -> Option<CapView
     view_of(&path, session_id, tail::cursor_dir().as_deref(), hint)
 }
 
+/// Whether the chat ran `/auto-respawn`, read before the registry knows the chat
+/// (boot's resume pick, pc-1880): the transcript is found from the saved row's cwd.
+/// The same persisted cursor as [`view`], so it costs only the bytes appended since.
+pub(crate) fn opted_in_at(cwd: &std::path::Path, session_id: &str) -> bool {
+    let Some(path) = crate::tokens::walker::transcript_for_session(cwd, session_id) else { return false };
+    view_of(&path, session_id, tail::cursor_dir().as_deref(), Default::default()).is_some_and(|v| v.opted)
+}
+
 fn view_of(
     path: &std::path::Path,
     session_id: &str,

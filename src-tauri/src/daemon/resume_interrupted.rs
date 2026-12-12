@@ -26,15 +26,27 @@ const STAGGER: std::time::Duration = std::time::Duration::from_millis(500);
 /// Session ids from `snapshot` that were mid-turn when the daemon last died.
 /// Frozen chats are skipped: unfreeze owns their resume (`frozen_needs_continue`),
 /// and an auto-frozen one already has a rate-limit resume queued.
+///
+/// `opted_in` says whether a chat ran `/auto-respawn`, the marker of a long-running
+/// listener chat (pc-1880). One of those whose last status was "waiting" (parked on a
+/// background command or a scheduled wake) is picked whatever its age: it is idle by
+/// design, so only a restart ever turns it off, and it comes back without anyone
+/// noticing. An ordinary idle chat never is.
 pub fn interrupted_sessions(
     snapshot: &[PersistedInteractive],
     chat_state: impl Fn(&str) -> Option<ChatState>,
+    opted_in: impl Fn(&PersistedInteractive) -> bool,
     now_ms: i64,
 ) -> Vec<String> {
     snapshot
         .iter()
         .filter(|s| !s.frozen && !s.auto_frozen)
         .filter(|s| {
+            // Short-circuited on "waiting" first: the opt-in read touches a transcript,
+            // so only a chat that was waiting pays for it.
+            if s.awaiting.as_deref() == Some("waiting") && opted_in(s) {
+                return true;
+            }
             let Some(cs) = chat_state(&s.session_id) else { return false };
             if now_ms - cs.last_reconciled_ms > MAX_INTERRUPT_AGE_MS {
                 return false;
@@ -194,7 +206,63 @@ mod tests {
     }
 
     fn pick(snapshot: &[PersistedInteractive], cs: &HashMap<String, ChatState>) -> Vec<String> {
-        interrupted_sessions(snapshot, |id| cs.get(id).copied(), NOW)
+        pick_opted(snapshot, cs, &[])
+    }
+
+    fn pick_opted(snapshot: &[PersistedInteractive], cs: &HashMap<String, ChatState>, opted: &[&str]) -> Vec<String> {
+        interrupted_sessions(snapshot, |id| cs.get(id).copied(), |s| opted.contains(&s.session_id.as_str()), NOW)
+    }
+
+    /// pc-1880: a listener (ran /auto-respawn) parked on a background command is
+    /// continued at boot however long it was down; an ordinary waiting or idle chat is not.
+    #[test]
+    fn an_opted_in_listener_waiting_on_a_background_command_is_resumed_even_after_a_day() {
+        let snapshot = [
+            entry("listener", Some("waiting")),
+            entry("stale-listener", Some("waiting")),
+            entry("ordinary-waiting", Some("waiting")),
+            entry("ordinary-idle", Some("done")),
+            entry("idle-listener", Some("done")),
+        ];
+        let stale = NOW - MAX_INTERRUPT_AGE_MS - 1;
+        let cs = states(&[
+            ("listener", false, NOW - 60_000),
+            ("stale-listener", false, stale),
+            ("ordinary-waiting", false, NOW - 60_000),
+            ("ordinary-idle", false, NOW - 60_000),
+            ("idle-listener", false, NOW - 60_000),
+        ]);
+        let got = pick_opted(&snapshot, &cs, &["listener", "stale-listener", "idle-listener"]);
+        assert_eq!(got, vec!["listener", "stale-listener"]);
+    }
+
+    /// A listener the user froze (or a rate limit froze) stays frozen: unfreeze owns it.
+    #[test]
+    fn a_frozen_listener_is_not_picked() {
+        let mut frozen = entry("frozen-listener", Some("waiting"));
+        frozen.frozen = true;
+        assert!(pick_opted(&[frozen], &HashMap::new(), &["frozen-listener"]).is_empty());
+    }
+
+    /// pc-1880: a put-away listener is picked by the boot but never continued: the
+    /// put-away filter in `spawn_resumes` drops it before anything is queued.
+    #[tokio::test]
+    async fn a_put_away_listener_is_not_continued_after_a_restart() {
+        use crate::daemon::session::new_session_map;
+        use crate::daemon::settings_cache::SettingsCache;
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = crate::daemon::state::DaemonState::new(new_session_map(), SettingsCache::new(crate::types::Settings::default()));
+        for id in ["pl-main", "pl-listener"] {
+            state.registry.upsert_interactive(id, std::path::Path::new("."), "p", "2026-12-12T00:00:00Z");
+        }
+        state.registry.set_subchat_of("pl-listener", Some("pl-main".into()));
+        crate::daemon::subchats::put_away::put_away(&state, "pl-main", Vec::new(), "2026-12-12T01:00:00Z").unwrap();
+
+        let snapshot = [entry("pl-listener", Some("waiting"))];
+        let picked = pick_opted(&snapshot, &HashMap::new(), &["pl-listener"]);
+        assert_eq!(picked, vec!["pl-listener"]);
+        spawn_resumes(state, picked);
+        assert!(!is_queued("pl-listener") && !resume_failed("pl-listener"), "nothing was queued for a continue");
     }
 
     #[test]

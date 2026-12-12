@@ -508,6 +508,7 @@ mod tests {
         let resumed = crate::daemon::resume_interrupted::interrupted_sessions(
             &[entry],
             crate::sessions::chat_state::get,
+            |_| false,
             Utc::now().timestamp_millis(),
         );
         assert_eq!(resumed, [sub.clone()], "the boot resumes it");
