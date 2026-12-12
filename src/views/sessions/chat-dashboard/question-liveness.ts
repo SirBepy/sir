@@ -262,7 +262,7 @@ export class QuestionLiveness {
         const timedOut = new Promise<never>((_, reject) => {
           deadline = setTimeout(() => reject(new Error("list_pending_prompts timed out")), READ_TIMEOUT_MS);
         });
-        held = findPendingPromptsForSession(await Promise.race([getTransport().call("list_pending_prompts"), timedOut]), sid)
+        held = findPendingPromptsForSession(await Promise.race([getTransport().call("list_pending_prompts"), timedOut]), sid, true)
           .filter((p) => p.kind === "question")
           .map((p) => p.payload as QuestionRequestedPayload);
       } catch (e) {

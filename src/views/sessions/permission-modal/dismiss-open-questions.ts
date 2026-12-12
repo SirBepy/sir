@@ -36,7 +36,7 @@ export async function dismissOpenQuestions(sessionId: string): Promise<number> {
   if (!r || cards.length === 0) return 0;
   let held: QuestionRequestedPayload[] = [];
   try {
-    const recs = findPendingPromptsForSession(await getTransport().call("list_pending_prompts"), sessionId);
+    const recs = findPendingPromptsForSession(await getTransport().call("list_pending_prompts"), sessionId, true);
     held = recs.filter((p) => p.kind === "question").map((p) => p.payload as QuestionRequestedPayload);
   } catch (e) {
     // Without the daemon's list every card settles under its own id: the
@@ -92,7 +92,7 @@ export async function clearUnreopenableCard(sessionId: string, cardId: string): 
   const row = r.messages.find((m) => m.kind === "question" && m.id === cardId);
   // A daemon that cannot be asked, or still holds the prompt, leaves the card alone.
   try {
-    const held = findPendingPromptsForSession(await getTransport().call("list_pending_prompts"), sessionId)
+    const held = findPendingPromptsForSession(await getTransport().call("list_pending_prompts"), sessionId, true)
       .filter((p) => p.kind === "question")
       .map((p) => p.payload as QuestionRequestedPayload);
     const asked = row ? cardQuestionTexts(row) : [];

@@ -102,20 +102,25 @@ export function findPendingPromptsDisplayedOn(
 export function findPendingPromptsForSession(
   prompts: unknown,
   sessionId: string,
+  /** A caller that only asks "does the daemon still hold this card?" (liveness, dismissing
+   *  open questions) passes true so a Feed-only tiny card still counts as held; a caller that
+   *  re-parks cards as floating ones leaves it off. */
+  includeFeedOnly = false,
 ): PendingPromptRecord[] {
   if (!Array.isArray(prompts) || !sessionId) return [];
-  return findPendingPromptsMatching(prompts, (p) => p.session_id === sessionId);
+  return findPendingPromptsMatching(prompts, (p) => p.session_id === sessionId, includeFeedOnly);
 }
 
 function findPendingPromptsMatching(
   prompts: unknown[],
   matches: (payload: { session_id?: unknown; display_session_id?: unknown }) => boolean,
+  includeFeedOnly = false,
 ): PendingPromptRecord[] {
   const out: PendingPromptRecord[] = [];
   for (const raw of prompts) {
     const p = raw as StoredPrompt;
     const id = typeof p?.id === "string" ? p.id : undefined;
-    if (!id || p.payload == null || isFeedOnlyPayload(p.payload)) continue;
+    if (!id || p.payload == null || (!includeFeedOnly && isFeedOnlyPayload(p.payload))) continue;
     if (!matches(p.payload as { session_id?: unknown; display_session_id?: unknown })) continue;
     const event = typeof p.event === "string" ? p.event : "";
     if (event === "question-requested") {

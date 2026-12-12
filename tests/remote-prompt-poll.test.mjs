@@ -38,6 +38,11 @@ describe("a tiny yes/no never becomes a floating card", () => {
     expect(cb.onQuestion).toHaveBeenCalledTimes(1);
   });
 
+  it("still counts as held for a caller that only asks whether the daemon holds the card", () => {
+    const held = findPendingPromptsForSession([TINY], "s1", true);
+    expect(held.map((r) => r.id)).toEqual(["t1"]);
+  });
+
   it("a tiny card that stays pending is not reported resolved", () => {
     const emitted = new Map();
     const cb = cbs();
