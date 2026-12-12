@@ -92,6 +92,57 @@ describe("external link interceptor", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  // Android's WebView draws no link menu, so the page draws one (pc-1369).
+  describe("long-press link menu", () => {
+    const press = (a) => {
+      const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 40 });
+      a.dispatchEvent(ev);
+      return ev;
+    };
+    const link = (href) => {
+      const a = document.createElement("a");
+      a.setAttribute("href", href);
+      document.body.appendChild(a);
+      return a;
+    };
+    const writeText = vi.fn(async () => {});
+    beforeEach(() => {
+      document.querySelectorAll(".image-ctx-menu").forEach((m) => m.remove());
+      writeText.mockClear();
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    });
+
+    it("phone: shows Copy link and Open, Copy writes the exact href, Open uses the phone browser", async () => {
+      remote.value = true;
+      const href = "https://play.google.com/apps/internaltest/4700?a=1&b=2";
+      const ev = press(link(href));
+      expect(ev.defaultPrevented).toBe(true);
+      const items = [...document.querySelectorAll(".image-ctx-menu .smore-item")];
+      expect(items.map((i) => i.textContent)).toEqual(["Copy link", "Open"]);
+      items[0].click();
+      expect(writeText).toHaveBeenCalledWith(href);
+      expect(document.querySelector(".image-ctx-menu")).toBeNull();
+
+      press(link(href));
+      document.querySelectorAll(".image-ctx-menu .smore-item")[1].click();
+      expect(open).toHaveBeenCalledWith(href, "_blank", "noopener");
+    });
+
+    it("desktop: a right-click on a link opens no menu", () => {
+      remote.value = false;
+      const ev = press(link("https://example.com/d"));
+      expect(ev.defaultPrevented).toBe(false);
+      expect(document.querySelector(".image-ctx-menu")).toBeNull();
+    });
+
+    it("phone: a relative or fragment link gets no menu", () => {
+      remote.value = true;
+      press(link("#x"));
+      press(link("notes.md"));
+      expect(document.querySelector(".image-ctx-menu")).toBeNull();
+    });
+  });
+
   it("leaves in-page fragments and download links alone", () => {
     expect(tap("#section").defaultPrevented).toBe(false);
     const a = document.createElement("a");

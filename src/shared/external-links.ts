@@ -1,5 +1,6 @@
 import { api } from "./api";
 import { isRemote } from "./transport";
+import { onLinkContextMenu } from "./link-menu";
 
 const EXTERNAL_SCHEMES = ["http://", "https://", "mailto:", "file://"];
 
@@ -64,6 +65,7 @@ function guardMainFrame(e: MouseEvent): void {
 }
 
 export function installExternalLinkInterceptor(): void {
+  window.addEventListener("contextmenu", (e) => onLinkContextMenu(e, isRemote(), openExternalLink), true);
   document.addEventListener("click", handleClick, true);
   document.addEventListener("auxclick", handleClick, true);
   document.addEventListener("click", guardMainFrame);
