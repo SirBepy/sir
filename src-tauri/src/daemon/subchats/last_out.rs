@@ -23,12 +23,18 @@ fn armed<R>(f: impl FnOnce(&mut HashMap<String, HashSet<(String, u32)>>) -> R) -
 }
 
 /// The wake text. A count and fixed words: no byte a sub wrote.
-fn notice(finished: usize, plan_open: bool) -> String {
+fn notice(finished: usize, plan_open: bool, round_open: bool) -> String {
     let s = if finished == 1 { "" } else { "s" };
-    let base = format!(
+    let mut text = format!(
         "Nothing is running and nothing is queued, and {finished} sub{s} finished since your last turn. Read what came back (the subchat tool: action status), queue any work that is left, and send Joe one short line on where things stand."
     );
-    if plan_open { format!("{base} {}", super::wake::PLAN_NUDGE) } else { base }
+    if plan_open {
+        text = format!("{text} {}", super::wake::PLAN_NUDGE);
+    }
+    if round_open {
+        text = format!("{text} {}", super::wake::ROUND_NUDGE);
+    }
+    text
 }
 
 /// `sub_id` finished and its finish woke nobody: remember it for `main`, and wake now
@@ -131,7 +137,8 @@ fn check(state: &Arc<DaemonState>, main: &str) -> bool {
         return false;
     }
     log::info!("subchats: {main} is idle with nothing running or queued and {unheard} unheard finish(es), waking it");
-    super::wake::wake_main_chat(state, main, notice(unheard, super::wake::plan_is_open(state, main)));
+    let text = notice(unheard, super::wake::plan_is_open(state, main), super::back::round_nudged(main, &taken));
+    super::wake::wake_main_chat(state, main, text);
     true
 }
 
@@ -317,12 +324,71 @@ mod tests {
         assert_eq!(armed(|a| a.remove("lod-main")), Some([("lod-b".to_string(), 1)].into()));
     }
 
+    /// Gives `id`'s brief a `feature`, as a main chat does at spawn.
+    fn as_round(id: &str, main: &str, feature: &str) {
+        let mut brief: crate::daemon::subchats::SubchatBrief =
+            serde_json::from_str(&format!(r#"{{"parent":"{main}","task":"t","goal":"g","done_when":"d"}}"#)).unwrap();
+        brief.feature = Some(feature.to_string());
+        crate::sessions::chat_config::set_subchat(id, Some(brief));
+    }
+
+    /// pc-1964: Joe's own message did not arrive first this time, so the last-one-out wake
+    /// is the main chat's only word of the finish, and it must say nothing continues it.
+    #[test]
+    fn the_wake_for_a_round_sub_with_nothing_behind_it_carries_the_round_sentence() {
+        let _d = TempDataDir::new();
+        let st = state();
+        sub_of(&st, "lr-main", "lr-a");
+        st.registry.set_name("lr-a", "Slack round 1".into());
+        as_round("lr-a", "lr-main", "Slack");
+        finish(&st, "lr-main", "lr-a", None);
+        let woken = wakes(&st, "lr-main");
+        assert_eq!(woken.len(), 1, "{woken:?}");
+        assert_eq!(woken[0].matches(wake::ROUND_NUDGE).count(), 1, "{}", woken[0]);
+
+        sub_of(&st, "lp-main", "lp-a");
+        st.registry.set_name("lp-a", "Fix login".into());
+        as_round("lp-a", "lp-main", "Login");
+        finish(&st, "lp-main", "lp-a", None);
+        assert!(!wakes(&st, "lp-main")[0].contains(wake::ROUND_NUDGE), "not a numbered round");
+    }
+
+    #[test]
+    fn a_round_sub_with_a_queued_sibling_of_its_feature_wakes_without_the_round_sentence() {
+        let _d = TempDataDir::new();
+        let st = state();
+        sub_of(&st, "lq-main", "lq-a");
+        sub_of(&st, "lq-main", "lq-next");
+        st.registry.set_name("lq-a", "Slack round 1".into());
+        as_round("lq-a", "lq-main", "Slack");
+        as_round("lq-next", "lq-main", "Slack");
+        held::hold(
+            &st,
+            held::Held {
+                sub_id: "lq-next".into(),
+                reason: "waiting for lq-a".into(),
+                after: Some("lq-a".into()),
+                after_name: "lq-a".into(),
+                cleared: Vec::new(),
+                launch: held::LaunchSpec::default(),
+            },
+        )
+        .unwrap();
+        finish(&st, "lq-main", "lq-a", None);
+        assert!(wakes(&st, "lq-main").is_empty(), "round 2 is queued");
+        held::release(&st, "lq-next");
+        st.registry.mark_ended("lq-next", crate::types::EndReason::Manual, "2026-12-12T00:00:01Z");
+        assert_eq!(tick(&st), vec!["lq-main".to_string()]);
+        assert!(!wakes(&st, "lq-main")[0].contains(wake::ROUND_NUDGE), "something continued it when it finished");
+    }
+
     #[test]
     fn the_notice_is_fixed_text_and_a_count() {
-        for n in [notice(1, false), notice(3, true)] {
+        for n in [notice(1, false, false), notice(3, true, true)] {
             assert!(!n.contains('\u{2014}') && !n.contains('"'), "{n}");
         }
-        assert!(notice(1, false).contains("1 sub finished"));
-        assert!(notice(3, true).contains("write_plan"));
+        assert!(notice(1, false, false).contains("1 sub finished"));
+        assert!(notice(3, true, false).contains("write_plan"));
+        assert!(notice(1, false, true).contains(wake::ROUND_NUDGE) && !notice(1, false, false).contains(wake::ROUND_NUDGE));
     }
 }

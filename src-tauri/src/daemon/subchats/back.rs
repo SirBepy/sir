@@ -99,7 +99,7 @@ fn looks_like_round(text: &str) -> bool {
 /// its main chat shares its `feature`, and the main chat holds no open run. A queued sub
 /// has a registry row, so `live_subs` counts it. Only the brief's own words are read here;
 /// none of them reaches the rider (the sentence is fixed).
-fn round_is_unfollowed(state: &DaemonState, parent: &str, sub_id: &str, name: &str) -> bool {
+pub(super) fn round_is_unfollowed(state: &DaemonState, parent: &str, sub_id: &str, name: &str) -> bool {
     let brief = crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat);
     let task_line = brief.as_ref().map(|b| b.task.lines().next().unwrap_or("").to_string()).unwrap_or_default();
     let feature = brief.as_ref().and_then(|b| b.feature.clone());
@@ -306,8 +306,8 @@ pub(crate) fn queue_in(root: &Path, state: &DaemonState, sub_id: &str) -> Option
         // A `report_back` sub's wake already carries the nudge (`wake.rs`), so the
         // rider repeats it only where no wake did.
         plan_nudge: !super::wake::wants_wake(sub_id) && super::wake::plan_is_open(state, &parent),
-        // The wake text does not carry the round sentence, so a waking sub (which the main
-        // chat is told about anyway) gets none here either, the same guard as the plan nudge.
+        // A waking sub's wake carries the round sentence itself (`wake::on_finished`), so the
+        // rider repeats it only where no wake did, the same guard as the plan nudge.
         round_nudge: !super::wake::wants_wake(sub_id) && round_is_unfollowed(state, &parent, sub_id, &who),
     };
     lines.push(Line::Entry(entry.clone()));
@@ -612,6 +612,16 @@ pub(super) fn unserved(parent_id: &str) -> Vec<(String, u32)> {
             Line::Element(_) | Line::Sibling(_) | Line::Mark { .. } => None,
         })
         .collect()
+}
+
+/// Whether any of `finishes` (`(sub id, round)`) is still unserved to `parent_id` and was
+/// queued as a round nothing continues: the last-one-out wake repeats the sentence then.
+pub(super) fn round_nudged(parent_id: &str, finishes: &std::collections::HashSet<(String, u32)>) -> bool {
+    let Some(root) = decisions::data_root() else { return false };
+    let _g = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    read_lines(&root, parent_id)
+        .into_iter()
+        .any(|l| matches!(l, Line::Entry(e) if e.round_nudge && finishes.contains(&(e.sub_id.clone(), e.round))))
 }
 
 /// For `session_id`'s next prompt: the rider, if anything finished since the last one.

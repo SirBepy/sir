@@ -185,6 +185,11 @@ pub fn on_finished(state: &Arc<DaemonState>, sub_id: &str) {
     if work {
         notice = format!("{notice} {START_WORK}");
     }
+    // A waking sub's rider line carries no round sentence (`back.rs`), so the wake is the
+    // one place the main chat hears that nothing continues this round.
+    if super::back::round_is_unfollowed(state, &parent, sub_id, &name) {
+        notice = format!("{notice} {ROUND_NUDGE}");
+    }
     wake_main_chat(state, &parent, notice);
 }
 
@@ -377,6 +382,58 @@ mod tests {
         on_finished(&st, &sub);
         assert_eq!(st.repo_channel_wakes.lock().unwrap().get(&main).map(|q| q.len()), Some(1));
         assert!(woken_text(&st, &main).contains("not done"));
+    }
+
+    /// A sub of `main` that reads as a numbered round, with `feature` on its brief.
+    fn round_sub(st: &DaemonState, tag: &str, name: &str, feature: &str, report_back: bool) -> (String, String) {
+        let (main, sub) = sub_of(st, tag, name, report_back);
+        let mut brief = crate::sessions::chat_config::get(&sub).and_then(|c| c.subchat).unwrap();
+        brief.feature = Some(feature.to_string());
+        crate::sessions::chat_config::set_subchat(&sub, Some(brief));
+        (main, sub)
+    }
+
+    /// pc-1964: a sub that asked to be reported back (or finished unmet) wakes the main
+    /// chat through its own text, and the rider is skipped for it, so the round sentence
+    /// has to ride on the wake.
+    #[tokio::test]
+    async fn a_waking_round_sub_with_nothing_behind_it_carries_the_round_sentence_once() {
+        let _data = super::super::TempDataDir::new();
+        let st = state();
+        let (main, sub) = round_sub(&st, "wake-round", "Slack round 1", "Slack", true);
+        on_finished(&st, &sub);
+        let text = woken_text(&st, &main);
+        assert_eq!(text.matches(ROUND_NUDGE).count(), 1, "{text}");
+
+        let (main2, sub2) = round_sub(&st, "wake-roundunmet", "Slack round 1", "Slack", false);
+        store_finish(&sub2, &main2, "Blocked", 1);
+        on_finished(&st, &sub2);
+        assert_eq!(woken_text(&st, &main2).matches(ROUND_NUDGE).count(), 1, "an unmet finish says it too");
+    }
+
+    #[tokio::test]
+    async fn a_queued_sibling_of_the_feature_an_open_run_or_a_plain_name_silences_the_round_sentence() {
+        let _data = super::super::TempDataDir::new();
+        let st = state();
+        let (main, sub) = round_sub(&st, "wake-roundsib", "Slack round 1", "Slack", true);
+        let next = "wake-roundsib-next";
+        st.registry.upsert_interactive(next, std::path::Path::new("."), "proj", "2026-12-12T00:00:00Z");
+        st.registry.set_subchat_of(next, Some(main.clone()));
+        let mut brief = crate::sessions::chat_config::get(&sub).and_then(|c| c.subchat).unwrap();
+        brief.feature = Some("slack".into());
+        crate::sessions::chat_config::set_subchat(next, Some(brief));
+        on_finished(&st, &sub);
+        assert!(!woken_text(&st, &main).contains(ROUND_NUDGE), "round 2 is queued behind it");
+
+        let (main2, sub2) = round_sub(&st, "wake-roundrun", "Slack round 1", "Slack", true);
+        let root = crate::settings::paths::data_dir().unwrap();
+        super::super::run::save_in(&root, &super::super::run::Run { main_id: main2.clone(), ..Default::default() }).unwrap();
+        on_finished(&st, &sub2);
+        assert!(!woken_text(&st, &main2).contains(ROUND_NUDGE), "the run holds the later rounds");
+
+        let (main3, sub3) = round_sub(&st, "wake-roundplain", "Fix login", "Login", true);
+        on_finished(&st, &sub3);
+        assert!(!woken_text(&st, &main3).contains(ROUND_NUDGE), "not a numbered round");
     }
 
     #[test]
