@@ -367,3 +367,4 @@ test.describe("chat dashboard Feed blockers", () => {
 
 // pc-1953: dashboard-model do_this rule rechecked, contract holds.
 // Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.
+// Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.

@@ -211,3 +211,4 @@ test("reduced motion fades the row and moves nothing sideways", async ({ page })
 // Reviewed 2026-12-11 (topic cards round 6: a card the user opened or tapped fades, a seen mark is written; this spec's contract still holds).
 // Reviewed for the Feed card menu on a right click (round 7 follow-up): this spec passes unchanged.
 // Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.
+// Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.

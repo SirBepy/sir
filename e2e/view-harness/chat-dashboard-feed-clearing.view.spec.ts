@@ -196,3 +196,4 @@ test.describe("Feed round 8 on a phone", () => {
     expect(phone.calls.filter((c) => c.params.state === "gone").map((c) => c.params.reason)).toEqual(["ticked"]);
   });
 });
+// Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.

@@ -101,6 +101,12 @@ export function textWithoutSteps(text: string, steps: readonly string[] | undefi
 
 const MIN_NAME = 4;
 
+/** The sub's name stands as a whole word in the target ("test" is not in "latest" or "contest"). */
+function namesWord(target: string, name: string): boolean {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(target);
+}
+
 /** A waiting card's targets are named done: every one of them names a sub that finished after the card was written.
  *  A target no sub answers to (a CI run, a person) is never done by this rule, so the card stays until something else clears it. */
 export function targetsDone(
@@ -113,7 +119,7 @@ export function targetsDone(
     const word = t.trim().toLowerCase();
     if (!word) return false;
     // A short name would match any sentence that happens to hold it.
-    const named = subs.filter((s) => word === s.id.toLowerCase() || (s.name.length >= MIN_NAME && word.includes(s.name.toLowerCase())));
+    const named = subs.filter((s) => word === s.id.toLowerCase() || (s.name.length >= MIN_NAME && namesWord(word, s.name.toLowerCase())));
     if (named.length === 0) return false;
     // An undated finish says nothing (its date loads after the list): it never clears a card early.
     return named.every((s) => s.kind === "finished" && !s.closing && s.finishedAt !== null && s.finishedAt >= since);

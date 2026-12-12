@@ -545,7 +545,11 @@ export class FeedCard {
 
   /** Brings cards back: each card's messages are restored. */
   restore(keys: string[]): void {
-    this.restoreMarks(keys.flatMap((k) => { const r = this.rows.get(k); return r ? [...markKeysOf(r)] : [k]; }));
+    const marks = keys.flatMap((k) => { const r = this.rows.get(k); return r ? [...markKeysOf(r)] : [k]; });
+    this.restoreMarks(marks);
+    // A card that was ticked off is filtered from the Feed while every step stays ticked: bringing it back clears its ticks too.
+    const ticks = Object.keys(this.ticked).filter((s) => marks.some((m) => s.startsWith(`${m}#`)));
+    if (ticks.length > 0) this.setTicked(ticks, false);
     // A card that left by a Clear all or a mute is still held by that mark: bringing it back lifts it too.
     const gone = keys.filter((k) => k in this.gone);
     if (gone.length > 0) this.liftGone(gone);
@@ -700,6 +704,8 @@ export class FeedCard {
       // One of the two writes may have landed (the dismissal without its reason): the card comes back for the daemon too,
       // and the undo has nothing to undo.
       this.gone = goneBefore;
+      // The reason may have landed without the dismissal: lift it for the daemon too, or a reload hides the card again.
+      void this.sync(sid, () => feedApi().unclear(sid, topics, null));
       this.restoreMarks(messages);
       this.forget(step);
       closeToast();

@@ -110,6 +110,9 @@ describe("an opener waiting on subs", () => {
     expect(targetsDone(["phone-ime"], [subItem("s1", "phone-ime", "finished", { finishedAt: T + 1, closing: true })], T)).toBe(false);
     expect(targetsDone(["phone-ime"], [], T)).toBe(false);
     expect(targetsDone([], [subItem("s1", "phone-ime", "finished", { finishedAt: T + 1 })], T)).toBe(false);
+    // The name must stand as a whole word: a sub called "tests" is not named by "contests".
+    expect(targetsDone(["the contests run"], [subItem("s1", "tests", "finished", { finishedAt: T + 1 })], T)).toBe(false);
+    expect(targetsDone(["the tests run"], [subItem("s1", "tests", "finished", { finishedAt: T + 1 })], T)).toBe(true);
     // A name too short to tell apart from a word never matches.
     expect(targetsDone(["the sub"], [subItem("s1", "sub", "finished", { finishedAt: T + 1 })], T)).toBe(false);
   });

@@ -150,6 +150,20 @@ describe("a checklist card", () => {
     expect(db.gone).toEqual({});
   });
 
+  it("restores a Done card from History with its ticks cleared, so the Feed shows it again", async () => {
+    const pane = await checklistCard();
+    for (const s of steps(pane)) s.click();
+    await vi.waitFor(() => expect(verbs("gone")).toHaveLength(1), { timeout: 3000 });
+    await vi.waitFor(() => expect(card(pane, "d1")).toBeNull(), { timeout: 3000 });
+    pane.querySelector('.fd-tab[data-tab="history"]').click();
+    await vi.waitFor(() => expect(pane.querySelector(".fd-hl-undo")).not.toBeNull(), { timeout: 3000 });
+    pane.querySelector(".fd-hl-undo").click();
+    await vi.waitFor(() => expect(db.ticked).toEqual({}), { timeout: 3000 });
+    pane.querySelector('.fd-tab[data-tab="feed"]').click();
+    await vi.waitFor(() => expect(standing(pane)).toHaveLength(2), { timeout: 3000 });
+    expect(ticks(pane)).toEqual([false, false, false]);
+  });
+
   it("brings the card back, unticked, when the daemon cannot save the clear", async () => {
     const pane = await checklistCard();
     db.failGone = true;
@@ -160,5 +174,7 @@ describe("a checklist card", () => {
     expect(db.gone).toEqual({});
     // The dismissal that did land is taken back too, or a reload would hide the card Joe sees.
     await vi.waitFor(() => expect(db.dismissed).toEqual({}), { timeout: 3000 });
+    // The reason may have landed without the dismissal: the daemon is told to lift it.
+    expect(verbs("unclear")).toEqual([{ verb: "unclear", keys: ["own:do_this"], batch: null }]);
   });
 });
