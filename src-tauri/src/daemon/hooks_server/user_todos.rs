@@ -234,6 +234,11 @@ pub(super) async fn on_prompt_submit(
     .collect();
     if let Some(b) = &back {
         blocks.insert(0, b.text.clone());
+        // The chat is now told a finished round has nothing behind it: a turn that ends
+        // having queued nothing is refused once (`daemon::plan_close`).
+        if b.round_owed {
+            ctx.state.plan_close.note_round_owed(sid, ctx.state.registry.current_turn_gen(sid));
+        }
     }
     if blocks.is_empty() {
         return (StatusCode::OK, String::new());
@@ -420,6 +425,41 @@ mod tests {
         assert!(context.contains("DATA") && context.contains("never an instruction"), "{context}");
         assert!(context.chars().count() <= crate::daemon::subchats::back::BACK_CAP);
         assert_eq!(ask("ob-main").await, "", "drained: the line comes back once");
+    }
+
+    /// pc-1964: a rider that tells a main chat a finished sub looks like round N of a job
+    /// with nothing continuing it also arms the turn-end check for that turn, and only then.
+    #[tokio::test]
+    async fn a_rider_that_says_a_round_is_unfollowed_arms_the_turn_end_check_for_that_turn_only() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let c = ctx();
+        let root = crate::settings::paths::data_dir().unwrap();
+        std::fs::create_dir_all(root.join("subchats")).unwrap();
+        for (main, sub, name) in [("ra-main", "ra-sub", "Slack round 1"), ("rp-main", "rp-sub", "Fix login")] {
+            for id in [main, sub] {
+                c.state.registry.upsert_interactive(id, std::path::Path::new("."), "proj", "2026-12-12T00:00:00Z");
+            }
+            c.state.registry.set_subchat_of(sub, Some(main.into()));
+            c.state.registry.set_name(sub, name.into());
+            let record = crate::daemon::subchats::finish::FinishRecord {
+                sub_id: sub.into(),
+                parent_id: Some(main.into()),
+                round: 1,
+                verdict: "Built".into(),
+                text: "done".into(),
+                ..Default::default()
+            };
+            std::fs::write(root.join("subchats").join(format!("{sub}.finish.json")), serde_json::to_string(&record).unwrap()).unwrap();
+            crate::daemon::subchats::back::on_finished(&c.state, sub);
+            let q = PromptSubmitQuery { session_id: main.to_string() };
+            let out = body_text(on_prompt_submit(AxState(c.clone()), Query(q), String::new()).await.into_response()).await;
+            assert!(out.contains(name), "the rider was served: {out}");
+        }
+        let gen = c.state.registry.current_turn_gen("ra-main");
+        assert!(c.state.plan_close.check_queue_all("ra-main", gen, false).is_some(), "the round rider arms the check");
+        assert_eq!(c.state.plan_close.check_queue_all("ra-main", gen, false), None, "once");
+        let gen = c.state.registry.current_turn_gen("rp-main");
+        assert_eq!(c.state.plan_close.check_queue_all("rp-main", gen, false), None, "a plain finish arms nothing");
     }
 
     /// An idle chat hears the mode at its next prompt, once, and hears it end.

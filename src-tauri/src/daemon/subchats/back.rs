@@ -82,6 +82,11 @@ pub struct BackEntry {
     /// [`looks_like_round`], [`round_is_unfollowed`]). Decided at finish like `plan_nudge`.
     #[serde(default)]
     pub round_nudge: bool,
+    /// The same fact as `round_nudge` but also for a waking sub, whose wake carries the
+    /// sentence instead of the rider. Serving the line arms the turn-end check
+    /// (`plan_close`), so a turn that ignores the finish is refused once.
+    #[serde(default)]
+    pub round_owed: bool,
 }
 
 /// Whether `text` names a numbered round or step: "round 2", "Step 3", "part 1 of 4",
@@ -296,6 +301,7 @@ pub(crate) fn queue_in(root: &Path, state: &DaemonState, sub_id: &str) -> Option
         return None;
     }
     let (answers, top) = answers_since(root, &parent, sub_id, &who, mark_for(&lines, sub_id));
+    let round_owed = round_is_unfollowed(state, &parent, sub_id, &who);
     let entry = BackEntry {
         sub_id: sub_id.to_string(),
         round: record.round,
@@ -308,7 +314,8 @@ pub(crate) fn queue_in(root: &Path, state: &DaemonState, sub_id: &str) -> Option
         plan_nudge: !super::wake::wants_wake(sub_id) && super::wake::plan_is_open(state, &parent),
         // A waking sub's wake carries the round sentence itself (`wake::on_finished`), so the
         // rider repeats it only where no wake did, the same guard as the plan nudge.
-        round_nudge: !super::wake::wants_wake(sub_id) && round_is_unfollowed(state, &parent, sub_id, &who),
+        round_nudge: !super::wake::wants_wake(sub_id) && round_owed,
+        round_owed,
     };
     lines.push(Line::Entry(entry.clone()));
     lines.push(Line::Mark { sub_id: sub_id.to_string(), card_id: top });
@@ -502,6 +509,8 @@ fn cut_note(cut: &[BackEntry], room: Option<usize>) -> Option<String> {
 /// What the rider says and which entries it covers.
 pub struct Served {
     pub text: String,
+    /// A served finish reads as a round nothing continues (`BackEntry::round_owed`).
+    pub round_owed: bool,
     keys: Vec<(String, u32)>,
     note_keys: Vec<String>,
 }
@@ -538,7 +547,7 @@ pub(crate) fn peek_in(root: &Path, parent_id: &str) -> Option<Served> {
     let parts: Vec<String> = [render_notes(&notes), render_siblings(&siblings)].into_iter().flatten().collect();
     let notes_text = Some(parts.join("\n")).filter(|t| !t.is_empty());
     if entries.is_empty() {
-        return Some(Served { text: notes_text.unwrap_or_default(), keys: Vec::new(), note_keys });
+        return Some(Served { text: notes_text.unwrap_or_default(), round_owed: false, keys: Vec::new(), note_keys });
     }
     let keys: Vec<(String, u32)> = entries.iter().map(|e| (e.sub_id.clone(), e.round)).collect();
     // Room for the header, a newline per line, and the cut note.
@@ -580,7 +589,7 @@ pub(crate) fn peek_in(root: &Path, parent_id: &str) -> Option<Served> {
         text.push('\n');
         text.push_str(&t);
     }
-    Some(Served { text, keys, note_keys })
+    Some(Served { text, round_owed: entries.iter().any(|e| e.round_owed), keys, note_keys })
 }
 
 /// Removes the entries `served` covered, after the hook context was built.
@@ -825,6 +834,37 @@ mod tests {
         let (main2, sub2) = finished(dir.path(), &st, "back-roundwake", "Slack round 1", "Built", "ok", 1);
         set_brief(&sub2, &main2, "t", Some("Slack"), true);
         assert!(!queue_in(dir.path(), &st, &sub2).unwrap().round_nudge, "a waking sub is told by its wake");
+    }
+
+    /// pc-1964: serving the line arms the turn-end check, for a waking sub too (its wake
+    /// says the sentence, the line still tells the daemon the round was told).
+    #[test]
+    fn a_served_round_finish_says_so_and_a_sibling_or_plain_name_does_not() {
+        let _data = super::super::TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let st = state();
+        let (main, sub) = finished(dir.path(), &st, "back-owed", "Slack round 1", "Built", "ok", 1);
+        set_brief(&sub, &main, "t", Some("Slack"), false);
+        queue_in(dir.path(), &st, &sub).unwrap();
+        assert!(peek_in(dir.path(), &main).unwrap().round_owed);
+
+        let (main2, sub2) = finished(dir.path(), &st, "back-owedwake", "Slack round 1", "Built", "ok", 1);
+        set_brief(&sub2, &main2, "t", Some("Slack"), true);
+        let e = queue_in(dir.path(), &st, &sub2).unwrap();
+        assert!(e.round_owed && !e.round_nudge, "the wake says it, the rider does not repeat it");
+        assert!(peek_in(dir.path(), &main2).unwrap().round_owed);
+
+        let (main3, sub3) = finished(dir.path(), &st, "back-owedplain", "Fix login", "Built", "ok", 1);
+        set_brief(&sub3, &main3, "t", Some("Login"), false);
+        queue_in(dir.path(), &st, &sub3).unwrap();
+        assert!(!peek_in(dir.path(), &main3).unwrap().round_owed);
+
+        let (main4, sub4) = finished(dir.path(), &st, "back-owedsib", "Slack round 1", "Built", "ok", 1);
+        set_brief(&sub4, &main4, "t", Some("Slack"), false);
+        add_sub(dir.path(), &st, &main4, "back-owedsib-two", "Slack round 2", "Built", "ok", 1);
+        set_brief("back-owedsib-two", &main4, "t", Some("Slack"), false);
+        queue_in(dir.path(), &st, &sub4).unwrap();
+        assert!(!peek_in(dir.path(), &main4).unwrap().round_owed, "round 2 is queued behind it");
     }
 
     #[test]

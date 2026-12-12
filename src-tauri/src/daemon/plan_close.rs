@@ -20,6 +20,8 @@
 //! kept its plan in chat text behind a trigger that never fired and sat idle for 1h50m and
 //! 84 min while reporting `working`, which `check_end` never looks at. A plan in a run is
 //! the only one the daemon can read, so the refusal sends the model to `run_plan`.
+//! A turn that was served a finished sub reading as a round nothing continues
+//! ([`PlanCloseGate::note_round_owed`]) and started no sub is refused the same way, once.
 //!
 //! A sub's `finish_subchat` does not take that refusal: [`PlanCloseGate::close_open`]
 //! empties the gate's open steps, and the finish's commit ticks the registry plan done
@@ -57,6 +59,9 @@ struct QueueTrack {
     spawned: usize,
     /// The queue-all refusal was already given this turn.
     warned: bool,
+    /// A finished sub read as a round of a job that nothing continues was told to the chat
+    /// this turn (the rider or a wake, `subchats::back`).
+    round_owed: bool,
 }
 
 #[derive(Default)]
@@ -80,6 +85,18 @@ impl PlanCloseGate {
         t.spawned += 1;
     }
 
+    /// The line back served in turn `turn_gen` said a finished sub looks like one round of a
+    /// job with nothing queued behind it. A turn that then starts nothing is refused once at
+    /// its end ([`check_queue_all`](Self::check_queue_all)).
+    pub fn note_round_owed(&self, session_id: &str, turn_gen: u64) {
+        let mut guard = self.queue.lock().unwrap();
+        let t = guard.entry(session_id.to_string()).or_default();
+        if t.turn_gen != turn_gen {
+            *t = QueueTrack { turn_gen, ..Default::default() };
+        }
+        t.round_owed = true;
+    }
+
     /// The turn-end half of "queue the whole plan at once": for a main chat with subs on, the
     /// refusal to send back (once per turn) when this turn wrote a plan with
     /// [`OPEN_ROWS_MIN`] or more open rows, or started [`SPAWNS_MIN`] subs by hand, and the
@@ -99,11 +116,14 @@ impl PlanCloseGate {
         if t.turn_gen != turn_gen {
             *t = QueueTrack { turn_gen, ..Default::default() };
         }
-        if t.warned || (open_rows < OPEN_ROWS_MIN && t.spawned < SPAWNS_MIN) {
+        // A round the chat was told nothing continues, and nothing it started this turn does.
+        let round_ignored = t.round_owed && t.spawned == 0;
+        let plan_unqueued = open_rows >= OPEN_ROWS_MIN || t.spawned >= SPAWNS_MIN;
+        if t.warned || !(plan_unqueued || round_ignored) {
             return None;
         }
         t.warned = true;
-        Some(queue_all_refusal(open_rows, t.spawned))
+        Some(if plan_unqueued { queue_all_refusal(open_rows, t.spawned) } else { round_refusal() })
     }
 
     /// Every accepted `write_plan` call, with the turn it came in.
@@ -162,6 +182,13 @@ fn queue_all_refusal(open_rows: usize, spawned: usize) -> String {
          Queue every job that is not running or queued yet now: run_plan create for 3 or more jobs (order is after, never a hold; a job whose brief needs an earlier result is a main step after the sub that makes it), spawn_chat with after for fewer. \
          If every job is already running or queued, or the rows are your own steps or wait on Joe, call report_turn_status again.",
     )
+}
+
+fn round_refusal() -> String {
+    "Not ended yet: a sub that finished looks like one round of a job, nothing continues it, and this turn started nothing. \
+     If more rounds are planned, queue them now: run_plan create for 3 or more jobs (order is after, never a hold), spawn_chat with after for fewer. \
+     If the job is done, say so to Joe, then call report_turn_status again."
+        .to_string()
 }
 
 fn refusal(open: &[(String, String)], retry: &str) -> String {
@@ -307,6 +334,50 @@ mod tests {
         assert_eq!(gate.check_queue_all("x", 1, true), None, "an open run covers them");
         gate.forget("x");
         assert_eq!(gate.check_queue_all("x", 1, false), None, "forgotten chats start clean");
+    }
+
+    /// pc-1964: the rider or a wake told the chat that a finished sub looks like one round
+    /// of a job and nothing continues it. A turn that ends having queued nothing is refused
+    /// once, then let through.
+    #[test]
+    fn a_turn_that_ignores_a_finished_round_is_refused_once_and_then_let_through() {
+        let gate = PlanCloseGate::new();
+        gate.note_round_owed("m", 4);
+        let msg = gate.check_queue_all("m", 4, false).expect("refused");
+        assert!(msg.contains("round") && msg.contains("run_plan create") && msg.contains("report_turn_status"), "{msg}");
+        assert!(!msg.contains('\u{2014}'), "{msg}");
+        assert_eq!(gate.check_queue_all("m", 4, false), None, "once per turn, never a loop");
+        gate.note_round_owed("m", 4);
+        assert_eq!(gate.check_queue_all("m", 4, false), None, "told again in the same turn, still once");
+        // The next turn hears of another unfollowed round: checked again.
+        gate.note_round_owed("m", 5);
+        assert!(gate.check_queue_all("m", 5, false).is_some());
+    }
+
+    #[test]
+    fn a_finished_round_is_answered_by_a_spawn_an_open_run_or_another_turn() {
+        let gate = PlanCloseGate::new();
+        gate.note_round_owed("sp", 4);
+        gate.note_spawn("sp", 4);
+        assert_eq!(gate.check_queue_all("sp", 4, false), None, "round 2 was started by hand");
+        gate.note_round_owed("run", 4);
+        assert_eq!(gate.check_queue_all("run", 4, true), None, "the run has the later rounds");
+        gate.note_round_owed("old", 3);
+        assert_eq!(gate.check_queue_all("old", 4, false), None, "an earlier turn's finish is never checked");
+        assert_eq!(gate.check_queue_all("none", 4, false), None, "no round was owed");
+        gate.note_round_owed("gone", 4);
+        gate.forget("gone");
+        assert_eq!(gate.check_queue_all("gone", 4, false), None, "forgotten chats start clean");
+    }
+
+    #[test]
+    fn a_round_owed_beside_an_unqueued_plan_is_one_refusal_not_two() {
+        let gate = PlanCloseGate::new();
+        gate.record("m", 4, &[step("A", "pending"), step("B", "pending")]);
+        gate.note_round_owed("m", 4);
+        let msg = gate.check_queue_all("m", 4, false).expect("refused");
+        assert!(msg.contains("a plan with 2 open rows"), "{msg}");
+        assert_eq!(gate.check_queue_all("m", 4, false), None);
     }
 
     #[test]
