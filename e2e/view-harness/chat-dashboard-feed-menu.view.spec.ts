@@ -315,3 +315,4 @@ test.describe("Feed round 7 on a phone", () => {
 });
 // Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.
 // Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds. Its phone 'slow swipe left' test is red on a pristine HEAD copy too (second drag), not a round 10 change.

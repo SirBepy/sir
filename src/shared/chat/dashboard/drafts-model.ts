@@ -47,7 +47,14 @@ export interface DraftsState {
   toSend: DraftItem[];
   /** Copied or posted, newest first: folded under "N copied". */
   copied: DraftItem[];
+  /** Still to send but untouched for a week, from a chat other than this one (the Drafts panel's old "not open" rows): History lines, not Feed cards. */
+  older: DraftItem[];
+  /** Put away without sending: History lines, so no draft the store holds is out of reach. */
+  archived: DraftItem[];
 }
+
+/** A draft nobody has touched for a week stops counting as open (the Drafts panel's rule, kept for the drafts of other chats). */
+export const STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Every draft id the chat's write_draft rows name, in first-seen order. */
 export function draftIdsOf(messages: readonly RenderedMessage[]): string[] {
@@ -77,7 +84,6 @@ function subDraftFrom(d: MessageDraft, sessionId: string | null | undefined, sub
 
 /** One card per wording of a draft the store holds. */
 function fromStore(draft: MessageDraft, from = ""): DraftItem[] {
-  if (draft.state === "archived") return [];
   return draft.variants.map((variant) => ({
     from,
     key: `${draft.id}|${variant.recipient}`,
@@ -117,7 +123,7 @@ function fromRows(key: string, rows: readonly RenderedMessage[]): DraftItem {
 }
 
 export function buildDraftsState(
-  messages: readonly RenderedMessage[], store?: DraftStoreSide, subs: SubNames = new Map(),
+  messages: readonly RenderedMessage[], store?: DraftStoreSide, subs: SubNames = new Map(), now = Date.now(),
 ): DraftsState | null {
   // Rows per draft, and the index of each draft's latest row (its place in the
   // newest-first order). A call that has not answered yet has no id, so it is
@@ -138,13 +144,23 @@ export function buildDraftsState(
   const order = [...rowsOf.keys()].sort((a, b) => lastAt.get(b)! - lastAt.get(a)!);
   const byId = new Map((store?.drafts ?? []).map((d) => [d.id, d]));
   const items: DraftItem[] = [];
+  const archived: DraftItem[] = [];
+  /** Drafts of the store this build has placed (a card or a History line). */
+  const placed = new Set<string>();
+  const place = (d: MessageDraft, from = ""): DraftItem[] => {
+    placed.add(d.id);
+    const cards = fromStore(d, from);
+    if (d.state !== "archived") return cards;
+    archived.push(...cards);
+    return [];
+  };
   for (const key of order) {
     const rows = rowsOf.get(key)!;
     if (rows[rows.length - 1]!.draftAction === "drop") continue;
     const id = rows[0]!.draftId;
     const stored = id ? byId.get(id) : undefined;
-    if (stored) items.push(...fromStore(stored));
-    else if (id && store?.ids.includes(id)) continue; // deleted from the Drafts panel
+    if (stored) items.push(...place(stored));
+    else if (id && store?.ids.includes(id)) continue; // deleted from the store
     else items.push(fromRows(key, rows));
   }
   // The chat's own drafts whose rows are not loaded (an older history page), then the
@@ -153,12 +169,25 @@ export function buildDraftsState(
   const older = (store?.drafts ?? [])
     .filter((d) => !!store?.sessionId && d.origin_session_id === store.sessionId && !rowsOf.has(d.id))
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  for (const d of older) items.push(...fromStore(d));
+  for (const d of older) items.push(...place(d));
   const bySub = (store?.drafts ?? [])
-    .filter((d) => !rowsOf.has(d.id))
+    .filter((d) => !rowsOf.has(d.id) && !placed.has(d.id))
     .flatMap((d) => { const from = subDraftFrom(d, store?.sessionId, subs); return from === null ? [] : [{ d, from }]; })
     .sort((a, b) => b.d.updated_at.localeCompare(a.d.updated_at));
-  for (const { d, from } of bySub) items.push(...fromStore(d, from));
-  if (items.length === 0) return null;
-  return { toSend: items.filter((d) => !d.copied), copied: items.filter((d) => d.copied) };
+  for (const { d, from } of bySub) items.push(...place(d, from));
+  // Every other draft the project's store holds (another chat's, a closed chat's): the Drafts panel listed these and
+  // is gone, so each is a card here, and none is dropped for being old or put away. A week untouched, still unsent,
+  // goes to History instead of crowding the Feed.
+  const rest = (store?.drafts ?? [])
+    .filter((d) => !rowsOf.has(d.id) && !placed.has(d.id))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const stale: DraftItem[] = [];
+  for (const d of rest) {
+    const touched = Date.parse(d.updated_at);
+    const cards = place(d, d.origin_label || "an earlier chat");
+    const old = d.state !== "copied" && (Number.isNaN(touched) ? false : now - touched >= STALE_MS);
+    for (const c of cards) (old && !c.copied ? stale : items).push(c);
+  }
+  if (items.length === 0 && archived.length === 0 && stale.length === 0) return null;
+  return { toSend: items.filter((d) => !d.copied), copied: items.filter((d) => d.copied), older: stale, archived };
 }

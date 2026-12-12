@@ -41,11 +41,13 @@ export interface FeedCandidate {
   cleared: string | null;
   /** A rule clearing this row does not hide it: it stays in the list, dimmed and marked resolved, until Joe dismisses it. */
   staysCleared?: boolean;
-  /** Only a draft row: its id in the drafts store, for Open in Drafts. */
+  /** Only a draft row: its id in the drafts store, to find the wording. */
   draftId?: string | null;
   /** Only a draft row: who it goes to and the wording itself, for a recap card's button and messages. */
   draftRecipient?: string;
   draftBody?: string;
+  /** Only one of rodge's drafts (rodge-drafts-model.ts): its id at rodge. Its text is never here; the opened card reads it live. */
+  rodgeId?: string;
   /** Only a preview row: the slug of the page to show. */
   previewSlug?: string;
   /** A reply that rode a question card: the HTML it was shown with, drawn in the open row. */

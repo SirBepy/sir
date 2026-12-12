@@ -1,4 +1,4 @@
-// asserts: src/shared/tracker-icons.ts, src/shared/formatters.ts, src/shared/chat/dashboard/links-model.ts, src/views/sessions/drafts-panel-render.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts
+// asserts: src/shared/tracker-icons.ts, src/shared/formatters.ts, src/shared/chat/dashboard/links-model.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts
 
 // The tracker marks (outline line art, one stroke weight) replace the plain ticket glyph wherever
 // a ticket is shown, and a ticket is told apart by its address or the way its id is written.

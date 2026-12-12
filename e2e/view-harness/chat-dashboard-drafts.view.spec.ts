@@ -26,8 +26,8 @@ import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInst
 // Drafts in the real app shell (docs/chat-dashboard-feed-spec.md, "Drafts"): messages
 // Claude wrote for Joe to send elsewhere (write_draft) are Feed rows. One row per
 // draft, the draft's topic as its verdict and "For <recipient>." before its body; a
-// copied draft leaves the list and waits behind the eye; Open in Drafts hands the
-// draft to the Drafts panel.
+// copied draft leaves the list and waits in History; the card is the only place a draft
+// is read and edited (the Drafts panel is gone).
 
 const SESSION = sessionInstance();
 const CHANNEL = `chat:${SESSION.session_id}`;
@@ -108,20 +108,14 @@ test.describe("chat dashboard Feed drafts", () => {
     await capture(page.locator("#session-pane"), "chat-dashboard-feed-drafts");
   });
 
-  test("a click opens a draft to its whole body and Open in Drafts hands it to the Drafts panel", async ({ page }) => {
+  test("a click opens a draft to its whole body, and no control on it points at a panel", async ({ page }) => {
     await openChat(page);
     const row = feed(page).locator(".fd-row[data-kind='draft']", { hasText: "When v0.2.150 lands" });
     await row.click();
     await expect(row).toHaveClass(/is-open/);
     // Opened, the draft is an editor in the card (feed-draft-card.ts) holding the whole body.
     await expect(row.locator(".fd-dr-body")).toContainText("I'll ping you when it's live.");
-    await page.evaluate(() => {
-      const w = window as unknown as { __opened: string[] };
-      w.__opened = [];
-      window.addEventListener("cc-draft-open", (e) => w.__opened.push((e as CustomEvent<{ id: string }>).detail.id));
-    });
-    await row.locator(".fd-dr-ico[data-act='fd-drafts']").click();
-    expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(["a"]);
+    await expect(row.locator("[data-act='fd-drafts']")).toHaveCount(0);
   });
 });
 // Reviewed 2026-11-30 against the Feed's context change (a sub row's Joe message, Joe-only fold, list markers): this spec's contract is unchanged.
@@ -151,3 +145,4 @@ test.describe("chat dashboard Feed drafts", () => {
 // Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.
 // Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.
 // Round 9 (the draft as a question card, feed-draft-card.ts): a draft row now draws its own "For <recipient>" and editor, so the row text and Open in Drafts assertions moved to .fd-dr-for, .fd-dr-body and the bar.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

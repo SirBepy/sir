@@ -48,7 +48,7 @@ describe("what the sheet carries", () => {
   it("has the chat's rows and the panel tiles, and none of the entries the phone dropped", () => {
     toggleMoreSheet();
     expect(rowLabels("main")).toEqual(expect.arrayContaining(["Hide chat", "More", "Close session"]));
-    expect([...document.querySelectorAll(".msheet-tile")].map((t) => t.textContent)).toEqual(["Preview", "Todos", "Drafts"]);
+    expect([...document.querySelectorAll(".msheet-tile")].map((t) => t.textContent)).toEqual(["Preview", "Todos"]);
     expect(rowLabels("more")).toEqual(expect.arrayContaining(["Code", "Auto-accept"]));
     expect(document.querySelector('[data-rows="more"] input[role="switch"]')).toBeTruthy();
     for (const gone of ["Deploy", "Scheduled", "Backlog", "VS Code", "Terminal", "Copy PID", "Compact", "New chat"]) {

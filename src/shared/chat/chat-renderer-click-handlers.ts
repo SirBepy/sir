@@ -9,7 +9,7 @@ import { openLightbox } from "./lightbox";
 import { onWaitingChipClick } from "./turn-chips";
 import { getCta } from "./cta-registry";
 import { PREVIEW_OPEN_EVENT } from "./chat-preview-card";
-import { DRAFT_OPEN_EVENT, copyDraftCard } from "./chat-draft-card";
+import { copyDraftCard } from "./chat-draft-card";
 import type { ChatRenderer } from "./chat-renderer";
 
 /** Delegated `click` handlers for `ChatRenderer`'s container. Each factory
@@ -181,7 +181,7 @@ export function createHandlePreviewCardClick(_renderer: ChatRenderer): (e: Mouse
 }
 
 /** The write_draft card: Copy writes both clipboard payloads and flips the
- *  draft to `copied`, ⤢ hands the id to the Drafts panel, the chevron folds.
+ *  draft to `copied`, the chevron folds.
  *  Editing stays in the panel - the card is read/copy only. */
 export function createHandleDraftCardClick(_renderer: ChatRenderer): (e: MouseEvent) => void {
   return (e: MouseEvent): void => {
@@ -192,14 +192,6 @@ export function createHandleDraftCardClick(_renderer: ChatRenderer): (e: MouseEv
     if (copy) {
       e.stopPropagation();
       copyDraftCard(card, copy);
-      return;
-    }
-    if (target.closest("[data-draft-pop]")) {
-      e.stopPropagation();
-      // Announced, not called directly: the Drafts panel lives in the sessions
-      // view, and importing it from shared/ would close a cycle - the same
-      // split the preview card's ⤢ uses.
-      window.dispatchEvent(new CustomEvent(DRAFT_OPEN_EVENT, { detail: { id: card.dataset.draftId ?? "" } }));
       return;
     }
     // Only the chevron folds, not the whole header: the body is selectable text

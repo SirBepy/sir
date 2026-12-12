@@ -1,4 +1,4 @@
-// The chat pane's panels, and the FAB that fans out Todos / Drafts / Backlog /
+// The chat pane's panels, and the FAB that fans out Todos / Backlog /
 // Code / Preview on a narrow desktop window. A wide desktop opens them in a split
 // beside the chat with an icon strip on the far right (split-panels/); the phone
 // and a narrow window get full-screen covers (pane-windows/). The phone draws no
@@ -26,8 +26,6 @@ export interface FabDialHandle {
   setSessionScope(sessionId: string | null, cwd: string | null): void;
   /** Re-append the host after a pane innerHTML rebuild has detached it. */
   reattach(): void;
-  /** Open straight onto one draft - the ⤢ on an inline draft card. */
-  openDraft(id: string): void;
   /** Bring one panel up, e.g. Backlog from the phone's todos chip. */
   openPanel(panel: PanelKey): void;
   /** What the rest of the view drives Preview through. */
@@ -36,7 +34,7 @@ export interface FabDialHandle {
   destroy(): void;
 }
 
-const DIAL: PanelKey[] = ["todos", "drafts", "backlog"];
+const DIAL: PanelKey[] = ["todos", "backlog"];
 
 class FabDial implements FabDialHandle {
   private pane: HTMLElement;
@@ -164,10 +162,6 @@ class FabDial implements FabDialHandle {
     this.liftObs?.disconnect();
     this.liftObs = null;
     this.host.remove();
-  }
-
-  openDraft(id: string): void {
-    this.windows.openDraft(id);
   }
 
   openPanel(panel: PanelKey): void {

@@ -1,4 +1,4 @@
-// One of rodge's drafts, opened: its recipients, subject and text are fetched live
+// One of rodge's drafts, opened in its Feed card (feed-rodge-draft.ts mounts this): its recipients, subject and text are fetched live
 // from Gmail Drafts through rodge when the row is opened and live only in this
 // card's DOM while it is open; nothing is stored. The text is untrusted (it can
 // quote a mail), so it is only ever set as textContent or a textarea value, never
@@ -31,6 +31,8 @@ export class RodgeDraftEditor {
   private flow: RodgeSendFlow | null = null;
   /** A Back whose save failed keeps the card; the next Back, with nothing typed in between, leaves it. */
   private discardNext = false;
+  /** The words were given up with a second Back: save() writes nothing from here on. */
+  private discarded = false;
 
   constructor(private root: HTMLElement, private pointer: RodgeDraftPointer, private deps: RodgeEditorDeps) {
     this.root.addEventListener("click", this.onClick);
@@ -67,6 +69,11 @@ export class RodgeDraftEditor {
     return this.root.querySelector<HTMLTextAreaElement>(".dr-rodge-text");
   }
 
+  /** Words typed that rodge does not hold yet: the card hosting this editor must not close on them. */
+  isDirty(): boolean {
+    return this.dirty();
+  }
+
   private dirty(): boolean {
     const t = this.textEl();
     return !!t && !!this.draft && t.value !== this.base;
@@ -78,7 +85,7 @@ export class RodgeDraftEditor {
     const title = d?.subject || this.pointer.subject || (this.pointer.kind === "new" ? "New mail" : "Reply");
     const head =
       `<div class="dr-top"><div class="dr-head">` +
-        `<button type="button" class="icon-btn-sq dr-icon" data-back title="Back to drafts"><i class="ph ph-arrow-left"></i></button>` +
+        `<button type="button" class="icon-btn-sq dr-icon" data-back title="Close" aria-label="Close"><i class="ph ph-arrow-left"></i></button>` +
         `<span class="dr-title">${escapeHtml(title)}</span>` +
       `</div></div>`;
     if (!d) {
@@ -123,7 +130,7 @@ export class RodgeDraftEditor {
     // A running save is awaited before anything else: while it is in flight the box still equals the old
     // baseline, so the dirty check below would call it nothing to do and let Back close the card early.
     if (this.saving) return this.saving;
-    if (!el || !d || !this.dirty() || d.lossy) return Promise.resolve(true);
+    if (this.discarded || !el || !d || !this.dirty() || d.lossy) return Promise.resolve(true);
     const text = el.value;
     if (!text.trim()) {
       showToast("A draft cannot be saved empty.");
@@ -208,6 +215,7 @@ export class RodgeDraftEditor {
 
   private onInput = (): void => {
     this.discardNext = false;
+    this.discarded = false;
     this.syncSave();
   };
 
@@ -224,6 +232,8 @@ export class RodgeDraftEditor {
       // A failed save keeps the card open, so the words are never lost on the way out; pressing Back again
       // (nothing typed since) is the way to give them up, for a draft Gmail no longer has or one emptied on purpose.
       if (this.discardNext) {
+        // Giving the words up: the Feed's save-on-removal must not write them to Gmail after all.
+        this.discarded = true;
         this.deps.onBack();
         return;
       }

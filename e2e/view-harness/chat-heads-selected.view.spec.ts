@@ -128,3 +128,4 @@ test.describe("view-harness / chat heads: the selected chat", () => {
     await expect(head(page, "a")).toBeVisible();
   });
 });
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

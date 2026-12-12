@@ -23,7 +23,7 @@ export class PaneWindows implements PanelHost {
   private sessionId: string | null = null;
   private cwd: string | null = null;
   private handles = new Map<PanelKey, PanelHandle>();
-  private mounted: MountedPanels = { drafts: null, preview: null };
+  private mounted: MountedPanels = { preview: null };
   private readonly panels: PanelKey[];
   private readonly mgr: PaneWindowManager<PanelKey>;
   /** Preview relocated to its own OS window for this chat (rail-panel.ts's
@@ -122,11 +122,6 @@ export class PaneWindows implements PanelHost {
 
   isShowing(panel: PanelKey): boolean {
     return this.mgr.isShowing(panel);
-  }
-
-  openDraft(id: string): void {
-    this.openPanel("drafts");
-    this.mounted.drafts?.openDraft(id);
   }
 
   /** Escape: closes the front-most open window. False when none was open. */

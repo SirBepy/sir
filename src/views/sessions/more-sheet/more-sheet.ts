@@ -73,7 +73,7 @@ function sheetTiles(): Tile[] {
   }
   // Only a main chat keeps a history of its own: its finished features.
   if (dash) tiles.push({ id: "history", icon: "clock-counter-clockwise", label: "History", run: () => dash.openHistory() });
-  if (dial) tiles.push(panel(userTodosSwitch.shown ? "todos" : "backlog"), panel("drafts"));
+  if (dial) tiles.push(panel(userTodosSwitch.shown ? "todos" : "backlog"));
   return tiles;
 }
 

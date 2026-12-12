@@ -92,7 +92,7 @@ test.describe("view-harness / the phone's chat sheet", () => {
     expect(new Set((await boxes(page)).map((b) => b.y)).size).toBe(1);
     const rows = await page.locator('[data-rows="main"] .msheet-row').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
     expect(Math.min(...rows)).toBeGreaterThanOrEqual(48);
-    await expect(page.locator(".msheet-tile")).toHaveText(["Preview", "Todos", "Drafts"]); // Todos is the project's list
+    await expect(page.locator(".msheet-tile")).toHaveText(["Preview", "Todos"]); // Todos is the project's list; a draft is a Feed card, with no tile
     // One size for every tile.
     const sizes = await page.locator(".msheet-tile").evaluateAll((els) => els.map((el) => {
       const r = el.getBoundingClientRect();
@@ -208,3 +208,4 @@ test.describe("view-harness / the phone's chat sheet", () => {
 // Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
 
 // Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

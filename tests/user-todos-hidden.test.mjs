@@ -31,8 +31,8 @@ describe("Joe's own todos are hidden", () => {
   });
 
   it("offers the project's todos as \"Todos\" and no panel of his own", () => {
-    expect(availablePanels(true)).toEqual(["drafts", "backlog", "preview"]);
-    expect(availablePanels(false)).toEqual(["drafts", "backlog"]);
+    expect(availablePanels(true)).toEqual(["backlog", "preview"]);
+    expect(availablePanels(false)).toEqual(["backlog"]);
     expect(PANEL_META.backlog.label).toBe("Todos");
   });
 
@@ -51,7 +51,7 @@ describe("Joe's own todos are hidden", () => {
   it("comes back with the one switch", () => {
     userTodosSwitch.shown = true;
     try {
-      expect(availablePanels(true)).toEqual(["todos", "drafts", "backlog", "preview"]);
+      expect(availablePanels(true)).toEqual(["todos", "backlog", "preview"]);
       expect(PANEL_META.backlog.label).toBe("Backlog");
       expect(card()).toContain("wake the Mac");
     } finally {

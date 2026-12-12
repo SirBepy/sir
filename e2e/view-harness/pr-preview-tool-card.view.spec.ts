@@ -115,3 +115,4 @@ test.describe("view-harness / pr_preview tool call shows a visible card", () => 
     await expect(card).toBeVisible();
   });
 });
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

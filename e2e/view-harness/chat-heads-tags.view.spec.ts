@@ -256,3 +256,4 @@ test.describe("view-harness / chat heads badge: a chat that asks", () => {
   });
 });
 // Reviewed 2026-11-30 against the Feed's context change (a sub row's Joe message, Joe-only fold, list markers): this spec's contract is unchanged.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

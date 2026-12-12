@@ -148,3 +148,4 @@ for (const vp of [{ name: "desktop", width: 900 }, { name: "phone", width: 390 }
     });
   });
 }
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

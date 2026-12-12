@@ -216,7 +216,7 @@ describe("Recap & dismiss", () => {
     expect(merged.querySelector(".fd-ctx").classList.contains("is-open")).toBe(false);
   });
 
-  it("offers a source draft as the one button a draft row has, its wording in the messages", async () => {
+  it("offers a source draft as one button that shows its card, its wording in the messages", async () => {
     const draft = { id: "dr1", topic: "CSV columns", brief: "", receipts: [], state: "needs-you", origin_session_id: "chat-1", origin_label: "", created_at: "", updated_at: "", seen_by_origin: true, variants: [] };
     const events = [
       userEvent("go"),
@@ -230,22 +230,14 @@ describe("Recap & dismiss", () => {
     (await press(pane)).resolve({ read: [{ title: "Ask for the columns", line: "The export misses two.", urgent: false, keys: [key] }], settled: [] });
     await until(() => expect(verdicts(pane)).toEqual(["Ask for the columns"]));
     const merged = card(pane, "Ask for the columns");
-    const buttons = [...merged.querySelectorAll('[data-act="fd-drafts"]')];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Open in Drafts"]);
+    const buttons = [...merged.querySelectorAll('[data-act="fd-dr-goto"]')];
+    expect(buttons.map((b) => [b.textContent, b.dataset.id])).toEqual([["Open the draft", "dr1"]]);
+    // No panel to open any more: nothing on the card asks for one.
+    expect(merged.querySelector('[data-act="fd-drafts"]')).toBeNull();
     expect(merged.textContent).not.toContain("Can you add the two columns?");
     expect(merged.querySelector("a.fd-link").getAttribute("href")).toBe("https://example.com/export");
     merged.querySelector(".fd-ctx-t").click();
     expect(merged.querySelector(".fd-o-text").textContent).toContain("Can you add the two columns?");
-
-    const opened = [];
-    const onOpen = (e) => opened.push(e.detail);
-    window.addEventListener("cc:open-draft", onOpen);
-    const { DRAFT_OPEN_EVENT } = await import("../src/shared/chat/chat-draft-card.ts");
-    window.addEventListener(DRAFT_OPEN_EVENT, onOpen);
-    buttons[0].click();
-    window.removeEventListener("cc:open-draft", onOpen);
-    window.removeEventListener(DRAFT_OPEN_EVENT, onOpen);
-    expect(opened).toEqual([{ id: "dr1" }]);
   });
 
   it("names who each draft goes to when a card holds several", () => {
@@ -254,7 +246,16 @@ describe("Recap & dismiss", () => {
     const [row] = buildFeed([], { dismissed: new Set(), restored: new Set(), recaps: cards }).live;
     const host = document.createElement("div");
     host.innerHTML = rowHtml(row, { sessionId: "chat-1", open: new Set(), ctxOpen: new Set(), ctx: new Map(), task: () => "", previews: [], now: 3, details: new Set(), inline: false });
-    expect([...host.querySelectorAll('[data-act="fd-drafts"]')].map((b) => [b.textContent, b.dataset.id])).toEqual([["Draft for Bruno", "dr1"], ["Draft for Ana", "dr2"]]);
+    expect([...host.querySelectorAll('[data-act="fd-dr-goto"]')].map((b) => [b.textContent, b.dataset.id])).toEqual([["Draft for Bruno", "dr1"], ["Draft for Ana", "dr2"]]);
+  });
+
+  it("gives a source draft with no id no button, since there is no card to show", () => {
+    const source = { key: "x", kind: "draft", tone: "primary", verdict: "Draft", text: "Hi", at: 1, writer: { id: null, name: "this chat", own: true }, draftId: null, draftBody: "Hi" };
+    const cards = [{ key: "recap:e", at: 2, title: "Reply", line: "", urgent: false, settled: false, covers: [], sources: [source] }];
+    const [row] = buildFeed([], { dismissed: new Set(), restored: new Set(), recaps: cards }).live;
+    const host = document.createElement("div");
+    host.innerHTML = rowHtml(row, { sessionId: "chat-1", open: new Set(), ctxOpen: new Set(), ctx: new Map(), task: () => "", previews: [], now: 3, details: new Set(), inline: false });
+    expect(host.querySelectorAll("[data-act='fd-dr-goto'], [data-act='fd-drafts']")).toHaveLength(0);
   });
 
   it("dismisses one card on its own", async () => {

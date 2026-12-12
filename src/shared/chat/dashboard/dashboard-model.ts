@@ -17,7 +17,7 @@ import type { ChatDetail } from "../chat-details";
 import { headlineOf, type MessageKind } from "../chat-message-kinds";
 import { isOwnMessage, isReport, messageKindOf, stepFinished, TURN_STATUS_TOOL, type DashboardPlan, type PlanStep } from "./plan-record";
 import { AUQ_SKIPPED_TEXT, extractAuqAnswerText, stripAuqAnswerBlock, stripAuqExtraBlock } from "../chat-event-to-message";
-import type { PreviewMeta } from "../../../types/ipc.generated";
+import type { PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 import { buildAnswerItems, isLivePending, plainUserText, toMs, type AnswerItem, type AnswerSide } from "./answers-model";
 import type { FeedCandidate, FeedMarks, FeedState, FeedWriter } from "./feed-model";
 import { feedStateOf } from "./topic-feed";
@@ -28,6 +28,7 @@ import type { ChatKind } from "../chat-kinds";
 import { derivePicks, type PicksSide, type PicksState } from "./picks-model";
 import { deriveTestProgress, type TestProgressSide, type TestProgressState } from "./test-progress-model";
 import { changedFiles, extractFiles, extractLinks, type ChangedFile, type FileItem, type LinkItem } from "./links-model";
+import { rodgeCandidates } from "./rodge-drafts-model";
 import { buildDraftsState, type DraftsState, type DraftStoreSide } from "./drafts-model";
 import { cardQuestionTexts, findOpenCardForPrompt } from "../question-texts";
 import { SUBCARD_TOOL, subCardRow, type SubCardEntry } from "../subchat-cards";
@@ -72,6 +73,8 @@ export interface DashboardInput {
   ended?: boolean;
   /** The drafts store, once read (drafts-model.ts). */
   draftStore?: DraftStoreSide;
+  /** rodge's waiting Gmail drafts as pointer rows, once read (rodge-drafts-model.ts); empty while rodge is closed or signed out. */
+  rodgeDrafts?: readonly RodgeDraftPointer[];
   /** Joe's per-section overrides (Settings > Chat defaults), by zone id. */
   sections?: Readonly<Record<string, boolean>>;
   /** The question card open by the message box for this chat, if any: the Plan card's
@@ -833,7 +836,7 @@ export function draftRows(input: DashboardInput): DraftsState | null {
   const names = new Map<string, string>();
   for (const c of input.subCards ?? []) if (c.sub_id && c.sub_name) names.set(c.sub_id, c.sub_name);
   for (const s of input.subs ?? []) if (s.name) names.set(s.id, s.name);
-  return buildDraftsState(input.messages, input.draftStore, names);
+  return buildDraftsState(input.messages, input.draftStore, names, input.now);
 }
 
 /** A message's drill-down bodies, as the one field a Feed candidate carries them in (nothing when it has none). */
@@ -975,7 +978,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
       const i = id ? lastIndexWhere(msgs, (m) => m.kind === "draft" && m.draftId === id) : -1;
       return { at: i >= 0 ? rowMs(msgs[i]!) : 0, order: i };
     };
-    for (const [list, cleared] of [[drafts.toSend, null], [drafts.copied, "Copied"]] as const) {
+    for (const [list, cleared] of [[drafts.toSend, null], [drafts.copied, "Copied"], [drafts.older, "Older"], [drafts.archived, "Archived"]] as const) {
       for (const d of list) {
         cands.push({
           key: `draft:${d.key}`, kind: "draft", tone: "primary", verdict: d.topic || "Draft", text: d.recipient ? `For ${d.recipient}. ${d.body}` : d.body,
@@ -986,6 +989,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
     }
   }
 
+  cands.push(...rodgeCandidates(input.rodgeDrafts));
   return cands;
 }
 

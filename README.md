@@ -91,7 +91,7 @@ Windows and Apple Silicon macOS are the released platforms. Intel macOS and Linu
   </tr>
   <tr>
     <td valign="top"><h3>🖼️ Live previews</h3>Claude renders mockups, charts and diagrams in a panel beside the chat instead of describing them.</td>
-    <td valign="top"><h3>📝 Drafts panel</h3>A Slack reply or an email Claude writes for you lands in Drafts, ready to edit and copy.</td>
+    <td valign="top"><h3>📝 Drafts as cards</h3>A Slack reply or an email Claude writes for you lands in your Feed as a card you edit in place, copy and mark sent.</td>
   </tr>
 </table>
 

@@ -3,7 +3,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 
 vi.mock("../src/views/sessions/fab-dial.css", () => ({}));
 vi.mock("../src/views/sessions/todos-panel", () => ({ mountTodosPanel: () => ({ setSessionScope() {}, destroy() {} }) }));
-vi.mock("../src/views/sessions/drafts-panel", () => ({ mountDraftsPanel: () => ({ setSessionScope() {}, destroy() {} }) }));
 const backlogRoots = vi.hoisted(() => []);
 vi.mock("../src/views/sessions/backlog-panel/backlog-panel", () => ({
   mountBacklogPanel: (root) => {
@@ -52,8 +51,9 @@ describe("fab dial survives a pane rebuild", () => {
 
     fab.reattach();
     expect(pane.querySelector(".fab-dial-host")).not.toBeNull();
-    // Drafts, Todos (the project's), Code, Preview; none of Joe's own list.
-    expect(pane.querySelectorAll("[data-dial]").length).toBe(4);
+    // Todos (the project's), Code, Preview; none of Joe's own list, and no Drafts: a draft is a card in the Feed.
+    expect(pane.querySelectorAll("[data-dial]").length).toBe(3);
+    expect(pane.querySelector("[data-dial='drafts']")).toBeNull();
   });
 
   it("stays gone when no session is scoped", () => {

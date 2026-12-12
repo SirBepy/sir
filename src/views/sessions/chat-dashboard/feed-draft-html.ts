@@ -5,8 +5,10 @@
 // (feed-draft-card.ts owns that box: the markup here only names where it goes); sent, it says so and keeps
 // one way back.
 //
-// A row whose draft the store has not been read for yet (or no longer holds) draws the old way: the words it
-// carries and the one button into the Drafts panel.
+// A row whose draft the store has not been read for yet (or no longer holds) draws the words it carries and no
+// button: the next read of the store gives it its buttons, and a button that went nowhere would be a dead click.
+// One of rodge's waiting Gmail drafts (a row with `rodgeId`) draws one line and an Open button; opened, an empty
+// `.fd-dr-rodge` node that feed-rodge-draft.ts fills with rodge's editor.
 
 import { escapeHtml } from "../../../shared/escape-html";
 import { localTime } from "../../../shared/formatters";
@@ -48,10 +50,13 @@ export function draftSentMetaHtml(card: DraftCard | null): string {
 export function draftBodyHtml(row: FeedRow, card: DraftCard | null, open: boolean, plain: (md: string) => string): string {
   if (!card) {
     const who = row.draftRecipient ? `<div class="fd-dr-for"><span class="fd-dr-who">For <b>${escapeHtml(row.draftRecipient)}</b></span></div>` : "";
+    if (row.rodgeId) {
+      const line = `<div class="fd-dr-text">${escapeHtml(plain(row.text))}</div>`;
+      if (open) return who + `<div class="fd-dr-rodge" data-rodge-id="${escapeHtml(row.rodgeId)}"></div>`;
+      return who + line + `<div class="fd-dr-acts">${btn("fd-dr-open", "ph-pencil-simple", "Open", "Read it and edit it here", " to edit")}</div>`;
+    }
     const text = plain(row.draftBody ?? "");
-    const words = text ? `<div class="fd-dr-text">${escapeHtml(text)}</div>` : "";
-    const go = `<button type="button" class="fd-open-drafts" data-act="fd-drafts" data-id="${escapeHtml(row.draftId ?? "")}"><i class="ph ph-arrow-square-out"></i>Open in Drafts</button>`;
-    return who + words + go;
+    return who + (text ? `<div class="fd-dr-text">${escapeHtml(text)}</div>` : "");
   }
   const head = forHtml(card);
   const text = `<div class="fd-dr-text">${escapeHtml(plain(card.body))}</div>`;
@@ -87,12 +92,11 @@ const MARKS = [
   { cmd: "insertOrderedList", icon: "ph-list-numbers", title: "Numbered" },
 ] as const;
 
-/** The bar over the opened card's wording: the version, Copy, Mark sent, Archive and the way into the Drafts panel. */
+/** The bar over the opened card's wording: the version, Copy, Mark sent and Archive. */
 export function draftBarHtml(card: DraftCard, listOpen: boolean): string {
   return `<div class="fd-dr-bar"><span class="fd-dr-vwrap">${versionPickerHtml(card, listOpen)}</span><span class="fd-dr-grow"></span>`
     + `${btn("fd-dr-copy", "ph-copy", "Copy", "Copy it and mark it sent")}${btn("fd-dr-sent", "ph-paper-plane-tilt", "Mark sent", "Mark it sent without copying")}`
-    + `<button type="button" class="fd-dr-ico" data-act="fd-dr-archive" title="Archive: put it away without sending" aria-label="Archive"><i class="ph ph-archive"></i></button>`
-    + `<button type="button" class="fd-dr-ico" data-act="fd-drafts" data-id="${escapeHtml(card.draft.id)}" title="Open in the Drafts panel" aria-label="Open in Drafts"><i class="ph ph-arrow-square-out"></i></button></div>`;
+    + `<button type="button" class="fd-dr-ico" data-act="fd-dr-archive" title="Archive: put it away without sending" aria-label="Archive"><i class="ph ph-archive"></i></button></div>`;
 }
 
 /** The format row under the wording. */

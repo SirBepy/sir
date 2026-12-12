@@ -41,37 +41,36 @@ After each poll, `Poller::dive_step` (`dive/step.rs`) does, in order: end dives 
 - **What stays open by design**: the read tools take any query, so a steered worker can still put other mail's content into the draft body. The draft goes only to the latest sender and Joe reads it before sending; the daemon cannot judge the body. The dive's door closes when the dive ends or its task is dropped (`DoorGuard`).
 - **No mail text is kept**: the child's stdout and stderr are read and thrown away (only the result line's error flag is read); logs carry ids and fixed words only.
 
-## rodge drafts in the Drafts panel
+## rodge drafts in the Feed
 
-Joe's mail drafts live in rodge, and the text of each lives in his Gmail Drafts. The Drafts panel shows them as **pointer rows** and reads the text **live, only when a row is opened**. Design decided 2026-12-11 (Joe: "i need to ultimately be able to do it just from conductor if i want to"). Send is the last section.
+Joe's mail drafts live in rodge, and the text of each lives in his Gmail Drafts. The Feed shows each as a **card** built from a pointer row (the Drafts panel that used to list them was removed in round 10 of the topic cards, 2026-12-12; Joe chose that rodge drafts become Feed cards) and reads the text **live, only when a row is opened**. Design decided 2026-12-11 (Joe: "i need to ultimately be able to do it just from conductor if i want to"). Send is the last section.
 
 ### Flow
 
-1. The panel's `refresh()` calls the `rodge_drafts_list` RPC. The daemon asks rodge's `list_drafts` tool (scope `drafts.write`) and returns rows: id, kind (`reply` or `new`), inbox, created time, and for a reply the conversation's subject and the sender. A new mail has neither until opened. Rodge keeps no draft text, so the list cannot carry any.
+1. The dashboard's `loadRodge` (through `rodge-list.ts`, shared by every chat window) calls the `rodge_drafts_list` RPC on mount and when the window gets its focus back. The daemon asks rodge's `list_drafts` tool (scope `drafts.write`) and returns rows: id, kind (`reply` or `new`), inbox, created time, and for a reply the conversation's subject and the sender. A new mail has neither until opened. Rodge keeps no draft text, so the list cannot carry any.
 2. Opening a row calls `rodge_draft_read` (rodge's `read_draft`, which reads Gmail live): To, Cc, subject, text, `lossy`. The result lives in the open card's DOM only.
 3. Save, Ctrl+S or Back calls `rodge_draft_update` (rodge's `update_draft`, text only) and then reads the draft again, so the card shows what Gmail now holds. A draft rodge marks `lossy` (formatting only Gmail can keep) is read-only here.
 
 ### Rules
 
-- **Never stored.** No file, setting, cache, log line or event carries a subject, sender or text. The panel keeps the pointer rows in memory for the open panel and the card's text in its DOM; closing drops both.
-- **Untrusted text.** Everything rodge returns came from mail or from a model. Rows go through `escapeHtml`; the card sets the text as a textarea `value` and recipients and subject through `escapeHtml`. Never `innerHTML` a rodge string, never render it as markdown. `drafts-rodge.view.spec.ts` pins this with a hostile `<img onerror>` body.
+- **Never stored.** No file, setting, cache, log line or event carries a subject, sender or text. The dashboard keeps the pointer rows in memory and the card's text in its DOM; closing the card drops the text.
+- **Untrusted text.** Everything rodge returns came from mail or from a model. Rows go through `escapeHtml`; the card sets the text as a textarea `value` and recipients and subject through `escapeHtml`. Never `innerHTML` a rodge string, never render it as markdown. `chat-dashboard-feed-rodge.view.spec.ts` pins this with a hostile `<img onerror>` body.
 - **The daemon checks the shape.** `parse_list` and `parse_detail` check every field (a uuid id, kind `reply`/`new`, string lengths, `lossy` a bool); a bad row is dropped, a wrong shape fails the call. A failure is a fixed sentence (`FetchError`'s Display), never rodge's own words.
-- **One door to rodge.** All calls go through `triage_link::client::call_tool`: loopback address only, every resolved address pinned, no redirect, no proxy, the bearer from the Settings sign-in for exactly `Settings.triage_link.rodge_url`. The panel needs only `triage_link.kill_switch` to be off, not `enabled` (that gates the poll); a dev or test daemon (any instance suffix) makes no call, so it cannot rotate Joe's refresh token.
+- **One door to rodge.** All calls go through `triage_link::client::call_tool`: loopback address only, every resolved address pinned, no redirect, no proxy, the bearer from the Settings sign-in for exactly `Settings.triage_link.rodge_url`. The Feed needs only `triage_link.kill_switch` to be off, not `enabled` (that gates the poll); a dev or test daemon (any instance suffix) makes no call, so it cannot rotate Joe's refresh token.
 - **Desktop pipe only.** The three methods have no `TRANSPORT_TABLE` row, so a phone or peer machine cannot read draft text through the daemon.
-- **A closed or signed-out rodge shows nothing** in the panel; an answer rodge got wrong shows one quiet line.
-- The panel's count (the Drafts icon on the split strip) includes rodge's waiting drafts.
+- **A closed or signed-out rodge shows no cards** (an open card with typed words stays until it is closed); the panel's quiet line for an answer rodge got wrong is not built.
 
 ### Not built
 
 Discard, new draft, a live refresh event (the list reloads on open, window focus and after a save), phone access.
 
-## Send from the Drafts panel
+## Send from a rodge card in the Feed
 
-Decided 2026-12-11 (Joe's cards). Rule of rodge's `2026-11-10-send-from-rodge-design.md` stays true: no MCP tool, chat or job can send mail. A send is Joe's click in this panel, through a credential no chat can hold. Rodge side: `2026-12-11-send-key-design.md` in the rodge repo.
+Decided 2026-12-11 (Joe's cards). Rule of rodge's `2026-11-10-send-from-rodge-design.md` stays true: no MCP tool, chat or job can send mail. A send is Joe's click in this card, through a credential no chat can hold. Rodge side: `2026-12-11-send-key-design.md` in the rodge repo.
 
 - **The send key** is made by Joe in rodge's web app (Connected apps, "Sending from your desktop app", "Make a send key"), shown once, pasted into the review step once. It is a rodge grant whose only scope `drafts.send` the MCP consent page can never offer, so it is not an MCP token and `/mcp` refuses it. It lives in `<data_dir>/rodge-send-key.json` (`methods/rodge_send.rs`), never in `settings.json`, never logged, never returned to the webview (`rodge_send_key_state` answers only `present`). Residual risk: any process running as Joe can read that file; an OS keychain is the next step.
-- **Flow.** The opened card's Send saves typed words first, then `drafts-rodge-send.ts` shows the whole mail (From, To, Cc, subject, file names, all the text) with "Send now" disabled for 1 s. Confirming starts a **30 s hold in the page** (`SEND_HOLD_MS`): "Sending in N s" with Undo, and nothing has gone to rodge. Undo, Back, closing the card or panel, or the app, cancels it; a hold that wakes 5 s or more past its end (the PC slept) is cancelled, not sent. Only when the hold ends does the page call `rodge_draft_send`.
+- **Flow.** The opened card's Send saves typed words first, then `drafts-rodge-send.ts` shows the whole mail (From, To, Cc, subject, file names, all the text) with "Send now" disabled for 1 s. Confirming starts a **30 s hold in the page** (`SEND_HOLD_MS`): "Sending in N s" with Undo, and nothing has gone to rodge. Undo, Back, closing the card, or the app, cancels it; a hold that wakes 5 s or more past its end (the PC slept) is cancelled, not sent. Only when the hold ends does the page call `rodge_draft_send`.
 - **The digest.** `rodge_draft_read` returns `digest` beside the fields it parsed (`triage_link/draft_digest.rs`, same bytes as rodge's `send/digest.ts`, shared test vectors in both repos). A send passes the id and that digest back; rodge reads the draft again and refuses `send_changed` if it is not that mail, so a draft a chat edited during the hold never leaves unseen. The page never builds a digest and never sees the key.
 - **Daemon call.** `rodge_draft_send` POSTs `/send/drafts/:id` to the origin of `triage_link.rodge_url` through `client::pinned_client` (loopback only, no proxy, no redirect). Failures are fixed sentences (`SendError`); only a refusal that happened before Gmail was asked says "Nothing was sent", and a request that went out with no usable answer says the mail may have left and to check Sent (never an automatic retry). A dev or test daemon (`CC_DAEMON_INSTANCE`) and the kill switch refuse. Desktop pipe only: no `TRANSPORT_TABLE` row for `rodge_draft_send` or `rodge_send_key_*`.
-- **Hostile text.** Mail text only reaches the page as `textContent` or a textarea value and nothing in it is read by the send path (`drafts-rodge.view.spec.ts`). Rodge is the idempotency, audit and rate limit (20 an hour) layer.
+- **Hostile text.** Mail text only reaches the page as `textContent` or a textarea value and nothing in it is read by the send path (`chat-dashboard-feed-rodge.view.spec.ts`). Rodge is the idempotency, audit and rate limit (20 an hour) layer.
 - **Real sends** are never tested except on a card-approved message to Joe's own address.

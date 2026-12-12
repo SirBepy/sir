@@ -248,3 +248,4 @@ test.describe("Feed detail rail", () => {
 // Reviewed for the Feed card menu on a right click (round 7 follow-up): this spec passes unchanged.
 // Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.
 // Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

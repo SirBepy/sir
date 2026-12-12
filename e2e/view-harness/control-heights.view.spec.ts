@@ -33,7 +33,7 @@
 // Reviewed 2026-11-05: quiet daemon cards (a checkup yields, no dot), the mode-set nudge, the draft header dressing, the statusbar model sync and the sub-aware /close chip touch permission-modal and the sessions chrome; this spec's contract is unchanged and it passes.
 // Reviewed 2026-11-05: project-settings.css gained one rule, .ps-group-title (a heading line for the new Subchats group); no control height or the controls this spec measures changed, and it passed after the change.
 // Reviewed 2026-11-05: permission-modal/gating.ts and index.ts gained hydrateSubchatsOn/isSubchatsOn/setSubchatsOn (the Use subchats toggle's in-memory state, hydrated at install time) - additive; the harness's unmocked list_subchats_on rejection is caught inside the hydrate, no change to this spec's contract.
-// asserts: src/styles/tokens.css, src/styles/base.css, src/styles/inputs.css, src/styles/color-picker.css, src/styles/settings-sections.css, src/views/sessions/project-picker.css, src/views/sessions/worktree-picker.css, src/views/sessions/sessions.css, src/shared/chat/composer.css, src/shared/chat/file-surface.css, src/views/sessions/drafts-panel.css, src/views/sessions/code-mode/code-mode-shell.css, src/views/sessions/code-mode/code-mode-explorer.css, src/views/sessions/code-mode/code-mode-tabs.css, src/views/sessions/project-dashboard/pd-cards.css, src/views/sessions/project-dashboard/pd-dashboard.css, src/views/sessions/project-dashboard/project-config/project-settings.css, src/shared/confirm.css, src/views/sessions/code-mode/code-mode-commits.css, src/views/sessions/code-mode/branch-switcher.css, src/shared/change-character-modal.css, src/styles/hook-modal.css, src/views/sessions/permission-modal-track.css, src/views/sessions/permission-modal-summary.css, src/shared/modal.css, src/shared/settings-popup.css
+// asserts: src/styles/tokens.css, src/styles/base.css, src/styles/inputs.css, src/styles/color-picker.css, src/styles/settings-sections.css, src/views/sessions/project-picker.css, src/views/sessions/worktree-picker.css, src/views/sessions/sessions.css, src/shared/chat/composer.css, src/shared/chat/file-surface.css, src/views/sessions/code-mode/code-mode-shell.css, src/views/sessions/code-mode/code-mode-explorer.css, src/views/sessions/code-mode/code-mode-tabs.css, src/views/sessions/project-dashboard/pd-cards.css, src/views/sessions/project-dashboard/pd-dashboard.css, src/views/sessions/project-dashboard/project-config/project-settings.css, src/shared/confirm.css, src/views/sessions/code-mode/code-mode-commits.css, src/views/sessions/code-mode/branch-switcher.css, src/shared/change-character-modal.css, src/styles/hook-modal.css, src/views/sessions/permission-modal-track.css, src/views/sessions/permission-modal-summary.css, src/shared/modal.css, src/shared/settings-popup.css
 // Rechecked with the project Browser setting (2026-12-08): this contract is unchanged.
 import { expect, test, type Page } from "@playwright/test";
 import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
@@ -89,8 +89,6 @@ const EXEMPT = [
   // template), so only a narrow desktop window shows them; they sit in a tab bar like the segmented switches above.
   // Scoped to that page: a tab or Add row anywhere else is still measured.
   ".view-settings-models-providers button.mp-tab",
-  // The Drafts panel's person row: a 30px avatar beside a name over a caption, the same two-line shape.
-  "button.dr-person",
   // The character picker's tile: a 52px portrait over a name in a grid of cards, an avatar tile and not a control in a row.
   "button.cc-char-card",
   // The review step's answer rows: the question over its chosen answer, a two-line row that happens to be a <button>.
@@ -287,69 +285,6 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
       expect(summarise(search.bad)).toEqual([]);
     });
 
-    // The Drafts panel is a list of cards that opens into an editor with version and recipient controls.
-    test("drafts panel: list, then an opened draft with its editor controls", async ({ page }) => {
-      page.setDefaultTimeout(15_000);
-      const now = new Date().toISOString();
-      const ver = (n: number, body: string) => ({ n, body, author: "ai", note: "pass", created_at: "2026-08-26T08:00:00Z" });
-      const draft = {
-        id: "aaaaaaaa-1111-4111-8111-111111111111", topic: "Sprint slip heads-up", brief: "Tell Bruno it is late.",
-        receipts: [{ claim: "refreshToken()", source: "src/auth/session.ts:88" }],
-        variants: [
-          { recipient: "Bruno", handle_n: 2, current: 2, versions: [ver(1, "Hey Bruno, late."), ver(2, "Hey Bruno - slips.")] },
-          { recipient: "Ana", handle_n: 1, current: 1, versions: [ver(1, "Hi Ana, a few more days.")] },
-        ],
-        state: "needs-you", origin_session_id: "sess-A", origin_label: "auth-work", created_at: now, updated_at: now, seen_by_origin: true,
-      };
-      // A sent ticket comment: a Linear variant makes the tab strip appear, a sent draft is the line the eye reveals,
-      // and Joe's own version of it is what offers Check & learn.
-      const sent = {
-        ...draft, id: "bbbbbbbb-2222-4222-8222-222222222222", topic: "REV-7345 rollout note", state: "copied",
-        variants: [{ recipient: "Ana", platform: "Linear", handle_n: 1, current: 2, versions: [ver(1, "Rollout starts Monday."), { ...ver(2, "Rollout starts Monday, flag on."), author: "user" }] }],
-      };
-      await mountView(page, { invoke: { ...INVOKE, list_slash_commands: [], list_message_drafts: { drafts: [draft, sent] } } });
-      await page.evaluate(async () => {
-        const host = document.createElement("div");
-        host.id = "drafts-spec-host";
-        host.style.cssText = "position:fixed;top:40px;left:0;width:min(400px,100vw);height:520px;z-index:1;display:flex;background:var(--color-background)";
-        document.body.appendChild(host);
-        const mod = await import("/views/sessions/drafts-panel.ts");
-        mod.mountDraftsPanel(host).setSessionScope("sess-A");
-      });
-      const panel = page.locator("#drafts-spec-host.drafts-panel");
-      await panel.locator(".dr-card").first().waitFor();
-      const list = await offenders(page);
-      expect(summarise(list.bad)).toEqual([]);
-      await panel.locator(".dr-tab").first().waitFor();
-      await panel.locator(".dr-eye").first().click();
-      await panel.locator(".dr-tab").nth(1).click();
-      await panel.locator("[data-ticket]").first().click();
-      await panel.locator(".dr-line").first().waitFor();
-      const tracker = await offenders(page);
-      expect(summarise(tracker.bad)).toEqual([]);
-      await panel.locator(".dr-line").first().click();
-      // Both learn buttons: the offenders sweep below measures them.
-      await panel.locator("[data-learn-archive]").waitFor();
-      const learn = await offenders(page);
-      expect(summarise(learn.bad)).toEqual([]);
-      await panel.locator("[data-back]").click();
-      await panel.locator("[data-list]").click();
-      await panel.locator(".dr-tab").first().click();
-      await panel.locator(".dr-card").first().click();
-      await panel.locator(".dr-body").waitFor();
-      const opened = await offenders(page);
-      expect(summarise(opened.bad)).toEqual([]);
-      // The formatting bar slides in only while the body has focus.
-      await panel.locator(".dr-body").focus();
-      await page.waitForTimeout(400);
-      const editing = await offenders(page);
-      expect(summarise(editing.bad)).toEqual([]);
-      await panel.locator(".dr-ver-btn").click();
-      await panel.locator(".dr-ver-list").waitFor();
-      const versions = await offenders(page);
-      expect(summarise(versions.bad)).toEqual([]);
-    });
-
     // The in-app confirm every destructive action goes through: two buttons, nothing else.
     test("confirm dialog: both buttons are full controls", async ({ page }) => {
       page.setDefaultTimeout(15_000);
@@ -528,5 +463,4 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
   });
 }
 
-// Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).
-// Checked against drafts-panel.css additions for the rodge Send flow (.dr-sf-*): contract unchanged.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

@@ -261,8 +261,7 @@ A draft Claude wrote for Joe to send elsewhere (a Slack reply, an email, a ticke
 several people gets one row per wording). `shared/chat/dashboard/drafts-model.ts` (`draftRows`) reads
 the chat's draft rows plus the store through `list_message_drafts`, re-read on
 `message-drafts-changed`, and the row reuses the transcript's `renderDraftCardHtml`. Copy marks the
-draft copied; the row's Open in Drafts button opens the Drafts panel, which stays the one editor
-(Joe's pick: no second editor inside the dashboard). A dropped, archived or deleted draft leaves the
+draft copied. (Superseded 2026-12-12: the Drafts panel is gone and the card is the editor, rounds 9 and 10 of the topic cards.) A dropped, archived or deleted draft leaves the
 Feed. The separate Drafts card, its "N copied" fold, its Settings switch (`SECTION_DEFAULTS.drafts`)
 and the `from` label are gone. Ruled out: editing inside the dashboard, dropping copied drafts off
 the dashboard.

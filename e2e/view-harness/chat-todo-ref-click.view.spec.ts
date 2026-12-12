@@ -97,3 +97,4 @@ test("an id with no todo opens the panel and says so quietly instead of failing"
   await expect(page.locator(".bl-error")).toContainText("pc-9999 is not in this project's backlog");
   expect(errors).toEqual([]);
 });
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

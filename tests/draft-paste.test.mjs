@@ -117,21 +117,27 @@ describe("a pasted draft reopened", () => {
   });
 });
 
-describe("DraftsEditor paste", () => {
+// The Feed's opened draft card is the only editor of a draft (the old Drafts side panel is gone).
+describe("draft card paste", () => {
   async function mountEditor(body) {
-    const { DraftsEditor } = await import("../src/views/sessions/drafts-editor.ts");
+    const { FeedDrafts } = await import("../src/views/sessions/chat-dashboard/feed-draft-card.ts");
+    const { draftCardOf, draftsById } = await import("../src/shared/chat/dashboard/draft-card-model.ts");
     document.body.innerHTML = "";
     invokeMock.mockClear();
     const root = document.createElement("div");
+    root.innerHTML = `<div class="fd-item" data-fd-item="draft:d1|Bruno"><div class="fd-row"><div class="fd-dr-ed"></div></div></div>`;
     document.body.appendChild(root);
     const draft = {
-      id: "d1",
-      topic: "Release",
-      variants: [{ recipient: "Bruno", handle_n: 1, current: 1, versions: [{ n: 1, body, author: "ai", note: "" }] }],
-      state: "needs-you",
-      origin_session_id: "origin",
+      id: "d1", topic: "Release", brief: "", receipts: [], state: "needs-you", origin_session_id: "origin", origin_label: "",
+      created_at: "", updated_at: "2026-12-12T16:32:00Z", seen_by_origin: true,
+      variants: [{ recipient: "Bruno", handle_n: 1, current: 1, versions: [{ n: 1, body, author: "ai", note: "", created_at: "" }], person: null, platform: "Slack", sent: false }],
     };
-    const editor = new DraftsEditor(root, draft, { sessionId: "here", onBack() {}, onChanged() {} });
+    const editor = new FeedDrafts({
+      sessionId: () => "here",
+      card: () => draftCardOf({ key: "draft:d1|Bruno", draftId: "d1" }, draftsById([draft])),
+      changed() {},
+    });
+    editor.sync(root);
     return { root, editor };
   }
 
@@ -144,7 +150,7 @@ describe("DraftsEditor paste", () => {
 
   it("inserts the cleaned form of rich clipboard content and saves it", async () => {
     const { root, editor } = await mountEditor("old");
-    const body = root.querySelector(".dr-body");
+    const body = root.querySelector(".fd-dr-body");
     const range = document.createRange();
     range.selectNodeContents(body);
     window.getSelection().removeAllRanges();
@@ -153,18 +159,18 @@ describe("DraftsEditor paste", () => {
     const ev = paste(body, { "text/html": SLACK, "text/plain": "plain" });
     expect(ev.defaultPrevented).toBe(true);
     expect(body.innerHTML).not.toMatch(/style=|<img/);
-    editor.flush();
+    editor.flushAll();
     expect(invokeMock).toHaveBeenCalledWith("set_draft_body", expect.objectContaining({ body: SLACK_MD }));
   });
 
   it("leaves a plain-text paste to the browser", async () => {
     const { root } = await mountEditor("old");
-    expect(paste(root.querySelector(".dr-body"), { "text/plain": "plain" }).defaultPrevented).toBe(false);
+    expect(paste(root.querySelector(".fd-dr-body"), { "text/plain": "plain" }).defaultPrevented).toBe(false);
   });
 
   it("saves nothing for a draft that was only opened, however its markdown is spelled", async () => {
     const { editor } = await mountEditor("*soft*\nsecond line\n\n* one\n* two");
-    editor.flush();
+    editor.flushAll();
     expect(invokeMock).not.toHaveBeenCalledWith("set_draft_body", expect.anything());
   });
 });

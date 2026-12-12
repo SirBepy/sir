@@ -43,7 +43,7 @@ export function isPrPreviewTool(tool: string): boolean {
 }
 
 // Outbound message draft. Same live/scrollback drift guard as the two above:
-// one predicate, both paths. The Drafts panel is still the editing surface -
+// one predicate, both paths. The Feed card is the editing surface -
 // the inline card is a read/copy view of the same store row.
 export const MCP_WRITE_DRAFT_TOOL = "mcp__cc_conductor__write_draft";
 

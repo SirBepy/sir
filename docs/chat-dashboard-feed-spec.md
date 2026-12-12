@@ -35,7 +35,7 @@ Content:
 - Below it ONE text (the message's text): two lines while closed, all of it once open. Every row starts closed. Click toggles.
 - A pending hand-off shows a spinner next to its time and cannot be dismissed while live. It is labelled Checking.
 - The time sits at the row's right edge. Hover or keyboard focus fades it out and shows Reply and x in its place, so the hidden buttons keep no space (2026-12-04); a clicked row's time comes back when the pointer leaves. On touch both show beside the time, and so does a dismissed row's restore arrow. Keyboard on a focused row: R replies, Delete dismisses.
-- A draft row carries Open in Drafts (opens the sidemenu Drafts panel; the Drafts card is gone).
+- A draft row is a question card that is edited where it stands (the Drafts panel and its Open in Drafts button are gone, round 10 of the topic cards; docs/architecture/chat-dashboard.md).
 - A preview row draws the page that chat wants Joe to see as a miniature; a click opens it in the preview panel.
 - One row per turn. Earlier sends of the same turn fold into the row as "+N earlier from this turn". A sub's blocker waiting on Joe never folds: each keeps its own row.
 - Newest row on top. Day dividers appear once the rows span days.
@@ -52,7 +52,7 @@ Content:
 | do_this | amber | Joe writes to the chat |
 | a sub's do_this or correction, a sub's finish with a your_move row (2026-12-10) | amber, or grey for a correction | Joe dismisses it, and only he: a sub's word never leaves unseen |
 | a sub's finish with only not_done rows (2026-12-10) | grey | Joe dismisses it, or a newer finish of the same sub replaces it |
-| write_draft | blue, Open in Drafts | the draft is copied, posted, dropped, archived or deleted |
+| write_draft | blue, Open to edit | the draft is copied, posted, dropped, archived or deleted |
 | artifact with a preview slug | blue, miniature | Joe opens it, or a newer preview row lands |
 | report, call, discovery, correction, other artifacts, once their turn closed | green for a report, otherwise grey | Joe writes after it, or a newer one lands |
 
@@ -68,7 +68,7 @@ Rules: replying to a row clears it. A row never leaves while the pointer or keyb
 - Undo: Ctrl+Z restores the last dismiss, from an in-memory stack of 20, only outside text fields or when the message box is empty. There is NO Undo button.
 - Eye toggle in the header: at rest it is eye-slash and dismissed rows are hidden; clicked, dismissed rows fold back in, muted, with their reason. It replaces the old All / Not dismissed dropdown and the History list.
 - Recap & dismiss (2026-12-07; **since 2026-12-08 the recap is Feed cards, not a pop-up**, Joe: "now once I close this I basically lose the entire recap and I can't act on each individual thing one at a time"): a header button, always visible on desktop and phone, dimmed when no row can be dismissed or while a recap is being read. It reads the rows Dismiss all took (at most 200) and puts one merged card per subject in their place. **The rows leave only once the cards exist**: the wait is the Feed's first item, and closing it or a failed read (with Try again) dismisses nothing. Looking at another chat meanwhile does not cancel it; the cards land in their own chat. A row's own x dismisses with no recap.
-- A recap card is a Feed row (kind `recap`): title, one line, one button into the Drafts panel per draft (the button a draft row has; with several, each names who it goes to, and Copy is in the panel), their preview pages and up to 3 web links, and an "N messages" fold with the originals and their detail links, reachable from the closed card. Reply goes to the one chat that wrote all of them, else this chat. x dismisses that card alone. A later recap merges a standing card with what arrived since. One Ctrl+Z undoes the whole recap.
+- A recap card is a Feed row (kind `recap`): title, one line, one button per draft that shows that draft's card in the Feed (with several, each names who it goes to), their preview pages and up to 3 web links, and an "N messages" fold with the originals and their detail links, reachable from the closed card. Reply goes to the one chat that wrote all of them, else this chat. x dismisses that card alone. A later recap merges a standing card with what arrived since. One Ctrl+Z undoes the whole recap.
 - The recap itself (`daemon/methods/feed_recap.rs`): strict, only what Joe has not dealt with plus anything risky he did not react to, judged against what he said and the question cards he answered since. What he already dealt with is recapped too, grouped by subject: those cards go straight behind the eye with the reason "Dealt with". A message a card covers is not listed behind the eye a second time.
 - `unreadAnswerCount` (the chat-head number) counts answers that are not dismissed. In `answers-model.ts`, `seenAt` becomes the answer's auto-clear, and `answers_rewrite_question` is no longer called.
 

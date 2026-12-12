@@ -22,9 +22,9 @@ vi.mock("../src/shared/events", () => ({
   },
 }));
 
-const stubPanel = () => ({ setSessionScope() {}, setCwd() {}, refresh() {}, destroy() {}, openDraft() {} });
+const stubPanel = () => ({ setSessionScope() {}, setCwd() {}, refresh() {}, destroy() {} });
 vi.mock("../src/views/sessions/todos-panel", () => ({ mountTodosPanel: stubPanel }));
-vi.mock("../src/views/sessions/drafts-panel", () => ({ mountDraftsPanel: stubPanel }));
+vi.mock("../src/views/sessions/backlog-panel/backlog-panel", () => ({ mountBacklogPanel: stubPanel }));
 
 const { PaneWindows } = await import("../src/views/sessions/pane-windows/manager.ts");
 const { mountPreviewWindowShell } = await import("../src/views/sessions/rail-panel.ts");
@@ -43,16 +43,16 @@ function mountPane() {
 
 const previewWindow = (layer) => layer.querySelector('.pw-window[data-active="preview"]');
 
-/** Drafts and Preview start in separate windows by default (Joe, 2026-10-19:
- *  Drafts snaps bottom-right, Todos/Preview dock right, each solo). The
+/** Backlog and Preview start in separate windows by default (Joe, 2026-10-19:
+ *  every panel docks right, each solo). The
  *  "busy elsewhere" dot only has a tab strip to render on once a window
  *  holds more than one tab, so these tests seed a layout as if the user had
- *  already dragged Drafts and Preview into one shared window - the exact
+ *  already dragged Backlog and Preview into one shared window - the exact
  *  on-disk shape `rememberLayout` would have written for that drag. */
-function seedMergedDraftsPreview(sessionId) {
+function seedMergedBacklogPreview(sessionId) {
   const layout = {
     windows: [
-      { id: "w-shared", tabs: ["drafts", "preview"], active: "drafts", placement: { kind: "float", rect: null }, open: false },
+      { id: "w-shared", tabs: ["backlog", "preview"], active: "backlog", placement: { kind: "float", rect: null }, open: false },
       { id: "w-todos", tabs: ["todos"], active: "todos", placement: { kind: "dock", side: "right" }, open: false },
     ],
     dockShare: { left: null, right: null },
@@ -145,25 +145,25 @@ describe("pop-out window is never a one-way door", () => {
 });
 
 // A push must never yank a shared window off a tab in use, a draft mid-edit
-// above all - only reachable once Drafts and Preview already share a window
+// above all - only reachable once Backlog and Preview already share a window
 // (Joe, 2026-10-19: they default to separate windows now; sharing one is a
-// manual drag, seeded here via seedMergedDraftsPreview).
+// manual drag, seeded here via seedMergedBacklogPreview).
 describe("a push into a window busy on another tab", () => {
   const tab = (layer, panel) => layer.querySelector(`[data-spine="${panel}"]`);
 
   it("stays on the tab and dots Preview's until Preview is shown", () => {
-    seedMergedDraftsPreview("sess-A");
+    seedMergedBacklogPreview("sess-A");
     const { layer, windows, preview } = mountPane();
-    windows.openPanel("drafts");
+    windows.openPanel("backlog");
     preview.open("snap-1");
-    const win = tab(layer, "drafts").closest(".pw-window");
-    expect(win.dataset.active).toBe("drafts");
+    const win = tab(layer, "backlog").closest(".pw-window");
+    expect(win.dataset.active).toBe("backlog");
     expect(tab(layer, "preview").classList.contains("has-unseen")).toBe(true);
     expect(preview.isOpen()).toBe(false);
 
     windows.openPanel("preview");
     expect(win.dataset.active).toBe("preview");
-    windows.openPanel("drafts");
+    windows.openPanel("backlog");
     expect(tab(layer, "preview").classList.contains("has-unseen")).toBe(false);
   });
 
@@ -176,15 +176,15 @@ describe("a push into a window busy on another tab", () => {
     expect(tab(layer, "preview")).toBeNull();
   });
 
-  it("a background chat's push to a chat left on Drafts dots instead of switching", () => {
-    seedMergedDraftsPreview("sess-B");
+  it("a background chat's push to a chat left on Backlog dots instead of switching", () => {
+    seedMergedBacklogPreview("sess-B");
     const { layer, windows } = mountPane();
     windows.setSessionScope("sess-B", "/repo");
-    windows.openPanel("drafts");
+    windows.openPanel("backlog");
     windows.setSessionScope("sess-A", "/repo");
     localStorage.setItem("cc_preview_panel_open:sess-B", "1");
     windows.setSessionScope("sess-B", "/repo");
-    expect(tab(layer, "drafts").closest(".pw-window").dataset.active).toBe("drafts");
+    expect(tab(layer, "backlog").closest(".pw-window").dataset.active).toBe("backlog");
     expect(tab(layer, "preview").classList.contains("has-unseen")).toBe(true);
   });
 });

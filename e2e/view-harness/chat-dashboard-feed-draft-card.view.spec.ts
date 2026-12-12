@@ -120,7 +120,7 @@ test.describe("Feed draft card on a desktop", () => {
     await expect(c.locator(".fd-dr-text")).toContainText("Fixed in v0.2.150, out Thursday the 14th.");
     await expect(c.locator(".fd-dr-text")).toHaveCSS("-webkit-line-clamp", "3");
     await expect(c.locator(".fd-dr-btn")).toHaveText(["Copy", "Mark sent", "Open to edit"]);
-    // The old way into the Drafts panel is behind the opened card now, not a button on the closed one.
+    // There is no Drafts panel to open any more, so the closed card carries no button into one.
     await expect(c.locator(".fd-open-drafts")).toHaveCount(0);
     await capture(c, "feed-r9-draft-closed-desktop");
   });
@@ -161,6 +161,48 @@ test.describe("Feed draft card on a desktop", () => {
     await expect(c.locator(".fd-dr-vlist")).toHaveCount(0);
     await expect(c.locator(".fd-dr-vbtn")).toContainText("v2");
     await expect(body).toContainText("ping me if it still flickers");
+  });
+
+  // A rich paste through a real browser's editing engine: jsdom has no execCommand, so only this proves what insertHTML
+  // leaves in the opened card (the unit test tests/draft-paste.test.mjs covers the sanitiser and the markdown).
+  test("a Slack paste reads in the app's colours, loads nothing and is saved as markdown", async ({ page }) => {
+    const external: string[] = [];
+    page.on("request", (r) => { if (r.url().includes("emoji.invalid")) external.push(r.url()); });
+    const INK = 'style="color: rgb(29, 28, 29); background-color: rgb(29, 28, 29); font-family: serif;"';
+    const BREAK = '<span data-stringify-type="paragraph-break"></span>';
+    const SLACK =
+      `<div ${INK}><div><img src="https://emoji.invalid/p.gif" alt=":party_parrot:" ${INK}> The release is out!${BREAK}<b ${INK}>App</b></div>` +
+      `<ul ${INK}><li ${INK}>Claim link signup</li><li ${INK}>Amplitude changes</li></ul>` +
+      `<div ${INK}><b>Admin</b> <i>(most important)</i></div></div>`;
+    const c = card(page);
+    await c.locator("[data-act='fd-dr-open']").click();
+    const body = c.locator(".fd-dr-body");
+    await body.click();
+    await page.keyboard.press("Control+A");
+    await body.evaluate((el, html) => {
+      const data = new DataTransfer();
+      data.setData("text/html", html);
+      data.setData("text/plain", "flat");
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, SLACK);
+    await expect(body.locator("li")).toHaveText(["Claim link signup", "Amplitude changes"]);
+    await expect(body.locator("img")).toHaveCount(0);
+    await expect(body).not.toContainText("Moving this to Ready for QA");
+    const sameInk = await body.evaluate((root) => {
+      const ink = getComputedStyle(root).color;
+      return Array.from(root.querySelectorAll("*:not(a)")).every((el) => {
+        const st = getComputedStyle(el);
+        return st.color === ink && st.backgroundColor === "rgba(0, 0, 0, 0)";
+      });
+    });
+    expect(sameInk).toBe(true);
+    expect(external).toEqual([]);
+    await expect.poll(async () => (await writes(page, "set_draft_body")).length, { timeout: 5000 }).toBe(1);
+    const saved = String((await writes(page, "set_draft_body"))[0]!.body);
+    expect(saved).toContain(":party_parrot: The release is out!");
+    expect(saved).toContain("**App**");
+    expect(saved).toContain("- Claim link signup\n- Amplitude changes");
+    expect(saved).toContain("**Admin** _(most important)_");
   });
 
   test("an edit that was not changed writes nothing and closing the card writes what was typed", async ({ page }) => {
@@ -205,16 +247,14 @@ test.describe("Feed draft card on a desktop", () => {
     await expect(feed(page).locator(".fd-hl[data-topic-kind='draft'] .fd-hl-t")).toHaveText("Fix shipped");
   });
 
-  test("the bar's Open in Drafts hands the draft to the Drafts panel", async ({ page }) => {
+  test("the opened bar has no way into a panel: every control on it does something here", async ({ page }) => {
     const c = card(page);
     await c.locator("[data-act='fd-dr-open']").click();
-    await page.evaluate(() => {
-      const w = window as unknown as { __opened: string[] };
-      w.__opened = [];
-      window.addEventListener("cc-draft-open", (e) => w.__opened.push((e as CustomEvent<{ id: string }>).detail.id));
-    });
-    await c.locator(".fd-dr-ico[data-act='fd-drafts']").click();
-    expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(["d1"]);
+    await expect(c.locator(".fd-dr-bar")).toBeVisible();
+    await expect(c.locator("[data-act='fd-drafts']")).toHaveCount(0);
+    const acts = await c.locator(".fd-dr-bar [data-act]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.act));
+    // The bar's controls: the version picker, Copy, Mark sent and Archive. Nothing named for a panel.
+    for (const act of acts) expect(act).toMatch(/^fd-dr-/);
   });
 });
 
@@ -246,3 +286,4 @@ test.describe("Feed draft card on a phone", () => {
     await capture(page, "feed-r9-draft-versions-phone");
   });
 });
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

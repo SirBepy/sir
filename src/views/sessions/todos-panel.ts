@@ -14,9 +14,13 @@ import { state } from "./state";
 import { resolveTarget } from "./project-dashboard/draft-dashboard";
 import type { DashSnapshot } from "./project-dashboard/types";
 import type { UserTodo } from "../../types/ipc.generated";
-import { repoChipHtml } from "./drafts-panel-render";
-import "./drafts-panel.css"; // the shared `.dr-repo` chip
 import "./todos-panel.css";
+
+/** The repo chip, drawn only on a group main chat's merged list (the daemon sends no repo name elsewhere). */
+function repoChipHtml(d: object): string {
+  const name = (d as { repo_name?: string }).repo_name;
+  return name ? `<span class="dr-repo" title="Stored in ${escapeHtml(name)}">${escapeHtml(name)}</span>` : "";
+}
 
 /** `here` is always on the board and never stored, hence absent here. */
 export const OPTIONAL_COLUMNS = ["project", "done", "archived"] as const;

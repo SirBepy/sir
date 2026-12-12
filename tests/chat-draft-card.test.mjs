@@ -21,7 +21,6 @@ const {
   draftResultFieldsOf,
   renderDraftCardHtml,
   mountDraftCard,
-  DRAFT_OPEN_EVENT,
 } = await import("../src/shared/chat/chat-draft-card.ts");
 const { eventToRenderedMessage } = await import("../src/shared/chat/chat-event-to-message.ts");
 const { isWriteDraftTool, MCP_WRITE_DRAFT_TOOL } = await import("../src/shared/chat/tool-meta.ts");
@@ -183,10 +182,10 @@ describe("card markup", () => {
     expect(el.querySelector(".dc-body strong").textContent).toBe("there");
   });
 
-  it("offers Copy and the panel hand-off", () => {
+  it("offers Copy and no hand-off to a panel (the Feed's card is where it is edited)", () => {
     const el = card(draftFieldsOf(ADD.input));
     expect(el.querySelector("[data-draft-copy]")).not.toBeNull();
-    expect(el.querySelector("[data-draft-pop]")).not.toBeNull();
+    expect(el.querySelector("[data-draft-pop]")).toBeNull();
   });
 
   it("gives a drop neither Copy nor the hand-off - there is nothing to copy", () => {
@@ -312,8 +311,3 @@ describe("mount", () => {
   });
 });
 
-describe("panel hand-off", () => {
-  it("announces the draft id on the window so shared/chat never imports the view", () => {
-    expect(DRAFT_OPEN_EVENT).toBe("cc-draft-open");
-  });
-});

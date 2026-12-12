@@ -1,12 +1,12 @@
 // The opened draft card's editor (PLAN-topic-cards.md round 9): the wording of a draft edited in place inside
-// its Feed card, over the drafts store (set_draft_body, set_draft_version, set_draft_state), the same RPCs the
-// Drafts panel writes through, so a version is never lost and an edit lands as the user's own version.
+// its Feed card, over the drafts store (set_draft_body, set_draft_version, set_draft_state), so a version is
+// never lost and an edit lands as the user's own version. It is the only editor of the store: the Drafts side
+// panel, which used to be a second one, is gone (round 10).
 //
 // feed-card.ts patches a row's markup but leaves the `.fd-dr-ed` node standing, so a patch never drops the caret
 // or the text being typed. This file fills that node, keeps it in step with the store while nobody types in it,
 // and writes what was typed back (an autosave, and at once when focus leaves the text, a version is picked or the
-// card closes). The Drafts panel's editor (views/sessions/drafts-editor.ts) is a second writer of the same store
-// until round 10 removes the panel; the two never share a node.
+// card closes).
 
 import { invoke } from "../../../shared/ipc";
 import { showToast } from "../../../shared/toast";
@@ -316,7 +316,7 @@ export class FeedDrafts {
     }
   }
 
-  /** Copy: the wording goes to the clipboard in both halves, and the draft is marked sent (the Drafts panel's Copy does the same). */
+  /** Copy: the wording goes to the clipboard in both halves, and the draft is marked sent (as the panel's Copy did before the Feed took over). */
   async copy(itemKey: string, btn: HTMLElement): Promise<void> {
     const card = this.host.card(itemKey);
     if (!card) return;

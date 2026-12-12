@@ -1,6 +1,7 @@
-// Each chat's window layout (Joe, 2026-10-01): leave a chat with Drafts
+// Each chat's window layout (Joe, 2026-10-01): leave a chat with Todos
 // parked top-right and Preview docked, come back, and it is all still there,
-// across chat switches and app restarts.
+// across chat switches and app restarts. A layout stored while Drafts was a
+// panel still loads: the kit's normalize drops the tab it no longer knows.
 
 import { loadOpen as loadPreviewOpen } from "../rail-panel";
 import {
@@ -10,15 +11,13 @@ import { createLayoutStore } from "../../../../vendor/tauri_kit/frontend/pane-wi
 import type { PanelKey } from "./panels";
 
 /** Where a panel starts before it has ever been moved in this chat (Joe,
- *  2026-10-19): Preview and Todos default to a full-height dock on the
- *  right, Drafts defaults to the bottom-right corner - nothing
- *  auto-opens, this only decides where a panel lands once the user opens it
+ *  2026-10-19): every panel defaults to a full-height dock on the
+ *  right - nothing auto-opens, this only decides where a panel lands once the user opens it
  *  themselves. Each panel gets its own window rather than sharing the old
  *  single "main" tab strip, so these placements don't collide. Once a panel
  *  is dragged anywhere (including back to centre), the stored layout below
  *  wins and this never runs again for that chat. */
 const FRESH_PLACEMENT: Record<PanelKey, Placement> = {
-  drafts: { kind: "snap", corner: "se" },
   backlog: { kind: "dock", side: "right" },
   todos: { kind: "dock", side: "right" },
   preview: { kind: "dock", side: "right" },
@@ -47,7 +46,7 @@ function legacyCard(sessionId: string): { panel: PanelKey; open: boolean } | nul
   try {
     const all = JSON.parse(localStorage.getItem(LEGACY_CARD_KEY) ?? "{}");
     const hit = all?.[sessionId];
-    if (hit && ["todos", "drafts"].includes(hit.panel)) return { panel: hit.panel, open: true };
+    if (hit && hit.panel === "todos") return { panel: hit.panel, open: true };
   } catch {
     /* ignore */
   }

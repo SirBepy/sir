@@ -87,3 +87,4 @@ test.describe("view-harness / header of a project's main chat", () => {
     await expect.poll(async () => Math.abs((await header(page).boundingBox())!.height - main)).toBeLessThanOrEqual(1);
   });
 });
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

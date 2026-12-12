@@ -85,10 +85,11 @@ describe("draft card markup", () => {
     expect(draftSentMetaHtml(null)).toBe("");
   });
 
-  it("a draft the store has not been read for draws the old way: its words and Open in Drafts", () => {
+  it("a draft the store has not been read for draws its words and no button: a click that goes nowhere is a dead target", () => {
     const html = draftBodyHtml(row({ draftBody: "hello there" }), null, false, plain);
     expect(html).toContain("hello there");
-    expect(html).toContain('data-act="fd-drafts"');
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("fd-drafts");
   });
 
   it("escapes the recipient and the wording", () => {

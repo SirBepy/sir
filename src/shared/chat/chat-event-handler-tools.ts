@@ -117,7 +117,7 @@ export function handleToolUseEvent(
     return { touched: true, coalesce: false };
   }
   // An outbound message draft: its own card row rather than a narration chip,
-  // since the whole point of the Drafts panel is that a draft is something Joe
+  // since the whole point of the Feed card is that a draft is something Joe
   // ACTS on. The row goes live once its tool_result stamps the draft id on it
   // (handleToolResultEvent below) - painted from the input first so it does not
   // wait on the daemon.

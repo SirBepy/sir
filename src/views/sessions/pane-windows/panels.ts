@@ -1,20 +1,19 @@
 // The chat pane's panel registry for the kit's pane windows
-// (vendor/tauri_kit/frontend/pane-windows/): Todos / Drafts / Backlog / Preview,
+// (vendor/tauri_kit/frontend/pane-windows/): Todos / Backlog / Preview,
 // and what each tab mounts. Panels are mounted once per pane and kept alive
-// while their window is closed or the tab is hidden, so Drafts keeps its open
-// card and Preview keeps listening for pushes.
+// while their window is closed or the tab is hidden, so Preview keeps listening
+// for pushes. Drafts is no panel: a draft is a card in the chat's Feed.
 
 import { mountTodosPanel } from "../todos-panel";
-import { mountDraftsPanel, type DraftsPanelHandle } from "../drafts-panel";
 import { mountBacklogPanel } from "../backlog-panel/backlog-panel";
 import type { RailTabDeps, RailTabHandle } from "../rail-panel";
 import type { PreviewController } from "../preview-panel";
 import { userTodosSwitch } from "../../../shared/user-todos-switch";
 import type { PanelMeta } from "../../../../vendor/tauri_kit/frontend/pane-windows/layout";
 
-export type PanelKey = "todos" | "drafts" | "backlog" | "preview";
+export type PanelKey = "todos" | "backlog" | "preview";
 
-export const PANEL_KEYS: readonly PanelKey[] = ["todos", "drafts", "backlog", "preview"];
+export const PANEL_KEYS: readonly PanelKey[] = ["todos", "backlog", "preview"];
 
 /** The panels a pane can host right now: not Joe's own list while it is hidden,
  *  and Preview only where the pane can mount it. */
@@ -24,7 +23,6 @@ export function availablePanels(hasPreview: boolean): PanelKey[] {
 
 export const PANEL_META: Record<PanelKey, PanelMeta> = {
   todos: { label: "Todos", icon: "ph-list-checks" },
-  drafts: { label: "Drafts", icon: "ph-note-pencil" },
   // The project's todos take the "Todos" name and icon while his list is hidden.
   backlog: {
     get label() { return userTodosSwitch.shown ? "Backlog" : "Todos"; },
@@ -42,8 +40,6 @@ export interface PanelDeps {
   /** Preview's mount, absent where this pane has no preview (detached chats). */
   mountPreview: ((root: HTMLElement, deps: RailTabDeps) => RailTabHandle) | null;
   previewDeps: RailTabDeps;
-  /** Drafts' open count after each fetch; only the split's strip shows it. */
-  onDraftsCount?(n: number): void;
   /** Backlog's open-todo count after each fetch; only the split's strip shows it. */
   onBacklogCount?(n: number): void;
 }
@@ -63,7 +59,6 @@ export interface PanelHostDeps {
 export interface PanelHost {
   setSessionScope(sessionId: string | null, cwd: string | null): void;
   openPanel(panel: PanelKey): void;
-  openDraft(id: string): void;
   /** Escape: closes the front-most panel. False when none was open. */
   closeFront(): boolean;
   /** True while the FAB must keep this host on the pane even with no chat open
@@ -74,7 +69,6 @@ export interface PanelHost {
 }
 
 export interface MountedPanels {
-  drafts: DraftsPanelHandle | null;
   preview: RailTabHandle | null;
 }
 
@@ -83,17 +77,6 @@ export function mountPanel(key: PanelKey, root: HTMLElement, deps: PanelDeps, ou
     case "todos": {
       const todos = mountTodosPanel(root);
       return { setSessionScope: (sid) => todos.setSessionScope(sid), destroy: () => todos.destroy() };
-    }
-    case "drafts": {
-      const drafts = mountDraftsPanel(root, deps.onDraftsCount);
-      out.drafts = drafts;
-      return {
-        setSessionScope: (sid) => drafts.setSessionScope(sid),
-        destroy: () => {
-          out.drafts = null;
-          drafts.destroy();
-        },
-      };
     }
     case "backlog": {
       const backlog = mountBacklogPanel(root, deps.onBacklogCount);

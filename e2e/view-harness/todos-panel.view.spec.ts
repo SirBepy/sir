@@ -1,4 +1,4 @@
-// asserts: src/views/sessions/todos-panel.ts, src/views/sessions/drafts-panel-render.ts
+// asserts: src/views/sessions/todos-panel.ts, src/views/sessions/todos-panel.css
 // Reviewed 2026-11-13 (draft todos): a draft's scope now reads the draft folder's project through the dashboard snapshot; a real chat's scope and everything this spec asserts are unchanged, and it passes.
 import { test, expect, type Page } from "@playwright/test";
 import { mountView } from "./harness";
@@ -244,13 +244,13 @@ test("Later hides the bar for that change but a NEW change raises it again", asy
 });
 
 // A group main chat's list tags each card with the repo that stores it (the daemon adds
-// `repo_name`); a plain chat's cards carry none. The chip is the Drafts panel's own `.dr-repo`.
+// `repo_name`); a plain chat's cards carry none. The chip is `.dr-repo` (todos-panel.css).
 test("a card from a group's sibling repo carries the repo chip, a plain chat's cards none", async ({ page }) => {
   const tagged = SEED.map((t, i) => ({ ...t, repo_id: i === 2 ? "p2" : "p1", repo_name: i === 2 ? "zng-api" : "zng-app" }));
   const panel = await mountPanel(page, tagged, ["project"]);
   await expect(panel.locator(".td-col-here .td-card").first().locator(".dr-repo")).toHaveText("zng-app");
   await expect(panel.locator(".td-col-project .td-card .dr-repo")).toHaveText("zng-api");
-  // The chip is the Drafts panel's pill, not a restyled copy.
+  // A round pill, as it was drawn when the Drafts panel shared it.
   await expect(panel.locator(".td-col-project .dr-repo")).toHaveCSS("border-radius", "999px");
 });
 
@@ -259,3 +259,4 @@ test("a plain chat's cards have no repo chip", async ({ page }) => {
   await expect(panel.locator(".td-card")).toHaveCount(3);
   await expect(panel.locator(".dr-repo")).toHaveCount(0);
 });
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

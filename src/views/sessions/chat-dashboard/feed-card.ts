@@ -18,11 +18,12 @@
 
 import { showToast } from "../../../shared/toast";
 import { breaksMute } from "../../../shared/chat/dashboard/topic-model";
-import { DRAFT_OPEN_EVENT } from "../../../shared/chat/chat-draft-card";
+import { rodgeIdOfKey } from "../../../shared/chat/dashboard/rodge-drafts-model";
 import { dismissableKeys, type FeedRecapCard, type FeedRow, type FeedState } from "../../../shared/chat/dashboard/feed-model";
-import type { MessageDraft, PreviewMeta } from "../../../types/ipc.generated";
+import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 import { draftCardOf, draftsById } from "../../../shared/chat/dashboard/draft-card-model";
 import { FeedDrafts } from "./feed-draft-card";
+import { FeedRodge } from "./feed-rodge-draft";
 import { cachedSide, rememberSide } from "./answers-api";
 import { feedApi, type FeedGone, type FeedMarkMaps } from "./feed-api";
 import { FeedRail } from "./feed-rail";
@@ -76,6 +77,10 @@ export interface FeedDeps {
   drafts(): readonly MessageDraft[];
   /** A draft was written: the dashboard reads the store again. */
   refreshDrafts(): void;
+  /** rodge's waiting drafts as last read: pointer rows only, the text is fetched when a card opens (feed-rodge-draft.ts). */
+  rodgeDrafts(): readonly RodgeDraftPointer[];
+  /** A rodge draft was saved or sent: the dashboard reads rodge's list again. */
+  refreshRodge(): void;
 }
 
 /** One Ctrl+Z step. `keys` are message keys (what `dismissed` is stored under). */
@@ -92,7 +97,7 @@ interface UndoStep {
   untick?: string[];
 }
 
-const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed";
+const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed, .fd-dr-rodge";
 
 export class FeedCard {
   private host: HTMLElement | null = null;
@@ -183,6 +188,12 @@ export class FeedCard {
     card: (key) => { const r = this.rows.get(key); return r ? draftCardOf(r, draftsById(this.deps.drafts())) : null; },
     changed: () => this.deps.refreshDrafts(),
   });
+  /** The opened rodge draft cards' editors (feed-rodge-draft.ts). */
+  private readonly rodge = new FeedRodge({
+    pointers: () => this.deps.rodgeDrafts(),
+    changed: () => this.deps.refreshRodge(),
+    close: (key) => { if (this.open.has(key)) this.foldDraft(key); },
+  });
   private readonly keyHost: KeyHost = {
     list: () => this.listEl, rail: this.rail, dismiss: (keys) => this.dismiss(keys),
     replyTo: (key) => this.replyTo(key), toggleOpen: (key) => { this.markSeen(key); this.toggleOpen(key); }, toggleDetail: (key, id, kb) => this.toggleDetail(key, id, kb),
@@ -200,6 +211,16 @@ export class FeedCard {
       land: (sid, result) => this.land(sid, result),
       saved: (sid, maps, result) => this.saved(sid, maps, result),
     });
+  }
+
+  /** The ids of rodge's drafts whose card is open now. */
+  openRodgeIds(): string[] {
+    const ids: string[] = [];
+    for (const key of this.open) {
+      const id = rodgeIdOfKey(key);
+      if (id) ids.push(id);
+    }
+    return ids;
   }
 
   /** What Joe dismissed or restored, for the dashboard's derive. A stable object while nothing changed. */
@@ -231,6 +252,7 @@ export class FeedCard {
     this.swipe = null;
     // Typed text is written before the nodes go.
     this.drafts.dispose();
+    this.rodge.dispose();
     closeFeedMenu();
     this.rail.detach();
     this.host = null;
@@ -348,6 +370,7 @@ export class FeedCard {
   private resetForOtherChat(): void {
     // Typed text goes to the draft it was typed in before the list is emptied.
     this.drafts.dispose();
+    this.rodge.dispose();
     this.closeClearedToast?.();
     this.closeClearedToast = null;
     closeFeedMenu();
@@ -919,6 +942,16 @@ export class FeedCard {
 
   /** Opens or closes a card. A draft card swaps its closed look (words and buttons) for the editor, so its markup is drawn again. */
   private toggleOpen(key: string): void {
+    // Words typed into a rodge draft that rodge does not hold yet are never folded away by a stray click.
+    if (this.open.has(key) && this.rodge.dirty(key)) {
+      showToast("Save the draft first, or press its back arrow.");
+      return;
+    }
+    this.foldDraft(key);
+  }
+
+  /** The fold itself, with no guard: the editor's own Back and a finished send close their card through it. */
+  private foldDraft(key: string): void {
     this.folds.toggleOpen(key);
     const row = this.rows.get(key);
     const item = this.item(key);
@@ -929,6 +962,7 @@ export class FeedCard {
     this.patch(item, html);
     this.htmls.set(key, html);
     this.drafts.sync(this.listEl);
+    this.rodge.sync(this.listEl);
     growFrom(el, was);
     if (this.open.has(key)) el.querySelector<HTMLElement>(".fd-dr-body")?.focus({ preventScroll: true });
   }
@@ -1083,6 +1117,7 @@ export class FeedCard {
       if (focusKey && !host.contains(document.activeElement)) this.item(focusKey)?.querySelector<HTMLElement>("[data-fd-key]")?.focus({ preventScroll: true });
     }
     this.drafts.sync(list);
+    this.rodge.sync(list);
     this.drawnOnce = true;
     this.intro = false;
     this.rail.relayout();
@@ -1177,9 +1212,9 @@ export class FeedCard {
     for (const a of Array.from(row.attributes)) if (!next.hasAttribute(a.name)) row.removeAttribute(a.name);
     for (const a of Array.from(next.attributes)) row.setAttribute(a.name, a.value);
     row.classList.toggle("is-ringed", ringed);
-    // An opened draft's editor stays the same node (its caret and typed text are in it): what is around it is replaced.
-    const editor = row.querySelector<HTMLElement>(":scope > .fd-dr-ed");
-    const nextEditor = next.querySelector<HTMLElement>(":scope > .fd-dr-ed");
+    // An opened draft's editor (or rodge draft's, with its send in a hold) stays the same node (its caret and typed text are in it): what is around it is replaced.
+    const editor = row.querySelector<HTMLElement>(":scope > .fd-dr-ed, :scope > .fd-dr-rodge");
+    const nextEditor = next.querySelector<HTMLElement>(":scope > .fd-dr-ed, :scope > .fd-dr-rodge");
     const steps = row.querySelector<HTMLElement>(":scope > .fd-steps");
     const nextSteps = next.querySelector<HTMLElement>(":scope > .fd-steps");
     if (editor && nextEditor) {
@@ -1344,7 +1379,7 @@ export class FeedCard {
       case "fd-dr-sent": void this.drafts.setState(key, "copied"); break;
       case "fd-dr-unsent": void this.drafts.setState(key, "needs-you"); break;
       case "fd-dr-archive": void this.drafts.setState(key, "archived"); break;
-      case "fd-drafts": window.dispatchEvent(new CustomEvent(DRAFT_OPEN_EVENT, { detail: { id: el.dataset.id ?? "" } })); break;
+      case "fd-dr-goto": this.goToDraft(el.dataset.id ?? ""); break;
       default: break;
     }
   }
@@ -1375,6 +1410,28 @@ export class FeedCard {
       if (text.trim() !== "") return;
     }
     if (this.undoLast()) e.preventDefault();
+  }
+
+  /** A recap card's draft button: brings that draft's own card into view and opens it. A draft that left the Feed shows its History line instead,
+   *  and one that is nowhere says so, so the button is never a click that does nothing. */
+  private goToDraft(id: string): void {
+    const key = `draft:${id}`;
+    const row = this.rows.get(key);
+    if (!id || !row) {
+      showToast("That draft is not in the Feed or in History.");
+      return;
+    }
+    const off = !!row.reason;
+    this.setTab(off ? "history" : "feed");
+    // History draws its lines in its own list, so the lookup covers the whole host.
+    const item = this.item(key) ?? this.host?.querySelector<HTMLElement>(`[data-fd-item="${CSS.escape(key)}"]`) ?? null;
+    if (!item) return;
+    if (!off && !this.open.has(key)) this.toggleOpen(key);
+    item.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    this.clearRing();
+    item.querySelector<HTMLElement>(".fd-row, .fd-hl")?.classList.add("is-ringed");
+    this.ringTimer = window.setTimeout(() => this.clearRing(), 1600);
+    item.querySelector<HTMLElement>("[data-fd-key], [data-hl]")?.focus({ preventScroll: true });
   }
 
   /** The row stays ringed while its chat menu is open: the menu says which chat, the ring says which row. */

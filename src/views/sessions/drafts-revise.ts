@@ -173,7 +173,7 @@ export interface ReviseMenuDeps {
  *  click, Escape, outside-click dismiss, send) so the editor only
  *  has to construct it and forward its own click/keydown/pointerdown events.
  *  Lives next to `reviseMenuHtml`/`buildRevisionPrompt`/`sendRevision` -
- *  the rest of this one feature - instead of inside drafts-editor.ts. */
+ *  the rest of this one feature - instead of inside the editor. */
 export class ReviseMenuController {
   private deps: ReviseMenuDeps;
   private open = false;

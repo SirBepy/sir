@@ -198,13 +198,14 @@ export function sourceLinks(sources: readonly FeedSource[]): { url: string; labe
 }
 
 /** What a recap card's messages offered, on its face: their drafts, their pages and their links. A
- *  draft gets the one button a draft row has; with several, each names who it goes to. */
+ *  draft gets one button that brings its own card into view; with several, each names who it goes to.
+ *  A draft with no id has no card to bring, so it gets no button. */
 function offersHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const sources = row.sources ?? [];
-  const mine = sources.filter((s) => s.kind === "draft");
+  const mine = sources.filter((s) => s.kind === "draft" && s.draftId);
   const drafts = mine.map((s) => {
-    const label = mine.length === 1 ? "Open in Drafts" : s.draftRecipient ? `Draft for ${s.draftRecipient}` : s.verdict || "Draft";
-    return `<button type="button" class="fd-open-drafts" data-act="fd-drafts" data-id="${escapeHtml(s.draftId ?? "")}" title="Open in the Drafts panel"><i class="ph ph-arrow-square-out"></i><span>${escapeHtml(label)}</span></button>`;
+    const label = mine.length === 1 ? "Open the draft" : s.draftRecipient ? `Draft for ${s.draftRecipient}` : s.verdict || "Draft";
+    return `<button type="button" class="fd-open-drafts" data-act="fd-dr-goto" data-id="${escapeHtml(s.draftId ?? "")}" title="Show this draft's card"><i class="ph ph-arrow-square-out"></i><span>${escapeHtml(label)}</span></button>`;
   }).join("");
   const pages = sources.map((s) => openPreviewRowBtnHtml({ ...row, kind: "recap", previewSlug: s.previewSlug }, h)).join("");
   const links = sourceLinks(sources).map((l) => `<a class="fd-open-drafts fd-link" href="${escapeHtml(l.url)}" title="${escapeHtml(l.url)}" target="_blank" rel="noreferrer"><i class="ph ph-link"></i><span>${escapeHtml(l.label)}</span></a>`).join("");

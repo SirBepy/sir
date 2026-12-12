@@ -61,3 +61,4 @@ test.describe("view-harness / chat head parked question card", () => {
     await expect(badge(page, "s-one")).toHaveClass(/is-red/);
   });
 });
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

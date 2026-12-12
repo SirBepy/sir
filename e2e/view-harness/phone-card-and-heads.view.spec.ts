@@ -220,3 +220,4 @@ test.describe("view-harness / the phone's folded head stack", () => {
 // Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
 
 // Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

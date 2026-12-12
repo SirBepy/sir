@@ -1538,60 +1538,6 @@ test.describe("@changelog-assets", () => {
     });
   });
 
-  test("0.2.168 a pasted draft reads well and offers Learn & archive", async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 640 });
-    await mountView(page, { invoke: { list_slash_commands: [] } });
-    await page.evaluate(async () => {
-      const w = window as unknown as Record<string, any>;
-      const now = new Date().toISOString();
-      const draft = {
-        id: "aaaaaaaa-1111-4111-8111-111111111111", topic: "Opening week", brief: "", receipts: [],
-        variants: [{ recipient: "Bruno", handle_n: 1, current: 1, versions: [{ n: 1, body: "Old text.", author: "ai", note: "first pass", created_at: now }] }],
-        state: "needs-you", origin_session_id: "sess-A", origin_label: "bakery", created_at: now, updated_at: now, seen_by_origin: true,
-      };
-      const v = draft.variants[0]!;
-      const tauri = w.__TAURI__;
-      const passthrough = tauri.core.invoke;
-      tauri.core.invoke = (cmd: string, args: any) => {
-        if (cmd === "list_message_drafts") return Promise.resolve({ drafts: JSON.parse(JSON.stringify([draft])) });
-        if (cmd === "set_draft_body") {
-          if (v.versions.length < 2) v.versions.push({ n: 2, body: args.body, author: "user", note: "your edit", created_at: now });
-          else v.versions[1]!.body = args.body;
-          v.current = 2;
-          return Promise.resolve(null);
-        }
-        if (cmd === "set_draft_version" || cmd === "set_draft_state") return Promise.resolve(null);
-        return passthrough(cmd, args);
-      };
-      const host = document.createElement("div");
-      host.id = "drafts-shot-host";
-      host.style.cssText = "position:fixed;top:40px;left:40px;width:560px;height:350px;z-index:1;display:flex;background:var(--color-background)";
-      document.body.appendChild(host);
-      const mod = await import("/views/sessions/drafts-panel.ts");
-      mod.mountDraftsPanel(host).setSessionScope("sess-A");
-    });
-    const panel = page.locator("#drafts-shot-host");
-    await panel.locator(".dr-card").click();
-    const body = panel.locator(".dr-body");
-    await body.click();
-    await page.keyboard.press("Control+A");
-    await body.evaluate((el) => {
-      const ink = 'style="color: rgb(29, 28, 29); background-color: rgb(255, 255, 255); font-family: serif;"';
-      const html = `<div ${ink}><div>We open on Monday!<span data-stringify-type="paragraph-break"></span><b ${ink}>This week</b></div><ul ${ink}><li ${ink}>Free coffee with every loaf</li><li ${ink}>Orders from the website</li></ul><div ${ink}>Hours are on <a href="https://example.com/hours">our page</a>.</div></div>`;
-      const data = new DataTransfer();
-      data.setData("text/html", html);
-      data.setData("text/plain", "flat");
-      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-    });
-    await expect(body.locator("li")).toHaveCount(2);
-    await panel.locator("[data-back]").click();
-    await panel.locator(".dr-card").click();
-    await expect(panel.locator("[data-learn-archive]")).toHaveText("Learn & archive");
-    await page.waitForTimeout(600);
-    await only(page, "#drafts-shot-host");
-    await shoot(page, panel, V168, "draft-learn", 16);
-  });
-
   test("0.2.168 the offload switch covers research and test subs", async ({ page }) => {
     await page.setViewportSize({ width: 520, height: 900 });
     await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void" }, save_settings: null } });
@@ -2122,3 +2068,4 @@ const V171 = "0.2.171";
 // Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).
 
 // Reviewed 2026-12-11 (a 0.2.171 What's new item for the phone's removed message strip): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

@@ -197,3 +197,4 @@ test.describe("Feed round 8 on a phone", () => {
   });
 });
 // Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

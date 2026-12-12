@@ -2,7 +2,7 @@
 // a time fills a split beside the chat, behind a draggable divider, and a
 // narrow icon strip on the far right swaps which one. This replaced the
 // floating / snapped / docked pane windows as the desktop home of Preview,
-// Drafts, Todos and Backlog; the phone keeps those as full-screen covers
+// Todos and Backlog; the phone keeps those as full-screen covers
 // (pane-windows/manager.ts), picked once in fab-dial.ts.
 //
 // Everything here lives in the FAB host, which is absolutely positioned over
@@ -29,7 +29,7 @@ import { onSettingsPopupChange } from "../../../shared/settings-popup";
 import "./split.css";
 
 /** Top to bottom, as Joe picked it in the split mockup. */
-const STRIP_ORDER: readonly PanelKey[] = ["preview", "drafts", "todos", "backlog"];
+const STRIP_ORDER: readonly PanelKey[] = ["preview", "todos", "backlog"];
 const STRIP_W = 44;
 const DIVIDER_W = 6;
 /** Below these the split cannot keep both sides usable, so the panel covers
@@ -44,7 +44,7 @@ export class SplitPanels implements PanelHost {
   private readonly panels: PanelKey[];
   private handles = new Map<PanelKey, PanelHandle>();
   private roots = new Map<PanelKey, HTMLElement>();
-  private mounted: MountedPanels = { drafts: null, preview: null };
+  private mounted: MountedPanels = { preview: null };
   private readonly strip: HTMLElement;
   private readonly divider: HTMLElement;
   private readonly panelEl: HTMLElement;
@@ -59,7 +59,6 @@ export class SplitPanels implements PanelHost {
   private readonly unsubGlobal: () => void;
   private readonly unsubPopup: () => void;
   private readonly releaseHost: () => void;
-  private draftsCount = 0;
   private backlogCount = 0;
   /** Preview relocated to its own OS window for this chat (rail-panel.ts's
    *  `cc_preview_panel_popped:<id>`); the split stops showing it. */
@@ -110,9 +109,8 @@ export class SplitPanels implements PanelHost {
       this.resizeObs.observe(pane);
     }
     // Preview must hear a push for a chat whose Preview is closed in order
-    // to open it, and the Drafts and Backlog counts show on the strip before
-    // either is opened.
-    for (const p of this.panels) if (p === "preview" || p === "drafts" || p === "backlog") this.ensureMounted(p);
+    // to open it, and the Backlog count shows on the strip before it is opened.
+    for (const p of this.panels) if (p === "preview" || p === "backlog") this.ensureMounted(p);
     if (deps.mountPreview) this.watchPopOut();
     this.releaseHost = registerPanelHost();
     this.unsubGlobal = onGlobalPanelChange(() => this.syncGlobal());
@@ -169,11 +167,6 @@ export class SplitPanels implements PanelHost {
   openPanel(panel: PanelKey): void {
     if (panel === "preview") return this.openPreview(undefined, true);
     this.show(panel);
-  }
-
-  openDraft(id: string): void {
-    this.show("drafts");
-    this.mounted.drafts?.openDraft(id);
   }
 
   closeFront(): boolean {
@@ -269,11 +262,6 @@ export class SplitPanels implements PanelHost {
     const deps: PanelDeps = {
       mountPreview: this.deps.mountPreview,
       previewDeps: this.previewDeps(),
-      onDraftsCount: (n) => {
-        if (n === this.draftsCount) return;
-        this.draftsCount = n;
-        this.renderStrip();
-      },
       onBacklogCount: (n) => {
         if (n === this.backlogCount) return;
         this.backlogCount = n;
@@ -401,13 +389,11 @@ export class SplitPanels implements PanelHost {
         const { label, icon } = PANEL_META[k];
         // Quiet marks only (Joe's rule): a small number, a small dot.
         const mark =
-          k === "drafts" && this.draftsCount > 0
-            ? `<span class="sp-count" aria-label="${this.draftsCount} open">${this.draftsCount}</span>`
-            : k === "backlog" && this.backlogCount > 0
-              ? `<span class="sp-count" aria-label="${this.backlogCount} open">${this.backlogCount}</span>`
-              : k === "preview" && this.previewUnseen
-                ? `<span class="sp-dot" aria-label="New preview"></span>`
-                : "";
+          k === "backlog" && this.backlogCount > 0
+            ? `<span class="sp-count" aria-label="${this.backlogCount} open">${this.backlogCount}</span>`
+            : k === "preview" && this.previewUnseen
+              ? `<span class="sp-dot" aria-label="New preview"></span>`
+              : "";
         return (
           `<button type="button" class="sp-tab${on ? " is-on" : ""}" data-sp-k="${k}" title="${label}" ` +
           `aria-label="${label}" aria-pressed="${on}"><i class="ph ${icon}"></i>${mark}</button>`

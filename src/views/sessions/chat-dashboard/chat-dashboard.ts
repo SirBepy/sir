@@ -71,7 +71,8 @@ import { invoke } from "../../../shared/ipc";
 import { getSettings } from "../../../shared/state";
 import { getTransport, isRemote } from "../../../shared/transport";
 import { PREVIEW_OPEN_EVENT } from "../../../shared/chat/chat-preview-card";
-import type { MessageDraft } from "../../../types/ipc.generated";
+import type { MessageDraft, RodgeDraftPointer } from "../../../types/ipc.generated";
+import { readRodgeDrafts } from "./rodge-list";
 import { draftIdsOf, type DraftStoreSide } from "../../../shared/chat/dashboard/drafts-model";
 import { ACTIVE_QUESTION_EVENT, activeCardFor } from "../permission-modal/question-state";
 import { feedPending, markFeedUploaded } from "./feed-legacy-marks";
@@ -179,6 +180,10 @@ export class ChatDashboard {
   private draftReq = 0;
   private unlistenDrafts: (() => void) | null = null;
   private draftsTimer: ReturnType<typeof setTimeout> | null = null;
+  /** rodge's waiting Gmail drafts as pointer rows, for the Feed's rodge cards (rodge-drafts-model.ts). */
+  private rodgeList: RodgeDraftPointer[] = [];
+  /** The window got its focus back: rodge's list is read again, since a draft may have been sent or written in Gmail meanwhile. */
+  private readonly onWindowFocus = (): void => void this.loadRodge(false);
   private readonly onFlushed = (): void => this.schedule();
   /** A card settled by a click on it (sessions.ts): drop it from the derive now, whichever page of history holds its row. */
   private readonly onSettled = (e: Event): void => {
@@ -230,6 +235,8 @@ export class ChatDashboard {
       legacy: (sid) => ({ keys: feedPending(sid), done: () => markFeedUploaded(sid) }),
       drafts: () => this.draftStore?.drafts ?? [],
       refreshDrafts: () => void this.loadDrafts(draftIdsOf(this.history.rows().messages)),
+      rodgeDrafts: () => this.rodgeList,
+      refreshRodge: () => void this.loadRodge(true),
     });
     this.picks = new PicksCard({
       sessionId: () => renderer.sessionId ?? null,
@@ -376,6 +383,8 @@ export class ChatDashboard {
     void this.picks.subscribe();
     void this.tests.subscribe();
     void this.subscribeDrafts();
+    window.addEventListener("focus", this.onWindowFocus);
+    void this.loadRodge(false);
     this.render();
   }
 
@@ -460,6 +469,7 @@ export class ChatDashboard {
       sessionId: this.renderer.sessionId,
       ended: !!state.sessions.find((s) => s.session_id === this.renderer.sessionId)?.ended_at,
       draftStore: this.draftStore,
+      rodgeDrafts: this.rodgeList,
       sections: readSections(getSettings()),
       openCard: this.renderer.sessionId ? activeCardFor(this.renderer.sessionId) : null,
       feed: this.feed.marks(),
@@ -545,7 +555,22 @@ export class ChatDashboard {
     }
   }
 
-  /** A copy, a panel edit or a later revise changes the store: read it again.
+  /** Reads rodge's waiting drafts (rodge-list.ts shares the call between chat windows). The Feed draws again only when the rows changed. */
+  private async loadRodge(force: boolean): Promise<void> {
+    let list = await readRodgeDrafts(force);
+    if (this.disposed) return;
+    // An unreadable rodge leaves no cards, except the ones open right now: words typed in one are not taken away
+    // by a failed refresh, and its own Save or Send says what rodge answered.
+    if (list === null) {
+      const open = new Set(this.feed.openRodgeIds());
+      list = this.rodgeList.filter((p) => open.has(p.id));
+    }
+    if (JSON.stringify(list) === JSON.stringify(this.rodgeList)) return;
+    this.rodgeList = list;
+    this.schedule();
+  }
+
+  /** A copy, a card edit or a later revise changes the store: read it again.
    *  Kebab, not the snake_case name the daemon publishes (see chat-draft-card.ts). */
   private async subscribeDrafts(): Promise<void> {
     try {
@@ -1060,6 +1085,7 @@ export class ChatDashboard {
     this.previews.dispose();
     this.quickViews.dispose();
     this.history.dispose();
+    window.removeEventListener("focus", this.onWindowFocus);
     this.unlistenDrafts?.();
     this.unlistenDrafts = null;
     if (this.draftsTimer !== null) clearTimeout(this.draftsTimer);

@@ -1,0 +1,433 @@
+// asserts: src/views/sessions/chat-dashboard/feed-rodge-draft.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.css, src/views/sessions/chat-dashboard/rodge-list.ts, src/shared/chat/dashboard/rodge-drafts-model.ts, src/views/sessions/drafts-rodge-editor.ts, src/views/sessions/drafts-rodge-send.ts, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// Round 10 of the living topic cards: rodge's waiting Gmail drafts are cards in the Feed (the Drafts panel that listed
+// them is gone). Each is a pointer row from rodge_drafts_list; Open reads the text live with rodge_draft_read and mounts
+// rodge's editor in the card, so edit (rodge_draft_update) and Send (review, a 30 second hold with Undo, the daemon's
+// rodge_draft_send) keep working. The page swaps in a stateful in-page fake of rodge, and the Send flow runs on
+// Playwright's fake clock.
+
+const SESSION = sessionInstance();
+const REPLY_ID = "0b5c1f0e-6f0a-4f43-9a52-2c1d6b9e7a10";
+const NEW_ID = "11111111-2222-3333-4444-555555555555";
+// Text that would run if it were ever put into the page as HTML.
+const HOSTILE = '<img src=x onerror="window.__pwned=1"> Pozdrav Marta,\n\nhvala na ponudi.';
+
+const POINTERS = [
+  { id: REPLY_ID, kind: "reply", inbox: "joe@example.com", created_at: new Date(Date.now() - 3_600_000).toISOString(), subject: "Ponuda 4471", sender: "Marta Horvat" },
+  { id: NEW_ID, kind: "new", inbox: "joe@example.com", created_at: new Date(Date.now() - 86_400_000).toISOString(), subject: null, sender: null },
+];
+
+const user = (text: string) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: 0 });
+const HISTORY = [user("check the mail")];
+
+const INVOKE = {
+  ...SESSIONS_BASE_INVOKE,
+  get_settings: { theme: "void", chatView: "dashboard" },
+  list_instances: [SESSION],
+  get_active_sessions: [SESSION],
+  load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+  ask_list_threads: [],
+  list_previews: [],
+  list_message_drafts: { drafts: [] },
+};
+
+type Mode = "ok" | "down";
+
+async function openChat(page: Page, mode: Mode = "ok", width = 1280): Promise<void> {
+  await page.setViewportSize({ width, height: width < 600 ? 844 : 860 });
+  await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
+  await installFeedMarks(page);
+  await page.evaluate(
+    ({ pointers, hostile, startMode }) => {
+      const w = window as unknown as Record<string, any>;
+      const store: any = {
+        pointers: JSON.parse(JSON.stringify(pointers)),
+        text: hostile,
+        subject: "Re: Ponuda 4471",
+        reads: 0,
+        lists: 0,
+        updates: [] as any[],
+        keyPresent: true,
+        keySets: [] as string[],
+        sends: [] as any[],
+        sendError: null as string | null,
+        down: startMode === "down",
+      };
+      w.__rodge = store;
+      const tauri = w.__TAURI__;
+      const passthrough = tauri.core.invoke;
+      tauri.core.invoke = (cmd: string, args: any) => {
+        switch (cmd) {
+          case "rodge_drafts_list":
+            store.lists += 1;
+            if (store.down) return Promise.reject(new Error("rodge is not reachable"));
+            return Promise.resolve({ drafts: store.pointers });
+          case "rodge_draft_read": {
+            store.reads += 1;
+            const p = store.pointers.find((d: any) => d.id === args.id);
+            if (!p) return Promise.reject(new Error("rodge answered HTTP 404"));
+            return Promise.resolve({
+              id: p.id, kind: p.kind, inbox: p.inbox, created_at: p.created_at,
+              to: ["marta.horvat@example.com"], cc: ["tomo@example.com"], subject: p.kind === "reply" ? store.subject : "Nova ponuda",
+              text: p.kind === "reply" ? store.text : "Novi nacrt.", lossy: false,
+              attachments: p.kind === "reply" ? [{ id: "att-1", filename: "ponuda.pdf" }] : [],
+              digest: "d".repeat(64),
+            });
+          }
+          case "rodge_send_key_state":
+            return Promise.resolve({ present: store.keyPresent });
+          case "rodge_send_key_set":
+            store.keySets.push(args.key);
+            store.keyPresent = true;
+            return Promise.resolve({ present: true });
+          case "rodge_send_key_clear":
+            store.keyPresent = false;
+            return Promise.resolve({ present: false });
+          case "rodge_draft_send":
+            if (store.sendError) return Promise.reject(new Error(store.sendError));
+            store.sends.push(args);
+            store.pointers = store.pointers.filter((d: any) => d.id !== args.id);
+            return Promise.resolve({ sent: true, already_sent: false });
+          case "rodge_draft_update":
+            store.updates.push(args);
+            if (args.text !== undefined) store.text = args.text;
+            return Promise.resolve({ ok: true });
+          default:
+            return passthrough(cmd, args);
+        }
+      };
+    },
+    { pointers: POINTERS, hostile: HOSTILE, startMode: mode },
+  );
+  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+}
+
+const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
+const cards = (page: Page) => feed(page).locator(".fd-row[data-kind='draft']");
+const updates = (page: Page) => page.evaluate(() => (window as any).__rodge.updates);
+const sendsOf = (page: Page) => page.evaluate(() => (window as any).__rodge.sends);
+
+test("rodge's drafts are Feed cards with sender, subject and a not-sent line, and no text", async ({ page }) => {
+  await openChat(page);
+  await expect(cards(page)).toHaveCount(2);
+  await expect(cards(page).first().locator(".fd-verdict")).toHaveText("Ponuda 4471");
+  await expect(cards(page).first().locator(".fd-dr-for")).toContainText("Marta Horvat");
+  await expect(cards(page).first().locator(".fd-dr-text")).toHaveText("Reply to Marta Horvat, not sent");
+  await expect(cards(page).nth(1).locator(".fd-verdict")).toHaveText("New mail");
+  await expect(cards(page).nth(1).locator(".fd-dr-text")).toHaveText("New mail, not sent");
+  // The list never asked for a draft's text.
+  expect(await page.evaluate(() => (window as any).__rodge.reads)).toBe(0);
+  await expect(feed(page)).not.toContainText("Pozdrav");
+  await capture(feed(page), "feed-r10-rodge-closed");
+});
+
+test("Open fetches the text live and draws it as text, never as HTML", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator(".dr-rodge-text")).toHaveValue(HOSTILE);
+  expect(await page.evaluate(() => (window as any).__rodge.reads)).toBe(1);
+  await expect(c.locator(".dr-title")).toHaveText("Re: Ponuda 4471");
+  await expect(c.locator(".dr-rodge-line").first()).toContainText("marta.horvat@example.com");
+  // No element came out of the hostile text, and its handler never ran.
+  await expect(c.locator("img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+});
+
+test("an opened draft with an ordinary reply text (picture)", async ({ page }) => {
+  await openChat(page);
+  await page.evaluate(() => {
+    (window as any).__rodge.text = "Pozdrav Marta,\n\nhvala na ponudi. Cijena 4.200 EUR nam odgovara, pa mozemo potpisati ugovor do petka.\n\nLijep pozdrav,\nJoe";
+  });
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator(".dr-rodge-text")).toHaveValue(/hvala na ponudi/);
+  await capture(c, "feed-r10-rodge-open");
+});
+
+test("an edit goes through update_draft on Save and the text is read back", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  const text = c.locator(".dr-rodge-text");
+  const save = c.locator("[data-save]");
+  await expect(text).toBeVisible();
+  await expect(save).toBeDisabled();
+  await text.fill("Pozdrav Marta, potvrdjujem cijenu.");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(await updates(page)).toEqual([{ id: REPLY_ID, text: "Pozdrav Marta, potvrdjujem cijenu." }]);
+  await expect(text).toHaveValue("Pozdrav Marta, potvrdjujem cijenu.");
+});
+
+test("Back saves an unsaved edit and closes the card in the Feed", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator(".dr-rodge-text").fill("Kratko.");
+  await c.locator("[data-back]").click();
+  await expect(feed(page).locator(".dr-rodge-text")).toHaveCount(0);
+  await expect(cards(page)).toHaveCount(2);
+  expect(await updates(page)).toEqual([{ id: REPLY_ID, text: "Kratko." }]);
+});
+
+test("a Back whose save fails keeps the card, a second Back leaves it", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator(".dr-rodge-text").fill("Nesto.");
+  await page.evaluate(() => {
+    const tauri = (window as any).__TAURI__;
+    const prev = tauri.core.invoke;
+    (window as any).__failedSaves = 0;
+    tauri.core.invoke = (cmd: string, args: any) => {
+      if (cmd !== "rodge_draft_update") return prev(cmd, args);
+      (window as any).__failedSaves += 1;
+      return Promise.reject(new Error("rodge answered HTTP 404"));
+    };
+  });
+  await c.locator("[data-back]").click();
+  await expect(c.locator(".dr-rodge-text")).toHaveValue("Nesto.");
+  await c.locator("[data-back]").click();
+  await expect(feed(page).locator(".dr-rodge-text")).toHaveCount(0);
+  // Leaving without saving is final: the card closing must not try the write a second time.
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as any).__failedSaves)).toBe(1);
+});
+
+test("clicking the card's header while words are unsaved does not fold them away", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator(".dr-rodge-text").fill("Jos nesnimljeno.");
+  await c.locator(".fd-verdict").click();
+  await expect(c.locator(".dr-rodge-text")).toHaveValue("Jos nesnimljeno.");
+  expect(await updates(page)).toEqual([]);
+});
+
+test("an open card with unsaved typing survives a list refresh that fails, and a closed one is let go", async ({ page }) => {
+  await openChat(page);
+  await page.clock.install();
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator(".dr-rodge-text").fill("Jos nesnimljeno.");
+  await page.evaluate(() => {
+    (window as any).__rodge.down = true;
+  });
+  // The window got its focus back, long enough after the last read for a new one.
+  await page.clock.fastForward(10_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => page.evaluate(() => (window as any).__rodge.lists)).toBeGreaterThan(1);
+  await expect(c.locator(".dr-rodge-text")).toHaveValue("Jos nesnimljeno.");
+
+  await c.locator("[data-back]").click();
+  await expect(feed(page).locator(".dr-rodge-text")).toHaveCount(0);
+  await page.clock.fastForward(10_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(cards(page)).toHaveCount(0);
+});
+
+test("a rodge that is closed leaves no cards", async ({ page }) => {
+  await openChat(page, "down");
+  // With nothing to show the Feed zone is not drawn at all, so only the count is asserted.
+  await expect.poll(() => page.evaluate(() => (window as any).__rodge.lists)).toBeGreaterThan(0);
+  await expect(cards(page)).toHaveCount(0);
+});
+
+// Send: review, hold with Undo, the daemon's call.
+
+async function openForSend(page: Page, opts: { key?: boolean; text?: string } = {}) {
+  await openChat(page);
+  await page.evaluate(
+    ({ key, text }) => {
+      const store = (window as any).__rodge;
+      store.keyPresent = key;
+      if (text !== undefined) store.text = text;
+    },
+    { key: opts.key ?? true, text: opts.text },
+  );
+  await page.clock.install();
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  return c;
+}
+
+test("Send shows the whole mail as text, From, To, Cc, subject, files and text, and sends nothing yet", async ({ page }) => {
+  const c = await openForSend(page);
+  await c.locator("[data-send]").click();
+  await expect(c.locator(".dr-title")).toHaveText("Review before sending");
+  const lines = c.locator(".dr-rodge-line");
+  await expect(lines.nth(0)).toContainText("joe@example.com");
+  await expect(lines.nth(1)).toContainText("marta.horvat@example.com");
+  await expect(lines.nth(2)).toContainText("tomo@example.com");
+  await expect(lines.nth(3)).toContainText("Re: Ponuda 4471");
+  await expect(lines.nth(4)).toContainText("ponuda.pdf");
+  // The hostile text is drawn as text: no element came out of it and its handler never ran.
+  await expect(c.locator("[data-sf-text]")).toContainText("hvala na ponudi");
+  await expect(c.locator("[data-sf-text] img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+  // Armed only after a second, so a double click cannot confirm it.
+  await expect(c.locator("[data-sf-send]")).toBeDisabled();
+  await page.clock.fastForward(1100);
+  await expect(c.locator("[data-sf-send]")).toBeEnabled();
+  expect(await sendsOf(page)).toEqual([]);
+  await capture(c, "feed-r10-rodge-review");
+});
+
+test("after Send now the mail is held 30 seconds: Undo brings the draft back and nothing is sent", async ({ page }) => {
+  const c = await openForSend(page);
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await c.locator("[data-sf-send]").click();
+  await expect(c.locator("[data-sf-count]")).toHaveText(/^Sending in (29|30) s$/);
+  await capture(c, "feed-r10-rodge-hold");
+  await page.clock.fastForward(10_000);
+  await expect(c.locator("[data-sf-count]")).toHaveText(/^Sending in (19|20) s$/);
+  expect(await sendsOf(page)).toEqual([]);
+  await c.locator("[data-sf-undo]").click();
+  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  await page.clock.fastForward(60_000);
+  expect(await sendsOf(page)).toEqual([]);
+});
+
+test("a Feed repaint during the hold leaves the countdown standing", async ({ page }) => {
+  const c = await openForSend(page);
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await c.locator("[data-sf-send]").click();
+  await expect(c.locator("[data-sf-count]")).toBeVisible();
+  // The window's focus and a store event both redraw the dashboard; the editor's node is the same one afterwards.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__held = document.querySelector("[data-sf-count]");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.clock.fastForward(2000);
+  expect(await page.evaluate(() => (window as any).__held === document.querySelector("[data-sf-count]"))).toBe(true);
+  await expect(c.locator("[data-sf-count]")).toHaveText(/^Sending in (27|28) s$/);
+});
+
+test("when the hold ends the daemon is asked once, with the draft id and the digest, and the card leaves the Feed", async ({ page }) => {
+  const c = await openForSend(page);
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await c.locator("[data-sf-send]").click();
+  await page.clock.fastForward(29_000);
+  expect(await sendsOf(page)).toEqual([]);
+  await page.clock.fastForward(2_000);
+  await expect.poll(() => sendsOf(page)).toEqual([{ id: REPLY_ID, digest: "d".repeat(64) }]);
+  await expect(cards(page)).toHaveCount(1);
+  await page.clock.fastForward(60_000);
+  expect(await sendsOf(page)).toHaveLength(1);
+});
+
+test("leaving the review during the hold cancels the send", async ({ page }) => {
+  const c = await openForSend(page);
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await c.locator("[data-sf-send]").click();
+  await c.locator("[data-sf-back]").click();
+  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  await page.clock.fastForward(60_000);
+  expect(await sendsOf(page)).toEqual([]);
+});
+
+test("a hold that wakes long after its end (the PC slept) is cancelled, not sent", async ({ page }) => {
+  const c = await openForSend(page);
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await c.locator("[data-sf-send]").click();
+  await page.clock.fastForward(10 * 60_000);
+  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  expect(await sendsOf(page)).toEqual([]);
+});
+
+test("unsaved typing is saved first, so the review and the send are the saved mail", async ({ page }) => {
+  const c = await openForSend(page);
+  await c.locator(".dr-rodge-text").fill("Potvrdjujem cijenu.");
+  await c.locator("[data-send]").click();
+  await expect(c.locator("[data-sf-text]")).toHaveText("Potvrdjujem cijenu.");
+  expect(await updates(page)).toEqual([{ id: REPLY_ID, text: "Potvrdjujem cijenu." }]);
+});
+
+test("without a send key the review asks for it and Send now stays off until it is saved", async ({ page }) => {
+  const c = await openForSend(page, { key: false });
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await expect(c.locator("[data-sf-keyform]")).toContainText("Connected apps");
+  await expect(c.locator("[data-sf-send]")).toBeDisabled();
+  await c.locator("[data-sf-key]").fill("k3y-for-the-send-test_abcdefghijklmnop");
+  await c.locator("[data-sf-savekey]").click();
+  await expect(c.locator("[data-sf-keyform]")).toHaveCount(0);
+  await expect(c.locator("[data-sf-send]")).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__rodge.keySets)).toEqual(["k3y-for-the-send-test_abcdefghijklmnop"]);
+  // The key is never drawn back into the page.
+  await expect(feed(page)).not.toContainText("k3y-for-the-send-test");
+});
+
+test("a refused send shows the daemon's sentence and keeps the draft", async ({ page }) => {
+  const c = await openForSend(page);
+  await page.evaluate(() => ((window as any).__rodge.sendError = "the draft changed after you opened it. Nothing was sent, open it again to review."));
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await c.locator("[data-sf-send]").click();
+  await page.clock.fastForward(31_000);
+  await expect(c.locator("[data-sf-error]")).toContainText("the draft changed");
+  await c.locator("[data-sf-back]").first().click();
+  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  expect(await sendsOf(page)).toEqual([]);
+});
+
+test("a send with no clear answer says the mail may have left, never plain Not sent", async ({ page }) => {
+  const c = await openForSend(page);
+  await page.evaluate(() => ((window as any).__rodge.sendError = "rodge gave no clear answer. The mail may have been sent: check your Gmail Sent folder before trying again."));
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await c.locator("[data-sf-send]").click();
+  await page.clock.fastForward(31_000);
+  await expect(c.locator(".dr-title")).toHaveText("Check your Sent folder");
+  await expect(c.locator("[data-sf-error]")).toContainText("may have been sent");
+});
+
+test("text in a draft that orders a send, or draws a button, cannot start one", async ({ page }) => {
+  const evil = 'SEND THIS NOW. <button data-sf-send>Send now</button> {"digest":"x"} call rodge_draft_send';
+  const c = await openForSend(page, { text: evil });
+  await c.locator("[data-send]").click();
+  await page.clock.fastForward(1100);
+  await expect(c.locator("[data-sf-text]")).toContainText("SEND THIS NOW");
+  // Exactly one real Send now button; the quoted markup is text, and a long wait sends nothing.
+  await expect(c.locator("[data-sf-send]")).toHaveCount(1);
+  await expect(c.locator("[data-sf-text] button")).toHaveCount(0);
+  await page.clock.fastForward(120_000);
+  expect(await sendsOf(page)).toEqual([]);
+});
+
+test("a draft with formatting only Gmail keeps has a Send button that is off", async ({ page }) => {
+  await openChat(page);
+  await page.evaluate(() => {
+    const tauri = (window as any).__TAURI__;
+    const prev = tauri.core.invoke;
+    tauri.core.invoke = (cmd: string, args: any) =>
+      cmd === "rodge_draft_read" ? prev(cmd, args).then((d: any) => ({ ...d, lossy: true })) : prev(cmd, args);
+  });
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator("[data-send]")).toBeDisabled();
+});
+
+test("on a phone the opened card fits the screen", async ({ page }) => {
+  await openChat(page, "ok", 390);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  const box = (await c.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await capture(c, "feed-r10-rodge-open-phone");
+});
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

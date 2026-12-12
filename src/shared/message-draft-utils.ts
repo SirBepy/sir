@@ -1,7 +1,7 @@
 // Draft helpers shared by the two places that render a `DraftVariant`:
 // `shared/chat/chat-draft-card.ts` (the inline transcript card) and
-// `views/sessions/drafts-editor.ts` / `drafts-panel.ts` (the Drafts panel).
-// Lives in `shared/`, not `shared/chat/`, since the panel is not chat - both
+// `views/sessions/chat-dashboard/feed-draft-card.ts` (the Feed's draft card).
+// Lives in `shared/`, not `shared/chat/`, since the Feed is not chat - both
 // sides may import this, but `shared/` must never import from `views/`.
 
 import type { DraftVariant } from "../types/ipc.generated";

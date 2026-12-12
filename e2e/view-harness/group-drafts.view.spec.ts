@@ -6,58 +6,13 @@
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-04 (the phone draws a main chat as three swipe pages under a name-and-menu header): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
-// asserts: src/views/sessions/drafts-panel-render.ts, src/views/sessions/drafts-panel.ts, src/views/sessions/drafts-panel.css, src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/header-account-chip.ts
+// asserts: src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/header-account-chip.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
 
-// Project groups, step 6: a group main chat's Drafts panel lists the drafts of every member
-// repo with a repo chip (the daemon tags each draft), and its header names the account the
-// chat bills. A plain chat's header and a plain project's drafts carry neither.
-
-const NOW = new Date().toISOString();
-const draft = (id: string, topic: string, extra: Record<string, unknown> = {}) => ({
-  id, topic, brief: "", receipts: [], state: "needs-you", origin_session_id: "main", origin_label: "main",
-  created_at: NOW, updated_at: NOW, seen_by_origin: true,
-  variants: [{ recipient: "Lenar", handle_n: 1, current: 1, versions: [{ n: 1, body: "hi", author: "ai", note: "", created_at: NOW }] }],
-  ...extra,
-});
-
-async function mountPanel(page: Page, drafts: unknown[]): Promise<void> {
-  await mountView(page, { invoke: { list_slash_commands: [] } });
-  await page.evaluate(async (seed) => {
-    const tauri = (window as any).__TAURI__;
-    const passthrough = tauri.core.invoke;
-    tauri.core.invoke = (cmd: string, args: unknown) =>
-      cmd === "list_message_drafts" ? Promise.resolve({ drafts: seed }) : passthrough(cmd, args);
-    const host = document.createElement("div");
-    host.id = "gd-host";
-    host.style.cssText = "position:fixed;left:0;top:0;width:360px;height:420px;overflow:auto;background:var(--color-background)";
-    document.body.appendChild(host);
-    const mod = await import("/views/sessions/drafts-panel.ts");
-    mod.mountDraftsPanel(host).setSessionScope("main");
-  }, drafts);
-}
-
-test.describe("view-harness / drafts in a project group", () => {
-  test("a group main chat's list tags each draft with the repo that stores it", async ({ page }) => {
-    await mountPanel(page, [
-      draft("d1", "Reply to Lenar", { repo_id: "p1", repo_name: "zng-app" }),
-      draft("d2", "API contract question", { repo_id: "p2", repo_name: "zng-api" }),
-    ]);
-    const cards = page.locator("#gd-host .dr-card");
-    await expect(cards).toHaveCount(2);
-    await expect(cards.filter({ hasText: "Reply to Lenar" }).locator(".dr-repo")).toHaveText("zng-app");
-    // A draft written in a sibling repo is in the merged list, chipped with its own repo.
-    await expect(cards.filter({ hasText: "API contract question" }).locator(".dr-repo")).toHaveText("zng-api");
-    await capture(page, "group-drafts-list");
-  });
-
-  test("a plain project's list has no repo chip", async ({ page }) => {
-    await mountPanel(page, [draft("d1", "Reply to Lenar")]);
-    await expect(page.locator("#gd-host .dr-card")).toHaveCount(1);
-    await expect(page.locator("#gd-host .dr-repo")).toHaveCount(0);
-  });
-});
+// Project groups, step 6: a group main chat's header names the account the chat bills. A plain
+// chat's header carries none. (The drafts of a group were listed with a repo chip in the Drafts
+// panel, which round 10 of the topic cards removed; a draft is a Feed card now.)
 
 const ACCOUNT = {
   id: "acct-1", label: "zirtue max", colour: "#4c9eff", icon: "sparkle", config_dir: "", chrome_profile_dir: "",
@@ -132,6 +87,4 @@ test.describe("view-harness / header of a group main chat", () => {
     await expect(page.locator("#session-pane .session-header .header-account-chip")).toHaveCount(0);
   });
 });
-
-// Reviewed 2026-12-11: the Drafts panel gained rodge pointer rows; this spec's contract is unaffected (run green).
-// Checked against drafts-panel.css additions for the rodge Send flow (.dr-sf-*): contract unchanged.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

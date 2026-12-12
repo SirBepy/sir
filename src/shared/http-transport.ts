@@ -394,14 +394,14 @@ export class HttpTransport implements Transport {
       // Dictation cleanup pass: stateless.
       case "voice_clean_transcript":
         return this.rpc<T>("voice_clean_transcript", { text: args.text });
-      // Drafts panel (todo 1007): same fab-dial reachability as Todos above.
+      // Drafts store: same reachability as Todos above.
       // A DIFFERENT command namespace than the already-working
       // get_session_drafts/set_composer_draft (composer/AUQ draft sync, PM
-      // below) - this is the Drafts panel's own store.
+      // below) - this is the message-drafts store the Feed's draft cards read.
       case "list_message_drafts":
         return this.rpc<T>("list_message_drafts", { session_id: args.sessionId ?? args.session_id }, opts);
       // Peer-message chip's inline panel (todo 893): read-only repo-channel
-      // backlog fetch, same shared-SPA reachability as the Drafts panel above.
+      // backlog fetch, same shared-SPA reachability as the drafts store above.
       case "list_channel_messages":
         return this.rpc<T>("list_channel_messages", { session_id: args.sessionId ?? args.session_id });
       case "set_draft_body":

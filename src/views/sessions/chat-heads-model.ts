@@ -4,7 +4,7 @@
 // drives every rule directly.
 
 import type { Instance } from "../../types/ipc.generated";
-import { STALE_MS } from "./drafts-grouping";
+import { STALE_MS } from "../../shared/chat/dashboard/drafts-model";
 import { isSubchatsOn } from "./permission-modal/gating";
 import { listedAsProjectMain } from "./project-main-chats";
 
@@ -186,7 +186,7 @@ export function resolveWaiting(i: WaitingInput): WaitingResult {
 export interface HeadTag {
   /** Answers Joe has not read, the number the Feed clears, after the chat's viewed mark. */
   unread: number;
-  /** The chat holds a draft still to send (the Drafts panel's open drafts). One mark, no count. */
+  /** The chat holds a draft still to send (an open draft). One mark, no count. */
   draft: boolean;
 }
 
@@ -286,7 +286,7 @@ export interface DraftLike {
 /** The chats holding a draft still to send: the chat that wrote it, and the main chat of a sub that
  *  did (its dashboard lists a sub's drafts too). Copied, archived, stale and fully posted drafts
  *  count for nobody. A draft with every wording posted is skipped too, as the dashboard's draft list
- *  does; the Drafts panel's open list still shows it until it is copied or archived. */
+ *  does. */
 export function draftOwners(drafts: readonly DraftLike[], now: number): Set<string> {
   const out = new Set<string>();
   for (const d of drafts) {

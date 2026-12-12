@@ -4,7 +4,6 @@ import { invoke } from "../../shared/ipc";
 import type { PreviewMeta } from "../../types/ipc.generated";
 import { PREVIEW_OPEN_EVENT } from "../../shared/chat/chat-preview-card";
 import { pickPreview } from "./preview-pick";
-import { DRAFT_OPEN_EVENT } from "../../shared/chat/chat-draft-card";
 import { isTodoRefClick } from "../../shared/chat/chat-click-handlers";
 import { inCardTranscript } from "./chat-dashboard/chat-card-transcript";
 import { BACKLOG_OPEN_EVENT } from "./backlog-panel/backlog-open-event";
@@ -196,15 +195,6 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   };
   window.addEventListener(PREVIEW_OPEN_EVENT, onPreviewOpen);
 
-  // ⤴ on an inline draft card: hand the id to the FAB's Drafts panel, which
-  // owns editing. Announced on `window` for the same reason the preview card
-  // does it - shared/chat must not import this view.
-  const onDraftOpen = (e: Event): void => {
-    const id = (e as CustomEvent<{ id?: string }>).detail?.id ?? "";
-    if (id) state.fabDial?.openDraft(id);
-  };
-  window.addEventListener(DRAFT_OPEN_EVENT, onDraftOpen);
-
   // The phone's todos chip in the statusbar: it opens the Backlog panel through
   // the pane windows rather than a popover of filenames.
   const onBacklogOpen = (): void => state.fabDial?.openPanel("backlog");
@@ -276,7 +266,6 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
     teardownMobileKeyboard();
     teardownHeaderSwipe();
     window.removeEventListener(PREVIEW_OPEN_EVENT, onPreviewOpen);
-    window.removeEventListener(DRAFT_OPEN_EVENT, onDraftOpen);
     window.removeEventListener(BACKLOG_OPEN_EVENT, onBacklogOpen);
     document.removeEventListener("click", handleTodoRefClick);
     previewController?.destroy();

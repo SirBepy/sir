@@ -1,6 +1,6 @@
 // What the split remembers in localStorage: which panel each chat had in the
-// split (leave a chat on Drafts, come back, Drafts is still there, across
-// restarts too), and the divider's position, which is one width for every
+// split (leave a chat on Backlog, come back, Backlog is still there, across
+// restarts too; a stored "drafts" is dropped by split.ts's `panels.includes`), and the divider's position, which is one width for every
 // chat the way the pane windows' size was. The global panels (Dashboard,
 // Schedule) are deliberately absent from the per-chat map: they follow him
 // across chats and only their width is remembered.

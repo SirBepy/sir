@@ -14,42 +14,11 @@ const SCREENSHOT_DIR = shotDir();
 
 // The chat pane's panels on desktop (Joe, 2026-10-25): a split
 // beside the chat with a draggable divider, and a narrow icon strip on the far
-// right (Preview / Drafts / Todos / Backlog) swapping which one fills it. Real
+// right (Preview / Todos / Backlog) swapping which one fills it. Real
 // pointer input on the real strip and FAB, not internal state.
 
 const VIEWER = "sess-A";
 const STRIP_W = 44;
-
-const DRAFT = {
-  id: "aaaaaaaa-1111-4111-8111-111111111111",
-  topic: "Deploy slip",
-  brief: "",
-  receipts: [],
-  variants: [
-    {
-      recipient: "Bruno",
-      handle_n: 2,
-      current: 1,
-      versions: [
-        {
-          n: 1,
-          body: "Hey Bruno, quick heads up.\n\nThe backfill is slower than we estimated, so it misses Wednesday's freeze.",
-          author: "ai",
-          note: "",
-          created_at: "2026-10-01T08:00:00Z",
-        },
-      ],
-    },
-  ],
-  state: "needs-you",
-  origin_session_id: VIEWER,
-  origin_label: "deploy",
-  created_at: "2026-10-01T08:00:00Z",
-  // Fresh relative to the run: a draft untouched for a week stops counting
-  // as open, and both the strip's count and the card clicks below need it open.
-  updated_at: new Date().toISOString(),
-  seen_by_origin: true,
-};
 
 /** A full-bleed pane with a chat column we can measure, and the real FAB. */
 async function mountPane(
@@ -63,16 +32,11 @@ async function mountPane(
   await page.setViewportSize({ width, height: 800 });
   await mountView(page, { view, invoke: { list_slash_commands: [], list_previews: [], ...invoke } });
   await page.evaluate(
-    async ({ draft, viewer, chatsWindow, hisTodos }) => {
+    async ({ viewer, chatsWindow, hisTodos }) => {
       localStorage.clear();
       // Joe's own list is switched off; most of this spec still drives its tab.
       (await import("/shared/user-todos-switch.ts")).userTodosSwitch.shown = hisTodos;
       if (chatsWindow) document.body.classList.add("chats-window-mode");
-      const tauri = (window as any).__TAURI__;
-      const passthrough = tauri.core.invoke;
-      tauri.core.invoke = (cmd: string, args: any) =>
-        cmd === "list_message_drafts" ? Promise.resolve({ drafts: [draft] }) : passthrough(cmd, args);
-
       const pane = document.createElement("main");
       pane.className = "session-pane";
       pane.style.cssText = "position:fixed;inset:0;z-index:1;box-sizing:border-box";
@@ -84,7 +48,7 @@ async function mountPane(
       fab.setSessionScope(viewer, "/proj");
       (window as any).__fab = fab;
     },
-    { draft: DRAFT, viewer: VIEWER, chatsWindow, hisTodos },
+    { viewer: VIEWER, chatsWindow, hisTodos },
   );
 }
 
@@ -92,41 +56,21 @@ const panel = (page: Page) => page.locator(".sp-panel");
 const tab = (page: Page, k: string) => page.locator(`.sp-tab[data-sp-k="${k}"]`);
 const chatWidth = (page: Page) => page.locator("#chat-col").evaluate((el) => el.getBoundingClientRect().width);
 
-test("at rest only the strip shows, Code then Preview / Drafts / Todos top to bottom with the project's list as Todos, and the chat keeps the rest", async ({ page }) => {
+test("at rest only the strip shows, Code then Preview / Todos top to bottom with the project's list as Todos, and the chat keeps the rest", async ({ page }) => {
   await mountPane(page, {}, 1280, false, undefined, false);
   await expect(panel(page)).toBeHidden();
   const keys = await page.locator(".sp-tab").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.spK ?? "code"));
-  expect(keys).toEqual(["code", "preview", "drafts", "backlog"]);
+  expect(keys).toEqual(["code", "preview", "backlog"]);
   await expect(tab(page, "backlog")).toHaveAttribute("aria-label", "Todos");
   expect(Math.round(await chatWidth(page))).toBe(1280 - STRIP_W);
 });
 
-test("Drafts' open count shows quietly on its icon before it is opened", async ({ page }) => {
-  await mountPane(page);
-  await expect(tab(page, "drafts").locator(".sp-count")).toHaveText("1");
-  await expect(tab(page, "todos").locator(".sp-count")).toHaveCount(0);
-});
-
-test("a chat switch clears the previous chat's Drafts count until the new one's fetch lands", async ({ page }) => {
-  await mountPane(page);
-  await expect(tab(page, "drafts").locator(".sp-count")).toHaveText("1");
-  await page.evaluate(() => {
-    // The next chat's fetch never resolves, so only the switch itself can clear the count.
-    const tauri = (window as any).__TAURI__;
-    const passthrough = tauri.core.invoke;
-    tauri.core.invoke = (cmd: string, args: any) =>
-      cmd === "list_message_drafts" ? new Promise(() => {}) : passthrough(cmd, args);
-    (window as any).__fab.setSessionScope("sess-B", "/proj");
-  });
-  await expect(tab(page, "drafts").locator(".sp-count")).toHaveCount(0);
-});
-
 test("a strip icon fills the split beside the chat; the same icon or the X closes it", async ({ page }) => {
   await mountPane(page);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await expect(panel(page)).toBeVisible();
-  await expect(panel(page)).toHaveAttribute("data-active", "drafts");
-  await expect(tab(page, "drafts")).toHaveAttribute("aria-pressed", "true");
+  await expect(panel(page)).toHaveAttribute("data-active", "backlog");
+  await expect(tab(page, "backlog")).toHaveAttribute("aria-pressed", "true");
 
   const p = (await panel(page).boundingBox())!;
   const chat = await chatWidth(page);
@@ -136,7 +80,7 @@ test("a strip icon fills the split beside the chat; the same icon or the X close
   expect(Math.round(chat + 6 + p.width + STRIP_W)).toBe(1280);
   await expectIconButtonsCentred(page);
 
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await expect(panel(page)).toBeHidden();
   expect(Math.round(await chatWidth(page))).toBe(1280 - STRIP_W);
 
@@ -147,17 +91,17 @@ test("a strip icon fills the split beside the chat; the same icon or the X close
 
 test("another icon swaps the panel in place, one at a time", async ({ page }) => {
   await mountPane(page);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await tab(page, "todos").click();
   await expect(panel(page)).toHaveAttribute("data-active", "todos");
   await expect(page.locator(".sp-pane:visible")).toHaveCount(1);
   await expect(page.locator('.sp-pane[data-panel="todos"]')).toBeVisible();
-  await expect(tab(page, "drafts")).toHaveAttribute("aria-pressed", "false");
+  await expect(tab(page, "backlog")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("dragging the divider resizes the split, and the width holds across a close and reopen", async ({ page }) => {
   await mountPane(page);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   const before = await chatWidth(page);
   const div = (await page.locator(".sp-divider").boundingBox())!;
   await page.mouse.move(div.x + div.width / 2, div.y + 200);
@@ -167,14 +111,14 @@ test("dragging the divider resizes the split, and the width holds across a close
   const after = await chatWidth(page);
   expect(Math.round(before - after)).toBeGreaterThan(140);
 
-  await tab(page, "drafts").click();
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
+  await tab(page, "backlog").click();
   expect(Math.round(await chatWidth(page))).toBe(Math.round(after));
 });
 
 test("the divider stops where the chat would drop under its minimum", async ({ page }) => {
   await mountPane(page);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   const div = (await page.locator(".sp-divider").boundingBox())!;
   await page.mouse.move(div.x + div.width / 2, div.y + 200);
   await page.mouse.down();
@@ -185,20 +129,33 @@ test("the divider stops where the chat would drop under its minimum", async ({ p
 
 test("each chat keeps its own panel, and closing it forgets it there", async ({ page }) => {
   await mountPane(page);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
 
   await page.evaluate(() => (window as any).__fab.setSessionScope("sess-B", "/proj"));
   await expect(panel(page)).toBeHidden();
   expect(await page.locator(".session-pane").evaluate((el) => getComputedStyle(el).paddingRight)).toBe(`${STRIP_W}px`);
 
   await page.evaluate(() => (window as any).__fab.setSessionScope("sess-A", "/proj"));
-  await expect(panel(page)).toHaveAttribute("data-active", "drafts");
+  await expect(panel(page)).toHaveAttribute("data-active", "backlog");
   await expect(panel(page)).toBeVisible();
 
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await page.evaluate(() => (window as any).__fab.setSessionScope("sess-B", "/proj"));
   await page.evaluate(() => (window as any).__fab.setSessionScope("sess-A", "/proj"));
   await expect(panel(page)).toBeHidden();
+});
+
+test("a chat left on Drafts before the panel was removed opens with the split closed and no Drafts icon", async ({ page }) => {
+  await mountPane(page);
+  await page.evaluate(() => {
+    localStorage.setItem("cc.split.active", JSON.stringify({ "sess-OLD": { panel: "drafts", at: Date.now() } }));
+    (window as any).__fab.setSessionScope("sess-OLD", "/proj");
+  });
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator('.sp-tab[data-sp-k="drafts"]')).toHaveCount(0);
+  // The strip still works for that chat.
+  await tab(page, "backlog").click();
+  await expect(panel(page)).toHaveAttribute("data-active", "backlog");
 });
 
 test("no chat, no strip and no width taken", async ({ page }) => {
@@ -211,7 +168,7 @@ test("no chat, no strip and no width taken", async ({ page }) => {
 test("too narrow for a split, the panel covers the chat instead of squeezing it", async ({ page }) => {
   // Above the phone breakpoint (768px), so the desktop split is mounted.
   await mountPane(page, {}, 780);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await expect(panel(page)).toHaveAttribute("data-overlay", "");
   await expect(page.locator(".sp-divider")).toBeHidden();
   expect(Math.round(await chatWidth(page))).toBe(780 - STRIP_W);
@@ -254,11 +211,11 @@ test("opening Preview from the strip loads the chat's latest snapshot, under one
 
 test("a push while another panel fills the split leaves that panel and dots Preview's icon", async ({ page }) => {
   await mountPane(page, PREVIEW_MOCKS);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await expect(tab(page, "preview").locator(".sp-dot")).toHaveCount(0);
   await fireEvent(page, "preview", [{ snapshot: { ...PREVIEW_MOCKS.list_previews[0], id: "snap-2", version: 3 } }]);
   await expect(tab(page, "preview").locator(".sp-dot")).toHaveCount(1);
-  await expect(panel(page)).toHaveAttribute("data-active", "drafts");
+  await expect(panel(page)).toHaveAttribute("data-active", "backlog");
 
   // Shown once, the dot is spent.
   await tab(page, "preview").click();
@@ -269,23 +226,23 @@ test("a push while another panel fills the split leaves that panel and dots Prev
 const scopeTo = (page: Page, sid: string) =>
   page.evaluate((s) => (window as any).__fab.setSessionScope(s, "/proj"), sid);
 
-test("a Preview pushed behind Drafts stays pending across chat switches", async ({ page }) => {
+test("a Preview pushed behind Backlog stays pending across chat switches", async ({ page }) => {
   await mountPane(page, PREVIEW_MOCKS);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await fireEvent(page, "preview", [{ snapshot: { ...PREVIEW_MOCKS.list_previews[0], id: "snap-2", version: 3 } }]);
   await expect(tab(page, "preview").locator(".sp-dot")).toHaveCount(1);
 
   for (let i = 0; i < 2; i++) {
     await scopeTo(page, "sess-B");
     await scopeTo(page, VIEWER);
-    await expect(panel(page)).toHaveAttribute("data-active", "drafts");
+    await expect(panel(page)).toHaveAttribute("data-active", "backlog");
     await expect(tab(page, "preview").locator(".sp-dot")).toHaveCount(1);
   }
 });
 
-test("a Preview pushed behind Drafts stays pending after switching to another panel and chat", async ({ page }) => {
+test("a Preview pushed behind Backlog stays pending after switching to another panel and chat", async ({ page }) => {
   await mountPane(page, PREVIEW_MOCKS);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await fireEvent(page, "preview", [{ snapshot: { ...PREVIEW_MOCKS.list_previews[0], id: "snap-2", version: 3 } }]);
   await tab(page, "todos").click();
   await expect(panel(page)).toHaveAttribute("data-active", "todos");
@@ -297,7 +254,7 @@ test("a Preview pushed behind Drafts stays pending after switching to another pa
 
 test("a Preview pushed to a background chat is still pending on the second return to it", async ({ page }) => {
   await mountPane(page, PREVIEW_MOCKS);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await scopeTo(page, "sess-B");
   await fireEvent(page, "preview", [{ snapshot: { ...PREVIEW_MOCKS.list_previews[0], id: "snap-2", version: 3 } }]);
 
@@ -313,20 +270,6 @@ test("a push with the split closed opens Preview in it", async ({ page }) => {
   await fireEvent(page, "preview", [{ snapshot: { ...PREVIEW_MOCKS.list_previews[0], id: "snap-2", version: 3 } }]);
   await expect(panel(page)).toHaveAttribute("data-active", "preview");
   await expect(panel(page)).toBeVisible();
-});
-
-test("the revise box's + opens the quick changes over the draft editor", async ({ page }) => {
-  await mountPane(page);
-  await tab(page, "drafts").click();
-  await page.locator(".dr-card").click();
-  await page.locator(".dr-foot .composer-plus-in").click();
-  await page.getByRole("button", { name: "Quick changes" }).click();
-
-  const items = page.locator("[data-revise-preset]");
-  await expect(items).toHaveCount(5);
-  await expect(items.first()).toBeVisible();
-  await expect(page.locator(".dr-rv-scope")).toHaveText("Whole draft");
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/split-panels-revise.png` });
 });
 
 test("in the Chats window the strip ends in a GLOBAL group: Jarvis on the boundary, then Dashboard / Schedule / Settings", async ({ page }) => {
@@ -418,15 +361,15 @@ test("a Preview pushed while the Dashboard panel is open leaves the panel and do
 
 test("Escape on the Settings popup leaves an open chat panel as it is", async ({ page }) => {
   await mountChatsWindow(page);
-  await tab(page, "drafts").click();
-  await expect(panel(page)).toHaveAttribute("data-active", "drafts");
+  await tab(page, "backlog").click();
+  await expect(panel(page)).toHaveAttribute("data-active", "backlog");
   await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("settings"));
   await expect(page.locator(".settings-popup")).toBeVisible();
 
   await page.keyboard.press("Escape");
   await expect(page.locator(".settings-popup")).toHaveCount(0);
   await expect(panel(page)).toBeVisible();
-  await expect(panel(page)).toHaveAttribute("data-active", "drafts");
+  await expect(panel(page)).toHaveAttribute("data-active", "backlog");
 });
 
 test("Dashboard in the GLOBAL group opens the real dashboard in a 400px panel; the same icon closes it", async ({ page }) => {
@@ -487,21 +430,21 @@ test("a global panel stays open across chat switches and is never written into a
 
 test("a chat tool replaces the global panel, and closing a global panel brings back the chat's own", async ({ page }) => {
   await mountChatsWindow(page);
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await globalTab(page, "dashboard").click();
   await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
-  await expect(tab(page, "drafts")).toHaveAttribute("aria-pressed", "false");
+  await expect(tab(page, "backlog")).toHaveAttribute("aria-pressed", "false");
 
   await tab(page, "todos").click();
   await expect(panel(page)).toHaveAttribute("data-active", "todos");
   await expect(globalTab(page, "dashboard")).toHaveAttribute("aria-pressed", "false");
   await expect(panel(page).locator(".view-dashboard")).toHaveCount(0);
 
-  await tab(page, "drafts").click();
+  await tab(page, "backlog").click();
   await globalTab(page, "schedule").click();
   await panel(page).locator('[data-sp-act="close"]').click();
-  await expect(panel(page)).toHaveAttribute("data-active", "drafts");
-  await expect(tab(page, "drafts")).toHaveAttribute("aria-pressed", "true");
+  await expect(panel(page)).toHaveAttribute("data-active", "backlog");
+  await expect(tab(page, "backlog")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("with no chat open the panel is still reachable, and the standalone rail and the strip never both show or both vanish", async ({ page }) => {
@@ -550,9 +493,9 @@ test("a global panel keeps its own width, apart from the chat panels' shared fra
   expect(Math.abs(widened - 500)).toBeLessThanOrEqual(3);
 
   // The chat panels still open at half and half.
-  await tab(page, "drafts").click();
-  const draftsW = (await panel(page).boundingBox())!.width;
-  expect(Math.abs(draftsW - (1280 - STRIP_W - 6) / 2)).toBeLessThanOrEqual(2);
+  await tab(page, "backlog").click();
+  const backlogW = (await panel(page).boundingBox())!.width;
+  expect(Math.abs(backlogW - (1280 - STRIP_W - 6) / 2)).toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => localStorage.getItem("cc.split.fraction"))).toBeNull();
 
   // And the dashboard comes back at the width he left it.
@@ -618,3 +561,4 @@ test("the dashboard's account cards stack in the 400px panel, with no ring past 
   await page.screenshot({ path: `${SCREENSHOT_DIR}/dashboard-panel-stacked-cards.png` });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

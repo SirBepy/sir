@@ -1,7 +1,7 @@
 // The `write_draft` card: an outbound message draft as its own message row,
 // expanded, readable and copyable without leaving the transcript (Joe
-// 2026-09-26). The Drafts panel still owns EDITING - this is a read/copy view
-// of the same store row, and ⤢ hands the id to the panel.
+// 2026-09-26). The Feed's draft card owns EDITING - this is a read/copy view
+// of the same store row.
 //
 // Live, not a snapshot: mounted cards re-read `list_message_drafts` whenever
 // the store changes, so Joe's own panel edit and any later `revise` show up in
@@ -25,10 +25,6 @@ import { currentVersion, handleOf, copyDualPayload } from "../message-draft-util
 import { renderMarkdown } from "./chat-transforms";
 import type { RenderedMessage } from "./chat-classifiers";
 import type { ContentBlock, MessageDraft, DraftVariant } from "../../types/ipc.generated";
-
-/** Fired on `window` when a card's ⤢ is clicked; the sessions view listens and
- *  hands the draft id to the FAB's Drafts panel. `detail: { id }`. */
-export const DRAFT_OPEN_EVENT = "cc-draft-open";
 
 /** The exact markdown each mounted card is currently showing, so Copy hands
  *  over the store's own text rather than re-serializing the rendered DOM back
@@ -131,8 +127,7 @@ export function renderDraftCardHtml(m: RenderedMessage): string {
     + `<span class="dc-ver"></span>`
     + (isDrop
       ? ""
-      : `<button type="button" class="dc-act" data-draft-copy title="Copy the message"><i class="ph ph-copy"></i><span>Copy</span></button>`
-        + `<button type="button" class="dc-act dc-pop" data-draft-pop title="Open in the Drafts panel"><i class="ph ph-arrows-out-simple"></i></button>`)
+      : `<button type="button" class="dc-act" data-draft-copy title="Copy the message"><i class="ph ph-copy"></i><span>Copy</span></button>`)
     + `<i class="ph ph-caret-down dc-chevron" data-draft-toggle title="Fold"></i>`
     + `</div>`
     + `<div class="dc-body">${renderMarkdown(m.draftBody ?? "", true)}</div>`
@@ -207,7 +202,7 @@ function paintCard(el: HTMLElement, drafts: MessageDraft[]): void {
   if (!draft) {
     el.classList.add("gone");
     const foot = el.querySelector<HTMLElement>(".dc-foot-text");
-    if (foot) foot.textContent = "Deleted from the Drafts panel.";
+    if (foot) foot.textContent = "Deleted.";
     return;
   }
   el.classList.remove("gone");
@@ -316,8 +311,7 @@ export async function ensureDraftCardsLive(): Promise<void> {
   unlisten = () => {};
   try {
     // Kebab, not the snake_case name the daemon publishes: it renames on the
-    // way out on both transports, and the snake name matches nothing (the
-    // same trap drafts-panel.ts documents).
+    // way out on both transports, and the snake name matches nothing.
     unlisten = await getTransport().listen("message-drafts-changed", () => scheduleRefresh());
   } catch (err) {
     console.warn("[draft-card] listen(message-drafts-changed) failed", err);

@@ -182,3 +182,4 @@ test.describe("dashboard status line: one place at a time", () => {
 // Reviewed 2026-12-11: the sub pane gained a step line; assertions unchanged.
 
 // Reviewed 2026-12-11 (the phone draws no latest-message strip, and its Settings row is gone): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

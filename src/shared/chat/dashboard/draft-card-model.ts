@@ -1,7 +1,7 @@
 // A draft as its Feed card shows it (PLAN-topic-cards.md round 9): the drafts store's own draft behind
 // a topic card (key `draft:<id>`), read down to what the card draws. Pure. The store is the single copy
 // of the wording and of every version, so the card never keeps text of its own: it reads this, and
-// writes back through the same RPCs the Drafts panel uses (set_draft_body, set_draft_version,
+// writes back through the drafts store RPCs (set_draft_body, set_draft_version,
 // set_draft_state).
 
 import type { DraftVariant, MessageDraft } from "../../../types/ipc.generated";

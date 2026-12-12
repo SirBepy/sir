@@ -171,7 +171,8 @@ describe("Feed draft rows", () => {
     const s = chat().joe("draft it")
       .draft({ action: "add", topic: "Release date", recipient: "Bruno", body: "x" }, { draft: A1 })
       .drafts({ draftStore: { drafts: [A1, old, other], ids: ["a"], sessionId: "me" } });
-    expect(s.toSend.map((d) => d.id)).toEqual(["a", "o"]);
+    // The other chat's draft is listed too since the Drafts panel went: see the migration tests below.
+    expect(s.toSend.map((d) => d.id)).toEqual(["a", "o", "x"]);
   });
 
   it("lists the drafts the chat's subs wrote, named by the sub, a closed sub's and a pre-field one's too", () => {
@@ -189,7 +190,66 @@ describe("Feed draft rows", () => {
       subCards: [{ id: "x", ts: 1, parent_id: "me", kind: "finish", sub_id: "sub-old", sub_name: "old-sub" }],
     });
     const byId = Object.fromEntries(s.toSend.map((d) => [d.id, d.from]));
-    expect(byId).toEqual({ s5: "", s1: "release-q", s2: "Gone label", s3: "old-sub" });
-    expect(byId.s4).toBeUndefined();
+    // A sub of another main chat is not this chat's sub: it falls under "every other draft of the project".
+    expect(byId).toEqual({ s5: "", s1: "release-q", s2: "Gone label", s3: "old-sub", s4: "an earlier chat" });
+  });
+});
+
+// The Drafts side panel is removed (PLAN-topic-cards.md round 10): every draft the project's store holds must still
+// be a card or a History line, with its state unchanged, so nothing the panel could open is out of reach.
+describe("Feed draft rows after the Drafts panel: the migration of old drafts", () => {
+  const NOW = Date.parse("2026-12-12T12:00:00Z");
+  const days = (n) => new Date(NOW - n * 86_400_000).toISOString();
+  const old = (id, topic, over = {}) => ({ ...stored(id, topic, [variant("Ana", [`${topic} text`])]), origin_session_id: "chat-elsewhere", origin_label: "Release chat", updated_at: days(1), ...over });
+
+  it("lists a draft another chat of the project wrote, named by that chat, with its state unchanged", () => {
+    const s = chat().joe("hi").drafts({
+      draftStore: { drafts: [old("o1", "Elsewhere")], ids: [], sessionId: "me" }, now: NOW,
+    });
+    expect(s.toSend).toHaveLength(1);
+    expect(s.toSend[0]).toMatchObject({ id: "o1", topic: "Elsewhere", from: "Release chat", copied: false, body: "Elsewhere text" });
+  });
+
+  it("falls back to a plain name when the draft never recorded its chat", () => {
+    const s = chat().joe("hi").drafts({ draftStore: { drafts: [old("o1", "X", { origin_label: "" })], ids: [], sessionId: "me" }, now: NOW });
+    expect(s.toSend[0].from).toBe("an earlier chat");
+  });
+
+  it("a sent draft of another chat is a copied one (it reaches History), an edited one keeps its latest version", () => {
+    const edited = old("e1", "Edited", { variants: [variant("Ana", ["first", { body: "Joe's wording", author: "user" }])] });
+    const s = chat().joe("hi").drafts({
+      draftStore: { drafts: [old("c1", "Sent one", { state: "copied" }), edited], ids: [], sessionId: "me" }, now: NOW,
+    });
+    expect(s.copied.map((d) => d.id)).toEqual(["c1"]);
+    expect(s.toSend[0]).toMatchObject({ id: "e1", body: "Joe's wording", version: "v2 · your edit" });
+  });
+
+  it("an unsent draft untouched for a week goes to History as Older, a put-away one as Archived, none is dropped", () => {
+    const s = chat().joe("hi").drafts({
+      draftStore: {
+        drafts: [old("fresh", "Fresh"), old("stale", "Stale", { updated_at: days(9) }), old("gone", "Put away", { state: "archived" }), old("sentold", "Sent long ago", { state: "copied", updated_at: days(40) })],
+        ids: [], sessionId: "me",
+      },
+      now: NOW,
+    });
+    expect(s.toSend.map((d) => d.id)).toEqual(["fresh"]);
+    expect(s.older.map((d) => d.id)).toEqual(["stale"]);
+    expect(s.archived.map((d) => d.id)).toEqual(["gone"]);
+    expect(s.copied.map((d) => d.id)).toEqual(["sentold"]);
+    const ids = [...s.toSend, ...s.older, ...s.archived, ...s.copied].map((d) => d.id).sort();
+    expect(ids).toEqual(["fresh", "gone", "sentold", "stale"]);
+  });
+
+  it("the chat's own archived draft is a History line, not lost", () => {
+    const own = { ...stored("m", "Mine", [variant("Liv", ["mine"])], "archived"), origin_session_id: "me" };
+    const s = chat().joe("hi").drafts({ draftStore: { drafts: [own], ids: [], sessionId: "me" }, now: NOW });
+    expect(s.toSend).toEqual([]);
+    expect(s.archived.map((d) => d.id)).toEqual(["m"]);
+  });
+
+  it("a draft with several wordings keeps one card per wording through the migration", () => {
+    const two = old("t1", "Two people", { variants: [variant("Ana", ["for ana"]), variant("Bruno", ["for bruno"])] });
+    const s = chat().joe("hi").drafts({ draftStore: { drafts: [two], ids: [], sessionId: "me" }, now: NOW });
+    expect(s.toSend.map((d) => d.body)).toEqual(["for ana", "for bruno"]);
   });
 });
