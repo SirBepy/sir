@@ -56,8 +56,11 @@ Take the id from the card in the Feed and send it again"
         ));
     }
     let owner = payload["session_id"].as_str().unwrap_or_default();
+    // A sub's card shows in its main chat, so a client that only knows the window it drew
+    // the card in names that chat; the asker and the display chat both belong to this answer.
+    let display = payload["display_session_id"].as_str().unwrap_or_default();
     if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
-        if sid != owner {
+        if sid != owner && sid != display {
             return refused(format!(
                 "the yes/no question {request_id:?} belongs to another chat than {sid:?}: answer it from the chat that asked it"
             ));
@@ -147,6 +150,24 @@ mod tests {
         }
         let log = crate::daemon::subchats::decisions::read_log("tq-main").unwrap();
         assert_eq!(log.matches(&format!("Question: {ASKED}")).count(), 3, "one entry per answer:\n{log}");
+    }
+
+    #[tokio::test]
+    async fn the_chat_a_subs_card_shows_in_may_answer_it_but_a_stranger_may_not() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let st = world();
+        st.add_prompt(
+            "ts1",
+            "question-requested",
+            json!({"id": "ts1", "session_id": "tq-sub", "display_session_id": "tq-main", "tiny": true, "kind": "yes_no",
+                   "questions": [{"question": ASKED}]}),
+            true,
+        )
+        .await;
+        let stranger = respond_tiny_question(&st, "ts1", Some("tq-other"), "yes").await;
+        assert_eq!(stranger["ok"], false, "{stranger}");
+        let shown_in = respond_tiny_question(&st, "ts1", Some("tq-main"), "yes").await;
+        assert_eq!(shown_in["ok"], true, "{shown_in}");
     }
 
     #[tokio::test]
