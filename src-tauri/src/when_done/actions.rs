@@ -110,6 +110,11 @@ pub(super) fn prompt_in_armed_scope(armed: &HashSet<String>, payload: &serde_jso
     if payload.get("daemon_card").and_then(|v| v.as_bool()) == Some(true) {
         return false;
     }
+    // A tiny yes/no waits in the Feed for Joe's own tap: its first option is "Yes",
+    // and an armed when-done must never answer that for him.
+    if crate::daemon::hooks_server::tiny_question::payload_is_tiny(payload) {
+        return false;
+    }
     payload
         .get("session_id")
         .and_then(|v| v.as_str())

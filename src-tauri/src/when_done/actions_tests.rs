@@ -39,6 +39,18 @@ fn a_card_the_daemon_raised_is_never_auto_answered() {
     assert!(prompt_in_armed_scope(&armed, &not_a_daemon_card));
 }
 
+// A tiny yes/no's first option is "Yes". Answering it for Joe would be a decision
+// he never made, so an armed when-done leaves it for his tap in the Feed.
+#[test]
+fn a_tiny_yes_no_is_never_auto_answered() {
+    use std::collections::HashSet;
+    let armed: HashSet<String> = ["main".to_string()].into_iter().collect();
+    let tiny = json!({"id": "t1", "session_id": "main", "kind": "yes_no", "tiny": true});
+    assert!(!prompt_in_armed_scope(&armed, &tiny));
+    let ordinary = json!({"id": "q1", "session_id": "main"});
+    assert!(prompt_in_armed_scope(&armed, &ordinary));
+}
+
 #[test]
 fn picks_the_first_option_label_per_question() {
     let questions = json!([

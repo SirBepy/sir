@@ -21,6 +21,32 @@ function cbs() {
 const QUESTION = { id: "q1", event: "question-requested", payload: { id: "q1", session_id: "s1", questions: [] } };
 const PERMISSION = { id: "p1", event: "permission-requested", payload: { id: "p1", session_id: "s1", tool_name: "Bash", input: {} } };
 
+const TINY = { id: "t1", event: "question-requested", durable: true, payload: { id: "t1", session_id: "s1", tiny: true, kind: "yes_no", questions: [] } };
+
+describe("a tiny yes/no never becomes a floating card", () => {
+  it("is skipped by the poll, the per-chat rebuild and a live frame", async () => {
+    const { surfacePromptFrame, findPendingPromptsDisplayedOn } = await import("../src/views/sessions/permission-modal/remote-prompt-poll.ts");
+    const emitted = new Map();
+    const cb = cbs();
+    reconcilePendingPrompts([TINY, QUESTION], emitted, cb);
+    expect(cb.onQuestion).toHaveBeenCalledTimes(1);
+    expect(cb.onQuestion).toHaveBeenCalledWith(QUESTION.payload);
+    expect(emitted.has("t1")).toBe(false);
+    expect(findPendingPromptsForSession([TINY], "s1")).toEqual([]);
+    expect(findPendingPromptsDisplayedOn([TINY], "s1")).toEqual([]);
+    expect(surfacePromptFrame("question-requested", TINY.payload, new Map(), cb)).toBe(false);
+    expect(cb.onQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  it("a tiny card that stays pending is not reported resolved", () => {
+    const emitted = new Map();
+    const cb = cbs();
+    reconcilePendingPrompts([TINY], emitted, cb);
+    reconcilePendingPrompts([TINY], emitted, cb);
+    expect(cb.onResolved).not.toHaveBeenCalled();
+  });
+});
+
 describe("reconcilePendingPrompts", () => {
   let emitted;
   let cb;

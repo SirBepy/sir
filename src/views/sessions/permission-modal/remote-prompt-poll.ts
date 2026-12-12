@@ -29,6 +29,13 @@ interface StoredPrompt {
   durable?: unknown;
 }
 
+/** A tiny yes/no (`ask_user_question` with `kind: "yes_no"`) lives only in the Feed: the daemon
+ *  stamps its payload `tiny: true` and publishes no frame, so a poll or a frame that still
+ *  surfaced it would draw the floating card it was built to avoid. */
+function isFeedOnlyPayload(payload: unknown): boolean {
+  return (payload as { tiny?: unknown } | null)?.tiny === true;
+}
+
 /**
  * Diff a fresh `list_pending_prompts` snapshot against the ids already
  * surfaced. New question/permission prompts fire their callback exactly once
@@ -51,6 +58,7 @@ export function reconcilePendingPrompts(
     if (emitted.has(id)) continue;
     const event = typeof p.event === "string" ? p.event : "";
     if (p.payload == null) continue;
+    if (isFeedOnlyPayload(p.payload)) continue;
     const durable = typeof p.durable === "boolean" ? p.durable : false;
     if (event === "question-requested") {
       cb.onQuestion(p.payload as QuestionRequestedPayload);
@@ -107,7 +115,7 @@ function findPendingPromptsMatching(
   for (const raw of prompts) {
     const p = raw as StoredPrompt;
     const id = typeof p?.id === "string" ? p.id : undefined;
-    if (!id || p.payload == null) continue;
+    if (!id || p.payload == null || isFeedOnlyPayload(p.payload)) continue;
     if (!matches(p.payload as { session_id?: unknown; display_session_id?: unknown })) continue;
     const event = typeof p.event === "string" ? p.event : "";
     if (event === "question-requested") {
@@ -147,7 +155,7 @@ export function surfacePromptFrame(
   cb: PromptPollCallbacks,
 ): boolean {
   const id = (payload as { id?: unknown } | null)?.id;
-  if (typeof id !== "string" || !id || emitted.has(id)) return false;
+  if (typeof id !== "string" || !id || emitted.has(id) || isFeedOnlyPayload(payload)) return false;
   if (event === "question-requested") cb.onQuestion(payload as QuestionRequestedPayload);
   else if (event === "permission-requested") cb.onPermission(payload as PermissionRequestedPayload);
   else cb.onSecret(payload as SecretRequestedPayload);

@@ -7,6 +7,29 @@ mod handlers;
 
 use tauri::Manager;
 
+/// False for a stored prompt that lives only in the Feed (a tiny yes/no): the poll
+/// would otherwise emit `question-requested` for it and the window would draw the
+/// floating card the daemon deliberately never published.
+fn raises_a_card(stored: &serde_json::Value) -> bool {
+    !stored.get("payload").is_some_and(crate::daemon::hooks_server::tiny_question::payload_is_tiny)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::raises_a_card;
+    use serde_json::json;
+
+    #[test]
+    fn a_tiny_yes_no_never_becomes_a_floating_card() {
+        let tiny = json!({"id": "t1", "event": "question-requested", "durable": true, "payload": {"id": "t1", "tiny": true}});
+        let ordinary = json!({"id": "q1", "event": "question-requested", "durable": true, "payload": {"id": "q1"}});
+        let not_tiny = json!({"id": "q2", "event": "question-requested", "payload": {"id": "q2", "tiny": false}});
+        assert!(!raises_a_card(&tiny));
+        assert!(raises_a_card(&ordinary));
+        assert!(raises_a_card(&not_tiny));
+    }
+}
+
 /// Spawned once at startup. Connect-or-spawn the daemon (via `ensure_daemon`),
 /// push settings, subscribe for notifications, seed the instance cache from the
 /// daemon snapshot, then pump notifications. On connection loss it respawns +
@@ -154,7 +177,7 @@ fn spawn_pending_prompt_poll(app_handle: tauri::AppHandle) {
             for p in &arr {
                 let Some(id) = p.get("id").and_then(|v| v.as_str()) else { continue };
                 present.insert(id.to_string());
-                if emitted.contains_key(id) {
+                if emitted.contains_key(id) || !raises_a_card(p) {
                     continue;
                 }
                 let event = p.get("event").and_then(|v| v.as_str()).unwrap_or("");
