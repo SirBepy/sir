@@ -8,7 +8,76 @@
 use serde_json::Value;
 
 use super::preview_kind::is_text_only;
-use crate::mcp::tool_schemas::{OPTION_BADGES, QUESTION_DOMAINS};
+use crate::mcp::tool_schemas::{OPTION_BADGES, QUESTION_DOMAINS, QUESTION_KINDS};
+
+/// The `kind` of the tiny question that waits only in the Feed. The daemon names
+/// the same value (`hooks_server::tiny_question::KIND_YES_NO`).
+pub const KIND_YES_NO: &str = "yes_no";
+
+/// What the call's `kind` asks for, checked against the (already normalized)
+/// `questions`. `Ok(None)` is an ordinary question card and changes nothing.
+/// `Ok(Some(questions))` is a tiny yes/no: exactly one question carrying only its
+/// text, with the two fixed options filled in, so the Feed card and the answer
+/// path read the same labels the model never has to spell. `Err` means nothing
+/// was posted.
+///
+/// Everything that would make a floating, multi-part card is refused instead of
+/// dropped, because a quietly stripped `reply` or `preview` would leave the asker
+/// believing Joe saw it.
+pub fn normalize_kind(args: &Value, questions: &Value) -> Result<Option<Value>, String> {
+    let Some(kind) = args.get("kind").filter(|k| !k.is_null()) else { return Ok(None) };
+    let canon = kind.as_str().map(canonical);
+    if canon.as_deref() != Some(KIND_YES_NO) {
+        return Err(format!(
+            "kind {kind} is not one of {}. Leave `kind` out for an ordinary question. Nothing was shown to the user - call ask_user_question again.",
+            allowed(&QUESTION_KINDS)
+        ));
+    }
+    let mut problems: Vec<String> = Vec::new();
+    let items = questions.as_array().map_or(&[][..], Vec::as_slice);
+    if items.len() != 1 {
+        problems.push(format!("a yes_no question is exactly one question, this call has {}", items.len()));
+    }
+    for (field, why) in [
+        ("reply", "a yes_no question has no first slide"),
+        ("reviewer_tool_use_id", "a yes_no question is not a final stamp"),
+    ] {
+        if args.get(field).is_some_and(|v| !v.is_null()) {
+            problems.push(format!("`{field}` is not allowed: {why}"));
+        }
+    }
+    if args.get("final_stamp").and_then(Value::as_bool) == Some(true) {
+        problems.push("`final_stamp` is not allowed: a yes_no question is not a final stamp".to_string());
+    }
+    let mut fixed = items.first().cloned().unwrap_or(Value::Null);
+    if let Some(q) = fixed.as_object_mut() {
+        if q.get("question").and_then(Value::as_str).map_or(true, |t| t.trim().is_empty()) {
+            problems.push("`question` needs the words to ask".to_string());
+        }
+        for field in ["options", "preview", "preview_slug", "ordered", "multiSelect"] {
+            let present = match q.get(field) {
+                None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+                Some(Value::Array(a)) => !a.is_empty(),
+                Some(_) => true,
+            };
+            if present {
+                problems.push(format!("`{field}` is not allowed on a yes_no question (Yes and No are added for you)"));
+            }
+        }
+        q.remove("options");
+        q.remove("ordered");
+        q.remove("multiSelect");
+        q.insert("options".to_string(), serde_json::json!([{ "label": "Yes" }, { "label": "No" }]));
+    }
+    if !problems.is_empty() {
+        return Err(format!(
+            "{}. Nothing was shown to the user - a yes_no question is ONE question with only its words (`question`, optionally `header`); \
+for anything more leave `kind` out and ask an ordinary question. Fix the call and run ask_user_question again.",
+            problems.join("; ")
+        ));
+    }
+    Ok(Some(Value::Array(vec![fixed])))
+}
 
 /// `"  Long-Term "` -> `"long_term"`, `"TOOLING"` -> `"tooling"`. Only ever
 /// maps onto the enum's own spelling; it never invents a value.
@@ -575,6 +644,77 @@ mod tests {
         assert_eq!(normalize(&q).unwrap(), q);
         let missing = json!([{"question": "Which label?", "domain": "ux", "options": [{"label": "Save"}]}]);
         assert!(normalize(&missing).unwrap_err().contains("about wording leaves `domain` out"));
+    }
+
+    fn yes_no(args: Value) -> Result<Option<Value>, String> {
+        let questions = normalize(&args["questions"]).expect("the questions themselves are fine");
+        normalize_kind(&args, &questions)
+    }
+
+    #[test]
+    fn no_kind_leaves_an_ordinary_question_alone_and_the_schema_names_the_kind() {
+        let args = json!({"questions": [{"question": "Which?", "options": [{"label": "A"}]}]});
+        assert_eq!(yes_no(args).unwrap(), None);
+        assert_eq!(yes_no(json!({"kind": null, "questions": [{"question": "Which?"}]})).unwrap(), None);
+        let tools = crate::mcp::tool_schemas_core::core_schemas();
+        let ask = tools.iter().find(|t| t["name"] == crate::mcp::tool_schemas::TOOL_QUESTION).expect("the question tool");
+        assert_eq!(ask["inputSchema"]["properties"]["kind"]["enum"], json!(["yes_no"]));
+        assert!(ask["description"].as_str().unwrap().contains("'kind': 'yes_no'"));
+    }
+
+    #[test]
+    fn a_yes_no_is_one_question_with_yes_and_no_filled_in() {
+        for kind in ["yes_no", "Yes-No", " YES NO "] {
+            let args = json!({"kind": kind, "questions": [{"question": "Push it now?", "header": "Push"}]});
+            let out = yes_no(args).unwrap().expect("a tiny question");
+            assert_eq!(out.as_array().unwrap().len(), 1);
+            assert_eq!(out[0]["question"], "Push it now?");
+            assert_eq!(out[0]["header"], "Push", "its other plain fields stay");
+            assert_eq!(out[0]["options"], json!([{"label": "Yes"}, {"label": "No"}]));
+        }
+        // ordered:false and an empty options list are the plain question they always were.
+        let args = json!({"kind": "yes_no", "questions": [{"question": "Ok?", "ordered": false, "multiSelect": false, "options": []}]});
+        let out = yes_no(args).unwrap().unwrap();
+        assert_eq!(out[0]["options"], json!([{"label": "Yes"}, {"label": "No"}]));
+        assert!(out[0].get("ordered").is_none() && out[0].get("multiSelect").is_none());
+    }
+
+    #[test]
+    fn a_yes_no_that_is_more_than_one_plain_question_is_refused_with_the_fix_named() {
+        let refused = |args: Value| yes_no(args).unwrap_err();
+        let q = || json!([{"question": "Push it now?"}]);
+
+        let err = refused(json!({"kind": "maybe", "questions": q()}));
+        assert!(err.contains("not one of yes_no"), "{err}");
+        assert!(err.contains("Nothing was shown to the user"), "{err}");
+
+        let err = refused(json!({"kind": "yes_no", "questions": [{"question": "A?"}, {"question": "B?"}]}));
+        assert!(err.contains("exactly one question, this call has 2"), "{err}");
+
+        for (field, value) in [
+            ("options", json!([{"label": "Maybe"}])),
+            ("preview", json!("<img src='a.png'>")),
+            ("preview_slug", json!("page")),
+            ("ordered", json!(true)),
+            ("multiSelect", json!(true)),
+        ] {
+            let mut question = json!({"question": "Push it now?"});
+            question[field] = value;
+            if field == "ordered" {
+                // `normalize` refuses an ordered question with fewer than two options before the kind is read.
+                question["options"] = json!([{"label": "A"}, {"label": "B"}]);
+            }
+            let err = refused(json!({"kind": "yes_no", "questions": [question]}));
+            assert!(err.contains(&format!("`{field}` is not allowed on a yes_no question")), "{field}: {err}");
+            assert!(err.contains("leave `kind` out and ask an ordinary question"), "{err}");
+        }
+
+        let err = refused(json!({"kind": "yes_no", "questions": q(), "reply": {"text": "**12 tests pass.**"}}));
+        assert!(err.contains("`reply` is not allowed"), "{err}");
+        let err = refused(json!({"kind": "yes_no", "questions": q(), "final_stamp": true}));
+        assert!(err.contains("`final_stamp` is not allowed"), "{err}");
+        let err = refused(json!({"kind": "yes_no", "questions": [{"question": "  "}]}));
+        assert!(err.contains("`question` needs the words to ask"), "{err}");
     }
 
     #[test]

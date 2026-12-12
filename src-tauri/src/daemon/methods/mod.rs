@@ -93,6 +93,8 @@ pub(crate) mod schedule_mcp;
 pub(crate) mod spawn_chat;
 mod statusbar;
 mod step_comments;
+// Registered by `permission::register_responders`, beside `respond_question`.
+mod tiny_question;
 // pub(crate): holds the desktop-only `search_ai_todos` Tauri command, which
 // `lib.rs` registers by this path - not an RPC method, same non-RPC shape as `channel`.
 pub(crate) mod todo_search;

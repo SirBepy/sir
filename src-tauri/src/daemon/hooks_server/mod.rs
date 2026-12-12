@@ -53,6 +53,7 @@ mod project_mcp;
 pub(crate) mod preview_render;
 mod publish_gate;
 mod question;
+pub(crate) mod tiny_question;
 mod rejected_sends;
 mod relay;
 mod schedule;

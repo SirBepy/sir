@@ -115,11 +115,21 @@ fn prompt_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 Ok(q) => q,
                 Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
             };
+            // A tiny yes/no is checked before anything else is attached to the call: its
+            // `reply`/`final_stamp` are refused, never silently dropped.
+            let (questions, tiny) = match question_args::normalize_kind(&ctx.args, &questions) {
+                Ok(Some(fixed)) => (fixed, true),
+                Ok(None) => (questions, false),
+                Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
+            };
             let mut body = json!({
                 "id": request_id,
                 "questions": questions,
                 "session_id": ctx.session_id,
             });
+            if tiny {
+                body["kind"] = json!(question_args::KIND_YES_NO);
+            }
             // Only sent when set, so an ordinary question's body is unchanged.
             match question_args::normalize_reply(&ctx.args["reply"], &questions) {
                 Ok(Some(reply)) => body["reply"] = reply,

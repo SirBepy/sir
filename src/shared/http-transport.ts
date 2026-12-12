@@ -610,6 +610,16 @@ export class HttpTransport implements Transport {
         const delivered = typeof res === "object" && res !== null ? res.delivered === true : res === true;
         return delivered as T;
       }
+      // A tiny yes/no card in the Feed. Unlike respond_question the daemon's own `{ok, error?,
+      // answer?, settled?}` is returned whole: a refusal is `ok:false` text naming the fix, and the
+      // caller has to read it.
+      case "respond_tiny_question":
+        return this.rpc<T>("respond_tiny_question", {
+          request_id: args.id,
+          // Same routing rationale as respond_question above.
+          session_id: args.sessionId ?? args.session_id ?? null,
+          answer: args.answer,
+        });
       case "list_subchat_cards":
         return this.rpc<T>("list_subchat_cards", { session_id: args.sessionId ?? args.session_id });
       case "list_done_history":

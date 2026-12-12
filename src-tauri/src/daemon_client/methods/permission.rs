@@ -77,6 +77,22 @@ impl PersistentClient {
         Ok(result.get("delivered").and_then(|v| v.as_bool()).unwrap_or(false))
     }
 
+    /// Answers a tiny yes/no card from the Feed: `answer` is `yes`, `no`, or the typed reply. The
+    /// daemon's own `{ok, error?, answer?, settled?}` comes back whole, because a refusal (a wrong id,
+    /// another chat's card, an empty answer) is `ok:false` naming the fix, not an RPC error.
+    pub async fn respond_tiny_question(
+        &self,
+        request_id: &str,
+        answer: &str,
+        session_id: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        self.call(
+            "respond_tiny_question",
+            json!({ "request_id": request_id, "answer": answer, "session_id": session_id }),
+        )
+        .await
+    }
+
     /// [`Self::respond_question`] from the when-done engine: the daemon is told
     /// the answer is the machine's, not Joe's, so it keeps it out of the decisions
     /// log and says so in the main chat when a sub asked.

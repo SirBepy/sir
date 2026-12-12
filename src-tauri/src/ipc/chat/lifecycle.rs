@@ -354,6 +354,24 @@ pub async fn respond_question(
         .map_err(|e| e.to_string())
 }
 
+/// Answers a tiny yes/no card in the Feed (`kind: "yes_no"`): `answer` is `yes`, `no` or the typed
+/// reply. Returns the daemon's `{ok, answer?, settled?, error?}` untouched, so a refusal reaches the
+/// card as text naming the fix. The answer still reaches the model as the card's ordinary
+/// `<auq-answer id="..."/>` message, which the caller sends after this settles the card.
+#[tauri::command]
+pub async fn respond_tiny_question(
+    id: String,
+    answer: String,
+    session_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    client
+        .respond_tiny_question(&id, &answer, session_id.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Resolves a pending `request_secret` prompt from the masked secret card:
 /// `value` on save, or `cancelled: true` on Cancel (mutually exclusive, same
 /// shape the daemon's `respond_secret` RPC expects). Never derives `Debug` on

@@ -5,6 +5,7 @@
 //! does. `on_question_request` alone also awaits a render confirmation (todo 735).
 
 use super::decision::deny_decision;
+use super::tiny_question;
 use super::validated_json::ValidatedJson;
 use super::HookCtx;
 use crate::daemon::state::DaemonState;
@@ -69,6 +70,10 @@ pub(super) struct QuestRequestBody {
     /// `{text, preview?}`, already checked by `mcp/server/question_args.rs`.
     #[serde(default)]
     reply: Option<Value>,
+    /// `"yes_no"` for the tiny question that lives only in the Feed
+    /// (`tiny_question`); absent for every ordinary card.
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 /// True if `input` is a well-formed AskUserQuestion-shaped tool call (used by
@@ -146,13 +151,21 @@ async fn post_fire_and_forget_question(
             map.insert("has_older_pending".to_string(), json!(true));
         }
     }
+    let tiny = tiny_question::payload_is_tiny(&payload);
     ctx.state.add_prompt(id, "question-requested", payload.clone(), true).await;
-    crate::daemon::notify_gate::push_blocked(&ctx.state, session_id, id);
+    if !tiny {
+        crate::daemon::notify_gate::push_blocked(&ctx.state, session_id, id);
+    }
     crate::daemon::jarvis_wake::wake_on_worker_blocked(&ctx.state, session_id, id, Some(wake_label)).await;
     let surfaced = set_question_awaiting(&ctx.state, session_id, true).await;
     if let Some(sid) = session_id {
         let gen = ctx.state.registry.current_turn_gen(sid);
         ctx.state.registry.mark_question_posted(sid, gen, surfaced);
+    }
+    // A tiny yes/no waits in the Feed: no frame means no client can draw it as a
+    // floating or fullscreen card, and no sound or push rings for it.
+    if tiny {
+        return 0;
     }
     let subs = ctx.state.notifier.publish("question_request", payload);
     // A question with no session has no chat to dedupe on; it is its own key.
@@ -212,6 +225,22 @@ pub(super) async fn on_question_request(
         "questions": body.questions,
         "session_id": body.session_id,
     });
+    if let Some(kind) = body.kind.as_deref() {
+        // Refused before anything is posted, like a non-sub's stamp below: an unknown kind or a
+        // yes/no that carries a reply or a stamp would otherwise post a card the asker did not mean.
+        let problem = if kind != tiny_question::KIND_YES_NO {
+            Some(format!("kind {kind:?} is not a kind this app knows (only \"yes_no\")"))
+        } else if body.final_stamp || body.reply.is_some() {
+            Some("a yes_no question has no reply and is not a final stamp".to_string())
+        } else {
+            tiny_question::shape_problem(&body.questions)
+        };
+        if let Some(problem) = problem {
+            let note = format!("{problem}. Nothing was shown to the user. Ask an ordinary question, or fix the yes_no call.");
+            return (StatusCode::OK, Json(json!({ "acknowledged": false, "note": note })));
+        }
+        tiny_question::stamp(&mut payload);
+    }
     if body.final_stamp {
         // Refused before anything is posted or registered: a non-sub's stamp
         // would show facts for a chat that has no brief to check them against.
@@ -237,7 +266,9 @@ pub(super) async fn on_question_request(
     }
     // Registered BEFORE the post so a confirmation that races in fast (a
     // client already polling) can never land before there's a waiter to hit.
-    let confirm_rx = ctx.state.register_render_confirm(&body.id).await;
+    // A tiny yes/no is never rendered by a client, so no confirmation could come.
+    let tiny = tiny_question::payload_is_tiny(&payload);
+    let confirm_rx = if tiny { None } else { Some(ctx.state.register_render_confirm(&body.id).await) };
     let subs =
         post_fire_and_forget_question(&ctx, &body.id, payload, body.session_id.as_deref(), "question").await;
     log::info!(
@@ -250,6 +281,9 @@ pub(super) async fn on_question_request(
         let state = ctx.state.clone();
         tokio::spawn(async move { crate::daemon::subchats::writers::on_waiting_on_joe(&state, &sid).await });
     }
+    let Some(confirm_rx) = confirm_rx else {
+        return (StatusCode::OK, Json(json!({ "acknowledged": true, "note": tiny_question::TINY_NOTE })));
+    };
     if !await_render_confirmation(&ctx.state, &body.id, confirm_rx, RENDER_CONFIRM_TIMEOUT).await {
         log::warn!(
             "[perm-relay] question {} not confirmed shown/parked within {:?}; acknowledging false",
@@ -750,6 +784,96 @@ mod tests {
         let ctx = Arc::new(HookCtx { state });
         let decision = ask_question_decision(&ctx, json!({ "tool_input": {} })).await;
         assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+
+    fn tiny_body(id: &str, session: &str) -> QuestRequestBody {
+        QuestRequestBody {
+            id: id.to_string(),
+            questions: json!([{ "question": "Push it now?", "options": [{ "label": "Yes" }, { "label": "No" }] }]),
+            session_id: Some(session.to_string()),
+            kind: Some("yes_no".to_string()),
+            ..Default::default()
+        }
+    }
+
+    async fn ask(ctx: &Arc<HookCtx>, body: QuestRequestBody) -> serde_json::Value {
+        let resp = on_question_request(AxState(ctx.clone()), ValidatedJson(body)).await.into_response();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// The tiny yes/no is stored like any card (durable, awaiting set) but raises no floating
+    /// card: no `question_request` frame, no wait for a render confirmation that nobody sends, so
+    /// it acks at once instead of timing out as "not delivered". The clock is paused: a wait on
+    /// the 8 s confirmation would auto-advance and answer `acknowledged: false`.
+    #[tokio::test(start_paused = true)]
+    async fn a_tiny_question_is_stored_acked_at_once_and_raises_no_card() {
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let ctx = Arc::new(HookCtx { state: state.clone() });
+        register(&state, "s1");
+        let mut rx = state.notifier.subscribe();
+
+        let v = ask(&ctx, tiny_body("tq1", "s1")).await;
+        assert_eq!(v["acknowledged"], true, "{v}");
+        assert!(v["note"].as_str().unwrap().contains("not on screen"), "{v}");
+
+        let prompts = state.list_prompts().await;
+        assert_eq!(prompts.len(), 1);
+        assert_eq!(prompts[0]["event"], "question-requested");
+        assert_eq!(prompts[0]["durable"], true);
+        assert_eq!(prompts[0]["payload"]["tiny"], true);
+        assert_eq!(prompts[0]["payload"]["kind"], "yes_no");
+        assert_eq!(state.registry.get("s1").unwrap().awaiting.as_deref(), Some("question"), "the chat still waits on Joe");
+        assert!(state.render_confirm.lock().await.get("tq1").is_none(), "no waiter was left behind");
+
+        while let Ok(frame) = rx.try_recv() {
+            assert_ne!(frame["method"], "question_request", "a client would draw a floating card: {frame}");
+        }
+    }
+
+    /// The control: the same call without a kind still publishes the frame and waits for a client.
+    #[tokio::test(start_paused = true)]
+    async fn an_ordinary_question_still_publishes_its_frame_and_waits_for_a_client() {
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let ctx = Arc::new(HookCtx { state: state.clone() });
+        let mut rx = state.notifier.subscribe();
+        let mut body = tiny_body("oq1", "s1");
+        body.kind = None;
+        let v = ask(&ctx, body).await;
+        assert_eq!(v["acknowledged"], false, "nobody confirmed it: {v}");
+        assert_eq!(rx.recv().await.unwrap()["method"], "question_request");
+        assert!(state.list_prompts().await[0]["payload"].get("tiny").is_none());
+    }
+
+    /// Anything that is not one plain yes/no is refused before a card is posted: the loopback route
+    /// is reachable without the MCP tool's own checks.
+    #[tokio::test(start_paused = true)]
+    async fn a_malformed_tiny_question_is_refused_and_posts_nothing() {
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let ctx = Arc::new(HookCtx { state: state.clone() });
+        let mut cases = Vec::new();
+        let mut two = tiny_body("m1", "s1");
+        two.questions = json!([{ "question": "A?" }, { "question": "B?" }]);
+        cases.push(two);
+        let mut blank = tiny_body("m2", "s1");
+        blank.questions = json!([{ "question": " " }]);
+        cases.push(blank);
+        let mut stamped = tiny_body("m3", "s1");
+        stamped.final_stamp = true;
+        cases.push(stamped);
+        let mut replied = tiny_body("m4", "s1");
+        replied.reply = Some(json!({"text": "**x**"}));
+        cases.push(replied);
+        let mut odd = tiny_body("m5", "s1");
+        odd.kind = Some("maybe".to_string());
+        cases.push(odd);
+        for body in cases {
+            let id = body.id.clone();
+            let v = ask(&ctx, body).await;
+            assert_eq!(v["acknowledged"], false, "{id}: {v}");
+            assert!(v["note"].as_str().unwrap().contains("Nothing was shown to the user"), "{id}: {v}");
+        }
+        assert!(state.list_prompts().await.is_empty(), "no card was posted");
     }
 
     /// `final_stamp` from a chat that is not a sub is refused before anything is

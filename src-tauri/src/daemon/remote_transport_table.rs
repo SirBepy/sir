@@ -69,6 +69,13 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     ("update_hidden_chats", PM),
     ("respond_permission", PM),
     ("respond_question", PM),
+    // Write: Joe's tap or typed reply on a tiny yes/no card in the Feed. A strict front door onto
+    // the same `respond_question_as` (same decisions-log entry, same settle), so strictly no more
+    // than `respond_question` above: it refuses, with `ok:false`, any id that is not an open tiny
+    // question, one that belongs to another chat than the `session_id` it is sent with, and an empty
+    // or over-long answer. PM for the reason `respond_question` is: a phone answers cards, and a peer
+    // machine forwards the answer of a chat it mirrors to the host that holds the card.
+    ("respond_tiny_question", PM),
     // A correction of an answered card, from the same surfaces that may answer one. It writes only
     // to the decisions log of the window's own chat, for that chat or a sub of it.
     ("correct_card_answer", PM),

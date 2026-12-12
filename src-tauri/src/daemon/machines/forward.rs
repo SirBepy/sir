@@ -56,7 +56,7 @@ const ID_PARAM_METHODS: &[&str] = &[];
 /// `list_pending_prompts` here in that window would see the just-answered
 /// card resurface. Evicting it from our cache the instant the forward
 /// succeeds, rather than waiting, closes that window.
-const PROMPT_RESOLVING_METHODS: &[&str] = &["respond_permission", "respond_question"];
+const PROMPT_RESOLVING_METHODS: &[&str] = &["respond_permission", "respond_question", "respond_tiny_question"];
 
 /// A forwarded call that waits on a model outlives the peer client's 10 s: its
 /// own budget, above the host's own call timeout.
