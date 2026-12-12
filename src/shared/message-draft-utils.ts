@@ -71,5 +71,5 @@ export function copyDualPayload(html: string, plain: string, btn: HTMLElement, o
       }),
     ]))
     .then(flip)
-    .catch(() => void navigator.clipboard.writeText(slackPlain).then(flip));
+    .catch(() => void navigator.clipboard.writeText(slackPlain).then(flip).catch((err) => console.warn("[copyDualPayload] clipboard refused", err)));
 }

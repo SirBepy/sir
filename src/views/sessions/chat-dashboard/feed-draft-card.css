@@ -1,0 +1,441 @@
+/* A draft as a Feed card (feed-draft-html.ts, feed-draft-card.ts; round 9, frames draft-collapsed-draft.png,
+   draft-sent-draft.png, draft-vlist-edit-draft.png). Quiet: the buttons are small outlined pills, the opened
+   wording sits in one bordered box. Every press is a background change, never a scale of a wide row. */
+
+/* "For Lenar Rakhmatulin, Shortcut" and the version it shows. */
+.fd-dr-for {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+}
+.fd-dr-pf {
+  flex: none;
+  font-size: 14px;
+}
+.fd-dr-who {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fd-dr-who b {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.fd-dr-ver {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.fd-dr-ver .ph {
+  font-size: 12px;
+}
+
+/* The wording, three lines closed. A sent card keeps one quiet line. */
+.fd-dr-text {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.fd-row:has(.fd-dr-sent) .fd-dr-text {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+/* The buttons: about two, the rest behind the opened card. */
+.fd-dr-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.fd-dr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-dr-btn:hover {
+    border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+    background: color-mix(in srgb, var(--color-text) 5%, var(--color-surface-alt));
+  }
+}
+.fd-dr-btn:active {
+  background: color-mix(in srgb, var(--color-text) 9%, var(--color-surface-alt));
+}
+.fd-dr-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+/* "Open to edit" is "Open" on a phone: the card is narrow, and the pencil says the rest. */
+@media (max-width: 768px) {
+  .fd-dr-long {
+    display: none;
+  }
+  .fd-dr-btn {
+    min-height: 32px;
+  }
+}
+
+/* Sent: the time it was sent and the one way back, before the card's own time. */
+.fd-dr-sent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.fd-dr-sent .ph {
+  font-size: 12px;
+}
+.fd-dr-undo {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-dr-undo:hover {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  }
+}
+.fd-dr-undo:active {
+  background: color-mix(in srgb, var(--color-text) 16%, transparent);
+}
+.fd-dr-undo:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+/* A sent card says when it was sent in place of the card's time, and its hover Reply and x would sit on the undo: it is going to History anyway. */
+.fd-row:has(.fd-dr-sent) :is(.fd-at, .fd-acts) {
+  display: none;
+}
+@media (max-width: 768px) {
+  .fd-dr-undo {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* ---- The opened card: the wording in one bordered box ---- */
+.fd-dr-ed {
+  min-width: 0;
+  /* Opens with the card: the box fades and slides in, and the row's height grows to it (feed-card.ts). */
+  transition: opacity var(--motion-base) var(--motion-ease), transform var(--motion-base) var(--motion-ease);
+}
+@starting-style {
+  .fd-dr-ed {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+/* The version list hangs below the box: the row does not clip it while it is open. */
+.fd-row:has(.fd-dr-vlist) {
+  overflow: visible;
+}
+.fd-dr-box {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-top: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-background);
+}
+.fd-dr-bar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+.fd-dr-vwrap {
+  position: static;
+  display: inline-flex;
+}
+.fd-dr-grow {
+  flex: 1;
+}
+.fd-dr-ico {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-dr-ico:hover {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-text) 9%, transparent);
+  }
+}
+.fd-dr-ico:active {
+  background: color-mix(in srgb, var(--color-text) 15%, transparent);
+}
+.fd-dr-ico:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+@media (max-width: 768px) {
+  .fd-dr-ico {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* The bar's chip already says which version it is. */
+.fd-row:has(.fd-dr-ed) .fd-dr-ver {
+  display: none;
+}
+
+/* The version chip, and its list hanging under it. */
+.fd-dr-vbtn,
+.fd-dr-vonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fd-dr-vbtn {
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 7px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-dr-vbtn:hover {
+    border-color: var(--color-primary);
+  }
+}
+.fd-dr-vbtn.open {
+  border-color: var(--color-primary);
+}
+.fd-dr-vbtn:active {
+  background: color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+.fd-dr-vbtn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+.fd-dr-vonly {
+  color: var(--color-text-muted);
+}
+.fd-dr-vbtn i,
+.fd-dr-vonly i {
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+.fd-dr-caret {
+  font-size: 9px;
+}
+.fd-dr-vlist {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 8px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: min(260px, calc(100% - 16px));
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+@starting-style {
+  .fd-dr-vlist {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.fd-dr-vrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-dr-vrow:hover {
+    background: var(--color-surface-alt);
+  }
+}
+.fd-dr-vrow:active {
+  background: color-mix(in srgb, var(--color-text) 12%, transparent);
+}
+.fd-dr-vrow:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  outline-offset: -2px;
+}
+.fd-dr-vrow.on {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+.fd-dr-vn {
+  flex: 0 0 28px;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+.fd-dr-vrow.on .fd-dr-vn {
+  color: var(--color-text);
+}
+.fd-dr-vnote {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fd-dr-vrow i {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+/* The wording: edited where it stands, shown as the message will read (bold as bold). */
+.fd-dr-body {
+  min-height: 90px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.6;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.fd-dr-body p {
+  margin: 0 0 10px;
+}
+.fd-dr-body > :last-child {
+  margin-bottom: 0;
+}
+.fd-dr-body :is(ul, ol) {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+.fd-dr-body ul {
+  list-style: disc;
+}
+.fd-dr-body ol {
+  list-style: decimal;
+}
+.fd-dr-body li {
+  margin-bottom: 3px;
+}
+.fd-dr-body strong {
+  font-weight: 700;
+}
+.fd-dr-body a {
+  color: var(--color-primary);
+}
+.fd-dr-body code {
+  padding: 1px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface-alt);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.fd-dr-body pre {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+}
+.fd-dr-body pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.fd-dr-box:has(.fd-dr-body:focus) {
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+}
+.fd-dr-box {
+  transition: border-color var(--motion-fast) var(--motion-ease);
+}
+.fd-dr-fmt {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 6px;
+  border-top: 1px solid var(--color-border);
+}
+.fd-dr-sep {
+  width: 1px;
+  height: 15px;
+  margin: 0 4px;
+  background: var(--color-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-dr-ed,
+  .fd-dr-vlist {
+    transition: opacity var(--motion-fast) linear;
+  }
+  @starting-style {
+    .fd-dr-ed,
+    .fd-dr-vlist {
+      transform: none;
+    }
+  }
+}

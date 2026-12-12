@@ -20,7 +20,9 @@ import { showToast } from "../../../shared/toast";
 import { breaksMute } from "../../../shared/chat/dashboard/topic-model";
 import { DRAFT_OPEN_EVENT } from "../../../shared/chat/chat-draft-card";
 import { dismissableKeys, type FeedRecapCard, type FeedRow, type FeedState } from "../../../shared/chat/dashboard/feed-model";
-import type { PreviewMeta } from "../../../types/ipc.generated";
+import type { MessageDraft, PreviewMeta } from "../../../types/ipc.generated";
+import { draftCardOf, draftsById } from "../../../shared/chat/dashboard/draft-card-model";
+import { FeedDrafts } from "./feed-draft-card";
 import { cachedSide, rememberSide } from "./answers-api";
 import { feedApi, type FeedGone, type FeedMarkMaps } from "./feed-api";
 import { FeedRail } from "./feed-rail";
@@ -70,6 +72,10 @@ export interface FeedDeps {
   reply(row: FeedRow, sent: () => void): void;
   /** Keys the old Waiting removals kept in localStorage that the daemon has not been told yet; `done` records the upload. */
   legacy(sessionId: string): { keys: string[]; done(): void };
+  /** The drafts store as last read: what a draft card shows and edits (feed-draft-card.ts). */
+  drafts(): readonly MessageDraft[];
+  /** A draft was written: the dashboard reads the store again. */
+  refreshDrafts(): void;
 }
 
 /** One Ctrl+Z step. `keys` are message keys (what `dismissed` is stored under). */
@@ -86,7 +92,7 @@ interface UndoStep {
   untick?: string[];
 }
 
-const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act]";
+const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed";
 
 export class FeedCard {
   private host: HTMLElement | null = null;
@@ -171,9 +177,15 @@ export class FeedCard {
     cache: (key, html) => { this.htmls.set(key, html); }, decorate: (root) => this.deps.decorate(root),
     sessionId: () => this.deps.sessionId(), epoch: () => this.epoch,
   });
+  /** The opened draft cards' editors (feed-draft-card.ts). */
+  private readonly drafts = new FeedDrafts({
+    sessionId: () => this.deps.sessionId(),
+    card: (key) => { const r = this.rows.get(key); return r ? draftCardOf(r, draftsById(this.deps.drafts())) : null; },
+    changed: () => this.deps.refreshDrafts(),
+  });
   private readonly keyHost: KeyHost = {
     list: () => this.listEl, rail: this.rail, dismiss: (keys) => this.dismiss(keys),
-    replyTo: (key) => this.replyTo(key), toggleOpen: (key) => { this.markSeen(key); this.folds.toggleOpen(key); }, toggleDetail: (key, id, kb) => this.toggleDetail(key, id, kb),
+    replyTo: (key) => this.replyTo(key), toggleOpen: (key) => { this.markSeen(key); this.toggleOpen(key); }, toggleDetail: (key, id, kb) => this.toggleDetail(key, id, kb),
   };
 
   private readonly onDocKey = (e: KeyboardEvent): void => this.docKey(e);
@@ -217,6 +229,8 @@ export class FeedCard {
     }
     this.swipe?.dispose();
     this.swipe = null;
+    // Typed text is written before the nodes go.
+    this.drafts.dispose();
     closeFeedMenu();
     this.rail.detach();
     this.host = null;
@@ -332,6 +346,8 @@ export class FeedCard {
 
   /** The dashboard now shows another chat: nothing of the last one's rows, marks or open state may carry over. */
   private resetForOtherChat(): void {
+    // Typed text goes to the draft it was typed in before the list is emptied.
+    this.drafts.dispose();
     this.closeClearedToast?.();
     this.closeClearedToast = null;
     closeFeedMenu();
@@ -892,11 +908,29 @@ export class FeedCard {
   }
 
   private hctx(): FeedHtmlCtx {
+    const drafts = draftsById(this.deps.drafts());
     return {
       sessionId: this.deps.sessionId(), open: this.open, updOpen: this.updOpen, ctxOpen: this.ctxOpen, ctx: this.ctx,
       task: (id) => this.deps.task(id), previews: this.deps.previews(), now: Date.now(),
       details: this.rail.keys(), inline: this.rail.inline(),
+      draft: (row) => draftCardOf(row, drafts),
     };
+  }
+
+  /** Opens or closes a card. A draft card swaps its closed look (words and buttons) for the editor, so its markup is drawn again. */
+  private toggleOpen(key: string): void {
+    this.folds.toggleOpen(key);
+    const row = this.rows.get(key);
+    const item = this.item(key);
+    const el = item?.querySelector<HTMLElement>(":scope > .fd-row");
+    if (!item || !el || row?.kind !== "draft" || row.sources) return;
+    const was = el.offsetHeight;
+    const html = rowHtml(row, this.hctx());
+    this.patch(item, html);
+    this.htmls.set(key, html);
+    this.drafts.sync(this.listEl);
+    growFrom(el, was);
+    if (this.open.has(key)) el.querySelector<HTMLElement>(".fd-dr-body")?.focus({ preventScroll: true });
   }
 
   /** Rows to draw: the live ones (what left is on the History tab). */
@@ -965,6 +999,15 @@ export class FeedCard {
       // own wait is not a row Joe was reading.
       if (held && !isDay && k !== "run") {
         stuck.add(el);
+        // A draft marked sent under the pointer draws its sent look where it stands, and goes once the pointer does.
+        const away = this.rows.get(k);
+        if (away?.kind === "draft" && away.reason) {
+          const html = rowHtml(away, h);
+          if (this.htmls.get(k) !== html) {
+            this.patch(el, html);
+            this.htmls.set(k, html);
+          }
+        }
         continue;
       }
       // Nor does the header over such a row, or any header while the list is to have none: the row would move up.
@@ -1039,6 +1082,7 @@ export class FeedCard {
       // A moved node loses focus; the card Joe was on keeps it.
       if (focusKey && !host.contains(document.activeElement)) this.item(focusKey)?.querySelector<HTMLElement>("[data-fd-key]")?.focus({ preventScroll: true });
     }
+    this.drafts.sync(list);
     this.drawnOnce = true;
     this.intro = false;
     this.rail.relayout();
@@ -1133,9 +1177,18 @@ export class FeedCard {
     for (const a of Array.from(row.attributes)) if (!next.hasAttribute(a.name)) row.removeAttribute(a.name);
     for (const a of Array.from(next.attributes)) row.setAttribute(a.name, a.value);
     row.classList.toggle("is-ringed", ringed);
+    // An opened draft's editor stays the same node (its caret and typed text are in it): what is around it is replaced.
+    const editor = row.querySelector<HTMLElement>(":scope > .fd-dr-ed");
+    const nextEditor = next.querySelector<HTMLElement>(":scope > .fd-dr-ed");
     const steps = row.querySelector<HTMLElement>(":scope > .fd-steps");
     const nextSteps = next.querySelector<HTMLElement>(":scope > .fd-steps");
-    if (steps && nextSteps) {
+    if (editor && nextEditor) {
+      const around = Array.from(next.childNodes);
+      const at = around.indexOf(nextEditor);
+      for (const c of Array.from(row.childNodes)) if (c !== editor) c.remove();
+      row.prepend(...around.slice(0, at));
+      row.append(...around.slice(at + 1));
+    } else if (steps && nextSteps) {
       // The drawn checklist keeps its nodes, so a tick runs its transition; only what is around it is replaced.
       syncSteps(steps, nextSteps);
       const around = Array.from(next.childNodes);
@@ -1262,7 +1315,7 @@ export class FeedCard {
     if (!row || t.closest(INTERACTIVE)) return;
     // Selecting text to copy it is not a click to fold.
     if (window.getSelection()?.toString()) return;
-    this.folds.toggleOpen(key);
+    this.toggleOpen(key);
   };
 
   private act(name: string, el: HTMLElement, key: string, fromKeyboard: boolean): void {
@@ -1286,6 +1339,11 @@ export class FeedCard {
       case "fd-earlier": void this.folds.loadCtx(key, true); break;
       case "fd-from": this.deps.openSub(el.dataset.sub ?? ""); break;
       case "fd-detail": this.toggleDetail(key, el.dataset.d ?? ""); break;
+      case "fd-dr-open": this.toggleOpen(key); break;
+      case "fd-dr-copy": void this.drafts.copy(key, el); break;
+      case "fd-dr-sent": void this.drafts.setState(key, "copied"); break;
+      case "fd-dr-unsent": void this.drafts.setState(key, "needs-you"); break;
+      case "fd-dr-archive": void this.drafts.setState(key, "archived"); break;
       case "fd-drafts": window.dispatchEvent(new CustomEvent(DRAFT_OPEN_EVENT, { detail: { id: el.dataset.id ?? "" } })); break;
       default: break;
     }

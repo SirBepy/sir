@@ -18,7 +18,7 @@
 // Reviewed 2026-12-04 (the phone draws a main chat as three swipe pages under a name-and-menu header): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-02 (merged Plan card): a main chat's finished features are the Plan card's Done tab and an answered question can be corrected; what this spec asserts is unchanged and it passes.
 // Reviewed 2026-11-29 (the Feed replaced the Drafts card): a write_draft draft is now a Feed row (kind draft) with an Open in Drafts button, so this spec reads those rows where it read the card's draft cards, Copy and Edit; the copied draft sits behind the eye as "Copied". Copy and Edit live in the Drafts panel, not here.
-// asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/shared/chat/dashboard/dashboard-model.ts, src/shared/chat/dashboard/drafts-model.ts, src/shared/chat/chat-draft-card.ts
+// asserts: src/views/sessions/chat-dashboard/feed-draft-card.ts, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/shared/chat/dashboard/draft-card-model.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/shared/chat/dashboard/dashboard-model.ts, src/shared/chat/dashboard/drafts-model.ts, src/shared/chat/chat-draft-card.ts
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
 import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
@@ -98,7 +98,7 @@ test.describe("chat dashboard Feed drafts", () => {
     // The verdict is the topic; the closed text leads with who it is for.
     await expect(rows.nth(0).locator(".fd-verdict")).toHaveText("Fix shipped");
     await expect(rows.nth(1).locator(".fd-verdict")).toHaveText("When v0.2.150 lands");
-    await expect(rows.nth(0).locator(".fd-text")).toContainText("For sc-1234 #1.");
+    await expect(rows.nth(0).locator(".fd-dr-for")).toContainText("For sc-1234");
     // A copied draft is not something to send any more: it waits in History with its reason as the tooltip.
     await expect(f.locator(".fd-row", { hasText: "Weekly status" })).toHaveCount(0);
     await f.locator('.fd-tab[data-tab="history"]').click();
@@ -113,13 +113,14 @@ test.describe("chat dashboard Feed drafts", () => {
     const row = feed(page).locator(".fd-row[data-kind='draft']", { hasText: "When v0.2.150 lands" });
     await row.click();
     await expect(row).toHaveClass(/is-open/);
-    await expect(row.locator(".fd-text")).toContainText("I'll ping you when it's live.");
+    // Opened, the draft is an editor in the card (feed-draft-card.ts) holding the whole body.
+    await expect(row.locator(".fd-dr-body")).toContainText("I'll ping you when it's live.");
     await page.evaluate(() => {
       const w = window as unknown as { __opened: string[] };
       w.__opened = [];
       window.addEventListener("cc-draft-open", (e) => w.__opened.push((e as CustomEvent<{ id: string }>).detail.id));
     });
-    await row.locator("[data-act='fd-drafts']").click();
+    await row.locator(".fd-dr-ico[data-act='fd-drafts']").click();
     expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(["a"]);
   });
 });
@@ -149,3 +150,4 @@ test.describe("chat dashboard Feed drafts", () => {
 // Reviewed for the Feed card menu on a right click (round 7 follow-up): this spec passes unchanged.
 // Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.
 // Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.
+// Round 9 (the draft as a question card, feed-draft-card.ts): a draft row now draws its own "For <recipient>" and editor, so the row text and Open in Drafts assertions moved to .fd-dr-for, .fd-dr-body and the bar.

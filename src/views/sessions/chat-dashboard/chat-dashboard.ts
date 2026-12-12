@@ -228,6 +228,8 @@ export class ChatDashboard {
       mountPreviews: () => this.previews.mount(this.el),
       reply: (row, sent) => this.replyToRow(row, sent),
       legacy: (sid) => ({ keys: feedPending(sid), done: () => markFeedUploaded(sid) }),
+      drafts: () => this.draftStore?.drafts ?? [],
+      refreshDrafts: () => void this.loadDrafts(draftIdsOf(this.history.rows().messages)),
     });
     this.picks = new PicksCard({
       sessionId: () => renderer.sessionId ?? null,
