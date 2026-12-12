@@ -1,0 +1,89 @@
+/* The checklist of a Feed card (feed-checklist.ts, round 8, frame q-clear.png). Quiet: no frame of its own,
+   the steps sit under the card's text as plain rows. A press tints the row, never scales it; the tick is a
+   short transition, so a re-draw that keeps the node never restarts it. */
+.fd-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 2px -6px 0;
+}
+.fd-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-height: 30px;
+  padding: 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-step:hover {
+    background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  }
+}
+.fd-step:active {
+  background: color-mix(in srgb, var(--color-text) 11%, transparent);
+}
+.fd-step:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  outline-offset: -2px;
+}
+.fd-step-box {
+  display: grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  place-items: center;
+  border: 1.5px solid color-mix(in srgb, var(--color-text-muted) 70%, transparent);
+  border-radius: 5px;
+  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+}
+.fd-step-box .ph {
+  color: var(--color-surface);
+  font-size: 11px;
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-base) var(--motion-ease);
+}
+.fd-step-t {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-decoration: line-through;
+  text-decoration-color: transparent;
+  transition: color var(--motion-fast) var(--motion-ease), text-decoration-color var(--motion-base) var(--motion-ease);
+}
+.fd-step.is-ticked .fd-step-box {
+  border-color: var(--color-success);
+  background: var(--color-success);
+}
+.fd-step.is-ticked .fd-step-box .ph {
+  opacity: 1;
+  transform: scale(1);
+}
+.fd-step.is-ticked .fd-step-t {
+  color: var(--color-text-muted);
+  text-decoration-color: color-mix(in srgb, var(--color-text-muted) 80%, transparent);
+}
+/* A finger needs a taller row than a pointer does. */
+@media (hover: none) {
+  .fd-step {
+    min-height: 40px;
+    padding: 9px 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fd-step-box .ph,
+  .fd-step.is-ticked .fd-step-box .ph {
+    transform: none;
+    transition: opacity var(--motion-fast) linear;
+  }
+}

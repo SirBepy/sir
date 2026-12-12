@@ -202,3 +202,4 @@ test.describe("view-harness / idle-frozen chat with an open question card", () =
 // Reviewed 2026-12-11 (a Feed row is one topic card with a kind mark, an empty visual slot and an N updates fold, drawn from the topic model): what this spec asserts is unchanged, run after it and passing.
 
 // pc-1953: dashboard-model do_this rule rechecked, contract holds.
+// Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.

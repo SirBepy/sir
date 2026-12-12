@@ -21,6 +21,7 @@ import type { PreviewMeta } from "../../../types/ipc.generated";
 import { buildAnswerItems, isLivePending, plainUserText, toMs, type AnswerItem, type AnswerSide } from "./answers-model";
 import type { FeedCandidate, FeedMarks, FeedState, FeedWriter } from "./feed-model";
 import { feedStateOf } from "./topic-feed";
+import { CLEAR_WORDS, stepsOfMessage, targetsDone } from "./topic-clearing";
 import { waitTarget, type SubCardItem } from "./subs-model";
 import { buildDoneFeatures, buildFeatures, type DoneSubRecord, type FeatureSource, type FeaturesState } from "./features-model";
 import type { ChatKind } from "../chat-kinds";
@@ -311,17 +312,24 @@ function finishRowsText(card: SubCardEntry): string {
  *  `correction`, and a finish that names a move of Joe's or work left undone. Each is the sub's word and
  *  stands until Joe dismisses it, except a "not done" list that a newer finish of the same sub replaced.
  *  A finish that answers a question is the answer row instead (answers-model.ts). Null for any other card. */
-function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[]): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared"> | null {
+function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[]): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared" | "steps"> | null {
   const card = m.subCard;
   if (!card || m.kind !== "message" || m.failed || m.retracted) return null;
   const verdict = card.verdict;
-  if (card.kind === "do_this") return { kind: "do_this", tone: "warning", verdict, text: card.text, cleared: null };
+  if (card.kind === "do_this") return { kind: "do_this", tone: "warning", verdict, text: card.text, cleared: null, ...stepsField(card.text) };
   if (card.kind === "correction") return { kind: "other", tone: "border", verdict, text: card.text, cleared: null };
   if (card.kind !== "finish" || card.question?.trim()) return null;
   const move = !!card.your_move?.length;
   if (!move && !card.not_done?.length) return null;
   const replaced = !move && msgs.some((n, j) => j > i && n.kind === "message" && !n.retracted && n.subCard?.kind === "finish" && n.subCard.sub_id === card.sub_id);
-  return { kind: move ? "do_this" : "other", tone: move ? "warning" : "border", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null };
+  // Two or more things named for Joe to do are a checklist; one is the card's own business.
+  return { kind: move ? "do_this" : "other", tone: move ? "warning" : "border", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null, ...(move ? stepsField("", card.your_move) : {}) };
+}
+
+/** The checklist fields of a message that names steps for Joe (topic-clearing.ts), nothing when it names fewer than two. */
+function stepsField(text: string, rows?: readonly string[]): { steps?: string[] } {
+  const steps = stepsOfMessage(text, rows);
+  return steps.length > 0 ? { steps } : {};
 }
 
 /** A do_this sent while a question card (older than it) is still open adds a
@@ -923,11 +931,14 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
       const verdict = m.card?.verdict ?? "";
       const text = m.text ?? "";
       if (k === "blocker") {
-        const elsewhere = blockerTargets(m, input.subs).length > 0;
-        cands.push({ ...base(m, i, key), kind: "blocker", tone: elsewhere ? "border" : "danger", verdict, text, cleared: ownBlockerLive(input, i, touch) ? null : "Resolved" });
+        const targets = blockerTargets(m, input.subs);
+        const elsewhere = targets.length > 0;
+        // A card waiting on subs is an opener: it clears once every sub it names has finished (topic-clearing.ts `targetsDone`).
+        const cleared = !ownBlockerLive(input, i, touch) ? "Resolved" : elsewhere && targetsDone(targets, input.subs, rowMs(m)) ? CLEAR_WORDS.opened : null;
+        cands.push({ ...base(m, i, key), kind: "blocker", tone: elsewhere ? "border" : "danger", verdict, text, cleared });
       } else if (k === "do_this") {
         if (i > typed && pointsAtOpenCard(msgs, i) && !hasRealContent(m)) return;
-        cands.push({ ...base(m, i, key), kind: "do_this", tone: "warning", verdict, text, cleared: i > typed ? null : "You replied" });
+        cands.push({ ...base(m, i, key), kind: "do_this", tone: "warning", verdict, text, cleared: i > typed ? null : "You replied", ...stepsField(text) });
       } else if (k === "artifact" && previewSlugOf(m)) {
         cands.push({ ...base(m, i, key), kind: "preview", tone: "primary", verdict, text, previewSlug: previewSlugOf(m)!, cleared: i < newestPreview ? "Replaced" : null });
       } else if (FEED_REPORT_KINDS.has(k) && reportClosed(msgs, i)) {

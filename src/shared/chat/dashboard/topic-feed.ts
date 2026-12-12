@@ -43,6 +43,7 @@ function cardRow(card: TopicCard): FeedRow {
     pinned: card.pinned,
     muted: card.muted,
     faded: card.fade,
+    ...(card.steps ? { checklist: card.steps } : {}),
   };
 }
 

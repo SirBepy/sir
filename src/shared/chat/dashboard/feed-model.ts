@@ -6,6 +6,7 @@
 // dismissals and says which rows are live and which sit in History.
 
 import type { ChatDetail } from "../chat-details";
+import type { CardStep } from "./topic-clearing";
 import type { TopicKind } from "./topic-kind";
 
 /** The kind's edge colour, as a theme token name (feed-card.css maps each to `--color-*`). */
@@ -59,6 +60,8 @@ export interface FeedCandidate {
   order: number;
   /** The message's `details`: what its `[label](#d:id)` links open. Only the row's own message defines them. */
   details?: ChatDetail[];
+  /** The steps the message asks Joe to do (two or more, topic-clearing.ts): the card draws them as a checklist and clears when every one is ticked. */
+  steps?: string[];
 }
 
 export interface FeedRow extends FeedCandidate {
@@ -84,6 +87,8 @@ export interface FeedRow extends FeedCandidate {
   muted?: boolean;
   /** Only a topic card: Joe opened or tapped it since its latest change, and nothing on it needs him. It draws faded. */
   faded?: boolean;
+  /** Only a topic card whose newest message has steps: each one marked ticked or not from Joe's marks. */
+  checklist?: CardStep[];
 }
 
 /** One message a recap card replaced, as the card keeps it: what it needs to be read and acted on

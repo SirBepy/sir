@@ -29,6 +29,7 @@ const send = (input, id) => [toolUseEvent(SEND, input, id), ok(id)];
 const feed = (r, events) => { for (const ev of events) r.handleEvent(ev); };
 
 let marks;
+let gones;
 let invoke;
 let composers;
 beforeEach(() => {
@@ -38,10 +39,12 @@ beforeEach(() => {
   resetTransportForTests();
   setSettings({});
   marks = [];
+  gones = [];
   composers = [];
   setFeedApi({
     async load() { return { dismissed: {}, restored: {} }; },
     async mark(_sid, keys, st) { marks.push({ keys, state: st }); return { dismissed: Object.fromEntries(keys.map((k) => [k, 1])), restored: {} }; },
+    async gone(_sid, keys, reason) { gones.push({ keys, reason }); return { dismissed: {}, restored: {} }; },
     async context() { return { started_by: null, earlier: [], has_more: false }; },
   });
   setAnswersApi({ async load() { return { store: emptyStore(), threads: [] }; }, async mark() { return emptyStore(); }, async rewrite() { return emptyStore(); }, async prewarm() {}, async send() { throw new Error("no"); } });
@@ -112,6 +115,8 @@ describe("Feed reply", () => {
     expect(texts(onSend.mock.calls[0][0])).toEqual(["> Re: It copies Shortcut's shape\n\nship it"]);
     // Sending clears the row: the daemon is told it was dismissed.
     await vi.waitFor(() => expect(marks.filter((m) => m.state !== "seen")).toEqual([{ keys: ["a1"], state: "dismissed" }]), { timeout: 3000 });
+    // A sent reply is an answer: History reads it as Answered. `gone` is keyed by the topic, `dismissed` by the message.
+    expect(gones).toEqual([{ keys: ["own:answer"], reason: "answered" }]);
     expect(strip.hidden).toBe(true);
   });
 
@@ -136,6 +141,7 @@ describe("Feed reply", () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(invoke.mock.calls.filter(([cmd, a]) => cmd === "send_message" && a?.sessionId === "chat-1")).toHaveLength(0);
     await vi.waitFor(() => expect(marks.filter((m) => m.state !== "seen")).toEqual([{ keys: [subAnswer.id], state: "dismissed" }]), { timeout: 3000 });
+    expect(gones).toEqual([{ keys: ["sub:sub-1"], reason: "answered" }]);
   });
 
   it("falls back to this chat with the (from <sub>) lead when the sub is gone, and never writes to the sub", async () => {

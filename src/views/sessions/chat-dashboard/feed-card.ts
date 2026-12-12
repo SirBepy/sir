@@ -33,6 +33,8 @@ import { scrollerOf, swapIn, syncTabs, TabScroll, type FeedTab } from "./feed-ta
 import { FeedFolds, growFrom } from "./feed-card-folds";
 import { focusNeighbour, handleRowKey, type KeyHost } from "./feed-card-keys";
 import { needsSeenMark } from "./feed-seen";
+import { CLEAR_WORDS, completesWith, type ClearWhy } from "../../../shared/chat/dashboard/topic-clearing";
+import { LAST_TICK_MS, syncSteps } from "./feed-checklist";
 import { batchOf, clearableCards, showClearedToast, type ClearBatch } from "./feed-clear-all";
 import { closedByPressOn, closeFeedMenu, contextMenuFromKey, feedMenuItems, openFeedMenu, rebindFeedMenuAnchor, type FeedMenuId } from "./feed-menu";
 import { captureTops, daysShown, pinSignature, playFlip } from "./feed-pins";
@@ -78,6 +80,10 @@ interface UndoStep {
   batch?: ClearBatch;
   /** A mute that took its card out of the Feed: the topic to unmute. */
   unmute?: string;
+  /** An answer, an opened opener or a last tick: the topics whose `gone` mark the undo lifts. */
+  lift?: string[];
+  /** The last tick of a checklist: the step the undo unticks, so the card stands again with it open. */
+  untick?: string[];
 }
 
 const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act]";
@@ -95,6 +101,8 @@ export class FeedCard {
   private pinned: Record<string, number> = {};
   private muted: Record<string, number> = {};
   private gone: Record<string, FeedGone> = {};
+  /** Checklist step key to when Joe ticked it: the daemon's marks, plus the ones just written. */
+  private ticked: Record<string, number> = {};
   /** The merged cards of this chat's recaps, kept by the daemon with the marks. */
   private recaps: FeedRecapCard[] = [];
   private marksObj: TopicMarks = { dismissed: this.dismissed, restored: this.restored };
@@ -396,6 +404,7 @@ export class FeedCard {
     this.pinned = { ...maps.pinned };
     this.muted = { ...maps.muted };
     this.gone = { ...maps.gone };
+    this.ticked = { ...maps.ticked };
     this.marksObj = this.freshMarks();
     // The chat head's unread count reads the answers store's copy.
     const side = sid ? cachedSide(sid) : undefined;
@@ -407,7 +416,7 @@ export class FeedCard {
   }
 
   private freshMarks(): TopicMarks {
-    return { dismissed: this.dismissed, restored: this.restored, recaps: this.recaps, seen: this.seen, pinned: this.pinned, muted: this.muted, gone: this.gone };
+    return { dismissed: this.dismissed, restored: this.restored, recaps: this.recaps, seen: this.seen, pinned: this.pinned, muted: this.muted, gone: this.gone, ticked: this.ticked };
   }
 
   /** Joe opened or tapped a card: it is seen, so it fades once nothing on it needs him. Never by being on screen. */
@@ -584,6 +593,7 @@ export class FeedCard {
   private undoStep(step: UndoStep): void {
     if (step.batch) this.unclear(step.batch);
     else if (step.unmute) this.setMuted([step.unmute], false);
+    else if (step.lift) this.unclearAs(step);
     else if (step.cards) this.unkeep(step.cards, step.keys);
     else this.restoreMarks(step.keys);
   }
@@ -593,7 +603,7 @@ export class FeedCard {
   /** The pins, mutes and Clear all batches as one string: the focus re-read compares it to know a mark moved. */
   private topicMarksSig(): string {
     const gone = Object.entries(this.gone).map(([k, g]) => `${k}@${g.at}#${g.batch ?? ""}`).sort();
-    return JSON.stringify([Object.keys(this.pinned).sort(), Object.keys(this.muted).sort(), gone]);
+    return JSON.stringify([Object.keys(this.pinned).sort(), Object.keys(this.muted).sort(), gone, Object.keys(this.ticked).sort()]);
   }
 
   /** Writes one change of a topic mark and takes it back, with a word, if the daemon refuses it. */
@@ -663,6 +673,80 @@ export class FeedCard {
       failed = () => { this.forget(step); close(); };
     }
     this.setMuted([key], true, failed);
+  }
+
+  /** A card leaves for a reason of Joe's own: his answer, the thing an opener opened, the last tick of a checklist. It goes at once,
+   *  as a dismissal does (the `dismissed` marks beside it are what the chat heads' counts read), and the `gone` mark keeps the reason
+   *  for History. Ctrl+Z brings it back. */
+  private clearAs(keys: string[], why: ClearWhy, opts: { how?: "swipe" | "fade"; delay?: number; untick?: string[] } = {}): void {
+    const sid = this.deps.sessionId();
+    const cards = keys.flatMap((k) => { const r = this.rows.get(k); return r && !r.live && !r.reason && !r.sources ? [r] : []; });
+    const messages = cards.flatMap((r) => [...markKeysOf(r)]);
+    if (!sid || messages.length === 0) return;
+    const topics = cards.map((r) => r.key);
+    cards.forEach((r, i) => this.leave(this.item(r.key), opts.how ?? "swipe", (opts.delay ?? 0) + staggerMs(i)));
+    const step = this.remember({ keys: messages, lift: topics, ...(opts.untick ? { untick: opts.untick } : {}) });
+    // A finger has no Ctrl+Z: the toast is the undo, for a few seconds, as a dismissal's History line is after that.
+    const closeToast = showToast(`${CLEAR_WORDS[why]}. Click to undo.`, {
+      onClick: () => { if (this.undo.includes(step)) { this.forget(step); this.undoStep(step); } closeToast(); },
+    });
+    const goneBefore = this.gone;
+    const at = Date.now();
+    this.gone = { ...goneBefore, ...Object.fromEntries(topics.map((t) => [t, { reason: why, at, batch: null }])) };
+    this.applyLocal(messages, "dismissed");
+    const writes = [this.sync(sid, () => feedApi().mark(sid, messages, "dismissed")), this.sync(sid, () => feedApi().gone(sid, topics, why))];
+    void Promise.all(writes).then((done) => {
+      if (done.every(Boolean) || this.disposed || this.deps.sessionId() !== sid) return;
+      // One of the two writes may have landed (the dismissal without its reason): the card comes back for the daemon too,
+      // and the undo has nothing to undo.
+      this.gone = goneBefore;
+      this.restoreMarks(messages);
+      this.forget(step);
+      closeToast();
+      if (opts.untick) this.setTicked(opts.untick, false);
+      showToast("Could not save that. The card is back.");
+    });
+  }
+
+  /** Takes an answered, opened or ticked-off card back: its messages return, its `gone` mark lifts and the step it was cleared by is unticked. */
+  private unclearAs(step: UndoStep): void {
+    this.restoreMarks(step.keys);
+    if (step.lift?.length) this.liftGone(step.lift);
+    if (step.untick?.length) this.setTicked(step.untick, false);
+  }
+
+  private setTicked(keys: string[], on: boolean): void {
+    const sid = this.deps.sessionId();
+    if (!sid || keys.length === 0) return;
+    const before = this.ticked;
+    const next = { ...before };
+    for (const k of keys) {
+      if (on) next[k] ??= Date.now();
+      else delete next[k];
+    }
+    this.ticked = next;
+    this.markedLocally();
+    void this.writeTopicMark(sid, () => feedApi().mark(sid, keys, on ? "ticked" : "unticked"), () => { this.ticked = before; this.markedLocally(); }, "Could not save that tick.");
+  }
+
+  /** A step was tapped. It flips at once on the node Joe touched (a re-draw keeps that node). The tick that completes the checklist
+   *  clears the card, a beat later so the check is seen to land, and Ctrl+Z unticks it and brings the card back. */
+  private tick(key: string, stepKey: string, el: HTMLElement): void {
+    const row = this.rows.get(key);
+    if (!row || row.reason || row.live || !row.checklist) return;
+    // Read the ticks Joe has made, not the drawn row: a quick second tap lands before the re-draw brings the first one in.
+    const steps = row.checklist.map((s) => ({ ...s, ticked: Object.prototype.hasOwnProperty.call(this.ticked, s.key) }));
+    const step = steps.find((s) => s.key === stepKey);
+    if (!step) return;
+    const on = !step.ticked;
+    el.classList.toggle("is-ticked", on);
+    el.setAttribute("aria-checked", String(on));
+    if (on && completesWith(steps, stepKey)) {
+      this.setTicked([stepKey], true);
+      this.clearAs([key], "ticked", { how: "fade", delay: LAST_TICK_MS, untick: [stepKey] });
+      return;
+    }
+    this.setTicked([stepKey], on);
   }
 
   /** A topic Joe brings back from History stops being held by its `gone` mark. */
@@ -1043,7 +1127,17 @@ export class FeedCard {
     for (const a of Array.from(row.attributes)) if (!next.hasAttribute(a.name)) row.removeAttribute(a.name);
     for (const a of Array.from(next.attributes)) row.setAttribute(a.name, a.value);
     row.classList.toggle("is-ringed", ringed);
-    row.replaceChildren(...Array.from(next.childNodes));
+    const steps = row.querySelector<HTMLElement>(":scope > .fd-steps");
+    const nextSteps = next.querySelector<HTMLElement>(":scope > .fd-steps");
+    if (steps && nextSteps) {
+      // The drawn checklist keeps its nodes, so a tick runs its transition; only what is around it is replaced.
+      syncSteps(steps, nextSteps);
+      const around = Array.from(next.childNodes);
+      const at = around.indexOf(nextSteps);
+      for (const c of Array.from(row.childNodes)) if (c !== steps) c.remove();
+      row.prepend(...around.slice(0, at));
+      row.append(...around.slice(at + 1));
+    } else row.replaceChildren(...Array.from(next.childNodes));
     rebindFeedMenuAnchor(el);
   }
 
@@ -1158,7 +1252,7 @@ export class FeedCard {
       return;
     }
     // A preview row is cleared once Joe opens it; the dashboard's own handler opens the panel as the click bubbles on.
-    if (t.closest("[data-act='open-preview']") && row?.dataset.kind === "preview") this.dismiss([key]);
+    if (t.closest("[data-act='open-preview']") && row?.dataset.kind === "preview") this.clearAs([key], "opened");
     if (!row || t.closest(INTERACTIVE)) return;
     // Selecting text to copy it is not a click to fold.
     if (window.getSelection()?.toString()) return;
@@ -1175,6 +1269,7 @@ export class FeedCard {
         } else this.dismiss([key]);
         break;
       case "fd-more": this.openMenu(key, el, fromKeyboard); break;
+      case "fd-tick": this.tick(key, el.dataset.step ?? "", el); break;
       case "fd-reply": this.replyTo(key); break;
       case "fd-all": this.clearAll(); break;
       case "fd-run-again": this.recap(); break;
@@ -1197,7 +1292,7 @@ export class FeedCard {
     const row = this.rows.get(key);
     // A topic in History is a record, not something to answer.
     if (!row || row.reason) return;
-    this.deps.reply(row, () => this.dismiss([key]));
+    this.deps.reply(row, () => this.clearAs([key], "answered"));
   }
 
   /** Ctrl+Z restores the last dismiss, never while Joe types something in a text field. */

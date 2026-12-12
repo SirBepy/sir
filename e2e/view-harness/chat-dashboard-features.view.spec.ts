@@ -535,3 +535,4 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
 // Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
 
 // pc-1953: dashboard-model do_this rule rechecked, contract holds.
+// Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.

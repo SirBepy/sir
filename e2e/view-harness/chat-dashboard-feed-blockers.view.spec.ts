@@ -366,3 +366,4 @@ test.describe("chat dashboard Feed blockers", () => {
 // Reviewed 2026-12-11 (topic cards round 6: a card the user opened or tapped fades, a seen mark is written; this spec's contract still holds).
 
 // pc-1953: dashboard-model do_this rule rechecked, contract holds.
+// Reviewed 2026-12-12: Feed round 8 (a checklist on a card, clearing with its reason, the answered-by-reply mark) leaves this spec's contract as it is.

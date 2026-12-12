@@ -40,6 +40,8 @@ export interface FeedMarkMaps {
   muted?: Record<string, number>;
   /** Topic key to why and when it left the Feed (a Clear all carries its undo batch). */
   gone?: Record<string, FeedGone>;
+  /** Checklist step key to when Joe ticked it (ms). */
+  ticked?: Record<string, number>;
   /** The cards of the chat's recaps. */
   recaps?: FeedRecapCard[];
 }
@@ -72,7 +74,9 @@ export interface FeedRecap {
 
 export interface FeedApi {
   load(sessionId: string, opts?: CallOptions): Promise<FeedMarkMaps>;
-  mark(sessionId: string, keys: string[], state: "dismissed" | "restored" | "seen" | "pinned" | "unpinned" | "muted" | "unmuted"): Promise<FeedMarkMaps>;
+  mark(sessionId: string, keys: string[], state: "dismissed" | "restored" | "seen" | "pinned" | "unpinned" | "muted" | "unmuted" | "ticked" | "unticked"): Promise<FeedMarkMaps>;
+  /** The topics leave the Feed for a reason of Joe's own (his answer, the thing an opener opened, the last tick); an undo lifts it with `unclear`. */
+  gone(sessionId: string, keys: string[], reason: "answered" | "opened" | "ticked"): Promise<FeedMarkMaps>;
   /** Clear all: the topics leave the Feed as one undo batch (`feed_mark` `gone`, reason `cleared_all`). */
   clear(sessionId: string, keys: string[], batch: string): Promise<FeedMarkMaps>;
   /** Brings topics back: by key (a Restore from History) and/or every topic of an undo batch. */
@@ -123,7 +127,7 @@ export function normaliseMarks(raw: unknown): FeedMarkMaps {
   for (const [k, g] of Object.entries(rawGone)) {
     if (g && typeof g === "object") gone[k] = { reason: String(g.reason ?? "dismissed"), at: Number(g.at ?? 0), batch: typeof g.batch === "string" ? g.batch : null };
   }
-  return { dismissed: map(s.dismissed), restored: map(s.restored), seen: map(s.seen), pinned: map(s.pinned), muted: map(s.muted), gone, recaps };
+  return { dismissed: map(s.dismissed), restored: map(s.restored), seen: map(s.seen), pinned: map(s.pinned), muted: map(s.muted), ticked: map(s.ticked), gone, recaps };
 }
 
 export function normaliseContext(raw: unknown): FeedContextData {
@@ -159,6 +163,9 @@ const daemonApi: FeedApi = {
   },
   async mark(sessionId, keys, state) {
     return normaliseMarks(await invoke<unknown>("feed_mark", { sessionId, keys, state }));
+  },
+  async gone(sessionId, keys, reason) {
+    return normaliseMarks(await invoke<unknown>("feed_mark", { sessionId, keys, state: "gone", reason }));
   },
   async clear(sessionId, keys, batch) {
     return normaliseMarks(await invoke<unknown>("feed_mark", { sessionId, keys, state: "gone", reason: "cleared_all", batch }));

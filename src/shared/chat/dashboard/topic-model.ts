@@ -19,6 +19,7 @@
 
 import type { FeedCandidate, FeedKind, FeedMarks, FeedRow, FeedTone, FeedWriter } from "./feed-model";
 import { NO_MARKS, splitFeed } from "./feed-model";
+import { allTicked, CLEAR_WORDS, cardSteps, type CardStep } from "./topic-clearing";
 import { topicKindOf, type TopicKind } from "./topic-kind";
 import { legacyTopicKeyOfRowKey, topicKeyOf, type TopicCandidate } from "./topic-keys";
 
@@ -42,6 +43,8 @@ export interface TopicMarks extends FeedMarks {
   muted?: Readonly<Record<string, number>>;
   seen?: Readonly<Record<string, number>>;
   gone?: Readonly<Record<string, TopicGone>>;
+  /** Checklist step key to when Joe ticked it (ms): a card whose every step is ticked is done (topic-clearing.ts). */
+  ticked?: Readonly<Record<string, number>>;
 }
 
 export interface TopicCard {
@@ -75,6 +78,8 @@ export interface TopicCard {
   seenAt: number;
   /** Draws faded: seen, and nothing on it needs him. */
   fade: boolean;
+  /** The checklist of the card's head, each step marked from Joe's ticks. Null when the head has fewer than two steps, and in History. */
+  steps: CardStep[] | null;
   /** History only: why the card is there ("Dismissed", "Read", "answered", "Muted"). Null in the Feed. */
   reason: string | null;
   /** History only: the `gone` mark that put it there, null when a row rule or an old dismissal did. */
@@ -145,15 +150,18 @@ function cardOf(
     muted: has(marks.muted, key),
     seenAt: seen ? seenAt : 0,
     fade: seen && !needsJoe && reason === null,
+    steps: reason === null && head.live !== true ? cardSteps(head.key, head.steps, marks.ticked) : null,
     reason, gone,
   };
 }
 
-function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: boolean): string {
+function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: boolean, ticked: boolean): string {
   if (gone) {
     const r = typeof gone.reason === "string" ? gone.reason : "dismissed";
-    return r === "cleared_all" ? "Dismissed" : r === "answered" ? "Answered" : r === "opened" ? "Dealt with" : r === "ticked" ? "Done" : "Dismissed";
+    return r === "answered" || r === "opened" || r === "ticked" ? CLEAR_WORDS[r] : "Dismissed";
   }
+  // Every step of its checklist is ticked: the card is done, whatever else Joe did to the topic.
+  if (ticked) return CLEAR_WORDS.ticked;
   if (muted) return "Muted";
   return rows.find((r) => r.reason)?.reason ?? "Dismissed";
 }
@@ -202,13 +210,17 @@ export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks 
       // Only a later change that needs Joe brings the card back; what came before it was dealt with.
       members = members.filter((m) => m.at > goneAt && asksJoe(m));
     }
+    // A checklist with every step ticked is done: it leaves the Feed the way an answered card does. A hand-off still being checked has none.
+    const beforeTicks = members.length;
+    members = members.filter((m) => m.live || !allTicked(cardSteps(m.key, m.steps, marks.ticked)));
+    const tickedAway = members.length < beforeTicks && members.length === 0;
     if (muted && members.length > 0) {
       const kept = members.filter((m) => breaksMute(m) || m.live);
       members = kept;
     }
 
     if (members.length > 0) feed.push(cardOf(key, members, rows, marks, null, null));
-    else history.push(cardOf(key, [], rows, marks, historyReason(rows, gone, muted && (standing.get(key)?.length ?? 0) > 0), gone));
+    else history.push(cardOf(key, [], rows, marks, historyReason(rows, gone, muted && (standing.get(key)?.length ?? 0) > 0, tickedAway), gone));
   }
   feed.sort(byPinThenNewest);
   history.sort(byPinThenNewest);

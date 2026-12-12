@@ -18,7 +18,9 @@ import { detailKey } from "../../../shared/chat/dashboard/feed-rail-model";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import type { FeedContextData, FeedContextMessage } from "./feed-api";
 import { topicKindOf } from "../../../shared/chat/dashboard/topic-kind";
+import { textWithoutSteps } from "../../../shared/chat/dashboard/topic-clearing";
 import { kindMarkHtml, midHtml, updatesHtml } from "./feed-card-anatomy";
+import { checklistHtml } from "./feed-checklist";
 import { dayHeaderHtml, pinMarksHtml, pinnedHeaderHtml, PINNED_KEY } from "./feed-pins";
 import { trayHtml } from "./feed-swipe";
 import { tabsHtml, type FeedTab } from "./feed-tabs";
@@ -272,7 +274,9 @@ function updateEntriesHtml(row: FeedRow, h: FeedHtmlCtx): string {
 
 /** One row. The edge colour is the kind. A cleared topic is a History line (feed-history.ts), never a row. */
 export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
-  const { verdict, body } = split(row);
+  const { verdict, body: said } = split(row);
+  // The checklist draws the steps, so the text does not say each of them a second time.
+  const body = row.checklist ? textWithoutSteps(said, row.steps) : said;
   const open = h.open.has(row.key);
   const ctxOpen = h.ctxOpen.has(row.key);
   const plain = plainOf(body);
@@ -295,7 +299,7 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
   return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
     + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>`
-    + `${midHtml(textHtml)}${updatesHtml(row, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(row, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${drafts}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}`
+    + `${midHtml(textHtml)}${checklistHtml(row.checklist)}${updatesHtml(row, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(row, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${drafts}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`
       + `<div class="fd-ctx-w"><div class="fd-ctx-in">${ctxOpen ? ctxBodyHtml(row, h.ctx.get(row.key), h) : ""}</div></div></div>`)
     + `</div>${trayHtml(row)}</div>`;

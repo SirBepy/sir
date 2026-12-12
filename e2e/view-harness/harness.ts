@@ -236,17 +236,19 @@ export async function installFeedMarks(
     type Gone = { reason: string; at: number; batch: string | null };
     const marks = {
       dismissed: { ...(o.dismissed ?? {}) } as Record<string, number>, restored: {} as Record<string, number>, seen: {} as Record<string, number>,
-      pinned: {} as Record<string, number>, muted: {} as Record<string, number>, gone: {} as Record<string, Gone>,
+      pinned: {} as Record<string, number>, muted: {} as Record<string, number>, ticked: {} as Record<string, number>, gone: {} as Record<string, Gone>,
     };
     type Card = { key: string; settled: boolean };
     let recaps: Card[] = [];
-    const snapshot = () => ({ read: {}, threads: {}, questions: [], dismissed: { ...marks.dismissed }, restored: { ...marks.restored }, seen: { ...marks.seen }, pinned: { ...marks.pinned }, muted: { ...marks.muted }, gone: { ...marks.gone }, recaps: [...recaps] });
-    // The daemon's topic verbs (ask/answer_marks.rs): pin, mute and the Clear all batch.
+    const snapshot = () => ({ read: {}, threads: {}, questions: [], dismissed: { ...marks.dismissed }, restored: { ...marks.restored }, seen: { ...marks.seen }, pinned: { ...marks.pinned }, muted: { ...marks.muted }, ticked: { ...marks.ticked }, gone: { ...marks.gone }, recaps: [...recaps] });
+    // The daemon's topic verbs (ask/answer_marks.rs): pin, mute, the checklist ticks and the Clear all batch.
     const topic = (keys: string[], state: string, args: Record<string, unknown> | undefined): boolean => {
       if (state === "pinned") keys.forEach((k) => { marks.pinned[k] ??= Date.now(); });
       else if (state === "unpinned") keys.forEach((k) => { delete marks.pinned[k]; });
       else if (state === "muted") keys.forEach((k) => { marks.muted[k] ??= Date.now(); });
       else if (state === "unmuted") keys.forEach((k) => { delete marks.muted[k]; });
+      else if (state === "ticked") keys.forEach((k) => { marks.ticked[k] ??= Date.now(); });
+      else if (state === "unticked") keys.forEach((k) => { delete marks.ticked[k]; });
       else if (state === "gone") keys.forEach((k) => { marks.gone[k] = { reason: String(args?.reason ?? "dismissed"), at: Date.now(), batch: (args?.batch as string | undefined) ?? null }; });
       else if (state === "ungone") {
         for (const [k, g] of Object.entries(marks.gone)) if (keys.includes(k) || (args?.batch && g.batch === args.batch)) delete marks.gone[k];
