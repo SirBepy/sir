@@ -186,7 +186,7 @@ fn queue_all_refusal(open_rows: usize, spawned: usize) -> String {
 
 fn round_refusal() -> String {
     "Not ended yet: a sub that finished looks like one round of a job, nothing continues it, and this turn started nothing. \
-     If more rounds are planned, queue them now: run_plan create for 3 or more jobs (order is after, never a hold), spawn_chat with after for fewer. \
+     If more rounds are planned, queue them now: run_plan create for 3 or more jobs (order is after, never a hold), spawn_chat with after for fewer (or continue the sub with the subchat tool if the next round is its own). \
      If the job is done, say so to Joe, then call report_turn_status again."
         .to_string()
 }
