@@ -13,6 +13,9 @@
 }
 
 .mv-fig {
+  /* The surface a mark's gap and ring are drawn in, and the grey of every mark that is not the accent. */
+  --mv-surface: var(--color-surface-alt);
+  --mv-grey: color-mix(in srgb, var(--color-text-muted) 45%, var(--mv-surface));
   margin: 0;
   padding: 10px 12px 8px;
   border: 1px solid var(--color-border);
@@ -46,11 +49,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Bar */
+/* Bar: one accent plus grey. The largest bar wears the accent, the rest are a quiet grey; the bar
+ * is thin, square at the baseline (the left edge) and rounded at the data end, and the value reads
+ * in the muted text token, full strength on the accent bar. */
 .mv-bars {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .mv-bar-row {
@@ -69,35 +74,107 @@
 }
 
 .mv-bar-track {
-  height: 12px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--color-border) 55%, transparent);
-  overflow: hidden;
+  height: 10px;
+  /* The baseline the bars grow from. */
+  border-left: 1px solid var(--color-border);
 }
 
 .mv-bar-track i {
   display: block;
   height: 100%;
-  border-radius: 6px;
+  border-radius: 0 4px 4px 0;
+  background: var(--mv-grey);
+  transition: background var(--motion-base, 200ms) var(--motion-ease, ease);
 }
 
-/* Line and donut */
+.mv-bar-row.is-hi .mv-bar-track i {
+  background: var(--color-primary);
+}
+
+.mv-bar-row b {
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.mv-bar-row.is-hi b {
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+/* The same chart as columns (a run of short labels, such as days): grey with the largest in the accent, each
+ * column at most 24px thick, square on the baseline and rounded at the top. The plot has a fixed height, so a
+ * wide card spreads the columns instead of stretching them. */
+.mv-colplot {
+  display: flex;
+  height: 110px;
+  /* Room above the tallest column for its written value. */
+  padding-top: 22px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.mv-colslot {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.mv-col {
+  position: relative;
+  width: min(62%, 24px);
+  border-radius: 4px 4px 0 0;
+  background: var(--mv-grey);
+  transition: background var(--motion-base, 200ms) var(--motion-ease, ease);
+}
+
+.mv-col.is-hi {
+  background: var(--color-primary);
+}
+
+.mv-colv {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-bottom: 4px;
+  transform: translateX(-50%);
+  color: var(--color-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mv-colv.is-first {
+  left: 0;
+  transform: none;
+}
+
+.mv-colv.is-last {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.mv-colaxis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+/* Line and split bar */
 .mv-svg {
   display: block;
   width: 100%;
   height: auto;
 }
 
-.mv-svg-sm {
-  flex: none;
-  width: 112px;
-  height: 112px;
-}
-
+/* Solid hairlines one step off the surface: a dash reads as a projection. */
 .mv-grid {
   stroke: var(--color-border);
   stroke-width: 1;
-  stroke-dasharray: 3 3;
 }
 
 .mv-axis {
@@ -105,30 +182,61 @@
   font-size: 10px;
 }
 
-.mv-donut-n {
-  fill: var(--color-text);
-  font-size: 20px;
-  font-weight: 700;
+/* The soft fill under a lone line: the series hue as a wash. */
+.mv-area {
+  opacity: 0.12;
 }
 
-.mv-donut-row {
+/* The end dot keeps a ring in the surface colour so it stays legible where it meets the line. */
+.mv-dot {
+  stroke: var(--mv-surface);
+  stroke-width: 2;
+}
+
+.mv-end {
+  fill: var(--color-text);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Split bar: parts of a whole as one bar. 28px tall, 2px gaps in the surface colour between parts, 4px
+ * corners; the share prints inside a part that is wide enough (the renderer decides), white-on-dark or
+ * dark-on-light through the surface token so every theme reads. */
+.mv-splitbar {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+}
+
+.mv-seg {
   display: flex;
   align-items: center;
-  gap: 18px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--c);
+  color: var(--color-surface);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: opacity var(--motion-fast, 120ms) var(--motion-ease, ease);
+}
+
+@media (hover: hover) {
+  .mv-splitbar:hover .mv-seg:not(:hover) {
+    opacity: 0.7;
+  }
 }
 
 .mv-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 0.78rem;
   color: var(--color-text-muted);
-}
-
-.mv-legend--col {
-  flex-direction: column;
-  margin: 0;
 }
 
 .mv-key {
@@ -141,6 +249,7 @@
   width: 9px;
   height: 9px;
   border-radius: 3px;
+  flex: none;
 }
 
 .mv-key b {

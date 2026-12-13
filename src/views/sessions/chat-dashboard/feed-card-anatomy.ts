@@ -7,6 +7,7 @@
 import { escapeHtml } from "../../../shared/escape-html";
 import type { FeedRow, FeedTone } from "../../../shared/chat/dashboard/feed-model";
 import type { TopicKind } from "../../../shared/chat/dashboard/topic-kind";
+import { EMPTY_SLOT } from "./feed-visual-slot";
 
 /** The kind mark: a Phosphor icon and the plain words its tooltip says, one per kind of q3-kinds-fade.png. */
 const KIND_MARKS: Readonly<Record<TopicKind, { icon: string; word: string }>> = {
@@ -39,14 +40,9 @@ export function kindMarkHtml(kind: TopicKind, tone: FeedTone): string {
   return `<span class="fd-kind" data-tone="${tone}" title="${escapeHtml(m.word)}" aria-hidden="true"><i class="ph ${m.icon}"></i></span>`;
 }
 
-/** (4) The slot on the right of the body, where a card's picture or chart goes (round 14 fills it). It is empty, and an empty slot takes no room. */
-export function visualSlotHtml(): string {
-  return `<div class="fd-vis"></div>`;
-}
-
-/** The body (2, 3) and the slot beside it, as one block. A card with no text has neither. */
-export function midHtml(bodyHtml: string): string {
-  return bodyHtml ? `<div class="fd-mid">${bodyHtml}${visualSlotHtml()}</div>` : "";
+/** The body (2, 3) and the slot (4) beside it (feed-visual-slot.ts: empty, and so no room, unless the card has visuals), as one block. A card with no text and no visuals has neither. */
+export function midHtml(bodyHtml: string, slotHtml = EMPTY_SLOT): string {
+  return bodyHtml || slotHtml !== EMPTY_SLOT ? `<div class="fd-mid">${bodyHtml}${slotHtml}</div>` : "";
 }
 
 /** The fold of a card's other messages: "N updates", closed until clicked. `entries` is only built while it is open. */

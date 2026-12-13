@@ -14,6 +14,7 @@
 import { cardReplyOf } from "../question-texts";
 import type { RenderedMessage } from "../chat-classifiers";
 import type { ChatDetail } from "../chat-details";
+import type { Visual } from "../message-visuals";
 import { headlineOf, type MessageKind } from "../chat-message-kinds";
 import { isOwnMessage, isReport, messageKindOf, stepFinished, TURN_STATUS_TOOL, type DashboardPlan, type PlanStep } from "./plan-record";
 import { AUQ_SKIPPED_TEXT, extractAuqAnswerText, stripAuqAnswerBlock, stripAuqExtraBlock } from "../chat-event-to-message";
@@ -847,6 +848,11 @@ function detailsOf(m: RenderedMessage): { details?: ChatDetail[] } {
   return m.details?.length ? { details: m.details } : {};
 }
 
+/** A message's tables and charts, as the one field a Feed candidate carries them in (nothing when it has none). */
+function visualsOf(m: RenderedMessage): { visuals?: Visual[] } {
+  return m.card?.visuals?.length ? { visuals: m.card.visuals } : {};
+}
+
 /** The fold fields of a sub's blocker row: the stamped message, else the sub's task line, else nothing to read. */
 function blockerContext(card: SubCardEntry): Pick<FeedCandidate, "contextKey" | "joeText" | "startedFor"> {
   const st = joeStampOf(card);
@@ -877,7 +883,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   msgs.forEach((m, i) => rowAt.set(m, i));
   const cands: FeedCandidate[] = [];
   const base = (m: RenderedMessage, i: number, key: string) => ({
-    key, at: rowMs(m), order: i, turn: turns[i] ?? null, writer: own, live: false, contextKey: m.id ?? null, ...detailsOf(m),
+    key, at: rowMs(m), order: i, turn: turns[i] ?? null, writer: own, live: false, contextKey: m.id ?? null, ...detailsOf(m), ...visualsOf(m),
   });
 
   for (const item of answerItems(ctx)) {
@@ -903,7 +909,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
       joeText: item.author ? item.stamp?.joe?.text ?? (item.typed || null) : null,
       // No message of Joe's anywhere: the fold says what the sub was started for instead of staying empty.
       startedFor: item.author && !item.stamp?.joe && !item.askId && !item.typed ? item.stamp?.startedFor ?? null : null,
-      ...detailsOf(item.message),
+      ...detailsOf(item.message), ...visualsOf(item.message),
     });
   }
 

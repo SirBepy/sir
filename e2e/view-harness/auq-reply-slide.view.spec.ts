@@ -265,3 +265,4 @@ test.describe("view-harness / AUQ reply slide on the phone", () => {
 // Re-checked 2026-12-12 after the round 8 review fixes (History restore unticks, a failed clear lifts its reason): contract holds.
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
 // Reviewed 2026-12-12 (topic cards round 12, tiny yes/no): the contract this spec asserts still holds.
+// Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.

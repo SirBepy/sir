@@ -1,0 +1,126 @@
+/* A Feed card's visuals (feed-visual-slot.ts, PLAN-topic-cards.md round 14): a small picture of the first
+ * chart in the slot on the right of the body, and the whole charts opening under the body when it is tapped.
+ * The charts themselves are message-visuals.css's. */
+
+.fd-vis-t {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-text) 5%, transparent);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-vis-t:hover {
+    background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  }
+}
+.fd-vis-t:active {
+  background: color-mix(in srgb, var(--color-text) 14%, transparent);
+  transform: scale(0.97);
+}
+.fd-vis-t:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  outline-offset: 1px;
+}
+.fd-vis-t[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.fd-vis-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* One accent plus grey, the same as the full bar chart. */
+.fd-vis-svg rect.is-grey {
+  fill: color-mix(in srgb, var(--color-text-muted) 45%, var(--color-surface));
+}
+.fd-vis-svg rect.is-hi {
+  fill: var(--color-primary);
+}
+.fd-vis-area {
+  fill: var(--color-primary);
+  opacity: 0.14;
+}
+.fd-vis-line {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.fd-vis-dot {
+  fill: var(--color-primary);
+}
+.fd-vis-split {
+  display: flex;
+  gap: 2px;
+  width: 56px;
+  height: 10px;
+}
+.fd-vis-split > span {
+  min-width: 0;
+  border-radius: 3px;
+}
+.fd-vis-ico {
+  font-size: 20px;
+}
+/* How many visuals a card carries: a squircle, never an oval badge. */
+.fd-vis-n {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 6px;
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The opened charts: the grid animates the height, and a shut fold is hidden from the keyboard once the close has run. */
+.fd-visf-w {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow);
+}
+.fd-visf.is-open .fd-visf-w {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.fd-visf-in {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  /* The charts fade as the height opens, so a half-open fold does not show a cut-off chart at full strength. */
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--motion-ease);
+}
+.fd-visf.is-open .fd-visf-in {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-visf-w,
+  .fd-visf-in,
+  .fd-vis-t {
+    transition: none;
+  }
+  .fd-vis-t:active {
+    transform: none;
+  }
+}

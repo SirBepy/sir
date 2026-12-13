@@ -103,6 +103,18 @@ describe("Feed zone", () => {
     expect(restored.hidden.find((r) => r.key === "x2")).toBeUndefined();
   });
 
+  it("carries a send's charts and tables on its row, and nothing on a send without them", () => {
+    const bar = { type: "bar", data: [{ label: "a", value: 2 }, { label: "b", value: 1 }] };
+    const f = chat()
+      .joe("go")
+      .send({ kind: "answer", verdict: "Counts", text: "Per day.", visuals: [bar] }, "v1")
+      .send({ kind: "do_this", verdict: "Paste the key", text: "In settings." }, "v2")
+      .feed();
+    const row = (k) => f.live.find((r) => r.key === k);
+    expect(row("v1").visuals.map((v) => v.type)).toEqual(["bar"]);
+    expect(row("v2").visuals).toBeUndefined();
+  });
+
   it("stops counting a dismissed answer as unread on the chat head, until it is restored", () => {
     const events = [userEvent("q", 1000), toolUseEvent(SEND, { kind: "answer", verdict: "Yes", text: "It does." }, "u1", 2000), ok("u1")];
     const side = (dismissed, restored) => ({ store: { ...emptyStore(), dismissed, restored }, threads: [] });

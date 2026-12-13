@@ -18,6 +18,7 @@ export interface FoldHost {
   readonly open: Set<string>;
   readonly ctxOpen: Set<string>;
   readonly updOpen: Set<string>;
+  readonly visOpen: Set<string>;
   readonly ctx: Map<string, FeedCtx>;
   readonly rail: FeedRail;
   row(key: string): FeedRow | undefined;
@@ -117,6 +118,22 @@ export class FeedFolds {
     void fold.offsetHeight;
     fold.classList.toggle("is-open", open);
     fold.querySelector(".fd-upd-t")?.setAttribute("aria-expanded", String(open));
+    h.cache(key, rowHtml(row, h.hctx()));
+  }
+
+  /** Opens or closes the card's charts under its body (the slot on the right was tapped): the grid animates the height, nothing is rebuilt. */
+  toggleVisuals(key: string): void {
+    const { h } = this;
+    const item = h.item(key);
+    const row = h.row(key);
+    const fold = item?.querySelector<HTMLElement>(".fd-visf");
+    if (!item || !row || !fold) return;
+    const open = !h.visOpen.has(key);
+    if (open) h.visOpen.add(key); else h.visOpen.delete(key);
+    // Measured first, so the grid has its closed height to open from.
+    void fold.offsetHeight;
+    fold.classList.toggle("is-open", open);
+    item.querySelector(".fd-vis-t")?.setAttribute("aria-expanded", String(open));
     h.cache(key, rowHtml(row, h.hctx()));
   }
 

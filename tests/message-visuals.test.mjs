@@ -88,12 +88,35 @@ describe("renderVisuals", () => {
     expect(d.querySelector("td").textContent.replace(/\s+/g, "")).toBe("1,234.57");
   });
 
-  it("sizes bars against the largest value and prints the unit", () => {
+  it("sizes bars against the largest value, prints the unit, and gives the accent to the largest bar only", () => {
     const d = asHtml(html(BAR));
     const fills = [...d.querySelectorAll(".mv-bar-track i")].map((i) => i.getAttribute("style"));
     expect(fills[0]).toContain("width:100.0%");
     expect(fills[1]).toContain("width:50.0%");
     expect(d.querySelector(".mv-bar-row b").textContent).toBe("9.2s");
+    // One accent plus grey: the largest bar is the only one marked, so the rest stay grey.
+    expect([...d.querySelectorAll(".mv-bar-row")].map((r) => r.classList.contains("is-hi"))).toEqual([true, false]);
+  });
+
+  it("draws a run of short labels as columns: the largest in the accent, values written for the largest and the latest only", () => {
+    const days = ["Nov 29", "Nov 30", "Dec 1", "Dec 2", "Dec 3", "Dec 4"];
+    const d = asHtml(html({ type: "bar", data: days.map((label, i) => ({ label, value: [4, 5, 3, 9, 2, 6][i] })) }));
+    expect(d.querySelector(".mv-bar-row")).toBeNull();
+    const cols = [...d.querySelectorAll(".mv-col")];
+    expect(cols).toHaveLength(6);
+    expect(cols.map((c) => c.classList.contains("is-hi"))).toEqual([false, false, false, true, false, false]);
+    expect(cols[3].getAttribute("style")).toContain("100.0%");
+    expect([...d.querySelectorAll(".mv-colv")].map((v) => v.textContent)).toEqual(["9", "6"]);
+    expect([...d.querySelectorAll(".mv-colaxis span")].map((s) => s.textContent)).toEqual(["Nov 29", "Dec 4"]);
+  });
+
+  it("keeps rows for few bars or long names", () => {
+    const few = asHtml(html({ type: "bar", data: ["a", "b", "c", "d", "e"].map((label) => ({ label, value: 1 })) }));
+    expect(few.querySelectorAll(".mv-bar-row")).toHaveLength(5);
+    expect(few.querySelector(".mv-col")).toBeNull();
+    const long = asHtml(html({ type: "bar", data: Array.from({ length: 6 }, (_, i) => ({ label: `A long name ${i}`, value: i + 1 })) }));
+    expect(long.querySelectorAll(".mv-bar-row")).toHaveLength(6);
+    expect(long.querySelector(".mv-col")).toBeNull();
   });
 
   it("draws one polyline per series and a legend only for several", () => {
@@ -104,11 +127,35 @@ describe("renderVisuals", () => {
     expect(one.querySelector(".mv-legend")).toBeNull();
   });
 
-  it("draws donut slices with percentages and the total in the middle", () => {
+  it("gives a lone line a soft fill and an end dot with the end value written beside it", () => {
+    const one = asHtml(html({ ...LINE, series: [LINE.series[0]] }));
+    expect(one.querySelectorAll("polygon.mv-area")).toHaveLength(1);
+    expect(one.querySelectorAll("circle.mv-dot")).toHaveLength(1);
+    expect(one.querySelector("circle.mv-dot").getAttribute("r")).toBe("4");
+    expect(one.querySelector(".mv-end").textContent).toBe("2");
+    // Several lines stack no washes and print no end label: the legend names them.
+    const many = asHtml(html(LINE));
+    expect(many.querySelectorAll("polygon.mv-area")).toHaveLength(0);
+    expect(many.querySelector(".mv-end")).toBeNull();
+    expect(many.querySelectorAll("circle.mv-dot")).toHaveLength(2);
+  });
+
+  it("draws a donut as a split bar: parts sized by value, a share inside the wide ones, names and amounts in the legend", () => {
     const d = asHtml(html(DONUT));
-    expect(d.querySelectorAll("circle")).toHaveLength(2);
-    expect([...d.querySelectorAll(".mv-key b")].map((b) => b.textContent)).toEqual(["75%", "25%"]);
-    expect(d.querySelector(".mv-donut-n").textContent).toBe("4");
+    expect(d.querySelector("circle")).toBeNull();
+    const segs = [...d.querySelectorAll(".mv-seg")];
+    expect(segs.map((s) => s.getAttribute("style"))).toEqual([expect.stringContaining("flex:3 1 0"), expect.stringContaining("flex:1 1 0")]);
+    expect(segs.map((s) => s.textContent)).toEqual(["75%", "25%"]);
+    expect([...d.querySelectorAll(".mv-key")].map((k) => k.textContent)).toEqual(["Done3", "Blocked1"]);
+    expect(d.querySelector(".mv-splitbar").getAttribute("aria-label")).toBe("Done 75%, Blocked 25%");
+  });
+
+  it("prints no share inside a split part too narrow for it, and keeps it in the tooltip", () => {
+    const d = asHtml(html({ type: "donut", data: [{ label: "Big", value: 95 }, { label: "Tiny", value: 5 }] }));
+    const [big, tiny] = [...d.querySelectorAll(".mv-seg")];
+    expect(big.textContent).toBe("95%");
+    expect(tiny.textContent).toBe("");
+    expect(tiny.getAttribute("title")).toBe("Tiny: 5 (5%)");
   });
 
   it("places timeline blocks by percent of the shown hours and totals each row", () => {

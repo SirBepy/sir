@@ -6,6 +6,7 @@
 // dismissals and says which rows are live and which sit in History.
 
 import type { ChatDetail } from "../chat-details";
+import type { Visual } from "../message-visuals";
 import type { CardStep } from "./topic-clearing";
 import type { TopicKind } from "./topic-kind";
 
@@ -62,6 +63,8 @@ export interface FeedCandidate {
   order: number;
   /** The message's `details`: what its `[label](#d:id)` links open. Only the row's own message defines them. */
   details?: ChatDetail[];
+  /** The message's tables and charts: the card draws a small one in its right slot and the whole of them when that is tapped (feed-visual-slot.ts). */
+  visuals?: Visual[];
   /** The steps the message asks Joe to do (two or more, topic-clearing.ts): the card draws them as a checklist and clears when every one is ticked. */
   steps?: string[];
   /** Only a tiny yes/no (tiny-model.ts): the prompt it answers. The card draws Yes, No and a reply box. */

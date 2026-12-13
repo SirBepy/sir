@@ -161,7 +161,7 @@ for (const vp of [{ name: "desktop", width: 900 }, { name: "phone", width: 390 }
       await capture(chat(page), `cards-rating-${vp.name}`);
     });
 
-    test("visuals draw inside the card: a wide table, bars, a line, a donut and a timeline", async ({ page }) => {
+    test("visuals draw inside the card: a wide table, bars, a line, a split bar and a timeline", async ({ page }) => {
       await mountChat(page, vp.width, [user("how much did each model cost?"), VISUALS_ANSWER, TIMELINE_ANSWER]);
       const roots = chat(page).locator(".mc-root");
       const cost = roots.nth(0).locator(".mc-full");
@@ -171,7 +171,7 @@ for (const vp of [{ name: "desktop", width: 900 }, { name: "phone", width: 390 }
       await expect(cost.locator(".mv-bar-row")).toHaveCount(2);
       await expect(cost.locator(".mv-line polyline")).toHaveCount(2);
       const second = roots.nth(1).locator(".mc-full");
-      await expect(second.locator(".mv-donut circle")).toHaveCount(2);
+      await expect(second.locator(".mv-split .mv-seg")).toHaveCount(2);
       const tl = second.locator(".mv-timeline");
       await expect(tl.locator(".mv-block")).toHaveCount(3);
       await expect(tl.locator(".mv-tl-row b").first()).toHaveText("7h");

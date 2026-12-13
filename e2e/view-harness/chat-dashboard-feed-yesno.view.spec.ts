@@ -87,3 +87,4 @@ for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a pho
     });
   });
 }
+// Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.

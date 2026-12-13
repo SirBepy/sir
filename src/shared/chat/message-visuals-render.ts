@@ -35,13 +35,44 @@ function tableHtml(v: TableVisual): string {
   return figure(v.title, "mv-table", wrapTables(`<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`));
 }
 
+/** The one hue a single-series chart wears; every other mark is grey (dataviz: one colour plus grey). */
+const ACCENT = "var(--color-primary)";
+
+/** Columns suit a run of short labels (days, weeks): rows would be a tall list. A few bars or long names read better as rows. */
+const COLUMNS_MIN = 6;
+const COLUMN_LABEL_MAX = 8;
+
+/** The bar chart as columns, in HTML so the plot keeps its height and the columns their 24px at any card width: grey with the largest in the accent, the baseline a hairline, the first and last labels under it and the values of the largest and the latest on top (a number on every column would go unread). */
+function columnsHtml(v: BarVisual): string {
+  const n = v.data.length;
+  const max = Math.max(...v.data.map((d) => d.value), 0);
+  const hi = max > 0 ? v.data.findIndex((d) => d.value === max) : -1;
+  const unit = v.unit ?? "";
+  const written = new Set([hi, n - 1].filter((i) => i >= 0));
+  const cols = v.data
+    .map((d, i) => {
+      const h = max > 0 && d.value > 0 ? `height:max(2px,${((d.value / max) * 100).toFixed(1)}%)` : "height:0";
+      // A value beside an edge hangs inward: centred, it would run out of the plot.
+      const edge = i === 0 ? " is-first" : i === n - 1 ? " is-last" : "";
+      const value = written.has(i) ? `<b class="mv-colv${edge}">${esc(fmt(d.value) + unit)}</b>` : "";
+      return `<span class="mv-colslot" title="${esc(`${d.label}: ${fmt(d.value)}${unit}`)}"><i class="mv-col${i === hi ? " is-hi" : ""}" style="${h}">${value}</i></span>`;
+    })
+    .join("");
+  const axis = `<div class="mv-colaxis"><span>${esc(v.data[0]!.label)}</span><span>${esc(v.data[n - 1]!.label)}</span></div>`;
+  return figure(v.title, "mv-bar mv-cols", `<div role="img" aria-label="${esc(v.title ?? "Bar chart")}"><div class="mv-colplot">${cols}</div>${axis}</div>`);
+}
+
 function barHtml(v: BarVisual): string {
+  if (v.data.length >= COLUMNS_MIN && v.data.every((d) => d.label.length <= COLUMN_LABEL_MAX)) return columnsHtml(v);
   const max = Math.max(...v.data.map((d) => d.value), 0);
   const unit = v.unit ?? "";
+  // The largest bar is the one the eye should land on: it wears the accent, the rest stay grey.
+  const hi = max > 0 ? v.data.findIndex((d) => d.value === max) : -1;
   const rows = v.data
     .map((d, i) => {
       const pct = max > 0 ? (d.value / max) * 100 : 0;
-      return `<div class="mv-bar-row"><span class="mv-bar-l" title="${esc(d.label)}">${esc(d.label)}</span><span class="mv-bar-track"><i style="width:${pct.toFixed(1)}%;background:${color(i)}"></i></span><b class="mv-num">${esc(fmt(d.value) + unit)}</b></div>`;
+      const w = d.value > 0 ? `width:${pct.toFixed(1)}%;min-width:3px` : "width:0";
+      return `<div class="mv-bar-row${i === hi ? " is-hi" : ""}"><span class="mv-bar-l" title="${esc(d.label)}">${esc(d.label)}</span><span class="mv-bar-track"><i style="${w}"></i></span><b class="mv-num">${esc(fmt(d.value) + unit)}</b></div>`;
     })
     .join("");
   return figure(v.title, "mv-bar", `<div class="mv-bars">${rows}</div>`);
@@ -51,7 +82,7 @@ function lineHtml(v: LineVisual): string {
   // 360 wide so a phone card scales the 10px axis text to about 9px instead of 7.
   const W = 360;
   const H = 140;
-  const [pl, pr, pt, pb] = [30, 10, 8, 20];
+  const [pl, pr, pt, pb] = [30, 10, 14, 20];
   const top = Math.max(...v.series.flatMap((s) => s.values), 0) * 1.1 || 1;
   const x = (i: number) => pl + (i * (W - pl - pr)) / (v.labels.length - 1);
   const y = (n: number) => pt + (H - pt - pb) * (1 - n / top);
@@ -64,38 +95,48 @@ function lineHtml(v: LineVisual): string {
     .map((l, i) => {
       const last = i === v.labels.length - 1;
       // The last label hangs left of its point: centred, a long one runs off the viewBox and is cut.
-      return i % every === 0 || last ? `<text x="${x(i).toFixed(1)}" y="${H - 4}" text-anchor="${last ? "end" : "middle"}" class="mv-axis">${esc(l)}</text>` : "";
+      // A regular label that sits closer to the last than one step would touch it, so it is dropped.
+      return (i % every === 0 && v.labels.length - 1 - i >= every) || last ? `<text x="${x(i).toFixed(1)}" y="${H - 4}" text-anchor="${last ? "end" : "middle"}" class="mv-axis">${esc(l)}</text>` : "";
     })
     .join("");
+  const one = v.series.length === 1;
+  const base = y(0).toFixed(1);
   const lines = v.series
     .map((s, si) => {
+      const c = one ? ACCENT : color(si);
       const pts = s.values.map((n, i) => `${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" ");
-      const dots = v.labels.length <= 12 ? s.values.map((n, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(n).toFixed(1)}" r="2.5" fill="${color(si)}"><title>${esc(`${s.name}, ${v.labels[i]}: ${fmt(n)}`)}</title></circle>`).join("") : "";
-      return `<polyline fill="none" stroke="${color(si)}" stroke-width="2" stroke-linejoin="round" points="${pts}"/>${dots}`;
+      // A wash under a lone line; several lines would stack their washes into mud, so they draw none.
+      const area = one ? `<polygon class="mv-area" fill="${c}" points="${x(0).toFixed(1)},${base} ${pts} ${x(s.values.length - 1).toFixed(1)},${base}"/>` : "";
+      const lastI = s.values.length - 1;
+      const endY = y(s.values[lastI]!);
+      // Direct label on the end value only: a number on every point goes unread.
+      const label = one ? `<text x="${(x(lastI) - 9).toFixed(1)}" y="${Math.max(endY - 8, 9).toFixed(1)}" text-anchor="end" class="mv-end">${esc(fmt(s.values[lastI]!))}</text>` : "";
+      const end = `<circle class="mv-dot" cx="${x(lastI).toFixed(1)}" cy="${endY.toFixed(1)}" r="4" fill="${c}"/>`;
+      // A transparent target bigger than the mark carries each point's value on hover.
+      const hits = v.labels.length <= 12 ? s.values.map((n, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(n).toFixed(1)}" r="9" fill="transparent"><title>${esc(`${s.name}, ${v.labels[i]}: ${fmt(n)}`)}</title></circle>`).join("") : "";
+      return `${area}<polyline fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/>${end}${label}${hits}`;
     })
     .join("");
   const legend = v.series.length > 1 ? `<div class="mv-legend">${v.series.map((s, i) => `<span class="mv-key"><i style="background:${color(i)}"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
   return figure(v.title, "mv-line", `<svg viewBox="0 0 ${W} ${H}" class="mv-svg" role="img" aria-label="${esc(v.title ?? "Line chart")}">${grid}${xl}${lines}</svg>${legend}`);
 }
 
-function donutHtml(v: DonutVisual): string {
+/** A part narrower than this share of the whole prints no number: it would not fit with padding, and a clipped label is worse than none. */
+const SPLIT_LABEL_MIN = 0.12;
+
+/** A donut is parts of a whole, drawn as a split bar (dataviz: no pie): one bar, 2px gaps, the share inside a part that is wide enough, names in the legend. */
+function splitHtml(v: DonutVisual): string {
   const total = v.data.reduce((a, d) => a + d.value, 0);
-  const R = 42;
-  const C = 2 * Math.PI * R;
-  let off = 0;
-  const arcs = v.data
+  const share = (n: number) => Math.round((n / total) * 100);
+  const segs = v.data
     .map((d, i) => {
-      const len = (d.value / total) * C;
-      const arc = `<circle r="${R}" cx="60" cy="60" fill="none" stroke="${color(i)}" stroke-width="16" stroke-dasharray="${Math.max(len - 1.5, 0.1).toFixed(2)} ${(C - len + 1.5).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 60 60)"><title>${esc(`${d.label}: ${fmt(d.value)}`)}</title></circle>`;
-      off += len;
-      return arc;
+      const f = d.value / total;
+      return `<span class="mv-seg" style="flex:${d.value} 1 0;--c:${color(i)}" title="${esc(`${d.label}: ${fmt(d.value)} (${share(d.value)}%)`)}">${f >= SPLIT_LABEL_MIN ? `${share(d.value)}%` : ""}</span>`;
     })
     .join("");
-  const legend = v.data
-    .map((d, i) => `<span class="mv-key"><i style="background:${color(i)}"></i>${esc(d.label)}<b class="mv-num">${Math.round((d.value / total) * 100)}%</b></span>`)
-    .join("");
-  const svg = `<svg viewBox="0 0 120 120" class="mv-svg-sm" role="img" aria-label="${esc(v.title ?? "Donut chart")}">${arcs}<text x="60" y="58" text-anchor="middle" class="mv-donut-n">${esc(fmt(total))}</text><text x="60" y="73" text-anchor="middle" class="mv-axis">total</text></svg>`;
-  return figure(v.title, "mv-donut", `<div class="mv-donut-row">${svg}<div class="mv-legend mv-legend--col">${legend}</div></div>`);
+  const legend = v.data.map((d, i) => `<span class="mv-key"><i style="background:${color(i)}"></i>${esc(d.label)}<b class="mv-num">${esc(fmt(d.value))}</b></span>`).join("");
+  const name = v.data.map((d) => `${d.label} ${share(d.value)}%`).join(", ");
+  return figure(v.title, "mv-split", `<div class="mv-splitbar" role="img" aria-label="${esc(v.title ? `${v.title}: ${name}` : name)}">${segs}</div><div class="mv-legend">${legend}</div>`);
 }
 
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -137,7 +178,7 @@ function renderVisual(v: Visual): string {
     case "table": return tableHtml(v);
     case "bar": return barHtml(v);
     case "line": return lineHtml(v);
-    case "donut": return donutHtml(v);
+    case "donut": return splitHtml(v);
     case "timeline": return timelineHtml(v);
   }
 }
