@@ -208,10 +208,11 @@ jobs:
     uses: ./.github/workflows/desktop-build.yml
     secrets: inherit
     with:
-      # Pinned off windows-latest: since the windows-2025-vs2026 image became "latest", taiki-e/install-action
-      # (the Install Tauri CLI step) fails with "bash startup failure" (actions/partner-runner-images#169) and
-      # a rerun does not clear it (0.2.171, two runs). The test jobs above never call that action and stay on latest.
-      os: windows-2025
+      # Pinned off windows-latest: the windows-2025-vs2026 image (what both windows-latest and windows-2025 resolve to
+      # since 2026-12) fails taiki-e/install-action (the Install Tauri CLI step) with "bash startup failure"
+      # (actions/partner-runner-images#169), and a rerun does not clear it (0.2.171, three runs). The test jobs above never
+      # call that action and stay on latest.
+      os: windows-2022
       target: x86_64-pc-windows-msvc
       updater_key: windows-x86_64
       os_label: windows
