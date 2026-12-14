@@ -2123,6 +2123,28 @@ const V171 = "0.2.171";
     const menu = page.locator(".fd-menu").first();
     await shootUnion(page, [(await row.boundingBox())!, (await menu.boundingBox())!, (await page.locator("#session-pane .cdash-feed .fd-tabs").boundingBox())!], V171, "feed-menu", 24);
   });
+
+  test("0.2.171 a pinned card sits under its own header", async ({ page }) => {
+    await feedShots(page);
+    const row = page.locator('#session-pane .cdash-feed .fd-row[data-kind="report"]');
+    await row.click({ button: "right" });
+    await page.locator('.fd-menu-item[data-id="pin"]').click();
+    await page.waitForTimeout(700);
+    await shoot(page, page.locator("#session-pane .cdash-feed .fd-list"), V171, "feed-pinned", 40);
+  });
+
+  test("0.2.171 History with its Filter row open", async ({ page }) => {
+    await feedShots(page);
+    const row = page.locator('#session-pane .cdash-feed .fd-row[data-kind="report"]');
+    await row.click({ button: "right" });
+    await page.locator('.fd-menu-item[data-id="dismiss"]').click();
+    await page.waitForTimeout(500);
+    await page.locator('#session-pane .cdash-feed .fd-tab[data-tab="history"]').click();
+    await page.waitForTimeout(500);
+    await page.locator("#session-pane .cdash-feed .fd-hf-btn").click();
+    await page.waitForTimeout(600);
+    await shoot(page, page.locator("#session-pane .cdash-feed"), V171, "feed-history-filter", 24);
+  });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 

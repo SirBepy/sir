@@ -68,6 +68,8 @@
 .wn-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   margin-bottom: 14px;
 }
 
@@ -88,76 +90,55 @@
   font-weight: 600;
 }
 
-/* The versions sit beside the cards on a wide pane and above them on a narrow
-   one. The list stays in view while the card area scrolls. */
-.wn-body {
-  display: grid;
-  gap: 20px;
-  align-items: start;
-  /* The pane centres its content, so a short detail list would shift the whole
-     panel down; a floor keeps the heading where it was. */
-  min-height: min(70vh, 560px);
-  align-content: start;
-}
-
-.wn-body.has-versions {
-  grid-template-columns: 148px minmax(0, 1fr);
-}
-
-.wn-versions {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: min(70vh, 560px);
-  overflow-y: auto;
-}
-
-.wn-ver {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 0.85rem;
+/* The version and its day: one quiet line that is a native select. It reads as
+   text with a small caret; the picker itself is the platform's own. */
+.wn-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
   color: var(--color-text-muted);
-  text-align: left;
+  font-size: 0.85rem;
+}
+
+.wn-pick select {
+  appearance: none;
+  padding: 4px 22px 4px 8px;
+  font: inherit;
+  color: inherit;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 8px;
   cursor: pointer;
-  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.wn-pick select option {
+  color: var(--color-text);
+  background: var(--color-surface);
 }
 
 @media (hover: hover) {
-  .wn-ver:hover {
+  .wn-pick select:hover {
     color: var(--color-text);
     background: var(--color-surface);
   }
 }
 
-.wn-ver:active {
-  background: var(--color-surface);
-}
-
-.wn-ver:focus-visible {
+.wn-pick select:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
 }
 
-.wn-ver.is-active {
-  color: var(--color-text);
-  background: var(--color-surface);
-  border-color: var(--color-border);
+.wn-pick i {
+  position: absolute;
+  right: 7px;
+  font-size: 0.75rem;
+  pointer-events: none;
 }
 
-.wn-ver-date {
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-muted);
-  white-space: nowrap;
+.wn-pick-one {
+  padding: 4px 8px;
 }
 
 /* The card area answers its own width, not the window's: the pane can be narrow
@@ -353,13 +334,12 @@
 }
 
 .wn-detail-shots {
-  display: grid;
-  gap: 12px;
   margin-bottom: 16px;
 }
 
 .wn-detail-shot {
   display: block;
+  width: 100%;
   padding: 0;
   overflow: hidden;
   background: var(--color-surface-alt);
@@ -395,7 +375,8 @@
   border-top: 1px solid var(--color-border);
 }
 
-.wn-detail-list li {
+/* One change. The dot is centred on the first line of text (half a 1.45 line box). */
+.wn-d {
   position: relative;
   padding: 9px 2px 9px 18px;
   font-size: 0.9rem;
@@ -403,8 +384,7 @@
   border-bottom: 1px solid var(--color-border);
 }
 
-/* The dot is centred on the first line of text (half a 1.45 line box), not on the whole item. */
-.wn-detail-list li::before {
+.wn-d::before {
   content: "";
   position: absolute;
   left: 4px;
@@ -413,6 +393,111 @@
   height: 5px;
   border-radius: 50%;
   background: var(--color-primary);
+}
+
+/* A change that opens: the whole line is the button, the caret says so, and the
+   hidden part grows with a grid-rows transition so no height is guessed. */
+.wn-d.is-expandable {
+  padding: 0 0 0 18px;
+}
+
+.wn-d-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 6px 9px 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease;
+}
+
+.wn-d-head i {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  transition: transform var(--motion-fast) ease;
+}
+
+.wn-d.is-open .wn-d-head i {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .wn-d-head:hover i {
+    color: var(--color-text);
+  }
+}
+
+.wn-d-head:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.wn-d-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-base) ease-out;
+}
+
+.wn-d.is-open .wn-d-more {
+  grid-template-rows: 1fr;
+}
+
+.wn-d-more-in {
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease;
+}
+
+.wn-d.is-open .wn-d-more-in {
+  opacity: 1;
+}
+
+.wn-d-more p {
+  margin: 0 0 10px;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.wn-d-shot {
+  display: block;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  cursor: zoom-in;
+  transition: border-color var(--motion-fast) ease;
+}
+
+@media (hover: hover) {
+  .wn-d-shot:hover {
+    border-color: var(--color-primary);
+  }
+}
+
+.wn-d-shot:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.wn-d-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 /* Wide: the pictures stand left of the list instead of above it. */
@@ -437,28 +522,15 @@
   }
 }
 
-/* The list moves above the cards only when the beside-layout would leave the cards under two columns. */
-@media (max-width: 600px) {
-  .wn-body {
-    min-height: 0;
-  }
-
-  .wn-body.has-versions {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-
-  .wn-versions {
-    position: static;
-    max-height: 132px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   /* The timing stays, the movement goes: the panel and the card area fade only. */
   .wn-panel.is-opening,
   .wn-main.is-swapping {
     animation-name: wn-fade;
+  }
+
+  .wn-d-head i {
+    transform: none !important;
   }
 
   @keyframes wn-fade {

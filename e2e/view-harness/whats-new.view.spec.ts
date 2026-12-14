@@ -1,4 +1,4 @@
-// Reworked 2026-12-14 (What's new: a dated version list instead of the version chips, no X, three columns, a card's detail list): the chip and Close cases now use the list rows and Escape, and the wide case is new.
+// Reworked 2026-12-15 (What's new: one quiet version picker (a native select showing the version and its day) instead of the chips or a list, no X, three columns, a card's detail list whose changes open to more text and pictures): the chip and Close cases now use the picker and Escape, and the wide case is new.
 // Reviewed 2026-12-14 (0.2.171 entry gained three Feed items, topic cards round 16): this spec reads the newest versions from entries.ts, its contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry gained the resolved-message card): this spec's contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry): src/changelog/entries.ts gained a seven-card 0.2.168 entry on top; this spec's contract (button, panel, pills, auto-open once) is unchanged and it passes.
@@ -46,6 +46,7 @@ async function mountEmpty(page: Page, opts: { lastSeen: string | null; running: 
 
 const panel = (page: Page) => page.locator("#session-pane .wn-panel");
 const button = (page: Page) => page.locator("#session-pane .wn-btn");
+const picker = (page: Page) => page.locator("#session-pane .wn-pick select");
 
 test.describe("What's new on the empty session screen", () => {
   test("no update: a What's new button, and the button opens a picture grid that Close puts away", async ({ page }) => {
@@ -60,14 +61,15 @@ test.describe("What's new on the empty session screen", () => {
 
     await button(page).click();
     await expect(panel(page)).toBeVisible();
-    await expect(panel(page).locator("h2")).toHaveText(`What's new in v${LATEST}`);
+    await expect(panel(page).locator("h2")).toHaveText("What's new");
+    await expect(picker(page)).toHaveValue(LATEST);
     expect(await panel(page).locator(".wn-card").count()).toBeGreaterThan(0);
     for (const img of await panel(page).locator(".wn-shot").all()) {
       await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
     }
 
-    await panel(page).locator(`.wn-ver[data-wn-version="${PREVIOUS}"]`).click();
-    await expect(panel(page).locator("h2")).toHaveText(`What's new in v${PREVIOUS}`);
+    await picker(page).selectOption(PREVIOUS);
+    await expect(picker(page)).toHaveValue(PREVIOUS);
 
     // No close button: Escape folds the panel back to its button.
     await expect(panel(page).locator("[data-wn='close']")).toHaveCount(0);
@@ -78,7 +80,7 @@ test.describe("What's new on the empty session screen", () => {
     await expect(button(page)).toContainText(`v${LATEST}`);
   });
 
-  test("a11y: opener is collapsed, focus follows Open/Close/tab, and the grow-in plays only on the opening draw", async ({ page }) => {
+  test("a11y: opener is collapsed, focus follows Open/Close/the version picker, and the grow-in plays only on the opening draw", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountEmpty(page, { lastSeen: LATEST, running: LATEST });
     await expect(button(page)).toHaveAttribute("aria-expanded", "false");
@@ -92,24 +94,17 @@ test.describe("What's new on the empty session screen", () => {
     });
     await button(page).click();
     await expect(panel(page)).toBeVisible();
-    await expect(panel(page).locator(`.wn-ver[data-wn-version="${LATEST}"]`)).toBeFocused();
+    await expect(picker(page)).toBeFocused();
     expect(await page.evaluate(() => (window as unknown as { __wnOpening: boolean }).__wnOpening)).toBe(true);
 
-    // The tabpanel is labelled by the selected tab.
-    const selected = panel(page).locator("[role='tab'][aria-selected='true']");
-    await expect(panel(page).locator("[role='tabpanel']")).toHaveAttribute("aria-labelledby", (await selected.getAttribute("id"))!);
-
-    // A redraw of the open panel (a tab switch here) neither drops focus nor replays the grow-in.
+    // A redraw of the open panel (a version pick here) neither drops focus nor replays the grow-in.
     // The opening class is dropped two frames after the first paint, so wait those out first.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
-    await panel(page).locator(`.wn-ver[data-wn-version="${PREVIOUS}"]`).click();
-    await expect(panel(page).locator(`.wn-ver[data-wn-version="${PREVIOUS}"]`)).toBeFocused();
+    await picker(page).selectOption(PREVIOUS);
+    await expect(picker(page)).toHaveValue(PREVIOUS);
+    await expect(picker(page)).toBeFocused();
     await expect(panel(page)).not.toHaveClass(/is-opening/);
     expect(await panel(page).evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
-
-    await page.keyboard.press("ArrowUp");
-    await expect(panel(page).locator("h2")).toHaveText(`What's new in v${LATEST}`);
-    await expect(panel(page).locator(`.wn-ver[data-wn-version="${LATEST}"]`)).toBeFocused();
 
     await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
@@ -120,7 +115,8 @@ test.describe("What's new on the empty session screen", () => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountEmpty(page, { lastSeen: stepBack(LATEST), running: LATEST });
     await expect(panel(page)).toBeVisible();
-    await expect(panel(page).locator("h2")).toHaveText(`What's new in v${LATEST}`);
+    await expect(panel(page).locator("h2")).toHaveText("What's new");
+    await expect(picker(page)).toHaveValue(LATEST);
     await expect(button(page)).toHaveCount(0);
     await page.locator("#session-pane .wn-card").first().waitFor();
     await page.waitForTimeout(700); // view-enter fade and the grow-in
@@ -148,7 +144,7 @@ test.describe("What's new on the empty session screen", () => {
     await expect(panel(page)).toBeVisible();
   });
 
-  test("wide pane: a dated version list beside three cards per row, and a card opens its detail list", async ({ page }) => {
+  test("wide pane: one quiet dated version picker over three cards per row, and a card opens its changes", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mountEmpty(page, { lastSeen: LATEST, running: LATEST });
     await button(page).click();
@@ -156,13 +152,16 @@ test.describe("What's new on the empty session screen", () => {
     await page.locator("#session-pane .wn-card").first().waitFor();
     await waitForPaneSettled(page);
 
-    // The version list: one row per release, the day beside the name, no chips and no X.
-    const rows = panel(page).locator(".wn-versions .wn-ver");
-    expect(await rows.count()).toBe(VERSIONS.length);
-    await expect(rows.first()).toHaveClass(/is-active/);
-    await expect(rows.first().locator(".wn-ver-name")).toHaveText(`v${LATEST}`);
-    await expect(rows.first().locator(".wn-ver-date")).toHaveText(/^[A-Z][a-z]{2} \d{1,2}$/);
-    await expect(panel(page).locator(".wn-tab, .wn-close")).toHaveCount(0);
+    // The picker: every release, newest first, each with its day; no chips, no side list, no X.
+    const options = panel(page).locator(".wn-pick select option");
+    expect(await options.count()).toBe(VERSIONS.length);
+    expect(await options.evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(VERSIONS);
+    await expect(options.first()).toHaveText(new RegExp(`^v${LATEST.replace(/\./g, "\\.")} \u00b7 [A-Z][a-z]{2} \\d{1,2}$`));
+    await expect(panel(page).locator(".wn-tab, .wn-close, .wn-versions")).toHaveCount(0);
+    // The picker sits beside the heading, on its line, and is quiet: no fill and no border at rest.
+    const [hb, pb] = await Promise.all([panel(page).locator("h2").boundingBox(), picker(page).boundingBox()]);
+    expect(Math.abs((hb!.y + hb!.height / 2) - (pb!.y + pb!.height / 2))).toBeLessThan(6);
+    expect(await picker(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
 
     // Three columns: the first three cards share a top edge, the fourth starts the next row.
     const boxes = await panel(page).locator(".wn-card").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
@@ -177,13 +176,28 @@ test.describe("What's new on the empty session screen", () => {
     expect(Math.abs((tb!.x + tb!.width / 2) - (ib!.x + ib!.width / 2))).toBeLessThan(1.5);
     expect(Math.abs((tb!.y + tb!.height / 2) - (ib!.y + ib!.height / 2))).toBeLessThan(1.5);
 
-    // A card with a detail list opens it in place and Back returns to the grid.
+    // A card with changes opens them in place and Back returns to the grid.
     const withDetails = panel(page).locator(".wn-card", { has: page.locator(".wn-card-more") }).first();
     const title = await withDetails.locator(".wn-card-title").innerText();
     await withDetails.click();
     await expect(panel(page).locator(".wn-detail-title")).toHaveText(title);
-    expect(await panel(page).locator(".wn-detail-list li").count()).toBeGreaterThan(1);
+    expect(await panel(page).locator(".wn-detail-list > li").count()).toBeGreaterThan(1);
     await expect(panel(page).locator(".wn-grid")).toHaveCount(0);
+
+    // A change that has more to say opens under its line, with its picture, and shuts again.
+    const row = panel(page).locator(".wn-d.is-expandable").first();
+    const body = row.locator(".wn-d-more");
+    await expect(row.locator(".wn-d-head")).toHaveAttribute("aria-expanded", "false");
+    expect((await body.boundingBox())?.height ?? 0).toBeLessThan(2);
+    await row.locator(".wn-d-head").click();
+    await expect(row.locator(".wn-d-head")).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(async () => (await body.boundingBox())?.height ?? 0).toBeGreaterThan(20);
+    for (const img of await row.locator(".wn-d-shot img").all()) {
+      await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
+    }
+    await row.locator(".wn-d-head").click();
+    await expect.poll(async () => (await body.boundingBox())?.height ?? 0).toBeLessThan(2);
+
     await panel(page).locator(".wn-back").click();
     await expect(panel(page).locator(".wn-grid")).toBeVisible();
   });

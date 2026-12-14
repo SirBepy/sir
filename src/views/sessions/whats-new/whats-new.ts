@@ -1,10 +1,12 @@
 // The "What's new" block on the empty session screen: a button, and under it
-// (open) a plain list of every release with its day, and next to it the chosen
-// release's card grid. A card that carries a detail list opens it in place; a
-// card with only a picture opens the picture in the lightbox. Part of
-// paneEmptyStateHtml, so every surface that draws the empty state gets it.
+// (open) the chosen release's card grid with a quiet version picker (a native
+// select showing the version and the day it came out). A card that carries a
+// detail list opens it in place, and a change in that list can open to say more
+// and show a picture; a card with only a picture opens the picture in the
+// lightbox. Part of paneEmptyStateHtml, so every surface that draws the empty
+// state gets it.
 import "./whats-new.css";
-import { ENTRIES, type ChangelogEntry, type ChangelogItem } from "../../../changelog/entries";
+import { ENTRIES, type ChangelogDetail, type ChangelogEntry, type ChangelogItem } from "../../../changelog/entries";
 import { escapeHtml } from "../../../shared/escape-html";
 import { openWhatsNewCard, type PicturedItem } from "./whats-new-lightbox";
 import { autoOpenWanted, clearPending, latestEntry, PENDING_EVENT } from "./whats-new-state";
@@ -15,6 +17,9 @@ let open = false;
 let shownVersion: string | null = null;
 // Index of the card whose detail list is showing, or null for the grid.
 let detailIdx: number | null = null;
+// Rows of that list that are opened. A set, so a redraw keeps them open; a row
+// toggles in place (no redraw) so its open/close can animate.
+let openRows = new Set<number>();
 let installed = false;
 // True from the moment the panel is opened until its first paint is done, so
 // only that one draw carries `is-opening` (the grow-in). Every later redraw of
@@ -42,10 +47,17 @@ function dateLabel(iso: string, withYear: boolean): string {
   return d.toLocaleDateString("en-US", withYear ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" });
 }
 
-/** Every picture of a card, the main one first. */
+interface DetailRow { text: string; more?: string; image?: string; alt?: string }
+
+const rowsOf = (item: ChangelogItem): DetailRow[] =>
+  (item.details ?? []).map((d: ChangelogDetail) => (typeof d === "string" ? { text: d } : d));
+
+/** Every picture of a card for the lightbox: its main one, then each change's own. */
 function picturesOf(item: ChangelogItem): PicturedItem[] {
-  const all = [item.image ? { image: item.image, alt: item.alt ?? item.title } : null, ...(item.more ?? [])];
-  return all.filter((p): p is { image: string; alt: string } => p !== null).map((p) => ({ image: p.image, alt: p.alt, title: item.title, caption: item.caption }));
+  const out: PicturedItem[] = [];
+  if (item.image) out.push({ image: item.image, alt: item.alt ?? item.title, title: item.title, caption: item.caption });
+  for (const r of rowsOf(item)) if (r.image) out.push({ image: r.image, alt: r.alt ?? r.text, title: item.title, caption: r.text });
+  return out;
 }
 
 const hasDetails = (item: ChangelogItem): boolean => (item.details?.length ?? 0) > 0;
@@ -73,49 +85,60 @@ function cardHtml(item: ChangelogItem, index: number): string {
   </article>`;
 }
 
+function rowHtml(row: DetailRow, i: number, pictureAt: number): string {
+  if (!row.more && !row.image) return `<li class="wn-d">${escapeHtml(row.text)}</li>`;
+  const open = openRows.has(i);
+  const shot = row.image
+    ? `<button type="button" class="wn-d-shot" data-wn="shot" data-wn-pic="${pictureAt}" aria-haspopup="dialog" aria-label="View the picture for ${escapeHtml(row.text)} fullscreen"><img src="${escapeHtml(row.image)}" alt="${escapeHtml(row.alt ?? row.text)}" loading="lazy"></button>`
+    : "";
+  const body = `${row.more ? `<p>${escapeHtml(row.more)}</p>` : ""}${shot}`;
+  // The body stays in the DOM when shut (grid rows 0fr) so opening can animate; `inert` keeps its controls out of the Tab order.
+  return `<li class="wn-d is-expandable${open ? " is-open" : ""}" data-wn-row="${i}">
+    <button type="button" class="wn-d-head" data-wn="row" aria-expanded="${open}" aria-controls="wn-row-${i}"><span>${escapeHtml(row.text)}</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
+    <div class="wn-d-more" id="wn-row-${i}"${open ? "" : " inert"}><div class="wn-d-more-in">${body}</div></div>
+  </li>`;
+}
+
 function detailHtml(entry: ChangelogEntry, item: ChangelogItem): string {
-  const shots = picturesOf(item).map((p, i) => `<button type="button" class="wn-detail-shot" data-wn="shot" data-wn-pic="${i}" aria-haspopup="dialog" aria-label="View picture ${i + 1} of ${escapeHtml(item.title)} fullscreen"><img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.alt)}" loading="lazy"></button>`).join("");
-  const list = (item.details ?? []).map((d) => `<li>${escapeHtml(d)}</li>`).join("");
-  return `<div class="wn-detail${shots ? " has-shots" : ""}">
+  const picked = item.image ? 1 : 0;
+  let pic = picked;
+  const list = rowsOf(item).map((r, i) => rowHtml(r, i, r.image ? pic++ : -1)).join("");
+  const shot = item.image
+    ? `<div class="wn-detail-shots"><button type="button" class="wn-detail-shot" data-wn="shot" data-wn-pic="0" aria-haspopup="dialog" aria-label="View the picture of ${escapeHtml(item.title)} fullscreen"><img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.alt ?? item.title)}" loading="lazy"></button></div>`
+    : "";
+  return `<div class="wn-detail${shot ? " has-shots" : ""}">
     <button type="button" class="wn-back" data-wn="back"><i class="ph ph-arrow-left"></i><span>All changes in v${escapeHtml(entry.version)}</span></button>
     <div class="wn-detail-head">
       <i class="ph ${escapeHtml(item.icon)} wn-detail-icon"></i>
       <div><h3 class="wn-detail-title">${escapeHtml(item.title)}</h3><p class="wn-detail-caption">${escapeHtml(item.caption)}</p></div>
     </div>
-    ${shots ? `<div class="wn-detail-shots">${shots}</div>` : ""}
+    ${shot}
     <ul class="wn-detail-list">${list}</ul>
   </div>`;
 }
 
-// Fixed ids: one empty screen exists per document, and the opener and the
-// versions all point at these through aria-controls.
+// Fixed ids: one empty screen exists per document, and the opener points at the panel through aria-controls.
 const PANEL_ID = "wn-panel";
-const TABPANEL_ID = "wn-tabpanel";
-const tabId = (version: string): string => `wn-tab-${version.replace(/[^\w-]/g, "_")}`;
 
 function panelHtml(entry: ChangelogEntry, entries: ChangelogEntry[]): string {
-  const tabbed = entries.length > 1;
   const newestYear = latestEntry(entries)?.date.slice(0, 4);
-  // Roving tabindex: only the selected row is in the Tab order, arrows move between rows.
-  const versions = tabbed
-    ? `<div class="wn-versions" role="tablist" aria-orientation="vertical" aria-label="Releases">${entries.map((e) => {
-      const active = e.version === entry.version;
-      return `<button type="button" role="tab" id="${tabId(e.version)}" class="wn-ver${active ? " is-active" : ""}" aria-selected="${active}" aria-controls="${TABPANEL_ID}" tabindex="${active ? 0 : -1}" data-wn="version" data-wn-version="${escapeHtml(e.version)}"><span class="wn-ver-name">v${escapeHtml(e.version)}</span><span class="wn-ver-date">${escapeHtml(dateLabel(e.date, e.date.slice(0, 4) !== newestYear))}</span></button>`;
-    }).join("")}</div>`
-    : "";
-  const mainAttrs = tabbed ? ` role="tabpanel" aria-labelledby="${tabId(entry.version)}"` : "";
+  // One quiet control: the version and its day. Picking another is the only way to look at an older release.
+  const pick = entries.length > 1
+    ? `<label class="wn-pick"><select data-wn="pick" aria-label="Change version">${entries.map((e) => {
+      const label = `v${e.version} \u00b7 ${dateLabel(e.date, e.date.slice(0, 4) !== newestYear)}`;
+      return `<option value="${escapeHtml(e.version)}"${e.version === entry.version ? " selected" : ""}>${escapeHtml(label)}</option>`;
+    }).join("")}</select><i class="ph ph-caret-down" aria-hidden="true"></i></label>`
+    : `<span class="wn-pick wn-pick-one">v${escapeHtml(entry.version)} \u00b7 ${escapeHtml(dateLabel(entry.date, false))}</span>`;
   const item = detailIdx !== null ? entry.items[detailIdx] : undefined;
   const inner = item && hasDetails(item)
     ? detailHtml(entry, item)
     : `<div class="wn-grid">${entry.items.map((it, i) => cardHtml(it, i)).join("")}</div>`;
   return `<section class="wn-panel${opening ? " is-opening" : ""}" id="${PANEL_ID}" aria-label="What's new">
     <header class="wn-head">
-      <div class="wn-title"><i class="ph ph-sparkle"></i><h2>What's new in v${escapeHtml(entry.version)}</h2></div>
+      <div class="wn-title"><i class="ph ph-sparkle"></i><h2>What's new</h2></div>
+      ${pick}
     </header>
-    <div class="wn-body${tabbed ? " has-versions" : ""}">
-      ${versions}
-      <div class="wn-main${swapping ? " is-swapping" : ""}" id="${TABPANEL_ID}"${mainAttrs}>${inner}</div>
-    </div>
+    <div class="wn-main${swapping ? " is-swapping" : ""}">${inner}</div>
   </section>`;
 }
 
@@ -169,7 +192,7 @@ export function whatsNewHtml(entries: ChangelogEntry[] = ENTRIES): string {
 
 /** Where keyboard focus lands after a redraw that replaced the control the
  *  user was on (replacing innerHTML drops focus to the body otherwise). */
-type FocusTarget = "back" | "open" | { tab: string } | { card: number };
+type FocusTarget = "back" | "open" | "pick" | { card: number };
 
 function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): void {
   // A redraw nobody asked focus for (the update event, a daemon-driven repaint)
@@ -180,7 +203,7 @@ function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): voi
     if (active && host) {
       if (active.dataset.wn === "open") refocus = { host, target: "open" };
       else if (active.dataset.wn === "back") refocus = { host, target: "back" };
-      else if (active.dataset.wn === "version") refocus = { host, target: { tab: active.dataset.wnVersion ?? "" } };
+      else if (active.dataset.wn === "pick") refocus = { host, target: "pick" };
       else if (active.dataset.wn === "card") refocus = { host, target: { card: Number(active.dataset.wnIdx) } };
     }
   }
@@ -189,21 +212,8 @@ function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): voi
   });
   if (!refocus || !refocus.host.isConnected) return;
   const t = refocus.target;
-  const sel = t === "back" ? ".wn-back" : t === "open" ? ".wn-btn" : "tab" in t ? `#${tabId(t.tab)}` : `.wn-card[data-wn-idx="${t.card}"]`;
+  const sel = t === "back" ? ".wn-back" : t === "open" ? ".wn-btn" : t === "pick" ? ".wn-pick select" : `.wn-card[data-wn-idx="${t.card}"]`;
   refocus.host.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
-}
-
-/** The version a tablist key moves to (arrows wrap, Home/End jump), or null for any other key. */
-function tabKeyTarget(el: HTMLElement, key: string): string | null {
-  const tabs = [...(el.closest(".wn-versions")?.querySelectorAll<HTMLElement>("[role='tab']") ?? [])];
-  const at = tabs.indexOf(el);
-  if (at < 0) return null;
-  const next = key === "ArrowDown" ? (at + 1) % tabs.length
-    : key === "ArrowUp" ? (at - 1 + tabs.length) % tabs.length
-    : key === "Home" ? 0
-    : key === "End" ? tabs.length - 1
-    : -1;
-  return next < 0 ? null : tabs[next]!.dataset.wnVersion ?? null;
 }
 
 /** One document-level listener (the pane's markup is replaced wholesale, so
@@ -224,6 +234,7 @@ export function setupWhatsNew(): void {
         if (!item) return;
         if (hasDetails(item)) {
           detailIdx = idx;
+          openRows = new Set();
           swapping = true;
           target = "back";
           break;
@@ -233,6 +244,18 @@ export function setupWhatsNew(): void {
         if (pics.length) void openWhatsNewCard(pics, 0);
         return;
       }
+      case "row": {
+        // Toggled in place, not redrawn: the open/close is a transition on the same node.
+        const li = el.closest<HTMLElement>("[data-wn-row]");
+        if (!li) return;
+        const i = Number(li.dataset.wnRow);
+        const now = !openRows.has(i);
+        if (now) openRows.add(i); else openRows.delete(i);
+        li.classList.toggle("is-open", now);
+        el.setAttribute("aria-expanded", String(now));
+        li.querySelector(".wn-d-more")?.toggleAttribute("inert", !now);
+        return;
+      }
       case "shot": {
         const item = detailIdx !== null ? entry?.items[detailIdx] : undefined;
         if (item) void openWhatsNewCard(picturesOf(item), Number(el.dataset.wnPic));
@@ -240,14 +263,7 @@ export function setupWhatsNew(): void {
       }
       case "back": target = { card: detailIdx ?? 0 }; detailIdx = null; swapping = true; break;
       // A click is a look: spend the flag so a later redraw cannot reopen what was just closed.
-      case "open": open = true; opening = true; detailIdx = null; shownVersion = latestEntry(ENTRIES)?.version ?? null; clearPending(); target = { tab: shownVersion ?? "" }; break;
-      case "version": {
-        const next = el.dataset.wnVersion ?? shownVersion;
-        if (next !== shownVersion) { detailIdx = null; swapping = true; }
-        shownVersion = next;
-        target = { tab: shownVersion ?? "" };
-        break;
-      }
+      case "open": open = true; opening = true; detailIdx = null; shownVersion = latestEntry(ENTRIES)?.version ?? null; clearPending(); target = "pick"; break;
       default: return;
     }
     refreshHosts({ host, target });
@@ -285,16 +301,16 @@ export function setupWhatsNew(): void {
       }
       return;
     }
-    const el = from.closest<HTMLElement>("[role='tab'][data-wn='version']");
-    if (!el) return;
-    // Alt+Arrow is the browser's back/forward and Ctrl+Home/End scroll the page: not ours.
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const version = tabKeyTarget(el, e.key);
-    if (version === null) return;
-    e.preventDefault();
-    if (version !== shownVersion) { detailIdx = null; swapping = true; }
-    shownVersion = version;
-    refreshHosts({ host, target: { tab: version } });
+  });
+  // The version picker is a native select: its change is the only version switch.
+  document.addEventListener("change", (e) => {
+    const sel = e.target instanceof HTMLSelectElement && e.target.dataset.wn === "pick" ? e.target : null;
+    const host = sel?.closest<HTMLElement>(".wn-host");
+    if (!sel || !host || sel.value === shownVersion) return;
+    shownVersion = sel.value;
+    detailIdx = null;
+    swapping = true;
+    refreshHosts({ host, target: "pick" });
   });
   // Wrapped: the listener receives the Event, which refreshHosts would read as a refocus request.
   window.addEventListener(PENDING_EVENT, () => refreshHosts());
@@ -315,6 +331,7 @@ export function resetWhatsNewForTests(): void {
   opening = false;
   swapping = false;
   detailIdx = null;
+  openRows = new Set();
   shownVersion = null;
   if (spendTimer !== null) clearTimeout(spendTimer);
   spendTimer = null;

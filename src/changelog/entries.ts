@@ -16,6 +16,8 @@
 import feedCards from "./img/0.2.171/feed-cards.png";
 import feedChart from "./img/0.2.171/feed-chart.png";
 import feedMenu from "./img/0.2.171/feed-menu.png";
+import feedPinned from "./img/0.2.171/feed-pinned.png";
+import feedHistoryFilter from "./img/0.2.171/feed-history-filter.png";
 import statusIcon from "./img/0.2.171/status-icon.png";
 import chatSheet from "./img/0.2.171/chat-sheet.png";
 import phoneNoStrip from "./img/0.2.171/phone-no-strip.png";
@@ -105,12 +107,21 @@ export interface ChangelogItem {
   image?: string;
   /** Alt text for the picture. */
   alt?: string;
-  /** More pictures of the same card, shown in its detail view. */
-  more?: { image: string; alt: string }[];
   /** The individual changes inside a card. A card that has them opens this list
-   *  when clicked; one that does not opens its picture fullscreen. */
-  details?: string[];
+   *  when clicked; one that does not opens its picture fullscreen. A change is a
+   *  plain sentence, or an object whose `more` and `image` show when it is opened. */
+  details?: ChangelogDetail[];
 }
+
+export type ChangelogDetail = string | {
+  /** The change in one plain sentence. */
+  text: string;
+  /** A few more words, shown when the change is opened. */
+  more?: string;
+  /** Bundled picture URL of the real UI, shown when the change is opened. */
+  image?: string;
+  alt?: string;
+};
 
 export interface ChangelogEntry {
   /** App version without the leading "v", e.g. "0.2.154". */
@@ -131,21 +142,55 @@ export const ENTRIES: ChangelogEntry[] = [
         caption: "News on a topic rewrites its card instead of piling up. Cleared cards wait in History.",
         image: feedCards,
         alt: "The Feed showing three cards, each with a kind icon, a title and one line, and a Feed and History switch above",
-        more: [
-          { image: feedChart, alt: "A Feed card with its bar chart opened under the text, one bar picked out in the accent colour" },
-          { image: feedMenu, alt: "A Feed card's menu with Reply, Pin to top, Mute this topic and Dismiss" },
-        ],
         details: [
-          "News on a topic rewrites that topic's card in place, so a busy sub or ticket stays one card.",
-          "Every card is one of ten kinds, each with its own mark: draft, only you can do, look, stuck, done, answer, waiting, question, yes/no and reminder.",
-          "Feed and History are two tabs. History keeps one quiet line per cleared topic, teal when answered and pink when pinned.",
-          "History has a Filter row: kind, answered, pinned, muted, and written by the chat or by a sub.",
-          "Right-click a card (long-press or swipe on the phone) for Reply, Pin, Mute this topic and Dismiss.",
-          "Pinned cards sit under a PINNED header and never fade. A muted topic leaves only the Feed: a question or blocker still comes through.",
-          "Clear all sends one batch that Ctrl+Z, or the toast at the bottom right, brings back.",
-          "A card you opened fades, with its colour kept. Questions, blockers, drafts and only-you-can-do cards never fade.",
-          "Cards clear by clear rules: a sent reply clears as Answered, a blocker waiting on subs clears once they finish, numbered steps draw a checklist.",
-          "A small chart sits on the right of a card and opens under the text when tapped. Bars are one accent colour plus grey, a share is one split bar.",
+          {
+            text: "News on a topic rewrites that topic's card in place, so a busy sub or ticket stays one card.",
+            more: "Before, every update was a new row and a busy sub buried everything else. Now the card keeps its place and shows the newest news.",
+          },
+          {
+            text: "Every card is one of ten kinds, each with its own mark.",
+            more: "Draft, only you can do, look, stuck, done, answer, waiting, question, yes/no and reminder. The colour stripe and the small icon on the left say which one at a glance.",
+          },
+          {
+            text: "Feed and History are two tabs. History keeps one quiet line per cleared topic.",
+            more: "A line is teal when you answered it and pink when it was pinned. Tap a line to read it, nothing in History fades.",
+          },
+          {
+            text: "History has a Filter row: kind, answered, pinned, muted, and written by the chat or by a sub.",
+            more: "Open it from the Filter button. Several choices narrow the list together, and the button shows how many are on.",
+            image: feedHistoryFilter,
+            alt: "The History tab with its Filter row open, listing kinds, status and who wrote the card",
+          },
+          {
+            text: "Right-click a card (long-press or swipe on the phone) for Reply, Pin, Mute this topic and Dismiss.",
+            more: "There is no dots button on the card: the menu comes from the right click and replaces the usual chat menu.",
+            image: feedMenu,
+            alt: "A Feed card's menu with Reply, Pin to top, Mute this topic and Dismiss",
+          },
+          {
+            text: "Pinned cards sit under a PINNED header and never fade. A muted topic leaves only the Feed.",
+            more: "Muting hides a topic's ordinary news. A question or a blocker from it still comes through, because those need you.",
+            image: feedPinned,
+            alt: "The Feed with one card pinned under its own PINNED header above the rest",
+          },
+          {
+            text: "Clear all sends one batch that Ctrl+Z, or the toast at the bottom right, brings back.",
+            more: "Nothing is deleted on the spot: the batch waits behind the toast, so a mistaken clear costs one key press.",
+          },
+          {
+            text: "A card you opened fades, with its colour kept. Questions, blockers, drafts and only-you-can-do cards never fade.",
+            more: "Fading only means seen. Anything that still waits on you stays at full strength until you deal with it.",
+          },
+          {
+            text: "Cards clear by clear rules: a sent reply clears as Answered, a blocker waiting on subs clears once they finish.",
+            more: "Numbered steps in a card draw as a checklist, and ticking the last step clears the card.",
+          },
+          {
+            text: "A small chart sits on the right of a card and opens under the text when tapped.",
+            more: "Bars are one accent colour plus grey, a share is one split bar rather than a pie, and a line has a soft fill.",
+            image: feedChart,
+            alt: "A Feed card with its bar chart opened under the text, one bar picked out in the accent colour",
+          },
         ],
       },
       {
@@ -153,13 +198,31 @@ export const ENTRIES: ChangelogEntry[] = [
         title: "Drafts and quick questions in the Feed",
         caption: "A draft is a card you edit in place. A yes/no is a tiny card with one tap to answer.",
         details: [
-          "The Drafts side panel is gone. Every draft is a Feed card, and a sent or old one is a line in History.",
-          "A draft card says who it is for in three lines. Open turns the wording into an editor right in the card.",
-          "Edits save by themselves, one version per edit, and a version list lets you pick any earlier wording.",
+          {
+            text: "The Drafts side panel is gone. Every draft is a Feed card, and a sent or old one is a line in History.",
+            more: "One place to look instead of two: what needs writing and what needs answering both live in the Feed.",
+          },
+          {
+            text: "A draft card says who it is for in three lines. Open turns the wording into an editor right in the card.",
+            more: "You edit where you read it, without a side panel opening over the chat.",
+          },
+          {
+            text: "Edits save by themselves, one version per edit, and a version list lets you pick any earlier wording.",
+            more: "Nothing to save by hand, and a rewrite you regret is one pick away.",
+          },
           "Copy and Mark sent show the sent look, with one undo arrow before the card goes to History.",
-          "On a waiting mail draft, Send shows the whole mail, holds it 30 seconds with Undo, then sends it.",
-          "A tiny yes/no has Yes, No and a reply box. It raises no pop-up, push or sound.",
-          "Your answer clears the card at once and is held 6 seconds, so Ctrl+Z or the toast takes it back before anything is sent.",
+          {
+            text: "On a waiting mail draft, Send shows the whole mail, holds it 30 seconds with Undo, then sends it.",
+            more: "The hold is the safety: a mail that left cannot be called back, so you get half a minute to change your mind.",
+          },
+          {
+            text: "A tiny yes/no has Yes, No and a reply box. It raises no pop-up, push or sound.",
+            more: "It is for small questions that can wait until you look at the Feed.",
+          },
+          {
+            text: "Your answer clears the card at once and is held 6 seconds, so Ctrl+Z or the toast takes it back.",
+            more: "The answer is only sent after the hold, so an accidental tap does not reach the chat.",
+          },
           "A question that repeats an open card, or an answer you gave in the last 14 days, is refused with that earlier answer instead of asked twice.",
           "Off by default, in Settings: an approved urgent-mail brief starts a locked-down deep-dive worker.",
         ],
@@ -169,10 +232,16 @@ export const ENTRIES: ChangelogEntry[] = [
         title: "Ask for a reminder in words",
         caption: "Tell a chat when to remind you. It turns into a Feed card at that time.",
         details: [
-          "There is no button: just say it in a chat, like \"remind me at 5 to call back\".",
+          {
+            text: "There is no button: just say it in a chat, like \"remind me at 5 to call back\".",
+            more: "The chat sets it up for you. Nothing to find in a menu, and nothing to learn.",
+          },
           "The app's own clock raises the card when it is due, with no Claude turn and no cost.",
           "A reminder that came due while the app was closed shows up as soon as it opens.",
-          "The card has Done and Snooze, and both can be undone.",
+          {
+            text: "The card has Done and Snooze, and both can be undone.",
+            more: "Snooze brings it back later. Done clears it, and Ctrl+Z puts it back if that was a slip.",
+          },
         ],
       },
       {
@@ -181,14 +250,24 @@ export const ENTRIES: ChangelogEntry[] = [
         caption: "One icon shows what Claude is doing. Click it to read the chat and Stop a turn.",
         image: chatSheet,
         alt: "The chat open above its message box, with the last messages and the status line",
-        more: [
-          { image: statusIcon, alt: "The message box icon with its hover line naming the file Claude is editing" },
-        ],
         details: [
           "Every chat that is not a sub draws this way now: the setting for it is gone.",
-          "The icon inside the message box is the chat icon when idle, and the running step's icon with a circling light while Claude works.",
-          "Hover the icon for the running step and how long it has run.",
-          "Click it and the chat opens as a sheet above the box, with the live transcript.",
+          {
+            text: "The icon inside the message box is the chat icon when idle, and the running step's icon with a circling light while Claude works.",
+            more: "Glance at it to know whether Claude is reading, editing or running something, without opening anything.",
+          },
+          {
+            text: "Hover the icon for the running step and how long it has run.",
+            more: "The line names the file or command, so you can tell a quick edit from a long build.",
+            image: statusIcon,
+            alt: "The message box icon with its hover line naming the file Claude is editing",
+          },
+          {
+            text: "Click it and the chat opens as a sheet above the box, with the live transcript.",
+            more: "You read and answer in the same place, and the page behind keeps its layout.",
+            image: chatSheet,
+            alt: "The chat open above its message box, with the last messages and the status line",
+          },
           "The sheet's foot holds the status line: the step, how long, and a red Stop. At rest it says Idle since.",
           "Click a Started sub row in the sheet to open that sub in a pane beside it, with its own transcript, status line and message box.",
           "A sub's plan shows as one line, Step N of M and the step's name. Click it for the full list, Escape closes it.",
@@ -203,7 +282,12 @@ export const ENTRIES: ChangelogEntry[] = [
         details: [
           "The chat is a sheet that the icon in the message box opens. Android Back closes it.",
           "The Chat tab is gone: two pages are left, Needs you and Progress.",
-          "The latest-message strip and the earlier-messages list are gone.",
+          {
+            text: "The latest-message strip and the earlier-messages list are gone.",
+            more: "The page now starts straight at the Feed, so the first thing you see is what needs you.",
+            image: phoneNoStrip,
+            alt: "The phone's Needs you page starting straight at the Feed, with no message bar above it",
+          },
           "The bottom bar is the one way around: it stands on the Chats list, Dashboard and Settings, and slides away on every other screen.",
           "The burger and the side menu are gone on the phone.",
           "The phone header's Chats by project button is gone. The desktop shutdown pill keeps its list.",
@@ -219,7 +303,10 @@ export const ENTRIES: ChangelogEntry[] = [
           "Home and Record are merged into one recorder screen, with the five-place bottom bar and the recorder lit.",
           "The recordings list is a separate screen with no bar. It slides away and comes back.",
           "The always-on PC chip, the Edit connection button and the idle hint are gone.",
-          "The connection shows only as a closable pill above the bar while the PC is offline.",
+          {
+            text: "The connection shows only as a closable pill above the bar while the PC is offline.",
+            more: "When all is well nothing about the connection is on screen. It speaks up only when it is broken.",
+          },
           "While the PC is offline or unpaired, the bar is replaced by one with the state, Retry and Edit connection.",
           "The page wears the app's own theme with the violet accent, and the big button and timer are smaller.",
           "A missing speech engine parks recordings with the reason, instead of retrying every five minutes.",
@@ -245,7 +332,10 @@ export const ENTRIES: ChangelogEntry[] = [
         details: [
           "Sir shows in the tray, the window title, the side menu, About, the boot screen and notifications.",
           "It also shows in the settings hints, the browser extension, the Android app's name and the README.",
-          "The install folder and every hidden id keep the name Claude Conductor, so nothing moves or resets.",
+          {
+            text: "The install folder and every hidden id keep the name Claude Conductor, so nothing moves or resets.",
+            more: "Your settings, chats and updates carry on as before. Only the words on screen changed.",
+          },
         ],
       },
       {
