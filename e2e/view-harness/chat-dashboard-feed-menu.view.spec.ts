@@ -209,7 +209,7 @@ test.describe("Feed round 7 on a phone", () => {
   let phone: { calls: { method: string; params: Record<string, unknown> }[] };
 
   async function openPhone(page: Page): Promise<void> {
-    // A main chat: the phone draws it as three swipe pages, the Feed on the first of them.
+    // A main chat: the phone draws it as two swipe pages, the Feed on the first of them.
     const main = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
     await mountViewPhone(page, {
       view: "sessions",
@@ -273,7 +273,7 @@ test.describe("Feed round 7 on a phone", () => {
     expect(moved.x).toBeLessThan(box.x - 40);
     await capture(page, "feed-r7-swipe-tray-phone");
     // The page behind did not scroll sideways: the card took the gesture.
-    expect(await page.locator("#session-pane .cdp-scroller").evaluate((el) => Math.round((el.scrollLeft / el.clientWidth) * 100) / 100)).toBe(1);
+    expect(await page.locator("#session-pane .cdp-scroller").evaluate((el) => Math.round((el.scrollLeft / el.clientWidth) * 100) / 100)).toBe(0);
 
     await finger(page, item.locator(".fd-tray-b", { hasText: "More" }));
     await expect(menu(page)).toBeVisible();

@@ -1,5 +1,6 @@
-/* A main chat on the phone (phone-pages.ts): a one-row header, three tabs and
-   three swipe pages. Keyed on the pane's data-chat-view="pages", which only the
+/* A main chat on the phone (phone-pages.ts): a one-row header, two tabs and
+   two swipe pages, with the chat itself in the chat sheet (chat-sheet.css) opened from the
+   status icon in the message box. Keyed on the pane's data-chat-view="pages", which only the
    phone sets. The .view-sessions prefix outranks sessions-mobile.css whichever
    file loads first. */
 
@@ -32,12 +33,26 @@
   display: none;
 }
 
+/* ---- the tabs and the pages, one block: the chat sheet is drawn over all of it, under the header ---- */
+.cdp-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Until the sheet takes the transcript over (the first draw after a history replay) it must not
+   show between the pages and the message box; once in the sheet it is no longer the pane's child. */
+.session-pane[data-chat-view="pages"] > .cdp-body ~ .session-messages {
+  display: none;
+}
+
 /* ---- tabs ---- */
 .cdp-tabs {
   position: relative;
   flex: none;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-alt);
 }
@@ -102,10 +117,10 @@
   position: absolute;
   left: 0;
   bottom: -1px;
-  width: calc(100% / 3);
+  width: calc(100% / 2);
   height: 2px;
   background: var(--color-primary);
-  transform: translateX(calc(var(--cdp-at, 1) * 100%));
+  transform: translateX(calc(var(--cdp-at, 0) * 100%));
   pointer-events: none;
 }
 
@@ -127,18 +142,12 @@
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
-.cdp-chat {
-  position: relative;
-  flex: 0 0 100%;
-  overflow: hidden;
-}
 /* A scroller inside a page hands a sideways drag on to .cdp-scroller: their
    `overscroll-behavior: contain` on both axes swallows a finger's page swipe. */
-.cdp-chat .session-messages,
 .cdp-dash .cdash-llist {
   overscroll-behavior-x: auto;
 }
-/* The dashboard element spans the last two pages. */
+/* The dashboard element spans both pages. */
 .cdash.cdp-dash {
   flex: 0 0 200%;
   min-width: 0;
@@ -189,6 +198,22 @@
 .cdp-drawn .cdp-col .cdash-col:empty + .cdp-empty {
   display: block;
   animation: v-enter var(--motion-base) var(--motion-ease);
+}
+
+/* ---- the chat sheet on the phone: chat-sheet.css's own values, sized for a finger ---- */
+/* Under the header, over the tabs and pages; the strip of scrim above it is a tap target that closes it. */
+.session-pane[data-chat-view="pages"] .cs-dock {
+  top: 8px;
+}
+/* The icon is drawn 30px inside the message box; the press area around it makes 44px. */
+.session-pane[data-chat-view="pages"] .cs-ib::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+/* There is no hover on a finger, so the tip would only show stuck after a tap. */
+.session-pane[data-chat-view="pages"] .cs-tip {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

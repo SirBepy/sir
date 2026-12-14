@@ -109,3 +109,4 @@ test("the palette flips the open chat between Dashboard and Messages in place", 
 // Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
 // Reviewed 2026-12-12 (topic cards round 12, tiny yes/no): the contract this spec asserts still holds.
+// Reviewed 2026-12-14 (the phone's chat is a sheet from the status icon, two pages, chat-sheet-gate.ts now on for the phone's pages): what this spec asserts is unchanged, run after it and passing.

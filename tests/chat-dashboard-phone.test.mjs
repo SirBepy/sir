@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/phone-pages.ts, src/views/sessions/chat-dashboard/chat-view-pref.ts, src/shared/chat/dashboard/phone-counts.ts
 
-// A main chat on the phone draws the dashboard as three swipe pages: the
-// transcript and message box on Chat, the left column on Needs you (the one it
-// opens on) and the right column on Progress. Any other chat keeps Messages.
+// A main chat on the phone draws the dashboard as two swipe pages: the left
+// column on Needs you (the one it opens on) and the right column on Progress. The
+// transcript is not a page: the status icon in the message box opens it as the chat
+// sheet, and Android Back closes it. Any other chat keeps Messages.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
@@ -16,6 +17,7 @@ const { deriveDashboard } = await import("../src/shared/chat/dashboard/dashboard
 const { waitsOnJoe } = await import("../src/shared/chat/dashboard/phone-counts.ts");
 const { thinkingBarHtml } = await import("../src/views/sessions/session-thinking-bar.ts");
 const { state } = await import("../src/views/sessions/state.ts");
+const { handleBack, resetBackButtonForTests } = await import("../src/shared/back-button.ts");
 
 const SEND = "mcp__cc_conductor__send_message";
 let seq = 0;
@@ -55,17 +57,49 @@ const classes = (el) => [...el.children].map((c) => c.classList[0]);
 const tab = (pane, label) => [...pane.querySelectorAll(".cdp-tab")].find((t) => t.textContent.startsWith(label));
 
 describe("phone dashboard pages", () => {
-  it("puts the transcript and message box on Chat and the two columns on their own pages, opening on Needs you", () => {
+  it("puts the two columns on their own pages, opening on Needs you, and the transcript in the chat sheet", () => {
     const { pane, r } = mountPane();
     attachChatDashboard(pane, r);
     expect(pane.getAttribute("data-chat-view")).toBe("pages");
-    // The message box stands under all three pages, not on Chat alone.
-    expect(classes(pane)).toEqual(["session-header", "session-statusbar-host", "cdp-tabs", "cdp-scroller", "next-chip-slot", "composer-shell"]);
-    expect(classes(pane.querySelector(".cdp-chat"))).toEqual(["session-messages"]);
+    // The message box stands under both pages, with the icon that opens the chat inside it.
+    expect(classes(pane)).toEqual(["session-header", "session-statusbar-host", "cdp-body", "next-chip-slot", "composer-shell"]);
+    expect(classes(pane.querySelector(".cdp-body"))).toEqual(["cdp-tabs", "cdp-scroller", "cs-scrim", "cs-dock"]);
+    expect(pane.querySelector(".cs-panel > .session-messages")).not.toBeNull();
+    expect(pane.querySelector(".composer-shell .cs-ib")).not.toBeNull();
+    expect(pane.hasAttribute("data-chat-sheet")).toBe(true);
     const pages = [...pane.querySelectorAll(".cdp-col")];
     expect(pages.map((p) => p.querySelector(".cdash-col").classList[1])).toEqual(["cdash-left", "cdash-right"]);
-    expect(pane.querySelectorAll(".cdp-tab")).toHaveLength(3);
+    expect(pages.map((p) => p.dataset.page)).toEqual(["0", "1"]);
+    expect(pane.querySelectorAll(".cdp-tab")).toHaveLength(2);
+    expect(tab(pane, "Chat")).toBeUndefined();
     expect(tab(pane, "Needs you").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("opens the chat sheet from the status icon and closes it on Android Back, leaving the pages as they were", () => {
+    resetBackButtonForTests();
+    const { pane, r } = mountPane();
+    attachChatDashboard(pane, r);
+    tab(pane, "Progress").click();
+    const dock = pane.querySelector(".cs-dock");
+    const icon = pane.querySelector(".composer-shell .cs-ib");
+    expect(dock.hasAttribute("data-open")).toBe(false);
+    icon.click();
+    expect(dock.hasAttribute("data-open")).toBe(true);
+    expect(pane.hasAttribute("data-sheet-open")).toBe(true);
+    expect(icon.getAttribute("aria-expanded")).toBe("true");
+    handleBack();
+    expect(dock.hasAttribute("data-open")).toBe(false);
+    expect(pane.hasAttribute("data-sheet-open")).toBe(false);
+    expect(icon.getAttribute("aria-expanded")).toBe("false");
+    expect(tab(pane, "Progress").getAttribute("aria-selected")).toBe("true");
+    // A second Back, with nothing open, does nothing to the sheet.
+    handleBack();
+    expect(dock.hasAttribute("data-open")).toBe(false);
+    // The icon toggles it too, and the scrim over the pages closes it.
+    icon.click();
+    expect(dock.hasAttribute("data-open")).toBe(true);
+    pane.querySelector(".cs-scrim").click();
+    expect(dock.hasAttribute("data-open")).toBe(false);
   });
 
   it("selects the tab Joe taps and keeps that page across a redraw", async () => {
@@ -109,6 +143,8 @@ describe("phone dashboard pages", () => {
     chatDashboardSessionsChanged();
     expect(classes(pane)).toEqual(before);
     expect(pane.hasAttribute("data-chat-view")).toBe(false);
+    expect(pane.hasAttribute("data-chat-sheet")).toBe(false);
+    expect(pane.querySelector(".cs-ib")).toBeNull();
   });
 
   it("leaves nothing of itself on a pane that is rebuilt for the next chat", async () => {
@@ -121,13 +157,12 @@ describe("phone dashboard pages", () => {
     expect(classes(pane)).toEqual(["session-messages"]);
   });
 
-  it("stays on Chat, still focused, when it appears or leaves while Joe is typing", () => {
+  it("keeps the message box focused when it appears or leaves while Joe is typing", () => {
     const { pane, r } = mountPane();
     const box = document.createElement("textarea");
     pane.querySelector(".session-composer").appendChild(box);
     box.focus();
     attachChatDashboard(pane, r);
-    expect(tab(pane, "Chat").getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(box);
     detachChatDashboard();
     expect(document.activeElement).toBe(box);

@@ -20,8 +20,10 @@ import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // A main chat on the phone (docs/design/phone-dashboard/): a header that is the
-// name and the menu, three swipe pages under tabs, and one message box under all
-// of them, with a collapsed question bar standing on it.
+// name and the menu, two swipe pages under tabs (Needs you, Progress), and one message
+// box under both, with a collapsed question bar standing on it. The chat is a sheet
+// that the status icon in the message box opens, and Android Back closes.
+// asserts: src/views/sessions/chat-dashboard/chat-sheet.ts, src/views/sessions/chat-dashboard/chat-sheet.css, src/views/sessions/chat-dashboard/chat-sheet-gate.ts, src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/status-icon.css
 
 const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
 const PLAIN = sessionInstance({ session_id: "plain", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
@@ -73,38 +75,105 @@ const PENDING = [{
 }];
 
 test.describe("view-harness / the phone's main chat dashboard", () => {
-  test("opens on Needs you, with the Feed there, the plan on Progress and the transcript on Chat", async ({ page }) => {
+  test("opens on Needs you, with the Feed there and the plan on Progress, and there is no Chat tab", async ({ page }) => {
     await open(page, "main");
-    await expect(tab(page, 1)).toHaveAttribute("aria-selected", "true");
+    await expect(pane(page).locator(".cdp-tab")).toHaveCount(2);
+    await expect(pane(page).locator(".cdp-tab")).toHaveText([/^Needs you/, /^Progress/]);
+    await expect(tab(page, 0)).toHaveAttribute("aria-selected", "true");
     await expect(pane(page).locator(".cdash-left .fd-row")).toHaveCount(2);
-    await expect.poll(() => scrolledTo(page)).toBe(1);
+    await expect.poll(() => scrolledTo(page)).toBe(0);
     await expect(pane(page).locator(".cdash-left .fd-row").first()).toBeInViewport();
     // Only the blocker waits on Joe; the answer does not count. One sub works.
+    await expect(tab(page, 0).locator(".cdp-count")).toHaveText("1");
     await expect(tab(page, 1).locator(".cdp-count")).toHaveText("1");
-    await expect(tab(page, 2).locator(".cdp-count")).toHaveText("1");
     await capture(page, "phone-dashboard-needs-you");
 
-    await tab(page, 2).tap();
-    await expect.poll(() => scrolledTo(page)).toBe(2);
+    await tab(page, 1).tap();
+    await expect.poll(() => scrolledTo(page)).toBe(1);
     await expect(pane(page).locator(".cdash-right .cdash-plan")).toBeInViewport();
     await capture(page, "phone-dashboard-progress");
 
-    // The message box is under every page, and sending from one stays on it.
+    // The message box is under both pages, and sending from one stays on it.
     const box = pane(page).locator(".session-composer textarea");
     await expect(box).toBeInViewport();
     await box.fill("go ahead");
     await pane(page).locator(".session-composer .composer-send").first().tap();
-    await expect(pane(page).locator(".cdp-chat .session-messages")).toContainText("go ahead");
+    await expect(pane(page).locator(".cs-panel .session-messages")).toContainText("go ahead");
     await page.waitForTimeout(500); // long enough for a smooth page scroll to have moved
-    await expect.poll(() => scrolledTo(page)).toBe(2);
-
-    await tab(page, 0).tap();
-    await expect.poll(() => scrolledTo(page)).toBe(0);
-    await expect(pane(page).locator(".cdp-chat .session-messages")).toBeInViewport();
+    await expect.poll(() => scrolledTo(page)).toBe(1);
     await expect(box).toBeInViewport();
     // No floating button: the sheet behind the header's menu holds the panels.
     await expect(pane(page).locator(".fab-dial-fab")).toHaveCount(0);
-    await capture(page, "phone-dashboard-chat");
+  });
+
+  test("the icon in the message box opens the chat as a sheet over the pages, and Back, the icon and the scrim close it", async ({ page }) => {
+    await open(page, "main");
+    await tab(page, 1).tap();
+    await expect.poll(() => scrolledTo(page)).toBe(1);
+    const icon = pane(page).locator(".composer-shell .cs-ib");
+    const dock = pane(page).locator(".cs-dock");
+    const messages = pane(page).locator(".cs-panel .session-messages");
+    const goBack = () => page.evaluate(() => (window as unknown as { __ccHandleBack: () => boolean }).__ccHandleBack());
+
+    // The chat is not on screen until the icon opens it, and the finger can reach the icon.
+    await expect(messages).not.toBeInViewport();
+    const hit = await icon.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const probe = (x: number, y: number) => document.elementFromPoint(x, y)?.closest(".cs-ib") === el;
+      // 44px target: a press 7px outside the drawn 30px square still lands on the button.
+      return [r.width, probe(r.left - 6, r.top + r.height / 2), probe(r.right + 6, r.top + r.height / 2), probe(r.left + r.width / 2, r.top - 6)];
+    });
+    expect(hit).toEqual([30, true, true, true]);
+    await capture(page, "phone-chat-sheet-closed");
+
+    await icon.tap();
+    await expect(dock).toHaveAttribute("data-open", "");
+    await expect(icon).toHaveAttribute("aria-expanded", "true");
+    await expect(messages).toBeInViewport();
+    await expect(messages).toContainText("can the phone show the dashboard?");
+    await expect(messages).toContainText("The test phone is not paired yet.");
+    // Full height: from just under the header down to the message box, over the tabs and both pages.
+    const sheet = (await pane(page).locator(".cs-panel").boundingBox())!;
+    const tabs = (await pane(page).locator(".cdp-tabs").boundingBox())!;
+    const row = (await pane(page).locator(".composer-shell .composer-row").boundingBox())!;
+    expect(sheet.y).toBeLessThanOrEqual(tabs.y + 12);
+    expect(Math.abs(sheet.y + sheet.height - row.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(sheet.x - row.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(sheet.x + sheet.width - (row.x + row.width))).toBeLessThanOrEqual(2);
+    await page.waitForTimeout(450); // the reveal, for the picture
+    await capture(page, "phone-chat-sheet-open");
+
+    await goBack();
+    await expect(dock).not.toHaveAttribute("data-open", "");
+    await expect(icon).toHaveAttribute("aria-expanded", "false");
+    // The pages are as they were, and the chat is still open under the sheet.
+    await expect.poll(() => scrolledTo(page)).toBe(1);
+    await expect(pane(page).locator(".session-composer")).toHaveCount(1);
+    await expect(page.locator(".view-sessions")).toHaveAttribute("data-mobile-pane", "chat");
+
+    // The icon turns to its chevron and shuts it again; a tap on the scrim above the sheet does too.
+    await icon.tap();
+    await expect(dock).toHaveAttribute("data-open", "");
+    await icon.tap();
+    await expect(dock).not.toHaveAttribute("data-open", "");
+    await icon.tap();
+    await expect(dock).toHaveAttribute("data-open", "");
+    await pane(page).locator(".cs-scrim").tap({ position: { x: 100, y: 3 } });
+    await expect(dock).not.toHaveAttribute("data-open", "");
+  });
+
+  test("a message sent while the sheet is open lands in it, and the sheet keeps the newest message in view", async ({ page }) => {
+    await open(page, "main");
+    await pane(page).locator(".composer-shell .cs-ib").tap();
+    const messages = pane(page).locator(".cs-panel .session-messages");
+    await expect(messages).toBeInViewport();
+    const box = pane(page).locator(".session-composer textarea");
+    await box.fill("ship it");
+    await pane(page).locator(".session-composer .composer-send").first().tap();
+    await expect(messages).toContainText("ship it");
+    const atBottom = () => messages.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40);
+    await expect.poll(atBottom).toBe(true);
+    await capture(page, "phone-chat-sheet-sent");
   });
 
   test("the open chat's head in the header wears no ring until a finger is on it", async ({ page }) => {
@@ -134,28 +203,28 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
 
   test("a swipe's scroll position moves the selected tab", async ({ page }) => {
     await open(page, "main");
-    await expect.poll(() => scrolledTo(page)).toBe(1);
-    await pane(page).locator(".cdp-scroller").evaluate((el) => { el.scrollLeft = el.clientWidth * 2; });
-    await expect(tab(page, 2)).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => scrolledTo(page)).toBe(0);
+    await pane(page).locator(".cdp-scroller").evaluate((el) => { el.scrollLeft = el.clientWidth; });
+    await expect(tab(page, 1)).toHaveAttribute("aria-selected", "true");
   });
 
-  test("a finger swipe that starts on the transcript turns the page, and no scroller inside a page swallows it", async ({ page }) => {
+  test("a finger swipe that starts on the Progress page turns back to Needs you, and no scroller inside a page swallows it", async ({ page }) => {
     await open(page, "main");
-    await tab(page, 0).tap();
-    await expect.poll(() => scrolledTo(page)).toBe(0);
-    const box = (await pane(page).locator(".cdp-chat .session-messages").boundingBox())!;
+    await tab(page, 1).tap();
+    await expect.poll(() => scrolledTo(page)).toBe(1);
+    const box = (await pane(page).locator(".cdp-scroller").boundingBox())!;
     // Real touch events: setting scrollLeft skips the overscroll chaining a finger goes
     // through, and CDP's synthesizeScrollGesture scrolls nothing in this headless page.
     const cdp = await page.context().newCDPSession(page);
-    const from = Math.round(box.x + box.width * 0.85);
+    const from = Math.round(box.x + box.width * 0.15);
     const y = Math.round(box.y + box.height / 2);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y }] });
     for (let i = 1; i <= 12; i++) {
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from - Math.round(i * box.width * 0.058), y }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + Math.round(i * box.width * 0.058), y }] });
       await page.waitForTimeout(16);
     }
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect.poll(() => scrolledTo(page)).toBe(1);
+    await expect.poll(() => scrolledTo(page)).toBe(0);
     // The card lists that scroll on their own, which a seeded chat does not always draw.
     const chained = await pane(page).locator(".cdp-dash .cdp-col .cdash-col").first().evaluate((col) =>
       ["cdash-llist", "pf-msgs"].map((name) => {
@@ -192,7 +261,7 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
 
   test("a question opens full screen from any page, and closed it is a bar on every page", async ({ page }) => {
     await open(page, "main", { list_pending_prompts: PENDING });
-    await expect.poll(() => scrolledTo(page)).toBe(1);
+    await expect.poll(() => scrolledTo(page)).toBe(0);
     const card = page.locator("#prompt-card-host .prompt-card");
     await expect(card).toBeVisible();
     const full = (await card.boundingBox())!;
@@ -214,21 +283,24 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
     await expect.poll(gap).toBeLessThanOrEqual(10);
     await capture(page, "phone-dashboard-question-bar");
 
-    await tab(page, 2).tap();
-    await expect.poll(() => scrolledTo(page)).toBe(2);
+    await tab(page, 1).tap();
+    await expect.poll(() => scrolledTo(page)).toBe(1);
     await expect(bar).toBeInViewport();
     await expect.poll(gap).toBeLessThanOrEqual(10);
 
     await tab(page, 0).tap();
     await expect.poll(() => scrolledTo(page)).toBe(0);
-    await expect(bar).toBeInViewport();
-    await expect.poll(gap).toBeGreaterThanOrEqual(-1);
-    await expect.poll(gap).toBeLessThanOrEqual(10);
-    await capture(page, "phone-dashboard-question-bar-chat");
-
-    await tab(page, 1).tap();
     await bar.tap();
     await expect(page.locator("#prompt-card-host .prompt-card")).toBeVisible();
+  });
+
+  test("the chat sheet will not open over a question card", async ({ page }) => {
+    await open(page, "main", { list_pending_prompts: PENDING });
+    const dock = pane(page).locator(".cs-dock");
+    // The question is up full screen: the icon is under it, and nothing opens behind it.
+    await expect(page.locator("#prompt-card-host .prompt-card")).toBeVisible();
+    await page.evaluate(() => document.querySelector<HTMLElement>(".composer-shell .cs-ib")!.click());
+    await expect(dock).not.toHaveAttribute("data-open", "");
   });
 
   test("Autopilot picks join Needs you and its count, and a test run draws on Progress", async ({ page }) => {
@@ -240,7 +312,7 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
     await open(page, "main", { picks_state: { owner: "main", picks } });
     await expect(pane(page).locator(".cdash-left .cdash-picks .pk-item")).toHaveCount(1);
     // The blocker and the unreviewed pick.
-    await expect(tab(page, 1).locator(".cdp-count")).toHaveText("2");
+    await expect(tab(page, 0).locator(".cdp-count")).toHaveText("2");
     // The phone hears a run off its global stream. The harness closes that socket,
     // so this takes over from the next redial and pushes the daemon's own frame.
     const frame = JSON.stringify({ method: "test_progress", params: {
@@ -248,13 +320,13 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
       runs: [{ runner: "vitest", passed: 40, failed: 0, total: 100, failing: [], failing_more: 0, state: "running", at_ms: 1 }],
     } });
     await page.routeWebSocket(/\/api\/global\/stream/, (ws) => { ws.send(frame); });
-    await tab(page, 2).tap();
-    await expect.poll(() => scrolledTo(page)).toBe(2);
+    await tab(page, 1).tap();
+    await expect.poll(() => scrolledTo(page)).toBe(1);
     const row = pane(page).locator('.cdash-right .cdash-tests .tp-run[data-tp="vitest"]');
     await expect(row.locator(".tp-pass")).toHaveText("40 passed", { timeout: 15_000 });
     await expect(row).toBeInViewport();
     await capture(page, "phone-dashboard-progress-tests");
-    await tab(page, 1).tap();
+    await tab(page, 0).tap();
     await pane(page).locator(".cdash-picks").scrollIntoViewIfNeeded();
     await expect(pane(page).locator(".cdash-picks .pk-item")).toBeInViewport();
     await capture(page, "phone-dashboard-picks");

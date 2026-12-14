@@ -13,7 +13,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
-// The phone's main chat, steps 4 and 5 (docs/design/phone-dashboard/): the
+// The phone's main chat (two pages now), steps 4 and 5 (docs/design/phone-dashboard/): the
 // absence of a latest-message strip on the two column pages, and a head stack
 // folded down to the open chat's head.
 
@@ -65,7 +65,7 @@ test.describe("view-harness / the phone has no latest-message strip", () => {
     await open(page);
     // Joe's message is in the history, so a strip would have had something to show.
     await expect(pane(page).locator(".cdash-strip-msg, .cdash-strip-hist, .cdash-pop")).toHaveCount(0);
-    for (const i of [1, 2]) {
+    for (const i of [0, 1]) {
       const col = pane(page).locator(`.cdp-col[data-page="${i}"]`);
       await expect(col.locator(".cdash-strip")).toHaveCount(0);
       // The page's first child is the column itself, so no empty band sits above the cards.

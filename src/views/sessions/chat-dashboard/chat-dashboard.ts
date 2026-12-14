@@ -151,7 +151,7 @@ export class ChatDashboard {
   private readonly doneHistory: DoneHistory;
   private readonly subKinds: SubKinds;
   private lastInput: DashboardInput | null = null;
-  /** The phone's three swipe pages (phone-pages.ts); null on the desktop. */
+  /** The phone's two swipe pages (phone-pages.ts); null on the desktop. */
   private readonly phone: PhonePages | null = null;
   /** The rows from above the loaded history page (history-prefix-source.ts). */
   private readonly history: HistoryPrefixSource;
@@ -382,7 +382,8 @@ export class ChatDashboard {
       fillShortAgo(this.el);
       fillRunAges(this.el);
     }, AGO_TICK_MS);
-    if (!this.phone) builtHidden.add(renderer);
+    // The phone hides the transcript too until the sheet takes it over (phone-pages.css).
+    builtHidden.add(renderer);
     void this.previews.subscribe();
     void this.picks.subscribe();
     void this.tests.subscribe();
@@ -498,8 +499,8 @@ export class ChatDashboard {
     this.renderPicks(derived);
     this.renderTests(derived);
     this.renderFeatures(derived);
-    // The phone's status line stays above the message box, on the Chat page.
-    // With the chat sheet on, the status icon replaces the line above the box and the Plan card's foot.
+    // The status icon replaces the status line above the box and the Plan card's foot, on the phone
+    // too: the open sheet carries the line at its foot.
     this.placeBar(!this.phone && !sheet && this.barMayMove());
     this.placeIdle(derived, busy || sheet);
     this.syncStatusIcon(sheet, derived);
@@ -827,6 +828,12 @@ export class ChatDashboard {
     return chatSheetOn(this.layout, isSub);
   }
 
+  /** What the sheet and its scrim are drawn over: the dashboard on the desktop, the phone's tabs and
+   *  pages together (the dashboard there is a two-page-wide strip inside a scroller). */
+  private sheetHost(): HTMLElement {
+    return this.phone?.body ?? this.el;
+  }
+
   /** `data-chat-sheet` on the pane is the one switch every sheet style hangs off; the icon follows it. */
   private syncStatusIcon(on: boolean, derived: DashboardState): void {
     if (!on) {
@@ -847,7 +854,7 @@ export class ChatDashboard {
     if (!this.sheet && this.pane.contains(messages)) {
       this.sheet = new ChatSheet({
         pane: this.pane,
-        host: this.el,
+        host: this.sheetHost(),
         messages,
         sessionId: () => this.renderer.sessionId ?? null,
         // The Plan card's list closes before the sheet (onKey above), when focus is in it.
@@ -888,7 +895,7 @@ export class ChatDashboard {
   /** The sub pane's own wiring; the pane never draws the main chat's data. */
   private newSubSplit(sheet: ChatSheet): SubSplit {
     return new SubSplit({
-      host: this.el,
+      host: this.sheetHost(),
       sheet,
       rows: () => this.subRows,
       mainId: () => this.renderer.sessionId ?? null,
@@ -1100,7 +1107,6 @@ export class ChatDashboard {
     this.nowLine?.dispose();
     this.nowLine = null;
     this.sendBarHome();
-    this.phone?.dispose();
     this.idleEl?.remove();
     this.idleEl = null;
     this.subSplit?.dispose();
@@ -1111,6 +1117,8 @@ export class ChatDashboard {
     this.sheet = null;
     this.statusIcon?.dispose();
     this.statusIcon = null;
+    // After the sheet: it returns the transcript to the pane beside the phone's body, which must still be there.
+    this.phone?.dispose();
     this.pane.removeAttribute("data-chat-sheet");
     document.removeEventListener("click", this.onDocClick, true);
     document.removeEventListener("keydown", this.onKey);
@@ -1145,7 +1153,7 @@ function layoutFor(chat: NonNullable<typeof current>): DashLayout | null {
 
 /** Called whenever a renderer is pointed at a pane (active-session-mount.ts's
  *  wireRenderer): draws the dashboard there when the setting says so, or the
- *  phone's three pages on a main chat. In Messages view nothing is added to the pane. */
+ *  phone's two pages on a main chat. In Messages view nothing is added to the pane. */
 export function attachChatDashboard(pane: HTMLElement, renderer: ChatRenderer, opts: { sessionId?: string; transcriptOnly?: boolean } = {}): ChatDashboard | null {
   current?.dash?.dispose();
   // The previous chat's renderer may be retained off-screen; it must not keep

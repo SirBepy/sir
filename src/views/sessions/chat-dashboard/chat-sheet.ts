@@ -9,6 +9,7 @@
 
 import { isSettingsPopupOpen } from "../../../shared/settings-popup";
 import { isAnyModalOpen } from "../../../shared/modal-input-lock";
+import { registerOverlayBack } from "../../../shared/back-button";
 import { ACTIVE_QUESTION_EVENT, activeCardFor } from "../permission-modal/question-state";
 import "./chat-sheet.css";
 
@@ -58,6 +59,9 @@ export class ChatSheet {
   /** While the split's transition runs the transcript is held at its newest message if it was there. */
   private holdPinUntil = 0;
   private disposed = false;
+  /** Android Back closes the open sheet (the phone's only way out besides the icon and the scrim);
+   *  registered while it is up, so any overlay opened over it is asked first. */
+  private unregisterBack: (() => void) | null = null;
 
   /** A question card covers the message box (and with it the icon), so the sheet gives way to it. */
   private readonly onQuestion = (): void => {
@@ -137,6 +141,11 @@ export class ChatSheet {
   open(): void {
     if (this.opened || this.disposed || this.blocked()) return;
     this.opened = true;
+    this.unregisterBack = registerOverlayBack(() => {
+      if (!this.opened) return false;
+      this.close();
+      return true;
+    });
     this.relayout();
     this.panel.removeAttribute("inert");
     this.dock.dataset.open = "";
@@ -204,6 +213,8 @@ export class ChatSheet {
     if (!this.opened) return;
     this.setSplit(false);
     this.opened = false;
+    this.unregisterBack?.();
+    this.unregisterBack = null;
     cancelAnimationFrame(this.frame);
     // Focus inside the panel would be dropped by `inert`; the draft box gets it instead.
     if (this.panel.contains(document.activeElement)) {
@@ -286,6 +297,8 @@ export class ChatSheet {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.unregisterBack?.();
+    this.unregisterBack = null;
     if (this.settleTimer) clearTimeout(this.settleTimer);
     this.deps.pane.removeAttribute(SHEET_SPLIT_ATTR);
     cancelAnimationFrame(this.frame);

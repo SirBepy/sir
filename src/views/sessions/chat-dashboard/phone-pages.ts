@@ -1,18 +1,18 @@
-// A main chat's dashboard on the phone: three swipe pages under a tab strip
-// (docs/design/phone-dashboard/). Chat is the pane's own transcript, moved into
-// the first page, and the message box stays under all three; "Needs you" and
-// "Progress" are the dashboard's left and right columns. The dashboard element stays one node with all its
-// listeners and spans the last two pages, so no card knows it was paged.
+// A main chat's dashboard on the phone: two swipe pages under a tab strip
+// (docs/design/phone-dashboard/). "Needs you" and "Progress" are the dashboard's left
+// and right columns, and the message box stays under both. The chat itself is not a
+// page: the status icon in the message box opens it as the chat sheet (chat-sheet.ts),
+// which this file only gives a place to stand (`body`). The dashboard element stays one
+// node with all its listeners and spans both pages, so no card knows it was paged.
 
 import "./phone-pages.css";
 
-export const PHONE_PAGE = { chat: 0, needs: 1, progress: 2 } as const;
+export const PHONE_PAGE = { needs: 0, progress: 1 } as const;
 export type PhonePage = (typeof PHONE_PAGE)[keyof typeof PHONE_PAGE];
 
 export const PHONE_VIEW = "pages";
 
 const TABS: readonly { label: string; empty: string }[] = [
-  { label: "Chat", empty: "" },
   { label: "Needs you", empty: "Nothing needs you right now." },
   { label: "Progress", empty: "No plan or tests yet." },
 ];
@@ -27,35 +27,11 @@ export interface PhonePagesParts {
   onDropped: () => void;
 }
 
-/** The pane's rows that belong to the Chat page: everything from below the
- *  header and the statusline through the transcript. The rows under it (the
- *  chip slots and the message box) stay in the pane, under every page. */
-function chatRows(pane: HTMLElement, dash: HTMLElement): Element[] {
-  const rows = [...pane.children].filter((el) => el !== dash);
-  const first = rows.findIndex((el) => !el.matches(".session-header, .session-statusbar, .session-statusbar-host"));
-  const last = rows.findIndex((el) => el.classList.contains("session-messages"));
-  return first < 0 || last < first ? [] : rows.slice(first, last + 1);
-}
-
-/** The element being typed or pressed in, if it is one of these nodes or inside one. */
-function focusedIn(nodes: Iterable<Element>): HTMLElement | null {
-  const at = document.activeElement;
-  return at instanceof HTMLElement && [...nodes].some((n) => n.contains(at)) ? at : null;
-}
-
-/** Moving a node out of the document resets its scroll offset and blurs what is in it. */
-function keepingPlace(root: Element, focused: HTMLElement | null, move: () => void): void {
-  const msgs = root.querySelector<HTMLElement>(".session-messages");
-  const top = msgs?.scrollTop ?? 0;
-  move();
-  if (msgs) msgs.scrollTop = top;
-  if (focused?.isConnected) focused.focus({ preventScroll: true });
-}
-
 export class PhonePages {
+  /** The tabs and the pages: the chat sheet's host, so its scrim and its sheet cover both and stop at the header. */
+  readonly body: HTMLElement;
   private readonly tabs: HTMLElement;
   private readonly scroller: HTMLElement;
-  private readonly chat: HTMLElement;
   private page: PhonePage = PHONE_PAGE.needs;
   /** The width the page offsets were last set for: a scroll event during a resize reads stale offsets. */
   private width = 0;
@@ -66,6 +42,8 @@ export class PhonePages {
   constructor(private readonly parts: PhonePagesParts) {
     const { pane, dash, left, right } = parts;
 
+    this.body = document.createElement("div");
+    this.body.className = "cdp-body";
     this.tabs = document.createElement("nav");
     this.tabs.className = "cdp-tabs";
     this.tabs.setAttribute("role", "tablist");
@@ -79,23 +57,12 @@ export class PhonePages {
 
     this.scroller = document.createElement("div");
     this.scroller.className = "cdp-scroller";
-    this.chat = document.createElement("div");
-    this.chat.className = "cdp-page cdp-chat";
 
-    const rows = chatRows(pane, dash);
-    const shell = [...pane.children].filter((el) => el.classList.contains("composer-shell"));
-    // Joe mid-typing when the pages appear stays on the transcript he was typing under.
-    // A question card focuses its own first option as it renders; that is the card arriving, not Joe typing.
-    const held = focusedIn([...rows, ...shell]);
-    const typing = held?.closest("#prompt-card-host") ? null : held;
-    if (typing) this.page = PHONE_PAGE.chat;
-    keepingPlace(pane, typing, () => {
-      if (rows[0]) rows[0].before(this.scroller);
-      else pane.appendChild(this.scroller);
-      this.chat.append(...rows);
-      this.scroller.append(this.chat, dash);
-    });
-    this.scroller.before(this.tabs);
+    // The dashboard sat right before the transcript; the body takes its place and the transcript
+    // leaves for the sheet on the dashboard's first draw.
+    dash.before(this.body);
+    this.scroller.append(dash);
+    this.body.append(this.tabs, this.scroller);
 
     const grid = left.parentElement!;
     const pageOf = (i: PhonePage, ...nodes: Element[]): HTMLElement => {
@@ -120,7 +87,7 @@ export class PhonePages {
     // A chat switch rewrites the pane long before the next chat attaches; the
     // pages' pane attributes must not dress that chat in the meantime.
     this.rebuilt = new MutationObserver(() => {
-      if (this.tabs.parentElement !== pane) parts.onDropped();
+      if (this.body.parentElement !== pane) parts.onDropped();
     });
     this.rebuilt.observe(pane, { childList: true });
 
@@ -199,15 +166,13 @@ export class PhonePages {
     pane.style.setProperty("--cdp-bar-h", `${card ? card.offsetHeight + 8 : 0}px`);
   }
 
-  /** Puts the pane's rows back; the dashboard element leaves with the pages. */
+  /** Takes the tabs and pages out of the pane; the dashboard element leaves with them. The chat
+   *  sheet has already put the transcript back (its dispose runs first). */
   dispose(): void {
     this.resize?.disconnect();
     this.cards.disconnect();
     this.rebuilt.disconnect();
-    const { pane } = this.parts;
-    keepingPlace(this.chat, focusedIn(this.chat.children), () => this.scroller.before(...this.chat.children));
-    this.tabs.remove();
-    this.scroller.remove();
-    pane.style.removeProperty("--cdp-bar-h");
+    this.body.remove();
+    this.parts.pane.style.removeProperty("--cdp-bar-h");
   }
 }

@@ -35,12 +35,16 @@ describe("statusLine", () => {
 });
 
 describe("chatSheetOn", () => {
-  it("needs a desktop dashboard, a local window and a non-sub, and no setting", () => {
+  it("needs a desktop dashboard in a local window or the phone's pages, a non-sub, and no setting", () => {
     expect(chatSheetOn("desktop", false, false)).toBe(true);
     expect(chatSheetOn("desktop", true, false)).toBe(false);
-    expect(chatSheetOn("pages", false, false)).toBe(false);
     expect(chatSheetOn(null, false, false)).toBe(false);
     expect(chatSheetOn("desktop", false, true)).toBe(false);
+  });
+  it("is on for the phone's pages, which only ever draw in a remote window", () => {
+    expect(chatSheetOn("pages", false, true)).toBe(true);
+    expect(chatSheetOn("pages", true, true)).toBe(false);
+    expect(chatSheetOn(null, false, true)).toBe(false);
   });
 });
 

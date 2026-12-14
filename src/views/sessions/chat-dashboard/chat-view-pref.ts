@@ -35,7 +35,7 @@ export function toggleChatView(): Promise<void> {
   return saveChatView(readChatView(getSettings()) === "dashboard" ? "messages" : "dashboard");
 }
 
-/** The desktop's two columns, or the phone's three swipe pages (phone-pages.ts). */
+/** The desktop's two columns, or the phone's two swipe pages (phone-pages.ts). */
 export type DashLayout = "desktop" | "pages";
 
 /** Which dashboard a chat draws, null for plain Messages. The setting is the
