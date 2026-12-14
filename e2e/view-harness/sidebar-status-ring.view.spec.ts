@@ -163,3 +163,5 @@ test.describe("view-harness / sidebar status ring", () => {
     await expect(page.locator(".cc-row-tip:visible")).toHaveCount(0);
   });
 });
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

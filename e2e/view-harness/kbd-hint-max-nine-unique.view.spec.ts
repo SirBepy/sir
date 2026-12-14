@@ -59,3 +59,5 @@ test("only 9 rows carry a unique Ctrl badge, even after the order reshuffles", a
   await expect.poll(async () => (await hints()).sort()).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
   await page.keyboard.up("Control");
 });
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

@@ -200,3 +200,5 @@ test.describe("view-harness / the stack lists one main head per project", () => 
     expect(await kindOf(page, "main-0")).toBe("main");
   });
 });
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

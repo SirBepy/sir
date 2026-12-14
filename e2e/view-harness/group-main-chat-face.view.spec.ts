@@ -85,3 +85,5 @@ test.describe("view-harness / a repo group's main chat in the heads rail", () =>
     await expect(page.locator("#session-pane .sb-group-git-btn")).toHaveCount(0);
   });
 });
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

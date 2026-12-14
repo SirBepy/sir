@@ -68,3 +68,5 @@ test.describe("view-harness / sidebar held-message badge", () => {
     await expect(page.locator(".cc-row-card")).toContainText("4 held");
   });
 });
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

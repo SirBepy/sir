@@ -75,3 +75,5 @@ test("a sub has no row at phone width either", async ({ page }) => {
   await mountSessionsList(page, rows());
   await expectSubHidden(page);
 });
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

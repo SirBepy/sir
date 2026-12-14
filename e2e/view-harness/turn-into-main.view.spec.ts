@@ -304,3 +304,5 @@ test("on the phone a chat with a waiting switch reads as the project's main chat
   await page.waitForTimeout(400);
   await capture(page, "turn-into-main-looks-switched-phone");
 });
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

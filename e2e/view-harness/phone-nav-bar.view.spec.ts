@@ -134,6 +134,46 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     await expect(page.locator("#session-pane .session-composer")).toBeVisible();
   });
 
+  test("a question for the open chat, raised while the stack is fanned over it, drops the bar and shows the card", async ({ page }) => {
+    const PENDING = [{
+      id: "q-fan", event: "question-requested", durable: false,
+      payload: { id: "q-fan", session_id: "plain", questions: [{ question: "Should Claude ship it?", options: [{ label: "Yes" }, { label: "No" }] }] },
+    }];
+    await mountViewPhone(page, { view: "sessions", invoke: { ...INVOKE, list_pending_prompts: [] } });
+    // The phone learns of a new question from the daemon's pending list (its poll), so the list
+    // is the spec's own switch: empty until the stack is fanned.
+    let listed: unknown[] = [];
+    await page.route("**/api/rpc", async (route) => {
+      if ((route.request().postDataJSON() as { method: string }).method === "list_pending_prompts") await route.fulfill({ json: listed });
+      else await route.fallback();
+    });
+    await openChat(page);
+    await page.locator("#sessions-list li[data-heads-fan]").tap();
+    await settled(page, true);
+    await expect(page.locator("#sessions-list li[data-heads-fan]")).toHaveAttribute("aria-expanded", "true");
+    listed = PENDING;
+    const card = page.locator(".prompt-card");
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    await settled(page, false);
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
+    // Nothing of the card is under the bar's old place or off screen.
+    await shot(page, "phone-nav-question-over-fan");
+    const box = (await card.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(800);
+    await expect(card.getByText("Should Claude ship it?")).toBeInViewport({ ratio: 1 });
+    await expect(card.getByText("Yes", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(card.getByText("No", { exact: true })).toBeInViewport({ ratio: 1 });
+    // The chat's own fan is folded again, and still opens by hand afterwards.
+    await expect(page.locator("#sessions-list li[data-heads-fan]")).toHaveAttribute("aria-expanded", "false");
+    // Folded to its bar, the card lets the stack be fanned by hand again, and it then stays.
+    await card.locator('[data-act="minimize"]').tap();
+    await expect(card).toBeHidden();
+    await page.locator("#sessions-list li[data-heads-fan]").tap();
+    await settled(page, true);
+    await page.waitForTimeout(400);
+    await settled(page, true);
+  });
+
   test("the bar slides away and fades rather than vanishing, and comes back the same way", async ({ page }) => {
     await mountViewPhone(page, { view: "dashboard", invoke: INVOKE });
     await settled(page, true);

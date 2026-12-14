@@ -275,3 +275,5 @@ test.describe("chat dashboard / a sub's message box and menu", () => {
   });
 });
 // Reviewed 2026-12-11: the sub pane gained a step line; assertions unchanged.
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

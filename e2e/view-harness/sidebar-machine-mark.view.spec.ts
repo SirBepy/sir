@@ -142,3 +142,5 @@ test.describe("view-harness / sidebar machine mark", () => {
     await capture(page, "sidebar-machine-mark-phone");
   });
 });
+
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

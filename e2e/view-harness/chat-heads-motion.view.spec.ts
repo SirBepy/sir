@@ -346,3 +346,4 @@ test.describe("view-harness / chat heads motion", () => {
     expect(Math.round(after.y)).toBe(Math.round(home.y));
   });
 });
+// Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.

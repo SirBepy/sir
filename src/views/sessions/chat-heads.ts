@@ -55,10 +55,13 @@ export const headsUi = {
 
 /** The open chat the phone's stack was last drawn for: a change of chat folds the fan. */
 let fanRow: string | null | undefined;
+/** The question card the open chat's fan was last folded for (or met already folded). */
+let foldedForCard: string | null = null;
 
 /** Chats left the screen: the next phone draw starts from a folded stack again. */
 export function forgetHeadsFan(): void {
   fanRow = undefined;
+  foldedForCard = null;
 }
 
 export interface HeadEntry { key: string; html: string }
@@ -510,8 +513,18 @@ export function buildHeadEntries(
     headsUi.open = !openRowId;
     headsUi.showHidden = false;
     headsUi.openedByBack = false;
+    foldedForCard = null;
   }
-  const stack = headsUi.showHidden ? hiddenOrdered : normal;
+  // A question card that arrives for the open chat while the fan stands over it would sit behind
+  // the fan and its bottom bar, so the fan folds once per card. Opening it again by hand keeps it.
+  if (phone && openRowId) {
+    const cardId = hasActiveCardForSession(openRowId) ? getActiveCardId() : null;
+    if (cardId && cardId !== foldedForCard) {
+      foldedForCard = cardId;
+      if (headsUi.open) { headsUi.open = false; headsUi.showHidden = false; headsUi.openedByBack = false; }
+    }
+  }
+  const stack =headsUi.showHidden ? hiddenOrdered : normal;
 
   // Ctrl+N and the keyboard walk follow the stack Joe sees; a stack of hidden chats is not
   // reachable by number (they are not "heads 1-9"), so while it is shown Ctrl+N has no target
