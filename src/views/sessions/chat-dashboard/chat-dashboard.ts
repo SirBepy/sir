@@ -665,7 +665,7 @@ export class ChatDashboard {
   }
 
   private renderStripPart(state: DashboardState, sheet: boolean): void {
-    // The phone has its own Chat page, so it draws no strip: the element stays hidden.
+    // The phone draws no strip: its chat opens as the chat sheet from the status icon, so the element stays hidden.
     if (this.phone) return;
     // The chat sheet shows Joe's messages (the whole transcript), so the strip is not drawn.
     const html = sheet ? "" : renderStrip(state.strip, this.ui);

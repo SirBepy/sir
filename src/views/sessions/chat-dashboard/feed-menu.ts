@@ -79,11 +79,6 @@ export function feedMenuOpen(): boolean {
   return active !== null;
 }
 
-/** The open menu's element (a test and the card read it). */
-export function feedMenuEl(): HTMLElement | null {
-  return active?.menu ?? null;
-}
-
 export function closeFeedMenu(opts: { focus?: boolean; picked?: FeedMenuId } = {}): void {
   const open = active;
   if (!open) return;
