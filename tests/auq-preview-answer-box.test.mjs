@@ -207,7 +207,8 @@ describe("AUQ preview answer box", () => {
     openOption();
     expect(document.querySelector('.auq-fs [data-fs="advance"]').hidden).toBe(true);
     const send = () => document.querySelector(".auq-fs .composer-send");
-    expect(send().disabled).toBe(true);
+    // Next works on an unanswered question, so the box's Send is live before anything is typed.
+    expect(send().disabled).toBe(false);
     type(previewBox(), "both, merged");
     send().click();
     expect(document.querySelector(".auq-fs__qtext").textContent).toBe("Second");
@@ -218,7 +219,8 @@ describe("AUQ preview answer box", () => {
     openOption();
     const next = document.querySelector('.auq-fs [data-fs="advance"]');
     expect(next.hidden).toBe(false);
-    expect(next.disabled).toBe(true);
+    // Next works on an unanswered question; ticking an option keeps it live.
+    expect(next.disabled).toBe(false);
     document.querySelector('.auq-fs [data-fs-tick="0"]').click();
     expect(next.disabled).toBe(false);
   });

@@ -108,13 +108,12 @@ describe("shared mockup controls", () => {
     return { ...m, post, frame };
   }
 
-  it("shows a chip per sub: the one with controls clickable, the others dashed", async () => {
+  it("shows a chip only for a sub that wrote a part on the page: its controls make it clickable", async () => {
     const { root, tab } = await openShared();
     const chips = [...root.querySelectorAll(".pvs-chip")];
+    // sub-footer and sub-skills are subs of this main chat but wrote no part, so they get no chip.
     expect(chips.map((c) => [c.dataset.owner, c.classList.contains("idle"), c.tagName])).toEqual([
       ["sub-hero", false, "BUTTON"],
-      ["sub-footer", true, "SPAN"],
-      ["sub-skills", true, "SPAN"],
     ]);
     tab.destroy();
   });

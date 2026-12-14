@@ -145,7 +145,11 @@ fn a_kind_is_any_string_and_an_unknown_one_has_no_rule() {
 fn the_kinds_the_settings_screen_lists_are_the_two_chat_kinds_and_the_one_list_of_sub_kinds() {
     let listed: Vec<&str> = include_str!("../../../src/shared/routing-kinds.ts")
         .lines()
-        .filter_map(|l| l.trim_start().strip_prefix("{ id: \""))
+        // A chat entry is a literal `{ id: "x"`, a job entry is a `jobKind("x"` call (label and icon come from chat-kinds.ts).
+        .filter_map(|l| {
+            let l = l.trim_start();
+            l.strip_prefix("{ id: \"").or_else(|| l.strip_prefix("jobKind(\""))
+        })
         .filter_map(|l| l.split('"').next())
         .filter(|id| *id != "chats" && *id != "jobs")
         .collect();

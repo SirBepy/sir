@@ -49,10 +49,12 @@ beforeEach(() => {
 });
 
 describe("phone question page send arrow", () => {
-  it("is labelled Next on a non-final question and enables once text is typed", () => {
+  it("is labelled Next on a non-final question and mirrors the footer's Next, live before any answer", () => {
     renderQuestionUI(opts());
     expect(arrow()).not.toBeNull();
-    expect(arrow().disabled).toBe(true);
+    // Next works on an unanswered question; only the last position is gated.
+    expect(primary().disabled).toBe(false);
+    expect(arrow().disabled).toBe(false);
     type("my own answer");
     expect(primary().disabled).toBe(false);
     expect(arrow().disabled).toBe(false);
