@@ -63,6 +63,8 @@ export class ReminderSource {
       this.chat = sid;
       this.items = [];
       this.readAt = 0;
+      // The old chat's read may still be in flight and is dropped on arrival: the new chat is read again when it ends.
+      if (this.reading) this.rerun = true;
     }
     if (this.timer === null && typeof window !== "undefined") {
       this.timer = setInterval(() => void this.read(false), POLL_MS);

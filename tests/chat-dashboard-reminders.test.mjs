@@ -230,4 +230,21 @@ describe("ReminderSource", () => {
     expect(src.side().items).toEqual([]);
     src.dispose();
   });
+
+  it("a chat switch while the old chat's read is in flight reads the new chat when it ends", async () => {
+    let sid = "chat-a";
+    const release = [];
+    invokeMock.mockImplementation((m, args) => (m === "reminders_list"
+      ? new Promise((r) => { release.push(() => r(listing(args.sessionId === "chat-a" ? [item()] : []))); })
+      : Promise.resolve({ ok: true })));
+    const src = new ReminderSource({ sessionId: () => sid, schedule: vi.fn(), unsent: vi.fn() });
+    src.ensure();
+    sid = "chat-b";
+    src.ensure();
+    expect(calls("reminders_list")).toHaveLength(1);
+    release[0]();
+    await settle();
+    expect(calls("reminders_list").map((c) => c[1].sessionId)).toEqual(["chat-a", "chat-b"]);
+    src.dispose();
+  });
 });
