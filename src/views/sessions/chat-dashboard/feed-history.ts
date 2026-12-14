@@ -5,7 +5,7 @@
 //
 // Like the Feed (feed-card.ts) this owns its DOM, so a derive patches the lines in place: a line keeps its
 // node, its open state and its focus. The reason a line is here ("Dismissed", "Read", "Answered") is its
-// tooltip, never a word on the line. A stored legacy recap card is a line like any other; opened, it reads
+// tooltip, never a word on the line. A stored legacy card is a line like any other; opened, it reads
 // the messages it stood for.
 
 import { escapeHtml } from "../../../shared/escape-html";
@@ -33,7 +33,7 @@ export interface HistoryDeps {
 
 const NO_DETAILS: ReadonlySet<string> = new Set();
 
-/** The messages behind a legacy recap card, each as one plain paragraph, so reading the line reads what it summed up. */
+/** The messages behind a legacy card, each as one plain paragraph, so reading the line reads what it summed up. */
 function sourcesHtml(row: FeedRow): string {
   return (row.sources ?? []).map((s) => {
     const text = plainOf(s.text);

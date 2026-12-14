@@ -8,7 +8,7 @@
 //   a draft                                          `draft:<draft id>`
 //   the chat's own messages, by kind (Joe, 2026-12-11: all answers are one card, all reports one)
 //                                                    `own:<kind>`
-//   a stored legacy recap card                       its own `recap:...` key
+//   a stored legacy card (a row with `sources`)      its own key
 //
 // A row key (what `dismissed` and `restored` are stored under, and still are) maps to its topic
 // through `topic-model.ts`'s `byRowKey`, so an old dismissed key keeps hiding what it hid.
@@ -20,6 +20,8 @@ import type { FeedCandidate } from "./feed-model";
 export interface TopicCandidate extends FeedCandidate {
   /** The ticket the row is about (a ticket's opened or closed card), when its source knows one. */
   ticketId?: string | null;
+  /** Only a stored legacy card's row (feed-model.ts `legacyRow`): its key is its own topic. */
+  sources?: readonly unknown[];
   /** The row is a question waiting for Joe's answer (the bigger question card, round 4). It breaks a mute
    *  and brings a gone topic back. */
   asks?: boolean;
@@ -32,7 +34,7 @@ const clean = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
  *  into a stranger's topic. */
 export function topicKeyOf(c: Partial<TopicCandidate>): string {
   const key = clean(c.key);
-  if (c.kind === "recap" && key) return key;
+  if (c.sources && key) return key;
   const draft = clean(c.draftId);
   if (c.kind === "draft") return draft ? `draft:${draft}` : key || `loose:${c.order ?? 0}`;
   // A tiny yes/no is its own card: two open ones must never fold into one topic.
@@ -50,10 +52,9 @@ export function topicKeyOf(c: Partial<TopicCandidate>): string {
 
 /** The topic of a row key that is not among today's rows, read from its shape alone (null when the
  *  shape says nothing: such a key maps only through the rows that still exist). A draft row's key
- *  is `draft:<draft id>|<recipient>`; a recap card's key is its own topic. */
+ *  is `draft:<draft id>|<recipient>`. */
 export function legacyTopicKeyOfRowKey(rowKey: string): string | null {
   const k = clean(rowKey);
-  if (k.startsWith("recap:")) return k;
   if (k.startsWith("draft:")) {
     const id = k.slice("draft:".length).split("|")[0]!;
     return id ? `draft:${id}` : null;

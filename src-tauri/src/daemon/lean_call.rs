@@ -3,7 +3,7 @@
 //! the model gets no tools, no hooks, no MCP servers and no session log, so input
 //! that tries to instruct it has nothing to act with. The caller, not the model,
 //! does whatever follows, after checking what the model claims. Used by the
-//! voice-note triage and the Feed's recap.
+//! voice-note triage.
 
 use std::path::Path;
 use std::time::Duration;

@@ -433,3 +433,5 @@ test("on a phone the opened card fits the screen", async ({ page }) => {
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
 // Reviewed 2026-12-12 (topic cards round 12, tiny yes/no): the contract this spec asserts still holds.
 // Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.
+
+// Reviewed 2026-12-14 (round 15 deleted the Recap: Try again, the recap kind and the recap RPCs are gone; legacy cards still draw): what this spec asserts is unchanged, and it passes.

@@ -60,7 +60,7 @@ test.describe("Feed History tab, desktop", () => {
     await tab(page, "history").click();
     await expect(tab(page, "history")).toHaveAttribute("aria-pressed", "true");
     await expect(f.locator(".fd-list")).toBeHidden();
-    // Recap & dismiss belongs to the Feed: it fades out while the tabs stay where they are.
+    // Clear all belongs to the Feed: it fades out while the tabs stay where they are.
     await expect(f.locator(".fd-all")).toBeHidden();
     await expect(lines(page)).toHaveCount(2);
     await expect(lines(page).locator(".fd-hl-t")).toHaveText(["Add the Trello key", "Yes, per project"]);

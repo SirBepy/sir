@@ -11,7 +11,7 @@
 // animated exit, Ctrl+Z restores the last dismiss, mute or Clear all from an in-memory stack, the History tab lists what left
 // the Feed (feed-history.ts, one line each, with the way back), Clear all in the header takes every card that is not pinned as one
 // undo batch (feed-clear-all.ts), the card menu (a right click or long press) and the touch swipe (feed-menu.ts, feed-swipe.ts) pin, mute, reply and dismiss, a stored
-// legacy recap card still reads (feed-recap.ts), the Context fold
+// legacy card still reads, the Context fold
 // (Joe's own messages only) reads the chat's transcript through `feed_context`, and a right click or Shift+F10 on a row opens the card
 // menu above (onCardMenu), taking the click from the writing chat's menu that chatMenuAttr's mark would open. A row never leaves
 // while the pointer or keyboard focus is on the Feed; it goes once they leave.
@@ -19,7 +19,7 @@
 import { showToast } from "../../../shared/toast";
 import { breaksMute } from "../../../shared/chat/dashboard/topic-model";
 import { rodgeIdOfKey } from "../../../shared/chat/dashboard/rodge-drafts-model";
-import { dismissableKeys, type FeedRecapCard, type FeedRow, type FeedState, type TinyRef } from "../../../shared/chat/dashboard/feed-model";
+import { type FeedLegacyCard, type FeedRow, type FeedState, type TinyRef } from "../../../shared/chat/dashboard/feed-model";
 import { submittedReply, syncReplyButton } from "./feed-yesno";
 import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 import { draftCardOf, draftsById } from "../../../shared/chat/dashboard/draft-card-model";
@@ -31,7 +31,7 @@ import { FeedRail } from "./feed-rail";
 import { enterItem, exitItem, reviveItem, staggerMs } from "./feed-motion";
 import { drawnState, markKeysOf } from "../../../shared/chat/dashboard/topic-feed";
 import type { TopicMarks } from "../../../shared/chat/dashboard/topic-model";
-import { frameHtml, headHtml, itemKeyOf, listItems, rowHtml, runHtml, sourceDetails, type FeedCtx, type FeedHtmlCtx } from "./feed-html";
+import { frameHtml, headHtml, itemKeyOf, listItems, rowHtml, sourceDetails, type FeedCtx, type FeedHtmlCtx } from "./feed-html";
 import { FeedHistory } from "./feed-history";
 import { scrollerOf, swapIn, syncTabs, TabScroll, type FeedTab } from "./feed-tabs";
 import { FeedFolds, growFrom } from "./feed-card-folds";
@@ -43,7 +43,6 @@ import { batchOf, clearableCards, showClearedToast, type ClearBatch } from "./fe
 import { closedByPressOn, closeFeedMenu, contextMenuFromKey, feedMenuItems, openFeedMenu, rebindFeedMenuAnchor, type FeedMenuId } from "./feed-menu";
 import { captureTops, daysShown, pinSignature, playFlip } from "./feed-pins";
 import { FeedSwipe } from "./feed-swipe";
-import { cancelRecap, recapRun, RECAP_MAX_ROWS, startRecap, watchRecaps, type RecapResult } from "./feed-recap";
 import "./feed-card.css";
 import "./feed-visual-slot.css";
 import "./feed-menu.css";
@@ -52,8 +51,6 @@ import "./feed-menu.css";
 const UNDO_MAX = 20;
 /** After a failed read of the marks, how long before the next draw tries again. */
 const RETRY_MS = 20_000;
-/** Recap cards open as the rows they replace are leaving, not before. */
-const RECAP_ENTER_MS = 120;
 /** How long the Feed waits for the dismissed rows before it draws the rows anyway (a slow or stuck daemon must not hide the Feed). */
 export const MARKS_WAIT_MS = 1500;
 
@@ -90,7 +87,6 @@ export interface FeedDeps {
 /** One Ctrl+Z step. `keys` are message keys (what `dismissed` is stored under). */
 interface UndoStep {
   keys: string[];
-  cards?: FeedRecapCard[];
   /** A Clear all: the batch the daemon keeps with the topics it took. */
   batch?: ClearBatch;
   /** A mute that took its card out of the Feed: the topic to unmute. */
@@ -120,8 +116,8 @@ export class FeedCard {
   private gone: Record<string, FeedGone> = {};
   /** Checklist step key to when Joe ticked it: the daemon's marks, plus the ones just written. */
   private ticked: Record<string, number> = {};
-  /** The merged cards of this chat's recaps, kept by the daemon with the marks. */
-  private recaps: FeedRecapCard[] = [];
+  /** The legacy cards of this chat, kept by the daemon with the marks and never written from here. */
+  private legacy: FeedLegacyCard[] = [];
   private marksObj: TopicMarks = { dismissed: this.dismissed, restored: this.restored };
   private loadedFor: string | null = null;
   private loadingFor: string | null = null;
@@ -142,7 +138,7 @@ export class FeedCard {
   /** Cards whose charts are opened under the body. */
   private readonly visOpen = new Set<string>();
   private readonly ctx = new Map<string, FeedCtx>();
-  /** The drawn cards by key (a topic card's key, or a recap card's own), live and in History. */
+  /** The drawn cards by key (a topic card's key, or a legacy card's own), live and in History. */
   private readonly rows = new Map<string, FeedRow>();
   /** Which card each message key (what a mark is stored under) belongs to. */
   private readonly cardOfMark = new Map<string, string>();
@@ -152,14 +148,13 @@ export class FeedCard {
   private readonly exits = new WeakMap<HTMLElement, { timer: number; delay: number }>();
   /** Rows just brought back: they slide in from the side they were swiped to. */
   private readonly returning = new Set<string>();
-  /** Each step: the messages dismissed, the cards a recap put in their place, the Clear all batch they went in, or the topic a mute took away. */
+  /** Each step: the messages dismissed, the Clear all batch they went in, or the topic a mute took away. */
   private readonly undo: UndoStep[] = [];
   /** The pinned cards as last drawn: a change of it slides the list into its new order (feed-pins.ts). */
   private pinSig = "";
   /** Closes the toast of the last Clear all (an undo by key closes it too). */
   private closeClearedToast: (() => void) | null = null;
   private swipe: FeedSwipe | null = null;
-  private readonly unwatch: () => void;
   private pointerIn = false;
   private drawnOnce = false;
   /** The chat whose rows are drawn. */
@@ -213,12 +208,6 @@ export class FeedCard {
   constructor(private readonly deps: FeedDeps) {
     if (typeof document !== "undefined") document.addEventListener("keydown", this.onDocKey);
     if (typeof window !== "undefined") window.addEventListener("focus", this.onWindowFocus);
-    this.unwatch = watchRecaps({
-      // A derive, never a draw from the old rows: that would revive the ones just leaving.
-      changed: (sid) => { if (!this.disposed && sid === this.deps.sessionId()) this.deps.schedule(); },
-      land: (sid, result) => this.land(sid, result),
-      saved: (sid, maps, result) => this.saved(sid, maps, result),
-    });
   }
 
   /** The ids of rodge's drafts whose card is open now. */
@@ -279,7 +268,6 @@ export class FeedCard {
 
   dispose(): void {
     this.disposed = true;
-    this.unwatch();
     this.clearRing();
     this.clearReadyTimer();
     this.detach();
@@ -289,7 +277,7 @@ export class FeedCard {
 
   // ---- Marks ---------------------------------------------------------------------------
 
-  /** Also called before each derive: a recap card can be the only thing a chat's Feed holds, and the
+  /** Also called before each derive: a legacy card can be the only thing a chat's Feed holds, and the
    *  last chat's cards must not reach this one's derive. */
   ensureLoaded(): void {
     const sid = this.deps.sessionId();
@@ -334,11 +322,11 @@ export class FeedCard {
     try {
       const maps = await feedApi().load(sid, { background: true });
       if (this.disposed || this.deps.sessionId() !== sid || gen !== this.gen || this.inflight > 0) return;
-      const { dismissed: before, restored, recaps } = this;
+      const { dismissed: before, restored, legacy } = this;
       const topicsBefore = this.topicMarksSig();
       this.setMarks(maps, sid, this.deps.legacy(sid).keys);
       const back = [...before].filter((k) => !this.dismissed.has(k));
-      const sameCards = recaps.map((c) => c.key).join() === this.recaps.map((c) => c.key).join();
+      const sameCards = legacy.map((c) => c.key).join() === this.legacy.map((c) => c.key).join();
       if (back.length === 0 && this.dismissed.size === before.size && this.restored.size === restored.size && sameCards && topicsBefore === this.topicMarksSig()) return;
       // `returning` holds card keys, and a mark is stored under a message key.
       back.forEach((k) => this.returning.add(this.cardOfMark.get(k) ?? k));
@@ -449,7 +437,7 @@ export class FeedCard {
     this.dismissed = new Set(Object.keys(maps.dismissed));
     for (const k of pending) if (!(k in maps.restored)) this.dismissed.add(k);
     this.restored = new Set(Object.keys(maps.restored));
-    this.recaps = maps.recaps ?? [];
+    this.legacy = maps.recaps ?? [];
     this.seen = { ...maps.seen };
     this.pinned = { ...maps.pinned };
     this.muted = { ...maps.muted };
@@ -466,7 +454,7 @@ export class FeedCard {
   }
 
   private freshMarks(): TopicMarks {
-    return { dismissed: this.dismissed, restored: this.restored, recaps: this.recaps, seen: this.seen, pinned: this.pinned, muted: this.muted, gone: this.gone, ticked: this.ticked };
+    return { dismissed: this.dismissed, restored: this.restored, legacy: this.legacy, seen: this.seen, pinned: this.pinned, muted: this.muted, gone: this.gone, ticked: this.ticked };
   }
 
   /** Joe opened or tapped a card: it is seen, so it fades once nothing on it needs him. Never by being on screen. */
@@ -519,78 +507,6 @@ export class FeedCard {
   private forget(step: UndoStep): void {
     const at = this.undo.indexOf(step);
     if (at >= 0) this.undo.splice(at, 1);
-  }
-
-  /** Recap & dismiss: the rows are read, and merged cards take their place once that lands. */
-  private recap(): void {
-    const sid = this.deps.sessionId();
-    // The recap reads messages, not cards: a topic card stands for each message it holds.
-    const rows = dismissableKeys(this.state?.live ?? []).flatMap((k) => { const r = this.rows.get(k); return r?.members?.length ? r.members : r ? [r] : []; }).slice(0, RECAP_MAX_ROWS);
-    if (sid) void startRecap(sid, rows);
-  }
-
-  /** A recap of the shown chat landed: the rows leave and the cards open, in one Ctrl+Z step. */
-  private land(sid: string, { cards, keys }: RecapResult): boolean {
-    if (this.disposed || this.deps.sessionId() !== sid || this.marksReadyFor !== sid) return false;
-    keys.forEach((k, i) => this.leave(this.item(this.cardOfMark.get(k) ?? k), "swipe", staggerMs(i)));
-    // A row Joe dismissed by hand during the wait stays dismissed through an undo.
-    const mine = keys.filter((k) => !this.dismissed.has(k));
-    const step = this.remember({ keys: mine, cards });
-    this.applyRecap(cards, keys, false);
-    void this.sendRecap(sid, cards, keys, false, () => {
-      this.applyRecap(cards, mine, true);
-      this.forget(step);
-      showToast("Could not save the recap. The messages are back.");
-    });
-    return true;
-  }
-
-  /** A recap saved while this Feed was elsewhere or still reading its marks, and shows the chat now. */
-  private saved(sid: string, maps: FeedMarkMaps, result: RecapResult | null): void {
-    if (this.disposed || this.shownFor !== sid || this.deps.sessionId() !== sid) return;
-    // A read still out began before the write, so it must not overwrite this.
-    this.gen++;
-    if (result) this.remember({ keys: result.keys, cards: result.cards });
-    // A mark still out answers with the whole state: this older reply would drop it meanwhile.
-    if (this.inflight > 0) {
-      if (result) this.applyRecap(result.cards, result.keys, false);
-      return;
-    }
-    this.setMarks(maps, sid, this.deps.legacy(sid).keys);
-    this.deps.schedule();
-  }
-
-  private unkeep(cards: FeedRecapCard[], keys: string[]): void {
-    const sid = this.deps.sessionId();
-    if (!sid) return;
-    // Named here: under the pointer a row Joe did not ask about would wait, and these he did.
-    cards.forEach((c) => this.leave(this.item(c.key), "fade", 0));
-    this.applyRecap(cards, keys, true);
-    void this.sendRecap(sid, cards, keys, true, () => {
-      this.applyRecap(cards, keys, false);
-      this.remember({ keys, cards });
-      showToast("Could not save that. The recap is back.");
-    });
-  }
-
-  private applyRecap(cards: FeedRecapCard[], keys: string[], undo: boolean): void {
-    const ids = new Set(cards.map((c) => c.key));
-    this.recaps = this.recaps.filter((c) => !ids.has(c.key));
-    if (undo) {
-      for (const k of ids) {
-        this.dismissed.delete(k);
-        this.restored.delete(k);
-      }
-      this.applyLocal(keys, "restored");
-    } else {
-      this.recaps = [...this.recaps, ...cards];
-      this.applyLocal([...keys, ...cards.filter((c) => c.settled).map((c) => c.key)], "dismissed");
-    }
-  }
-
-  private async sendRecap(sid: string, cards: FeedRecapCard[], keys: string[], undo: boolean, revert: () => void): Promise<void> {
-    if (await this.sync(sid, () => feedApi().keepRecap(sid, cards, keys, undo)) || this.disposed || this.deps.sessionId() !== sid) return;
-    revert();
   }
 
   /** Brings cards back: each card's messages are restored. */
@@ -652,7 +568,6 @@ export class FeedCard {
     if (step.batch) this.unclear(step.batch);
     else if (step.unmute) this.setMuted([step.unmute], false);
     else if (step.lift) this.unclearAs(step);
-    else if (step.cards) this.unkeep(step.cards, step.keys);
     else this.restoreMarks(step.keys);
   }
 
@@ -1010,7 +925,7 @@ export class FeedCard {
     // Joe's newest mark counts before the derive that carries it: the pointer leaving draws from the
     // old state, which would turn a leaving row around and then hold it under the focus.
     // A card goes with its last message: one still standing keeps it.
-    return s.live.filter((r) => (r.live || !markKeysOf(r).every((k) => this.dismissed.has(k))) && (!r.sources || this.recaps.some((c) => c.key === r.key)));
+    return s.live.filter((r) => (r.live || !markKeysOf(r).every((k) => this.dismissed.has(k))) && (!r.sources || this.legacy.some((c) => c.key === r.key)));
   }
 
   private holding(): boolean {
@@ -1034,7 +949,7 @@ export class FeedCard {
     this.rows.clear();
     this.cardOfMark.clear();
     for (const r of [...(this.state?.live ?? []), ...(this.state?.hidden ?? [])]) {
-      // A recap card's detail links open the details of the messages behind it.
+      // A legacy card's detail links open the details of the messages behind it.
       this.rows.set(r.key, r.sources ? { ...r, details: sourceDetails(r.sources) } : r);
       for (const k of markKeysOf(r)) this.cardOfMark.set(k, r.key);
     }
@@ -1044,8 +959,6 @@ export class FeedCard {
     this.history?.update(this.state?.hidden ?? [], this.tab === "history", Date.now());
     const h = this.hctx();
     const wanted = listItems(rows.map((r) => this.rows.get(r.key) ?? r), h, daysShown(rows, h.now));
-    const run = h.sessionId ? recapRun(h.sessionId) : null;
-    if (run) wanted.unshift({ key: "run", html: runHtml(run) });
     const keep = new Set(wanted.map((w) => w.key));
     const existing = new Map<string, HTMLElement>();
     for (const el of Array.from(list.children) as HTMLElement[]) {
@@ -1065,9 +978,8 @@ export class FeedCard {
     const dayless = !wanted.some((w) => w.key.startsWith("day:"));
     for (const [k, el] of gone) {
       const isDay = k.startsWith("day:");
-      // A row never leaves under the pointer or the keyboard focus: it goes once they do. The recap's
-      // own wait is not a row Joe was reading.
-      if (held && !isDay && k !== "run") {
+      // A row never leaves under the pointer or the keyboard focus: it goes once they do.
+      if (held && !isDay) {
         stuck.add(el);
         // A draft marked sent under the pointer draws its sent look where it stands, and goes once the pointer does.
         const away = this.rows.get(k);
@@ -1117,10 +1029,7 @@ export class FeedCard {
         }
         this.htmls.set(w.key, w.html);
       } else if (this.htmls.get(w.key) !== w.html) {
-        // The recap's wait turns into its failure in place: the item grows to it.
-        const was = w.key === "run" ? el.offsetHeight : 0;
         this.patch(el, w.html);
-        growFrom(el, was);
         built.push(el);
         this.htmls.set(w.key, w.html);
         if (focusKey === w.key && !el.contains(document.activeElement)) {
@@ -1132,7 +1041,7 @@ export class FeedCard {
       if (el === cursor) cursor = cursor.nextElementSibling;
       else list.insertBefore(el, cursor);
     }
-    const empty = rows.length === 0 && !run;
+    const empty = rows.length === 0;
     list.dataset.empty = empty ? "true" : "false";
     this.drawEmpty(list, empty, entering);
     // Only what Joe opened is markdown: a closed row's text stays plain, so no link or chip appears inside a clamped line.
@@ -1141,12 +1050,7 @@ export class FeedCard {
     this.deps.mountPreviews();
     // Last, so each height is measured with its content in place.
     for (const el of reviving) this.revive(el as HTMLElement);
-    let cardsIn = 0;
-    for (const [el, from] of entering) {
-      const k = el.dataset.fdItem ?? "";
-      const delay = k === "empty" ? this.delayUnder(null) : k.startsWith("recap:") && from === "above" ? RECAP_ENTER_MS + staggerMs(cardsIn++) : 0;
-      enterItem(el, from, delay);
-    }
+    for (const [el, from] of entering) enterItem(el, from, el.dataset.fdItem === "empty" ? this.delayUnder(null) : 0);
     if (flip) {
       playFlip(list, flip);
       // A moved node loses focus; the card Joe was on keeps it.
@@ -1159,13 +1063,11 @@ export class FeedCard {
     this.rail.relayout();
   }
 
-  /** The header strip, patched: the tabs and Recap & dismiss stay the same nodes when the tab changes. */
+  /** The header strip, patched: the tabs and Clear all stay the same nodes when the tab changes. */
   private drawHead(): void {
     const head = this.headEl;
     if (!head) return;
-    const sid = this.deps.sessionId();
-    const busy = !!sid && recapRun(sid)?.failed === null;
-    const html = headHtml(this.tab, !busy && clearableCards(this.shown()).length > 0);
+    const html = headHtml(this.tab, clearableCards(this.shown()).length > 0);
     if (head.dataset.sig === html) return;
     head.dataset.sig = html;
     const fresh = document.createElement("div");
@@ -1403,8 +1305,6 @@ export class FeedCard {
       case "fd-tick": this.tick(key, el.dataset.step ?? "", el); break;
       case "fd-reply": this.replyTo(key); break;
       case "fd-all": this.clearAll(); break;
-      case "fd-run-again": this.recap(); break;
-      case "fd-run-cancel": cancelRecap(this.deps.sessionId() ?? ""); break;
       case "fd-tab": this.setTab(el.dataset.tab === "history" ? "history" : "feed"); break;
       case "fd-ctx": this.folds.toggleCtx(key); break;
       case "fd-upd": this.folds.toggleUpdates(key); break;
@@ -1456,7 +1356,7 @@ export class FeedCard {
     if (this.undoLast()) e.preventDefault();
   }
 
-  /** A recap card's draft button: brings that draft's own card into view and opens it. A draft that left the Feed shows its History line instead,
+  /** A legacy card's draft button: brings that draft's own card into view and opens it. A draft that left the Feed shows its History line instead,
    *  and one that is nowhere says so, so the button is never a click that does nothing. */
   private goToDraft(id: string): void {
     const key = `draft:${id}`;

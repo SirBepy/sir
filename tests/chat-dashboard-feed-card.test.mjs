@@ -2,7 +2,7 @@
 // asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-api.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts
 
 // The Feed zone in a real dashboard (docs/chat-dashboard-feed-spec.md): colour-edged rows, dismiss by
-// the x, Delete and Recap & dismiss (its tests are chat-dashboard-feed-recap.test.mjs), Ctrl+Z, the History tab, the Context fold and the one-time upload of the
+// the x, Delete, Ctrl+Z, the History tab, the Context fold and the one-time upload of the
 // old Waiting removals, against a fake daemon.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";

@@ -1,6 +1,6 @@
 // asserts: src-tauri/src/ipc/answers.rs, src-tauri/src/lib.rs, src/views/sessions/chat-dashboard/feed-api.ts
 
-// The Feed's dismiss, Context fold and recap call `invoke("feed_mark" | "feed_context" | "feed_recap")`. On the desktop
+// The Feed's dismiss and Context fold call `invoke("feed_mark" | "feed_context")`. On the desktop
 // that goes straight to Tauri, so each name needs a `#[tauri::command]` wrapper forwarding to the
 // daemon method of the same name and a `generate_handler!` entry; the daemon methods alone are not
 // reachable from the webview (every dismiss fails with "Command not found"). The unit tests swap
@@ -17,7 +17,7 @@ const lib = read("src-tauri/src/lib.rs");
 const api = read("src/views/sessions/chat-dashboard/feed-api.ts");
 const table = read("src-tauri/src/daemon/remote_transport_table.rs");
 
-describe.each(["feed_mark", "feed_context", "feed_recap", "feed_recap_keep"])("%s", (name) => {
+describe.each(["feed_mark", "feed_context"])("%s", (name) => {
   it("is invoked by the Feed's api", () => {
     expect(api).toContain(`invoke<unknown>("${name}"`);
   });
@@ -45,4 +45,17 @@ describe("feed_mark argument names", () => {
     expect(fn[1]).toContain("app_state: State<'_, AppState>");
     expect(api).toContain('invoke<unknown>("feed_mark", { sessionId, keys, state })');
   });
+});
+
+// The Feed's "Recap & dismiss" is gone: no billed model call and no recap writer is reachable any more, from the
+// webview, the phone or a paired machine. The stored cards it left stay readable (chat-dashboard-feed-legacy-cards.test.mjs).
+describe("the removed Feed recap", () => {
+  const http = read("src/shared/http-transport.ts");
+  for (const name of ["feed_recap", "feed_recap_keep"]) {
+    it(`${name} is not wired anywhere`, () => {
+      for (const [where, text] of [["the wrappers", wrappers], ["generate_handler!", lib], ["the Feed api", api], ["the transport table", table], ["the http transport", http]]) {
+        expect(text, where).not.toContain(name);
+      }
+    });
+  }
 });

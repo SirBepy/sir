@@ -1,3 +1,4 @@
+// Reviewed 2026-12-14 (round 15 deleted the Recap: its two tests are replaced by two legacy-card tests that seed a stored card, and Try again is gone).
 // Reviewed 2026-12-11 (round 7: the header button is Clear all, Reply moved into the ⋯ menu): the recap tests start the recap from a Try again button now, the hover test reads the ⋯, the rest is unchanged.
 // Reviewed 2026-12-11 (FeedRow gains an optional `muted`; blocker rules unchanged).
 // Reviewed 2026-12-10 (a sub's do_this, correction and finish your_move/not_done rows reach the Feed, handoff rows leave it): two new tests cover both, the others are unchanged and pass.
@@ -30,7 +31,7 @@ import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, SESS
 // it"). A newer blocker on the same thing replaces an older one even when Joe
 // never wrote in between (that chat was driven by relayed messages): the older one
 // sits behind the eye with its reason. Each row says when it was written, its x
-// dismisses it and the header's Recap & dismiss swaps every row for merged cards once its recap is in.
+// dismisses it. A merged card an old chat stored (the removed Recap's) still draws, with its messages.
 // A sub's red message is the exception: it stays listed, dimmed and marked
 // Resolved, until dismissed.
 
@@ -56,17 +57,18 @@ const IOS_CHAT = [
   ...tool(SEND, { kind: "blocker", verdict: "ipa build failed, nothing uploaded", text: "`flutter build ipa` fails at archive." }),
 ];
 
-/** The header button is Clear all since round 7; the recap (round 15 deletes it) still starts from a failed run's Try again. */
-async function runRecap(page: Page): Promise<void> {
-  await feed(page).evaluate((el) => {
-    const again = document.createElement("button");
-    again.dataset.act = "fd-run-again";
-    (el.querySelector(".fd-host") ?? el).appendChild(again);
-    again.click();
-  });
-}
+/** A merged card the removed Recap stored under the daemon's `recaps` mark: the two rows it replaced and their messages. */
+const legacyCard = (over: Record<string, unknown> = {}) => ({
+  key: "recap:old-build", at: WRITTEN * 1000, title: "The build still fails", line: "Archive stops at the same step, and the hook blocks flutter.",
+  urgent: true, settled: false, covers: ["x:a", "x:b"],
+  sources: [
+    { key: "x:a", kind: "blocker", tone: "danger", verdict: "Bundle checksum mismatch, stopped", text: "The decoded bundle is wrong.", at: WRITTEN * 1000, writer: { id: null, name: "this chat", own: true } },
+    { key: "x:b", kind: "blocker", tone: "danger", verdict: "ipa build failed, nothing uploaded", text: "Archive fails.", at: WRITTEN * 1000 + 1, writer: { id: null, name: "this chat", own: true } },
+  ],
+  ...over,
+});
 
-async function openChat(page: Page, events: unknown[] = IOS_CHAT, subCards: unknown[] = [], olderPages = false, recap?: unknown): Promise<void> {
+async function openChat(page: Page, events: unknown[] = IOS_CHAT, subCards: unknown[] = [], olderPages = false, recaps: unknown[] = []): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 860 });
   await mountView(page, {
     view: "sessions",
@@ -81,7 +83,7 @@ async function openChat(page: Page, events: unknown[] = IOS_CHAT, subCards: unkn
       load_dashboard_digest: { events: [], continues_from: null },
     },
   });
-  await installFeedMarks(page, { recap });
+  await installFeedMarks(page, { recaps });
   await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
@@ -130,37 +132,26 @@ test.describe("chat dashboard Feed blockers", () => {
     await expect(f.locator(".fd-row")).toHaveCount(0);
   });
 
-  test("a recap swaps the rows for merged cards in the Feed, and Clear all is always on the header", async ({ page }) => {
-    await openChat(page, IOS_CHAT, [], false, {
-      read: [{ title: "The build still fails", line: "Archive stops at the same step, and the hook blocks flutter.", urgent: true, keys: ["*"] }],
-      settled: [],
-    });
+  test("a stored legacy card still draws in the Feed with its messages, and dismisses alone", async ({ page }) => {
+    await openChat(page, [], [], false, [legacyCard()]);
     const f = feed(page);
-    await expect(f.locator(".fd-row")).toHaveCount(2);
-    const all = f.locator(".fd-all");
-    await page.mouse.move(5, 5);
-    await expect(all).toHaveCSS("opacity", "1");
-    await expect(all).toHaveText("Clear all");
-    await runRecap(page);
     await expect(verdicts(page)).toHaveText(["The build still fails"]);
-    await expect(page.locator("#modal-host .fd-recap")).toHaveCount(0);
     const card = f.locator(".fd-row").first();
-    await expect(card).toHaveAttribute("data-kind", "recap");
     await expect(card).toHaveAttribute("data-tone", "danger");
+    await expect(f.locator(".fd-all")).toHaveText("Clear all");
     await animationsDone(f);
-    await capture(f, "feed-recap-card");
+    await capture(f, "feed-legacy-card");
 
-    // The messages behind it open from the closed card.
+    // The messages behind it open from the closed card, oldest first.
     const fold = card.locator(".fd-ctx-t");
     await expect(fold).toBeVisible();
     await fold.click();
-    // Oldest first, the two folded into the newest blocker included.
-    await expect(card.locator(".fd-o-v")).toHaveText(["Bundle checksum mismatch, stopped", "Commits pulled, build blocked by hook", "Allow flutter in the hook", "ipa build failed, nothing uploaded"]);
+    await expect(card.locator(".fd-o-v")).toHaveText(["Bundle checksum mismatch, stopped", "ipa build failed, nothing uploaded"]);
     await animationsDone(f);
-    await capture(f, "feed-recap-card-open");
+    await capture(f, "feed-legacy-card-open");
 
-    // The two rows it replaced are not listed again in History, and the card dismisses alone.
-    await expect(lines(page)).toHaveCount(0);
+    // Nothing offers to start a new recap, and the card dismisses alone into History.
+    await expect(f.locator('[data-act="fd-run-again"], .fd-run')).toHaveCount(0);
     await card.hover();
     await card.locator(".fd-x").click();
     await page.mouse.move(5, 5);
@@ -169,21 +160,17 @@ test.describe("chat dashboard Feed blockers", () => {
     await expect(lines(page)).toHaveAttribute("title", "Dismissed");
   });
 
-  test("on a phone width the recap card fits, with its buttons big enough to tap", async ({ page }) => {
-    await openChat(page, IOS_CHAT, [], false, {
-      read: [{ title: "The build still fails", line: "Archive stops at the same step. See https://ci.example.com/builds/a-very-long-run-name-that-does-not-fit-on-one-line", urgent: false, keys: ["*"] }],
-      settled: [],
-    });
+  test("on a phone width a stored legacy card fits", async ({ page }) => {
+    await openChat(page, [], [], false, [legacyCard({ line: "Archive stops at the same step. See https://ci.example.com/builds/a-very-long-run-name-that-does-not-fit-on-one-line", urgent: false })]);
     await page.setViewportSize({ width: 390, height: 800 });
     const f = feed(page);
-    await runRecap(page);
     await expect(verdicts(page)).toHaveText(["The build still fails"]);
     await animationsDone(f);
     const card = f.locator(".fd-row").first();
     await card.locator(".fd-ctx-t").click();
     await animationsDone(f);
     expect(await f.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    await capture(f, "feed-recap-card-phone");
+    await capture(f, "feed-legacy-card-phone");
   });
 
   // Joe, 2026-11-16: a red BLOCKED "Merged - Its commits are now in master." sat in

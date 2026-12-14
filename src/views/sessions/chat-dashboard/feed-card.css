@@ -28,7 +28,7 @@
   margin: 0;
 }
 
-/* Recap & dismiss: always there, dimmed with nothing to dismiss. */
+/* Clear all: always there, dimmed with nothing to clear. */
 .fd-all {
   display: inline-flex;
   align-items: center;
@@ -213,9 +213,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A recap card's title is the subject it sums up: cut short, Joe would have to open it to learn that. */
-.fd-row.is-open .fd-verdict,
-.fd-row[data-kind="recap"] .fd-verdict {
+.fd-row.is-open .fd-verdict {
   white-space: normal;
 }
 .fd-reason {
@@ -658,27 +656,7 @@
   }
 }
 
-/* ---- Recap: the wait, and what a merged card offers ---- */
-.fd-run {
-  cursor: default;
-}
-.fd-run .fd-act {
-  opacity: 1;
-}
-.fd-run .fd-top {
-  align-items: center;
-}
-.fd-run-t {
-  min-width: 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-.fd-run-why {
-  color: var(--color-text-muted);
-  font-size: 11.5px;
-  overflow-wrap: anywhere;
-}
-
+/* ---- A legacy card: what its messages offered ---- */
 .fd-offers {
   display: flex;
   flex-wrap: wrap;
@@ -700,7 +678,7 @@ a.fd-link {
   transform: scale(0.97);
 }
 
-/* A recap card's messages: reachable from the closed card, unlike Context. */
+/* A legacy card's messages: reachable from the closed card, unlike Context. */
 .fd-row:not(.is-open) .fd-orig {
   display: block;
 }

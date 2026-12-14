@@ -95,9 +95,9 @@ describe("History lines", () => {
     expect(restored).toEqual(["a", "b"]);
   });
 
-  it("reads a legacy recap card's messages when its line is opened", () => {
+  it("reads a legacy card's messages when its line is opened", () => {
     const src = (key, verdict, text) => ({ key, kind: "answer", tone: "primary", verdict, text, at: NOW, writer: { id: null, name: "Chat", own: true } });
-    history.update([row("recap-1", { kind: "recap", topicKind: "note", reason: "Dealt with", verdict: "Bridge copy settled", text: "You picked it.", sources: [src("x", "First", "One."), src("y", "Second", "Two.")] })], true, NOW);
+    history.update([row("legacy-1", { kind: "report", topicKind: "note", reason: "Dealt with", verdict: "Bridge copy settled", text: "You picked it.", sources: [src("x", "First", "One."), src("y", "Second", "Two.")] })], true, NOW);
     const line = lines()[0];
     expect(line.title).toBe("Dealt with");
     expect(line.querySelector(".fd-hl-mark")).not.toBeNull();

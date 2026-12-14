@@ -174,3 +174,5 @@ test.describe("@shot", () => {
 // Reviewed 2026-10-23: http-transport's list_previews/get_preview/read_image_file cases gained an optional session id; the contract asserted here is unchanged.
 // Reviewed 2026-10-23 (attachments for a new chat on a paired machine): http-transport's paste_attachment/read_attachment cases gained an optional machine_id; this spec only reads RemoteUnavailableError, so its contract is unchanged.
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
+
+// Reviewed 2026-12-14 (round 15 deleted the Recap: Try again, the recap kind and the recap RPCs are gone; legacy cards still draw): what this spec asserts is unchanged, and it passes.

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-14 (round 15 deleted the Recap: its merged-card height test and act are gone with it, the legacy card is asserted in chat-dashboard-feed-blockers).
 // Reviewed 2026-12-11 (round 7: the header button is Clear all): the stagger test drives Clear all, the recap test starts the recap from a Try again button, the rest is unchanged.
 // Reviewed 2026-12-08 (Recap & dismiss puts its merged cards into the Feed, no pop-up): the stagger test still ends on the empty note and a new one checks the card opens, passing.
 // Reviewed 2026-12-07 (a question card can carry the chat's reply as a first slide, and the Feed keeps it dismissed): what this spec asserts is unchanged, and it passes.
@@ -35,7 +36,7 @@ function history(): unknown[] {
   ];
 }
 
-async function openChat(page: Page, width = 1280, recap?: unknown): Promise<void> {
+async function openChat(page: Page, width = 1280): Promise<void> {
   const events = history();
   await page.setViewportSize({ width, height: 860 });
   await mountView(page, {
@@ -48,7 +49,7 @@ async function openChat(page: Page, width = 1280, recap?: unknown): Promise<void
       load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
     },
   });
-  await installFeedMarks(page, { recap });
+  await installFeedMarks(page);
   await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
@@ -81,16 +82,7 @@ async function freezeAt(page: Page, act: string, ms: number) {
     obs.observe(list, { childList: true });
     const heightBefore = card.getBoundingClientRect().height;
     if (act === "undo") document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
-    else if (act === "recap") {
-      // The header button is Clear all since round 7; the recap still starts from a failed run's Try again.
-      const again = document.createElement("button");
-      again.dataset.act = "fd-run-again";
-      (card.querySelector(".fd-host") ?? card).appendChild(again);
-      again.click();
-    } else list.closest(".cdash-feed")!.querySelector<HTMLElement>(act)!.click();
-    // A recap starts the exit only once its recap is in.
-    const until = Date.now() + 3000;
-    while (act === "recap" && !list.querySelector(".is-leaving") && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
+    else list.closest(".cdash-feed")!.querySelector<HTMLElement>(act)!.click();
     await new Promise((r) => setTimeout(r, 30));
     for (const a of list.getAnimations({ subtree: true })) {
       a.pause();
@@ -180,19 +172,6 @@ test("Clear all lets the rows go in a stagger and the empty note opens as they c
   await expect(feed.locator(".fd-row")).toHaveCount(0);
   await expect(feed.locator(".fd-list .fd-empty")).toBeVisible();
   await capture(feed, "feed-motion-all-2-after");
-});
-
-test("the merged card opens its height while the recapped rows leave", async ({ page }) => {
-  await openChat(page, 1280, { read: [{ title: "Four things in one", line: "Each project keeps its own board id.", urgent: false, keys: ["*"] }], settled: [] });
-  const feed = page.locator("#session-pane .cdash-feed");
-  const mid = await freezeAt(page, "recap", 200);
-  await capture(feed, "feed-motion-recap-1-mid");
-  const card = mid.items.find((i) => i.key.startsWith("recap:"))!;
-  expect(card.height).toBeGreaterThan(0);
-  await release(page);
-  await expect(feed.locator(".fd-row")).toHaveCount(1);
-  await expect.poll(() => feed.locator(".fd-list > .fd-item").evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(card.height);
-  await capture(feed, "feed-motion-recap-2-after");
 });
 
 test("reduced motion fades the row and moves nothing sideways", async ({ page }) => {

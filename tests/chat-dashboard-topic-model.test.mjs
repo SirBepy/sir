@@ -74,7 +74,7 @@ describe("topic keys", () => {
     expect(topicKeyOf(cand("t", "report", { ticketId: "sc-1", writer: sub("s1") }))).toBe("ticket:sc-1");
     expect(topicKeyOf(cand("o1", "answer"))).toBe("own:answer");
     expect(topicKeyOf(cand("o2", "report"))).toBe("own:report");
-    expect(topicKeyOf(cand("recap:x", "recap"))).toBe("recap:x");
+    expect(topicKeyOf(cand("legacy:x", "report", { sources: [] }))).toBe("legacy:x");
   });
 
   it("never crashes and never returns an empty key for a row with nothing to key on", () => {
@@ -86,9 +86,8 @@ describe("topic keys", () => {
     expect(buildTopics([{ ...cand("", "other"), key: "", writer: undefined }]).feed.length + 0).toBeGreaterThanOrEqual(0);
   });
 
-  it("reads a topic out of a draft or recap row key's own shape, and nothing out of a bare tool_use id", () => {
+  it("reads a topic out of a draft row key's own shape, and nothing out of a bare tool_use id", () => {
     expect(legacyTopicKeyOfRowKey("draft:d1|Ana")).toBe("draft:d1");
-    expect(legacyTopicKeyOfRowKey("recap:42")).toBe("recap:42");
     expect(legacyTopicKeyOfRowKey("toolu_01abc")).toBeNull();
   });
 });
@@ -248,7 +247,7 @@ describe("mute", () => {
     expect(breaksMute({ kind: "answer", asks: true })).toBe(true);
     for (const kind of ["do_this", "draft", "report", "answer", "preview", "other"]) expect(breaksMute({ kind }), kind).toBe(false);
     for (const kind of ["blocker", "do_this", "draft"]) expect(asksJoe({ kind }), kind).toBe(true);
-    for (const kind of ["report", "answer", "preview", "other", "recap"]) expect(asksJoe({ kind }), kind).toBe(false);
+    for (const kind of ["report", "answer", "preview", "other"]) expect(asksJoe({ kind }), kind).toBe(false);
   });
 
   it("leaves other topics alone", () => {
@@ -323,11 +322,11 @@ describe("old row keys keep their meaning", () => {
     expect(keysOf(back.feed)).toEqual(["own:do_this"]);
   });
 
-  it("gives a legacy recap card its own topic and keeps it readable", () => {
+  it("gives a legacy card its own topic and keeps it readable", () => {
     const card = { key: "recap:1", at: T0, title: "Recap", line: "x", urgent: false, settled: false, covers: [], sources: [] };
-    const t = buildTopics([], { dismissed: new Set(), restored: new Set(), recaps: [card] });
+    const t = buildTopics([], { dismissed: new Set(), restored: new Set(), legacy: [card] });
     expect(keysOf(t.feed)).toEqual(["recap:1"]);
-    const away = buildTopics([], { dismissed: new Set(["recap:1"]), restored: new Set(), recaps: [card] });
+    const away = buildTopics([], { dismissed: new Set(["recap:1"]), restored: new Set(), legacy: [card] });
     expect(keysOf(away.history)).toEqual(["recap:1"]);
   });
 

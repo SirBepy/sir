@@ -42,9 +42,8 @@ describe("topicKindOf", () => {
     expect(TOPIC_KINDS.join(" ")).not.toMatch(/progress|steps/);
   });
 
-  it("falls back to a plain note for a recap or an unnamed message and never throws", () => {
+  it("falls back to a plain note for an unnamed message and never throws", () => {
     expect(topicKindOf({ kind: "other", tone: "border" })).toBe("note");
-    expect(topicKindOf({ kind: "recap", tone: "border" })).toBe("note");
     expect(topicKindOf({ kind: "nonsense", tone: "border" })).toBe("note");
   });
 });

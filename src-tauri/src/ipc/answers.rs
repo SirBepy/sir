@@ -61,24 +61,6 @@ pub async fn feed_context(
         .map_err(|e| e.to_string())
 }
 
-/// The Feed's "Recap & dismiss" (`daemon/methods/feed_recap.rs`): one model call over the rows
-/// about to be dismissed. Dismisses nothing itself.
-#[tauri::command]
-pub async fn feed_recap(session_id: String, rows: Value, state: State<'_, AppState>) -> Result<Value, String> {
-    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
-    client.call("feed_recap", json!({"session_id": session_id, "rows": rows})).await.map_err(|e| e.to_string())
-}
-
-/// Stores a recap's cards and dismisses what they replaced, or takes both back (`undo`).
-#[tauri::command]
-pub async fn feed_recap_keep(session_id: String, cards: Value, keys: Vec<String>, undo: bool, state: State<'_, AppState>) -> Result<Value, String> {
-    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
-    client
-        .call("feed_recap_keep", json!({"session_id": session_id, "cards": cards, "keys": keys, "undo": undo}))
-        .await
-        .map_err(|e| e.to_string())
-}
-
 /// The chat heads' viewed mark (`daemon/methods/chat_seen.rs`): Joe has this chat on screen now.
 /// Lives here because it is the same "what has Joe read" state the Answers card keeps.
 #[tauri::command]

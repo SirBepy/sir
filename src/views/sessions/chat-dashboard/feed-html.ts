@@ -164,12 +164,12 @@ function fromHtml(w: FeedRow["writer"], h: FeedHtmlCtx): string {
   return `<button type="button" class="fd-from is-link" data-act="fd-from" data-sub="${escapeHtml(w.id)}"${chatMenuAttr(w.id)}>From ${escapeHtml(w.name)}${h.task(w.id) ? ` &middot; ${escapeHtml(h.task(w.id))}` : ""}</button>`;
 }
 
-/** A recap card's detail ids carry their message's place: two messages may both define `why`. */
+/** A legacy card's detail ids carry their message's place: two messages may both define `why`. */
 export function sourceDetails(sources: readonly FeedSource[]): ChatDetail[] {
   return sources.flatMap((s, i) => (s.details ?? []).map((d) => ({ ...d, id: `${i}.${d.id}` })));
 }
 
-/** The messages behind a recap card, each as it was written, with its own detail links. */
+/** The messages behind a legacy card, each as it was written, with its own detail links. */
 function originalsHtml(row: FeedRow, h: FeedHtmlCtx): string {
   return (row.sources ?? []).map((s, i) => {
     const { verdict, body } = split({ ...row, verdict: s.verdict, text: s.text });
@@ -187,7 +187,7 @@ const BARE_LINK = /https?:\/\/[^\s)\]<>"'`]+/g;
 /** The card offers its messages' links, not a link list. */
 const LINKS_SHOWN = 3;
 
-/** The web links of a recap card's messages, a named one under its name. */
+/** The web links of a legacy card's messages, a named one under its name. */
 export function sourceLinks(sources: readonly FeedSource[]): { url: string; label: string }[] {
   const out = new Map<string, string>();
   for (const s of sources) {
@@ -201,7 +201,7 @@ export function sourceLinks(sources: readonly FeedSource[]): { url: string; labe
   return [...out].slice(0, LINKS_SHOWN).map(([url, label]) => ({ url, label }));
 }
 
-/** What a recap card's messages offered, on its face: their drafts, their pages and their links. A
+/** What a legacy card's messages offered, on its face: their drafts, their pages and their links. A
  *  draft gets one button that brings its own card into view; with several, each names who it goes to.
  *  A draft with no id has no card to bring, so it gets no button. */
 function offersHtml(row: FeedRow, h: FeedHtmlCtx): string {
@@ -211,7 +211,7 @@ function offersHtml(row: FeedRow, h: FeedHtmlCtx): string {
     const label = mine.length === 1 ? "Open the draft" : s.draftRecipient ? `Draft for ${s.draftRecipient}` : s.verdict || "Draft";
     return `<button type="button" class="fd-open-drafts" data-act="fd-dr-goto" data-id="${escapeHtml(s.draftId ?? "")}" title="Show this draft's card"><i class="ph ph-arrow-square-out"></i><span>${escapeHtml(label)}</span></button>`;
   }).join("");
-  const pages = sources.map((s) => openPreviewRowBtnHtml({ ...row, kind: "recap", previewSlug: s.previewSlug }, h)).join("");
+  const pages = sources.map((s) => openPreviewRowBtnHtml({ ...row, kind: "report", previewSlug: s.previewSlug }, h)).join("");
   const links = sourceLinks(sources).map((l) => `<a class="fd-open-drafts fd-link" href="${escapeHtml(l.url)}" title="${escapeHtml(l.url)}" target="_blank" rel="noreferrer"><i class="ph ph-link"></i><span>${escapeHtml(l.label)}</span></a>`).join("");
   return drafts || pages || links ? `<div class="fd-offers">${drafts}${pages}${links}</div>` : "";
 }
@@ -344,17 +344,6 @@ export function listItems(rows: readonly FeedRow[], h: FeedHtmlCtx, spans: boole
     out.push({ key: row.key, html: rowHtml(row, h) });
   }
   return out;
-}
-
-/** The list's first item while a recap is being read, or after it failed. */
-export function runHtml(run: { count: number; failed: string | null }): string {
-  const x = `<button type="button" class="fd-act fd-run-x" data-act="fd-run-cancel" title="${run.failed === null ? "Cancel the recap" : "Close"}" aria-label="${run.failed === null ? "Cancel the recap" : "Close"}"><i class="ph ph-x"></i></button>`;
-  const body = run.failed === null
-    ? `<div class="fd-top"><i class="ph ph-circle-notch fd-spin"></i><span class="fd-run-t">Reading ${run.count} ${run.count === 1 ? "message" : "messages"} and your answers...</span><span class="fd-meta">${x}</span></div>`
-    : `<div class="fd-top"><span class="fd-run-t">The recap did not come back. Nothing was dismissed.</span><span class="fd-meta">${x}</span></div>`
-      + `<div class="fd-run-why">${escapeHtml(run.failed)}</div>`
-      + `<button type="button" class="fd-open-drafts fd-run-again" data-act="fd-run-again"><i class="ph ph-arrow-clockwise"></i>Try again</button>`;
-  return `<div class="fd-item" data-fd-item="run"><div class="fd-row mc-card fd-run" role="${run.failed === null ? "status" : "alert"}" data-tone="${run.failed === null ? "primary" : "danger"}">${body}</div></div>`;
 }
 
 /** The header strip's content: the Feed | History tabs, and Clear all (dimmed with nothing to clear; it belongs to the

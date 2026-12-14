@@ -2,7 +2,7 @@
    topic that left the Feed. Theme tokens only. Nothing here fades: a line is read already, and dimming it
    would make it look unavailable. */
 
-/* ---- The tabs: the Plan card's Doing | Done switch (features-card.css .pf-tab), here beside Recap & dismiss. */
+/* ---- The tabs: the Plan card's Doing | Done switch (features-card.css .pf-tab), here beside Clear all. */
 .fd-tabs {
   flex: none;
   /* What the Plan card's header (.cdash-h) hands its switch. */
@@ -11,7 +11,7 @@
   letter-spacing: 0.08em;
   color: var(--color-text-muted);
 }
-/* Recap & dismiss belongs to the Feed tab: on History it fades out in place, so the tabs never move. */
+/* Clear all belongs to the Feed tab: on History it fades out in place, so the tabs never move. */
 .fd-head .fd-all {
   transition: opacity var(--motion-fast) var(--motion-ease), visibility 0s linear 0s, color var(--motion-fast) var(--motion-ease),
     background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);

@@ -56,7 +56,7 @@ export class FeedFolds {
     const from = clamped?.offsetHeight ?? 0;
     const open = !h.open.has(key);
     if (open) h.open.add(key); else h.open.delete(key);
-    // Folding a row takes its detail cards with it, and a recap card's messages.
+    // Folding a row takes its detail cards with it, and a legacy card's messages.
     if (!open) h.rail.closeRow(key);
     if (!open && row.sources && h.ctxOpen.has(key)) this.toggleCtx(key);
     el.classList.toggle("is-open", open);
@@ -89,7 +89,7 @@ export class FeedFolds {
     const fold = item?.querySelector<HTMLElement>(".fd-ctx");
     if (!item || !row || !fold) return;
     const open = !h.ctxOpen.has(key);
-    // A recap card's messages are read in the open card: its detail links need the row open.
+    // A legacy card's messages are read in the open card: its detail links need the row open.
     if (open && row.sources && !h.open.has(key)) this.toggleOpen(key);
     if (open) h.ctxOpen.add(key); else h.ctxOpen.delete(key);
     fold.classList.toggle("is-open", open);

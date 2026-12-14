@@ -13,7 +13,7 @@ import type { TopicKind } from "./topic-kind";
 /** The kind's edge colour, as a theme token name (feed-card.css maps each to `--color-*`). */
 export type FeedTone = "primary" | "danger" | "border" | "warning" | "success";
 
-export type FeedKind = "answer" | "blocker" | "do_this" | "draft" | "preview" | "report" | "recap" | "other";
+export type FeedKind = "answer" | "blocker" | "do_this" | "draft" | "preview" | "report" | "other";
 
 /** The chat that wrote a row: the right-click menu and the Context fold's link go to it. */
 export interface FeedWriter {
@@ -44,7 +44,7 @@ export interface FeedCandidate {
   staysCleared?: boolean;
   /** Only a draft row: its id in the drafts store, to find the wording. */
   draftId?: string | null;
-  /** Only a draft row: who it goes to and the wording itself, for a recap card's button and messages. */
+  /** Only a draft row: who it goes to and the wording itself, for a legacy card's button and messages. */
   draftRecipient?: string;
   draftBody?: string;
   /** Only one of rodge's drafts (rodge-drafts-model.ts): its id at rodge. Its text is never here; the opened card reads it live. */
@@ -86,11 +86,11 @@ export interface TinyRef {
 export interface FeedRow extends FeedCandidate {
   /** How many earlier sends of the same turn folded into this row. */
   earlier: number;
-  /** Those sends, newest first: never drawn, but they leave with the row, so the recap reads them. */
+  /** Those sends, newest first: never drawn, but they leave with the row. */
   folded?: FeedCandidate[];
   /** Why the row sits in History ("Dismissed", "Read"); null on a live row. */
   reason: string | null;
-  /** Only a recap card: the messages it replaced, oldest first. */
+  /** Only a legacy card: the messages it replaced, oldest first. */
   sources?: FeedSource[];
   /** Only a topic card (topic-feed.ts), where `key` is the topic key, the node's identity: the key of the newest message it shows. */
   headKey?: string;
@@ -108,19 +108,20 @@ export interface FeedRow extends FeedCandidate {
   checklist?: CardStep[];
 }
 
-/** One message a recap card replaced, as the card keeps it: what it needs to be read and acted on
+/** One message a legacy card replaced, as the card keeps it: what it needs to be read and acted on
  *  again when the transcript that held it is no longer loaded. */
 export type FeedSource = Pick<FeedCandidate, "key" | "kind" | "tone" | "verdict" | "text" | "at" | "writer">
   & Partial<Pick<FeedCandidate, "details" | "draftId" | "draftRecipient" | "draftBody" | "previewSlug">>;
 
-/** One merged card as the daemon stores it (ask/answer_state.rs `RecapCard`). */
-export interface FeedRecapCard {
+/** One merged card as the daemon still stores it (ask/answer_state.rs `RecapCard`). Nothing writes one any
+ *  more: the removed "Recap & dismiss" did, and an old chat's file keeps them, so they stay readable. */
+export interface FeedLegacyCard {
   key: string;
   at: number;
   title: string;
   line: string;
   urgent: boolean;
-  /** Already dealt with when the recap read it: filed with the dismissed rows. */
+  /** Already dealt with when the card was written: filed with the dismissed rows. */
   settled: boolean;
   /** The row keys the card replaced. */
   covers: string[];
@@ -138,26 +139,13 @@ export function sourceOf(r: FeedCandidate): FeedSource {
   };
 }
 
-/** What a recap of `rows` keeps behind an item: each row, the sends folded into it, and, for a row
- *  that is itself a recap card, the messages that card already stood for. Oldest first. */
-export function sourcesOf(rows: readonly FeedRow[]): FeedSource[] {
-  // `order` breaks a tie of two messages written in the same second.
-  const out = new Map<string, { s: FeedSource; order: number }>();
-  for (const r of rows) {
-    if (r.sources) r.sources.forEach((s, i) => out.set(s.key, { s, order: i }));
-    else out.set(r.key, { s: sourceOf(r), order: r.order });
-    for (const f of r.folded ?? []) out.set(f.key, { s: sourceOf(f), order: f.order });
-  }
-  return [...out.values()].sort((a, b) => (a.s.at - b.s.at) || (a.order - b.order)).map((v) => v.s);
-}
-
 export interface FeedMarks {
   /** Row keys Joe dismissed (daemon-side per chat, plus a localStorage set not yet uploaded). */
   dismissed: ReadonlySet<string>;
   /** Row keys Joe restored: they stay live even when a rule would clear them. */
   restored: ReadonlySet<string>;
-  /** The cards of every recap of this chat. */
-  recaps?: readonly FeedRecapCard[];
+  /** The legacy cards of this chat, read-only. */
+  legacy?: readonly FeedLegacyCard[];
 }
 
 export interface FeedState {
@@ -208,18 +196,18 @@ function commonWriter(sources: readonly FeedSource[]): FeedWriter {
   return { id: null, name: "this chat", own: true };
 }
 
-/** A stored card as a Feed row. A message still derived from the chat replaces the card's copy of
+/** A stored legacy card as a Feed row. A message still derived from the chat replaces the card's copy of
  *  it, so an edited draft or message reads as it stands now. */
-function recapRow(card: FeedRecapCard, index: number, current: ReadonlyMap<string, FeedCandidate>): FeedRow {
+function legacyRow(card: FeedLegacyCard, index: number, current: ReadonlyMap<string, FeedCandidate>): FeedRow {
   const sources = card.sources.map((s) => {
     const now = current.get(s.key);
     return now ? sourceOf(now) : s;
   });
   const first = sources[0]?.tone ?? "primary";
   return {
-    key: card.key, kind: "recap", tone: card.urgent ? "danger" : first === "border" || first === "danger" ? "primary" : first,
+    key: card.key, kind: "report", topicKind: "note", tone: card.urgent ? "danger" : first === "border" || first === "danger" ? "primary" : first,
     verdict: card.title, text: card.line, at: card.at,
-    // Cards of one recap share its time: the daemon's order (urgent first) breaks the tie.
+    // Cards written together share their time: the stored order (urgent first) breaks the tie.
     order: Number.MAX_SAFE_INTEGER - index,
     writer: commonWriter(sources), live: false, turn: null, cleared: null, contextKey: null, earlier: 0, reason: null, sources,
   };
@@ -236,12 +224,12 @@ export function buildFeed(cands: readonly FeedCandidate[], marks: FeedMarks = NO
 export function splitFeed(cands: readonly FeedCandidate[], marks: FeedMarks = NO_MARKS): FeedState {
   const live: FeedRow[] = [];
   const hidden: FeedRow[] = [];
-  const cards = marks.recaps ?? [];
+  const cards = marks.legacy ?? [];
   // A row a card replaced is reached through that card, so the eye does not list it a second time.
   const covered = new Set(cards.flatMap((c) => c.covers));
   const current = new Map(cands.map((c) => [c.key, c]));
   for (const [i, card] of cards.entries()) {
-    const row = recapRow(card, i, current);
+    const row = legacyRow(card, i, current);
     if (!marks.dismissed.has(card.key)) live.push(row);
     else if (!covered.has(card.key)) hidden.push({ ...row, reason: card.settled ? "Dealt with" : "Dismissed" });
   }
@@ -261,11 +249,6 @@ export function splitFeed(cands: readonly FeedCandidate[], marks: FeedMarks = NO
 /** A row of the list that a rule cleared and Joe has not dismissed: he sees it, but nothing waits on him. */
 export function isUnseenCleared(row: FeedCandidate & { reason?: string | null }): boolean {
   return !!row.staysCleared && row.cleared !== null && !row.reason;
-}
-
-/** The header's Recap & dismiss takes these: every live row that can be dismissed. */
-export function dismissableKeys(rows: readonly FeedRow[]): string[] {
-  return rows.filter((r) => !r.live).map((r) => r.key);
 }
 
 /** The local day a row falls on, for the dividers: "Today", "Yesterday", else "Nov 27". */

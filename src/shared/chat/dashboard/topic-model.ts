@@ -175,7 +175,7 @@ export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks 
   const { live, hidden } = splitFeed(cands, marks);
   const byRowKey = new Map<string, string>();
   const topicOf = (r: FeedRow): string => {
-    // A recap card's row is not a candidate: its key is its topic. A row built by splitFeed keeps its candidate's key.
+    // A legacy card's row is not a candidate: its key is its topic. A row built by splitFeed keeps its candidate's key.
     const k = topicOfCand.get(r.key) ?? topicKeyOf(r);
     byRowKey.set(r.key, k);
     for (const f of r.folded ?? []) byRowKey.set(f.key, k);

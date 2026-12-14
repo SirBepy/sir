@@ -1,9 +1,8 @@
 // The Feed's calls to the daemon (daemon/methods/answers.rs: `answers_state` for the marks,
-// `feed_mark`, `feed_context`, and feed_recap.rs: `feed_recap`, `feed_recap_keep`). Swappable so the unit tests and the view harness can drive the
-// card without a daemon.
+// `feed_mark`, `feed_context`). Swappable so the unit tests and the view harness can drive the card without a daemon.
 
 import { invoke } from "../../../shared/ipc";
-import type { FeedKind, FeedRecapCard, FeedSource, FeedTone } from "../../../shared/chat/dashboard/feed-model";
+import type { FeedKind, FeedLegacyCard, FeedSource, FeedTone } from "../../../shared/chat/dashboard/feed-model";
 import type { CallOptions } from "../../../shared/transport";
 
 /** One message of the Context fold (ask/answer_state.rs FeedMessage). */
@@ -42,34 +41,9 @@ export interface FeedMarkMaps {
   gone?: Record<string, FeedGone>;
   /** Checklist step key to when Joe ticked it (ms). */
   ticked?: Record<string, number>;
-  /** The cards of the chat's recaps. */
-  recaps?: FeedRecapCard[];
-}
-
-/** One Feed row as `feed_recap` reads it. */
-export interface FeedRecapRow {
-  key: string;
-  at: number;
-  from: string;
-  sub_id: string | null;
-  verdict: string;
-  text: string;
-  more: string;
-}
-
-/** One subject of a recap and the rows it stands for. */
-export interface FeedRecapItem {
-  title: string;
-  line: string;
-  urgent: boolean;
-  keys: string[];
-}
-
-export interface FeedRecap {
-  /** Still worth reading. */
-  read: FeedRecapItem[];
-  /** Already dealt with. */
-  settled: FeedRecapItem[];
+  /** LEGACY, read-only: the cards the removed recap stored under the daemon's `recaps` mark. Old chats still hold them; they draw as
+   *  cards and History lines (feed-model.ts `legacyRow`), and nothing writes one. */
+  recaps?: FeedLegacyCard[];
 }
 
 export interface FeedApi {
@@ -82,12 +56,9 @@ export interface FeedApi {
   /** Brings topics back: by key (a Restore from History) and/or every topic of an undo batch. */
   unclear(sessionId: string, keys: string[], batch: string | null): Promise<FeedMarkMaps>;
   context(sessionId: string, key: string, before: number, limit: number): Promise<FeedContextData>;
-  recap(sessionId: string, rows: FeedRecapRow[]): Promise<FeedRecap>;
-  /** Stores a recap's cards and dismisses `keys`, or (`undo`) drops the cards and restores them. */
-  keepRecap(sessionId: string, cards: FeedRecapCard[], keys: string[], undo: boolean): Promise<FeedMarkMaps>;
 }
 
-const KINDS: readonly FeedKind[] = ["answer", "blocker", "do_this", "draft", "preview", "report", "recap", "other"];
+const KINDS: readonly FeedKind[] = ["answer", "blocker", "do_this", "draft", "preview", "report", "other"];
 const TONES: readonly FeedTone[] = ["primary", "danger", "border", "warning", "success"];
 
 /** A stored message. The daemon keeps it unread, and a phone or a paired machine can write one, so
@@ -113,7 +84,7 @@ function source(x: Partial<FeedSource> | null): FeedSource[] {
 export function normaliseMarks(raw: unknown): FeedMarkMaps {
   const s = (raw && typeof raw === "object" ? raw : {}) as Partial<FeedMarkMaps>;
   const map = (v: unknown): Record<string, number> => (v && typeof v === "object" && !Array.isArray(v) ? { ...(v as Record<string, number>) } : {});
-  const recaps = (Array.isArray(s.recaps) ? s.recaps : []).flatMap((c: Partial<FeedRecapCard> | null) =>
+  const recaps = (Array.isArray(s.recaps) ? s.recaps : []).flatMap((c: Partial<FeedLegacyCard> | null) =>
     c && typeof c.key === "string"
       ? [{
           key: c.key, at: Number(c.at ?? 0), title: String(c.title ?? ""), line: String(c.line ?? ""), urgent: c.urgent === true, settled: c.settled === true,
@@ -143,20 +114,6 @@ export function normaliseContext(raw: unknown): FeedContextData {
   };
 }
 
-/** A reply with no item at all throws: the rows must not be dismissed with nothing in their place. */
-export function normaliseRecap(raw: unknown): FeedRecap {
-  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<FeedRecap>;
-  const items = (v: unknown): FeedRecapItem[] =>
-    (Array.isArray(v) ? v : []).flatMap((x: Partial<FeedRecapItem> | null) =>
-      x && typeof x.title === "string"
-        ? [{ title: x.title, line: String(x.line ?? ""), urgent: x.urgent === true, keys: Array.isArray(x.keys) ? x.keys.map(String) : [] }]
-        : [],
-    );
-  const out = { read: items(r.read), settled: items(r.settled) };
-  if (out.read.length === 0 && out.settled.length === 0) throw new Error("the recap came back empty");
-  return out;
-}
-
 const daemonApi: FeedApi = {
   async load(sessionId, opts) {
     return normaliseMarks(await invoke<unknown>("answers_state", { sessionId }, opts));
@@ -175,12 +132,6 @@ const daemonApi: FeedApi = {
   },
   async context(sessionId, key, before, limit) {
     return normaliseContext(await invoke<unknown>("feed_context", { sessionId, key, before, limit }));
-  },
-  async recap(sessionId, rows) {
-    return normaliseRecap(await invoke<unknown>("feed_recap", { sessionId, rows }));
-  },
-  async keepRecap(sessionId, cards, keys, undo) {
-    return normaliseMarks(await invoke<unknown>("feed_recap_keep", { sessionId, cards, keys, undo }));
   },
 };
 

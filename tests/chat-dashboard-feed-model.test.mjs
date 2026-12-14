@@ -11,7 +11,7 @@ import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
 const { resetTransportForTests } = await import("../src/shared/transport.ts");
 const { deriveDashboard, ZONES } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
-const { buildFeed, dayLabel, spansDays, dismissableKeys, FEED_HIDDEN_MAX } = await import("../src/shared/chat/dashboard/feed-model.ts");
+const { buildFeed, dayLabel, spansDays, FEED_HIDDEN_MAX } = await import("../src/shared/chat/dashboard/feed-model.ts");
 const { unreadAnswerCountFromEvents, emptyStore } = await import("../src/shared/chat/dashboard/answers-model.ts");
 
 beforeEach(() => {
@@ -140,10 +140,9 @@ describe("buildFeed", () => {
     expect(f.live.every((r) => r.earlier === 0)).toBe(true);
   });
 
-  it("keeps a live hand-off even when Joe dismissed its key, and leaves it out of Dismiss all", () => {
+  it("keeps a live hand-off even when Joe dismissed its key", () => {
     const f = buildFeed([cand("h", { live: true, kind: "answer", tone: "primary" }), cand("r")], marks(["h"]));
     expect(keys(f.live)).toContain("h");
-    expect(dismissableKeys(f.live)).toEqual(["r"]);
   });
 
   it("caps the eye's list so it stays a way back rather than a history", () => {

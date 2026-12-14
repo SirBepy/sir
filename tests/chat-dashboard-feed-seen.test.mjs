@@ -67,7 +67,7 @@ const drawn = (pane, n) => vi.waitFor(() => expect(items(pane)).toHaveLength(n),
 const seenMarks = () => db.marks.filter((m) => m.state === "seen");
 
 describe("needsSeenMark", () => {
-  it("is false for a History line, a legacy recap card and a card already seen after its latest change", () => {
+  it("is false for a History line, a legacy card and a card already seen after its latest change", () => {
     expect(needsSeenMark({ key: "t", at: 10, reason: "Dismissed" }, {})).toBe(false);
     expect(needsSeenMark({ key: "t", at: 10, reason: null, sources: [] }, {})).toBe(false);
     expect(needsSeenMark({ key: "t", at: 10, reason: null }, { t: 10 })).toBe(false);
