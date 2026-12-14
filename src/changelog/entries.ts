@@ -115,7 +115,7 @@ export interface ChangelogEntry {
 export const ENTRIES: ChangelogEntry[] = [
   {
     version: "0.2.171",
-    date: "2026-12-11",
+    date: "2026-12-14",
     items: [
       {
         icon: "ph-cards",
@@ -155,7 +155,7 @@ export const ENTRIES: ChangelogEntry[] = [
       {
         icon: "ph-device-mobile",
         title: "A cleaner chat on your phone",
-        caption: "The bar with your last message is gone from Needs you and Progress. Read it on the Chat tab.",
+        caption: "The message bar is gone from Needs you and Progress. The icon in the message box opens the chat.",
         image: phoneNoStrip,
         alt: "The phone's Needs you page starting straight at the Feed, with no message bar above it",
       },
