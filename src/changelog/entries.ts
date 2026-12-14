@@ -11,6 +11,9 @@
 // Keep it visual: a title of a few words, ONE short caption in plain words,
 // and a real screenshot. No release-note prose, no internals.
 
+import feedCards from "./img/0.2.171/feed-cards.png";
+import feedChart from "./img/0.2.171/feed-chart.png";
+import feedMenu from "./img/0.2.171/feed-menu.png";
 import statusIcon from "./img/0.2.171/status-icon.png";
 import chatSheet from "./img/0.2.171/chat-sheet.png";
 import phoneNoStrip from "./img/0.2.171/phone-no-strip.png";
@@ -114,6 +117,27 @@ export const ENTRIES: ChangelogEntry[] = [
     version: "0.2.171",
     date: "2026-12-11",
     items: [
+      {
+        icon: "ph-cards",
+        title: "One living card per topic",
+        caption: "News on a topic rewrites its card instead of piling up. Cleared cards wait in History.",
+        image: feedCards,
+        alt: "The Feed showing three cards, each with a kind icon, a title and one line, and a Feed and History switch above",
+      },
+      {
+        icon: "ph-chart-bar",
+        title: "Charts on the card",
+        caption: "A small chart sits on the right of a card. Tap it to open the full chart under the text.",
+        image: feedChart,
+        alt: "A Feed card with its bar chart opened under the text, one bar picked out in the accent colour",
+      },
+      {
+        icon: "ph-dots-three",
+        title: "Pin, mute or dismiss a topic",
+        caption: "Right-click a card, or swipe it on your phone. Clear all can be undone with Ctrl+Z.",
+        image: feedMenu,
+        alt: "A Feed card's menu with Reply, Pin to top, Mute this topic and Dismiss",
+      },
       {
         icon: "ph-chats-teardrop",
         title: "Open the chat from its message box",

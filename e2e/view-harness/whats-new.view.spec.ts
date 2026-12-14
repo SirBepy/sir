@@ -1,3 +1,4 @@
+// Reviewed 2026-12-14 (0.2.171 entry gained three Feed items, topic cards round 16): this spec reads the newest versions from entries.ts, its contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry gained the resolved-message card): this spec's contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry): src/changelog/entries.ts gained a seven-card 0.2.168 entry on top; this spec's contract (button, panel, pills, auto-open once) is unchanged and it passes.
 // Reviewed 2026-12-04 (a main chat is titled by its project, and Change character is now Change sounds, which a sub does not have): nothing this spec asserts changed, and it passes.

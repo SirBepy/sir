@@ -29,7 +29,7 @@ beforeEach(() => {
 
 const CASES = [
   ["answers_state", { sessionId: "s1" }, { session_id: "s1" }],
-  ["feed_mark", { sessionId: "s1", keys: ["a"], state: "dismissed" }, { session_id: "s1", keys: ["a"], state: "dismissed" }],
+  ["feed_mark", { sessionId: "s1", keys: ["a"], state: "dismissed" }, { session_id: "s1", keys: ["a"], state: "dismissed", reason: null, batch: null }],
   ["feed_context", { sessionId: "s1", key: "t1", before: 2, limit: 4 }, { session_id: "s1", key: "t1", before: 2, limit: 4 }],
   ["load_dashboard_digest", { sessionId: "s1", cwd: "C:/p", beforeSeq: 9 }, { session_id: "s1", cwd: "C:/p", before_seq: 9 }],
   ["load_dashboard_digest", { sessionId: "s1" }, { session_id: "s1", cwd: null, before_seq: null }],

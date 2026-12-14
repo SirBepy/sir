@@ -2062,6 +2062,66 @@ const V171 = "0.2.171";
       (await page.locator("#session-pane .composer-shell .composer-row").boundingBox())!,
     ], V171, "status-icon", 60);
   });
+
+  // The Feed as living topic cards (PLAN-topic-cards.md): one card per topic with a kind mark, a small chart
+  // on the right that opens under the body, and the right-click menu.
+  const feedShots = async (page: Page): Promise<void> => {
+    await page.setViewportSize({ width: 1100, height: 760 });
+    const sess = sessionInstance({ busy: false, awaiting: null });
+    const send = "mcp__cc_conductor__send_message";
+    const at = Date.now();
+    let n = 0;
+    const card = (input: Record<string, unknown>, t: number) => [
+      { type: "tool_use", tool_name: send, input, id: `c${++n}`, timestamp: t, parent_tool_use_id: null },
+      { type: "tool_result", tool_use_id: `c${n}`, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: t },
+    ];
+    const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const events = [
+      { type: "user_message", content: [{ type: "text", text: "how did the week go?" }], timestamp: at - 600_000 },
+      ...card({ kind: "answer", verdict: "Thursday was the busiest", text: "Most chats ran on Thursday.", visuals: [{ type: "bar", title: "Chats per day", data: [4, 6, 5, 11, 7, 2, 3].map((value, i) => ({ label: days[i]!, value })) }] }, at - 500_000),
+      ...card({ kind: "do_this", verdict: "Add the new key to your settings", text: "Only you can paste it, the file is on your PC." }, at - 300_000),
+      ...card({ kind: "report", verdict: "Cards update in place", tone: "good", text: "The Feed now keeps one card per topic." }, at - 120_000),
+    ];
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [sess],
+        get_active_sessions: [sess],
+        load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      },
+    });
+    await installFeedMarks(page, {});
+    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await page.locator("#session-pane .cdash-feed .fd-row").first().waitFor();
+    await page.waitForTimeout(700);
+    await page.addStyleTag({ content: NO_BANNER });
+  };
+
+  test("0.2.171 the Feed is living cards", async ({ page }) => {
+    await feedShots(page);
+    await shoot(page, page.locator("#session-pane .cdash-feed .fd-list"), V171, "feed-cards", 40);
+  });
+
+  test("0.2.171 a card's chart opens under it", async ({ page }) => {
+    await feedShots(page);
+    const row = page.locator('#session-pane .cdash-feed .fd-row[data-kind="answer"]');
+    await row.locator(".fd-vis-t").click();
+    await page.waitForTimeout(700);
+    await shoot(page, row, V171, "feed-chart", 40);
+  });
+
+  test("0.2.171 a card's menu and the History tab", async ({ page }) => {
+    await feedShots(page);
+    const row = page.locator('#session-pane .cdash-feed .fd-row[data-kind="report"]');
+    await row.click({ button: "right" });
+    await page.waitForTimeout(500);
+    const menu = page.locator(".fd-menu").first();
+    await shootUnion(page, [(await row.boundingBox())!, (await menu.boundingBox())!, (await page.locator("#session-pane .cdash-feed .fd-tabs").boundingBox())!], V171, "feed-menu", 24);
+  });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
