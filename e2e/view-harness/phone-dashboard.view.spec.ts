@@ -124,6 +124,18 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
       return [r.width, probe(r.left - 6, r.top + r.height / 2), probe(r.right + 6, r.top + r.height / 2), probe(r.left + r.width / 2, r.top - 6)];
     });
     expect(hit).toEqual([30, true, true, true]);
+    // The icon sits inside the field with room on both sides and is centred on it, not on the field's border.
+    const seat = await page.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      const field = box("#session-pane .composer-shell .composer-input-wrap");
+      const ic = box("#session-pane .composer-shell .cs-ib");
+      const ta = document.querySelector("#session-pane .composer-shell .composer-textarea") as HTMLElement;
+      const textLeft = ta.getBoundingClientRect().left + parseFloat(getComputedStyle(ta).paddingLeft);
+      return { left: ic.left - field.left, vertical: (ic.top + ic.height / 2) - (field.top + field.height / 2), gap: textLeft - ic.right };
+    });
+    expect(seat.left).toBeGreaterThanOrEqual(6);
+    expect(Math.abs(seat.vertical)).toBeLessThanOrEqual(0.5);
+    expect(seat.gap).toBeGreaterThanOrEqual(6);
     await capture(page, "phone-chat-sheet-closed");
 
     await icon.tap();

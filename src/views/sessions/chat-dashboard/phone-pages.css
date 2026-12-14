@@ -205,6 +205,18 @@
 .session-pane[data-chat-view="pages"] .cs-dock {
   top: 8px;
 }
+/* The icon sits in the field, not on the shell: the phone's .session-composer pads the field 10px from
+   the sides and 8px from the bottom (sessions-mobile.css), which status-icon.css's desktop 9px and 6px
+   do not know, so the icon would touch the field's border and sit 2px low. Six px in from the field's
+   edge, centred on the 44px field. */
+.session-pane[data-chat-view="pages"] .cs-lead {
+  left: 16px;
+  bottom: calc(8px + (var(--control-h) - 30px) / 2);
+}
+/* The text starts 6px after the icon, the same as the icon's inset from the field's edge. */
+.session-pane[data-chat-view="pages"][data-chat-sheet] .composer-shell .composer-input-wrap :is(.composer-textarea, .composer-highlight) {
+  padding-left: calc(var(--composer-pad-x) + 30px);
+}
 /* The icon is drawn 30px inside the message box; the press area around it makes 44px. */
 .session-pane[data-chat-view="pages"] .cs-ib::before {
   content: "";
