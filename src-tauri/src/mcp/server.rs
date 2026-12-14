@@ -203,7 +203,7 @@ mod tests {
     use super::super::tool_schemas::{
         TOOL_APPROVAL, TOOL_CLOSE, TOOL_CREATE_PROJECT, TOOL_FLEET_STATUS, TOOL_LIST_PEERS, TOOL_POST_MESSAGE,
         TOOL_CAPTURE_SECRET, TOOL_QUESTION, TOOL_READ_MESSAGES, TOOL_REPORT_STATUS, TOOL_REQUEST_SECRET, TOOL_RESPAWN,
-        TOOL_RESPOND_WORKER_PROMPT, TOOL_SCHEDULE, TOOL_SEND_MESSAGE, TOOL_SEND_TO_SESSION,
+        TOOL_REMIND_ME, TOOL_RESPOND_WORKER_PROMPT, TOOL_SCHEDULE, TOOL_SEND_MESSAGE, TOOL_SEND_TO_SESSION,
         TOOL_SHOW_PREVIEW, TOOL_SPAWN_CHAT, TOOL_SPAWN_WORKER, TOOL_UPDATE_MESSAGE,
         TOOL_DASHBOARD_CARD, TOOL_IN_MEETING, TOOL_PR_PREVIEW, TOOL_PROJECT_MCP, TOOL_WRITE_PLAN, TOOL_WRITE_USER_TODO,
     };
@@ -327,6 +327,7 @@ mod tests {
         // plus report_turn_status (todo 435) plus send_message/update_message
         // plus the two sibling-spawn tools (spawn_chat runs beside this chat,
         // respawn replaces it) plus schedule (write access to the Schedule panel) plus
+        // remind_me (a Feed reminder card, no Claude turn) plus
         // create_project (registers a project folder with the app) plus
         // person (who the user means by a name, from the vault) plus
         // dashboard_card (custom cards on the project dashboard) plus
@@ -337,7 +338,7 @@ mod tests {
             "",
         );
         let tools = resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 31);
+        assert_eq!(tools.len(), 32);
         let names: Vec<&str> = tools.iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
@@ -486,7 +487,7 @@ mod tests {
             true,
         );
         let tools = resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 35, "31 base tools + 4 jarvis fleet tools");
+        assert_eq!(tools.len(), 36, "32 base tools + 4 jarvis fleet tools");
         let names: Vec<&str> = tools.iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
@@ -702,6 +703,7 @@ mod tests {
             (TOOL_DASHBOARD_CARD, "/dashboard/card"),
             (TOOL_WRITE_PLAN, "/plan/write"),
             (TOOL_SCHEDULE, "/schedule/write"),
+            (TOOL_REMIND_ME, "/reminders/write"),
             (TOOL_IN_MEETING, "/meeting/status"),
             (TOOL_CREATE_PROJECT, "/projects/create"),
             (TOOL_PROJECT_MCP, "/projects/mcp"),

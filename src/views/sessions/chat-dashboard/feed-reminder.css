@@ -1,0 +1,8 @@
+/* The reminder card's buttons (feed-reminder.ts; round 13): the same two buttons as the tiny yes/no's (feed-yesno.css), in a row of their own. */
+.fd-rem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}

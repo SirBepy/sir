@@ -103,7 +103,7 @@ const CHAT_STREAM_WATCHDOG_MS = 5_000;
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 
-const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(context_status|transcript_stats|chat_drains|character_asset_url|project_last_activity_at|answers_state|feed_context|picks_state|chat_quick_view)$/;
+const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(context_status|transcript_stats|chat_drains|character_asset_url|project_last_activity_at|answers_state|feed_context|reminders_list|picks_state|chat_quick_view)$/;
 
 /** Safe to retry: the daemon methods that only read. */
 export function isReadOnlyMethod(method: string): boolean {
@@ -648,6 +648,16 @@ export class HttpTransport implements Transport {
           before: args.before ?? 0,
           limit: args.limit ?? 2,
         });
+      // The Feed's reminder cards (daemon/reminders/rpc.rs; rows in remote_transport_table.rs). Each answers `{ok, ...}`: a refusal is
+      // `ok:false` text naming the fix, and the caller reads it.
+      case "reminders_list":
+        return this.rpc<T>("reminders_list", { session_id: args.sessionId ?? args.session_id }, opts);
+      case "reminder_done":
+        return this.rpc<T>("reminder_done", { id: args.id });
+      case "reminder_snooze":
+        return this.rpc<T>("reminder_snooze", { id: args.id, minutes: args.minutes ?? null });
+      case "reminder_undo":
+        return this.rpc<T>("reminder_undo", { id: args.id });
       case "load_dashboard_digest":
         return this.rpc<T>("load_dashboard_digest", {
           session_id: args.sessionId ?? args.session_id,

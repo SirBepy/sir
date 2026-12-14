@@ -41,6 +41,11 @@ pub const TOOL_WRITE_PLAN: &str = "write_plan";
 // injection (`methods::schedule_mcp::render_for_injection`), which costs
 // nothing when there are none and hands over real ids for free.
 pub const TOOL_SCHEDULE: &str = "schedule";
+// A note to the user at a later time, shown as a Reminder card in the Feed when it is due (Joe: "remind
+// me about this tomorrow", said in words; there is no button for it). The app's own clock fires it and
+// no model turn runs, so unlike `schedule` it never wakes a chat or costs tokens. Short description for
+// the per-turn schema cost reason `write_user_todo` documents. Pretrusted: it writes one app-local row.
+pub const TOOL_REMIND_ME: &str = "remind_me";
 // The project picker lists only projects the app has registered, never a disk
 // scan, so a folder Claude made from a shell stayed invisible until a chat
 // happened to run in it. Unconditional: any session can start a new project.
@@ -242,6 +247,20 @@ pub fn workflow_schemas() -> Vec<Value> {
                     "guard": {"type": "string", "description": "Optional shell command the app runs just before each firing creates its chat, in the target project's folder (Windows: PowerShell, elsewhere: sh). Exit code 0 SKIPS that firing; any other exit code, a crash, a missing command or no answer within 30 seconds fires as normal. Its first stdout line is shown in the Schedule panel as the skip reason, and CC_SCHEDULE_DATE (local YYYY-MM-DD of the firing) and CC_SCHEDULE_ID are set. Use it to skip a run that is already done, and keep the check owned by whatever does the work, e.g. `python <skill>/check.py`. It is arbitrary code, so the user is always asked to approve the exact command, even in an auto-accept chat."}
                 },
                 "required": ["action"]
+            }
+        }),
+        json!({
+            "name": TOOL_REMIND_ME,
+            "description": "Remind the USER of something later: when he says \"remind me about this tomorrow\" or similar, call this instead of answering with words. It shows as a Reminder card in his Feed when due, fired by the app's own clock, so this chat does not have to stay open and nothing wakes it. Use it for a note to him, never for work you should do later (that is `schedule`). `text` is what he reads then, so make it stand alone (name the thing, not \"this\"). Give the time as `in_minutes`; use `at` (local `YYYY-MM-DDTHH:MM`) only when he named a clock time. Say back when it will show, from the reply's `due`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "The reminder, one or two sentences, standing alone."},
+                    "topic": {"type": "string", "description": "Optional few-word label of what it is about, shown under the text."},
+                    "in_minutes": {"type": "integer", "description": "Show it this many minutes from now. Preferred over `at`."},
+                    "at": {"type": "string", "description": "Local wall-clock time, `YYYY-MM-DDTHH:MM`. Only when he named a specific time."}
+                },
+                "required": ["text"]
             }
         }),
         json!({

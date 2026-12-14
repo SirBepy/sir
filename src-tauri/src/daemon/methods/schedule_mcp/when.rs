@@ -12,7 +12,7 @@ use crate::sessions::scheduled_items::{Recurrence, RecurrenceRule};
 /// now" and does not reliably know the current wall-clock time; `at` is
 /// resolved in LOCAL time, matching `recurrence::next_occurrence` and what
 /// the Schedule panel displays.
-pub(super) fn resolve_fire_at(
+pub(crate) fn resolve_fire_at(
     in_minutes: Option<i64>,
     at: Option<&str>,
     now: DateTime<Utc>,

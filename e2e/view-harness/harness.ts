@@ -320,6 +320,8 @@ export const SESSIONS_BASE_INVOKE: InvokeMap = {
   get_context_status: null,
   get_session_drain: null,
   list_pending_prompts: [],
+  // The Feed's reminder cards (reminder-source.ts): none, so a dashboard that reads them draws no card.
+  reminders_list: { ok: true, reminders: [] },
   get_chat_config: null,
   add_step_comment: { ok: true },
   // The daemon's viewed marks (chat-seen.ts): no mark answered, so a view keeps its local time.

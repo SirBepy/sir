@@ -29,7 +29,8 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 mod inject;
-mod when;
+// pub(crate): `daemon::reminders` reads "in N minutes" and a local `at` the same way.
+pub(crate) mod when;
 
 pub(crate) use inject::render_for_injection;
 use when::{resolve_fire_at, resolve_recurrence};

@@ -69,8 +69,19 @@ export interface FeedCandidate {
   steps?: string[];
   /** Only a tiny yes/no (tiny-model.ts): the prompt it answers. The card draws Yes, No and a reply box. */
   tiny?: TinyRef;
-  /** A source that knows the card's kind says it (a tiny yes/no); every other row is told from its `kind` and `tone`. */
+  /** A source that knows the card's kind says it (a tiny yes/no, a reminder); every other row is told from its `kind` and `tone`. */
   topicKind?: TopicKind;
+  /** Only a reminder (reminder-model.ts): the daemon's id for it, which Done and Snooze take. The card draws those two buttons. */
+  reminder?: ReminderRef;
+}
+
+/** The daemon's reminder a card stands for (`remind_me`, daemon/reminders/). */
+export interface ReminderRef {
+  id: string;
+  /** When it is due (ms); a snoozed one is not a card until it is due again. */
+  due: number;
+  /** Joe cleared it with Done: the card is History and carries no buttons. */
+  done: boolean;
 }
 
 /** The daemon's open tiny yes/no a card stands for (`ask_user_question` with `kind: "yes_no"`). */

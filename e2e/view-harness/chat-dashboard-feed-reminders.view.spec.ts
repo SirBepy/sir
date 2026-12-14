@@ -1,0 +1,180 @@
+// asserts: src/views/sessions/chat-dashboard/feed-reminder.ts, src/views/sessions/chat-dashboard/feed-reminder.css, src/views/sessions/chat-dashboard/reminder-source.ts, src/shared/chat/dashboard/reminder-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/http-transport.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// Round 13 of the living topic cards (PLAN-topic-cards.md): a chat sets a reminder with the `remind_me` tool, the daemon's
+// own clock turns it into a Feed card when it is due (no Claude turn), Done clears it with undo, and Snooze moves it, with
+// undo. The page reads the daemon's `reminders_list`; here the daemon is a small stateful fake in the page that keeps the
+// one undo step the real one keeps (daemon/reminders/book.rs).
+
+const SESSION = sessionInstance();
+const TEXT = "Send Bruno the estimate";
+const NOW = Date.now();
+const FIRED = { id: "rem-1", text: TEXT, topic: "the Stripe invoice", due_ms: NOW - 60_000, fired_ms: NOW - 30_000, state: "fired" };
+
+const INVOKE = {
+  ...SESSIONS_BASE_INVOKE,
+  get_settings: { theme: "void", chatView: "dashboard" },
+  list_instances: [SESSION],
+  get_active_sessions: [SESSION],
+  load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+  ask_list_threads: [],
+  list_previews: [],
+  reminders_list: { ok: true, reminders: [FIRED] },
+  reminder_done: { ok: true },
+  reminder_snooze: { ok: true },
+  reminder_undo: { ok: true },
+};
+
+/** The daemon's reminders as a stateful fake: Done and Snooze change a reminder, undo puts back what was there, and the list
+ *  holds the showing and the cleared ones (never a snoozed one). */
+async function installReminders(page: Page): Promise<void> {
+  await page.evaluate((first) => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core;
+    const orig = core.invoke;
+    const calls = (window as unknown as { __ccInvokeCalls: unknown[] }).__ccInvokeCalls;
+    type R = typeof first;
+    const items: R[] = [{ ...first }];
+    let step: { id: string; before: R } | null = null;
+    core.invoke = (cmd, args) => {
+      if (!cmd.startsWith("reminder")) return orig(cmd, args);
+      calls.push({ cmd, args });
+      const id = args?.id as string | undefined;
+      const r = items.find((x) => x.id === id);
+      if (cmd === "reminders_list") return Promise.resolve({ ok: true, reminders: items.filter((x) => x.state === "fired" || x.state === "done") });
+      if (!r) return Promise.resolve({ ok: false, error: "no such reminder" });
+      if (cmd === "reminder_undo") {
+        if (!step || step.id !== id) return Promise.resolve({ ok: false, error: "nothing to undo" });
+        Object.assign(r, step.before);
+        step = null;
+        return Promise.resolve({ ok: true });
+      }
+      step = { id: r.id, before: { ...r } };
+      r.state = cmd === "reminder_done" ? "done" : "pending";
+      return Promise.resolve({ ok: true });
+    };
+  }, FIRED);
+}
+
+async function openChat(page: Page): Promise<void> {
+  await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
+  await installFeedMarks(page);
+  await installReminders(page);
+  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+}
+
+const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
+const card = (page: Page) => feed(page).locator(".fd-row[data-topic-kind='reminder']");
+const calls = async (page: Page, cmd: string) => (await invokeCalls(page)).filter((c) => c.cmd === cmd).map((c) => c.args as Record<string, unknown>);
+/** A window that gets its focus back reads again, which is how a snooze that took the card out is checked against the daemon. */
+const reread = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+test.describe("Feed reminder card on a desktop", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await openChat(page);
+  });
+
+  test("a reminder the daemon wrote is a quiet card with Done and Snooze, and it fits", async ({ page }) => {
+    const c = card(page);
+    await expect(c).toHaveCount(1);
+    await expect(c.locator(".fd-verdict")).toHaveText(TEXT);
+    await expect(c.locator(".fd-kind")).toHaveAttribute("title", "Reminder");
+    await expect(c).toContainText("About the Stripe invoice.");
+    await expect(c.locator("[data-act]").filter({ hasText: /Done|Snooze/ })).toHaveText(["Done", "Snooze"]);
+    const box = (await c.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(1280);
+    expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await capture(c, "feed-r13-reminder-1280");
+  });
+
+  test("Done clears the card at once and says Done, and Ctrl+Z brings it back as it was", async ({ page }) => {
+    const c = card(page);
+    await c.locator("[data-act='fd-rem-done']").click();
+    await expect(c).toHaveCount(0);
+    await expect(page.locator(".toast .toast-msg").filter({ hasText: "Done. Click to undo." })).toHaveCount(1);
+    expect(await calls(page, "reminder_done")).toEqual([{ id: "rem-1" }]);
+    await page.keyboard.press("Control+z");
+    await expect(c).toHaveCount(1);
+    await expect(c.locator("[data-act='fd-rem-done']")).toBeVisible();
+    await expect.poll(async () => (await calls(page, "reminder_undo")).length).toBe(1);
+    // The daemon agrees: a re-read still shows the card, not a stale cleared one.
+    await reread(page);
+    await page.waitForTimeout(300);
+    await expect(c).toHaveCount(1);
+  });
+
+  test("Snooze takes the card out until it is due again, and the toast puts it back", async ({ page }) => {
+    const c = card(page);
+    await c.locator("[data-act='fd-rem-snooze']").click();
+    await expect(c).toHaveCount(0);
+    await expect(page.locator(".toast .toast-msg").filter({ hasText: "Snoozed for an hour. Click to undo." })).toHaveCount(1);
+    expect(await calls(page, "reminder_snooze")).toEqual([{ id: "rem-1" }]);
+    // The daemon holds it pending, so a re-read does not draw it again.
+    await reread(page);
+    await page.waitForTimeout(300);
+    await expect(c).toHaveCount(0);
+    // The only card went, so the Feed zone is gone with it and Ctrl+Z has no Feed to reach: the toast is the undo.
+    await page.locator(".toast .toast-msg", { hasText: "Snoozed" }).click();
+    await expect(c).toHaveCount(1);
+    await expect.poll(async () => (await calls(page, "reminder_undo")).length).toBe(1);
+    await reread(page);
+    await page.waitForTimeout(300);
+    await expect(c).toHaveCount(1);
+  });
+});
+
+test.describe("Feed reminder card on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+
+  test("the card fits 390px with finger-sized buttons, and a tap on Done clears it", async ({ page }) => {
+    const rpcs: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/rpc")) rpcs.push((r.postDataJSON() as { method: string }).method);
+    });
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+      },
+    });
+    // The harness's own route answers one fixed list; this one, registered after it and so asked first, keeps the daemon's state, so
+    // a Done is still Done when the page reads again.
+    let state = "fired";
+    const marks = { dismissed: {} as Record<string, number>, gone: {} as Record<string, unknown> };
+    const snapshot = () => ({ read: {}, threads: {}, questions: [], dismissed: marks.dismissed, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: marks.gone, recaps: [] });
+    await page.route("**/api/rpc", async (route) => {
+      const { method, params } = route.request().postDataJSON() as { method: string; params?: { keys?: string[]; state?: string; reason?: string } };
+      if (method === "reminders_list") await route.fulfill({ json: { ok: true, reminders: [{ ...FIRED, state }] } });
+      else if (method === "reminder_done") { state = "done"; await route.fulfill({ json: { ok: true } }); }
+      else if (method === "answers_state") await route.fulfill({ json: snapshot() });
+      else if (method === "feed_mark") {
+        for (const k of params?.keys ?? []) {
+          if (params?.state === "dismissed") marks.dismissed[k] = Date.now();
+          if (params?.state === "gone") marks.gone[k] = { reason: params.reason, at: Date.now(), batch: null };
+        }
+        await route.fulfill({ json: snapshot() });
+      } else await route.fallback();
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    const c = card(page);
+    await expect(c).toHaveCount(1);
+    await expect(c.locator("[data-act='fd-rem-done'], [data-act='fd-rem-snooze']")).toHaveCount(2);
+    const geo = await c.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { right: b.right, scroll: el.scrollWidth - el.clientWidth, buttons: [...el.querySelectorAll("[data-act^='fd-rem']")].map((x) => x.getBoundingClientRect().height) };
+    });
+    expect(geo.right).toBeLessThanOrEqual(390);
+    expect(geo.scroll).toBeLessThanOrEqual(1);
+    for (const h of geo.buttons) expect(h).toBeGreaterThanOrEqual(33);
+    await capture(page.locator("#session-pane"), "feed-r13-reminder-phone");
+    await c.locator("[data-act='fd-rem-done']").tap();
+    await expect(c).toHaveCount(0);
+    await expect.poll(() => rpcs.filter((m) => m === "reminder_done").length).toBe(1);
+  });
+});

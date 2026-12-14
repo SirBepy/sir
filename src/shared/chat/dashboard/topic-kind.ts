@@ -13,7 +13,7 @@
 //   done       a finished piece of work                   kind "report"
 //   answer     an answer to Joe's question                kind "answer"
 //   waiting    waiting on someone else                    a blocker that waits on a sub or a ticket (tone "border")
-//   reminder   a timed note to Joe                        unfed until round 13
+//   reminder   a timed note to Joe                        fed by reminder-model.ts (`topicKind`)
 //   note       any other message (a correction, a left-over list): the one non-drawn fallback
 
 import type { FeedKind, FeedTone } from "./feed-model";
@@ -31,7 +31,7 @@ export interface KindSource {
   kind: FeedKind;
   tone: FeedTone;
   asks?: boolean;
-  /** Set by a source that has a tiny yes/no (tiny-model.ts) or a reminder (round 13). */
+  /** Set by a source that has a tiny yes/no (tiny-model.ts) or a reminder (reminder-model.ts). */
   topicKind?: TopicKind;
 }
 

@@ -82,6 +82,8 @@ export interface FeedDeps {
   refreshRodge(): void;
   /** The tiny yes/no questions' source: an answer is held for its undo window before it is sent (tiny-source.ts). */
   tiny?: { answer(ref: TinyRef, question: string, text: string): { undo: () => boolean } };
+  /** The reminder cards' source: Done and Snooze go to the daemon at once and `undo` sends the one step back (reminder-source.ts). */
+  reminders?: { act(kind: "done" | "snooze", id: string, key: string): { undo: () => boolean } };
 }
 
 /** One Ctrl+Z step. `keys` are message keys (what `dismissed` is stored under). */
@@ -99,7 +101,7 @@ interface UndoStep {
   cancel?: () => boolean;
 }
 
-const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed, .fd-dr-rodge, .fd-yn, .fd-visf";
+const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed, .fd-dr-rodge, .fd-yn, .fd-rem, .fd-visf";
 
 export class FeedCard {
   private host: HTMLElement | null = null;
@@ -651,7 +653,7 @@ export class FeedCard {
   /** A card leaves for a reason of Joe's own: his answer, the thing an opener opened, the last tick of a checklist. It goes at once,
    *  as a dismissal does (the `dismissed` marks beside it are what the chat heads' counts read), and the `gone` mark keeps the reason
    *  for History. Ctrl+Z brings it back. */
-  private clearAs(keys: string[], why: ClearWhy, opts: { how?: "swipe" | "fade"; delay?: number; untick?: string[]; cancel?: () => boolean } = {}): boolean {
+  private clearAs(keys: string[], why: ClearWhy, opts: { how?: "swipe" | "fade"; delay?: number; untick?: string[]; cancel?: () => boolean; words?: string } = {}): boolean {
     const sid = this.deps.sessionId();
     const cards = keys.flatMap((k) => { const r = this.rows.get(k); return r && !r.live && !r.reason && !r.sources ? [r] : []; });
     const messages = cards.flatMap((r) => [...markKeysOf(r)]);
@@ -660,7 +662,7 @@ export class FeedCard {
     cards.forEach((r, i) => this.leave(this.item(r.key), opts.how ?? "swipe", (opts.delay ?? 0) + staggerMs(i)));
     const step = this.remember({ keys: messages, lift: topics, ...(opts.untick ? { untick: opts.untick } : {}), ...(opts.cancel ? { cancel: opts.cancel } : {}) });
     // A finger has no Ctrl+Z: the toast is the undo, for a few seconds, as a dismissal's History line is after that.
-    const closeToast = showToast(`${CLEAR_WORDS[why]}. Click to undo.`, {
+    const closeToast = showToast(`${opts.words ?? CLEAR_WORDS[why]}. Click to undo.`, {
       onClick: () => { if (this.undo.includes(step)) { this.forget(step); this.undoStep(step); } closeToast(); },
     });
     const goneBefore = this.gone;
@@ -695,6 +697,23 @@ export class FeedCard {
     const question = row.verdict === "Yes or no?" ? (row.text ?? "").trim() : row.verdict;
     const held = this.deps.tiny.answer(tiny, question, text);
     if (!this.clearAs([key], "answered", { cancel: held.undo })) held.undo();
+  }
+
+  /** Done or Snooze on a reminder card: the card leaves at once, as any cleared card does, and the daemon is told in the same breath.
+   *  Ctrl+Z or the toast sends the daemon's one step back. A Done reads "Done" in History (the `ticked` reason's word); a snoozed card
+   *  is no card until it is due again, so its toast says "Snoozed" and the History line goes with the card. */
+  private actReminder(key: string, kind: "done" | "snooze"): void {
+    const row = this.rows.get(key);
+    const ref = row?.reminder;
+    if (!row || !ref || row.reason || ref.done || !this.deps.reminders) return;
+    const held = this.deps.reminders.act(kind, ref.id, row.key);
+    const words = kind === "done" ? CLEAR_WORDS.ticked : "Snoozed for an hour";
+    if (!this.clearAs([key], kind === "done" ? "ticked" : "opened", { cancel: held.undo, words })) held.undo();
+  }
+
+  /** A Done or Snooze never reached the daemon: the card stands again. */
+  restoreReminder(key: string): void {
+    this.restore([key]);
   }
 
   /** A tiny answer never reached the daemon: the question stands again. */
@@ -1318,6 +1337,8 @@ export class FeedCard {
       case "fd-dr-unsent": void this.drafts.setState(key, "needs-you"); break;
       case "fd-dr-archive": void this.drafts.setState(key, "archived"); break;
       case "fd-dr-goto": this.goToDraft(el.dataset.id ?? ""); break;
+      case "fd-rem-done": this.actReminder(key, "done"); break;
+      case "fd-rem-snooze": this.actReminder(key, "snooze"); break;
       case "fd-yn": this.answerTiny(key, el.dataset.answer === "no" ? "no" : "yes"); break;
       default: break;
     }

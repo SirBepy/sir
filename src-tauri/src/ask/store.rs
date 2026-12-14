@@ -94,6 +94,8 @@ pub fn move_chat(old: &str, new: &str) {
         }
     }
     super::answer_state::move_to(old, new);
+    // A reminder is shown in one chat's Feed, so a successor keeps the ones its predecessor held.
+    crate::daemon::reminders::move_to(old, new);
 }
 
 /// Drops every thread for a chat. Called when the chat itself is deleted.

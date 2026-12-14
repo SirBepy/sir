@@ -42,6 +42,7 @@ import { AnswersSource } from "./answers-side";
 import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { FeedCard } from "./feed-card";
 import { TinySource } from "./tiny-source";
+import { ReminderSource } from "./reminder-source";
 import { mergedSubs, planReply, replyTargetFor, subReachable } from "./feed-reply";
 import { sendToSub } from "./sub-composer";
 import { sendRevision } from "../drafts-revise";
@@ -140,6 +141,8 @@ export class ChatDashboard {
   /** The Feed zone keeps its rows inside its own host (feed-card.ts). */
   private readonly feed: FeedCard;
   private readonly tiny: TinySource;
+  /** The reminder cards the daemon's clock wrote (reminder-source.ts). */
+  private readonly reminders: ReminderSource;
   /** The Autopilot picks card (picks-card.ts). */
   private readonly picks: PicksCard;
   /** The Test progress card (test-progress-card.ts). */
@@ -223,8 +226,10 @@ export class ChatDashboard {
     this.bar = pane.querySelector<HTMLElement>(".session-thinking");
     this.answers = new AnswersSource({ sessionId: () => renderer.sessionId, onChange: () => this.schedule() });
     this.tiny = new TinySource({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule(), unsent: (id) => this.feed.restoreTiny(id) });
+    this.reminders = new ReminderSource({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule(), unsent: (key) => this.feed.restoreReminder(key) });
     this.feed = new FeedCard({
       tiny: this.tiny,
+      reminders: this.reminders,
       sessionId: () => renderer.sessionId ?? null,
       task: (id) => this.subKinds.tasks.get(id) ?? "",
       previews: () => this.previews.list,
@@ -459,8 +464,10 @@ export class ChatDashboard {
     this.refreshFinishTimes(subItems);
     this.feed.ensureLoaded();
     this.tiny.ensure();
+    this.reminders.ensure();
     const input: DashboardInput = {
       tiny: this.tiny.side(),
+      reminders: this.reminders.side(),
       messages,
       plans: rows.plans,
       busy,
@@ -1089,6 +1096,7 @@ export class ChatDashboard {
     this.barObserver?.disconnect();
     this.answers.dispose();
     this.tiny.dispose();
+    this.reminders.dispose();
     this.feed.dispose();
     this.picks.dispose();
     this.tests.dispose();

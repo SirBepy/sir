@@ -32,6 +32,7 @@ use claude_conductor_lib::ipc::schedule::ExternalScheduledJob;
 use claude_conductor_lib::notifications::piper::{PiperStatus, VoiceEntry};
 use claude_conductor_lib::sessions::kinds::InstanceKind;
 use claude_conductor_lib::ask::answer_marks::{GoneMark, GoneReason};
+use claude_conductor_lib::daemon::reminders::{Reminder, ReminderState, ReminderUndo};
 use claude_conductor_lib::ask::answer_state::{AnswerState, FeedContext, FeedMark, FeedMessage, NewQuestion, RecapCard};
 use claude_conductor_lib::ask::{AskMessage, AskThread};
 use claude_conductor_lib::sessions::repo_channel::ChannelMessage;
@@ -305,6 +306,11 @@ fn emit_ipc_types() {
     out.push_str(&decl::<GoneMark>());
     out.push_str(&decl::<FeedMessage>());
     out.push_str(&decl::<FeedContext>());
+
+    // Reminder cards (reminders_list, reminder_done, reminder_snooze, reminder_undo)
+    out.push_str(&decl::<Reminder>());
+    out.push_str(&decl::<ReminderState>());
+    out.push_str(&decl::<ReminderUndo>());
 
     // API key registry (todo 1043)
     out.push_str(&decl::<ApiKeyStatus>());

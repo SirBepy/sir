@@ -119,3 +119,4 @@ test.describe("chat dashboard / sub reports", () => {
 // Reviewed 2026-12-12 (topic cards round 12, tiny yes/no): the contract this spec asserts still holds.
 // Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.
 // Reviewed 2026-12-14 (the phone's chat is a sheet from the status icon, two pages, chat-sheet-gate.ts now on for the phone's pages): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.

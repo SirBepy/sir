@@ -63,6 +63,7 @@ pub(crate) mod render_cache;
 pub mod repo_channel_wake;
 mod resume_interrupted;
 pub mod rpc;
+pub mod reminders;
 pub mod schedule;
 mod schedule_fire;
 mod schedule_guard;

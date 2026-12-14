@@ -57,6 +57,7 @@ mod question;
 pub(crate) mod tiny_question;
 mod rejected_sends;
 mod relay;
+mod reminders;
 mod schedule;
 mod secret;
 mod autopilot_pick;
@@ -257,6 +258,7 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route("/people/find", post(people::on_find_person))
         .route("/people/remember", post(people::on_remember_person))
         .route("/schedule/write", post(schedule::on_write_schedule))
+        .route("/reminders/write", post(reminders::on_remind_me))
         .route("/meeting/status", post(meeting::on_meeting_status))
         .route("/hooks/mode", get(mode::on_mode_get).post(mode::on_mode_set))
         .route("/browser/call", post(browser::on_browser_call))

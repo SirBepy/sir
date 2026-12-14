@@ -881,6 +881,19 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // the sub already gives a phone and a mirroring peer. Plain session ids only. Also in
     // peer_scope SEE_ONLY.
     ("feed_context", PM),
+    // The Reminder cards (round 13 of the topic cards; `daemon::reminders`). A reminder is a note the
+    // daemon's own clock shows as a Feed card, so the phone's Feed reads and clears them like the desktop's.
+    // P, never M: the store is this machine's own file, and a chat mirrored from a paired peer keeps its
+    // reminders on its host. Read-only: one chat's fired and cleared reminders (text Joe asked a chat of
+    // this machine to remind him of; nothing `load_history_page` would not show).
+    ("reminders_list", P),
+    // Writes: clear a showing card (Done), move it to a later time (Snooze, capped at a year), take the
+    // last of those back. Each names one reminder id and acts only on a card that is showing (the book
+    // refuses a pending or cleared one with the fix named); none starts a turn, sends a message or touches
+    // a chat, so they are strictly weaker than `send_message`.
+    ("reminder_done", P),
+    ("reminder_snooze", P),
+    ("reminder_undo", P),
     // Read-only: the events the dashboard's durable cards are built from, for the transcript
     // lines before the loaded page: nothing `load_history_page` would not give by paging
     // back. PM so a mirrored chat's digest comes from its host. Also in peer_scope SEE_ONLY.

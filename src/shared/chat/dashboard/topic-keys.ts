@@ -8,6 +8,8 @@
 //   a draft                                          `draft:<draft id>`
 //   the chat's own messages, by kind (Joe, 2026-12-11: all answers are one card, all reports one)
 //                                                    `own:<kind>`
+//   a tiny yes/no                                    `tiny:<prompt id>`
+//   a reminder                                       its own key (`reminder:<id>:<when it showed>`)
 //   a stored legacy card (a row with `sources`)      its own key
 //
 // A row key (what `dismissed` and `restored` are stored under, and still are) maps to its topic
@@ -40,6 +42,9 @@ export function topicKeyOf(c: Partial<TopicCandidate>): string {
   // A tiny yes/no is its own card: two open ones must never fold into one topic.
   const tiny = clean(c.tiny?.id);
   if (tiny) return `tiny:${tiny}`;
+  // A reminder is its own card, under the key its source gave it (`reminder:<id>:<when it showed>`): a snoozed one that shows
+  // again is a new card, so the marks the snooze wrote never hide it.
+  if (clean(c.reminder?.id) && key) return key;
   const ticket = clean(c.ticketId);
   if (ticket) return `ticket:${ticket}`;
   const writer = c.writer;

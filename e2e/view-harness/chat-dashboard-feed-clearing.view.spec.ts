@@ -202,3 +202,4 @@ test.describe("Feed round 8 on a phone", () => {
 // Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.
 
 // Reviewed 2026-12-14 (round 15 deleted the Recap: Try again, the recap kind and the recap RPCs are gone; legacy cards still draw): what this spec asserts is unchanged, and it passes.
+// Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.

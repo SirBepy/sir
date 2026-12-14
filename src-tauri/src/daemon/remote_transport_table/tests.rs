@@ -75,6 +75,16 @@
         }
     }
 
+    /// The Reminder cards (daemon/reminders): the phone's Feed reads and clears them, a paired computer never
+    /// does (its mirrored chat's reminders live on its host).
+    #[test]
+    fn reminder_methods_are_phone_only() {
+        for m in ["reminders_list", "reminder_done", "reminder_snooze", "reminder_undo"] {
+            assert!(allowed(m, &Transport::Phone), "{m}");
+            assert!(!allowed(m, &Transport::PeerMachine("m".into())), "{m}");
+        }
+    }
+
     #[test]
     fn dashboard_picks_quick_views_and_queued_subs_are_phone_only() {
         for m in ["picks_state", "picks_review", "chat_quick_view", "start_queued_sub", "drop_queued_sub"] {

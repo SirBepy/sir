@@ -38,6 +38,8 @@ export const BACKGROUND_READS: ReadonlySet<string> = new Set([
   "get_project_tech",
   // the viewed marks of the chats on screen, re-read every few seconds (views/sessions/chat-seen.ts)
   "chat_seen_list",
+  // the shown chat's reminder cards, re-read every few seconds while the dashboard is open (views/sessions/chat-dashboard/reminder-source.ts)
+  "reminders_list",
 ]);
 
 /** How long the link must stay ok before a still-pending chat load is called

@@ -18,7 +18,7 @@ use super::relay::{http_post, Ctx, HttpPost};
 use super::server::{mcp_error, question_args, tool_error_result, tool_result, waiting_target};
 use super::tool_schemas::{
     TOOL_APPROVAL, TOOL_CAPTURE_SECRET, TOOL_CLOSE, TOOL_CREATE_PROJECT, TOOL_DASHBOARD_CARD, TOOL_IN_MEETING, TOOL_LIST_PEERS, TOOL_POST_MESSAGE, TOOL_QUESTION,
-    TOOL_READ_MESSAGES, TOOL_REPORT_STATUS, TOOL_REQUEST_SECRET, TOOL_RESPAWN, TOOL_SCHEDULE,
+    TOOL_READ_MESSAGES, TOOL_REMIND_ME, TOOL_REPORT_STATUS, TOOL_REQUEST_SECRET, TOOL_RESPAWN, TOOL_SCHEDULE,
     TOOL_PERSON, TOOL_PR_PREVIEW, TOOL_PROJECT_MCP, TOOL_SEND_MESSAGE, TOOL_SHOW_PREVIEW, TOOL_SPAWN_CHAT, TOOL_UPDATE_MESSAGE, TOOL_WRITE_DRAFT,
     TOOL_WRITE_PLAN, TOOL_WRITE_USER_TODO,
 };
@@ -292,6 +292,17 @@ fn session_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 }
             }
             Some(ctx.relay("/schedule/write", Value::Object(body), Some("invalid schedule write"), None))
+        }
+        TOOL_REMIND_ME => {
+            // Omit absent keys: the receiver's `#[serde(default)]` covers a missing key, not an explicit null.
+            let mut body = serde_json::Map::new();
+            body.insert("session_id".to_string(), json!(ctx.session_id));
+            for key in ["text", "topic", "in_minutes", "at"] {
+                if let Some(v) = ctx.args.get(key) {
+                    body.insert(key.to_string(), v.clone());
+                }
+            }
+            Some(ctx.relay("/reminders/write", Value::Object(body), Some("invalid reminder"), None))
         }
         TOOL_CREATE_PROJECT => {
             let body = json!({

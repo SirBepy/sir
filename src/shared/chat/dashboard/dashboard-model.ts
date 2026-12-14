@@ -31,6 +31,7 @@ import { deriveTestProgress, type TestProgressSide, type TestProgressState } fro
 import { changedFiles, extractFiles, extractLinks, type ChangedFile, type FileItem, type LinkItem } from "./links-model";
 import { rodgeCandidates } from "./rodge-drafts-model";
 import { tinyCandidates, type TinySide } from "./tiny-model";
+import { reminderCandidates, type ReminderSide } from "./reminder-model";
 import { buildDraftsState, type DraftsState, type DraftStoreSide } from "./drafts-model";
 import { cardQuestionTexts, findOpenCardForPrompt } from "../question-texts";
 import { SUBCARD_TOOL, subCardRow, type SubCardEntry } from "../subchat-cards";
@@ -79,6 +80,8 @@ export interface DashboardInput {
   rodgeDrafts?: readonly RodgeDraftPointer[];
   /** The tiny yes/no questions waiting in this chat's Feed (and the ones Joe just answered), once read (tiny-source.ts). */
   tiny?: TinySide;
+  /** The reminders the daemon's clock turned into cards for this chat, once read (reminder-source.ts). */
+  reminders?: ReminderSide;
   /** Joe's per-section overrides (Settings > Chat defaults), by zone id. */
   sections?: Readonly<Record<string, boolean>>;
   /** The question card open by the message box for this chat, if any: the Plan card's
@@ -1000,6 +1003,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
 
   cands.push(...rodgeCandidates(input.rodgeDrafts));
   cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
+  cands.push(...reminderCandidates(input.reminders, input.sessionId ?? null));
   return cands;
 }
 

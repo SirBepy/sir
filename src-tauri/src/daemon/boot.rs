@@ -137,6 +137,7 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     methods::register_history(&mut router, state.clone());
     methods::register_preview(&mut router, state.clone());
     methods::register_schedule(&mut router, state.clone());
+    super::reminders::register_reminders(&mut router, state.clone());
     methods::register_jarvis(&mut router, state.clone());
     methods::register_worktrees(&mut router, state.clone());
     methods::register_pr_review(&mut router, state.clone());
@@ -235,6 +236,8 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     detector_task::spawn(state.clone());
     // Scheduled messages / scheduled new-chats (scheduling feature, Phase 1).
     schedule::spawn(state.clone());
+    // Reminders to Joe: a clock that fires a stored note as a Feed card and starts no turn.
+    super::reminders::spawn(state.clone());
     // Busy-flag backstop (todo 525) - see its module doc for the threshold
     // and why a legitimate long-running turn can't trip it.
     busy_watchdog::spawn(state.clone());

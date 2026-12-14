@@ -41,6 +41,11 @@ const DELIBERATELY_UNHANDLED_SNAKE = {
     "future taskbar widget dialing the daemon's own WS directly), never meant " +
     "to reach a Tauri window - see notify_usage_snapshot's doc comment in " +
     "daemon_client/methods/misc.rs.",
+  reminders_changed:
+    "the Feed's reminder cards read `reminders_list` on a 10 s poll and on focus " +
+    "(chat-dashboard/reminder-source.ts), so a due reminder shows within that poll; the event " +
+    "is published for a future push to the window, and forwarding it needs a daemon_link arm " +
+    "plus a GLOBAL_EVENT_MAP entry that nothing consumes yet.",
 };
 
 /** Kebab-case event names a `src/` listener subscribes to that are
