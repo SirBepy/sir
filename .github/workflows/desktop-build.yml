@@ -107,9 +107,18 @@ jobs:
           cache-on-failure: true
 
       - name: Install Tauri CLI
+        if: runner.os != 'Windows'
         uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
         with:
           tool: tauri-cli
+
+      # install-action falls back to downloading cargo-binstall as a zip with `unzip`, which the Windows runner's
+      # Git bash no longer has (0.2.171: "unzip: command not found", three failed runs), so Windows compiles the
+      # CLI instead. rust-cache keeps ~/.cargo/bin between runs, so only the first run pays the compile.
+      - name: Install Tauri CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cargo install tauri-cli --locked
 
       # Self-signed identity so the macOS code requirement is the cert, not the
       # per-build ad-hoc hash, and a Keychain "Always Allow" survives updates.
