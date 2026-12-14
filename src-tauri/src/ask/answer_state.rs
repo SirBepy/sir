@@ -499,7 +499,8 @@ mod tests {
 
     #[test]
     fn a_predecessors_cards_merge_in_before_the_newer_ones() {
-        let at = |key: &str, at: i64| RecapCard { at, ..card(key, false, &[]) };        let mut new = AnswerState { recaps: vec![at("new", 20)], ..AnswerState::default() };
+        let at = |key: &str, at: i64| RecapCard { at, ..card(key, false, &[]) };
+        let mut new = AnswerState { recaps: vec![at("new", 20)], ..AnswerState::default() };
         merge_into(&mut new, &AnswerState { recaps: vec![at("old", 10)], ..AnswerState::default() });
         assert_eq!(new.recaps.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["old", "new"]);
     }
