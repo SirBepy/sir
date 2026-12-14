@@ -1,3 +1,4 @@
+// Reworked 2026-12-14 (What's new: a dated version list instead of the version chips, no X, three columns, a card's detail list): the chip and Close cases now use the list rows and Escape, and the wide case is new.
 // Reviewed 2026-12-14 (0.2.171 entry gained three Feed items, topic cards round 16): this spec reads the newest versions from entries.ts, its contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry gained the resolved-message card): this spec's contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry): src/changelog/entries.ts gained a seven-card 0.2.168 entry on top; this spec's contract (button, panel, pills, auto-open once) is unchanged and it passes.
@@ -65,10 +66,12 @@ test.describe("What's new on the empty session screen", () => {
       await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
     }
 
-    await panel(page).locator(`.wn-tab[data-wn-version="${PREVIOUS}"]`).click();
+    await panel(page).locator(`.wn-ver[data-wn-version="${PREVIOUS}"]`).click();
     await expect(panel(page).locator("h2")).toHaveText(`What's new in v${PREVIOUS}`);
 
-    await panel(page).locator("[data-wn='close']").click();
+    // No close button: Escape folds the panel back to its button.
+    await expect(panel(page).locator("[data-wn='close']")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
     await expect(button(page)).toBeVisible();
     // The button names the newest release, not the tab that was last looked at.
@@ -89,7 +92,7 @@ test.describe("What's new on the empty session screen", () => {
     });
     await button(page).click();
     await expect(panel(page)).toBeVisible();
-    await expect(panel(page).locator("[data-wn='close']")).toBeFocused();
+    await expect(panel(page).locator(`.wn-ver[data-wn-version="${LATEST}"]`)).toBeFocused();
     expect(await page.evaluate(() => (window as unknown as { __wnOpening: boolean }).__wnOpening)).toBe(true);
 
     // The tabpanel is labelled by the selected tab.
@@ -99,17 +102,16 @@ test.describe("What's new on the empty session screen", () => {
     // A redraw of the open panel (a tab switch here) neither drops focus nor replays the grow-in.
     // The opening class is dropped two frames after the first paint, so wait those out first.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
-    await panel(page).locator(`.wn-tab[data-wn-version="${PREVIOUS}"]`).click();
-    await expect(panel(page).locator(`.wn-tab[data-wn-version="${PREVIOUS}"]`)).toBeFocused();
+    await panel(page).locator(`.wn-ver[data-wn-version="${PREVIOUS}"]`).click();
+    await expect(panel(page).locator(`.wn-ver[data-wn-version="${PREVIOUS}"]`)).toBeFocused();
     await expect(panel(page)).not.toHaveClass(/is-opening/);
     expect(await panel(page).evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
 
-    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowUp");
     await expect(panel(page).locator("h2")).toHaveText(`What's new in v${LATEST}`);
-    await expect(panel(page).locator(`.wn-tab[data-wn-version="${LATEST}"]`)).toBeFocused();
+    await expect(panel(page).locator(`.wn-ver[data-wn-version="${LATEST}"]`)).toBeFocused();
 
-    await panel(page).locator("[data-wn='close']").focus();
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
     await expect(button(page)).toBeFocused();
   });
@@ -144,6 +146,46 @@ test.describe("What's new on the empty session screen", () => {
     await expect(panel(page)).toHaveCount(0);
     await button(page).click();
     await expect(panel(page)).toBeVisible();
+  });
+
+  test("wide pane: a dated version list beside three cards per row, and a card opens its detail list", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mountEmpty(page, { lastSeen: LATEST, running: LATEST });
+    await button(page).click();
+    await expect(panel(page)).toBeVisible();
+    await page.locator("#session-pane .wn-card").first().waitFor();
+    await waitForPaneSettled(page);
+
+    // The version list: one row per release, the day beside the name, no chips and no X.
+    const rows = panel(page).locator(".wn-versions .wn-ver");
+    expect(await rows.count()).toBe(VERSIONS.length);
+    await expect(rows.first()).toHaveClass(/is-active/);
+    await expect(rows.first().locator(".wn-ver-name")).toHaveText(`v${LATEST}`);
+    await expect(rows.first().locator(".wn-ver-date")).toHaveText(/^[A-Z][a-z]{2} \d{1,2}$/);
+    await expect(panel(page).locator(".wn-tab, .wn-close")).toHaveCount(0);
+
+    // Three columns: the first three cards share a top edge, the fourth starts the next row.
+    const boxes = await panel(page).locator(".wn-card").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
+    expect(boxes.length).toBeGreaterThan(3);
+    expect(Math.abs(boxes[0]!.top - boxes[2]!.top)).toBeLessThan(2);
+    expect(boxes[2]!.left).toBeGreaterThan(boxes[1]!.left);
+    expect(boxes[3]!.top).toBeGreaterThan(boxes[0]!.bottom - 1);
+
+    // A card with no picture draws its icon centred on a tile of the picture's size, both ways.
+    const tile = panel(page).locator(".wn-tile").first();
+    const [tb, ib] = await Promise.all([tile.boundingBox(), tile.locator("i").boundingBox()]);
+    expect(Math.abs((tb!.x + tb!.width / 2) - (ib!.x + ib!.width / 2))).toBeLessThan(1.5);
+    expect(Math.abs((tb!.y + tb!.height / 2) - (ib!.y + ib!.height / 2))).toBeLessThan(1.5);
+
+    // A card with a detail list opens it in place and Back returns to the grid.
+    const withDetails = panel(page).locator(".wn-card", { has: page.locator(".wn-card-more") }).first();
+    const title = await withDetails.locator(".wn-card-title").innerText();
+    await withDetails.click();
+    await expect(panel(page).locator(".wn-detail-title")).toHaveText(title);
+    expect(await panel(page).locator(".wn-detail-list li").count()).toBeGreaterThan(1);
+    await expect(panel(page).locator(".wn-grid")).toHaveCount(0);
+    await panel(page).locator(".wn-back").click();
+    await expect(panel(page).locator(".wn-grid")).toBeVisible();
   });
 
   test("narrow pane: one picture per row", async ({ page }) => {

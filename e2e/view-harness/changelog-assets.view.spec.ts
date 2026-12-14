@@ -1,3 +1,4 @@
+// Reviewed 2026-12-14 (the 0.2.171 entry is regrouped into themed cards with detail lists and the What's new view got a version list instead of chips): capture-only, its pictures are unchanged and its one What's new click case predates 0.2.163, so not run.
 // Reviewed 2026-12-10 (the question card's Next arrow, footer Next and fullscreen Next work on an unanswered question; only the last position stops them): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-09 (a short plain reply sits above question 1 instead of being a slide): this spec's cards carry no reply, what it asserts is unchanged, and it passes.
 // Reviewed 2026-12-08 (0.2.170 entry): its capture tests were added and run alone (-g 0.2.170).

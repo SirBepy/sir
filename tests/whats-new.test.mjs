@@ -175,7 +175,9 @@ describe("clicks (the document-level listener)", () => {
     return document.getElementById("pane");
   };
 
-  it("the button opens the newest entry, a tab switches entry, Close puts it away", () => {
+  const escape = (from) => from.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+
+  it("the button opens the newest entry, a version row switches entry, Escape puts it away", () => {
     const pane = mount();
     pane.querySelector("[data-wn='open']").click();
     expect(pane.querySelector("h2").textContent).toBe(`What's new in v${ENTRIES[0].version}`);
@@ -185,20 +187,50 @@ describe("clicks (the document-level listener)", () => {
     expect(pane.querySelector("h2").textContent).toBe(`What's new in v${older.version}`);
     expect(pane.querySelectorAll(".wn-card").length).toBe(older.items.length);
 
-    pane.querySelector("[data-wn='close']").click();
+    escape(pane.querySelector(".wn-ver.is-active"));
     expect(pane.querySelector(".wn-panel")).toBeNull();
     expect(pane.querySelector(".wn-btn")).not.toBeNull();
-    // The button names the newest entry, not the tab that was last looked at.
+    // The button names the newest entry, not the release that was last looked at.
     expect(pane.querySelector(".wn-btn-ver").textContent).toBe(`v${ENTRIES[0].version}`);
   });
 
-  it("Close stays closed even while an update is still pending", () => {
+  it("the panel has no close button and no row of version chips", () => {
+    const pane = mount();
+    pane.querySelector("[data-wn='open']").click();
+    expect(pane.querySelector("[data-wn='close']")).toBeNull();
+    expect(pane.querySelector(".wn-close")).toBeNull();
+    expect(pane.querySelector(".wn-tabs")).toBeNull();
+    expect(pane.querySelector(".wn-tab")).toBeNull();
+  });
+
+  it("the versions are one row each, newest first, with the day the release came out", () => {
+    const pane = mount();
+    pane.querySelector("[data-wn='open']").click();
+    const rows = [...pane.querySelectorAll(".wn-versions .wn-ver")];
+    expect(rows.map((r) => r.dataset.wnVersion)).toEqual(ENTRIES.map((e) => e.version));
+    expect(rows[0].classList.contains("is-active")).toBe(true);
+    expect(rows[0].querySelector(".wn-ver-name").textContent).toBe(`v${ENTRIES[0].version}`);
+    // The newest entry's year is left out; the day is month and day ("Dec 14").
+    expect(rows[0].querySelector(".wn-ver-date").textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/);
+    for (const r of rows) expect(r.querySelector(".wn-ver-date").textContent).not.toBe("");
+  });
+
+  it("Escape stays closed even while an update is still pending", () => {
     const pane = mount();
     state.markUpdatedTo(ENTRIES[0].version);
     expect(pane.querySelector(".wn-panel")).not.toBeNull();
-    pane.querySelector("[data-wn='close']").click();
+    escape(pane.querySelector(".wn-ver.is-active"));
     expect(pane.querySelector(".wn-panel")).toBeNull();
     expect(state.pendingVersion()).toBeNull();
+  });
+
+  it("an Escape aimed outside the panel leaves it open", () => {
+    const pane = mount();
+    pane.querySelector("[data-wn='open']").click();
+    const outside = document.createElement("textarea");
+    document.body.append(outside);
+    escape(outside);
+    expect(pane.querySelector(".wn-panel")).not.toBeNull();
   });
 
   it("an update detected after the empty screen drew opens the panel", () => {
@@ -223,8 +255,8 @@ describe("keyboard and screen reader wiring", () => {
     btn.click();
     const panel = pane.querySelector(".wn-panel");
     expect(btn.getAttribute("aria-controls")).toBe(panel.id);
-    // The Close button sits inside the panel it closes: expanded/controls belong to the opener only.
-    expect(pane.querySelector("[data-wn='close']").hasAttribute("aria-expanded")).toBe(false);
+    // Expanded/controls belong to the opener only, not to anything inside the panel.
+    expect(panel.querySelector("[aria-expanded]")).toBeNull();
   });
 
   it("a redraw nobody asked focus for keeps focus on the same control", () => {
@@ -237,9 +269,11 @@ describe("keyboard and screen reader wiring", () => {
     window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
     expect(document.activeElement).toBe(pane.querySelector("[role='tab'][aria-selected='true']"));
     expect(document.activeElement).not.toBe(selected);
-    pane.querySelector("[data-wn='close']").focus();
+    // A card keeps focus across a redraw too (the version list's active row is on screen, so pick the grid).
+    const card = pane.querySelector(".wn-card[data-wn-idx='1']");
+    card.focus();
     window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
-    expect(document.activeElement).toBe(pane.querySelector("[data-wn='close']"));
+    expect(document.activeElement).toBe(pane.querySelector(".wn-card[data-wn-idx='1']"));
   });
 
   it("modified arrow keys are left to the browser", () => {
@@ -247,7 +281,7 @@ describe("keyboard and screen reader wiring", () => {
     pane.querySelector("[data-wn='open']").click();
     const first = pane.querySelector("[role='tab'][aria-selected='true']");
     first.focus();
-    const ev = new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true });
+    const ev = new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true });
     first.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(false);
     expect(pane.querySelector("[role='tab'][aria-selected='true']").dataset.wnVersion).toBe(ENTRIES[0].version);
@@ -281,19 +315,19 @@ describe("keyboard and screen reader wiring", () => {
   it("focus follows the control that replaced the one clicked", () => {
     const pane = mount();
     pane.querySelector("[data-wn='open']").click();
-    expect(document.activeElement).toBe(pane.querySelector("[data-wn='close']"));
+    expect(document.activeElement).toBe(pane.querySelector("[role='tab'][aria-selected='true']"));
     pane.querySelector("[role='tab'][aria-selected='false']").click();
     expect(document.activeElement).toBe(pane.querySelector("[role='tab'][aria-selected='true']"));
-    pane.querySelector("[data-wn='close']").click();
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(pane.querySelector("[data-wn='open']"));
   });
 
-  it("arrow keys move between tabs and keep focus on the new tab", () => {
+  it("up and down arrows move between versions and keep focus on the new row", () => {
     const pane = mount();
     pane.querySelector("[data-wn='open']").click();
     const first = pane.querySelector("[role='tab'][aria-selected='true']");
     first.focus();
-    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     const second = pane.querySelector("[role='tab'][aria-selected='true']");
     expect(second.dataset.wnVersion).toBe(ENTRIES[1].version);
     expect(document.activeElement).toBe(second);
@@ -321,38 +355,44 @@ describe("keyboard and screen reader wiring", () => {
   });
 });
 
-describe("cards open their picture in the lightbox", () => {
+// The newest release's cards carry detail lists; an older release's are picture-only, which
+// is the lightbox path. Both are read from the bundled data so a new release needs no edit here.
+const pictureOnly = ENTRIES.find((e) => e.items.length > 1 && e.items.every((it) => it.image && !it.details?.length));
+const detailed = ENTRIES.find((e) => e.items.some((it) => it.details?.length));
+
+describe("a picture-only card opens its picture in the lightbox", () => {
   const mount = () => {
     document.body.innerHTML = `<div id="pane">${view.whatsNewHtml()}</div>`;
     const pane = document.getElementById("pane");
     pane.querySelector("[data-wn='open']").click();
+    pane.querySelector(`[data-wn-version="${pictureOnly.version}"]`).click();
     openCard.mockClear();
     return pane;
   };
+  const shown = (item) => [{ image: item.image, alt: item.alt, title: item.title, caption: item.caption }];
 
   it("a card is a focusable button with a pointer-style hook", () => {
     const card = mount().querySelector(".wn-card");
     expect(card.getAttribute("role")).toBe("button");
     expect(card.tabIndex).toBe(0);
     expect(card.classList.contains("is-openable")).toBe(true);
-    expect(card.getAttribute("aria-label")).toContain(ENTRIES[0].items[0].title);
+    expect(card.getAttribute("aria-label")).toContain(pictureOnly.items[0].title);
   });
 
-  it("a click on the text or the picture opens that card with the release's items", () => {
+  it("a click on the text or the picture opens that card's picture", () => {
     const pane = mount();
     pane.querySelectorAll(".wn-card")[1].querySelector(".wn-card-caption").click();
     expect(openCard).toHaveBeenCalledTimes(1);
-    expect(openCard).toHaveBeenCalledWith(ENTRIES[0].items, 1);
+    expect(openCard).toHaveBeenCalledWith(shown(pictureOnly.items[1]), 0);
     pane.querySelectorAll(".wn-card")[0].querySelector(".wn-shot").click();
-    expect(openCard).toHaveBeenLastCalledWith(ENTRIES[0].items, 0);
+    expect(openCard).toHaveBeenLastCalledWith(shown(pictureOnly.items[0]), 0);
     // The panel is not redrawn behind the lightbox.
-    expect(pane.querySelectorAll(".wn-card").length).toBe(ENTRIES[0].items.length);
+    expect(pane.querySelectorAll(".wn-card").length).toBe(pictureOnly.items.length);
   });
 
   it("Enter and Space open the focused card without scrolling the page", () => {
     const pane = mount();
-    // The last card, not a fixed index: a release can have as few as two items.
-    const last = ENTRIES[0].items.length - 1;
+    const last = pictureOnly.items.length - 1;
     const card = pane.querySelectorAll(".wn-card")[last];
     card.focus();
     for (const key of ["Enter", " "]) {
@@ -361,7 +401,92 @@ describe("cards open their picture in the lightbox", () => {
       expect(ev.defaultPrevented).toBe(true);
     }
     expect(openCard).toHaveBeenCalledTimes(2);
-    expect(openCard).toHaveBeenLastCalledWith(ENTRIES[0].items, last);
+    expect(openCard).toHaveBeenLastCalledWith(shown(pictureOnly.items[last]), 0);
+  });
+});
+
+describe("a card with a detail list opens it in place", () => {
+  const mount = () => {
+    document.body.innerHTML = `<div id="pane">${view.whatsNewHtml()}</div>`;
+    const pane = document.getElementById("pane");
+    pane.querySelector("[data-wn='open']").click();
+    pane.querySelector(`[data-wn-version="${detailed.version}"]`).click();
+    openCard.mockClear();
+    return pane;
+  };
+  const idx = detailed.items.findIndex((it) => it.details?.length);
+  const item = detailed.items[idx];
+  const withMore = detailed.items.findIndex((it) => it.details?.length && it.image && it.more?.length);
+
+  it("the card says how many changes it holds, and a click lists every one of them", () => {
+    const pane = mount();
+    const card = pane.querySelectorAll(".wn-card")[idx];
+    expect(card.querySelector(".wn-card-more").textContent).toContain(String(item.details.length));
+    expect(card.getAttribute("aria-label")).toBe(`Open ${item.title}`);
+    card.click();
+    expect(pane.querySelector(".wn-grid")).toBeNull();
+    expect([...pane.querySelectorAll(".wn-detail-list li")].map((li) => li.textContent)).toEqual(item.details);
+    expect(pane.querySelector(".wn-detail-title").textContent).toBe(item.title);
+    // Opening the list is not a fullscreen picture.
+    expect(openCard).not.toHaveBeenCalled();
+  });
+
+  it("the back button and Escape return to the grid with focus on the card, and a second Escape closes the panel", () => {
+    const pane = mount();
+    pane.querySelectorAll(".wn-card")[idx].click();
+    expect(document.activeElement).toBe(pane.querySelector(".wn-back"));
+    pane.querySelector(".wn-back").click();
+    expect(pane.querySelectorAll(".wn-card").length).toBe(detailed.items.length);
+    expect(document.activeElement).toBe(pane.querySelectorAll(".wn-card")[idx]);
+
+    pane.querySelectorAll(".wn-card")[idx].click();
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(pane.querySelector(".wn-grid")).not.toBeNull();
+    expect(pane.querySelector(".wn-panel")).not.toBeNull();
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(pane.querySelector(".wn-panel")).toBeNull();
+  });
+
+  it("picking another version leaves the detail list for that version's grid", () => {
+    const pane = mount();
+    pane.querySelectorAll(".wn-card")[idx].click();
+    const other = ENTRIES.find((e) => e.version !== detailed.version);
+    pane.querySelector(`[data-wn-version="${other.version}"]`).click();
+    expect(pane.querySelector(".wn-detail")).toBeNull();
+    expect(pane.querySelectorAll(".wn-card").length).toBe(other.items.length);
+  });
+
+  it("the card's pictures open in the lightbox from the detail view, all of them as one gallery", () => {
+    if (withMore < 0) return;
+    const pane = mount();
+    pane.querySelectorAll(".wn-card")[withMore].click();
+    const shots = pane.querySelectorAll(".wn-detail-shot");
+    const src = detailed.items[withMore];
+    expect(shots.length).toBe(1 + src.more.length);
+    shots[1].click();
+    expect(openCard).toHaveBeenCalledTimes(1);
+    const [pics, at] = openCard.mock.calls[0];
+    expect(at).toBe(1);
+    expect(pics.map((p) => p.image)).toEqual([src.image, ...src.more.map((m) => m.image)]);
+    expect(pics.every((p) => p.title === src.title)).toBe(true);
+  });
+
+  it("a card with no picture draws as a plain text card", () => {
+    const plain = detailed.items.findIndex((it) => it.details?.length && !it.image);
+    if (plain < 0) return;
+    const card = mount().querySelectorAll(".wn-card")[plain];
+    expect(card.classList.contains("is-plain")).toBe(true);
+    expect(card.querySelector(".wn-shot")).toBeNull();
+  });
+
+  it("a detail view redrawn by the daemon does not replay the fade", async () => {
+    const pane = mount();
+    pane.querySelectorAll(".wn-card")[idx].click();
+    expect(pane.querySelector(".wn-main").classList.contains("is-swapping")).toBe(true);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0))));
+    window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
+    expect(pane.querySelector(".wn-detail")).not.toBeNull();
+    expect(pane.querySelector(".wn-main").classList.contains("is-swapping")).toBe(false);
   });
 });
 
@@ -378,16 +503,25 @@ describe("bundled changelog data", () => {
     for (const e of ENTRIES) expect(e.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("keeps every item visual and short: a picture, a Phosphor icon, a title and one line", () => {
+  it("keeps every item short: a Phosphor icon, a title and one line, with a picture or a detail list to open", () => {
     for (const e of ENTRIES) {
       expect(e.items.length).toBeGreaterThan(0);
       for (const it of e.items) {
-        expect(it.image).toBeTruthy();
-        expect(it.alt.length).toBeGreaterThan(0);
+        // A picture needs its alt text; a card with no picture needs something to open.
+        if (it.image) expect(it.alt?.length ?? 0).toBeGreaterThan(0);
+        else expect(it.details?.length ?? 0, `${e.version} "${it.title}" has no picture and no details`).toBeGreaterThan(0);
+        for (const m of it.more ?? []) {
+          expect(m.image).toBeTruthy();
+          expect(m.alt.length).toBeGreaterThan(0);
+        }
         expect(it.icon).toMatch(/^ph-[a-z0-9-]+$/);
         expect(it.title.length).toBeLessThanOrEqual(40);
         expect(it.caption.length).toBeLessThanOrEqual(120);
-        expect(`${it.title}${it.caption}${it.alt}`).not.toContain(String.fromCharCode(8212));
+        const dash = String.fromCharCode(8212);
+        expect(`${it.title}${it.caption}${it.alt ?? ""}${(it.details ?? []).join("")}${(it.more ?? []).map((m) => m.alt).join("")}`).not.toContain(dash);
+        for (const d of it.details ?? []) {
+          expect(d.length, `${e.version} "${it.title}": "${d}"`).toBeLessThanOrEqual(160);
+        }
       }
     }
   });

@@ -9,7 +9,9 @@
 // capture the pictures: docs/architecture/release-shape.md (What's new section).
 //
 // Keep it visual: a title of a few words, ONE short caption in plain words,
-// and a real screenshot. No release-note prose, no internals.
+// and a real screenshot. No release-note prose, no internals. A card is a theme,
+// not a commit: group related changes into one card and list them in `details`
+// (one plain sentence each), which is what opens when the card is clicked.
 
 import feedCards from "./img/0.2.171/feed-cards.png";
 import feedChart from "./img/0.2.171/feed-chart.png";
@@ -98,10 +100,16 @@ export interface ChangelogItem {
   icon: string;
   title: string;
   caption: string;
-  /** Bundled picture URL (a vite asset import) of the real UI. */
-  image: string;
+  /** Bundled picture URL (a vite asset import) of the real UI. A card with a
+   *  detail list may go without one. */
+  image?: string;
   /** Alt text for the picture. */
-  alt: string;
+  alt?: string;
+  /** More pictures of the same card, shown in its detail view. */
+  more?: { image: string; alt: string }[];
+  /** The individual changes inside a card. A card that has them opens this list
+   *  when clicked; one that does not opens its picture fullscreen. */
+  details?: string[];
 }
 
 export interface ChangelogEntry {
@@ -119,24 +127,53 @@ export const ENTRIES: ChangelogEntry[] = [
     items: [
       {
         icon: "ph-cards",
-        title: "One living card per topic",
+        title: "The Feed is one card per topic",
         caption: "News on a topic rewrites its card instead of piling up. Cleared cards wait in History.",
         image: feedCards,
         alt: "The Feed showing three cards, each with a kind icon, a title and one line, and a Feed and History switch above",
+        more: [
+          { image: feedChart, alt: "A Feed card with its bar chart opened under the text, one bar picked out in the accent colour" },
+          { image: feedMenu, alt: "A Feed card's menu with Reply, Pin to top, Mute this topic and Dismiss" },
+        ],
+        details: [
+          "News on a topic rewrites that topic's card in place, so a busy sub or ticket stays one card.",
+          "Every card is one of ten kinds, each with its own mark: draft, only you can do, look, stuck, done, answer, waiting, question, yes/no and reminder.",
+          "Feed and History are two tabs. History keeps one quiet line per cleared topic, teal when answered and pink when pinned.",
+          "History has a Filter row: kind, answered, pinned, muted, and written by the chat or by a sub.",
+          "Right-click a card (long-press or swipe on the phone) for Reply, Pin, Mute this topic and Dismiss.",
+          "Pinned cards sit under a PINNED header and never fade. A muted topic leaves only the Feed: a question or blocker still comes through.",
+          "Clear all sends one batch that Ctrl+Z, or the toast at the bottom right, brings back.",
+          "A card you opened fades, with its colour kept. Questions, blockers, drafts and only-you-can-do cards never fade.",
+          "Cards clear by clear rules: a sent reply clears as Answered, a blocker waiting on subs clears once they finish, numbered steps draw a checklist.",
+          "A small chart sits on the right of a card and opens under the text when tapped. Bars are one accent colour plus grey, a share is one split bar.",
+        ],
       },
       {
-        icon: "ph-chart-bar",
-        title: "Charts on the card",
-        caption: "A small chart sits on the right of a card. Tap it to open the full chart under the text.",
-        image: feedChart,
-        alt: "A Feed card with its bar chart opened under the text, one bar picked out in the accent colour",
+        icon: "ph-envelope-simple",
+        title: "Drafts and quick questions in the Feed",
+        caption: "A draft is a card you edit in place. A yes/no is a tiny card with one tap to answer.",
+        details: [
+          "The Drafts side panel is gone. Every draft is a Feed card, and a sent or old one is a line in History.",
+          "A draft card says who it is for in three lines. Open turns the wording into an editor right in the card.",
+          "Edits save by themselves, one version per edit, and a version list lets you pick any earlier wording.",
+          "Copy and Mark sent show the sent look, with one undo arrow before the card goes to History.",
+          "On a waiting mail draft, Send shows the whole mail, holds it 30 seconds with Undo, then sends it.",
+          "A tiny yes/no has Yes, No and a reply box. It raises no pop-up, push or sound.",
+          "Your answer clears the card at once and is held 6 seconds, so Ctrl+Z or the toast takes it back before anything is sent.",
+          "A question that repeats an open card, or an answer you gave in the last 14 days, is refused with that earlier answer instead of asked twice.",
+          "Off by default, in Settings: an approved urgent-mail brief starts a locked-down deep-dive worker.",
+        ],
       },
       {
-        icon: "ph-dots-three",
-        title: "Pin, mute or dismiss a topic",
-        caption: "Right-click a card, or swipe it on your phone. Clear all can be undone with Ctrl+Z.",
-        image: feedMenu,
-        alt: "A Feed card's menu with Reply, Pin to top, Mute this topic and Dismiss",
+        icon: "ph-bell",
+        title: "Ask for a reminder in words",
+        caption: "Tell a chat when to remind you. It turns into a Feed card at that time.",
+        details: [
+          "There is no button: just say it in a chat, like \"remind me at 5 to call back\".",
+          "The app's own clock raises the card when it is due, with no Claude turn and no cost.",
+          "A reminder that came due while the app was closed shows up as soon as it opens.",
+          "The card has Done and Snooze, and both can be undone.",
+        ],
       },
       {
         icon: "ph-chats-teardrop",
@@ -144,13 +181,18 @@ export const ENTRIES: ChangelogEntry[] = [
         caption: "One icon shows what Claude is doing. Click it to read the chat and Stop a turn.",
         image: chatSheet,
         alt: "The chat open above its message box, with the last messages and the status line",
-      },
-      {
-        icon: "ph-sparkle",
-        title: "See what Claude is doing",
-        caption: "Hover the icon for the running step and how long it has run.",
-        image: statusIcon,
-        alt: "The message box icon with its hover line naming the file Claude is editing",
+        more: [
+          { image: statusIcon, alt: "The message box icon with its hover line naming the file Claude is editing" },
+        ],
+        details: [
+          "Every chat that is not a sub draws this way now: the setting for it is gone.",
+          "The icon inside the message box is the chat icon when idle, and the running step's icon with a circling light while Claude works.",
+          "Hover the icon for the running step and how long it has run.",
+          "Click it and the chat opens as a sheet above the box, with the live transcript.",
+          "The sheet's foot holds the status line: the step, how long, and a red Stop. At rest it says Idle since.",
+          "Click a Started sub row in the sheet to open that sub in a pane beside it, with its own transcript, status line and message box.",
+          "A sub's plan shows as one line, Step N of M and the step's name. Click it for the full list, Escape closes it.",
+        ],
       },
       {
         icon: "ph-device-mobile",
@@ -158,6 +200,72 @@ export const ENTRIES: ChangelogEntry[] = [
         caption: "The message bar is gone from Needs you and Progress. The icon in the message box opens the chat.",
         image: phoneNoStrip,
         alt: "The phone's Needs you page starting straight at the Feed, with no message bar above it",
+        details: [
+          "The chat is a sheet that the icon in the message box opens. Android Back closes it.",
+          "The Chat tab is gone: two pages are left, Needs you and Progress.",
+          "The latest-message strip and the earlier-messages list are gone.",
+          "The bottom bar is the one way around: it stands on the Chats list, Dashboard and Settings, and slides away on every other screen.",
+          "The burger and the side menu are gone on the phone.",
+          "The phone header's Chats by project button is gone. The desktop shutdown pill keeps its list.",
+          "Long-press a link in the page for Copy link or Open, which Android's own web view never drew.",
+          "A question card that arrives while the chat stack is fanned open folds the fan once, so the card is fully visible.",
+        ],
+      },
+      {
+        icon: "ph-microphone",
+        title: "A calmer voice recorder",
+        caption: "The recorder is one screen with the bottom bar, and the recordings list is its own screen.",
+        details: [
+          "Home and Record are merged into one recorder screen, with the five-place bottom bar and the recorder lit.",
+          "The recordings list is a separate screen with no bar. It slides away and comes back.",
+          "The always-on PC chip, the Edit connection button and the idle hint are gone.",
+          "The connection shows only as a closable pill above the bar while the PC is offline.",
+          "While the PC is offline or unpaired, the bar is replaced by one with the state, Retry and Edit connection.",
+          "The page wears the app's own theme with the violet accent, and the big button and timer are smaller.",
+          "A missing speech engine parks recordings with the reason, instead of retrying every five minutes.",
+        ],
+      },
+      {
+        icon: "ph-question",
+        title: "Question cards, smoother",
+        caption: "Arrow keys work at once, Next works on any question, and a short reply sits above question 1.",
+        details: [
+          "The arrow keys step through questions as soon as no text field has focus, and while the answer box is empty.",
+          "Next works on an unanswered question. Only the last position stops it.",
+          "The last option ends with room under it, and the bottom edge fades while more waits below.",
+          "A short plain reply sits above question 1 instead of being a slide of its own.",
+          "A question shows a preview only from its own page, never the newest page of its chat. A preview that is only text is refused.",
+          "A reply with no finding, or off its shape, is refused with the shape it takes.",
+        ],
+      },
+      {
+        icon: "ph-signature",
+        title: "The app is called Sir",
+        caption: "The name you see is Sir now. Installs and settings carry on as before.",
+        details: [
+          "Sir shows in the tray, the window title, the side menu, About, the boot screen and notifications.",
+          "It also shows in the settings hints, the browser extension, the Android app's name and the README.",
+          "The install folder and every hidden id keep the name Claude Conductor, so nothing moves or resets.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Smaller fixes",
+        caption: "Sticky chat heads, double sends, the ghost banner, token costs and more.",
+        details: [
+          "A bare file name like CLAUDE.md or run.sh stays plain text in chat. Real links and domains still link.",
+          "A chat head drag always ends, so a head no longer sticks to the mouse after a lost release.",
+          "A held message is never delivered twice.",
+          "A failed pair of quick model or effort picks goes back to the last choice that held.",
+          "A question you already answered no longer leaves a Waiting on your answer banner behind.",
+          "The token drain counts each reply once, and prices every model from its own row.",
+          "A mail send with no clear answer says it may have left and to check Sent, instead of Not sent.",
+          "A group main chat's Your Todos lists every member repo's cards, and ticking one writes to its own repo.",
+          "Sleep when done: the nightly arm follows a changed setting, and an ignored pick says so in a toast.",
+          "A browser profile name two browsers share asks which browser, and Settings' browser page refreshes when you return to it.",
+          "A chat whose folder is missing at start keeps its row instead of being dropped.",
+          "On the phone, the plus in the message box keeps the field focused, then closes the keyboard under the sheet.",
+        ],
       },
     ],
   },

@@ -55,7 +55,7 @@
 }
 
 /* Only the draw that opened the panel carries is-opening, so a redraw of the
-   open panel (daemon change, tab switch) never replays the grow-in. */
+   open panel (daemon change, version pick) never replays the grow-in. */
 .wn-panel.is-opening {
   animation: wn-in var(--motion-base) ease-out;
 }
@@ -68,20 +68,16 @@
 .wn-head {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
   margin-bottom: 14px;
 }
 
 .wn-title {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  margin-right: auto;
 }
 
 .wn-title i {
-  align-self: center;
   color: var(--color-primary);
   font-size: 1.3rem;
 }
@@ -92,52 +88,110 @@
   font-weight: 600;
 }
 
-.wn-date {
-  color: var(--color-text-muted);
-  font-size: 0.85rem;
+/* The versions sit beside the cards on a wide pane and above them on a narrow
+   one. The list stays in view while the card area scrolls. */
+.wn-body {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+  /* The pane centres its content, so a short detail list would shift the whole
+     panel down; a floor keeps the heading where it was. */
+  min-height: min(70vh, 560px);
+  align-content: start;
 }
 
-.wn-tabs {
+.wn-body.has-versions {
+  grid-template-columns: 148px minmax(0, 1fr);
+}
+
+.wn-versions {
+  position: sticky;
+  top: 0;
   display: flex;
-  gap: 4px;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
 }
 
-.wn-tab {
-  padding: 4px 10px;
+.wn-ver {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   color: var(--color-text-muted);
+  text-align: left;
   background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 
-.wn-tab.is-active {
-  color: var(--color-text);
-  border-color: var(--color-primary);
+@media (hover: hover) {
+  .wn-ver:hover {
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
 }
 
-.wn-close {
-  display: inline-flex;
-  padding: 6px;
-  color: var(--color-text-muted);
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
+.wn-ver:active {
+  background: var(--color-surface);
 }
 
-.wn-close:hover {
+.wn-ver:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.wn-ver.is-active {
   color: var(--color-text);
   background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.wn-ver-date {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* The card area answers its own width, not the window's: the pane can be narrow
+   on a wide window (side panels open) and wide on a small one. */
+.wn-main {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.wn-main.is-swapping {
+  animation: wn-swap var(--motion-base) ease-out;
+}
+
+@keyframes wn-swap {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 
 .wn-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 460px));
-  justify-content: center;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+}
+
+@container (min-width: 440px) {
+  .wn-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 640px) {
+  .wn-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .wn-card {
@@ -150,7 +204,7 @@
 }
 
 .wn-card.is-openable {
-  cursor: zoom-in;
+  cursor: pointer;
   transition: border-color var(--motion-fast) ease, transform var(--motion-fast) ease;
 }
 
@@ -207,14 +261,208 @@
   line-height: 1.4;
 }
 
+/* "6 changes >" says a card opens a list. It sits under the caption, in the
+   text column, so the icon column stays one clean line. */
+.wn-card-more {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+
+.wn-card-more i {
+  font-size: 0.8rem;
+}
+
+/* A card without a picture shows its icon on a tile of the picture's size, the icon
+   centred both ways, so the cards of a row line up. */
+.wn-tile {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  background: var(--color-surface-alt);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.wn-tile i {
+  color: var(--color-primary);
+  font-size: 2.6rem;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.wn-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 14px -6px;
+  padding: 4px 8px 4px 6px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+@media (hover: hover) {
+  .wn-back:hover {
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+}
+
+.wn-back:active {
+  background: var(--color-surface);
+}
+
+.wn-back:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.wn-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.wn-detail-icon {
+  margin-top: 2px;
+  color: var(--color-primary);
+  font-size: 1.3rem;
+}
+
+.wn-detail-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.wn-detail-caption {
+  margin: 2px 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.wn-detail-shots {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.wn-detail-shot {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  cursor: zoom-in;
+  transition: border-color var(--motion-fast) ease;
+}
+
+@media (hover: hover) {
+  .wn-detail-shot:hover {
+    border-color: var(--color-primary);
+  }
+}
+
+.wn-detail-shot:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.wn-detail-shot img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+}
+
+.wn-detail-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-border);
+}
+
+.wn-detail-list li {
+  position: relative;
+  padding: 9px 2px 9px 18px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* The dot is centred on the first line of text (half a 1.45 line box), not on the whole item. */
+.wn-detail-list li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: calc(9px + 0.725em - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+/* Wide: the pictures stand left of the list instead of above it. */
+@container (min-width: 680px) {
+  .wn-detail.has-shots {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    grid-template-areas: "back back" "head head" "shots list";
+    column-gap: 20px;
+    align-items: start;
+  }
+
+  .wn-detail.has-shots .wn-back { grid-area: back; justify-self: start; }
+  .wn-detail.has-shots .wn-detail-head { grid-area: head; }
+  .wn-detail.has-shots .wn-detail-shots { grid-area: shots; margin-bottom: 0; }
+  .wn-detail.has-shots .wn-detail-list { grid-area: list; }
+}
+
 @media (max-width: 768px) {
   .session-empty--home {
     padding: 16px;
   }
 }
 
+/* The list moves above the cards only when the beside-layout would leave the cards under two columns. */
+@media (max-width: 600px) {
+  .wn-body {
+    min-height: 0;
+  }
+
+  .wn-body.has-versions {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .wn-versions {
+    position: static;
+    max-height: 132px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .wn-panel.is-opening {
-    animation: none;
+  /* The timing stays, the movement goes: the panel and the card area fade only. */
+  .wn-panel.is-opening,
+  .wn-main.is-swapping {
+    animation-name: wn-fade;
+  }
+
+  @keyframes wn-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 }
