@@ -277,10 +277,12 @@ export async function installFeedMarks(
 
 /** Resolves once nothing in `target` is still animating, so a box measured next is the resting
  *  one: an entrance that scales or slides moves two boxes read one after the other. Endless
- *  animations (spinners, pulses) are not waited on. */
+ *  animations (spinners, pulses) are not waited on, nor is a scroll-driven one (the question
+ *  card's bottom fade): its timeline is the scroller, so `finished` never settles at rest. */
 export async function animationsDone(target: Locator): Promise<void> {
   await target.evaluate((el) => Promise.all(el.getAnimations({ subtree: true })
     .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+    .filter((a) => a.timeline === document.timeline)
     // A class taken off mid-way cancels its animation, which rejects `finished`.
     .map((a) => a.finished.catch(() => undefined))));
 }

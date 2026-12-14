@@ -7,6 +7,7 @@
 // works as before; only the drawing is off.
 //
 // An object, so the specs that cover the chips can turn it on.
-import config from "./final-stamp-facts-switch.json";
+// The import attribute keeps a Playwright spec that imports this module (Node's own loader) from refusing the JSON.
+import config from "./final-stamp-facts-switch.json" with { type: "json" };
 
 export const finalStampFactsSwitch = { shown: config.shown };
