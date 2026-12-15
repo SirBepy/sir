@@ -62,9 +62,10 @@ Fields are joined with a single `\n`, no trailing newline except where shown. Al
   received.
 - `card-answer` with words: `card-answer\n<id>\ntext\n<text>`, where `<text>` is the value of `--text=...` exactly as received
   (the daemon has already cut it to 600 characters).
-- `import`: `import\n<source>\n<candidate|live>\n<sha256 hex, lower case, of the stdin bytes>`, where `<source>` is the
-  `--source` value, `candidate` when `--candidate` is given and `live` when not, and the digest is of the whole stdin
-  body as read, before any parsing.
+- `import`: `import\n<source>\n<candidate|personal|live>\n<sha256 hex, lower case, of the stdin bytes>`, where `<source>`
+  is the `--source` value, the third field is `candidate` when `--candidate` is given, `personal` when `--personal` is
+  given (the session review's recall-only notes) and `live` when neither is, and the digest is of the whole stdin body as
+  read, before any parsing.
 
 The daemon passes the arguments the same way: `python -I -B scripts/brain.py card-answer <id> --label=<label> --cwd <cwd>`
 (or `--text=<text>`), and `python -I -B scripts/brain.py import --source agent --candidate --cwd <cwd>` with `{"rows": [...]}` on
@@ -73,10 +74,10 @@ stdin. The environment has `CLAUDECODE` removed and `BRAIN_GRANT` set. `card-sho
 ### Rules that follow for the verbs
 
 - Ask the daemon **first**, then touch the store. The check is the first thing after argument parsing.
-- `import` without `--candidate` is `live`: Conductor passes it only if it ever starts one. Today the only `import` the
-  daemon starts is `--source agent --candidate` (a sub chat's finish, `daemon/brain/feed.rs`). The session review does not
-  call `import`: its findings reach the brain through its own MCP door, so it carries no grant. If a later run starts
-  `import` with another `--source`, the daemon computes the `bind` from whatever it passes.
+- `import` with neither `--candidate` nor `--personal` is `live`: Conductor passes it only if it ever starts one. Today
+  the daemon starts `import --source agent --candidate` (a sub chat's finish, and a session review's findings, both in
+  `daemon/brain/feed.rs`) and `import --source agent --personal` (the review's ideas, details and journal bullets, with
+  `BRAIN_VAULT` set). Both carry a grant; the `bind` is computed from the arguments it passes.
 - A refusal prints a short message that says what to do ("answer the card in Conductor") and never echoes the grant.
 - Never write the grant, or the daemon's answer, to a file or a log.
 
