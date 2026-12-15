@@ -196,9 +196,6 @@ test.describe("Feed card anatomy, phone", () => {
 // Reviewed 2026-12-15 (Feed swipe: one action per side, the card over a static row; the tray lost its More button): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-15 (Feed swipe review fixes: a press mid-slide, dead menu press-toggle removed): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-15: Feed gate without a timer, History pages of ten; this spec ran green or is red on HEAD.
-<<<<<<< HEAD
 // Reviewed 2026-12-15 (visual-review fixes: press class, edge fade on a swiped card, phone pane clip): the contract this spec asserts still holds.
-=======
 
 // Reviewed 2026-12-15 (draft card Ask again: a bar button and a menu item): the contract this spec asserts still holds; run green, except the swipe and rodge-hold specs, which are red on pristine HEAD too.
->>>>>>> 569aeefa8 (FEAT: a draft's Feed card gets an Ask again button (and a right-click menu entry) that opens a one-line note box and sends the note to the chat that wrote the draft as a revise turn, held like other sends when that chat is busy (tests: tests/chat-dashboard-draft-ask.test.mjs, draft-card view spec on desktop and phone))
