@@ -6,8 +6,11 @@
 //! and the log holds every card a main chat ever got. A row stands until it is dismissed, and none
 //! of these had a mark, so every old one came up live and unread; the only record that Joe had
 //! seen them is the chat's viewed mark (`chat_config` `viewed_at_ms`, what `finishedUnseen` read
-//! before the Feed took over). The pass reads that mark once, before any window can advance it by
-//! opening the chat, and never again: a card written later is the Feed's own business.
+//! before the Feed took over). The pass reads that mark on the first boot, before any window can
+//! advance it by opening the chat, and a card written after that boot is the Feed's own business.
+//! Known limit: when the first attempt fails (config unreadable, a save failed) the retry reads the
+//! marks as they stand then, so an old card Joe never saw can be dismissed if he has since opened
+//! its chat. That is the price of not leaving every old card unread when the first boot could not finish.
 
 use super::card_log::{self, CardEntry, KIND_CORRECTION, KIND_DO_THIS, KIND_FINISH};
 use crate::ask::answer_state;
@@ -62,10 +65,11 @@ pub fn run_in(root: &Path, config: &Path, now: i64, state_of: impl Fn(&str) -> O
         return 0;
     }
     let cutoff_path = dir.join(CUTOFF_FILE);
-    let cutoff = match std::fs::read_to_string(&cutoff_path).ok().and_then(|s| s.trim().parse::<i64>().ok()) {
+    // Written atomically: a torn number would still parse and fix a cutoff that judges nothing.
+    let cutoff = match std::fs::read_to_string(&cutoff_path).ok().and_then(|s| s.trim().parse::<i64>().ok()).filter(|at| *at > 0) {
         Some(at) => at,
         None => {
-            if let Err(e) = std::fs::write(&cutoff_path, now.to_string()) {
+            if let Err(e) = crate::util::write_json_atomic(&cutoff_path, &now.to_string()) {
                 log::warn!("feed baseline: could not write the cutoff: {e}");
                 return 0;
             }
@@ -272,6 +276,18 @@ mod tests {
         assert_eq!(rig.run_at(9000), 4, "a retry judges what the first boot would have");
         let s = answer_state::load_from(&rig.state());
         assert!(s.dismissed.contains_key("unseen-move") && !s.dismissed.contains_key("new-move"));
+    }
+
+    #[test]
+    fn a_cutoff_file_that_is_not_a_positive_number_is_fixed_again() {
+        let rig = Rig::new(&old_cards(), 500);
+        let cutoff = rig.dir.path().join("subchats").join(CUTOFF_FILE);
+        for bad in ["", "x", "0", "-5"] {
+            std::fs::remove_file(rig.dir.path().join("subchats").join(DONE_FILE)).ok();
+            std::fs::write(&cutoff, bad).unwrap();
+            assert_eq!(rig.run_at(1000), 3, "a cutoff of {bad:?} would judge nothing");
+            std::fs::remove_file(rig.state()).ok();
+        }
     }
 
     #[test]
