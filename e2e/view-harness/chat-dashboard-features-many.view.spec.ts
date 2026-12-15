@@ -1,3 +1,4 @@
+// Reviewed 2026-12-15 (pc-1946, a line parked by gaming mode shows the pause mark where its age was): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-05 (pc-1929, plain-chat look and the Detailed / Normal view): run in the full view-harness after the change and passes.
 // Reviewed 2026-12-05 (one Plan and Done line per named feature, features-model.ts): this spec names no feature, so nothing it asserts changed, and it passes.
 // Reviewed 2026-12-05 (the Plan card's folded Queued section and a sub's declared wait): what this spec asserts is unchanged, run after it and passing.

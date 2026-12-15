@@ -61,11 +61,11 @@ const markHtml = (icon: string, word: string): string =>
   `<span class="pf-when" data-tip="${word}" aria-label="${word}"><i class="ph ph-${icon} pf-nodate"></i></span>`;
 
 /** The time column: how long ago the feature started, or finished for a Done line (the text is
- *  filled by `fillShortAgo`), the full date on hover. A line Joe paused shows that instead, and a
+ *  filled by `fillShortAgo`), the full date on hover. A line Joe paused, or gaming mode parked, shows that instead, and a
  *  Queued line has no column: its start says nothing about its wait. */
 export function whenHtml(row: FeatureRow, verb?: string): string {
   if (row.inQueue) return "";
-  if (row.paused) return markHtml("pause", "Paused");
+  if (row.paused) return markHtml("pause", row.gaming ? "Paused while you game" : "Paused");
   const at = row.doneAt ?? row.startedAt;
   if (at === null) return markHtml("minus", "No date");
   return `<span class="pf-when" data-tip="${verb ?? (row.doneAt !== null ? "Finished" : "Started")} ${esc(shortDateTime(at))}"><span class="pf-ago" data-ms="${at}"></span></span>`;

@@ -53,8 +53,12 @@ export interface FeatureRow {
   /** The line sits under Queued, without a time: a chat of it is queued or waiting, none works or
    *  asks, and Joe did not pause it. */
   inQueue: boolean;
-  /** Joe paused an unfinished chat of it and nothing in it works: the time column shows a pause mark. */
+  /** Joe paused, or gaming mode parked, an unfinished chat of it and nothing in it works: the time
+   *  column shows a pause mark. */
   paused: boolean;
+  /** `paused`, and gaming mode alone holds it: no unfinished chat of it was paused by Joe. The mark's
+   *  hover then says so, since resuming is not up to him. */
+  gaming: boolean;
   /** A Queued line: the keys of the Doing lines holding the subs it waits for. */
   after?: string[];
   /** A Queued line: what it waits for that no Doing line holds, in words. */
@@ -271,7 +275,10 @@ function groupRows(sources: readonly FeatureSource[], ticketUrl: TicketUrl): Fea
     const starts = chats.map((c) => c.startedAt).filter((t): t is number => t !== null);
     const finished = g.every((s) => s.item.kind === "finished");
     const ends = chats.map((c) => c.finishedAt).filter((t): t is number => t !== null);
-    const paused = chats.some((c) => c.state !== "done" && c.item.pausedByYou === true) && !chats.some((c) => c.state === "working");
+    const byYou = chats.some((c) => c.state !== "done" && c.item.pausedByYou === true);
+    const byGaming = chats.some((c) => c.state !== "done" && c.item.hover?.gaming === true);
+    const idle = !chats.some((c) => c.state === "working");
+    const paused = (byYou || byGaming) && idle;
     rows.push({
       key,
       title: withoutTicket(label || first.title || first.item.name, named?.id ?? null),
@@ -280,6 +287,7 @@ function groupRows(sources: readonly FeatureSource[], ticketUrl: TicketUrl): Fea
       chats,
       inQueue: !paused && !chats.some((c) => c.state === "working" || c.state === "asking") && chats.some(waits),
       paused,
+      gaming: paused && !byYou,
       startedAt: starts.length > 0 ? Math.min(...starts) : null,
       doneAt: finished && ends.length > 0 ? Math.max(...ends) : null,
     });

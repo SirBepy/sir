@@ -1,0 +1,98 @@
+// asserts: src/shared/chat/dashboard/features-model.ts, src/views/sessions/chat-dashboard/features-html.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/main-chat.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// pc-1946: a line whose only unfinished chats were parked by gaming mode read like a queued one (a grey
+// icon, an age). It now shows the pause mark where the age was, with its own hover text, and a truly
+// queued line beside it stays in the folded Queued section with no time column at all.
+
+const CWD = "C:/Projects/cv-site";
+const MIN = 60_000;
+const ago = (ms: number): string => new Date(Date.now() - ms).toISOString();
+type Over = Parameters<typeof sessionInstance>[0];
+const chat = (id: string, name: string, pid: number, over: Over = {}) => sessionInstance({ session_id: id, name, pid, cwd: CWD, project_id: "p-cv", ...over });
+const sub = (id: string, name: string, pid: number, over: Over = {}) =>
+  chat(id, name, pid, { subchat_of: "main", busy: false, awaiting: null, started_at: ago(12 * MIN), ...over });
+
+const MAIN = chat("main", "CV redesign", 101);
+const WORKING = sub("sub-work", "sc-56709 invite modal", 102, { busy: true, progress: { plan: null, state_since: ago(MIN) } });
+// Parked by gaming mode: not frozen by Joe, the daemon holds it back until he stops gaming.
+const GAMING = sub("sub-game", "sc-56710 export report", 103, { progress: { plan: null, state_since: ago(MIN), parked: true } as never });
+const QUEUED = sub("sub-queued", "Contact form", 104, { started_at: null as never, progress: { plan: null, state_since: null, waiting_for: "Invite modal" } as never });
+const BYYOU = sub("sub-you", "Newsletter form", 105, { frozen: true, started_at: null as never, progress: { plan: null, state_since: null, waiting_for: "Invite modal" } as never });
+
+const SESSIONS = [MAIN, WORKING, GAMING, QUEUED];
+const INVOKE = {
+  ...SESSIONS_BASE_INVOKE,
+  list_instances: SESSIONS, get_active_sessions: SESSIONS,
+  list_subchats_on: ["main"],
+  list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+  load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+  load_dashboard_digest: { events: [] },
+  context_status: { model: "claude-opus-5", window: 1_000_000, occupancy: 340_000, remaining: 660_000, pct_used: 34, pct_left: 66 },
+  list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
+  list_done_history: { subs: [], total: 0 }, list_previews: [],
+};
+
+const unfold = async (plan: ReturnType<Page["locator"]>): Promise<void> => {
+  await plan.locator(".pf-qhd").click();
+  await expect.poll(() => plan.locator(".pf-qwrap").evaluate((e) => e.getAnimations().length)).toBe(0);
+};
+
+async function checkRows(plan: ReturnType<Page["locator"]>): Promise<void> {
+  const feat = (key: string) => plan.locator(`.pf-feat[data-feat="${key}"]`);
+  // The gaming line sits among the running ones, with the pause mark and its own words instead of an age.
+  const mark = feat("ticket:sc-56710").locator(".pf-when");
+  await expect(mark).toHaveAttribute("aria-label", "Paused while you game");
+  await expect(mark.locator("i.ph-pause")).toHaveCount(1);
+  await expect(mark.locator(".pf-ago")).toHaveCount(0);
+  // The working line keeps its age; the queued line has no time column and sits under Queued.
+  await expect(feat("ticket:sc-56709").locator(".pf-ago")).toHaveText("1m");
+  await expect(plan.locator(".pf-queue .pf-feat")).toHaveCount(1);
+  await expect(feat("task:contact form").locator(".pf-when")).toHaveCount(0);
+  await expect(plan.locator(".pf-queue").locator('.pf-feat[data-feat="ticket:sc-56710"]')).toHaveCount(0);
+}
+
+test.describe("Plan card / a line parked by gaming mode", () => {
+  test("desktop: reads as paused beside a truly queued line", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
+    await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+    const plan = page.locator("#session-pane .cdash-plan");
+    await plan.locator(".pf-tabs").waitFor();
+    await unfold(plan);
+    await checkRows(plan);
+    await capture(plan, "plan-gaming-paused-desktop");
+  });
+
+  test("a line Joe paused keeps its own word, and one chat held by gaming and by Joe says Paused", async ({ page }) => {
+    const both = sub("sub-both", "sc-56710 export docs", 106, { frozen: true, progress: { plan: null, state_since: ago(MIN), parked: true } as never });
+    const sessions = [...SESSIONS, BYYOU, both];
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: { ...INVOKE, list_instances: sessions, get_active_sessions: sessions } });
+    await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+    const plan = page.locator("#session-pane .cdash-plan");
+    await plan.locator(".pf-tabs").waitFor();
+    await expect(plan.locator('.pf-feat[data-feat="task:newsletter form"] .pf-when')).toHaveAttribute("aria-label", "Paused");
+    // sc-56710 holds a gaming-parked chat and one Joe froze: Joe's pause wins the wording.
+    await expect(plan.locator('.pf-feat[data-feat="ticket:sc-56710"] .pf-when')).toHaveAttribute("aria-label", "Paused");
+  });
+
+  test.describe("phone", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+    test("reads as paused beside a truly queued line", async ({ page }) => {
+      await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+      await page.locator(`#sessions-list li[data-session-id="main"]`).first().tap();
+      await page.locator("#session-pane .session-composer").waitFor();
+      await page.locator('#session-pane .cdp-tab[data-page="1"]').tap();
+      const plan = page.locator("#session-pane .cdash-right .cdash-plan");
+      await plan.locator(".pf-tabs").waitFor();
+      await expect(plan).toBeInViewport();
+      await plan.locator(".pf-qhd").tap();
+      await expect.poll(() => plan.locator(".pf-qwrap").evaluate((e) => e.getAnimations().length)).toBe(0);
+      await checkRows(plan);
+      await capture(plan, "plan-gaming-paused-phone");
+    });
+  });
+});
