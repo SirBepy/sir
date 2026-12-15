@@ -109,6 +109,11 @@ pub struct ProjectConfig {
     /// loads, never read (every writing sub gets its own worktree).
     #[serde(default)]
     pub subchat_writers: SubchatWriters,
+    /// A main chat in this project may not open a plain chat (`spawn_chat` with `plain: true`),
+    /// whatever the target project: a plain chat never wakes the main chat, so hub work parked on
+    /// one has no wake path (pc-1989). Set in the settings file only, no Settings UI. Default off.
+    #[serde(default)]
+    pub subs_only: bool,
     /// The project's live main chat (a chat with "Use subchats" on): a new chat in
     /// this project goes to it unless Joe picks "Plain chat instead", and the
     /// sidebar's Main chats group lists it as the project's one row. Set when a main
@@ -574,6 +579,7 @@ mod tests {
             default_effort: Some("high".into()),
             subchat_check: SubchatCheck::FactsOnly,
             subchat_writers: SubchatWriters::WorktreeEach,
+            subs_only: false,
             main_chat_id: Some("main-1".into()),
             broker_services: Some(vec!["figma".into(), "trello".into()]),
             browser: None,
@@ -600,6 +606,18 @@ mod tests {
     // `None` (key absent) and `Some([])` (bind nothing) mean different things to the
     // broker, so a save and reload must not turn one into the other, and a whole
     // settings file carrying the field must keep loading.
+    /// An old settings file has no `subs_only` key: it loads as off, and the flag survives a round trip.
+    #[test]
+    fn subs_only_defaults_off_for_an_old_file_and_survives_a_round_trip() {
+        let old = r#"{"id":"p","path":"/x","name":"x","created_at":"2026-01-01T00:00:00Z"}"#;
+        let p: ProjectConfig = serde_json::from_str(old).unwrap();
+        assert!(!p.subs_only);
+        let on: ProjectConfig = serde_json::from_str(&old.replace("}", r#","subs_only":true}"#)).unwrap();
+        assert!(on.subs_only);
+        let back: ProjectConfig = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.subs_only);
+    }
+
     #[test]
     fn broker_services_absent_empty_and_listed_survive_a_settings_round_trip() {
         let base = r#"{"id":"abc","path":"C:/x/y","name":"Y","created_at":"2026-04-21T00:00:00Z"}"#;

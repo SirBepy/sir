@@ -142,6 +142,15 @@ pub fn resolve_claude_ai_connectors(
     resolve_project_setting(projects, path, |p| p.claude_ai_connectors.then_some(())).is_some()
 }
 
+/// Whether a main chat under `path` may not open a plain chat (`ProjectConfig.subs_only`),
+/// with the same own-project-then-parent-repo fallback as the account binding.
+pub fn resolve_subs_only(
+    projects: &[crate::types::ProjectConfig],
+    path: &std::path::Path,
+) -> bool {
+    resolve_project_setting(projects, path, |p| p.subs_only.then_some(())).is_some()
+}
+
 /// The project's own MCP servers for chats under `path`, with the same
 /// own-project-then-parent-repo fallback. An empty list reads as unset.
 pub fn resolve_project_mcp_servers(
@@ -370,6 +379,7 @@ mod tests {
             default_effort: None,
             subchat_check: Default::default(),
             subchat_writers: Default::default(),
+            subs_only: false,
             main_chat_id: None,
             broker_services: None,
             browser: None,

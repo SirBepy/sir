@@ -123,6 +123,9 @@ fn plain_in_own_project_refusal(caller_cwd: &std::path::Path) -> String {
     )
 }
 
+/// Said when `plain: true` comes from a main chat whose project has `subs_only` on.
+pub const SUBS_ONLY_REFUSAL: &str = "This project allows subs only: a plain chat never wakes this chat when it finishes, so work parked on one is lost. Drop plain and hand the job to a sub (name, task, goal, done_when, writes, plus files when it writes), or use run_plan for several.";
+
 /// Said when `plain: true` comes with a field that only a sub has.
 pub const PLAIN_WITH_SUB_FIELDS: &str = "plain: true opens an ordinary chat, so gate and after (which only a sub has) must be left out. Drop them, or drop plain to start a sub.";
 
@@ -218,6 +221,10 @@ fn plan_at(
         let has_after = args.after.as_deref().is_some_and(|a| !a.trim().is_empty());
         if gate || has_after {
             return Err(PLAIN_WITH_SUB_FIELDS.to_string());
+        }
+        // `subs_only` is checked before the folder: it covers another project too.
+        if crate::settings::identity::resolve_subs_only(&state.settings.snapshot().projects, &caller.cwd) {
+            return Err(SUBS_ONLY_REFUSAL.to_string());
         }
         // A folder the allowlist rejects is left to the normal spawn path's own refusal.
         if let Place::Here(cwd) = place {
@@ -1076,6 +1083,25 @@ mod tests {
         assert!(off.unwrap().is_none(), "mode off: an ordinary chat as before");
         // A sub brief in the same folder still plans.
         assert!(plan_in(&st, "pl-own", &cwd(), None, Some("job"), &complete()).unwrap().is_some());
+    }
+
+    /// pc-1989 (a): a flagged project refuses plain from its main chat even toward another
+    /// known project; an unflagged project (and a mode-off chat) is unchanged.
+    #[test]
+    fn subs_only_refuses_plain_from_a_main_chat_even_for_another_project() {
+        let other = tempfile::tempdir().unwrap();
+        let st = state_knowing(other.path());
+        row(&st, "so-main");
+        assert!(plan_in(&st, "so-main", other.path(), Some("p"), None, &plain()).unwrap().is_none(), "unflagged: unchanged");
+        let mut s = st.settings.snapshot();
+        let raw = serde_json::json!({ "id": "own", "path": crate::settings::identity::find_repo_root(&cwd()).unwrap(), "name": "own", "created_at": "2026-11-05T00:00:00Z", "subs_only": true });
+        s.projects.push(serde_json::from_value(raw).unwrap());
+        st.settings.replace(s);
+        let err = plan_in(&st, "so-main", other.path(), Some("p"), None, &plain()).err().expect("refused");
+        assert_eq!(err, SUBS_ONLY_REFUSAL);
+        let off = plan(&st, "so-main", &ChatConfig::default(), &other.path().to_string_lossy(), Some("p"), None, None, None, &plain(), &[]);
+        assert!(off.unwrap().is_none(), "mode off: an ordinary chat as before");
+        assert!(plan_in(&st, "so-main", &cwd(), None, Some("job"), &complete()).unwrap().is_some(), "a sub still plans");
     }
 
     #[test]

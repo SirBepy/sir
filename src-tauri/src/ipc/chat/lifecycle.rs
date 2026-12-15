@@ -605,6 +605,7 @@ mod tests {
             default_effort: effort.map(str::to_string),
             subchat_check: Default::default(),
             subchat_writers: Default::default(),
+            subs_only: false,
             main_chat_id: None,
             broker_services: None,
             browser: None,

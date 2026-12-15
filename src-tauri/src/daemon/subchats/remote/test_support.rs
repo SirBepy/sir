@@ -69,6 +69,7 @@ pub fn project_at(path: &Path) -> crate::types::ProjectConfig {
         default_effort: None,
         subchat_check: Default::default(),
         subchat_writers: Default::default(),
+        subs_only: false,
         main_chat_id: None,
         broker_services: None,
         browser: None,
