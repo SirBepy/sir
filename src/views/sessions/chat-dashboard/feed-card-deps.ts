@@ -1,0 +1,36 @@
+// What the Feed card needs from the dashboard around it (chat-dashboard.ts builds it, the phone mockup fakes it).
+
+import type { FeedRow, TinyRef } from "../../../shared/chat/dashboard/feed-model";
+import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
+
+export interface FeedDeps {
+  sessionId(): string | null;
+  /** The first line of a chat's task, "" until its brief was read (sub-kinds.ts). */
+  task(chatId: string): string;
+  /** The family's previews, for a preview row's miniature. */
+  previews(): readonly PreviewMeta[];
+  /** Opens a sub's peek (From <sub> in the Context fold). */
+  openSub(subId: string): void;
+  /** The dashboard derives again (a mark changed what is live). */
+  schedule(): void;
+  /** The passes a transcript row gets (code highlight, file and ticket links) on text Joe opened. */
+  decorate(root: HTMLElement): void;
+  /** After the list's DOM changed: hydrate the preview miniatures. */
+  mountPreviews(): void;
+  /** Quotes a row in the Composer's strip so Joe's next send answers it. `sent` clears the row once that send went out. */
+  reply(row: FeedRow, sent: () => void): void;
+  /** Keys the old Waiting removals kept in localStorage that the daemon has not been told yet; `done` records the upload. */
+  legacy(sessionId: string): { keys: string[]; done(): void };
+  /** The drafts store as last read: what a draft card shows and edits (feed-draft-card.ts). */
+  drafts(): readonly MessageDraft[];
+  /** A draft was written: the dashboard reads the store again. */
+  refreshDrafts(): void;
+  /** rodge's waiting drafts as last read: pointer rows only, the text is fetched when a card opens (feed-rodge-draft.ts). */
+  rodgeDrafts(): readonly RodgeDraftPointer[];
+  /** A rodge draft was saved or sent: the dashboard reads rodge's list again. */
+  refreshRodge(): void;
+  /** The tiny yes/no questions' source: an answer is held for its undo window before it is sent (tiny-source.ts). */
+  tiny?: { answer(ref: TinyRef, question: string, text: string): { undo: () => boolean } };
+  /** The reminder cards' source: Done and Snooze go to the daemon at once and `undo` sends the one step back (reminder-source.ts). */
+  reminders?: { act(kind: "done" | "snooze", id: string, key: string): { undo: () => boolean } };
+}

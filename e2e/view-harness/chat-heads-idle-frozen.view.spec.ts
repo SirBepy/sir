@@ -208,3 +208,4 @@ test.describe("view-harness / idle-frozen chat with an open question card", () =
 // Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.
 // Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
+// Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).

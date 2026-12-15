@@ -179,3 +179,4 @@ test.describe("Feed reminder card on a phone", () => {
   });
 });
 // Reviewed for the brain cards (tiny choices): the contract here still holds, run 2026-12-15.
+// Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).

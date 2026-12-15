@@ -188,3 +188,4 @@ test.describe("Feed card visuals, phone", () => {
 
 // Reviewed 2026-12-14 (round 15 deleted the Recap: Try again, the recap kind and the recap RPCs are gone; legacy cards still draw): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
+// Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).

@@ -1,0 +1,112 @@
+// The inputs of the chat dashboard's derive (dashboard-model.ts): the rows and sources a derive reads, and the context one pass computes.
+
+import type { RenderedMessage } from "../chat-classifiers";
+import type { DashboardPlan } from "./plan-record";
+import type { PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
+import type { AnswerSide } from "./answers-model";
+import type { FeedMarks } from "./feed-model";
+import type { SubCardItem } from "./subs-model";
+import type { DoneSubRecord } from "./features-model";
+import type { ChatKind } from "../chat-kinds";
+import type { PicksSide } from "./picks-model";
+import type { TestProgressSide } from "./test-progress-model";
+import type { TinySide } from "./tiny-model";
+import type { ReminderSide } from "./reminder-model";
+import type { DraftStoreSide } from "./drafts-model";
+import type { SubCardEntry } from "../subchat-cards";
+
+export interface DashboardInput {
+  messages: readonly RenderedMessage[];
+  /** Every plan of the chat, oldest first. */
+  plans: readonly DashboardPlan[];
+  /** A turn is running (the status line's own busy state): the Plan card's empty state then
+   *  says no plan yet instead of nothing planned. */
+  busy?: boolean;
+  /** What the daemon remembers for the Feed's answers, once loaded. */
+  answers?: AnswerSide;
+  /** The choices Claude made on an unattended run, once read (picks-card.ts). */
+  picks?: PicksSide;
+  /** What running tests reported to the daemon, as the Test progress card last heard (test-progress-card.ts). */
+  testProgress?: TestProgressSide;
+  /** This chat's subs, read from the instance list (subs-source.ts); absent
+   *  while that list does not hold this chat yet. */
+  subs?: SubCardItem[];
+  /** Clock for the derive; tests pass their own. */
+  now?: number;
+  /** The family's previews (list_previews scoped to the main chat: it and its
+   *  subs), newest first, once loaded. The Previews tab splits them by
+   *  `session_id` against `sessionId`. */
+  previews?: readonly PreviewMeta[];
+  /** Every image of the chat as the Messages gallery lists them (attachment-images.ts),
+   *  once the renderer has rows. The Images tab of the Attachments card draws these. */
+  images?: readonly DashImage[];
+  /** The chat this dashboard belongs to (a sub's own id when read in place). */
+  sessionId?: string | null;
+  /** That chat has ended, so a question card left open in it can no longer be answered. */
+  ended?: boolean;
+  /** The drafts store, once read (drafts-model.ts). */
+  draftStore?: DraftStoreSide;
+  /** rodge's waiting Gmail drafts as pointer rows, once read (rodge-drafts-model.ts); empty while rodge is closed or signed out. */
+  rodgeDrafts?: readonly RodgeDraftPointer[];
+  /** The tiny yes/no questions waiting in this chat's Feed (and the ones Joe just answered), once read (tiny-source.ts). */
+  tiny?: TinySide;
+  /** The reminders the daemon's clock turned into cards for this chat, once read (reminder-source.ts). */
+  reminders?: ReminderSide;
+  /** Joe's per-section overrides (Settings > Chat defaults), by zone id. */
+  sections?: Readonly<Record<string, boolean>>;
+  /** The question card open by the message box for this chat, if any: the Plan card's
+   *  question lines leave it out, so a question shows only where it is answered. */
+  openCard?: OpenCardRef | null;
+  /** What Joe dismissed or restored in the Feed, daemon-side per chat (feed-card.ts). */
+  feed?: FeedMarks;
+  /** Every sub card of this main chat the renderer fetched (ChatRenderer.subCardPool),
+   *  including ones older than the loaded transcript pages: the dashboard hides the
+   *  transcript, so its older pages never load and their cards would never show. */
+  subCards?: readonly SubCardEntry[];
+  /** This chat is a project's main chat (the Subchats mode is on, or it still has subs): its Plan card lists
+   *  the subs as features (features-model.ts) and it draws no Attachments card. A sub's own dashboard
+   *  leaves this off. */
+  mainChat?: boolean;
+  /** The kind the daemon stored on each sub's brief, by sub id, once read (`get_sub_brief`); a sub
+   *  not listed is drawn as the kind its name suggests. */
+  subKinds?: ReadonlyMap<string, ChatKind>;
+  /** The feature the main chat named on each sub's brief, by sub id, once read (`get_sub_brief`); the
+   *  Plan card draws every sub with the same one as one line. */
+  subFeatures?: ReadonlyMap<string, string>;
+  /** Subs whose brief (kind, feature) is not read yet, by sub id. A feature line is keyed on the
+   *  feature a brief names, so a sub listed here is left out of the Plan card's lines: grouped now, it
+   *  would be drawn on its own line and merged into its feature a moment later. */
+  subsWaiting?: ReadonlySet<string>;
+  /** The finished subs the daemon still knows (done-history.ts), once read: a main chat's Done lines
+   *  keep a sub whose chat was dismissed or auto-closed. */
+  doneHistory?: readonly DoneSubRecord[] | null;
+  /** `doneHistory` may not be all of it: the daemon holds older records. */
+  doneHistoryMore?: boolean;
+}
+
+/** The prompt id and question strings of the answer card on screen. */
+export interface OpenCardRef {
+  id: string;
+  questions: readonly string[];
+}
+
+/** Context every derive gets, computed once per derive pass. */
+export interface DeriveCtx {
+  input: DashboardInput;
+  /** Index of Joe's latest own message, -1 when he has sent none. */
+  lastJoe: number;
+}
+
+/** One image of the chat for the Images tab. No bytes: the gallery collection
+ *  (chat-image-gallery-data.ts) owns them and the view points each thumbnail at
+ *  them after the draw, so the card's HTML stays small and its change check cheap. */
+export interface DashImage {
+  /** Index in the gallery collection, the number the gallery opens at. */
+  index: number;
+  title: string;
+  /** Who it came from, "You attached" or "Main agent". */
+  label: string;
+  /** Changes when the bytes behind `index` change, so a swapped image redraws. */
+  size: number;
+}
+
