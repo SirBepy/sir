@@ -49,6 +49,8 @@ export class FeedMarks {
   marksObj: TopicMarks = { dismissed: this.dismissed, restored: this.restored };
   loadedFor: string | null = null;
   private loadingFor: string | null = null;
+  /** Counts resets: a read that began before one belongs to a chat view that is gone, even when Joe came back to the same chat. */
+  private epoch = 0;
   /** The one flag the draw waits on: the chat whose dismissed state is known (read, failed or timed out). No row of a chat is drawn before this names it, so a dismissed row never flashes. */
   marksReadyFor: string | null = null;
   private readyTimer: number | null = null;
@@ -77,6 +79,8 @@ export class FeedMarks {
     this.marksReadyFor = null;
     this.clearReadyTimer();
     this.retryAt = 0;
+    this.loadingFor = null;
+    this.epoch++;
     this.gen++;
   }
 
@@ -91,10 +95,11 @@ export class FeedMarks {
     if (this.loadedFor === sid || this.loadingFor === sid || Date.now() < this.retryAt) return;
     this.loadingFor = sid;
     const gen = this.gen;
+    const epoch = this.epoch;
     this.startReadyTimer(sid);
     feedApi().load(sid)
       .then((maps) => {
-        if (this.disposed || this.host.sessionId() !== sid) return;
+        if (this.disposed || this.host.sessionId() !== sid || epoch !== this.epoch) return;
         // Joe acted while the read was out: a reply to his mark carries the whole state, so this older one is dropped.
         if (gen === this.gen && this.inflight === 0) this.setMarks(maps, sid, this.host.legacy(sid).keys);
         this.loadedFor = sid;
@@ -104,7 +109,7 @@ export class FeedMarks {
       })
       .catch((err) => {
         // No schedule here: a derive per failure would read again at once, forever. The next draw after the pause tries again.
-        if (!this.disposed && this.host.sessionId() === sid) {
+        if (!this.disposed && this.host.sessionId() === sid && epoch === this.epoch) {
           this.retryAt = Date.now() + RETRY_MS;
           // The rows show rather than never: the next successful read hides the dismissed ones again.
           this.markReady(sid);
@@ -113,7 +118,7 @@ export class FeedMarks {
         console.warn("[feed] reading the dismissed rows failed; they show again until it works", err);
       })
       .finally(() => {
-        if (this.loadingFor === sid) this.loadingFor = null;
+        if (this.loadingFor === sid && epoch === this.epoch) this.loadingFor = null;
       });
   }
 
@@ -249,11 +254,14 @@ export class FeedMarks {
   restoreMarks(keys: string[]): void {
     const sid = this.host.sessionId();
     if (!sid || keys.length === 0) return;
-    this.applyLocal(keys, "restored");
-    void this.send(sid, keys, "restored", () => this.applyLocal(keys, "dismissed"));
+    const revert = this.applyLocal(keys, "restored");
+    void this.send(sid, keys, "restored", revert);
   }
 
-  applyLocal(keys: string[], state: "dismissed" | "restored"): void {
+  /** Moves the keys to `state` in memory and returns the call that puts each one back exactly where it was. A failed
+   *  dismiss of a row that was in neither set must not leave it in `restored`, a mark the daemon never got. */
+  applyLocal(keys: string[], state: "dismissed" | "restored"): () => void {
+    const was = keys.map((k) => [k, this.dismissed.has(k), this.restored.has(k)] as const);
     const from = state === "dismissed" ? this.restored : this.dismissed;
     const to = state === "dismissed" ? this.dismissed : this.restored;
     for (const k of keys) {
@@ -267,6 +275,15 @@ export class FeedMarks {
     this.marksObj = this.freshMarks();
     this.gen++;
     this.host.schedule();
+    return () => {
+      for (const [k, d, r] of was) {
+        if (d) this.dismissed.add(k); else this.dismissed.delete(k);
+        if (r) this.restored.add(k); else this.restored.delete(k);
+      }
+      this.marksObj = this.freshMarks();
+      this.gen++;
+      this.host.schedule();
+    };
   }
 
   async send(sid: string, keys: string[], state: "dismissed" | "restored", revert: () => void): Promise<void> {

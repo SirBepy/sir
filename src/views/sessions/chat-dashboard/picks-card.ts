@@ -14,7 +14,7 @@ import { composerFieldHtml, createFieldAttachments, wireComposerField, type Comp
 import type { ComposerAttachments } from "../../../shared/chat/composer-attachments";
 import { parseDraft } from "../../../shared/chat/draft-blocks";
 import {
-  normalisePicks, overruleMessage,
+  clampShown, normalisePicks, overruleMessage,
   type AutopilotPick, type PicksSide, type PicksState,
 } from "../../../shared/chat/dashboard/picks-model";
 
@@ -318,7 +318,7 @@ export class PicksCard {
     const when = p.date ? localTime(new Date(p.date)) : "";
     const meta = [p.who, p.landed, when].filter(Boolean).map(escapeHtml).join(" · ");
     const chip = `<span class="pk-chip pk-${p.status}">${STATUS_LABEL[p.status]}</span>`;
-    const instead = p.instead ? `<div class="pk-instead"><i class="ph ph-arrow-bend-down-right"></i>You want: ${escapeHtml(namedFiles(p.instead))}</div>` : "";
+    const instead = p.instead ? `<div class="pk-instead"><i class="ph ph-arrow-bend-down-right"></i>You want: ${escapeHtml(clampShown(namedFiles(p.instead)))}</div>` : "";
     const refused = this.failed.has(p.id)
       ? `<div class="pk-instead pk-send-failed"><i class="ph ph-warning"></i>The chat did not get this message.</div>` : "";
     const fixed = p.corrected_note ? `<div class="pk-instead"><i class="ph ph-check"></i>${escapeHtml(p.corrected_note)}</div>` : "";

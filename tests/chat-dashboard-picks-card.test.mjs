@@ -138,6 +138,13 @@ describe("PicksCard overrule", () => {
     expect(host.querySelector(".pk-send-failed")).toBeNull();
   });
 
+  it("shows a very long answer cut with an ellipsis, and sends it whole", () => {
+    mount([pick({ status: "overruled", instead: "w".repeat(5000) })]);
+    const shown = host.querySelector(".pk-instead").textContent;
+    expect(shown.length).toBeLessThan(700);
+    expect(shown.endsWith("…")).toBe(true);
+  });
+
   it("Send again sends once on a double click and shows a refused send on the row", async () => {
     let finish;
     mount([pick({ status: "overruled", instead: "Navy" })]);

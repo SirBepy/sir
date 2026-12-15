@@ -386,3 +386,4 @@ test.describe("view-harness / main chats sidebar (phone transport)", () => {
 });
 
 // Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.
+// Re-run 2026-12-15 after the pc-1987 Feed fixes (rail close, marks revert, head signature, picks clamp): passes.

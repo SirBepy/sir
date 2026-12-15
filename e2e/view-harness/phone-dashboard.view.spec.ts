@@ -364,3 +364,4 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
 // Reviewed 2026-12-12 (topic cards round 12, tiny yes/no): the contract this spec asserts still holds.
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
+// Re-run 2026-12-15 after the pc-1987 Feed fixes (rail close, marks revert, head signature, picks clamp): passes.

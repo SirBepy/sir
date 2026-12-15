@@ -77,6 +77,15 @@ export function derivePicks(side: PicksSide | undefined, on = true): PicksState 
   return { unreviewed: by("unreviewed"), overruled: by("overruled"), done: by("agreed", "corrected") };
 }
 
+/** The most of "what Joe wants instead" a card draws; the daemon keeps the whole text (and sends it whole). */
+export const INSTEAD_SHOWN_MAX = 600;
+
+/** The text a card shows for a long reply: cut at a limit with an ellipsis, so the cut is visible and the card stays small. */
+export function clampShown(text: string, max = INSTEAD_SHOWN_MAX): string {
+  const t = text.trim();
+  return t.length <= max ? t : `${t.slice(0, max).trimEnd()}…`;
+}
+
 /** What Joe's overrule sends to the main chat: the pick, what he wants, and how
  *  to close it out. The chat changes the code, then reports it with the tool. */
 export function overruleMessage(p: AutopilotPick, instead: string): string {

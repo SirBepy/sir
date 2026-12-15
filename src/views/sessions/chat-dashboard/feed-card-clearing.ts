@@ -69,9 +69,9 @@ export class FeedClearing {
     if (!sid || live.length === 0) return;
     cards.forEach((r, i) => this.host.leave(this.host.item(r.key), how, staggerMs(i)));
     const step = this.remember({ keys: live });
-    this.m.applyLocal(live, "dismissed");
+    const putBack = this.m.applyLocal(live, "dismissed");
     void this.m.send(sid, live, "dismissed", () => {
-      this.m.applyLocal(live, "restored");
+      putBack();
       // The dismiss never happened, so Ctrl+Z has nothing to undo for it.
       this.forget(step);
     });
@@ -250,7 +250,7 @@ export class FeedClearing {
     const goneBefore = this.m.gone;
     const at = Date.now();
     this.m.gone = { ...goneBefore, ...Object.fromEntries(batch.topics.map((t) => [t, { reason: "cleared_all", at, batch: batch.id }])) };
-    this.m.applyLocal(batch.messages, "dismissed");
+    const putBack = this.m.applyLocal(batch.messages, "dismissed");
     this.closeClearedToast?.();
     const close = showClearedToast(cards.length, () => {
       if (!this.undo.includes(step)) {
@@ -267,7 +267,7 @@ export class FeedClearing {
       if (done.every(Boolean) || this.m.disposed || this.host.deps.sessionId() !== sid) return;
       // Nothing was cleared as far as the daemon knows: the cards come back and the undo has nothing to undo.
       this.m.gone = goneBefore;
-      this.m.applyLocal(batch.messages, "restored");
+      putBack();
       this.forget(step);
       close();
       showToast("Could not save that. The cards are back.");
@@ -285,13 +285,13 @@ export class FeedClearing {
     for (const [k, g] of Object.entries(before)) if (g.batch !== b.id) next[k] = g;
     this.m.gone = next;
     b.cards.forEach((k) => this.host.returning.add(k));
-    this.m.applyLocal(b.messages, "restored");
+    const putBack = this.m.applyLocal(b.messages, "restored");
     const writes: Promise<boolean>[] = [this.m.sync(sid, () => feedApi().mark(sid, b.messages, "restored"))];
     if (b.topics.length > 0) writes.push(this.m.sync(sid, () => feedApi().unclear(sid, [], b.id)));
     void Promise.all(writes).then((done) => {
       if (done.every(Boolean) || this.m.disposed || this.host.deps.sessionId() !== sid) return;
       this.m.gone = before;
-      this.m.applyLocal(b.messages, "dismissed");
+      putBack();
       showToast("Could not save that. The cards are still cleared.");
     });
   }

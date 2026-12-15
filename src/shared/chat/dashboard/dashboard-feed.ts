@@ -5,7 +5,7 @@ import { cardReplyOf } from "../question-texts";
 import type { RenderedMessage } from "../chat-classifiers";
 import type { ChatDetail } from "../chat-details";
 import type { Visual } from "../message-visuals";
-import type { MessageKind } from "../chat-message-kinds";
+import { PREVIEW_SLUG_RE, type MessageKind } from "../chat-message-kinds";
 import { isOwnMessage, messageKindOf } from "./plan-record";
 import { AUQ_SKIPPED_TEXT, extractAuqAnswerText } from "../chat-event-to-message";
 import { buildAnswerItems, isLivePending, type AnswerItem } from "./answers-model";
@@ -209,7 +209,7 @@ const FEED_REPORT_KINDS: ReadonlySet<MessageKind | "legacy"> = new Set(["report"
 /** The page an artifact message wants Joe to see (send_message's `preview` slug), if it names one. */
 export function previewSlugOf(m: RenderedMessage): string | null {
   const slug = (m.card as { preview?: unknown } | undefined)?.preview;
-  return typeof slug === "string" && slug.trim() !== "" ? slug.trim() : null;
+  return typeof slug === "string" && PREVIEW_SLUG_RE.test(slug.trim()) ? slug.trim() : null;
 }
 
 /** The turn each row belongs to: the row of the first turn-closing status call at or after it, or
@@ -359,7 +359,9 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
         // The card is a row of this chat's transcript, not a message in the sub's: what it answers is the message
         // of Joe's the daemon stamped on it, or the task the sub started for when none reached the sub.
         ...blockerContext(m.subCard), ...detailsOf(m),
-        cleared: subBlockerLive(input, i) ? null : "Resolved", staysCleared: !elsewhere,
+        // Whether a resolved row stays listed follows the card's own `waiting_on`, never the sub list: a sub that is
+        // queued, or a list that has not loaded, must not flip a row in and out of History.
+        cleared: subBlockerLive(input, i) ? null : "Resolved", staysCleared: !m.subCard.waiting_on?.length,
       });
     } else {
       const note = subNoteRow(m, i, msgs);

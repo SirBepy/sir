@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from "vitest";
 
-const { normalisePicks, derivePicks, overruleMessage } = await import("../src/shared/chat/dashboard/picks-model.ts");
+const { normalisePicks, derivePicks, overruleMessage, clampShown, INSTEAD_SHOWN_MAX } = await import("../src/shared/chat/dashboard/picks-model.ts");
 const { deriveDashboard, ZONES, SECTION_DEFAULTS } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
 
 const raw = (over = {}) => ({
@@ -84,5 +84,15 @@ describe("overruleMessage", () => {
     expect(msg).toContain("You picked: Teal");
     expect(msg).toContain("I want: Navy, the brand changed");
     expect(msg).toContain('action "corrected", id "P1"');
+  });
+});
+
+describe("clampShown", () => {
+  it("leaves a short reply alone and cuts a long one with a visible ellipsis", () => {
+    expect(clampShown("  Navy  ")).toBe("Navy");
+    const long = "x".repeat(INSTEAD_SHOWN_MAX + 50);
+    const shown = clampShown(long);
+    expect(shown.endsWith("…")).toBe(true);
+    expect(shown.length).toBe(INSTEAD_SHOWN_MAX + 1);
   });
 });

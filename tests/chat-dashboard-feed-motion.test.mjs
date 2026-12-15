@@ -413,6 +413,22 @@ describe("Feed motion", () => {
     expect(rowEl.querySelector(".fd-dcard")).not.toBeNull();
   });
 
+  it("closes the inline card the row shows now, though a redraw replaced the one the rail built", () => {
+    narrow = true;
+    const rowEl = document.createElement("div");
+    rowEl.innerHTML = `<div class="fd-body"></div>`;
+    const rail = new FeedRail({ rowEl: () => rowEl, links: () => [], decorate() {}, closed() {} });
+    const row = { key: "k", kind: "answer", tone: "primary", verdict: "V", details: [{ id: "d1", label: "Why", body_md: "Because." }] };
+    rail.toggle(row, row.details[0]);
+    const built = rowEl.querySelector(".fd-dcard");
+    expect(built).not.toBeNull();
+    // A row patch swaps the row's children for fresh markup that carries a new copy of the card.
+    const fresh = built.cloneNode(true);
+    built.replaceWith(fresh);
+    rail.close(built.dataset.fdCard);
+    expect(rowEl.querySelector(".fd-dcard")).toBeNull();
+  });
+
   it("files a dismissed card as a History line and touches no other Feed row", async () => {
     const { pane } = mount(today());
     await ready(pane);

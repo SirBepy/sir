@@ -60,6 +60,9 @@ function strList(v: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+/** The slug alphabet and length the preview store accepts; anything else names no page. */
+export const PREVIEW_SLUG_RE = /^[a-z0-9_.-]{1,80}$/;
+
 /** Reads the kind fields off a send_message tool_use input. No valid `kind`
  *  means `undefined`, and the message then renders as the plain bubble it
  *  always was (old transcripts carry none). */
@@ -88,7 +91,7 @@ export function parseMessageCard(input: unknown): MessageCard | undefined {
   if (kind === "blocker") card.waitingOn = strList(raw.waiting_on);
   if (kind === "artifact") {
     const p = str(raw.preview);
-    if (p !== undefined) card.preview = p;
+    if (p !== undefined && PREVIEW_SLUG_RE.test(p)) card.preview = p;
   }
   if (kind === "correction") card.was = str(raw.was);
   if (kind === "answer") {

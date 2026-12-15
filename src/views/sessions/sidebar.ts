@@ -310,8 +310,13 @@ function readSig(sid: string): string {
     replies += msgs.length;
     lastReply = Math.max(lastReply, Number(msgs[msgs.length - 1]?.ts ?? 0));
   }
-  return `${replies}:${lastReply}:${Object.keys(side.store.read).length}:${readSum}:${Object.keys(side.store.threads).length}:${Object.values(side.store.threads).join(",")}`;
+  // A dismissed or restored Feed row changes the count too (answers-model.ts `dismissedByFeed`), and `read` does not move for it.
+  const gone = `${Object.keys(side.store.dismissed ?? {}).length}/${Object.keys(side.store.restored ?? {}).length}`;
+  return `${replies}:${lastReply}:${Object.keys(side.store.read).length}:${readSum}:${Object.keys(side.store.threads).length}:${Object.values(side.store.threads).join(",")}:${gone}`;
 }
+
+/** The memo signature of a chat's marks, for the unread count of its head. */
+export const readSigForTests = readSig;
 
 /** Loads a chat's read marks once (the daemon keeps them per chat, for the Feed). The
  *  phone reads none for a head: `unreadOf` counts there from the chat's viewed mark alone. */

@@ -131,3 +131,4 @@ test.describe("chat dashboard / Autopilot picks card", () => {
     await expect(row.locator("textarea")).toBeFocused();
   });
 });
+// Re-run 2026-12-15 after the pc-1987 Feed fixes (rail close, marks revert, head signature, picks clamp): passes.

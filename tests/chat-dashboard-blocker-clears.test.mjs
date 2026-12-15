@@ -122,6 +122,14 @@ describe("a red message from a sub stays in the list until Joe dismisses it", ()
     expect(live(c).map((r) => r.earlier)).toEqual([0, 0]);
   });
 
+  it("keeps a resolved row listed the same whether the sub list shows the sub queued, running or not loaded", () => {
+    const c = chat().joe("go");
+    c.r.messages.push(subCard("b1", "s1"));
+    const queued = subItem("s1", "queued", { progress: "waiting for the writer before it", hover: hoverAt(T0 + 200_000) });
+    expect(listed(c, { subs: [queued] })).toEqual([["b1", "Resolved", "border"]]);
+    expect(listed(c, { subs: [moved()] })).toEqual([["b1", "Resolved", "border"]]);
+  });
+
   it("still hides a resolved one that waited on something else, and never lists good news or a retracted one", () => {
     const c = chat().joe("go");
     const row = (id, ts, extra) => ({ ...subCard(id, "s1", ts), subCard: entry(id, ts, extra), retracted: extra.retracted });

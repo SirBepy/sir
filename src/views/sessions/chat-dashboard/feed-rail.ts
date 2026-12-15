@@ -135,6 +135,13 @@ export class FeedRail {
     this.openRefs.delete(key);
     this.cards.delete(key);
     if (el) this.dismissCard(el);
+    // A row patch swaps the row's children for markup with a fresh inline card, so the cached element may be
+    // detached while the card Joe sees is another one. Compare the dataset: the key is not safe in a selector.
+    if (el?.classList.contains("is-inline")) {
+      for (const c of this.deps.rowEl(ref.rowKey)?.querySelectorAll<HTMLElement>(".fd-dcard.is-inline") ?? []) {
+        if (c !== el && c.dataset.fdCard === key) c.remove();
+      }
+    }
     this.sync();
     this.relayout();
     this.deps.closed(ref.rowKey);

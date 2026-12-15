@@ -102,6 +102,15 @@ describe("parseMessageCard", () => {
     expect(card({ kind: "report", verdict: "x", preview: "feed-board" }).preview).toBeUndefined();
   });
 
+  it("drops a preview slug outside a-z 0-9 - _ . or over 80 characters", () => {
+    expect(card({ kind: "artifact", preview: "a_b.c-1" }).preview).toBe("a_b.c-1");
+    expect(card({ kind: "artifact", preview: "x".repeat(80) }).preview).toBe("x".repeat(80));
+    expect(card({ kind: "artifact", preview: "x".repeat(81) }).preview).toBeUndefined();
+    expect(card({ kind: "artifact", preview: "../etc" }).preview).toBeUndefined();
+    expect(card({ kind: "artifact", preview: "a b" }).preview).toBeUndefined();
+    expect(card({ kind: "artifact", preview: "Feed" }).preview).toBeUndefined();
+  });
+
   it("splits the text into a headline and a muted body", () => {
     expect(headlineOf("  First line \nsecond\nthird")).toBe("First line");
     expect(bodyOf("First line\nsecond\nthird")).toBe("second\nthird");
