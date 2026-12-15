@@ -159,7 +159,7 @@ async fn a_refused_commit_leaves_the_notes_alone_and_frees_the_lock() {
 }
 
 #[tokio::test]
-async fn a_dirty_tree_after_a_rejected_push_is_not_rebased() {
+async fn a_dirty_tree_after_a_rejected_push_is_not_merged_into() {
     let rig = rig();
     rig.push_from_elsewhere();
     rig.write("Brain/new.md", "a note");
@@ -170,10 +170,10 @@ async fn a_dirty_tree_after_a_rejected_push_is_not_rebased() {
     assert!(matches!(out, Outcome::Failed { committed: true, why: Fail::RejectedDirty }), "{out:?}");
 
     let after = plain(rig.path(), &["rev-parse", "HEAD"]);
-    assert_eq!(plain(rig.path(), &["rev-parse", "HEAD~1"]), before, "our commit sits on the old base: no rebase");
+    assert_eq!(plain(rig.path(), &["rev-parse", "HEAD~1"]), before, "our commit sits on the old base: nothing was merged or rebased");
     assert_ne!(after, before);
     assert!(plain(rig.path(), &["status", "--porcelain"]).contains("M README.md"), "the chat's edit is still there");
-    assert!(!rig.path().join(".git/rebase-merge").exists() && !rig.path().join(".git/rebase-apply").exists());
+    assert!(!rig.path().join(".git/MERGE_HEAD").exists() && !rig.path().join(".git/rebase-merge").exists());
     assert!(!rig.remote_log().contains(SUBJECT), "nothing reached the remote");
     assert!(rig.state.try_acquire_commit_lock(&rig.key(), "sess-chat"), "the lock is free");
 }
@@ -192,7 +192,7 @@ async fn a_staged_file_also_counts_as_a_dirty_tree() {
 }
 
 #[tokio::test]
-async fn a_rejected_push_of_a_clean_tree_is_rebased_and_pushed() {
+async fn a_rejected_push_of_a_clean_tree_is_merged_and_pushed() {
     let rig = rig();
     rig.push_from_elsewhere();
     rig.write("Brain/new.md", "a note");
@@ -204,7 +204,7 @@ async fn a_rejected_push_of_a_clean_tree_is_rebased_and_pushed() {
 }
 
 #[tokio::test]
-async fn a_conflicting_rebase_is_aborted_and_nothing_is_lost() {
+async fn a_conflicting_merge_is_aborted_and_nothing_is_lost() {
     let rig = rig();
     // The other PC and this one edit the same note.
     let other = tempfile::tempdir().unwrap();
@@ -216,8 +216,10 @@ async fn a_conflicting_rebase_is_aborted_and_nothing_is_lost() {
     rig.write("Brain/first.md", "ours");
 
     let out = rig.sync(NOW);
-    assert!(matches!(out, Outcome::Failed { committed: true, why: Fail::RejectedNoRebase(_) }), "{out:?}");
-    assert!(!rig.path().join(".git/rebase-merge").exists() && !rig.path().join(".git/rebase-apply").exists(), "aborted");
+    assert!(matches!(out, Outcome::Failed { committed: true, why: Fail::RejectedNoMerge(_) }), "{out:?}");
+    assert!(!rig.path().join(".git/MERGE_HEAD").exists(), "aborted");
+    assert!(plain(rig.path(), &["status", "--porcelain"]).is_empty(), "the tree is clean again, no conflict markers left");
+    assert!(rig.state.try_acquire_commit_lock(&rig.key(), "sess-chat"), "the lock is free");
     assert_eq!(fs::read_to_string(rig.path().join("Brain/first.md")).unwrap(), "ours");
     assert_eq!(plain(rig.path(), &["log", "-1", "--format=%s"]), SUBJECT);
 }
@@ -323,6 +325,29 @@ fn it_is_off_until_both_switches_are_on() {
     assert!(wanted(&s));
     s.extra.remove(crate::daemon::brain::SETTING_KEY);
     assert!(!wanted(&s), "the sync alone, with the brain off, does nothing");
+}
+
+#[tokio::test]
+async fn a_chat_holding_the_lock_after_a_refused_push_counts_as_a_failure_not_a_wait() {
+    // A held lock must back the sync off like any failure, or a refused push is repeated every minute.
+    let rig = rig();
+    rig.push_from_elsewhere();
+    rig.write("Brain/new.md", "a note");
+    // The commit step takes and frees the lock; the chat takes it right after, as the push is refused.
+    plain(rig.path(), &["add", "--", "Brain/"]);
+    plain(rig.path(), &["commit", "-m", SUBJECT, "--", "Brain/"]);
+    assert!(rig.state.try_acquire_commit_lock(&rig.key(), "sess-chat"));
+
+    let out = rig.sync(NOW);
+    assert!(matches!(out, Outcome::Failed { committed: false, why: Fail::Push(_) }), "{out:?}");
+    assert!(!rig.remote_log().contains(SUBJECT));
+}
+
+#[test]
+fn every_push_is_for_the_checked_out_branch_only() {
+    // The vault may carry `push.default = matching`, which would push every matching branch.
+    let src = include_str!("vault_commit.rs");
+    assert_eq!(src.matches("\"push\"], NET").count(), src.matches("\"push.default=upstream\", \"push\"], NET").count());
 }
 
 #[test]

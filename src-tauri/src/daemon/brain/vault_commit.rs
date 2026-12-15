@@ -13,8 +13,10 @@
 //!   other key would guard nothing.
 //! - **The push runs after the lock is released**, with no prompt of any kind (`GIT_TERMINAL_PROMPT=0`,
 //!   `GCM_INTERACTIVE=never`), a timeout and no console window.
-//! - **A rejected push rebases only a clean tracked tree.** A chat's staged or modified file is never stashed, rebased
-//!   over or reset: the push waits, and a conflicting rebase is aborted.
+//! - **A rejected push merges the remote's commits in, and only into a clean tracked tree.** A chat's staged or
+//!   modified file is never stashed, merged over or reset: the push waits. A merge and not a rebase because
+//!   `rebase --abort` is a hard reset that would eat an edit made while it ran; a conflicting merge is aborted with
+//!   `merge --abort`, which keeps changes the merge did not touch.
 //! - **A push is made only when a `DATA: brain notes` commit is unpushed.** The daemon never pushes the vault for the
 //!   chats' commits alone.
 
@@ -22,7 +24,7 @@ use crate::daemon::state::DaemonState;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -33,6 +35,8 @@ pub const SETTING_KEY: &str = "brainVaultSync";
 pub(crate) const HOLDER: &str = "daemon:brain-commit";
 /// The subject of every commit this module makes; it is also how an unpushed one of ours is recognised.
 pub(crate) const SUBJECT: &str = "DATA: brain notes";
+/// The message of the merge that brings the remote's commits in after a refused push.
+const MERGE_SUBJECT: &str = "DATA: merge the remote's vault commits";
 const BRAIN_DIR: &str = "Brain";
 /// A note written this recently may still be mid-write (the brain makes several per review), so it waits.
 const QUIET: Duration = Duration::from_secs(2 * 60);
@@ -90,7 +94,7 @@ fn run(mut cmd: Command, timeout: Duration) -> Option<GitOut> {
             Ok(Some(s)) => break Some(s),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             _ => {
-                let _ = child.kill();
+                kill_tree(&mut child);
                 let _ = child.wait();
                 break None;
             }
@@ -100,6 +104,19 @@ fn run(mut cmd: Command, timeout: Duration) -> Option<GitOut> {
     let (out, err) = (so.join().ok()?, se.join().ok()?);
     let status = status?;
     Some(GitOut { ok: status.success(), out: String::from_utf8_lossy(&out).into_owned(), err: String::from_utf8_lossy(&err).into_owned() })
+}
+
+/// Stops a timed-out git and what it started. On Windows `Child::kill` ends only `git.exe`, and a hung push leaves
+/// `git-remote-https` or a hook's shell behind, which can keep the index locked for every chat's commit.
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/PID", &child.id().to_string(), "/T", "/F"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        crate::util::process::hide_console(&mut cmd);
+        let _ = cmd.status();
+    }
+    let _ = child.kill();
 }
 
 fn git(vault: &Path, args: &[&str], timeout: Duration) -> Option<GitOut> {
@@ -157,8 +174,8 @@ pub(crate) enum Fail {
     Commit(String),
     /// The push was refused and the tracked tree has changes, so nothing was rebased.
     RejectedDirty,
-    /// The push was refused and the rebase could not be done (a conflict, a merge commit); it was aborted.
-    RejectedNoRebase(String),
+    /// The push was refused and the merge of the remote's commits could not be done (a conflict); it was aborted.
+    RejectedNoMerge(String),
     /// Any other push or fetch failure (offline, no access, timeout).
     Push(String),
 }
@@ -252,38 +269,49 @@ fn tail(text: &str) -> String {
     t.chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect()
 }
 
-/// A push git refused because the remote moved: bring the remote's commits under ours, only when that cannot touch
-/// anybody's uncommitted work, and push once more.
+/// The absolute git dir of the vault, None when git cannot say.
+fn git_dir_of(vault: &Path) -> Option<PathBuf> {
+    git(vault, &["rev-parse", "--absolute-git-dir"], QUICK).filter(|o| o.ok).map(|o| PathBuf::from(o.out.trim()))
+}
+
+/// A push git refused because the remote moved: bring the remote's commits in with a MERGE, only when the tracked tree
+/// is clean, and push once more.
+///
+/// A merge and not a rebase on purpose: `git rebase --abort` is a hard reset, so an edit a chat or a brain hook makes
+/// to a tracked note while the rebase runs would be thrown away by the abort. `git merge --abort` is
+/// `reset --merge`, which keeps working-tree changes the merge did not touch, and git itself refuses a merge that
+/// would overwrite a locally modified file.
 fn recover_rejected(vault: &Path, locks: &dyn Locks, key: &str, committed: bool) -> Outcome {
     let failed = |why| Outcome::Failed { committed, why };
+    // Fetched before the lock is taken: a slow network must not hold up the chats' commits.
+    match git(vault, &["fetch"], NET) {
+        Some(o) if o.ok => {}
+        Some(o) => return failed(Fail::Push(tail(&o.err))),
+        None => return failed(Fail::Push("git fetch did not finish".into())),
+    }
     {
-        let Some(_held) = hold(locks, key) else { return Outcome::Busy };
+        // Not `Busy`: a busy lock after a network push has to count as a failure, or a held lock turns into one
+        // refused push a minute.
+        let Some(_held) = hold(locks, key) else { return failed(Fail::Push("a chat holds the commit lock".into())) };
         // Staged and modified tracked files both count: a chat may be half way through staging.
         match git(vault, &["status", "--porcelain=v1", "--untracked-files=no"], QUICK) {
             Some(o) if o.ok && o.out.trim().is_empty() => {}
             Some(o) if o.ok => return failed(Fail::RejectedDirty),
             _ => return failed(Fail::Push("git status failed".into())),
         }
-        match git(vault, &["fetch"], NET) {
-            Some(o) if o.ok => {}
-            Some(o) => return failed(Fail::Push(tail(&o.err))),
-            None => return failed(Fail::Push("git fetch did not finish".into())),
-        }
-        // A rebase would flatten a merge commit.
-        match git(vault, &["rev-list", "--merges", "@{u}..HEAD"], QUICK) {
-            Some(o) if o.ok && o.out.trim().is_empty() => {}
-            _ => return failed(Fail::RejectedNoRebase("local merge commits".into())),
-        }
-        match git(vault, &["-c", "rebase.autoStash=false", "rebase", "@{u}"], NET) {
+        match git(vault, &["merge", "--no-edit", "-m", MERGE_SUBJECT, "@{u}"], NET) {
             Some(o) if o.ok => {}
             other => {
-                let _ = git(vault, &["rebase", "--abort"], QUICK);
-                return failed(Fail::RejectedNoRebase(other.map(|o| tail(&o.err)).unwrap_or_else(|| "timed out".into())));
+                // Only a merge that really stopped half way has anything to abort.
+                if git_dir_of(vault).is_some_and(|d| d.join("MERGE_HEAD").exists()) {
+                    let _ = git(vault, &["merge", "--abort"], QUICK);
+                }
+                return failed(Fail::RejectedNoMerge(other.map(|o| tail(&format!("{}{}", o.err, o.out))).unwrap_or_else(|| "timed out".into())));
             }
         }
     }
     // The lock is free again before the network is used.
-    match git(vault, &["push"], NET) {
+    match git(vault, &["-c", "push.default=upstream", "push"], NET) {
         Some(o) if o.ok => Outcome::Done { committed, pushed: true },
         Some(o) => failed(Fail::Push(tail(&o.err))),
         None => failed(Fail::Push("git push did not finish".into())),
@@ -297,7 +325,7 @@ pub(crate) fn sync(vault: &Path, locks: &dyn Locks, key: &str, quiet: Duration) 
     if !vault.join(".git").exists() || !vault.join(BRAIN_DIR).is_dir() {
         return Outcome::Skipped("the vault is not a git repo with a Brain folder");
     }
-    let Some(git_dir) = git(vault, &["rev-parse", "--absolute-git-dir"], QUICK).filter(|o| o.ok).map(|o| PathBuf::from(o.out.trim())) else {
+    let Some(git_dir) = git_dir_of(vault) else {
         return Outcome::Skipped("git cannot say where the vault's git dir is");
     };
     if mid_operation(&git_dir) {
@@ -327,7 +355,8 @@ pub(crate) fn sync(vault: &Path, locks: &dyn Locks, key: &str, quiet: Duration) 
     if !ours_unpushed(vault) {
         return if committed { Outcome::Done { committed, pushed: false } } else { Outcome::Idle };
     }
-    match git(vault, &["push"], NET) {
+    // `push.default=upstream`: only the checked-out branch, to its upstream, whatever the vault's own setting says.
+    match git(vault, &["-c", "push.default=upstream", "push"], NET) {
         Some(o) if o.ok => Outcome::Done { committed, pushed: true },
         Some(o) if rejected(&o.err) => recover_rejected(vault, locks, key, committed),
         Some(o) => Outcome::Failed { committed, why: Fail::Push(tail(&o.err)) },
@@ -365,7 +394,31 @@ fn note(outcome: &Outcome) {
             log::info!("brain vault sync: committed={committed} pushed={pushed}");
         }
         Outcome::Idle => *b = (0, None),
-        Outcome::Waiting | Outcome::Busy | Outcome::Skipped(_) => {}
+        Outcome::Waiting => {}
+        Outcome::Busy | Outcome::Skipped(_) => {}
+    }
+    drop(b);
+    note_stall(outcome);
+}
+
+/// Ticks in a row that could neither commit nor skip for a plain reason (a lock a chat holds, an index another process
+/// holds, a merge or rebase left open). A stuck repo stays quiet otherwise: the sync does nothing every minute.
+static STALLED: AtomicU32 = AtomicU32::new(0);
+const STALLS_BEFORE_WARNING: u32 = 5;
+
+fn note_stall(outcome: &Outcome) {
+    let stalled = match outcome {
+        Outcome::Busy => Some("a lock or the index is held".to_string()),
+        Outcome::Skipped(why) => Some((*why).to_string()),
+        _ => None,
+    };
+    let Some(why) = stalled else {
+        STALLED.store(0, Ordering::Relaxed);
+        return;
+    };
+    // `==`: one WARN per stall, not one a minute.
+    if STALLED.fetch_add(1, Ordering::Relaxed) + 1 == STALLS_BEFORE_WARNING {
+        log::warn!("brain vault sync: stalled for {STALLS_BEFORE_WARNING} ticks in a row: {why}");
     }
 }
 
