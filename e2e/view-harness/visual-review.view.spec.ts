@@ -60,7 +60,7 @@ if (TARGET) {
           const result = (await def.run(page, viewport)) ?? {};
           // Let a transition that the state just started finish: a half-slid picture would be the harness's, not the app's.
           // A mid-swipe state is the exception, where the held position is the point, so it never waits long.
-          await page.waitForTimeout(result.release ? 150 : 400);
+          if (!def.immediate) await page.waitForTimeout(result.release ? 150 : 400);
           const label = `vr-${scene.name}-${viewport}-${state}`;
           const entries: Entry[] = [];
           const { width, height } = await size(page);
@@ -70,6 +70,11 @@ if (TARGET) {
             entries.push({
               file: await capture(result.crop, `${label}-card`), scene: scene.name, viewport, state, kind: "crop",
               description: `${def.description} (close crop of the card)`, width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0),
+            });
+          }
+          if (result.frames) {
+            await result.frames(async (suffix, what) => {
+              entries.push({ file: await capture(page, `${label}-${suffix}`), scene: scene.name, viewport, state: `${state}/${suffix}`, kind: "page", description: `${def.description}: ${what}`, width, height });
             });
           }
           if (result.release) await result.release();

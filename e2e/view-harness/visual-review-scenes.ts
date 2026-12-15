@@ -19,6 +19,9 @@ export interface StateResult {
   crop?: Locator;
   /** Runs after the pictures, e.g. lifts the finger that a mid-swipe state is still holding down. */
   release?: () => Promise<void>;
+  /** More pictures of the same state, taken in order after the first: `snap(suffix, what)` photographs the page now.
+   *  For a state that is about how the page changes over time (a project switch), not one frame. */
+  frames?: (snap: (suffix: string, what: string) => Promise<void>) => Promise<void>;
 }
 
 export interface SceneState {
@@ -26,6 +29,8 @@ export interface SceneState {
   viewports: Viewport[];
   /** Mounts what the state needs, then drives it. Always starts on a fresh page. */
   run(page: Page, viewport: Viewport): Promise<StateResult | void>;
+  /** Photograph at once, without the short wait that lets a started transition finish (the first frames of a switch). */
+  immediate?: boolean;
 }
 
 export interface Scene {
@@ -89,55 +94,239 @@ const LEGACY_MARKS = {
   recaps: [],
 };
 
-async function openFeedDesktop(page: Page, legacy: boolean): Promise<void> {
+interface OpenOpts {
+  /** The stored marks predate the topic cards: only the legacy `read` map. */
+  legacy?: boolean;
+  /** What the chat said; the default is the four-card fixture. */
+  history?: unknown[];
+  /** Topics Joe already cleared (the daemon's `dismissed` map) and the legacy cards it holds under `recaps`. */
+  dismissed?: Record<string, number>;
+  recaps?: unknown[];
+  /** What the phone's static rpc mock answers a Feed save with (a swipe's dismiss or pin). */
+  feedMark?: unknown;
+  /** False for a Feed that has no card to wait for (an empty one). */
+  rows?: boolean;
+}
+
+const pageOf = (history: unknown[]) => ({ events: history, oldest_seq: 0, newest_seq: history.length, has_more: false });
+
+async function openFeedDesktop(page: Page, o: OpenOpts): Promise<void> {
   await page.setViewportSize(VIEWPORTS.desktop);
-  await mountView(page, { view: "sessions", chatView: "dashboard", invoke: legacy ? { ...FEED_INVOKE, answers_state: LEGACY_MARKS } : FEED_INVOKE });
-  if (!legacy) await installFeedMarks(page, {});
+  const invoke: InvokeMap = { ...FEED_INVOKE, ...(o.history ? { load_history_page: pageOf(o.history) } : {}), ...(o.legacy ? { answers_state: LEGACY_MARKS } : {}) };
+  await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
+  if (!o.legacy) await installFeedMarks(page, { dismissed: o.dismissed ?? {}, recaps: o.recaps });
   await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  // The dashboard may draw no Feed zone at all when nothing is in it, so wait for the dashboard, not the Feed.
+  if (o.rows === false) { await page.locator("#session-pane .cdash").waitFor(); await page.waitForTimeout(600); return; }
   await page.locator("#session-pane .cdash .cdash-feed .fd-row[data-fd-key]").first().waitFor();
 }
 
-async function openFeedPhone(page: Page, legacy: boolean): Promise<void> {
+const PHONE_MAIN = { list_instances: [MAIN], get_active_sessions: [MAIN], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null };
+const phoneMarks = (o: OpenOpts) => (o.legacy
+  ? LEGACY_MARKS
+  : { read: {}, threads: {}, questions: [], dismissed: o.dismissed ?? {}, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: {}, recaps: o.recaps ?? [] });
+
+async function openFeedPhone(page: Page, o: OpenOpts): Promise<void> {
   await page.setViewportSize(VIEWPORTS.phone);
   // A main chat: the phone draws it as two swipe pages, the Feed on the first of them.
   await mountViewPhone(page, {
     view: "sessions",
-    invoke: {
-      ...FEED_INVOKE,
-      list_instances: [MAIN], get_active_sessions: [MAIN], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
-      answers_state: legacy ? LEGACY_MARKS : { read: {}, threads: {}, questions: [], dismissed: {}, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: {}, recaps: [] },
-      feed_context: { started_by: null, earlier: [], has_more: false },
-    },
+    invoke: { ...FEED_INVOKE, ...PHONE_MAIN, ...(o.history ? { load_history_page: pageOf(o.history) } : {}), answers_state: phoneMarks(o),
+      // The phone's rpc mock is static: this is what saving a swipe's dismiss or pin answers, so a committed swipe saves instead of "Could not save".
+      feed_mark: o.feedMark ?? { dismissed: {}, restored: {} },
+      feed_context: { started_by: null, earlier: [], has_more: false } },
   });
   await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+  if (o.rows === false) { await page.locator("#session-pane .session-composer").waitFor(); await page.waitForTimeout(600); return; }
   await page.locator("#session-pane .cdash-left .fd-row[data-fd-key]").first().waitFor();
 }
 
-const open = (page: Page, viewport: Viewport, legacy = false) => (viewport === "phone" ? openFeedPhone(page, legacy) : openFeedDesktop(page, legacy));
+const open = (page: Page, viewport: Viewport, o: OpenOpts | boolean = {}) => {
+  const opts = typeof o === "boolean" ? { legacy: o } : o;
+  return viewport === "phone" ? openFeedPhone(page, opts) : openFeedDesktop(page, opts);
+};
 const phoneCard = (page: Page, text: string) => page.locator("#session-pane .cdash-left .fd-row", { has: page.locator(".fd-verdict", { hasText: text }) });
 const deskCard = (page: Page, text: string) => page.locator("#session-pane .cdash .cdash-feed .fd-row", { has: page.locator(".fd-verdict", { hasText: text }) });
+const feedOf = (page: Page, viewport: Viewport) => page.locator(viewport === "phone" ? "#session-pane .cdash-left .cdash-feed" : "#session-pane .cdash .cdash-feed");
 
-/** Holds a finger mid-swipe on the "Trello is in" card, `dx` px from its 80% (left) or 20% (right) point. */
-function swipeState(dir: "left" | "right", released: boolean): SceneState {
+/** Drags a finger on the "Trello is in" card from `from` (a share of its width) by `share` of its width (negative =
+ *  left), real touch events. Held down for the picture, or lifted first and left to settle. */
+function swipeState(share: number, released: boolean, description: string): SceneState {
   return {
-    description: `${released ? "Finger lifted after" : "Finger held in the middle of"} a ${dir} swipe on a card (real touch events)`,
+    description,
     viewports: ["phone"],
     async run(page, viewport) {
-      await open(page, viewport);
+      await open(page, viewport, { feedMark: share < 0 ? { dismissed: { t3: NOW }, restored: {} } : { pinned: { t3: NOW }, dismissed: {}, restored: {} } });
       const row = phoneCard(page, "Trello is in");
       await row.scrollIntoViewIfNeeded();
       const box = (await row.boundingBox())!;
       const y = Math.round(box.y + box.height / 2);
-      const from = Math.round(box.x + box.width * (dir === "left" ? 0.8 : 0.2));
-      const lift = await holdFinger(page, from, from + (dir === "left" ? -90 : 90), y, 12, 30);
+      const from = Math.round(box.x + box.width * (share < 0 ? 0.92 : 0.08));
+      const lift = await holdFinger(page, from, from + Math.round(box.width * share), y, 12, 30);
       const item = row.locator("xpath=..");
       if (!released) return { crop: item, release: lift };
       await lift();
       await page.waitForTimeout(500);
-      return { crop: item };
+      // Past the threshold the swipe's action is done (a dismissed card is gone), so there is no card left to crop.
+      return (await item.count()) === 0 ? {} : { crop: item };
     },
   };
 }
+
+const sideName = (share: number) => (share < 0 ? "left" : "right");
+function swipeAt(share: number, released: boolean): [string, SceneState] {
+  const pct = Math.round(Math.abs(share) * 100);
+  const dir = sideName(share);
+  const name = released ? `swipe-${dir}-released-${pct}` : `swipe-${dir}-${pct}`;
+  const what = released
+    ? `Finger lifted after dragging a card ${pct}% of its width to the ${dir} (the card commits when it would rest past 55% of its width)`
+    : `Finger still down, a card dragged ${pct}% of its width to the ${dir}`;
+  return [name, swipeState(share, released, `${what} (real touch events)`)];
+}
+
+// ---- History and project switch fixtures -----------------------------------------------------------------------
+
+/** Twenty-five cleared topics, as legacy cards the daemon holds under `recaps`, each already dismissed. */
+const LEGACY_CARDS = Array.from({ length: 25 }, (_, i) => ({
+  key: `lg-${i}`, at: NOW - (i + 1) * 3_600_000, title: `Cleared topic ${i + 1}`, line: `What topic ${i + 1} said.`, urgent: false, settled: false, covers: [], sources: [],
+}));
+const LEGACY_DISMISSED = Object.fromEntries(LEGACY_CARDS.map((c) => [c.key, NOW - 1000]));
+const HIST_OPTS: OpenOpts = { history: [], dismissed: LEGACY_DISMISSED, recaps: LEGACY_CARDS, rows: false };
+
+/** The nearest scrolling ancestor of the Feed, scrolled to its end the way a thumb or a wheel does. */
+const scrollToEnd = (page: Page, viewport: Viewport) => feedOf(page, viewport).evaluate((el) => {
+  for (let p: HTMLElement | null = el.parentElement; p; p = p.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) { p.scrollTop = p.scrollHeight; return; }
+  }
+  window.scrollTo(0, document.body.scrollHeight);
+});
+
+async function openHistory(page: Page, viewport: Viewport): Promise<void> {
+  await open(page, viewport, HIST_OPTS);
+  const tab = feedOf(page, viewport).locator('.fd-tab[data-tab="history"]');
+  await (viewport === "phone" ? tab.tap() : tab.click());
+  await feedOf(page, viewport).locator(".fd-hl").first().waitFor();
+}
+
+/** History as `stage` 0 (first ten lines), 1 (after one scroll to the end: twenty) or 2 (the end: all 25). */
+function historyState(stage: 0 | 1 | 2, description: string): SceneState {
+  return {
+    description,
+    viewports: ["phone", "desktop"],
+    async run(page, viewport) {
+      await openHistory(page, viewport);
+      const lines = feedOf(page, viewport).locator(".fd-hl");
+      const want: number[] = [10, 20, 25];
+      for (let s = 1; s <= stage; s++) {
+        await scrollToEnd(page, viewport);
+        // A tall screen shows the quiet "Show 10 more" button instead of an end to scroll to; tap it then.
+        await page.waitForTimeout(500);
+        if ((await lines.count()) < want[s]!) {
+          await feedOf(page, viewport).locator('.fd-item:not(.is-leaving) [data-act="hl-more"]').click();
+        }
+        await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel as string).length >= (n as number), ["#session-pane .fd-hl", want[s]!]);
+        await page.waitForTimeout(450);
+      }
+      await scrollToEnd(page, viewport);
+      await page.waitForTimeout(200);
+    },
+  };
+}
+
+const CLEARED_HISTORY = (() => {
+  let k = 0;
+  const t = (tool_name: string, input: Record<string, unknown>, at: number) => tool(tool_name, input, at, `sw${++k}`);
+  return [
+    user("is the board id stored per project?", NOW - 600_000),
+    ...t(SEND, { kind: "answer", verdict: "Yes, per project", text: "Each project keeps its own **board id**." }, NOW - 590_000),
+    ...t(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal." }, NOW - 380_000),
+    ...t(SEND, { kind: "blocker", verdict: "Stuck on auth", tone: "bad", text: "No token for the board." }, NOW - 60_000),
+  ];
+})();
+/** The first two topics are cleared; the keys are the tool-use ids the topics are keyed by (sw1 is the answer). */
+const CLEARED_MARKS = { sw1: NOW - 5_000, sw2: NOW - 4_000 };
+
+/** A project switch with two cleared topics waiting in the chat that opens: Alpha is open, the daemon then takes
+ *  2.2 s to answer for Beta, and the page is photographed at several instants from the click on. */
+const SWITCH_FRAMES = [0, 250, 700, 1300, 1900];
+function switchState(): SceneState {
+  return {
+    description: `Switching to another chat with two cleared cards while the daemon is slow (2.2 s): the page right after the click, then at about ${SWITCH_FRAMES.slice(1).join(", ")} ms, then settled`,
+    viewports: ["phone", "desktop"],
+    immediate: true,
+    async run(page, viewport) {
+      const A = sessionInstance({ session_id: "s-alpha", name: "Alpha", pid: 101, cwd: "C:/Projects/alpha" });
+      const B = sessionInstance({ session_id: "s-beta", name: "Beta", pid: 102, cwd: "C:/Projects/beta" });
+      let slow = false;
+      if (viewport === "desktop") {
+        await page.setViewportSize(VIEWPORTS.desktop);
+        await mountView(page, {
+          view: "sessions", chatView: "dashboard",
+          invoke: { ...FEED_INVOKE, list_instances: [A, B], get_active_sessions: [A, B], load_history_page: pageOf(CLEARED_HISTORY) },
+        });
+        await installFeedMarks(page, { dismissed: CLEARED_MARKS });
+        await page.evaluate(() => {
+          const w = window as unknown as { __TAURI__: { core: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } }; __slow: boolean };
+          w.__slow = false;
+          const orig = w.__TAURI__.core.invoke;
+          w.__TAURI__.core.invoke = (cmd, args) => (cmd === "answers_state" && w.__slow ? new Promise((res) => setTimeout(() => res(orig(cmd, args)), 2200)) : orig(cmd, args));
+        });
+        await page.locator('#sessions-list li[data-session-id="s-alpha"]').click();
+        await page.locator("#session-pane .cdash .cdash-feed .fd-row").first().waitFor();
+        await page.evaluate(() => { (window as unknown as { __slow: boolean }).__slow = true; });
+        await page.locator('#sessions-list li[data-session-id="s-beta"]').click();
+      } else {
+        const MAIN_A = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+        const OTHER = sessionInstance({ session_id: "other", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+        await page.setViewportSize(VIEWPORTS.phone);
+        await mountViewPhone(page, {
+          view: "sessions",
+          invoke: {
+            ...FEED_INVOKE, ...PHONE_MAIN, list_instances: [MAIN_A, OTHER], get_active_sessions: [MAIN_A, OTHER], list_subchats_on: ["main", "other"],
+            answers_state: { read: {}, threads: {}, questions: [], dismissed: CLEARED_MARKS, restored: {} },
+            load_history_page: pageOf(CLEARED_HISTORY),
+          },
+        });
+        await page.route("**/api/rpc", async (route) => {
+          const body = route.request().postDataJSON() as { method: string };
+          if (slow && body.method === "answers_state") await new Promise((res) => setTimeout(res, 2200));
+          await route.fallback();
+        });
+        await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+        await page.locator("#session-pane .cdash-left .fd-row").first().waitFor();
+        slow = true;
+        await page.locator("#sessions-list li[data-heads-fan]:not(.row-exiting)").tap();
+        await page.locator('#sessions-list li[data-session-id="other"]:not(.row-exiting)').tap();
+      }
+      return {
+        frames: async (snap) => {
+          let last = 0;
+          for (const [i, at] of SWITCH_FRAMES.entries()) {
+            if (at > last) await page.waitForTimeout(at - last);
+            last = at;
+            await snap(`frame-${i + 1}`, `about ${at} ms after the click, the daemon still silent`);
+          }
+          await page.waitForTimeout(2600);
+          await snap("settled", "after the daemon answered: only the one standing card");
+        },
+      };
+    },
+  };
+}
+
+// ---- Feed fixtures: very long title, empty --------------------------------------------------------------------
+
+const LONG_WORD = "https://example.com/a/very/long/path/that/never/breaks/because/it/has/no/spaces/and/keeps/going/and/going/index.html?query=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const LONG_HISTORY = [
+  user("what is blocking the release?", NOW - 900_000),
+  ...tool(SEND, { kind: "answer", verdict: "Yes", text: "Short one next to it." }, NOW - 500_000, "lg2"),
+  ...tool(SEND, {
+    kind: "blocker", tone: "bad",
+    verdict: "Stuck on the macOS publish step because the notarization service rejected the signed build twice in a row and the retry window has closed",
+    text: `The notarization log says the bundle has an unsigned helper binary. Full log: ${LONG_WORD}. Every retry hits the same wall, so nothing can ship until the helper is signed or dropped from the bundle.`,
+    done: ["Windows build published", "Checked the entitlements file against the last working release, no difference found"],
+  }, NOW - 60_000, "lg1"),
+];
 
 const FEED: Scene = {
   name: "feed",
@@ -187,10 +376,38 @@ const FEED: Scene = {
         return { crop: row, release: async () => { await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); } };
       },
     },
-    "swipe-left": swipeState("left", false),
-    "swipe-right": swipeState("right", false),
-    "swipe-left-released": swipeState("left", true),
-    "swipe-right-released": swipeState("right", true),
+    ...Object.fromEntries([-0.25, -0.6, 0.25, 0.6].map((x) => swipeAt(x, false))),
+    ...Object.fromEntries([-0.25, -0.6, -0.75, 0.25, 0.6, 0.75].map((x) => swipeAt(x, true))),
+    "pressed-mouse": {
+      description: "The mouse button held down on a card, not released (pressed state on desktop)",
+      viewports: ["desktop"],
+      async run(page, viewport) {
+        await open(page, viewport);
+        const card = deskCard(page, "Trello is in");
+        const box = (await card.boundingBox())!;
+        await page.mouse.move(box.x + 160, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.waitForTimeout(250);
+        return { crop: card, release: async () => { await page.mouse.up(); } };
+      },
+    },
+    "history-first-page": historyState(0, "History tab with 25 cleared topics: the first page, ten lines and the quiet \"Show 10 more\""),
+    "history-after-scroll": historyState(1, "History after one scroll to the end of the list: twenty lines"),
+    "history-end": historyState(2, "History scrolled to its very end: all 25 lines and the end hint"),
+    "project-switch": switchState(),
+    "long-title": {
+      description: "A card with a very long title, a long unbroken link in its text and a next card beside it",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await open(page, viewport, { history: LONG_HISTORY });
+        return { crop: (viewport === "phone" ? page.locator("#session-pane .cdash-left .fd-row") : page.locator("#session-pane .cdash .cdash-feed .fd-row")).first() };
+      },
+    },
+    empty: {
+      description: "A chat with nothing in its Feed",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) { await open(page, viewport, { history: [], rows: false }); },
+    },
   },
 };
 
