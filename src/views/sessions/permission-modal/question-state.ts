@@ -5,6 +5,7 @@
 // active-session.ts) keep working unchanged.
 
 import { renderMarkdown } from "../../../shared/chat/chat-transforms";
+import { localImagePaths } from "./option-preview-images";
 import { BADGES, DOMAINS } from "./types";
 import type { Answers, OptionBadge, Question, QuestionDomain, QuestionDraft, Selection } from "./types";
 
@@ -98,12 +99,34 @@ export function withOptionNote(label: string, note: string | undefined): string 
   return text ? `${label} (note: ${text})` : label;
 }
 
+/** A line of the question text that is only an <img> of a local raster picture. The
+ *  question text is markdown and escapes the tag, so the asker's picture would read as
+ *  the tag's own characters (Joe, 2026-12-15). The daemon refuses such a call, but a
+ *  card already queued, or a question from a build without the check, still arrives
+ *  with the line. Same file rules as a preview: only what `localImagePaths` accepts. */
+function pictureLines(question: string): string[] {
+  return question.split("\n").map((l) => l.trim()).filter((l) => /^<img\b[^>]*>$/i.test(l) && localImagePaths([l]).length === 1);
+}
+
+/** The question text without its lone local-picture lines (see `pictureLines`). */
+export function withoutPictureLines(question: string): string {
+  const pics = new Set(pictureLines(question));
+  if (!pics.size) return question;
+  return question.split("\n").filter((l) => !pics.has(l.trim())).join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+/** The picture a question's text carried as a bare <img> line: the card's own picture
+ *  when the question names no `preview` of its own. */
+function liftedPicture(question: string): string | undefined {
+  return pictureLines(question)[0];
+}
+
 /** Splits a body into context + the final "?"-terminated ask (cut at the
  *  nearest paragraph/sentence break before it), so the card can dim the
  *  former and highlight the latter. No "?", or a negligible context, falls
  *  back to {context: "", ask: whole string} - keeps terse questions as-is. */
 export function splitAsk(question: string): { context: string; ask: string } {
-  const trimmed = question.trim();
+  const trimmed = withoutPictureLines(question).trim();
   const lastQ = trimmed.lastIndexOf("?");
   if (lastQ === -1) return { context: "", ask: trimmed };
   const beforeAsk = trimmed.slice(0, lastQ);
@@ -121,7 +144,7 @@ export function splitAsk(question: string): { context: string; ask: string } {
  *  a clear final ask) a dimmed context block above a highlighted ask line. */
 export function questionTextHtml(question: string): string {
   const { context, ask } = splitAsk(question);
-  if (!context) return `<div class="prompt-q__text">${renderMarkdown(question)}</div>`;
+  if (!context) return `<div class="prompt-q__text">${renderMarkdown(ask)}</div>`;
   return `
     <div class="prompt-q__context">${renderMarkdown(context)}</div>
     <div class="prompt-q__ask"><i class="ph ph-arrow-bend-down-right"></i>${renderMarkdown(ask)}</div>
@@ -188,7 +211,7 @@ export function extractQuestions(input: unknown): Question[] | null {
       domain: DOMAINS.has(q.domain as string) ? (q.domain as QuestionDomain) : undefined,
       multiSelect: q.multiSelect === true,
       ordered: q.ordered === true ? true : undefined,
-      preview: isPreviewHtml(q.preview) ? q.preview : undefined,
+      preview: isPreviewHtml(q.preview) ? q.preview : liftedPicture(q.question),
       options: Array.isArray(q.options)
         ? (q.options as unknown[]).flatMap((o) => {
             if (!o || typeof o !== "object") return [];

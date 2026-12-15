@@ -5,6 +5,8 @@
 //! question needs a `preview` on at least one option or on the question, and no
 //! `preview` anywhere may be only text (`preview_kind`).
 
+use once_cell::sync::Lazy;
+use regex::Regex;
 use serde_json::Value;
 
 use super::preview_kind::is_text_only;
@@ -215,6 +217,50 @@ fn ordered_problems(q: &Value, n: usize) -> Vec<String> {
     out
 }
 
+/// An HTML tag a model writes into markdown text. The card escapes it, so the
+/// reader sees the tag as words (Joe, 2026-12-15: a card ended in a literal
+/// `<img src="file:///...">`). Only tags that draw or lay something out are listed,
+/// so `Vec<String>` or `<T>` in prose is never refused.
+static HTML_IN_TEXT: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"(?i)</?(?:img|svg|picture|video|iframe|canvas|div|span|table|thead|tbody|tr|td|th|p|br|a|button|input|style|script|h[1-6]|ul|ol|li|section|figure|center|font|b|i|u|em|strong|pre|kbd|details|summary)\b[^<>]*>",
+    )
+    .unwrap()
+});
+static CODE_FENCE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?s)(```|~~~).*?(?:```|~~~|\z)").unwrap());
+static CODE_SPAN: Lazy<Regex> = Lazy::new(|| Regex::new(r"`[^`\n]*`").unwrap());
+
+/// The raw HTML tag in `text` (outside code), cut to a readable length, or `None`.
+fn html_tag_in(text: &str) -> Option<String> {
+    let no_fences = CODE_FENCE.replace_all(text, "");
+    let prose = CODE_SPAN.replace_all(&no_fences, "");
+    let tag = HTML_IN_TEXT.find(&prose)?.as_str();
+    Some(if tag.chars().count() > 60 { format!("{}...>", tag.chars().take(56).collect::<String>()) } else { tag.to_string() })
+}
+
+/// The problem for one text field holding a raw HTML tag, worded as the fix.
+fn html_text_problem(field: &str, text: &str) -> Option<String> {
+    let tag = html_tag_in(text)?;
+    Some(format!(
+        "{field} contains the raw HTML tag {tag}, which the card shows as literal text. \
+A picture never goes in text: put it in the question's own `preview` field (an <img> of a screenshot there) and write the text as markdown"
+    ))
+}
+
+/// Every text field of one question the card renders as markdown.
+fn html_text_problems(q: &Value, n: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for key in ["question", "header"] {
+        out.extend(q.get(key).and_then(Value::as_str).and_then(|t| html_text_problem(&format!("question {n}: `{key}`"), t)));
+    }
+    for (oi, opt) in q.get("options").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        for key in ["label", "description"] {
+            out.extend(opt.get(key).and_then(Value::as_str).and_then(|t| html_text_problem(&format!("question {n} option {}: `{key}`", oi + 1), t)));
+        }
+    }
+    out
+}
+
 /// The `reply` text cap. Far past any answer a person reads on a card; it stops a
 /// pasted log from riding every pending-prompt snapshot.
 const MAX_REPLY_BYTES: usize = 64 * 1024;
@@ -239,6 +285,7 @@ pub fn normalize_reply(reply: &Value, questions: &Value) -> Result<Option<Value>
         Some(t) if !t.trim().is_empty() => {
             let has_preview = preview.and_then(Value::as_str).is_some_and(|p| !p.trim().is_empty());
             problems.extend(super::reply_shape::problems(t, questions, has_preview));
+            problems.extend(html_text_problem("reply: `text`", t));
         }
         _ => problems.push("reply: needs a non-empty `text` (markdown), or leave `reply` out".to_string()),
     }
@@ -277,6 +324,7 @@ pub fn normalize(questions: &Value) -> Result<Value, String> {
     let mut problems: Vec<String> = Vec::new();
     let mut preview_issues: Vec<String> = Vec::new();
     let mut question_preview_issues: Vec<String> = Vec::new();
+    let mut html_issues: Vec<String> = Vec::new();
     let mut out: Vec<Value> = Vec::with_capacity(items.len());
     for (qi, item) in items.iter().enumerate() {
         let mut q = item.clone();
@@ -319,13 +367,14 @@ pub fn normalize(questions: &Value) -> Result<Value, String> {
             }
         }
         problems.extend(ordered_problems(&q, n));
+        html_issues.extend(html_text_problems(&q, n));
         // After domain normalization, so "UX" is held to the ux rule too.
         question_preview_issues.extend(question_preview_problems(&q, n));
         preview_issues.extend(preview_problems(&q, n));
         out.push(q);
     }
 
-    if problems.is_empty() && preview_issues.is_empty() && question_preview_issues.is_empty() {
+    if problems.is_empty() && preview_issues.is_empty() && question_preview_issues.is_empty() && html_issues.is_empty() {
         return Ok(Value::Array(out));
     }
     let mut hints: Vec<&str> = Vec::new();
@@ -352,8 +401,15 @@ about wording leaves `domain` out - words are never a preview",
             "a question's own `preview` is optional: one HTML fragment (or <img> of a screenshot) showing what the question is about; leave it out when there is nothing to show",
         );
     }
+    if !html_issues.is_empty() {
+        hints.push(
+            "text fields are markdown and show an HTML tag as literal characters: a picture goes in the question's `preview` field \
+(<img src=\"file:///C:/path/x.png\"> of a screenshot saved inside the project), words go in the text",
+        );
+    }
     problems.extend(question_preview_issues);
     problems.extend(preview_issues);
+    problems.extend(html_issues);
     Err(format!(
         "{}. Nothing was shown to the user - {}. Fix the value(s) and call ask_user_question again.",
         problems.join("; "),
@@ -679,6 +735,37 @@ mod tests {
         assert_eq!(normalize(&q).unwrap(), q);
         let missing = json!([{"question": "Which label?", "domain": "ux", "options": [{"label": "Save"}]}]);
         assert!(normalize(&missing).unwrap_err().contains("about wording leaves `domain` out"));
+    }
+
+    /// Joe, 2026-12-15: a card ended in a literal `<img src="file:///...">` because the
+    /// asker wrote the tag into the question text, which the card escapes.
+    #[test]
+    fn an_html_tag_in_question_option_or_reply_text_is_refused_with_the_preview_field_named() {
+        let tag = r#"<img src="file:///C:/Users/x/.for_bepy/screenshots/1/shot.png">"#;
+        let in_question = json!([{"question": format!("**Built.**\n\n{tag}\n\nGood to merge?"), "options": [{"label": "Good"}]}]);
+        let err = normalize(&in_question).unwrap_err();
+        assert!(err.contains("question 1: `question` contains the raw HTML tag <img src="), "{err}");
+        assert!(err.contains("`preview` field"), "{err}");
+        assert!(err.contains("Nothing was shown to the user"), "{err}");
+        assert!(!err.contains("fixed enum tokens"), "{err}");
+
+        let in_option = json!([{"question": "Which?", "options": [{"label": "A", "description": format!("see {tag}")}]}]);
+        assert!(normalize(&in_option).unwrap_err().contains("question 1 option 1: `description` contains the raw HTML tag"));
+        let in_header = json!([{"question": "Which?", "header": "<b>Pick</b>"}]);
+        assert!(normalize(&in_header).unwrap_err().contains("question 1: `header` contains the raw HTML tag <b>"));
+
+        let reply = normalize_reply(&json!({"text": format!("**12 of 12 tests pass.**\n\n{tag}")}), &json!([{"question": "Push?"}])).unwrap_err();
+        assert!(reply.contains("reply: `text` contains the raw HTML tag"), "{reply}");
+    }
+
+    #[test]
+    fn code_and_generics_in_text_are_not_html_and_a_preview_may_hold_an_img() {
+        let fine = json!([{
+            "question": "Does `<img src=\"a.png\">` render in a `Vec<String>` field, or <T> in prose?\n\n```html\n<div>x</div>\n```\n\nShip it?",
+            "preview": "<img src=\"file:///C:/a/shot.png\">",
+            "options": [{"label": "Yes", "description": "Use a < b and c > d"}]
+        }]);
+        assert_eq!(normalize(&fine).unwrap(), fine);
     }
 
     fn yes_no(args: Value) -> Result<Option<Value>, String> {
