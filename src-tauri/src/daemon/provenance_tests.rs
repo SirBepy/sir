@@ -326,6 +326,34 @@ fn a_refused_send_of_a_held_items_words_leaves_the_held_announcement() {
     assert_eq!(read("pt-two-sends", "ok go").0, "typed");
 }
 
+/// Two daemon writes of one text are two announcements: with a single merged one, the
+/// second write would take Joe's pending announcement of the same words and read typed.
+#[test]
+fn two_equal_daemon_announcements_never_leave_the_second_write_to_joes_pending_words() {
+    announce("pt-two-daemon", "continue", "continue");
+    announce_source("pt-two-daemon", "continue", Source::Continue);
+    announce_source("pt-two-daemon", "continue", Source::Continue);
+    stamp("pt-two-daemon", "continue", "continue", false, None);
+    stamp("pt-two-daemon", "continue", "continue", false, None);
+    let t0 = Instant::now();
+    assert_eq!(lookup_at("pt-two-daemon", "continue", t0).source, "continue");
+    assert_eq!(lookup_at("pt-two-daemon", "continue", t0 + Duration::from_secs(1)).source, "continue");
+}
+
+/// A held item announcing the words of a send in flight takes them over: the send's
+/// guard must not withdraw the held item's announcement when that send is refused.
+#[test]
+fn a_held_item_announced_after_a_send_keeps_its_announcement_when_the_send_is_refused() {
+    use crate::types::chat::ContentBlock;
+    let blocks = vec![ContentBlock::Text { text: "ship the footer".into() }];
+    {
+        let _send = announce_scoped("pt-held-after", "ship the footer", "ship the footer");
+        announce_held("pt-held-after", &blocks);
+    }
+    stamp("pt-held-after", "ship the footer", "ship the footer", false, None);
+    assert_eq!(read("pt-held-after", "ship the footer").0, "typed");
+}
+
 /// Removing a held item withdraws what it announced, never a send's own announcement.
 #[test]
 fn removing_a_held_item_leaves_a_sends_announcement_of_the_same_words() {

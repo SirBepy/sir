@@ -164,11 +164,20 @@ impl Chat {
     fn push_announced(&mut self, a: Announced) -> Option<u64> {
         let joes = a.source.is_joes();
         self.announced.retain(|o| o.at.elapsed() < ttl(o.source));
-        if let Some(o) = self.announced.iter_mut().find(|o| o.written == a.written && o.source.is_joes() == joes) {
-            o.source = a.source;
-            o.typed = a.typed;
-            o.at = a.at;
-            return None;
+        // Only Joe's: two equal writes of the daemon's own are two announcements, or the
+        // second would find none and take Joe's pending one of the same words.
+        if joes {
+            if let Some(o) = self.announced.iter_mut().find(|o| o.written == a.written && o.source.is_joes()) {
+                o.source = a.source;
+                o.typed = a.typed;
+                o.at = a.at;
+                if o.scoped && !a.scoped {
+                    // A held item now announces these words too: no send's guard may withdraw them.
+                    o.scoped = false;
+                    o.id = a.id;
+                }
+                return None;
+            }
         }
         if self.announced.len() >= ANNOUNCED_MAX {
             self.announced.pop_front();
@@ -501,7 +510,13 @@ impl Drop for Stamped {
         let Some(ch) = b.chats.get_mut(&self.chat) else { return };
         ch.ledger.retain(|e| e.seq != self.seq);
         if let Some(a) = self.taken.take() {
-            ch.announced.push_front(a);
+            // Not over an equal announcement made while the write was in flight, and
+            // never past the cap.
+            let joes = a.source.is_joes();
+            let again = ch.announced.iter().any(|o| o.written == a.written && o.source.is_joes() == joes);
+            if !again && ch.announced.len() < ANNOUNCED_MAX {
+                ch.announced.push_front(a);
+            }
         }
     }
 }
