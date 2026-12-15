@@ -135,9 +135,9 @@ function browserList(choice: BrowserChoice, rows: BrowserRow[]): TemplateResult 
       : ""}
     <div class="kit-row">
       <span class="kit-row-label">Default browser</span>
-      <select id="chatDefaultsBrowserDefault" class="kit-select" .value=${defaultId(choice)}>
+      <cc-select id="chatDefaultsBrowserDefault" class="kit-select">
         ${options.map((o) => html`<option value=${o.id} ?selected=${o.id === defaultId(choice)}>${o.label}</option>`)}
-      </select>
+      </cc-select>
     </div>
   `;
 }
@@ -195,10 +195,10 @@ export function browserSectionTemplate(choice: BrowserChoice, state: BrowserStat
       })}
       <div class="kit-row">
         <span class="kit-row-label">Chats start on</span>
-        <select id="chatDefaultsBrowserMode" class="kit-select">
+        <cc-select id="chatDefaultsBrowserMode" class="kit-select">
           <option value="own" ?selected=${choice.mode === "own"}>Claude's own</option>
           <option value="mine" ?selected=${choice.mode === "mine"}>My browser</option>
-        </select>
+        </cc-select>
       </div>
       ${choice.mode === "mine" ? html`<div class="cd-mine">${minePart(choice, state)}</div>` : ownPart()}
     </div>

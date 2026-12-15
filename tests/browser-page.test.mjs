@@ -152,7 +152,7 @@ describe("My browser mode", () => {
     expect(subs).toEqual(["Connected · Brave Tecnomon", "Not connected · Brave Work"]);
     const select = root.querySelector("#chatDefaultsBrowserDefault");
     expect(select.value).toBe("brave/Profile 1");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Brave Tecnomon", "Brave Work"]);
+    expect([...select.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Brave Tecnomon", "Brave Work"]);
     expect(root.querySelector("#chatDefaultsBrowserBridge").textContent).toBe("1 connected");
     dispose();
   });
@@ -171,14 +171,14 @@ describe("My browser mode", () => {
     const { root, dispose } = await mountMine({ claudeBrowserMode: "mine", claudeBrowserMineApp: "brave" });
     const select = root.querySelector("#chatDefaultsBrowserDefault");
     expect(select.value).toBe("brave");
-    expect(select.selectedOptions[0].textContent).toBe("Brave, last one connected");
+    expect(select.querySelector("option[selected]").textContent).toBe("Brave, last one connected");
     dispose();
   });
 
   it("offers the three browsers while no profile has the extension yet", async () => {
     const { root, dispose } = await mountMine({ claudeBrowserMode: "mine" }, []);
     const select = root.querySelector("#chatDefaultsBrowserDefault");
-    expect([...select.options].map((o) => o.value)).toEqual(["chrome", "edge", "brave"]);
+    expect([...select.querySelectorAll("option")].map((o) => o.value)).toEqual(["chrome", "edge", "brave"]);
     change(select, "edge");
     await flush();
     await flush();

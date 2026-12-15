@@ -15,10 +15,10 @@ export function backgroundSection(): TemplateResult {
       ${toggleRow({ label: "Animated background", inputId: "backgroundFxEnabled", checked: false, tooltip: "A subtle moving background behind the app and your chats. Pure CSS, no extra CPU/GPU cost while idle." })}
       <div class="kit-row">
         <span class="kit-row-label">Style</span>
-        <select id="backgroundFxVariant">
+        <cc-select id="backgroundFxVariant">
           <option value="pattern">Pattern (stars)</option>
           <option value="gradient">Gradient (aurora)</option>
-        </select>
+        </cc-select>
       </div>
     </div>
   `;
@@ -26,7 +26,7 @@ export function backgroundSection(): TemplateResult {
 
 export function hydrateBackgroundFx(): void {
   const enabledEl = $("backgroundFxEnabled") as HTMLInputElement | null;
-  const variantEl = $("backgroundFxVariant") as HTMLSelectElement | null;
+  const variantEl = $("backgroundFxVariant") as HTMLElement & { value: string; disabled: boolean } | null;
   if (!enabledEl || !variantEl) return;
 
   const s = getSettings();

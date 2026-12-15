@@ -12,6 +12,7 @@ import { closeHostCard, modalCardSlot, presentHostCard } from "../../../../share
 import { bindModalCancel } from "../../../../shared/modal-cancel";
 import { ENDPOINT_PRESETS, PROVIDER_META, billedAsHtml, type ProviderId } from "../../../../shared/provider-meta";
 import { isValidEndpointModelId } from "../../../../shared/routing-rules";
+import "../../../../shared/cc-select/cc-select";
 import "../../../../shared/modal.css";
 import "../../../../shared/api-key-modal.css";
 import "../../../../shared/billing-chip.css";
@@ -172,7 +173,7 @@ export function openAddEndpointModal(preset: EndpointPreset): Promise<Account | 
       <div class="field"><label for="mpm-label">Name</label><input type="text" id="mpm-label" class="aikm-field" autocomplete="off" spellcheck="false" value="${escapeHtml(meta.label)}"></div>
       ${spec ? "" : `
       <div class="field"><label for="mpm-url">Base URL</label><input type="text" id="mpm-url" class="aikm-field" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/anthropic"></div>
-      <div class="field"><label for="mpm-auth">How the key is sent</label><select id="mpm-auth" class="kit-select">${AUTH_OPTIONS("bearer")}</select></div>
+      <div class="field"><label for="mpm-auth">How the key is sent</label><cc-select id="mpm-auth" class="kit-select">${AUTH_OPTIONS("bearer")}</cc-select></div>
       <div class="field"><label for="mpm-models">Model ids</label><input type="text" id="mpm-models" class="aikm-field" autocomplete="off" spellcheck="false" placeholder="comma separated, e.g. my-model-large, my-model-small"><div class="mp-modal-hint">Leave empty to type any id when you pick a model.</div></div>`}
       <p class="mp-modal-hint mp-preset-line" id="mpm-preset">${escapeHtml(presetLine(preset))}</p>
       ${KEY_FIELD}`,
@@ -184,7 +185,7 @@ export function openAddEndpointModal(preset: EndpointPreset): Promise<Account | 
       label: val(card, "mpm-label"),
       preset,
       baseUrl: spec ? spec.baseUrl : val(card, "mpm-url"),
-      authStyle: spec ? spec.authStyle : (field<HTMLSelectElement>(card, "mpm-auth").value as EndpointAuth),
+      authStyle: spec ? spec.authStyle : (field<HTMLElement & { value: string }>(card, "mpm-auth").value as EndpointAuth),
       models: spec ? [...spec.models] : checkedModels(card),
       apiKey: val(card, "mpm-key"),
     }),
@@ -206,14 +207,14 @@ export function openEditEndpointModal(account: Account): Promise<Account | null>
     bodyHtml: `
       <div class="field"><label for="mpm-label">Name</label><input type="text" id="mpm-label" class="aikm-field" autocomplete="off" spellcheck="false" value="${escapeHtml(account.label)}"></div>
       <div class="field"><label for="mpm-url">Base URL</label><input type="text" id="mpm-url" class="aikm-field" autocomplete="off" spellcheck="false" value="${escapeHtml(cfg?.base_url ?? "")}"></div>
-      <div class="field"><label for="mpm-auth">How the key is sent</label><select id="mpm-auth" class="kit-select">${AUTH_OPTIONS(cfg?.auth_style ?? "bearer")}</select></div>
+      <div class="field"><label for="mpm-auth">How the key is sent</label><cc-select id="mpm-auth" class="kit-select">${AUTH_OPTIONS(cfg?.auth_style ?? "bearer")}</cc-select></div>
       <div class="field"><label for="mpm-models">Model ids</label><input type="text" id="mpm-models" class="aikm-field" autocomplete="off" spellcheck="false" value="${escapeHtml((cfg?.models ?? []).join(", "))}"><div class="mp-modal-hint">Leave empty to type any id when you pick a model.</div></div>`,
     filled: (card) => val(card, "mpm-label").length > 0 && val(card, "mpm-url").length > 0,
     save: (card) => api.updateEndpointAccount({
       accountId: account.id,
       label: val(card, "mpm-label"),
       baseUrl: val(card, "mpm-url"),
-      authStyle: field<HTMLSelectElement>(card, "mpm-auth").value as EndpointAuth,
+      authStyle: field<HTMLElement & { value: string }>(card, "mpm-auth").value as EndpointAuth,
       models: checkedModels(card),
     }),
   });

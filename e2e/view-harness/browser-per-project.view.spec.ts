@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { ccValue } from "./cc-select-pick";
 import { capture, invokeCalls, mountView } from "./harness";
 
 // asserts: src/views/settings/subviews/browser/browser.ts, src/views/settings/subviews/browser/browser-section.ts, src/views/settings/subviews/browser/browser.css, src/views/sessions/project-dashboard/project-config/rows.ts, src/views/sessions/project-dashboard/project-config/project-settings.ts, src/views/sessions/project-dashboard/project-config/project-settings.css, src/views/sessions/project-dashboard/project-config/group-source.ts, src/shared/browsers.ts
@@ -70,7 +71,7 @@ test.describe("view-harness / browser per project", () => {
     await expect(page.locator(".cd-browser")).toHaveCount(2);
     await expect(page.locator(".cd-browser-sub").nth(1)).toHaveText("Connected · Brave Work");
     await expect(page.locator('[data-browser-name="brave/Profile 8"]')).toHaveValue("Brave Cinnamon");
-    await expect(page.locator("#chatDefaultsBrowserDefault")).toHaveValue("brave/Profile 1");
+    await expect.poll(() => ccValue(page.locator("#chatDefaultsBrowserDefault"))).toBe("brave/Profile 1");
     // The rows arrive with the app's motion and answer to hover and focus.
     expect(await style(page, ".cd-browser", "transition-duration")).toContain("0.2s");
     const resting = await style(page, ".cd-browser", "background-color");

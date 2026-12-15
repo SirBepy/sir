@@ -56,15 +56,15 @@ function template(models: string[], def: { model: string; effort: string }, chip
               <div class="kit-section-title">New chats</div>
               <div class="kit-row">
                 <span class="kit-row-label">Default model</span>
-                <select id="chatDefaultsModel" class="kit-select">
+                <cc-select id="chatDefaultsModel" class="kit-select">
                   ${models.map((m) => html`<option value=${m} ?selected=${m === def.model}>${modelDisplayLabel(m)}</option>`)}
-                </select>
+                </cc-select>
               </div>
               <div class="kit-row">
                 <span class="kit-row-label">Default effort</span>
-                <select id="chatDefaultsEffort" class="kit-select">
+                <cc-select id="chatDefaultsEffort" class="kit-select">
                   ${EFFORTS.map((e) => html`<option value=${e} ?selected=${e === def.effort}>${e}</option>`)}
-                </select>
+                </cc-select>
               </div>
               <p class="cd-hint">What a new chat opens on. A project can set its own in its project settings.</p>
             </div>`}
@@ -75,18 +75,18 @@ function template(models: string[], def: { model: string; effort: string }, chip
             ? ""
             : html`<div class="kit-row">
                 <span class="kit-row-label">Chat view</span>
-                <select id="chatDefaultsChatView" class="kit-select">
+                <cc-select id="chatDefaultsChatView" class="kit-select">
                   <option value="dashboard" ?selected=${view === "dashboard"}>Dashboard</option>
                   <option value="messages" ?selected=${view === "messages"}>Messages</option>
-                </select>
+                </cc-select>
               </div>
               <p class="cd-hint">Dashboard shows a chat's feed and plan as cards. Messages shows the full transcript.</p>
               <div class="kit-row">
                 <span class="kit-row-label">Chat detail</span>
-                <select id="chatDefaultsChatDetail" class="kit-select">
+                <cc-select id="chatDefaultsChatDetail" class="kit-select">
                   <option value="detailed" ?selected=${detail === "detailed"}>Detailed</option>
                   <option value="normal" ?selected=${detail === "normal"}>Normal</option>
-                </select>
+                </cc-select>
               </div>
               <p class="cd-hint">Detailed shows what Claude types and hides the message cards it already said. Normal shows the cards only, as your phone always does.</p>
               ${DASHBOARD_SECTIONS.map((sec) => toggleRow({
@@ -181,14 +181,14 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
     });
   }
 
-  root.querySelector<HTMLSelectElement>("#chatDefaultsChatView")?.addEventListener("change", (e) => {
-    const value: ChatView = (e.currentTarget as HTMLSelectElement).value === "messages" ? "messages" : "dashboard";
+  root.querySelector<HTMLElement & { value: string }>("#chatDefaultsChatView")?.addEventListener("change", (e) => {
+    const value: ChatView = (e.currentTarget as HTMLElement & { value: string }).value === "messages" ? "messages" : "dashboard";
     void saveChatView(value)
       .catch((err) => console.error("[chat-defaults] saving the chat view failed", err));
   });
 
-  root.querySelector<HTMLSelectElement>("#chatDefaultsChatDetail")?.addEventListener("change", (e) => {
-    const value: ChatDetailView = (e.currentTarget as HTMLSelectElement).value === "normal" ? "normal" : "detailed";
+  root.querySelector<HTMLElement & { value: string }>("#chatDefaultsChatDetail")?.addEventListener("change", (e) => {
+    const value: ChatDetailView = (e.currentTarget as HTMLElement & { value: string }).value === "normal" ? "normal" : "detailed";
     void updateSettings((fresh) => ({ ...fresh, [CHAT_DETAIL_KEY]: value }))
       .catch((err) => console.error("[chat-defaults] saving the chat detail failed", err));
   });
@@ -242,8 +242,8 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
   });
 
   for (const [id, key] of [["#chatDefaultsModel", "defaultModel"], ["#chatDefaultsEffort", "defaultEffort"]] as const) {
-    root.querySelector<HTMLSelectElement>(id)?.addEventListener("change", (e) => {
-      const value = (e.currentTarget as HTMLSelectElement).value;
+    root.querySelector<HTMLElement & { value: string }>(id)?.addEventListener("change", (e) => {
+      const value = (e.currentTarget as HTMLElement & { value: string }).value;
       // Fresh-read inside updateSettings, so a concurrent daemon-owned write is kept.
       void updateSettings((fresh) => ({ ...fresh, [key]: value }))
         // The new-chat draft reads settings from a stale-while-revalidate cache.

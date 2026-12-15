@@ -347,7 +347,7 @@ test.describe("view-harness / Accounts & models", () => {
     await page.locator("#mpm-key").fill("k");
     await expect(page.locator(".mpm-save")).toBeDisabled();
     await page.locator("#mpm-url").fill("http://localhost:4000/anthropic");
-    await page.locator("#mpm-auth").selectOption("x_api_key");
+    await pickCc(page.locator("#mpm-auth"), "x_api_key");
     await page.locator("#mpm-models").fill("big, small, big");
     await expect(page.locator(".mpm-save")).toBeEnabled();
     await page.locator(".mpm-save").click();
