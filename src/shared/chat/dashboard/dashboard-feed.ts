@@ -5,7 +5,8 @@ import { cardReplyOf } from "../question-texts";
 import type { RenderedMessage } from "../chat-classifiers";
 import type { ChatDetail } from "../chat-details";
 import type { Visual } from "../message-visuals";
-import { PREVIEW_SLUG_RE, type MessageKind } from "../chat-message-kinds";
+import { openCounts, PREVIEW_SLUG_RE, type MessageKind } from "../chat-message-kinds";
+import { ticketIdIn } from "./topic-keys";
 import { isOwnMessage, messageKindOf } from "./plan-record";
 import { AUQ_SKIPPED_TEXT, extractAuqAnswerText } from "../chat-event-to-message";
 import { buildAnswerItems, isLivePending, type AnswerItem } from "./answers-model";
@@ -193,7 +194,9 @@ function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessag
   const move = !!card.your_move?.length;
   if (!move && !card.not_done?.length) return null;
   const clean = !finishNeedsJoe(card);
-  const replaced = !move && msgs.some((n, j) => j > i && n.kind === "message" && !n.retracted && n.subCard?.kind === "finish" && n.subCard.sub_id === card.sub_id);
+  // A newer finish of the same sub speaks for its state, so the older one never stays a card beside it (a red finish that
+  // a later clean one answered sat in the Feed for good). Its checklist of Joe's moves goes with it.
+  const replaced = msgs.some((n, j) => j > i && n.kind === "message" && !n.retracted && n.subCard?.kind === "finish" && n.subCard.sub_id === card.sub_id);
   // A clean finish is History's: its own words stay readable there, but nothing waits on Joe.
   if (clean) return { kind: "other", tone: "border", verdict, text: finishRowsText(card), cleared: FINISH_CLEAN };
   // Two or more things named for Joe to do are a checklist; one is the card's own business.
@@ -223,6 +226,25 @@ function hasRealContent(m: RenderedMessage): boolean {
  *  work went to another chat (the sender's own transcript still shows it), and 58 of one chat's 107 messages in
  *  a week were such lines. What the work needs from Joe comes back as the sub's own blocker, answer or finish. */
 const FEED_REPORT_KINDS: ReadonlySet<MessageKind | "legacy"> = new Set(["report", "call", "discovery", "correction", "artifact", "legacy"]);
+
+/** A push, merge or deploy to the branch a client sees (develop, Testing, staging, production): it matters to Joe whatever
+ *  the Plan card shows, so it is never read as the Plan's own news. */
+const LANDING_RE = /\b(push(?:ed)?|land(?:ed)?|merged?|deploy(?:ed)?|releas(?:ed|e))\b[^.\n]{0,60}\b(develop|testing|staging|production)\b|\b(to|on|into) (develop|testing|staging|production)\b/i;
+
+/** The chat's report of a job that only says what the Plan card already shows: it names the one ticket of a sub the chat
+ *  has finished, asks nothing of Joe and lands nothing in a client's branch. Its words stay in History; the Plan's Done
+ *  tab holds the state. A report with a move for Joe, work left, a chart or a copy payload is never this. */
+function restatesPlan(m: RenderedMessage, input: DashboardInput): boolean {
+  const card = m.card;
+  if (!card || card.kind !== "report" || openCounts(card).total > 0 || card.visuals?.length || card.copy?.trim()) return false;
+  const words = `${card.verdict ?? ""}\n${m.text ?? ""}`;
+  if (LANDING_RE.test(words)) return false;
+  const id = ticketIdIn(words.slice(0, 340));
+  if (!id) return false;
+  const named = (s: string | undefined): boolean => !!s && ticketIdIn(s) === id;
+  const finished = input.subs?.filter((s) => named(s.name));
+  return !!finished?.length && finished.every((s) => s.kind === "finished");
+}
 
 /** The page an artifact message wants Joe to see (send_message's `preview` slug), if it names one. */
 export function previewSlugOf(m: RenderedMessage): string | null {
@@ -364,7 +386,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
       } else if (k === "artifact" && previewSlugOf(m)) {
         cands.push({ ...base(m, i, key), kind: "preview", tone: "primary", verdict, text, previewSlug: previewSlugOf(m)!, cleared: i < newestPreview ? "Replaced" : null });
       } else if (FEED_REPORT_KINDS.has(k) && reportClosed(msgs, i)) {
-        const cleared = i < touch ? "You replied" : i < newestReport ? "Replaced" : null;
+        const cleared = i < touch ? "You replied" : i < newestReport ? "Replaced" : restatesPlan(m, input) ? FINISH_CLEAN : null;
         cands.push({ ...base(m, i, key), kind: k === "report" ? "report" : "other", tone: k === "report" ? "success" : "border", verdict, text, cleared });
       }
     } else if (m.subCard?.kind === "blocker" && m.kind === "message" && !m.failed && !m.retracted && !isGoodNews(m.subCard)) {

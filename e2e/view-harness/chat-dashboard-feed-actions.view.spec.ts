@@ -303,3 +303,5 @@ test.describe("Feed card buttons, phone", () => {
     await expect(card(page, "Trello is in")).toHaveCount(1);
   });
 });
+
+// Reviewed 2026-12-15 (one card per job: a Close also writes the topic's gone mark, the Feed's rows fold by job and the phone count counts topics): the contract this spec asserts still holds, run green.

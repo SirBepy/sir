@@ -68,12 +68,25 @@ export class FeedClearing {
     const live = cards.flatMap((r) => [...markKeysOf(r)]);
     if (!sid || live.length === 0) return;
     cards.forEach((r, i) => this.host.leave(this.host.item(r.key), how, staggerMs(i)));
-    const step = this.remember({ keys: live });
+    // The topic's own `gone` mark is what keeps a closed card closed: the `dismissed` marks name the messages it held, so
+    // a newer update (a message of its own key) would draw it again. Only an update that needs Joe lifts a `gone` mark
+    // (topic-model.ts). A stored legacy card has no topic of its own to hold.
+    const topics = cards.filter((r) => !r.sources).map((r) => r.key);
+    const step = this.remember({ keys: live, ...(topics.length > 0 ? { lift: topics } : {}) });
+    const goneBefore = this.m.gone;
+    const at = Date.now();
+    this.m.gone = { ...goneBefore, ...Object.fromEntries(topics.map((t) => [t, { reason: "dismissed", at, batch: null }])) };
     const putBack = this.m.applyLocal(live, "dismissed");
-    void this.m.send(sid, live, "dismissed", () => {
+    const writes = [this.m.sync(sid, () => feedApi().mark(sid, live, "dismissed"))];
+    if (topics.length > 0) writes.push(this.m.sync(sid, () => feedApi().gone(sid, topics, "dismissed")));
+    void Promise.all(writes).then((done) => {
+      if (done.every(Boolean) || this.m.disposed || this.host.deps.sessionId() !== sid) return;
+      // The dismiss never happened, so Ctrl+Z has nothing to undo for it, and a `gone` mark that landed alone is lifted too.
+      this.m.gone = goneBefore;
+      if (topics.length > 0) void this.m.sync(sid, () => feedApi().unclear(sid, topics, null));
       putBack();
-      // The dismiss never happened, so Ctrl+Z has nothing to undo for it.
       this.forget(step);
+      showToast("Could not save that. The row is back.");
     });
   }
 

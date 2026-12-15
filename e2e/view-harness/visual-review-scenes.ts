@@ -398,6 +398,100 @@ function draftAskState(ask: boolean, description: string): SceneState {
   };
 }
 
+// ---- one card per job ----------------------------------------------------------------------------------------------
+
+const MIN = 60_000;
+/** A sub of the main chat that finished, and the card its finish drew (daemon/subchats/card_log.rs). */
+const jobSub = (id: string, name: string, pid: number) =>
+  sessionInstance({ session_id: id, name, pid, cwd: "C:/Projects/conductor", project_id: "p-cc", subchat_of: "main", subchat_finished: true, awaiting: "done" } as never);
+const jobFinish = (sub: string, name: string, minAgo: number, verdict: string, facts: Record<string, unknown>, round = 1) => ({
+  id: `jf-${sub}-${round}`, ts: NOW - minAgo * MIN, parent_id: "main", kind: "finish", sub_id: sub, sub_name: name, round, model: "sonnet", effort: "high",
+  verdict, tone: "good", text: "Done.", points: [], done: [], not_done: [], waiting_on: [], your_move: ["Check it on the phone"], facts, sum: null, set_key: null,
+});
+const NOT_MERGED = { merged: false, merged_into: "master", commits: 2 };
+const RED = { test: { state: "failed", command: "pnpm vitest run", summary: "2 failed" }, merged: true };
+const CLEAN = { merged: true, merged_into: "master", commits: 1, test: { state: "passed" } };
+/** One report, then the status call that closes its turn: a turn's sends fold into one Feed row, a job's reports come turns apart. */
+const own = (verdict: string, text: string, minAgo: number, id: string) => [
+  ...tool(SEND, { kind: "report", verdict, tone: "good", text }, NOW - minAgo * MIN, id),
+  ...tool(STATUS, { status: "done" }, NOW - minAgo * MIN + 1000, `${id}s`),
+];
+
+/** Copied from the two real Feeds: the sc-57021 / sc-57057 cluster the other project showed. */
+const CLUSTER = {
+  history: [
+    user("fix the hover card and the invite copy", NOW - 70 * MIN),
+    ...own("Filed, fixed, committed", "sc-57021 is filed and the hover fix is committed.", 45, "c1"),
+    ...own("BE confirmed, sc-57062 filed", "The backend matches what the page sends.", 25, "c2"),
+    ...own("Pushed, both to Testing", "sc-57021 and sc-57057 are on Testing now.", 10, "c3"),
+  ],
+  subs: [jobSub("s1", "sc-57021 hover card", 301), jobSub("s2", "sc-57057 invite modal copy", 302)],
+  cards: [
+    jobFinish("s1", "sc-57021 hover card", 50, "Hover fix done, tests red", RED),
+    jobFinish("s1", "sc-57021 hover card", 30, "Hover fix done and merged", CLEAN, 2),
+    jobFinish("s2", "sc-57057 invite modal copy", 40, "Copy fixed, branch not merged", NOT_MERGED),
+  ],
+};
+
+/** Copied from this chat's own ten finishes: three Feed-card subs, two phone-link subs and the rest alone. */
+const TEN = {
+  history: [user("do the batch", NOW - 120 * MIN)],
+  subs: [
+    ["s1", "Feed cards: Reply and Close"], ["s2", "Feed cards: sub icon hover"], ["s3", "Feed cards: History pages"], ["s4", "Phone link: longer grace"],
+    ["s5", "Phone link: quiet fresh start"], ["s6", "Rodge drafts preview"], ["s7", "Question text img tag"], ["s8", "Visual reviewer"], ["s9", "Brain vault sync"], ["s10", "Ask dedupe"],
+  ].map(([id, name], i) => jobSub(id!, name!, 400 + i)),
+  cards: [
+    jobFinish("s1", "Feed cards: Reply and Close", 110, "Close and Reply built, tests red", RED),
+    jobFinish("s1", "Feed cards: Reply and Close", 90, "Close and Reply built", CLEAN, 2),
+    jobFinish("s2", "Feed cards: sub icon hover", 80, "Hover tooltip built, not merged", NOT_MERGED),
+    jobFinish("s3", "Feed cards: History pages", 70, "History pages of ten, not merged", NOT_MERGED),
+    jobFinish("s4", "Phone link: longer grace", 60, "Grace 30 min, not merged", NOT_MERGED),
+    jobFinish("s5", "Phone link: quiet fresh start", 50, "Fresh start built, not merged", NOT_MERGED),
+    jobFinish("s6", "Rodge drafts preview", 40, "Preview built, not merged", NOT_MERGED),
+    jobFinish("s7", "Question text img tag", 30, "Tag fix built, not merged", NOT_MERGED),
+    jobFinish("s8", "Visual reviewer", 20, "Reviewer built, not merged", NOT_MERGED),
+    jobFinish("s9", "Brain vault sync", 15, "Sync built, not merged", NOT_MERGED),
+    jobFinish("s10", "Ask dedupe", 10, "Dedupe built, not merged", NOT_MERGED),
+  ],
+};
+
+function jobsState(job: typeof CLUSTER, description: string): SceneState {
+  return {
+    description,
+    viewports: ["phone", "desktop"],
+    async run(page, viewport) {
+      const rows = [MAIN, ...job.subs];
+      const invoke: InvokeMap = {
+        ...FEED_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_subchat_cards: job.cards, list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
+        load_history_page: pageOf(job.history),
+      };
+      if (viewport === "desktop") {
+        await page.setViewportSize(VIEWPORTS.desktop);
+        await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
+        await installFeedMarks(page, { dismissed: {} });
+        await page.locator('#sessions-list li[data-session-id="main"]').click();
+      } else {
+        await page.setViewportSize(VIEWPORTS.phone);
+        await mountViewPhone(page, { view: "sessions", invoke: { ...invoke, answers_state: phoneMarks({}), feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false } } });
+        await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+      }
+      await page.locator(viewport === "phone" ? "#session-pane .cdash-left .fd-row[data-fd-key]" : "#session-pane .cdash .cdash-feed .fd-row[data-fd-key]").first().waitFor();
+      await page.waitForTimeout(600);
+      return { crop: feedOf(page, viewport) };
+    },
+  };
+}
+
+const FEED_JOBS: Scene = {
+  name: "feed-jobs",
+  description: "The Feed of a main chat whose subs and reports are about the same jobs (one card per job)",
+  states: {
+    cluster: jobsState(CLUSTER, "The sc-57021 / sc-57057 cluster: sub finishes and the chat's own reports of the same tickets"),
+    ten: jobsState(TEN as typeof CLUSTER, "Ten sub finishes of one main chat, several of them about the same job"),
+  },
+};
+
 const FEED: Scene = {
   name: "feed",
   description: "The Feed cards of a chat: phone (a main chat, first swipe page) and desktop dashboard",
@@ -545,7 +639,7 @@ function viewScene(view: string): Scene {
   };
 }
 
-export const SCENES: Record<string, Scene> = { feed: FEED };
+export const SCENES: Record<string, Scene> = { feed: FEED, "feed-jobs": FEED_JOBS };
 
 export function sceneFor(target: string): Scene {
   return SCENES[target] ?? viewScene(target);

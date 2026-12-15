@@ -40,9 +40,12 @@ beforeEach(() => {
   localStorage.clear();
   resetTransportForTests();
   setSettings({});
+  const dis = {};
   setFeedApi({
-    async load() { return { dismissed: {}, restored: {} }; },
-    async mark(_sid, keys, state) { return { dismissed: state === "dismissed" ? Object.fromEntries(keys.map((k) => [k, 1])) : {}, restored: {} }; },
+    async load() { return { dismissed: { ...dis }, restored: {} }; },
+    async mark(_sid, keys, state) { for (const k of keys) { if (state === "dismissed") dis[k] = 1; else delete dis[k]; } return { dismissed: { ...dis }, restored: {} }; },
+    async gone() { return { dismissed: { ...dis }, restored: {} }; },
+    async unclear() { return { dismissed: { ...dis }, restored: {} }; },
     async context() { return { started_by: null, earlier: [], has_more: false }; },
   });
   setAnswersApi({ async load() { return { store: emptyStore(), threads: [] }; }, async mark() { return emptyStore(); }, async rewrite() { return emptyStore(); }, async prewarm() {}, async send() { throw new Error("no"); } });

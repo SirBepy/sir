@@ -21,9 +21,9 @@ import type { FeedCandidate, FeedKind, FeedMarks, FeedRow, FeedTone, FeedWriter 
 import { NO_MARKS, splitFeed } from "./feed-model";
 import { allTicked, CLEAR_WORDS, cardSteps, type CardStep } from "./topic-clearing";
 import { topicKindOf, type TopicKind } from "./topic-kind";
-import { legacyTopicKeyOfRowKey, topicKeyOf, type TopicCandidate } from "./topic-keys";
+import { legacyTopicKeyOf, legacyTopicKeyOfRowKey, topicKeyOf, type TopicCandidate } from "./topic-keys";
 
-export { topicKeyOf, legacyTopicKeyOfRowKey } from "./topic-keys";
+export { topicKeyOf, legacyTopicKeyOf, legacyTopicKeyOfRowKey } from "./topic-keys";
 export type { TopicCandidate } from "./topic-keys";
 export { topicKindOf, TOPIC_KINDS, type TopicKind } from "./topic-kind";
 
@@ -126,6 +126,23 @@ function goneOf(marks: TopicMarks, key: string): TopicGone | null {
   return g && typeof g === "object" ? g : null;
 }
 
+/** The keys a topic's marks may also be stored under: what its rows were called before cards folded by job (a sub's own
+ *  id). A chat's own kind (`own:report`) is shared by every report, so it is read for `gone` only, per row (`aliasGone`). */
+function aliasKeys(key: string, rows: readonly FeedRow[]): string[] {
+  const out = new Set<string>();
+  for (const r of rows) {
+    const k = legacyTopicKeyOf(r);
+    if (k !== key && k.startsWith("sub:")) out.add(k);
+  }
+  return [...out];
+}
+
+/** The `gone` mark an older build wrote for this row under its old topic key, null when it has none or the key is the same. */
+function aliasGone(marks: TopicMarks, key: string, row: FeedRow): TopicGone | null {
+  const k = legacyTopicKeyOf(row);
+  return k === key ? null : goneOf(marks, k);
+}
+
 function cardOf(
   key: string,
   members: FeedRow[],
@@ -138,7 +155,8 @@ function cardOf(
   const head = members.length > 0 ? members.find((m) => asksJoe(m)) ?? members[0]! : rows[0]!;
   const needsJoe = members.some((m) => asksJoe(m));
   const at = head.at;
-  const seenAt = timeOf(marks.seen, key);
+  const keys = [key, ...aliasKeys(key, rows)];
+  const seenAt = Math.max(...keys.map((k) => timeOf(marks.seen, k)));
   // A card Joe saw and that then changed is new again, so seen means "after its latest change".
   const seen = seenAt > 0 && seenAt >= at;
   return {
@@ -146,8 +164,8 @@ function cardOf(
     members, rows, earlier: Math.max(0, members.length - 1) + members.reduce((n, m) => n + m.earlier, 0),
     live: members.some((m) => m.live),
     needsJoe,
-    pinned: has(marks.pinned, key),
-    muted: has(marks.muted, key),
+    pinned: keys.some((k) => has(marks.pinned, k)),
+    muted: keys.some((k) => has(marks.muted, k)),
     seenAt: seen ? seenAt : 0,
     fade: seen && !needsJoe && reason === null,
     steps: reason === null && head.live !== true ? cardSteps(head.key, head.steps, marks.ticked) : null,
@@ -200,15 +218,19 @@ export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks 
   const history: TopicCard[] = [];
   for (const [key, rowsRaw] of all) {
     const rows = [...rowsRaw].sort(newest);
-    const gone = goneOf(marks, key);
-    const muted = has(marks.muted, key);
+    // A mark an older build wrote under the row's old key (a sub's id, the chat's own kind) holds that row the same way.
+    const own = goneOf(marks, key);
+    const gone = own ?? rows.map((r) => aliasGone(marks, key, r)).find((g) => g !== null) ?? null;
+    const muted = [key, ...aliasKeys(key, rows)].some((k) => has(marks.muted, k));
     let members = [...(standing.get(key) ?? [])].sort(newest);
 
     // A hand-off still being checked cannot be cleared, so a `gone` mark does not hold it.
     if (gone && !members.some((m) => m.live)) {
-      const goneAt = Number(gone.at) || 0;
       // Only a later change that needs Joe brings the card back; what came before it was dealt with.
-      members = members.filter((m) => m.at > goneAt && asksJoe(m));
+      members = members.filter((m) => {
+        const g = own ?? aliasGone(marks, key, m);
+        return !g || ((m.at > (Number(g.at) || 0)) && asksJoe(m));
+      });
     }
     // A checklist with every step ticked is done: it leaves the Feed the way an answered card does. A hand-off still being checked has none.
     const beforeTicks = members.length;

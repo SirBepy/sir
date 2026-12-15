@@ -26,8 +26,8 @@ const feed = (r, events) => { for (const ev of events) r.handleEvent(ev); };
 
 /** A daemon in memory: the marks it holds per chat, and what it was asked. */
 function fakeDaemon() {
-  const db = { dismissed: {}, restored: {}, seen: {}, marks: [], contexts: [], failMark: false };
-  const maps = () => ({ dismissed: { ...db.dismissed }, restored: { ...db.restored }, seen: { ...db.seen } });
+  const db = { dismissed: {}, restored: {}, seen: {}, gone: {}, marks: [], goneCalls: [], contexts: [], failMark: false };
+  const maps = () => ({ dismissed: { ...db.dismissed }, restored: { ...db.restored }, seen: { ...db.seen }, gone: JSON.parse(JSON.stringify(db.gone)) });
   db.feedApi = {
     async load() { return maps(); },
     async mark(_sid, keys, state) {
@@ -38,6 +38,17 @@ function fakeDaemon() {
         if (state === "dismissed") { db.dismissed[k] = Date.now(); delete db.restored[k]; }
         else { db.restored[k] = Date.now(); delete db.dismissed[k]; }
       }
+      return maps();
+    },
+    // A Close also marks its topic gone, so a later plain update does not draw the card again.
+    async gone(_sid, keys, reason) {
+      db.goneCalls.push({ keys: [...keys], reason });
+      if (db.failMark) throw new Error("daemon down");
+      for (const k of keys) db.gone[k] = { reason, at: Date.now(), batch: null };
+      return maps();
+    },
+    async unclear(_sid, keys) {
+      for (const k of keys) delete db.gone[k];
       return maps();
     },
     async context(sid, key, before, limit) {
@@ -319,12 +330,54 @@ describe("Feed card", () => {
     row(pane, "d1").querySelector(".fd-x").click();
     // The refusal puts the row back (a leaving row is still in the DOM, so count the ones not leaving).
     await vi.waitFor(() => expect(db.marks).toHaveLength(2), { timeout: 3000 });
+    // The row's `dismissed` and `gone` writes settle together: let both refusals land before the row's return is read.
+    await vi.waitFor(() => expect(db.goneCalls).toHaveLength(2), { timeout: 3000 });
+    await new Promise((done) => setTimeout(done, 20));
     await vi.waitFor(() => expect(rows(pane).map((el) => el.dataset.fdKey)).toContain("d1"), { timeout: 3000 });
     db.failMark = false;
     // Ctrl+Z undoes the dismiss that did happen (a1), not the one that never did.
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(row(pane, "a1")).not.toBeNull(), { timeout: 3000 });
     expect(db.marks.at(-1)).toEqual({ keys: ["a1"], state: "restored" });
+  });
+
+  it("keeps a closed card closed: Close marks the topic gone, so a plain update never opens it again", async () => {
+    const { pane, r } = mountPane();
+    threeRows(r);
+    await drawn(pane);
+    row(pane, "a1").querySelector(".fd-x").click();
+    await vi.waitFor(() => expect(row(pane, "a1")).toBeNull(), { timeout: 3000 });
+    expect(db.goneCalls).toEqual([{ keys: ["own:answer"], reason: "dismissed" }]);
+    // A newer answer of the same topic is plain news: the card stays closed, and the card count stays where it was.
+    await new Promise((done) => setTimeout(done, 5));
+    feed(r, [toolUseEvent(SEND, { kind: "answer", verdict: "One more answer", text: "Later." }, "a2", Date.now() + 5000), ok("a2")]);
+    await new Promise((done) => setTimeout(done, 120));
+    expect(row(pane, "a2")).toBeNull();
+    expect(row(pane, "a1")).toBeNull();
+    expect(rows(pane).map((el) => el.dataset.fdKey).sort()).toEqual(["b1", "d1"]);
+  });
+
+  it("opens a closed card again only for an update that needs Joe", async () => {
+    const { pane, r } = mountPane();
+    threeRows(r);
+    await drawn(pane);
+    row(pane, "d1").querySelector(".fd-x").click();
+    await vi.waitFor(() => expect(row(pane, "d1")).toBeNull(), { timeout: 3000 });
+    await new Promise((done) => setTimeout(done, 5));
+    // Written after the Close, as a real message is (the fixtures' own events carry no time).
+    feed(r, [toolUseEvent(SEND, { kind: "do_this", verdict: "Paste the other key", text: "In the vault." }, "d2", Date.now() + 5000), ok("d2")]);
+    await vi.waitFor(() => expect(row(pane, "d2")).not.toBeNull(), { timeout: 3000 });
+  });
+
+  it("lifts the gone mark with Ctrl+Z, so the undone card is not held by it", async () => {
+    const { pane, r } = mountPane();
+    threeRows(r);
+    await drawn(pane);
+    row(pane, "a1").querySelector(".fd-x").click();
+    await vi.waitFor(() => expect(row(pane, "a1")).toBeNull(), { timeout: 3000 });
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(row(pane, "a1")).not.toBeNull(), { timeout: 3000 });
+    expect(db.gone).toEqual({});
   });
 
   it("leaves Ctrl+Z alone while the chat shows Messages", async () => {

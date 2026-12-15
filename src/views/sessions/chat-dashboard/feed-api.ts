@@ -50,7 +50,7 @@ export interface FeedApi {
   load(sessionId: string, opts?: CallOptions): Promise<FeedMarkMaps>;
   mark(sessionId: string, keys: string[], state: "dismissed" | "restored" | "seen" | "pinned" | "unpinned" | "muted" | "unmuted" | "ticked" | "unticked"): Promise<FeedMarkMaps>;
   /** The topics leave the Feed for a reason of Joe's own (his answer, the thing an opener opened, the last tick); an undo lifts it with `unclear`. */
-  gone(sessionId: string, keys: string[], reason: "answered" | "opened" | "ticked"): Promise<FeedMarkMaps>;
+  gone(sessionId: string, keys: string[], reason: "answered" | "opened" | "ticked" | "dismissed"): Promise<FeedMarkMaps>;
   /** Clear all: the topics leave the Feed as one undo batch (`feed_mark` `gone`, reason `cleared_all`). */
   clear(sessionId: string, keys: string[], batch: string): Promise<FeedMarkMaps>;
   /** Brings topics back: by key (a Restore from History) and/or every topic of an undo batch. */

@@ -49,6 +49,11 @@ function fakeDaemon() {
       }
       return maps();
     },
+    async gone(_sid, keys, reason) {
+      db.calls.push({ verb: "gone", keys: [...keys], reason });
+      for (const k of keys) db.gone[k] = { reason, at: Date.now(), batch: null };
+      return maps();
+    },
     async clear(_sid, keys, batch) {
       db.calls.push({ verb: "clear", keys: [...keys], batch });
       if (db.failClear) throw new Error("daemon down");
@@ -342,7 +347,8 @@ describe("Clear all", () => {
     await vi.waitFor(() => expect(standing(pane).map((c) => c.dataset.fdKey)).toEqual(["a1"]), { timeout: 3000 });
     const sent = db.calls.find((c) => c.verb === "clear");
     expect(sent.batch).toMatch(/^clear-/);
-    expect(Object.keys(db.gone)).toHaveLength(1);
+    // The d1 dismissal also marked its topic gone (reason dismissed); the batch holds only the one card it cleared.
+    expect(Object.values(db.gone).filter((g) => g.reason === "cleared_all")).toHaveLength(1);
     expect(toasts().join(" ")).toContain("Cleared 1 card.");
 
     undo();
@@ -352,7 +358,7 @@ describe("Clear all", () => {
     expect(db.dismissed.d1).toBeTruthy();
     expect(db.restored.d1).toBeUndefined();
     expect(Object.keys(db.pinned)).toHaveLength(1);
-    expect(Object.keys(db.gone)).toEqual([]);
+    expect(Object.values(db.gone).map((g) => g.reason)).toEqual(["dismissed"]);
   });
 
   it("puts the cards back and says so when the daemon cannot keep the batch", async () => {

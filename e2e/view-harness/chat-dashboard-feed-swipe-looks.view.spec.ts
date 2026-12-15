@@ -45,7 +45,7 @@ async function cardBg(page: Page): Promise<number[]> {
 
 for (const dir of ["left", "right"] as const) {
   test(`a card held mid-swipe ${dir} stays inside the panel: the gutter and the panel border beside it are untouched`, async ({ page }) => {
-    const held = (await feedState(`swipe-${dir}`).run(page, "phone"))!;
+    const held = (await feedState(`swipe-${dir}-60`).run(page, "phone"))!;
     await page.waitForTimeout(200);
     const item = page.locator(".fd-item.is-swipe-on");
     const box = (await item.boundingBox())!;
@@ -63,7 +63,7 @@ for (const dir of ["left", "right"] as const) {
 }
 
 test("a swipe right leaves no sliver of the time at the edge that cuts the card", async ({ page }) => {
-  await feedState("swipe-right-released").run(page, "phone");
+  await feedState("swipe-right-released-25").run(page, "phone");
   const item = page.locator(".fd-item.is-swipe-on");
   const box = (await item.boundingBox())!;
   const bg = await cardBg(page);
@@ -73,7 +73,7 @@ test("a swipe right leaves no sliver of the time at the edge that cuts the card"
 });
 
 test("a swipe left leaves no sliver of the title at the edge that cuts the card", async ({ page }) => {
-  await feedState("swipe-left-released").run(page, "phone");
+  await feedState("swipe-left-released-25").run(page, "phone");
   const item = page.locator(".fd-item.is-swipe-on");
   const box = (await item.boundingBox())!;
   const bg = await cardBg(page);

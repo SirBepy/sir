@@ -45,6 +45,7 @@ beforeEach(() => {
       return maps();
     },
     async context() { return { started_by: null, earlier: [], has_more: false }; },
+    async gone() { return maps(); },
     async clear() { return maps(); },
     async unclear() { return maps(); },
   });
