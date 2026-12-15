@@ -89,3 +89,4 @@ test("desktop: notes on ticked options ride in the answer; review submits from t
   expect(sent?.answers["Which sections?"]).toEqual(["Top strip (note: feels meh)"]);
   expect(sent?.extra).toBe("one more");
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

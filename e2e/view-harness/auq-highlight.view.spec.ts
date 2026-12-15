@@ -55,3 +55,4 @@ test("typing a known /skill in the AUQ free-text field renders a purple cm-slash
   const textColor = await input.evaluate((el) => getComputedStyle(el).color);
   expect(textColor).toBe("rgba(0, 0, 0, 0)");
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

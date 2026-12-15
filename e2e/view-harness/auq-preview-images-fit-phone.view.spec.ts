@@ -202,3 +202,4 @@ test.describe("view-harness / AUQ preview frame keeps what already worked (phone
     expect(m.fit).toBe("contain");
   });
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

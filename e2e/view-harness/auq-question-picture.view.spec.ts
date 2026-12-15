@@ -151,3 +151,4 @@ test("an option's own preview still opens the option fullscreen, not the plain o
   await expect(fs).not.toHaveClass(/auq-fs--plain/);
   await expect(fs.locator(".auq-fs__bar")).toBeVisible();
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

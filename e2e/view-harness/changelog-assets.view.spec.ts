@@ -2154,3 +2154,4 @@ const V171 = "0.2.171";
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
 
 // Re-run green 2026-12-15 after the project rail's account, tracker, browser and payment group selects became cc-select; contract unchanged.
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

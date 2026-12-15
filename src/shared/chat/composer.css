@@ -167,6 +167,51 @@
   }
 }
 
+/* A removed chip (attachment-exit.ts): its copy narrows to nothing in the old slot, so the
+ * chips after it slide left into the gap. The negative end margin takes back the strip's 10px
+ * gap, which a zero-width item would otherwise keep. A lone chip also gives up its height, so
+ * the strip empties with it. Plays once and the copy removes itself at animationend. */
+.composer-attachments .attachment.attachment--leaving {
+  pointer-events: none;
+  flex: none;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  transform-origin: 0 50%;
+  animation: attachment-leave var(--motion-fast) var(--motion-ease) both;
+}
+
+.composer-attachments .attachment.attachment--leaving-last {
+  animation-name: attachment-leave-last;
+}
+
+.composer-attachments .attachment.attachment--leaving img {
+  transition: none;
+}
+
+@keyframes attachment-leave {
+  from { width: var(--leave-w); opacity: 1; transform: scale(1); }
+  to { width: 0; opacity: 0; transform: scale(0.8); margin-inline-end: -10px; padding-inline: 0; border-width: 0; }
+}
+
+@keyframes attachment-leave-last {
+  from { width: var(--leave-w); height: var(--leave-h); opacity: 1; transform: scale(1); }
+  to { width: 0; height: 0; opacity: 0; transform: scale(0.8); margin-inline-end: -10px; padding-inline: 0; border-width: 0; }
+}
+
+/* Reduced motion keeps the timing and swaps the narrowing for a fade in place. */
+@keyframes attachment-leave-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-attachments .attachment.attachment--leaving,
+  .composer-attachments .attachment.attachment--leaving-last {
+    animation-name: attachment-leave-fade;
+  }
+}
+
 .composer-row {
   display: flex;
   gap: 8px;
@@ -364,6 +409,12 @@
  * chat's own composer shell, and focus on a chip or button must not light it. */
 .composer-input-wrap:has(.composer-textarea:focus) {
   box-shadow: inset 0 0 0 1px var(--color-primary), 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
+
+/* The field's height animates by clipping the box (composer-field.ts trackHeight), so what is
+ * inside keeps its own size while the box runs behind it. */
+.composer-input-wrap > * {
+  flex-shrink: 0;
 }
 
 .composer-line {

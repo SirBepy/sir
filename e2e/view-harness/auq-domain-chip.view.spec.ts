@@ -100,3 +100,4 @@ test("the type lands on the same spot with and without context", async ({ page }
     path: ".for_bepy/screenshots/_specs/auq-domain-chip-context.png",
   });
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

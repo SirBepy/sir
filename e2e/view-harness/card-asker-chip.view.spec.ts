@@ -208,3 +208,4 @@ test.describe("view-harness / who a card says it comes from", () => {
     await expect(header(page).locator(".prompt-from")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

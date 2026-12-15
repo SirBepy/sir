@@ -106,6 +106,9 @@ test.describe("view-harness / question card covers the chat input", () => {
 
     const thumb = page.locator(".prompt-card__answer-bar .prompt-attachments img");
     await expect(thumb).toBeVisible();
+    // The box's height follows its content over ~200 ms (composer-field.ts trackHeight) and the bar grows upward from
+    // the bottom, so two bounding boxes read mid-motion disagree: measure once it has settled.
+    await page.waitForFunction(() => document.querySelector(".prompt-card__answer-bar .composer-input-wrap")?.getAnimations().length === 0);
     const thumbBox = (await thumb.boundingBox())!;
     const fieldBox = (await page.locator(".prompt-q__other-input").boundingBox())!;
     expect(thumbBox.y + thumbBox.height).toBeLessThanOrEqual(fieldBox.y);

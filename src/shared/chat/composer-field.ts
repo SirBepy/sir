@@ -20,6 +20,7 @@ import { SlashProvider } from "./caret-popup/providers/slash";
 import { FileProvider } from "./caret-popup/providers/file";
 import { ComposerAttachments, type Attachment, type PastedBlock } from "./composer-attachments";
 import type { LightboxComposerBridge } from "./lightbox";
+import { hasLeavingChip } from "./attachment-exit";
 import { openComposerMenu, type ComposerMenuItem } from "./composer-menu";
 import { ComposerHighlight } from "./composer-highlight";
 import { ComposerVoice, voiceDictationEnabled } from "./voice/composer-voice";
@@ -129,6 +130,12 @@ export interface ComposerFieldWiring {
   preparing(): boolean;
   /** Ends a running dictation, for a host that takes the box off screen but keeps it. */
   finishDictation(): void;
+  /** True while dictation is recording or a press on Send is still settling: a host about to
+   *  rebuild the box waits, or the words and the send are lost with it. */
+  busy(): boolean;
+  /** Resolves once nothing is in flight: a running dictation is stopped (raw words kept, no
+   *  rewrite) and its trailing words are in the box, or the settling send has finished. */
+  settled(): Promise<void>;
   setDisabled(disabled: boolean): void;
   destroy(): void;
 }
@@ -187,6 +194,7 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
   let sending = false;
   let destroyed = false;
   let preparing = false;
+  let settling: Promise<void> | null = null;
   let syncingTall = false;
   let mounted = false;
   let core: ComposerCore | null = null;
@@ -293,17 +301,25 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
   }
 
   const dictating = (): boolean => voice.state === "recording" || voice.rewritePending;
+  const busy = (): boolean => preparing || voice.state === "recording";
+  async function settled(): Promise<void> {
+    if (settling) await settling;
+    else if (voice.state === "recording") await voice.stopDictation();
+  }
 
   /** Runs what a send has to wait for. False when the box was dropped meanwhile, which is said
    *  out loud: the press on Send must not vanish. */
   async function settle(wait: () => Promise<void>): Promise<boolean> {
     sending = true;
     preparing = true;
+    const job = wait();
+    settling = job.then(() => {}, () => {});
     try {
-      await wait();
+      await job;
     } finally {
       sending = false;
       preparing = false;
+      settling = null;
     }
     if (destroyed) showToast("Not sent: the box closed before your message was ready.");
     return !destroyed;
@@ -428,11 +444,14 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
     keepUntilSent: _keepUntilSent,
     disabled: _disabled, attachments: _attachments, external: _external, projectDir: _projectDir, slash: _slash,
     file: _file, voice: _voice, menu: _menu, hasMenu: _hasMenu, enterIsNewline, onInput, onResize, computeHighlightHtml,
+    onCtrlEnter,
     ...coreOpts
   } = opts;
 
   core = new ComposerCore({
     ...coreOpts,
+    // Waits for a running dictation like Enter does, or the words spoken last are left behind.
+    onCtrlEnter: onCtrlEnter ? () => { if (!disabled && !preparing) afterDictation(onCtrlEnter) } : undefined,
     textarea,
     highlightEl: row.querySelector<HTMLElement>(".composer-highlight"),
     anchor: coreOpts.anchor ?? row,
@@ -519,6 +538,7 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
   core.autoResize();
   core.updateHighlight();
   sync();
+  const stopHeight = trackHeight(row);
   mounted = true;
 
   return {
@@ -531,6 +551,8 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
     sync,
     preparing: () => preparing,
     finishDictation: () => { if (dictating()) void voice.finishForSend(); },
+    busy,
+    settled,
     setDisabled: (next) => {
       disabled = next;
       textarea.disabled = next;
@@ -542,6 +564,7 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
       destroyed = true;
       core?.destroy();
       watcher?.disconnect();
+      stopHeight();
       row.removeEventListener("animationend", onPlusMoved);
       row.classList.remove("composer-row--moved");
       // Its rows act on this box.
@@ -558,6 +581,52 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
       ownFile?.stop();
     },
   };
+}
+
+/** The field's height follows its content (an attachment, a wrapped line, a sent draft clearing)
+ *  with a short ease instead of a jump. The content is what changes size, so it is what is
+ *  watched: the box runs a clipped height animation from where it was (or from where a running
+ *  one has got to) to the new content height, and a change mid-flight retargets from the point
+ *  reached. A chip still narrowing out (attachment-exit.ts) is already animating the layout
+ *  itself, so the box just follows it. Reduced motion jumps. Returns the stop function. */
+function trackHeight(row: HTMLElement): () => void {
+  const wrap = row.querySelector<HTMLElement>(".composer-input-wrap");
+  if (!wrap || typeof ResizeObserver === "undefined" || typeof wrap.animate !== "function") return () => {};
+  const kids = Array.from(wrap.children) as HTMLElement[];
+  const natural = (): number => kids.reduce((n, k) => n + k.getBoundingClientRect().height, 0);
+  const stripOf = (): HTMLElement | null => wrap.querySelector<HTMLElement>(":scope > .composer-attachments");
+  const ms = (name: string, fallback: number): number => {
+    const v = parseFloat(getComputedStyle(wrap).getPropertyValue(name));
+    return Number.isFinite(v) && v > 0 ? v : fallback;
+  };
+  let target = natural();
+  let stripH = stripOf()?.getBoundingClientRect().height ?? 0;
+  let anim: Animation | null = null;
+  const settleAnim = (): void => { anim?.cancel(); anim = null; };
+  const ro = new ResizeObserver(() => {
+    const to = natural();
+    if (Math.abs(to - target) < 0.5) return;
+    const from = anim ? wrap.getBoundingClientRect().height : target;
+    const strip = stripOf();
+    // Frequent edits (typing) are quick; what the attachments strip adds or drops is structural.
+    const structural = Math.abs((strip?.getBoundingClientRect().height ?? 0) - stripH) > 0.5;
+    stripH = strip?.getBoundingClientRect().height ?? 0;
+    target = to;
+    const still = from <= 0 || to <= 0 || hasLeavingChip(strip) || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) {
+      settleAnim();
+      return;
+    }
+    anim?.cancel();
+    const mine = wrap.animate(
+      [{ height: `${from}px`, overflow: "hidden" }, { height: `${to}px`, overflow: "hidden" }],
+      { duration: structural ? ms("--motion-base", 200) : ms("--motion-fast", 150), easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
+    anim = mine;
+    mine.onfinish = mine.oncancel = () => { if (anim === mine) anim = null; };
+  });
+  kids.forEach((k) => ro.observe(k));
+  return () => { ro.disconnect(); settleAnim(); };
 }
 
 /** The caption owner for a box's own attachments: the box last wired to them. */

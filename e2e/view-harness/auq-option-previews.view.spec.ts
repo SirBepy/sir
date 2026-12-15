@@ -309,3 +309,4 @@ test.describe("view-harness / AUQ option previews / inline-styled fragments", ()
     expect(await t.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(167, 139, 250)");
   });
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed; its 'a pick keeps the already-loaded preview frames' test is red on pristine HEAD too, the rest pass.

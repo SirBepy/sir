@@ -78,3 +78,4 @@ test.describe("view-harness / question card panels carry no divider (desktop)", 
     expect((await panelLeftBorders(page)).every((w) => w === "0px")).toBe(true);
   });
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

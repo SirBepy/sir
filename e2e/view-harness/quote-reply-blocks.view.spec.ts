@@ -160,3 +160,4 @@ test("a quote names who it was addressed to and where it lives, so two threads r
   await expect(quotes.nth(1).locator(".md-quote-colon")).toBeHidden();
   await capture(page.locator("#session-pane"), "pc-1377-quote-attribution");
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

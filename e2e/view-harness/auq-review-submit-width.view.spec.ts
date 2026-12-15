@@ -68,3 +68,4 @@ for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["pho
     expect(await size(send)).toEqual(onQuestion);
   });
 }
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

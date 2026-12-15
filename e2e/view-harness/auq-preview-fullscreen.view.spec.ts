@@ -403,3 +403,4 @@ test.describe("view-harness / AUQ fullscreen preview", () => {
     await expect(page.locator(".composer-menu-popover")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

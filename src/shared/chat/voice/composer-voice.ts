@@ -122,6 +122,14 @@ export class ComposerVoice {
     this.startRewrite();
   }
 
+  /** Stops a live dictation and waits for the sidecar's trailing words to land in the box. Unlike
+   *  `stopForPtt` it starts no rewrite: a host about to redraw the box keeps the raw words, and a
+   *  rewrite swapping into a box that is already gone would leave the new one stale. */
+  async stopDictation(): Promise<void> {
+    if (!this.controller?.isRecording) return;
+    await this.controller.stop();
+  }
+
   /** Kicks off the rewrite of the span this dictation just committed and
    *  returns at once: the raw transcript is already in the composer, so the
    *  user can keep typing while the model works. */

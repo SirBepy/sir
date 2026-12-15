@@ -427,3 +427,4 @@ test.describe("view-harness / AUQ single-question card has no review step", () =
     await expect(card).toHaveCount(1);
   });
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

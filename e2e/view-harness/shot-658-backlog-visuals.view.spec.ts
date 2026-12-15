@@ -177,3 +177,4 @@ test.describe("@shot", () => {
 
 // Reviewed 2026-12-14 (round 15 deleted the Recap: Try again, the recap kind and the recap RPCs are gone; legacy cards still draw): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

@@ -67,3 +67,4 @@ test("mounting a 3-question card renders every panel's real content, not just th
   // The answer bar mirrors panel 0 (the active one) without any navigation.
   await expect(card.locator(".prompt-card__answer-bar .prompt-q__other-input")).toBeAttached();
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

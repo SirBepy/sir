@@ -62,7 +62,9 @@ export function createAnswerBarSync(deps: AnswerBarDeps): () => void {
     }
   };
 
-  return function syncAnswerBar(): void {
+  // The box swap destroys the old box and its voice: wait for a dictation or a send in flight.
+  const syncAnswerBar = (): void => answerFields.whenSettled("bar", syncNow);
+  function syncNow(): void {
     const bar = answerBar();
     if (!bar) return;
     const slot = previewSlot();
@@ -152,5 +154,6 @@ export function createAnswerBarSync(deps: AnswerBarDeps): () => void {
       el.focus();
       el.selectionStart = el.selectionEnd = el.value.length;
     }
-  };
+  }
+  return syncAnswerBar;
 }

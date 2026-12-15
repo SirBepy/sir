@@ -207,7 +207,7 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
       // the composer, and must not answer a question nobody has seen.
       if (renderer.isMinimized()) return;
       e.preventDefault();
-      triggerPrimaryShortcut();
+      answerFields.whenSettled("submit", triggerPrimaryShortcut);
       return;
     }
     handleQuestionCardKey(e, {
@@ -409,7 +409,9 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
     computeAnswer(questions[qi], freeText.get(qi) ?? "", selections.get(qi), notes.get(qi));
 
   let awaitingUploads = false;
-  const submit = () => {
+  const submit = (): void => {
+    // Words still being dictated are part of the answer: send once they are in the box.
+    if (answerFields.busy()) { answerFields.whenSettled("submit", submit); return; }
     // A pasted image still uploading has no path yet and would be dropped
     // from the answer, so hold the submit until it lands. The card stays up
     // meanwhile with the chip's spinner showing why.

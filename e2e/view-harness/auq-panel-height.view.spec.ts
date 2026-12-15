@@ -61,3 +61,4 @@ test("a short question's card height is not stretched to match a longer sibling 
   // of it and strictly shorter than the long panel's (capped) height.
   expect(shortHeight).toBeLessThan(longHeight * 0.8);
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

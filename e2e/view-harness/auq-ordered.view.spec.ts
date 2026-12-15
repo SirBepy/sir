@@ -93,3 +93,4 @@ test("keyboard: Space on a focused option places it, like a tap", async ({ page 
   await page.keyboard.press("Space");
   await expect(card.locator(".prompt-opt--ordered", { hasText: "Docs" }).locator(".prompt-opt__rank")).toHaveText("1");
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

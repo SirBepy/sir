@@ -86,3 +86,4 @@ test.describe("view-harness / question pager with many questions", () => {
     await capture(card, "question-pager-overflow");
   });
 });
+// Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

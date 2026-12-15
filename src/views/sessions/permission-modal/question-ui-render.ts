@@ -289,7 +289,11 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     return hasSummary && state.activeTab === questions.length;
   }
 
-  const render = () => {
+  // A rebuild destroys the answer box and its voice, so a live dictation or a pressed Send
+  // finishes first and the rebuild paints what it left in the draft.
+  const render = (): void => answerFields.whenSettled("render", renderNow);
+
+  const renderNow = (): void => {
     // The old answer box (and the popup anchored to it) is about to be thrown
     // away by the innerHTML rebuild below - drop its document-level listeners
     // explicitly first, since DOM removal alone doesn't do that.

@@ -28,6 +28,7 @@ import { rememberImagePath } from "../image-menu/image-paths";
 import { hasFiles, readFiles } from "tauri-plugin-clipboard-api";
 import { loadAttachmentsMeta, saveAttachmentsMeta, clearAttachmentsMeta } from "./composer-persistence";
 import { decorateAttachmentChip, markAttachmentPop, paintUploadProgress, type ChipUploadState } from "./attachment-chip";
+import { placeChips, playLeaving, snapshotLeaving } from "./attachment-exit";
 import { newUploadId, uploadInChunks, UploadCancelled, UploadFailed, UploadMirrored, type ChunkReply } from "../chunked-upload";
 import { imageMimeFromPath } from "../image-mime";
 import { downscaleImage } from "../image-downscale";
@@ -419,15 +420,19 @@ export class ComposerAttachments {
     };
   }
 
+  private strips(): HTMLElement[] {
+    return [this.attachmentsEl, ...this.mirrors].filter((el): el is HTMLElement => !!el);
+  }
+
   render(): void {
-    const strips = [this.attachmentsEl, ...this.mirrors].filter((el): el is HTMLElement => !!el);
+    const strips = this.strips();
     if (!strips.length) return;
     strips.forEach((el) => this.draw(el));
     this.cb.onChange();
   }
 
   private draw(strip: HTMLElement): void {
-    strip.innerHTML = "";
+    const chips: HTMLElement[] = [];
     this.attachments.forEach((a) => {
       const div = document.createElement("div");
       const isImage = a.mime.startsWith("image/");
@@ -456,13 +461,16 @@ export class ComposerAttachments {
       rm.addEventListener("click", (e) => {
         e.stopPropagation();
         const idx = this.attachments.indexOf(a);
+        // Copied before the redraw takes the chip out: the copy plays the exit in its slot.
+        const leaving = idx >= 0 ? snapshotLeaving(this.strips(), idx) : [];
         if (idx >= 0) this.attachments.splice(idx, 1);
         this.dropInflight(a);
         this.render();
         this.persist();
+        playLeaving(leaving);
       });
       div.appendChild(rm);
-      strip.appendChild(div);
+      chips.push(div);
     });
 
     this.pastedBlocks.forEach((b, i) => {
@@ -481,12 +489,15 @@ export class ComposerAttachments {
       rm.innerHTML = '<i class="ph ph-x"></i>';
       rm.addEventListener("click", (e) => {
         e.stopPropagation();
+        const leaving = snapshotLeaving(this.strips(), this.attachments.length + i);
         this.pastedBlocks.splice(i, 1);
         this.render();
+        playLeaving(leaving);
       });
       div.appendChild(rm);
-      strip.appendChild(div);
+      chips.push(div);
     });
+    placeChips(strip, chips);
   }
 
   /** Reset both the attachment and pasted-log sets and persist the (empty)
