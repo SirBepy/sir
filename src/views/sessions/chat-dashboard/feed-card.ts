@@ -110,6 +110,7 @@ export class FeedCard {
     sessionId: () => this.deps.sessionId(),
     card: (key) => { const r = this.rows.get(key); return r ? draftCardOf(r, draftsById(this.deps.drafts())) : null; },
     changed: () => this.deps.refreshDrafts(),
+    ask: { hint: (card) => this.deps.askDraft.hint(card), send: (card, note, body) => this.deps.askDraft.send(card, note, body) },
   });
   /** The opened rodge draft cards' editors (feed-rodge-draft.ts). */
   private readonly rodge = new FeedRodge({
@@ -284,6 +285,12 @@ export class FeedCard {
       case "reply": this.replyTo(key); break;
       case "pin": this.clearing.togglePin(key); break;
       case "mute": this.clearing.toggleMute(key); break;
+      case "ask": {
+        // The draft card's own note box: the card opens first when it is closed.
+        if (!this.open.has(key)) this.toggleOpen(key);
+        this.drafts.askAgain(key);
+        return;
+      }
       case "dismiss": {
         const row = this.nodes.item(key)?.querySelector<HTMLElement>(".fd-row");
         if (row) focusNeighbour(this.listEl, row);

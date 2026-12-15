@@ -220,6 +220,32 @@
   }
 }
 
+/* On a phone the bar is two rows: the version, Ask again and Archive on top, Copy and Mark sent as two equal finger-sized
+   halves below. One row no longer fits the five controls at 390px, and a wrap by luck would strand Archive alone. */
+@media (max-width: 768px) {
+  .fd-dr-bar > .fd-dr-vwrap { order: 0; }
+  .fd-dr-bar > .fd-dr-askbtn { order: 1; }
+  .fd-dr-bar > .fd-dr-grow { order: 2; }
+  .fd-dr-bar > [data-act="fd-dr-archive"] { order: 3; }
+  /* The line break: a zero-height full-width item, pulled up by the row gap it adds. */
+  .fd-dr-bar::after {
+    content: "";
+    order: 4;
+    flex: 0 0 100%;
+    height: 0;
+    margin-top: -6px;
+  }
+  /* Level with the finger-sized Ask again beside it. */
+  .fd-dr-bar .fd-dr-vbtn {
+    height: 32px;
+  }
+  .fd-dr-bar > .fd-dr-btn {
+    order: 5;
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}
+
 /* The bar's chip already says which version it is. */
 .fd-row:has(.fd-dr-ed) .fd-dr-ver {
   display: none;
@@ -349,6 +375,127 @@
   font-size: 11px;
 }
 
+/* Ask again: beside the version chip, the one place Claude is sent back into the draft. Quiet like the chip: a thin outline,
+   muted until it is hovered or its note box is open. */
+.fd-dr-askbtn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+.fd-dr-askbtn i {
+  font-size: 13px;
+}
+@media (hover: hover) {
+  .fd-dr-askbtn:hover {
+    color: var(--color-text);
+    border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+  }
+}
+.fd-dr-askbtn.open {
+  color: var(--color-text);
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+.fd-dr-askbtn:active {
+  background: color-mix(in srgb, var(--color-text) 9%, transparent);
+}
+.fd-dr-askbtn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+@media (max-width: 768px) {
+  /* A finger-sized icon: the words would push Mark sent onto a second line. */
+  .fd-dr-askbtn {
+    width: 32px;
+    height: 32px;
+    justify-content: center;
+    padding: 0;
+  }
+  .fd-dr-askbtn i {
+    font-size: 15px;
+  }
+  .fd-dr-asklbl {
+    display: none;
+  }
+}
+
+/* The note box: one line under the bar. It opens by growing its row (grid 0fr to 1fr, no guessed height); inert shuts it for the keys. */
+.fd-dr-ask {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--motion-base) var(--motion-ease), opacity var(--motion-fast) ease;
+}
+.fd-dr-ask.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.fd-dr-ask-in {
+  min-height: 0;
+  overflow: hidden;
+  box-shadow: inset 0 -1px 0 var(--color-border);
+}
+.fd-dr-ask-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 8px;
+}
+.fd-dr-ask-field {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color var(--motion-fast) var(--motion-ease);
+}
+.fd-dr-ask-field::placeholder {
+  color: var(--color-text-muted);
+}
+.fd-dr-ask-field:focus-visible {
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+}
+.fd-dr-ask-go {
+  color: var(--color-primary);
+}
+.fd-dr-ask-go:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* Under the field and only while there is something to say: it takes no row of its own otherwise. */
+.fd-dr-ask-hint {
+  padding: 0 10px 6px;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.fd-dr-ask-hint:empty {
+  display: none;
+}
+@media (max-width: 768px) {
+  .fd-dr-ask-field {
+    height: 32px;
+  }
+}
+
 /* The wording: edited where it stands, shown as the message will read (bold as bold). */
 .fd-dr-body {
   min-height: 90px;
@@ -429,7 +576,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fd-dr-ed,
-  .fd-dr-vlist {
+  .fd-dr-vlist,
+  .fd-dr-ask {
     transition: opacity var(--motion-fast) linear;
   }
   @starting-style {

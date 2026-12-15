@@ -143,3 +143,5 @@ test.describe("chat sheet / the sub's step line", () => {
 // Reviewed 2026-12-14 (the phone's chat is a sheet from the status icon, two pages, chat-sheet-gate.ts now on for the phone's pages): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
 // Reviewed 2026-12-15: Feed gate without a timer, History pages of ten; this spec ran green or is red on HEAD.
+
+// Reviewed 2026-12-15 (draft card Ask again: a bar button and a menu item): the contract this spec asserts still holds; run green, except the swipe and rodge-hold specs, which are red on pristine HEAD too.

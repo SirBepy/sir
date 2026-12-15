@@ -1,6 +1,6 @@
-// asserts: src/views/sessions/chat-dashboard/feed-draft-card.ts, src/views/sessions/chat-dashboard/feed-draft-card.css, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/shared/chat/dashboard/draft-card-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts
+// asserts: src/shared/chat/dashboard/draft-ask-model.ts, src/views/sessions/chat-dashboard/feed-menu.ts, src/views/sessions/chat-dashboard/feed-draft-card.ts, src/views/sessions/chat-dashboard/feed-draft-card.css, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/shared/chat/dashboard/draft-card-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts
 import { test, expect, type Page } from "@playwright/test";
-import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // Round 9 of the living topic cards (PLAN-topic-cards.md; frames draft-collapsed-draft.png, draft-sent-draft.png,
 // draft-vlist-edit-draft.png, default-draft.png): a draft is a question card in the Feed. Closed it names who it is
@@ -84,10 +84,13 @@ async function statefulStore(page: Page, draft: unknown): Promise<void> {
   }, draft);
 }
 
-async function openChat(page: Page): Promise<void> {
-  await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
+async function openChat(page: Page, draft: typeof LENAR = LENAR, sessions: unknown[] = [SESSION]): Promise<void> {
+  await mountView(page, {
+    view: "sessions", chatView: "dashboard",
+    invoke: { ...INVOKE, list_instances: sessions, get_active_sessions: sessions, list_message_drafts: { drafts: [draft] }, send_message: null },
+  });
   await installFeedMarks(page);
-  await statefulStore(page, LENAR);
+  await statefulStore(page, draft);
   await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
@@ -247,6 +250,69 @@ test.describe("Feed draft card on a desktop", () => {
     await expect(feed(page).locator(".fd-hl[data-topic-kind='draft'] .fd-hl-t")).toHaveText("Fix shipped");
   });
 
+  test("Ask again sits beside the version chip: a note box opens, Enter sends the ask to the writing chat as a revise turn, and the card stays", async ({ page }) => {
+    const c = card(page);
+    // Closed, the card keeps its three quiet buttons: the way in is the opened bar or the card's menu.
+    await expect(c.locator(".fd-dr-askbtn")).toHaveCount(0);
+    await c.locator("[data-act='fd-dr-open']").click();
+    const ask = c.locator(".fd-dr-askbtn");
+    await expect(ask).toBeVisible();
+    await expect(ask).toHaveAttribute("aria-label", "Ask Claude to look into it again");
+    // Next to the chip, before the buttons that take the card away.
+    const chip = (await c.locator(".fd-dr-vbtn").boundingBox())!;
+    const btn = (await ask.boundingBox())!;
+    const copy = (await c.locator(".fd-dr-bar [data-act='fd-dr-copy']").boundingBox())!;
+    expect(btn.x).toBeGreaterThan(chip.x + chip.width - 1);
+    expect(btn.x + btn.width).toBeLessThan(copy.x);
+    await expect(c.locator(".fd-dr-ask")).toHaveAttribute("inert", "");
+    await capture(c, "feed-ask-again-idle-desktop");
+
+    await ask.click();
+    const field = c.locator("[data-dr-ask-field]");
+    await expect(c.locator(".fd-dr-ask")).not.toHaveAttribute("inert", "");
+    await expect(field).toBeFocused();
+    await animationsDone(c.locator(".fd-dr-ask"));
+    await field.fill("make it shorter");
+    await capture(c, "feed-ask-again-open-desktop");
+
+    expect(await writes(page, "send_message")).toHaveLength(0);
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await writes(page, "send_message")).length).toBe(1);
+    const sent = (await writes(page, "send_message"))[0]!;
+    expect(sent.sessionId).toBe(SESSION.session_id);
+    const text = String((sent.blocks as Array<{ text: string }>)[0]!.text);
+    expect(text).toContain("make it shorter");
+    expect(text).toContain("write_draft (action revise");
+    expect(text).toContain("> Fixed in **v0.2.150**, out Thursday the 14th.");
+    // The box closes and empties; the card and its editor are still there.
+    await expect(c.locator(".fd-dr-ask")).toHaveAttribute("inert", "");
+    await expect(field).toHaveValue("");
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    // Nothing else was written: asking again is not an edit of the wording.
+    expect(await writes(page, "set_draft_body")).toHaveLength(0);
+  });
+
+  test("Escape closes only the note box, the card stays open", async ({ page }) => {
+    const c = card(page);
+    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-askbtn").click();
+    await expect(c.locator("[data-dr-ask-field]")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(c.locator(".fd-dr-ask")).toHaveAttribute("inert", "");
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    await expect(c.locator(".fd-dr-askbtn")).toBeFocused();
+  });
+
+  test("the card's right-click menu has Ask Claude to look again: it opens the card and its note box", async ({ page }) => {
+    const c = card(page);
+    await c.click({ button: "right", position: { x: 40, y: 12 } });
+    const item = page.locator(".fd-menu .fd-menu-item[data-id='ask']");
+    await expect(item).toHaveText(/Ask Claude to look again/);
+    await item.click();
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    await expect(c.locator("[data-dr-ask-field]")).toBeFocused();
+  });
+
   test("the opened bar has no way into a panel: every control on it does something here", async ({ page }) => {
     const c = card(page);
     await c.locator("[data-act='fd-dr-open']").click();
@@ -255,6 +321,33 @@ test.describe("Feed draft card on a desktop", () => {
     const acts = await c.locator(".fd-dr-bar [data-act]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.act));
     // The bar's controls: the version picker, Copy, Mark sent and Archive. Nothing named for a panel.
     for (const act of acts) expect(act).toMatch(/^fd-dr-/);
+  });
+});
+
+test.describe("Feed draft card ask again when the writing chat is not free", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+  });
+
+  test("a writing chat that is closed says so quietly and the ask lands in this chat", async ({ page }) => {
+    await openChat(page, { ...LENAR, origin_session_id: "gone-chat" });
+    const c = card(page);
+    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-askbtn").click();
+    await expect(c.locator("[data-dr-ask-hint]")).toContainText("is closed, so this goes to this chat");
+    await capture(c, "feed-ask-again-closed-desktop");
+    await c.locator("[data-dr-ask-send]").click();
+    await expect.poll(async () => (await writes(page, "send_message")).length).toBe(1);
+    expect((await writes(page, "send_message"))[0]!.sessionId).toBe(SESSION.session_id);
+  });
+
+  test("a busy writing chat says it is mid-turn", async ({ page }) => {
+    const busy = sessionInstance({ busy: true });
+    await openChat(page, LENAR, [busy]);
+    const c = card(page);
+    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-askbtn").click();
+    await expect(c.locator("[data-dr-ask-hint]")).toContainText("mid-turn");
   });
 });
 
@@ -284,6 +377,68 @@ test.describe("Feed draft card on a phone", () => {
     expect(list.x).toBeGreaterThanOrEqual(0);
     expect(list.x + list.width).toBeLessThanOrEqual(390);
     await capture(page, "feed-r9-draft-versions-phone");
+  });
+});
+test.describe("Feed draft card ask again on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+
+  test("a finger opens the note box from the bar and sends it; every control is finger-sized and the card fits", async ({ page }) => {
+    const bodies: string[] = [];
+    page.on("request", (r) => { if (r.method() === "POST") bodies.push(r.postData() ?? ""); });
+    const draft = { ...LENAR, origin_session_id: "main" };
+    // The phone's send is a REST post, not an rpc: the daemon takes it.
+    await page.route("**/api/sessions/*/send", (route) => route.fulfill({ status: 200, json: { ok: true } }));
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {} },
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+        list_message_drafts: { drafts: [draft] },
+        set_draft_body: null, set_draft_version: null, set_draft_state: null, send_message: null,
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    const c = card(page);
+    await expect(c).toHaveCount(1);
+    await c.locator("[data-act='fd-dr-open']").tap();
+    const ask = c.locator(".fd-dr-askbtn");
+    await expect(ask).toBeVisible();
+    // On a phone the button is the icon alone, a finger tall, and the bar still holds on one line.
+    await expect(c.locator(".fd-dr-asklbl")).toBeHidden();
+    expect((await ask.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
+    expect((await ask.boundingBox())!.width).toBeGreaterThanOrEqual(31.5);
+    await capture(c, "feed-ask-again-idle-phone");
+    // Two rows by design: version, Ask again and Archive on top, Copy and Mark sent as two equal halves under them.
+    const box = async (sel: string) => (await c.locator(sel).boundingBox())!;
+    const [chip, askB, arch, copy, sent, boxed] = [await box(".fd-dr-vbtn"), await box(".fd-dr-askbtn"), await box("[data-act='fd-dr-archive']"), await box(".fd-dr-bar [data-act='fd-dr-copy']"), await box(".fd-dr-bar [data-act='fd-dr-sent']"), await box(".fd-dr-box")];
+    expect(Math.abs(chip.y - askB.y)).toBeLessThan(6);
+    expect(Math.abs(askB.y - arch.y)).toBeLessThan(6);
+    expect(copy.y).toBeGreaterThan(chip.y + chip.height);
+    expect(Math.abs(copy.y - sent.y)).toBeLessThan(2);
+    expect(Math.abs(copy.width - sent.width)).toBeLessThan(2);
+    expect(arch.x + arch.width).toBeLessThanOrEqual(boxed.x + boxed.width);
+    expect(sent.x + sent.width).toBeLessThanOrEqual(boxed.x + boxed.width);
+    await ask.tap();
+    const field = c.locator("[data-dr-ask-field]");
+    await expect(field).toBeVisible();
+    await animationsDone(c.locator(".fd-dr-ask"));
+    expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
+    await field.fill("make it shorter");
+    const fits = (await c.boundingBox())!;
+    expect(fits.x).toBeGreaterThanOrEqual(0);
+    expect(fits.x + fits.width).toBeLessThanOrEqual(390);
+    expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await capture(page.locator("#session-pane"), "feed-ask-again-open-phone");
+    const go = c.locator("[data-dr-ask-send]");
+    expect((await go.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
+    await go.tap();
+    await expect.poll(() => bodies.some((b) => b.includes("make it shorter") && b.includes("write_draft"))).toBe(true);
+    await expect(c.locator(".fd-dr-ask")).toHaveAttribute("inert", "");
   });
 });
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

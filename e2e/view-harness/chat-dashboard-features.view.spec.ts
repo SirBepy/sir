@@ -543,3 +543,5 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
 // Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).
 // Reviewed 2026-12-15: Feed gate without a timer, History pages of ten; this spec ran green or is red on HEAD.
+
+// Reviewed 2026-12-15 (draft card Ask again: a bar button and a menu item): the contract this spec asserts still holds; run green, except the swipe and rodge-hold specs, which are red on pristine HEAD too.

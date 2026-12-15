@@ -15,7 +15,7 @@ import { htmlToMarkdown } from "../../../shared/chat/draft-markdown";
 import { pasteIntoDraft } from "../../../shared/chat/draft-paste";
 import { copyDualPayload } from "../../../shared/message-draft-utils";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
-import { draftBarHtml, draftFormatHtml } from "./feed-draft-html";
+import { draftAskHtml, draftBarHtml, draftFormatHtml } from "./feed-draft-html";
 import "./feed-draft-card.css";
 
 /** Long enough that a pause between words does not round-trip to the daemon; the store coalesces anyway. */
@@ -29,6 +29,13 @@ export interface DraftsHost {
   card(itemKey: string): DraftCard | null;
   /** A write landed: the dashboard reads the store again. */
   changed(): void;
+  /** Asking the chat that wrote the draft to look into it again. Absent where the host cannot send one: the bar then has no button. */
+  ask?: {
+    /** What the note box says quietly under its field (the writer is gone, or busy), "" for nothing. */
+    hint(card: DraftCard): string;
+    /** Sends the ask with the wording as it stands on screen; false when it did not go out. A busy chat holds it. */
+    send(card: DraftCard, note: string, body: string): Promise<boolean>;
+  };
 }
 
 /** One opened card's box. */
@@ -39,6 +46,7 @@ class DraftEditor {
   /** The write on its way. */
   private saving: { body: string; done: Promise<boolean> } | null = null;
   private versionsOpen = false;
+  private askOpen = false;
   private failures = 0;
   private destroyed = false;
   private card: DraftCard;
@@ -53,6 +61,7 @@ class DraftEditor {
     this.draw();
     el.addEventListener("click", this.onClick);
     el.addEventListener("input", this.onInput);
+    el.addEventListener("keydown", this.onKeyDown);
     el.addEventListener("focusout", this.onFocusOut);
     el.addEventListener("pointerdown", this.onPointerDown);
     el.addEventListener("paste", this.onPaste);
@@ -63,7 +72,7 @@ class DraftEditor {
   }
 
   private draw(): void {
-    this.el.innerHTML = `<div class="fd-dr-box">${draftBarHtml(this.card, this.versionsOpen)}`
+    this.el.innerHTML = `<div class="fd-dr-box">${draftBarHtml(this.card, this.versionsOpen, this.askArg())}${this.host.ask ? draftAskHtml() : ""}`
       // `breaks`: a single newline is a line break in a message, as in Slack.
       + `<div class="fd-dr-body" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="The message to send">${renderMarkdown(this.card.body, true)}</div>`
       + `${draftFormatHtml()}</div>`;
@@ -77,7 +86,8 @@ class DraftEditor {
     this.card = card;
     const body = this.body();
     const bar = this.el.querySelector(".fd-dr-bar");
-    if (bar) bar.outerHTML = draftBarHtml(card, this.versionsOpen);
+    if (bar) bar.outerHTML = draftBarHtml(card, this.versionsOpen, this.askArg());
+    if (this.askOpen) this.showHint();
     if (!body || document.activeElement === body || this.saving || Date.now() < this.holdUntil) return;
     const stored = card.body;
     if (stored === this.saved || stored === htmlToMarkdown(body)) return;
@@ -138,16 +148,87 @@ class DraftEditor {
     this.destroyed = true;
     this.el.removeEventListener("click", this.onClick);
     this.el.removeEventListener("input", this.onInput);
+    this.el.removeEventListener("keydown", this.onKeyDown);
     this.el.removeEventListener("focusout", this.onFocusOut);
     this.el.removeEventListener("pointerdown", this.onPointerDown);
     this.el.removeEventListener("paste", this.onPaste);
     document.removeEventListener("pointerdown", this.onOutside, true);
   }
 
+  private askArg(): { open: boolean } | null {
+    return this.host.ask ? { open: this.askOpen } : null;
+  }
+
+  private askBox(): HTMLElement | null {
+    return this.el.querySelector<HTMLElement>(".fd-dr-ask");
+  }
+
+  private showHint(): void {
+    const hint = this.el.querySelector<HTMLElement>("[data-dr-ask-hint]");
+    if (hint) hint.textContent = this.host.ask?.hint(this.card) ?? "";
+  }
+
+  /** Opens or closes the note box (a CSS transition on `.open`; `inert` keeps a closed box out of the tab order). */
+  setAskOpen(open: boolean): void {
+    const box = this.askBox();
+    if (!box || !this.host.ask) return;
+    this.askOpen = open;
+    const btn = this.el.querySelector(".fd-dr-askbtn");
+    btn?.classList.toggle("open", open);
+    btn?.setAttribute("aria-expanded", String(open));
+    box.toggleAttribute("inert", !open);
+    // The first paint of a box built this frame must be the closed one, or the opening has nothing to run from.
+    void box.offsetHeight;
+    box.classList.toggle("open", open);
+    if (open) {
+      this.showHint();
+      box.querySelector<HTMLInputElement>("[data-dr-ask-field]")?.focus({ preventScroll: true });
+    }
+  }
+
+  private async sendAsk(): Promise<void> {
+    const ask = this.host.ask;
+    const field = this.el.querySelector<HTMLInputElement>("[data-dr-ask-field]");
+    if (!ask || !field) return;
+    const go = this.el.querySelector<HTMLButtonElement>("[data-dr-ask-send]");
+    if (go?.disabled) return;
+    if (go) go.disabled = true;
+    // The ask carries the wording as it is on screen; the store gets it too, so the new version builds on it.
+    void this.flush();
+    const sent = await ask.send(this.card, field.value, this.markdown());
+    if (this.destroyed) return;
+    if (go) go.disabled = false;
+    // A failed send keeps the note in the field: the host has already said why.
+    if (!sent) return;
+    field.value = "";
+    this.setAskOpen(false);
+    // The ask's reply lands in the writing chat, not here: the button's icon is the one sign it went out.
+    const icon = this.el.querySelector(".fd-dr-askbtn i");
+    if (icon) {
+      icon.classList.replace("ph-arrows-clockwise", "ph-check");
+      setTimeout(() => icon.classList.replace("ph-check", "ph-arrows-clockwise"), 1500);
+    }
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (!(e.target as HTMLElement).closest("[data-dr-ask-field]")) return;
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      e.stopPropagation();
+      void this.sendAsk();
+    } else if (e.key === "Escape") {
+      // The chat view prevents every bubbling Escape and a side panel closes on one: this one only shuts the box.
+      e.preventDefault();
+      e.stopPropagation();
+      this.setAskOpen(false);
+      this.el.querySelector<HTMLElement>(".fd-dr-askbtn")?.focus({ preventScroll: true });
+    }
+  };
+
   private setVersionsOpen(open: boolean): void {
     this.versionsOpen = open;
     const bar = this.el.querySelector(".fd-dr-bar");
-    if (bar) bar.outerHTML = draftBarHtml(this.card, open);
+    if (bar) bar.outerHTML = draftBarHtml(this.card, open, this.askArg());
     if (open) document.addEventListener("pointerdown", this.onOutside, true);
     else document.removeEventListener("pointerdown", this.onOutside, true);
   }
@@ -199,6 +280,14 @@ class DraftEditor {
 
   private readonly onClick = (e: MouseEvent): void => {
     const el = e.target as HTMLElement;
+    if (el.closest("[data-dr-ask]")) {
+      this.setAskOpen(!this.askOpen);
+      return;
+    }
+    if (el.closest("[data-dr-ask-send]")) {
+      void this.sendAsk();
+      return;
+    }
     if (el.closest("[data-dr-versions]")) {
       this.setVersionsOpen(!this.versionsOpen);
       return;
@@ -242,8 +331,17 @@ class DraftEditor {
 export class FeedDrafts {
   private readonly editors = new Map<HTMLElement, DraftEditor>();
   private armed = false;
+  /** Cards whose note box was asked for before their editor was mounted (the menu's Ask again opens the card first). */
+  private readonly askWanted = new Set<string>();
 
   constructor(private readonly host: DraftsHost) {}
+
+  /** Opens the card's note box now, or as soon as its editor stands. */
+  askAgain(itemKey: string): void {
+    const ed = this.editorOf(itemKey);
+    if (ed) ed.setAskOpen(true);
+    else this.askWanted.add(itemKey);
+  }
 
   /** A reload or a hidden window must not rely on the focus-out of a caret still in the text. */
   private readonly onGoing = (): void => {
@@ -271,7 +369,11 @@ export class FeedDrafts {
       if (!card) continue;
       const have = this.editors.get(el);
       if (have) have.update(card);
-      else this.editors.set(el, new DraftEditor(el, card, this.host, key));
+      else {
+        const ed = new DraftEditor(el, card, this.host, key);
+        this.editors.set(el, ed);
+        if (this.askWanted.delete(key)) ed.setAskOpen(true);
+      }
     }
   }
 

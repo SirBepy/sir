@@ -45,7 +45,9 @@ import { TinySource } from "./tiny-source";
 import { ReminderSource } from "./reminder-source";
 import { mergedSubs, planReply, replyTargetFor, subReachable } from "./feed-reply";
 import { sendToSub } from "./sub-composer";
-import { sendRevision } from "../drafts-revise";
+import { buildRevisionPrompt, sendRevision } from "../drafts-revise";
+import { askInstruction, askRoute } from "../../../shared/chat/dashboard/draft-ask-model";
+import { handleOf } from "../../../shared/message-draft-utils";
 import { PicksCard } from "./picks-card";
 import { fillRunAges, TestProgressCard } from "./test-progress-card";
 import { FeaturesCard } from "./features-card";
@@ -244,6 +246,19 @@ export class ChatDashboard {
       legacy: (sid) => ({ keys: feedPending(sid), done: () => markFeedUploaded(sid) }),
       drafts: () => this.draftStore?.drafts ?? [],
       refreshDrafts: () => void this.loadDrafts(draftIdsOf(this.history.rows().messages)),
+      askDraft: {
+        hint: (card) => askRoute(card.draft.origin_session_id, renderer.sessionId ?? "", state.sessions).hint,
+        send: (card, note, body) => {
+          const here = renderer.sessionId ?? "";
+          // A writer that is closed leaves the ask to this chat: the prompt carries the whole text, so either can act on it.
+          const route = askRoute(card.draft.origin_session_id, here, state.sessions);
+          const text = buildRevisionPrompt(
+            { topic: card.draft.topic, handle: handleOf(card.variant), version: card.version || 1, body, selection: "" },
+            askInstruction(note),
+          );
+          return sendRevision(route.to, here, text);
+        },
+      },
       rodgeDrafts: () => this.rodgeList,
       refreshRodge: () => void this.loadRodge(true),
     });

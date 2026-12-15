@@ -286,3 +286,5 @@ test.describe("chat sheet / the reveal", () => {
 // Reviewed 2026-12-15 (the status icon is a 24px badge on the box top edge, no padding in the box; the now line indents 40px): the contract this spec asserts still holds, run after it and passing.
 // Reviewed 2026-12-15 (the status icon sits inside an empty box and lifts to the top edge once typed): the contract this spec asserts still holds, run after it and passing.
 // Reviewed 2026-12-15: Feed gate without a timer, History pages of ten; this spec ran green or is red on HEAD.
+
+// Reviewed 2026-12-15 (draft card Ask again: a bar button and a menu item): the contract this spec asserts still holds; run green, except the swipe and rodge-hold specs, which are red on pristine HEAD too.

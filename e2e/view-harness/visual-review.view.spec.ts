@@ -84,4 +84,9 @@ if (TARGET) {
     });
   }
 }
+<<<<<<< HEAD
 // Reviewed 2026-12-15 (visual-review fixes: press class, edge fade on a swiped card, phone pane clip): the contract this spec asserts still holds.
+=======
+
+// Reviewed 2026-12-15 (draft card Ask again: a bar button and a menu item): the contract this spec asserts still holds; run green, except the swipe and rodge-hold specs, which are red on pristine HEAD too.
+>>>>>>> 569aeefa8 (FEAT: a draft's Feed card gets an Ask again button (and a right-click menu entry) that opens a one-line note box and sends the note to the chat that wrote the draft as a revise turn, held like other sends when that chat is busy (tests: tests/chat-dashboard-draft-ask.test.mjs, draft-card view spec on desktop and phone))

@@ -1,6 +1,7 @@
 // What the Feed card needs from the dashboard around it (chat-dashboard.ts builds it, the phone mockup fakes it).
 
 import type { FeedRow, TinyRef } from "../../../shared/chat/dashboard/feed-model";
+import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
 import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 
 export interface FeedDeps {
@@ -25,6 +26,13 @@ export interface FeedDeps {
   drafts(): readonly MessageDraft[];
   /** A draft was written: the dashboard reads the store again. */
   refreshDrafts(): void;
+  /** "Ask again" on a draft card: the chat that wrote the draft is asked to look into it again (chat-dashboard.ts routes it and holds it behind a busy chat). */
+  askDraft: {
+    /** What the note box says under its field: the writer is closed or mid-turn, "" for nothing. */
+    hint(card: DraftCard): string;
+    /** Resolves false when the ask did not go out. `body` is the wording as it is on screen. */
+    send(card: DraftCard, note: string, body: string): Promise<boolean>;
+  };
   /** rodge's waiting drafts as last read: pointer rows only, the text is fetched when a card opens (feed-rodge-draft.ts). */
   rodgeDrafts(): readonly RodgeDraftPointer[];
   /** A rodge draft was saved or sent: the dashboard reads rodge's list again. */

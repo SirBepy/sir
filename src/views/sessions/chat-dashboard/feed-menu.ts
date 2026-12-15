@@ -8,7 +8,7 @@ import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { positionDropdown } from "../position-dropdown";
 import "../session-ctx-menu.css";
 
-export type FeedMenuId = "reply" | "pin" | "mute" | "dismiss";
+export type FeedMenuId = "reply" | "ask" | "pin" | "mute" | "dismiss";
 
 export interface FeedMenuItem {
   id: FeedMenuId;
@@ -21,12 +21,14 @@ export interface FeedMenuItem {
 }
 
 /** What the card offers: a card still being checked cannot be dismissed. */
-export function feedMenuItems(row: Pick<FeedRow, "live" | "pinned" | "muted">): FeedMenuItem[] {
+export function feedMenuItems(row: Pick<FeedRow, "live" | "pinned" | "muted"> & { kind?: FeedRow["kind"]; rodgeId?: string | null; sources?: unknown }): FeedMenuItem[] {
   const items: FeedMenuItem[] = [
     { id: "reply", icon: "ph-arrow-bend-up-left", label: "Reply", hint: "R" },
     row.pinned ? { id: "pin", icon: "ph-push-pin-slash", label: "Unpin" } : { id: "pin", icon: "ph-push-pin", label: "Pin to top" },
     row.muted ? { id: "mute", icon: "ph-bell", label: "Unmute this topic" } : { id: "mute", icon: "ph-bell-slash", label: "Mute this topic" },
   ];
+  // A draft of the drafts store (not rodge's Gmail one, nor a legacy recap card) can be sent back to the chat that wrote it.
+  if (row.kind === "draft" && !row.rodgeId && !row.sources) items.splice(1, 0, { id: "ask", icon: "ph-arrows-clockwise", label: "Ask Claude to look again" });
   if (!row.live) items.push({ id: "dismiss", icon: "ph-x", label: "Dismiss", hint: "Del", apart: true });
   return items;
 }
