@@ -1067,7 +1067,7 @@ async fn the_brief_of_a_remote_sub_comes_from_its_host_and_only_to_its_home() {
     let _data = TempDataDir::new();
     let rig = rig(pair(), true).await;
     let sub = spawn(&rig, "look", &job(false)).await["session_id"].as_str().unwrap().to_string();
-    let brief = super::actions::brief(&rig.home, &sub).await.expect("the host's brief");
+    let brief = super::actions::brief(&rig.home, &sub).await.expect("a remote sub").expect("the host's brief");
     assert_eq!((brief["task"].as_str(), brief["goal"].as_str(), brief["done_when"].as_str()), (Some("Build it"), Some("Because"), Some("Done")));
     assert!(super::actions::brief(&rig.home, "a-local-chat").await.is_none(), "not a remote sub");
 

@@ -10,7 +10,7 @@
 
 use super::question_scan::{self, AskLog};
 use super::snapshot_parts::parse_ms;
-use crate::daemon::hooks_server::nudge::mid_turn_body;
+use crate::daemon::hooks_server::nudge::{mid_turn_body, split_messages};
 use base64::Engine;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -106,7 +106,11 @@ fn scan_mid_turn(attachment: &Value, at_ms: i64, facts: &mut TranscriptFacts) {
         Some("hook_additional_context") => {
             let frames = attachment["content"].as_array().into_iter().flatten().filter_map(Value::as_str);
             for body in frames.filter_map(mid_turn_body) {
-                facts.asks.said(&[&body], at_ms);
+                // Held messages of one batch are separate messages: an answer's blank lines must
+                // not swallow the plain message or the correction that follows it.
+                for message in split_messages(&body) {
+                    facts.asks.said(&[message], at_ms);
+                }
             }
         }
         _ => {}

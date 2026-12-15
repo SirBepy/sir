@@ -396,6 +396,38 @@ mod tests {
         assert_eq!((got[1].state, got[1].asked_at_ms, got[1].answered_at_ms), (QuestionState::Answered, ms(1), Some(ms(5))));
     }
 
+    /// A held delivery as the CLI stores it: one hook context carrying every message of the batch.
+    fn held(min: u32, messages: &[&str]) -> Value {
+        let messages: Vec<String> = messages.iter().map(|m| m.to_string()).collect();
+        json!({"type": "attachment", "timestamp": at(min), "attachment": {"type": "hook_additional_context", "content": [crate::daemon::hooks_server::nudge::frame(&messages)]}})
+    }
+
+    #[test]
+    fn held_messages_in_one_batch_stay_apart_for_the_question_scan() {
+        let answer = "<auq-answer id=\"toolu_1\"/>User answered the question(s):\nQ: Lane?\nA: Left";
+        let got = listed(&[ask("toolu_1", 1, &["Lane?"]), held(2, &[answer, "and also do the docs"])]);
+        assert_eq!(got[0].answer.as_deref(), Some("Left"), "the plain message after the answer is not part of it");
+
+        let correction = "Correction to my earlier answer:\nEarlier card: toolu_2\nQ: Ship?\nA: No\nEnd of correction.";
+        let got = listed(&[
+            ask("toolu_1", 1, &["Lane?"]),
+            ask("toolu_2", 2, &["Ship?"]),
+            result("toolu_2", 2, false, "User answered the question(s):\nQ: Ship?\nA: Yes"),
+            held(3, &[answer, correction]),
+        ]);
+        let of = |q: &str| got.iter().find(|e| e.question == q).unwrap().clone();
+        assert_eq!(of("Lane?").answer.as_deref(), Some("Left"), "the correction heading is not appended to the answer");
+        assert_eq!((of("Ship?").answer.as_deref(), of("Ship?").corrected), (Some("No"), true), "the correction after an answer is read");
+    }
+
+    #[test]
+    fn a_batch_stored_without_boundaries_still_reads_as_one_message_per_paragraph() {
+        let old = "<user-message-mid-turn>\nThe user sent the following messages while you were working.\n\n<auq-answer id=\"toolu_1\"/>User answered the question(s):\nQ: Lane?\nA: Left\n</user-message-mid-turn>";
+        let line = json!({"type": "attachment", "timestamp": at(2), "attachment": {"type": "hook_additional_context", "content": [old]}});
+        let got = listed(&[ask("toolu_1", 1, &["Lane?"]), line]);
+        assert_eq!(got[0].answer.as_deref(), Some("Left"));
+    }
+
     #[test]
     fn a_question_lists_the_labels_it_offered_even_from_stringified_questions() {
         let questions = json!([{"question": "Lane?", "options": [{"label": "Left", "description": "d"}, {"label": "Right"}]}, {"question": "Why?"}]);

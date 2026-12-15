@@ -187,14 +187,41 @@ async fn call_with_bundle(state: &Arc<DaemonState>, rec: &RemoteSub, method: &st
 }
 
 /// The job a remote sub was briefed with, for the dashboard: asked of its
-/// host, which holds the brief. `None` when `sub_id` is not a remote sub of this machine's
-/// or the host does not answer. The host's words are data, so each is cut to size.
-pub async fn brief(state: &Arc<DaemonState>, sub_id: &str) -> Option<Value> {
+/// host, which holds the brief. `None` when `sub_id` is not a remote sub of this machine's.
+/// A host that does not answer, or has no brief, is an `Err`, never an empty brief: the
+/// chat-kind glyph retries only a failed read, so a success with no kind would leave the
+/// sub's glyph on the name's guess for good. The host's words are data, so each is cut to size.
+pub async fn brief(state: &Arc<DaemonState>, sub_id: &str) -> Option<Result<Value, String>> {
     let rec = records::get(sub_id)?;
-    let reply = call(state, &rec, "get_sub_brief", json!({ "session_id": rec.sub_id })).await.ok()?;
-    let b = reply.get("brief").filter(|b| b.is_object())?;
+    let reply = match call(state, &rec, "get_sub_brief", json!({ "session_id": rec.sub_id })).await {
+        Ok(reply) => reply,
+        Err(e) => return Some(Err(e)),
+    };
+    let Some(b) = reply.get("brief").filter(|b| b.is_object()) else {
+        return Some(Err(format!("{} has no brief for this sub", name_of(&rec))));
+    };
+    Some(Ok(brief_value(&name_of(&rec), b)))
+}
+
+/// A host's brief cut to size. A host too old to send a kind gets the one its name implies, as a
+/// local sub's brief does, so the reply always names one.
+fn brief_value(name: &str, b: &Value) -> Value {
     let text = |key: &str| b[key].as_str().map(|s| s.chars().take(MAX_BRIEF_TEXT).collect::<String>()).unwrap_or_default();
-    Some(json!({ "task": text("task"), "goal": text("goal"), "done_when": text("done_when"), "kind": super::super::kind::normalize(&text("kind")), "feature": Some(text("feature")).filter(|f| !f.is_empty()).map(|f| f.chars().take(super::super::brief::FEATURE_MAX).collect::<String>()) }))
+    let kind = super::super::kind::normalize(&text("kind")).unwrap_or_else(|| super::super::kind::default_kind(Some(name), false, false, false));
+    json!({ "task": text("task"), "goal": text("goal"), "done_when": text("done_when"), "kind": kind, "feature": Some(text("feature")).filter(|f| !f.is_empty()).map(|f| f.chars().take(super::super::brief::FEATURE_MAX).collect::<String>()) })
+}
+
+#[cfg(test)]
+mod brief_tests {
+    use super::*;
+
+    #[test]
+    fn a_host_brief_with_no_kind_gets_the_kind_its_name_implies() {
+        let none = json!({ "task": "t", "goal": "g", "done_when": "d" });
+        assert_eq!(brief_value("review-the-diff", &none)["kind"], "review");
+        assert_eq!(brief_value("x", &json!({ "kind": "nonsense" }))["kind"], "research", "a word that is no kind is replaced too");
+        assert_eq!(brief_value("x", &json!({ "kind": " Fix " }))["kind"], "fix", "a named kind is kept");
+    }
 }
 
 /// Longest brief line shown for a remote sub.

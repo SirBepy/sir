@@ -48,6 +48,11 @@ pub(super) struct ToolBatchQuery {
 /// so the two stay byte-compatible without duplicating the literal.
 const FRAME_OPEN: &str = "<user-message-mid-turn>\n";
 const FRAME_CLOSE: &str = "\n</user-message-mid-turn>";
+/// Line between two held messages of one batch. A message holds blank lines of its own (an answer
+/// to a question card does), so a blank line cannot tell where one ends; history replay and the
+/// question scan split on this line instead. A frame stored before it existed has none and is
+/// read as one message per blank-line paragraph.
+const MESSAGE_BOUNDARY: &str = "<conductor-next-message/>";
 
 /// Wraps the drained text so the model reads it as Joe talking, not as
 /// ambient background. Without the framing it arrives as unattributed
@@ -55,7 +60,7 @@ const FRAME_CLOSE: &str = "\n</user-message-mid-turn>";
 /// and move past - the opposite of the point.
 pub(crate) fn frame(messages: &[String]) -> String {
     let plural = if messages.len() == 1 { "" } else { "s" };
-    let body = messages.join("\n\n");
+    let body = messages.join(&format!("\n\n{MESSAGE_BOUNDARY}\n\n"));
     format!(
         "{FRAME_OPEN}\
          The user sent the following message{plural} while you were working. This is a real \
@@ -87,7 +92,17 @@ pub(crate) fn frame(messages: &[String]) -> String {
 /// Returns `None` if `text` isn't (or no longer looks like) a `frame()`
 /// output - callers should skip the entry rather than fabricate a message.
 pub(crate) fn parse_mid_turn_frame(text: &str) -> Option<Vec<String>> {
-    Some(mid_turn_body(text)?.split("\n\n").map(str::to_string).collect())
+    let body = mid_turn_body(text)?;
+    let sep = format!("\n\n{MESSAGE_BOUNDARY}\n\n");
+    // A frame with no boundary is a single message or one stored before boundaries existed: a
+    // single message is shown whole only when it holds no blank line, as before.
+    Some(if body.contains(&sep) { body.split(sep.as_str()).map(str::to_string).collect() } else { body.split("\n\n").map(str::to_string).collect() })
+}
+
+/// The messages of a [`mid_turn_body`] that [`frame`] joined with [`MESSAGE_BOUNDARY`]. A body
+/// with no boundary is one message: its blank lines are its own (an answer to a card has them).
+pub(crate) fn split_messages(body: &str) -> Vec<&str> {
+    body.split(format!("\n\n{MESSAGE_BOUNDARY}\n\n").as_str()).collect()
 }
 
 /// The delivered text of a `frame()` output, unsplit: an answer to a question card holds blank

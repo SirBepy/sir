@@ -289,9 +289,14 @@ pub fn register_sub_view(router: &mut Router, state: Arc<DaemonState>) {
                         return Ok(json!({ "brief": Value::Null }));
                     }
                 }
-                // A sub on a paired machine has no brief here: its host has it.
-                if let Some(brief) = super::super::subchats::remote::actions::brief(&state, &p.session_id).await {
-                    return Ok(json!({ "brief": brief }));
+                // A sub on a paired machine has no brief here: its host has it. Nothing forwards a
+                // call that arrived from a paired machine. An unreachable host is an error, not an
+                // empty brief: the page's kind glyph retries a failed read and settles for a
+                // successful one.
+                if !matches!(ctx.transport, Transport::PeerMachine(_)) {
+                    if let Some(brief) = super::super::subchats::remote::actions::brief(&state, &p.session_id).await {
+                        return Ok(json!({ "brief": brief.map_err(RpcError::internal)? }));
+                    }
                 }
                 Ok(json!({ "brief": brief_of(&p.session_id) }))
             }
