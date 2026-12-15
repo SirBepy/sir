@@ -49,7 +49,17 @@ import "./feed-menu.css";
 /** How long after the pointer moved over a card an R still means "reply to it" while the (empty) message box holds focus. */
 const HOVER_REPLY_MS = 4000;
 
-const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed, .fd-dr-rodge, .fd-yn, .fd-rem, .fd-visf";
+/** The topic keys of the cards drawn under a day header, up to the next header (a Pinned header ends a day too). */
+function dayKeysUnder(button: HTMLElement): string[] {
+  const keys: string[] = [];
+  for (let n = button.closest(".fd-item")?.nextElementSibling ?? null; n && !n.querySelector(":scope > .fd-day"); n = n.nextElementSibling) {
+    const key = (n as HTMLElement).dataset.fdItem;
+    if (key) keys.push(key);
+  }
+  return keys;
+}
+
+const INTERACTIVE ="button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed, .fd-dr-rodge, .fd-yn, .fd-rem, .fd-visf";
 
 export class FeedCard {
   private host: HTMLElement | null = null;
@@ -682,7 +692,7 @@ export class FeedCard {
       case "fd-tick": this.clearing.tick(key, el.dataset.step ?? "", el); break;
       case "fd-reply": this.replyTo(key); break;
       case "fd-all": this.clearing.clearAll(); break;
-      case "fd-day": this.clearing.clearDay(el.dataset.day ?? ""); break;
+      case "fd-day": this.clearing.clearDay(dayKeysUnder(el)); break;
       case "fd-tab": this.setTab(el.dataset.tab === "history" ? "history" : "feed"); break;
       case "fd-ctx": this.folds.toggleCtx(key); break;
       case "fd-upd": this.folds.toggleUpdates(key); break;

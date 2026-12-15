@@ -33,7 +33,7 @@ export function focusNeighbour(list: HTMLElement | null, row: HTMLElement, up = 
 
 /** R with no modifier: the card's Reply. */
 export function isReplyKey(e: KeyboardEvent): boolean {
-  return e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey;
+  return e.key.toLowerCase() === "r" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey;
 }
 
 export function handleRowKey(e: KeyboardEvent, h: KeyHost): void {
