@@ -62,6 +62,21 @@ afterEach(() => {
   delete globalThis.document;
 });
 
+describe("chat stream for a draft's placeholder id", () => {
+  it("opens no socket for a pending- id, however long it waits", async () => {
+    const un = await new HttpTransport().listen("chat:pending-1700000000000", () => {});
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sockets).toHaveLength(0);
+    un();
+  });
+
+  it("still opens one for the real id the draft is swapped to", async () => {
+    const un = await new HttpTransport().listen("chat:11baef60-1111-2222-3333-444455556666", () => {});
+    expect(sockets).toHaveLength(1);
+    un();
+  });
+});
+
 describe("chat stream heartbeat", () => {
   it("asks the daemon for heartbeats with hb=1", async () => {
     const un = await listen([]);

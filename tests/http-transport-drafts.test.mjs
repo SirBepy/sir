@@ -76,4 +76,14 @@ describe("HttpTransport - cross-surface draft sync routing", () => {
     await new HttpTransport().call("clear_held_messages", { sessionId: "s1" });
     expect(body()).toEqual({ method: "clear_held_messages", params: { session_id: "s1" } });
   });
+
+  // A phone claim names the items it holds and itself, like the desktop's, so the
+  // daemon takes only those and answers `taken_ids` for ones the PC claimed first.
+  it("clear_held_messages forwards the claimed ids and the claimer", async () => {
+    await new HttpTransport().call("clear_held_messages", { sessionId: "s1", ids: [4, 7], claimer: "page-a" });
+    expect(body()).toEqual({
+      method: "clear_held_messages",
+      params: { session_id: "s1", ids: [4, 7], claimer: "page-a" },
+    });
+  });
 });

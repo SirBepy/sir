@@ -23,6 +23,7 @@ import { LinkError } from "./link-error";
 import { PromptClosedError } from "./prompt-closed-error";
 import { isSessionBusyError } from "./session-busy";
 import { isAndroidShell } from "./mobile/android-shell";
+import { isPendingSessionId } from "./chat/pending-session-id";
 
 /** localStorage key holding the per-device bearer token the user pasted/paired. */
 export const REMOTE_TOKEN_KEY = "rc_token";
@@ -733,7 +734,15 @@ export class HttpTransport implements Transport {
       case "remove_held_message":
         return this.rpc<T>("remove_held_message", { session_id: args.sessionId ?? args.session_id, id: args.id });
       case "clear_held_messages":
-        return this.rpc<T>("clear_held_messages", { session_id: args.sessionId ?? args.session_id });
+        // `ids` and `claimer` make this a named claim like the desktop's: without
+        // them the daemon clears the whole list and never reports an item the PC
+        // claimed first. Undefined keys drop out of the JSON, so a call with no
+        // `ids` stays a whole-list clear.
+        return this.rpc<T>("clear_held_messages", {
+          session_id: args.sessionId ?? args.session_id,
+          ids: args.ids,
+          claimer: args.claimer,
+        });
       case "load_history_page":
         return this.rpc<T>("load_history_page", {
           session_id: args.sessionId ?? args.session_id,
@@ -1110,6 +1119,13 @@ export class HttpTransport implements Transport {
       // the WS already carries the turn; global channels have no global WS yet,
       // task #5), or no browser WS/location in this environment (node tests).
       // A real browser always has both; degrade to no-op otherwise.
+      return () => {};
+    }
+    if (isPendingSessionId(id)) {
+      // A draft's placeholder id has no hosted session on the PC, so `GET /stream`
+      // 404s and the onclose backoff would redial it every ~2s until the chat
+      // starts. Nothing is lost: start_session's reply carries the real id and
+      // the pane swaps its subscription to it (`swapSubscription`).
       return () => {};
     }
     if (this.nonStreamable.has(id)) {
