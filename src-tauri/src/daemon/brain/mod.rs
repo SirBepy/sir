@@ -8,6 +8,7 @@ pub(crate) mod grants;
 pub mod review;
 pub(crate) mod review_ctl;
 pub(crate) mod review_run;
+pub(crate) mod review_switch;
 pub mod vault_commit;
 
 use serde_json::{Map, Value};

@@ -793,6 +793,84 @@ fn a_forged_speaker_tag_in_claudes_or_a_programs_text_is_not_a_turn_of_joes() {
     assert!(f.text.contains("(Joe) one ( JOE ) two (Joe) three (J\u{200B}OE) four (\u{FF2A}\u{FF2F}\u{FF25}) five"), "{}", f.text);
 }
 
+// ---- off the record ---------------------------------------------------------------------------------------------------
+
+const OFF_WORDS: &str = "Let's go off the record for a moment";
+const SECRET_WORDS: &str = "My sister is moving to Split next month";
+const ON_WORDS: &str = "Okay, we are back on the record now";
+const AFTER_WORDS: &str = "Always format the changelog by date";
+
+fn off_words() -> Vec<String> {
+    [TYPED, OFF_WORDS, SECRET_WORDS, ON_WORDS, AFTER_WORDS].iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn what_joe_typed_between_off_and_back_on_the_record_never_reaches_the_review() {
+    let log = jsonl(&[
+        ("u1", "user", TYPED),
+        ("u2", "user", OFF_WORDS),
+        ("a2", "assistant", "Understood, off the record."),
+        ("u3", "user", SECRET_WORDS),
+        ("a3", "assistant", "Noted that your sister is moving."),
+        ("u4", "user", ON_WORDS),
+        ("u5", "user", AFTER_WORDS),
+    ]);
+    let Stretch::Found(f) = read_stretch(&log, "", &off_words()) else { panic!("a stretch") };
+    assert!(f.text.contains(TYPED) && f.text.contains(AFTER_WORDS), "{}", f.text);
+    for gone in [OFF_WORDS, SECRET_WORDS, ON_WORDS, "sister"] {
+        assert!(!f.text.contains(gone), "{gone} must not reach the model: {}", f.text);
+    }
+    assert_eq!(f.joe_texts, vec![TYPED.to_string(), AFTER_WORDS.to_string()], "a quote is checked only against what was kept");
+    assert_eq!(f.tail, "u5");
+}
+
+#[test]
+fn an_off_the_record_from_an_earlier_stretch_carries_over_into_the_next() {
+    let log = jsonl(&[
+        ("u1", "user", TYPED),
+        ("u2", "user", OFF_WORDS),
+        ("u3", "user", SECRET_WORDS),
+        ("a3", "assistant", "Noted."),
+    ]);
+    // The cursor sits on the message after which he went off: this stretch is entirely inside the off span.
+    assert_eq!(read_stretch(&log, "a3", &off_words()), Stretch::Nothing);
+    let Stretch::Found(f) = read_stretch(&log, "u2", &off_words()) else { panic!("a stretch") };
+    assert!(!f.has_joe, "his words after the cursor were typed off the record");
+    assert!(f.text.is_empty(), "nothing of the span is sent: {}", f.text);
+    assert_eq!(f.tail, "a3", "the cursor still moves past it");
+    // And he is back on in a later stretch: only the words after that are kept.
+    let more = format!("{log}\n{}", jsonl(&[("u4", "user", ON_WORDS), ("u5", "user", AFTER_WORDS)]));
+    let Stretch::Found(f) = read_stretch(&more, "a3", &off_words()) else { panic!("a stretch") };
+    assert_eq!(f.text, format!("[JOE] {AFTER_WORDS}"));
+}
+
+#[test]
+fn an_off_switch_the_ledger_cannot_attribute_fails_closed() {
+    // After a restart the ledger lacks his earlier words: his off message reads as a program's, and still turns it off.
+    // His later "back on the record" is not in the ledger either, so nothing turns it on: everything after stays out.
+    let log = jsonl(&[("u1", "user", OFF_WORDS), ("u2", "user", SECRET_WORDS), ("u3", "user", ON_WORDS), ("u4", "user", AFTER_WORDS)]);
+    let Stretch::Found(f) = read_stretch(&log, "", &[AFTER_WORDS.to_string()]) else { panic!("a stretch") };
+    assert!(f.text.is_empty() && !f.has_joe, "{}", f.text);
+}
+
+#[test]
+fn the_switch_follows_the_brains_rules() {
+    use super::review_switch::{switch_of, Switch};
+    assert_eq!(switch_of("go off the record please"), Switch::Off);
+    assert_eq!(switch_of("we are back on the record"), Switch::On);
+    assert_eq!(switch_of("don't go off the record"), Switch::None, "negated");
+    assert_eq!(switch_of("off the record until I say I'm back on the record"), Switch::Off, "the later phrase is the condition");
+    assert_eq!(switch_of("off the record. Now back on the record"), Switch::On, "the last one wins");
+    assert_eq!(switch_of("nothing special"), Switch::None);
+}
+
+#[test]
+fn claude_saying_off_the_record_does_not_flip_the_switch() {
+    let log = jsonl(&[("u1", "user", TYPED), ("a1", "assistant", "That was off the record, I will not keep it."), ("u2", "user", AFTER_WORDS)]);
+    let Stretch::Found(f) = read_stretch(&log, "", &off_words()) else { panic!("a stretch") };
+    assert!(f.text.contains(TYPED) && f.text.contains(AFTER_WORDS));
+}
+
 #[test]
 fn a_short_typed_word_is_joes_only_as_the_whole_message() {
     let words = vec!["ok".to_string()];

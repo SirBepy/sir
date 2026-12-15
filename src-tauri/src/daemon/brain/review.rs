@@ -29,6 +29,10 @@
 //! brain refuses these three types from the child's own `remember`, so the report is the only way in.) Nothing else: no
 //! file, shell or web tool exists in the child (`review_run::args`).
 //!
+//! **Off the record**: messages between Joe's "off the record" and "back on the record" (the brain's own phrases, ported
+//! in `review_switch`) never reach the model, whichever stretch they fall in: the state is walked from the transcript's
+//! start on every review. An off the ledger cannot attribute still turns it off; only his typed "back on" turns it on.
+//!
 //! Skipped chats: Jarvis and its workers, subs (their rows go in through `feed`), a chat moving under a main chat,
 //! external chats, a chat that lives on or is mirrored from another machine, ended or closing chats, anything with a
 //! turn open, work in flight or held messages, an account at its limit, and a freeze that is not the idle sweep's own.
@@ -36,6 +40,7 @@
 use super::feed::{self, BrainImport};
 use super::review_ctl::{self, DoorGuard, Report, ReviewCtl, Said};
 use super::review_run::{self, End, Launch, ReviewHost};
+use super::review_switch;
 use crate::daemon::brain::cards::{self, BrainVerbs};
 use crate::daemon::state::DaemonState;
 use crate::sessions::kinds::InstanceKind;
@@ -424,9 +429,13 @@ pub(crate) fn read_stretch(jsonl: &str, cursor: &str, joes: &[String]) -> Stretc
     };
     let new = &recs[start..];
     let Some(tail) = new.last().map(|r| r.uuid.clone()) else { return Stretch::Nothing };
+    // Off the record: the switch state is walked from the transcript's start, so a stretch that begins while Joe is still
+    // off (he went off in an earlier one) loses its messages from the first. Claude's own text never flips it.
+    let msgs: Vec<(&str, bool)> = recs.iter().map(|r| (if r.who == Who::Claude { "" } else { r.text.as_str() }, r.who == Who::Joe)).collect();
+    let left_out = review_switch::left_out(&msgs);
     let mut kept: Vec<&Rec> = Vec::new();
     let mut size = 0;
-    for r in new.iter().rev() {
+    for (r, _) in new.iter().zip(&left_out[start..]).rev().filter(|(_, out)| !**out) {
         let n = render(r).chars().count() + 2;
         if !kept.is_empty() && size + n > MAX_CHARS {
             break;
