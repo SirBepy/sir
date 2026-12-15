@@ -326,6 +326,20 @@
         }
     }
 
+    /// A mirrored chat's draft cards live in its host's store, so a paired machine must be able
+    /// to read them (the Feed of both machines then shows the same cards). Only the read: the
+    /// three edits stay phone-only.
+    #[test]
+    fn listing_message_drafts_is_open_to_a_peer_machine_but_the_edits_are_not() {
+        let peer = Transport::PeerMachine("x".into());
+        assert!(allowed("list_message_drafts", &peer));
+        assert!(allowed("list_message_drafts", &Transport::Phone));
+        for m in ["set_draft_body", "set_draft_version", "set_draft_state"] {
+            assert!(allowed(m, &Transport::Phone), "{m}");
+            assert!(!allowed(m, &peer), "{m} must not be callable by a peer machine");
+        }
+    }
+
     /// Code mode / commits popover / git chips / dirty-files reads
     /// for a session mirrored from a paired peer machine - each was
     /// phone-only (`P`) and is now `PM`, routed by `machines/forward.rs`

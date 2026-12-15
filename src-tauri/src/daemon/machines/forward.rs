@@ -872,6 +872,38 @@ mod tests {
         b_serve.kill();
     }
 
+    /// The Feed on one machine lists the draft cards of a chat the other machine hosts: the call
+    /// goes to the host (which holds the store), and an id no mirror claims is not forwarded.
+    #[tokio::test]
+    async fn a_mirrored_chats_message_drafts_are_listed_by_the_host() {
+        let dir = tempdir().unwrap();
+        let peer_dir = tempdir().unwrap();
+        let mut b_router = Router::new();
+        b_router.register("list_message_drafts", |params, _ctx| async move {
+            let sid = params.and_then(|p| p.get("session_id").and_then(|s| s.as_str().map(str::to_string)));
+            Ok::<Value, RpcError>(json!({"drafts": [{"id": "d1", "asked_by": sid}], "people": []}))
+        });
+        let b_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let (_stt, b_port, b_serve) =
+            crate::daemon::remote_server::spawn_on(b_state.clone(), peer_dir.path().to_path_buf(), b_router, 0);
+        let (state, _peer) = state_with_machines_and_peer(dir.path(), peer_dir.path(), b_port, true).await;
+        mirror_owned_session(&state, "s1");
+
+        let result = forward_one(&state, "list_message_drafts", Some(json!({"session_id": "s1"})), &Transport::Phone).await;
+        match result {
+            Some(Ok(v)) => assert_eq!(v["drafts"][0]["asked_by"], json!("s1")),
+            other => panic!("expected the host's drafts to round-trip, got {other:?}"),
+        }
+        let unmirrored =
+            forward_one(&state, "list_message_drafts", Some(json!({"session_id": "nobody"})), &Transport::Phone).await;
+        assert!(unmirrored.is_none(), "an id no mirror claims is answered (and refused) locally, never forwarded");
+        let from_peer =
+            forward_one(&state, "list_message_drafts", Some(json!({"session_id": "s1"})), &Transport::PeerMachine("mach-b".into()))
+                .await;
+        assert!(from_peer.is_none(), "a peer's own request is never re-forwarded");
+        b_serve.kill();
+    }
+
     #[tokio::test]
     async fn forwardable_method_lands_on_the_peer() {
         use crate::daemon::rpc::RpcError as RE;

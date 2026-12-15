@@ -617,7 +617,17 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // A DIFFERENT command namespace than get_session_drafts/set_composer_draft
     // (composer/AUQ draft sync, PM above) - this is the message-draft
     // list/edit store (methods/drafts_store/routes.rs).
-    ("list_message_drafts", P),
+    // PM (was P) for the read only: the drafts store lives on the machine that
+    // hosts the chat, so a paired peer mirroring that chat has to ask the host or
+    // its Feed shows a different set of draft cards than the host's (2026-12-15:
+    // the Mac showed two cards the desktop could not see, and the reverse is the
+    // same call). Read-only, keyed by a session_id the host resolves in its own
+    // registry (`caller_project`), so an id the host does not know is refused;
+    // a peer gets nothing a phone token does not already get, and the reply's
+    // `people` rows are the vault entries the listed drafts name, same as the phone's.
+    ("list_message_drafts", PM),
+    // The three edits below stay P: a peer forwarding an archive or edit of a mirrored
+    // card is a separate decision (it writes the host's store).
     ("set_draft_body", P),
     ("set_draft_version", P),
     ("set_draft_state", P),
