@@ -124,18 +124,18 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
       return [r.width, probe(r.left - 9, r.top + r.height / 2), probe(r.right + 9, r.top + r.height / 2), probe(r.left + r.width / 2, r.top - 9)];
     });
     expect(hit).toEqual([24, true, true, true]);
-    // The badge sits on the field's top edge, centred on the border, and the text keeps the field's own padding.
+    // Empty box: the badge sits inside the field, centred on it, with the placeholder after it (it lifts onto the top edge once typed, composer-status-badge spec).
     const seat = await page.evaluate(() => {
       const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
       const field = box("#session-pane .composer-shell .composer-input-wrap");
       const ic = box("#session-pane .composer-shell .cs-ib");
       const ta = document.querySelector("#session-pane .composer-shell .composer-textarea") as HTMLElement;
       const textLeft = ta.getBoundingClientRect().left + parseFloat(getComputedStyle(ta).paddingLeft);
-      return { left: ic.left - field.left, vertical: (ic.top + ic.height / 2) - field.top, textInset: textLeft - field.left };
+      return { left: ic.left - field.left, vertical: (ic.top + ic.height / 2) - (field.top + field.height / 2), textInset: textLeft - field.left };
     });
     expect(seat.left).toBeGreaterThanOrEqual(6);
     expect(Math.abs(seat.vertical)).toBeLessThanOrEqual(0.5);
-    expect(seat.textInset).toBe(12);
+    expect(seat.textInset).toBe(36);
     await capture(page, "phone-chat-sheet-closed");
 
     await icon.tap();

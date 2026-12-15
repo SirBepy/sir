@@ -142,10 +142,13 @@
 }
 .cs-now .thinking-row {
   min-height: 32px;
-  /* The status badge sits on the box's top edge, right under this line's left end (status-icon.css):
-     10px in, 24px wide, plus 6px of air. */
-  padding: 0 6px 0 40px;
+  padding: 0 6px 0 8px;
   gap: 7px;
+}
+/* With a draft the status badge sits on the box's top edge, right under this line's left end
+   (status-icon.css): 10px in, 24px wide, plus 6px of air. Empty, it is inside the box and this line is clear. */
+.session-pane:has(.session-composer > .composer-field :is(.composer-textarea:not(:placeholder-shown), .composer-attachments:not(:empty))) .cs-now .thinking-row {
+  padding-left: 40px;
 }
 .cs-now .thinking-main {
   gap: 7px;

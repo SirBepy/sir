@@ -162,3 +162,4 @@ test.describe("chat sheet / status line", () => {
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
 
 // Reviewed 2026-12-15 (the status icon is a 24px badge on the box top edge, no padding in the box; the now line indents 40px): the contract this spec asserts still holds, run after it and passing.
+// Reviewed 2026-12-15 (the status icon sits inside an empty box and lifts to the top edge once typed): the contract this spec asserts still holds, run after it and passing.

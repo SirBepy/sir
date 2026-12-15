@@ -20,22 +20,44 @@
   display: none;
 }
 
-/* The icon is a badge on the box's top-left edge, half over the border, so it costs the box no width:
-   the text keeps the field's own padding and the box is full width whether or not an icon is drawn.
-   --cs-row-top (the message row's top edge, measured from the shell's foot by chat-sheet.ts) keeps
-   it on the edge as the box grows; --cs-edge is the box's inset from the shell's side. Above the open
-   sheet's dock (z 41), so it stays whole where the sheet meets the box. */
+/* The icon is a 24px badge with two seats (Joe 2026-12-15). Box empty: inside the field at its left, vertically
+   centred, with the placeholder after it. Anything typed or attached: it moves up onto the box's top-left edge,
+   half over the border, so the text keeps the field's own padding and uses the full width. No box without the
+   icon is ever padded for it: the placeholder's padding is only for the main box of a pane that draws the icon.
+   --cs-row-top (the message row's top edge, measured from the shell's foot by chat-sheet.ts) keeps the edge seat
+   on the edge as the box grows; --cs-edge is the box's inset from the shell's side. Above the open sheet's dock
+   (z 41), so it stays whole where the sheet meets the box. */
 .session-pane[data-chat-sheet] .composer-shell {
   --cs-edge: 6px;
   --cs-badge: 24px;
 }
+/* The same 768px breakpoint as sessions-mobile.css, which pads the composer 10px from the sides there. */
+@media (max-width: 768px) {
+  .session-pane[data-chat-sheet] .composer-shell {
+    --cs-edge: 10px;
+  }
+}
 
 .cs-lead {
+  /* The empty seat is this far below and left of the edge seat: the middle of a one-line field, 6px in. */
+  --cs-dx: -4px;
+  --cs-dy: calc(var(--control-h) / 2);
   position: absolute;
   left: calc(var(--cs-edge) + 10px);
-  /* Centred on the border: half of the badge above the row's top edge, half below. */
+  /* The edge seat is centred on the border: half of the badge above the row's top edge, half below. */
   bottom: calc(var(--cs-row-top, 6px + var(--control-h)) - var(--cs-badge) / 2);
+  translate: var(--cs-dx) var(--cs-dy);
+  transition: translate var(--motion-base) var(--motion-ease);
   z-index: 42;
+}
+.session-pane:has(.session-composer > .composer-field :is(.composer-textarea:not(:placeholder-shown), .composer-attachments:not(:empty))) .cs-lead {
+  --cs-dx: 0px;
+  --cs-dy: 0px;
+}
+
+/* Room for the badge in an empty box: its inset, its width and the same again after it. */
+.session-pane .composer-shell:has(> .cs-lead) .session-composer > .composer-field .composer-textarea:placeholder-shown {
+  padding-left: calc(6px + var(--cs-badge) + 6px);
 }
 
 /* An open question card covers the box, and a badge above the sheet's z-index would hang over it. */
@@ -123,7 +145,7 @@
 .cs-tip {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 6px + var(--cs-dy));
   white-space: nowrap;
   max-width: min(560px, calc(100vw - 48px));
   overflow: hidden;
