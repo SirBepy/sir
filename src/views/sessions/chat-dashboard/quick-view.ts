@@ -20,6 +20,8 @@ export interface QuickViewData {
   docs: QuickViewDoc[];
   /** Why there is nothing to read, in words Joe can read as-is. */
   message: string;
+  /** The brain's one-line health ("Brain: 12 rules, ..."), only on Project memory and only where the brain answered. */
+  health?: string;
 }
 
 export async function fetchQuickView(sessionId: string, view: QuickViewId): Promise<QuickViewData> {
@@ -29,6 +31,7 @@ export async function fetchQuickView(sessionId: string, view: QuickViewId): Prom
     title: raw?.title ?? view,
     docs: Array.isArray(raw?.docs) ? raw!.docs!.filter((d) => typeof d?.name === "string" && typeof d.body === "string") : [],
     message: raw?.message ?? "",
+    ...(typeof raw?.health === "string" && raw.health.trim() ? { health: raw.health.trim() } : {}),
   };
 }
 
@@ -60,6 +63,7 @@ export function openQuickView(data: QuickViewData): void {
     + `<div class="cdash-qvm-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(data.title)}">`
     + `<div class="cdash-qvm-head"><span class="cdash-qvm-title">${escapeHtml(data.title)}</span>`
     + `<button type="button" class="cdash-qvm-x" data-close title="Close" aria-label="Close"><i class="ph ph-x"></i></button></div>`
+    + (data.health ? `<div class="cdash-qvm-health" role="status"><i class="ph ph-brain" aria-hidden="true"></i><span>${escapeHtml(data.health)}</span></div>` : "")
     + `<div class="cdash-qvm-main${multi ? " has-list" : ""}">`
     + (multi ? `<nav class="cdash-qvm-list" aria-label="Files">${data.docs.map((d, i) => `<button type="button" class="cdash-qvm-file" data-i="${i}">${escapeHtml(d.name)}</button>`).join("")}</nav>` : "")
     + `<div class="cdash-qvm-body"></div></div></div>`;

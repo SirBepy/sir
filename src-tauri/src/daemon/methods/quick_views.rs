@@ -9,6 +9,7 @@
 //! are never read for another machine's chat.
 
 use super::super::rpc::{Router, RpcError};
+use super::brain_health;
 use super::super::state::DaemonState;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -39,10 +40,15 @@ pub(crate) struct QuickView {
     title: String,
     docs: Vec<Doc>,
     message: String,
+    /// The brain's one-line health, only on the memory view and only where the
+    /// brain answered. It rides in this reply, never a method of its own, so the
+    /// phone gets it with the same `P` row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    health: Option<String>,
 }
 
 fn empty(view: &str, title: &str, message: &str) -> QuickView {
-    QuickView { view: view.into(), title: title.into(), docs: Vec::new(), message: message.into() }
+    QuickView { view: view.into(), title: title.into(), docs: Vec::new(), message: message.into(), health: None }
 }
 
 fn read_capped(path: &Path) -> Option<String> {
@@ -63,6 +69,7 @@ pub(crate) fn plan_view(cwd: &Path) -> QuickView {
             title: "Bigger plan".into(),
             docs: vec![Doc { name: "PLAN.md".into(), body }],
             message: String::new(),
+            health: None,
         },
         None => empty("plan", "Bigger plan", "This project has no bigger plan: .claude/todos/PLAN.md does not exist."),
     }
@@ -75,6 +82,7 @@ pub(crate) fn decided_view(log: Option<String>) -> QuickView {
             title: "Decided".into(),
             docs: vec![Doc { name: "decisions.md".into(), body }],
             message: String::new(),
+            health: None,
         },
         None => empty("decided", "Decided", "Nothing decided yet: this chat has no decisions log."),
     }
@@ -126,7 +134,7 @@ pub(crate) fn memory_view(dir: Option<&Path>) -> QuickView {
     if docs.is_empty() {
         return none();
     }
-    QuickView { view: "memory".into(), title: "Project memory".into(), docs, message: String::new() }
+    QuickView { view: "memory".into(), title: "Project memory".into(), docs, message: String::new(), health: None }
 }
 
 fn unavailable(view: &str) -> QuickView {
@@ -158,7 +166,10 @@ pub fn register_quick_views(router: &mut Router, state: Arc<DaemonState>) {
                 }
                 ("memory", Some(i)) => {
                     let root = crate::tokens::claude_projects_dir();
-                    memory_view(memory_dir(i.transcript_path.as_deref(), &i.cwd, root.as_deref()).as_deref())
+                    let mut v = memory_view(memory_dir(i.transcript_path.as_deref(), &i.cwd, root.as_deref()).as_deref());
+                    // Also when there is no memory folder: the brain keeps its notes elsewhere.
+                    v.health = brain_health::health_line(&i.cwd);
+                    v
                 }
                 _ => unavailable(&view),
             })
@@ -309,6 +320,8 @@ mod tests {
             let v = resp.result.expect("ok");
             assert_eq!(v["docs"][0]["name"], "PLAN.md");
             assert!(v["docs"][0]["body"].as_str().unwrap().contains("big"));
+            // Only the memory view can carry the brain's line; other views keep their old shape.
+            assert!(v.get("health").is_none());
         }
 
         #[tokio::test]

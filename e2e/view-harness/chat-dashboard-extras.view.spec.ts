@@ -237,6 +237,41 @@ test.describe("chat dashboard extra cards", () => {
     expect(asked.some((c) => (c.args as { view?: string }).view === "memory" && (c.args as { sessionId?: string }).sessionId === SESSION.session_id)).toBe(true);
   });
 
+  test("Project memory shows the brain's health line above the files, and no line when the brain gave none", async ({ page }) => {
+    const HEALTH = "Brain: 12 rules, reminded 3 times, 1 lifted by you, 4 never fired in 30 days";
+    await answerQuickViews(page, { ...QUICK, memory: { ...QUICK.memory, health: HEALTH } });
+    await openChat(page);
+    const card = dash(page).locator(".cdash-links");
+    await card.locator("[data-view='memory']").click();
+    const dlg = page.locator(".cdash-qvm");
+    const line = dlg.locator(".cdash-qvm-health");
+    await expect(line).toHaveText(HEALTH);
+    // The line sits between the title bar and the file list, and is not part of a file's markdown.
+    const order = await dlg.locator(".cdash-qvm-card").evaluate((el) => Array.from(el.children).map((c) => c.className));
+    expect(order).toEqual(["cdash-qvm-head", "cdash-qvm-health", "cdash-qvm-main has-list"]);
+    await expect(dlg.locator(".cdash-qvm-doc")).not.toContainText("Brain:");
+    await capture(page, "chat-dashboard-memory-view-health");
+  });
+
+  test("a memory view with no health field draws no brain line", async ({ page }) => {
+    await answerQuickViews(page, QUICK);
+    await openChat(page);
+    await dash(page).locator(".cdash-links [data-view='memory']").click();
+    const dlg = page.locator(".cdash-qvm");
+    await expect(dlg.locator(".cdash-qvm-file")).toHaveCount(2);
+    await expect(dlg.locator(".cdash-qvm-health")).toHaveCount(0);
+  });
+
+  test("the brain line still shows over the no-memory message", async ({ page }) => {
+    const HEALTH = "Brain: no rules yet";
+    await answerQuickViews(page, { ...QUICK, memory: { view: "memory", title: "Project memory", docs: [], message: "This project has no memory yet.", health: HEALTH } });
+    await openChat(page);
+    await dash(page).locator(".cdash-links [data-view='memory']").click();
+    const dlg = page.locator(".cdash-qvm");
+    await expect(dlg.locator(".cdash-qvm-health")).toHaveText(HEALTH);
+    await expect(dlg.locator(".cdash-qvm-none")).toContainText("no memory yet");
+  });
+
   test("a ticket link row draws its tracker's mark, any other link keeps its glyph", async ({ page }) => {
     const events = [
       user("link the work"),

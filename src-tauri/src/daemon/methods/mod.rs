@@ -14,6 +14,7 @@ mod promote;
 mod put_away;
 mod sub_view;
 pub(crate) mod quick_views;
+mod brain_health;
 mod ask;
 mod claude_ai_publish;
 mod context;
