@@ -344,11 +344,38 @@ async fn a_chat_holding_the_lock_after_a_refused_push_counts_as_a_failure_not_a_
     assert!(!rig.remote_log().contains(SUBJECT));
 }
 
-#[test]
-fn every_push_is_for_the_checked_out_branch_only() {
-    // The vault may carry `push.default = matching`, which would push every matching branch.
-    let src = include_str!("vault_commit.rs");
-    assert_eq!(src.matches("\"push\"], NET").count(), src.matches("\"push.default=upstream\", \"push\"], NET").count());
+#[tokio::test]
+async fn a_push_refspec_in_the_vaults_config_cannot_redirect_it() {
+    // `remote.<name>.push` would make a bare `git push` write somewhere else (or everywhere): the push names its
+    // branch itself.
+    let rig = rig();
+    plain(rig.path(), &["config", "remote.origin.push", "refs/heads/main:refs/heads/hijack"]);
+    plain(rig.path(), &["branch", "side"]);
+    rig.write("Brain/new.md", "a note");
+
+    assert_eq!(rig.sync(NOW), Outcome::Done { committed: true, pushed: true });
+    let branches = plain(rig.remote.path(), &["branch", "--format=%(refname:short)"]);
+    assert_eq!(branches, "main", "only the upstream branch exists on the remote: {branches}");
+    assert!(rig.remote_log().contains(SUBJECT));
+}
+
+#[tokio::test]
+async fn staging_that_was_there_before_a_refused_commit_is_left_alone() {
+    let rig = rig();
+    let hook = rig.path().join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    rig.write("Brain/first.md", "a chat staged this edit");
+    plain(rig.path(), &["add", "Brain/first.md"]);
+    rig.write("Brain/new.md", "a note");
+
+    assert!(matches!(rig.sync(NOW), Outcome::Failed { why: Fail::Commit(_), .. }));
+    assert_eq!(plain(rig.path(), &["diff", "--cached", "--name-only"]), "Brain/first.md", "the chat's staging stays");
 }
 
 #[test]

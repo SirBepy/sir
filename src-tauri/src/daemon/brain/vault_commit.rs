@@ -98,8 +98,9 @@ fn run(mut cmd: Command, timeout: Duration) -> Option<GitOut> {
     }
     /// What the reader thread collected, waiting at most a moment: a hook's shell or `git-remote-https` that outlives a
     /// killed git keeps the pipe open, and joining the thread would hang the sync (and the lock it holds) for good.
-    fn collected(rx: &std::sync::mpsc::Receiver<Vec<u8>>) -> Vec<u8> {
-        rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default()
+    /// A timeout is "did not finish", never an empty success: an empty `status` would read as a clean tree.
+    fn collected(rx: &std::sync::mpsc::Receiver<Vec<u8>>) -> Option<Vec<u8>> {
+        rx.recv_timeout(Duration::from_secs(3)).ok()
     }
     let (so, se) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + timeout;
@@ -116,6 +117,7 @@ fn run(mut cmd: Command, timeout: Duration) -> Option<GitOut> {
     };
     let (out, err) = (collected(&so), collected(&se));
     let status = status?;
+    let (out, err) = (out?, err?);
     Some(GitOut { ok: status.success(), code: status.code(), out: String::from_utf8_lossy(&out).into_owned(), err: String::from_utf8_lossy(&err).into_owned() })
 }
 
@@ -252,6 +254,8 @@ enum Step {
 /// Stages and commits `Brain/` alone, under the lock.
 fn commit_brain(vault: &Path, locks: &dyn Locks, key: &str) -> Step {
     let Some(_held) = hold(locks, key) else { return Step::Busy };
+    // Something under Brain/ already staged (a chat's `add -p`) is not ours to unstage if the commit fails.
+    let staged_before = staged_under_brain(vault);
     match git_retrying_index(vault, &["add", "--", "Brain/"], QUICK) {
         Some(o) if o.ok => {}
         Some(o) if o.err.contains("index.lock") => return Step::Busy,
@@ -276,9 +280,23 @@ fn commit_brain(vault: &Path, locks: &dyn Locks, key: &str) -> Step {
             Step::Failed("git commit did not finish".into())
         }
     };
-    // What this run staged must not wait in the index for a chat's next plain `git commit` to sweep it up.
-    let _ = git(vault, &["reset", "-q", "--", "Brain/"], QUICK);
+    // What this run staged must not wait in the index for a chat's next plain `git commit` to sweep it up; what was
+    // staged before it ran is left alone. When git cannot say what was staged before, nothing is unstaged.
+    if let (Some(before), Some(now)) = (staged_before, staged_under_brain(vault)) {
+        let ours: Vec<&str> = now.iter().filter(|p| !before.contains(p)).map(String::as_str).collect();
+        if !ours.is_empty() {
+            let mut args = vec!["reset", "-q", "--"];
+            args.extend(ours);
+            let _ = git_retrying_index(vault, &args, QUICK);
+        }
+    }
     step
+}
+
+/// The paths under `Brain/` that are staged right now, None when git cannot say.
+fn staged_under_brain(vault: &Path) -> Option<Vec<String>> {
+    let out = git(vault, &["diff", "--cached", "--name-only", "-z", "--", "Brain/"], QUICK).filter(|o| o.ok)?;
+    Some(out.out.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())
 }
 
 /// A git this module killed may have left `index.lock` behind, which git never cleans up and which stops every chat's
@@ -305,6 +323,24 @@ fn rejected(err: &str) -> bool {
 fn tail(text: &str) -> String {
     let t = text.trim();
     t.chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect()
+}
+
+/// `git push <upstream remote> HEAD:<upstream branch>`: the checked-out branch to its own upstream and nothing else.
+/// A bare `git push` would obey the vault's config (`push.default=matching`, a `remote.<name>.push` refspec, a
+/// `remote.<name>.mirror` that force-updates every ref), and a refspec on the command line overrides those.
+fn push(vault: &Path) -> Option<GitOut> {
+    let refuse = |why: &str| Some(GitOut { ok: false, code: None, out: String::new(), err: why.to_string() });
+    let branch = git(vault, &["symbolic-ref", "--short", "-q", "HEAD"], QUICK).filter(|o| o.ok)?.out.trim().to_string();
+    let config = |key: &str| {
+        git(vault, &["config", "--get", &format!("branch.{branch}.{key}")], QUICK).filter(|o| o.ok).map(|o| o.out.trim().to_string())
+    };
+    let (Some(remote), Some(merge)) = (config("remote"), config("merge")) else { return refuse("the branch has no upstream to push to") };
+    // `.` is "this repo": an upstream that is a local branch is not a push target.
+    if remote.is_empty() || remote == "." || !merge.starts_with("refs/heads/") {
+        return refuse("the upstream is not a remote branch");
+    }
+    let refspec = format!("HEAD:{merge}");
+    git(vault, &["push", &remote, &refspec], NET)
 }
 
 /// The absolute git dir of the vault, None when git cannot say.
@@ -360,7 +396,7 @@ fn recover_rejected(vault: &Path, locks: &dyn Locks, key: &str, committed: bool)
         }
     }
     // The lock is free again before the network is used.
-    match git(vault, &["-c", "push.default=upstream", "push"], NET) {
+    match push(vault) {
         Some(o) if o.ok => Outcome::Done { committed, pushed: true },
         Some(o) => failed(Fail::Push(tail(&o.err))),
         None => failed(Fail::Push("git push did not finish".into())),
@@ -404,8 +440,7 @@ pub(crate) fn sync(vault: &Path, locks: &dyn Locks, key: &str, quiet: Duration) 
     if !ours_unpushed(vault) {
         return if committed { Outcome::Done { committed, pushed: false } } else { Outcome::Idle };
     }
-    // `push.default=upstream`: only the checked-out branch, to its upstream, whatever the vault's own setting says.
-    match git(vault, &["-c", "push.default=upstream", "push"], NET) {
+    match push(vault) {
         Some(o) if o.ok => Outcome::Done { committed, pushed: true },
         Some(o) if rejected(&o.err) => recover_rejected(vault, locks, key, committed),
         Some(o) => Outcome::Failed { committed, why: Fail::Push(tail(&o.err)) },
