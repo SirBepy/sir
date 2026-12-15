@@ -201,8 +201,12 @@
 /* Stop is always there while a turn runs (no hover reveal), a 24px square target with the red square. */
 .cs-now .thinking-pause-btn {
   position: static;
-  display: inline-grid;
-  place-items: center;
+  /* Flex, not grid: the button's "Stop" text is an anonymous grid item that took its own row (plus
+     the base rule's 5px gap) and left the square 5px above the line's centre. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
   width: 24px;
   height: 24px;
   padding: 0;
