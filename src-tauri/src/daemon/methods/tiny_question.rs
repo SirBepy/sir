@@ -70,6 +70,14 @@ Take the id from the card in the Feed and send it again"
     if text.is_empty() {
         return refused("an empty answer: send yes, no, or the words you typed".to_string());
     }
+    // A brain card's buttons are its own option labels, and words settle nothing on a card of choices (the brain
+    // refuses them too): a typed reply would end the card with nothing applied, so it is refused with the card open.
+    if let Some(choices) = payload["tiny_choices"].as_array() {
+        if !choices.iter().any(|c| c.as_str() == Some(text.as_str())) {
+            let names: Vec<&str> = choices.iter().filter_map(Value::as_str).collect();
+            return refused(format!("this card takes one of its buttons ({}), not {text:?}: send one of them", names.join(", ")));
+        }
+    }
     if text.len() > MAX_ANSWER_BYTES {
         return refused(format!("the answer is {} bytes, over the {MAX_ANSWER_BYTES}-byte cap: shorten it", text.len()));
     }
@@ -204,6 +212,30 @@ mod tests {
 
         assert!(st.prompt_payload("t1").await.is_some(), "every refusal leaves the card open");
         assert!(crate::daemon::subchats::decisions::read_log("tq-main").is_none(), "and logs nothing");
+    }
+
+    /// A brain card's buttons are its own labels: any other answer is refused and the card stays open.
+    #[tokio::test]
+    async fn a_card_with_its_own_buttons_takes_only_those() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let st = world();
+        st.add_prompt(
+            "bc1",
+            "question-requested",
+            json!({"id": "bc1", "session_id": "tq-main", "tiny": true, "kind": "yes_no", "brain_card": "card-0123456789",
+                   "tiny_choices": ["Keep it", "Drop it"], "questions": [{"question": "Keep it?"}]}),
+            true,
+        )
+        .await;
+        for refused in ["yes", "only after lunch", "keep it"] {
+            let out = respond_tiny_question(&st, "bc1", Some("tq-main"), refused).await;
+            assert_eq!(out["ok"], false, "{refused}: {out}");
+            assert!(out["error"].as_str().unwrap().contains("Keep it, Drop it"), "{out}");
+            assert!(st.prompt_payload("bc1").await.is_some(), "the card stays open");
+        }
+        let out = respond_tiny_question(&st, "bc1", Some("tq-main"), " Drop it ").await;
+        assert_eq!(out["ok"], true, "{out}");
+        assert_eq!(out["answer"], "Drop it");
     }
 
     /// The same method through the router, the way a phone or the desktop pipe calls it.

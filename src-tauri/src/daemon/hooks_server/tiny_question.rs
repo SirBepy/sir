@@ -43,7 +43,7 @@ pub(super) fn shape_problem(questions: &Value) -> Option<String> {
 /// Marks `payload` as a tiny yes/no. `tiny` is what clients and the daemon's own
 /// gates read; `kind` is the asker's word, kept so the transcript and the card
 /// log say what was asked.
-pub(super) fn stamp(payload: &mut Value) {
+pub(crate) fn stamp(payload: &mut Value) {
     payload["kind"] = json!(KIND_YES_NO);
     payload["tiny"] = json!(true);
 }

@@ -252,6 +252,8 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     provider_usage::spawn_poller(state.clone());
     // Pulls rodge's triage events when `Settings.triage_link` is on (off by default).
     super::triage_link::spawn(state.clone());
+    // Applies the brain-card clicks a restart left unapplied (`daemon::brain::cards`).
+    super::brain::cards::spawn_replay();
 
     // Startup + periodic (every 24h) GC of leaked per-turn mcp-temp files
     // (`.mcp.json` / hook `.settings.json`) - see `claude_config::gc_temp_files`.

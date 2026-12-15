@@ -147,7 +147,7 @@ fn question_json(card: &RaisedCard) -> Value {
 /// its answer arrives on. `Err` when that chat is unknown or has ended, since a
 /// card for it would have nowhere to show.
 pub async fn raise_card(state: &Arc<DaemonState>, card: RaisedCard) -> Result<CardHandle, String> {
-    raise(state, card, false, None).await
+    raise(state, card, Loudness::Loud, None).await
 }
 
 /// [`raise_card`] for a card that carries data of its own. Each key of `extra` is added to the
@@ -155,7 +155,7 @@ pub async fn raise_card(state: &Arc<DaemonState>, card: RaisedCard) -> Result<Ca
 /// routing and answer fields. The broker cards (`broker::cards`) use it to hand the
 /// frontend the rows a card will change.
 pub async fn raise_card_with(state: &Arc<DaemonState>, card: RaisedCard, extra: Value) -> Result<CardHandle, String> {
-    raise(state, card, false, Some(extra)).await
+    raise(state, card, Loudness::Loud, Some(extra)).await
 }
 
 /// [`raise_card`] for a card that must not ask for Joe's attention: no red dot, no
@@ -166,10 +166,31 @@ pub async fn raise_card_with(state: &Arc<DaemonState>, card: RaisedCard, extra: 
 /// it out of [`DaemonState::session_has_pending_question`], the test the rest of
 /// the daemon uses for "this chat is waiting on Joe".
 pub async fn raise_quiet_card(state: &Arc<DaemonState>, card: RaisedCard) -> Result<CardHandle, String> {
-    raise(state, card, true, None).await
+    raise(state, card, Loudness::Quiet, None).await
 }
 
-async fn raise(state: &Arc<DaemonState>, card: RaisedCard, quiet: bool, extra: Option<Value>) -> Result<CardHandle, String> {
+/// [`raise_card_with`] for a card that lives only in the Feed, as a tiny yes/no does
+/// (`hooks_server::tiny_question`): the prompt is stamped `tiny` and `quiet`, and there
+/// is no `question_request` frame (so no client draws a floating or fullscreen card), no
+/// push, no sound and no awaiting mark on the chat. Joe answers it through
+/// `respond_tiny_question`, which settles it like any card, so the handle resolves and
+/// no model is woken. The brain's keep-or-drop cards (`daemon::brain::cards`) use it.
+pub async fn raise_tiny_card(state: &Arc<DaemonState>, card: RaisedCard, extra: Value) -> Result<CardHandle, String> {
+    raise(state, card, Loudness::Tiny, Some(extra)).await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Loudness {
+    Loud,
+    /// On screen when he looks, with no attention asked for.
+    Quiet,
+    /// In the Feed only: nothing but the stored prompt.
+    Tiny,
+}
+
+async fn raise(state: &Arc<DaemonState>, card: RaisedCard, loudness: Loudness, extra: Option<Value>) -> Result<CardHandle, String> {
+    let quiet = loudness != Loudness::Loud;
+    let tiny = loudness == Loudness::Tiny;
     let display = card.display_session_id.clone();
     // A card about a sub visiting from another machine shows in its home's window, a
     // chat this registry does not have. The sub's own row is what waits on the card
@@ -228,6 +249,9 @@ async fn raise(state: &Arc<DaemonState>, card: RaisedCard, quiet: bool, extra: O
     if quiet {
         payload["quiet"] = json!(true);
     }
+    if tiny {
+        crate::daemon::hooks_server::tiny_question::stamp(&mut payload);
+    }
     if let (Some(Value::Object(extra)), Some(map)) = (extra, payload.as_object_mut()) {
         for (k, v) in extra {
             map.entry(k).or_insert(v);
@@ -245,7 +269,9 @@ async fn raise(state: &Arc<DaemonState>, card: RaisedCard, quiet: bool, extra: O
         state.registry.set_awaiting(&asker, Some("question".into()));
         crate::daemon::machines::publish_instances_changed(state);
     }
-    state.notifier.publish("question_request", payload);
+    if !tiny {
+        state.notifier.publish("question_request", payload);
+    }
     if !quiet && visiting.is_none() {
         crate::daemon::notify_gate::sound(
             state,

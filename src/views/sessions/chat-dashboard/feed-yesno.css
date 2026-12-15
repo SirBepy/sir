@@ -10,7 +10,10 @@
 }
 .fd-yn-btns {
   display: flex;
-  flex: none;
+  /* A card with buttons of its own (the brain's keep-or-drop) can carry longer labels than Yes and No: they wrap, never cut. */
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 6px;
 }
 .fd-yn-b {

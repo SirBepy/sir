@@ -20,7 +20,8 @@ import { showToast } from "../../../shared/toast";
 import { breaksMute } from "../../../shared/chat/dashboard/topic-model";
 import { rodgeIdOfKey } from "../../../shared/chat/dashboard/rodge-drafts-model";
 import { type FeedLegacyCard, type FeedRow, type FeedState, type TinyRef } from "../../../shared/chat/dashboard/feed-model";
-import { submittedReply, syncReplyButton } from "./feed-yesno";
+import { submittedReply, syncReplyButton, tinyButtonAnswer } from "./feed-yesno";
+import { isLongTitle } from "../../../shared/chat/dashboard/tiny-model";
 import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 import { draftCardOf, draftsById } from "../../../shared/chat/dashboard/draft-card-model";
 import { FeedDrafts } from "./feed-draft-card";
@@ -694,7 +695,7 @@ export class FeedCard {
     const row = this.rows.get(key);
     const tiny = row?.tiny;
     if (!row || !tiny || row.reason || tiny.answer !== undefined || !this.deps.tiny) return;
-    const question = row.verdict === "Yes or no?" ? (row.text ?? "").trim() : row.verdict;
+    const question = isLongTitle(row.verdict) ? (row.text ?? "").trim() : row.verdict;
     const held = this.deps.tiny.answer(tiny, question, text);
     if (!this.clearAs([key], "answered", { cancel: held.undo })) held.undo();
   }
@@ -1339,7 +1340,7 @@ export class FeedCard {
       case "fd-dr-goto": this.goToDraft(el.dataset.id ?? ""); break;
       case "fd-rem-done": this.actReminder(key, "done"); break;
       case "fd-rem-snooze": this.actReminder(key, "snooze"); break;
-      case "fd-yn": this.answerTiny(key, el.dataset.answer === "no" ? "no" : "yes"); break;
+      case "fd-yn": this.answerTiny(key, tinyButtonAnswer(el)); break;
       default: break;
     }
   }

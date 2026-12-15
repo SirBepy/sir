@@ -1,0 +1,384 @@
+use super::*;
+use crate::daemon::methods::tiny_question::respond_tiny_question;
+use crate::daemon::session::new_session_map;
+use crate::daemon::settings_cache::SettingsCache;
+use crate::daemon::subchats::TempDataDir;
+use crate::types::Settings;
+use std::sync::Mutex;
+
+const ID: &str = "card-0123456789";
+const CLASH_ID: &str = "card-abcdef0123";
+
+fn settings(on: bool) -> Settings {
+    let mut s = Settings::default();
+    if on {
+        s.extra.insert(crate::daemon::brain::SETTING_KEY.into(), json!(true));
+    }
+    s
+}
+
+fn world(on: bool) -> Arc<DaemonState> {
+    let st = DaemonState::new(new_session_map(), SettingsCache::new(settings(on)));
+    st.registry.upsert_interactive("main", Path::new("."), "proj", "2026-12-15T00:00:00Z");
+    st
+}
+
+fn add_sub(st: &Arc<DaemonState>) {
+    st.registry.upsert_interactive("sub", Path::new("."), "proj", "2026-12-15T00:00:00Z");
+    st.registry.set_subchat_of("sub", Some("main".into()));
+}
+
+fn shown(id: &str, kind: &str, labels: &[&str]) -> Value {
+    json!({
+        "ok": true, "id": id, "kind": kind, "header": "Keep this?", "session": "", "free_text": kind != "candidate",
+        "question": "A chat worked this out: \"never force push\" (rule). Keep it?",
+        "options": labels.iter().map(|l| json!({"label": l, "description": "what it does"})).collect::<Vec<_>>(),
+    })
+}
+
+/// A brain with a list of waiting cards, which records every answer and whether the answer file already existed
+/// when `card-answer` ran.
+#[derive(Default)]
+struct FakeBrain {
+    waiting: Mutex<Vec<Value>>,
+    answers: Mutex<Vec<(String, Choice, bool)>>,
+    /// What `card-answer` replies; None is a brain that did not run.
+    reply: Mutex<Option<Value>>,
+    /// How many `card-show` lookups ran.
+    shows: std::sync::atomic::AtomicUsize,
+}
+
+impl FakeBrain {
+    fn with(cards: Vec<Value>) -> Arc<Self> {
+        Arc::new(Self { waiting: Mutex::new(cards), reply: Mutex::new(Some(json!({"ok": true, "applied": true}))), ..Default::default() })
+    }
+}
+
+impl BrainVerbs for FakeBrain {
+    fn show(&self, _cwd: &Path, id: &str) -> Option<Value> {
+        self.shows.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let found = self.waiting.lock().unwrap().iter().find(|c| c["id"] == id).cloned();
+        Some(found.unwrap_or_else(|| json!({"ok": false, "error": "unknown card: nothing is waiting with that id"})))
+    }
+
+    fn answer(&self, _cwd: &Path, id: &str, choice: &Choice) -> Option<Value> {
+        let file_first = read_record(id).is_some_and(|r| !r.applied && r.choice().as_ref() == Some(choice));
+        self.answers.lock().unwrap().push((id.to_string(), choice.clone(), file_first));
+        self.reply.lock().unwrap().clone()
+    }
+}
+
+async fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if ready() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never happened: {what}");
+}
+
+fn brain_prompts(listed: &[Value]) -> Vec<Value> {
+    listed.iter().filter(|p| p["payload"]["card_kind"] == CARD_KIND).cloned().collect()
+}
+
+#[test]
+fn only_the_brains_own_id_shape_is_a_card_id() {
+    assert!(valid_id(ID) && valid_id(CLASH_ID));
+    for bad in ["", "card-", "card-0123456789a", "card-012345678", "card-012345678G", "../card-0123456789", "card-0123456789\n", "CARD-0123456789"] {
+        assert!(!valid_id(bad), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_card_show_object_is_read_only_for_the_id_asked_and_with_a_question_and_choices() {
+    let good = shown(ID, "candidate", &["Keep it", "Drop it"]);
+    let card = parse_show(&good, ID).expect("a good card");
+    assert_eq!(card.kind, "candidate");
+    assert_eq!(card.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["Keep it", "Drop it"]);
+    assert!(parse_show(&good, "card-ffffffffff").is_none(), "another card's wording is not this one's");
+    assert!(parse_show(&json!({"ok": false, "error": "unknown card"}), ID).is_none());
+    assert!(parse_show(&shown(ID, "candidate", &[]), ID).is_none(), "no choice, nothing to answer");
+    assert!(parse_show(&shown(ID, "candidate", &["a", "b", "c", "d", "e"]), ID).is_none());
+    let mut blank = good.clone();
+    blank["question"] = json!("   ");
+    assert!(parse_show(&blank, ID).is_none());
+}
+
+/// The brief's test: an id the brain does not hold is refused, and nothing is raised.
+#[tokio::test]
+async fn an_unknown_id_is_refused_and_raises_nothing() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
+    let err = post(&st, "main", "card-ffffffffff", brain.clone()).await.unwrap_err();
+    assert!(err.contains("holds no waiting card"), "{err}");
+    assert!(st.list_prompts().await.is_empty());
+    // A body of anything but the id's shape never reaches the brain.
+    for bad in ["not-an-id", "card-0123456789 --label x", ""] {
+        assert!(post(&st, "main", bad, brain.clone()).await.is_err(), "{bad:?}");
+    }
+    assert!(st.list_prompts().await.is_empty());
+}
+
+#[tokio::test]
+async fn nothing_is_raised_with_the_brain_off_for_an_unknown_chat_or_an_ended_one() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
+    let off = world(false);
+    assert!(post(&off, "main", ID, brain.clone()).await.unwrap_err().contains("switched off"));
+    let st = world(true);
+    assert!(post(&st, "ghost", ID, brain.clone()).await.unwrap_err().contains("unknown or has ended"));
+    st.registry.mark_ended("main", crate::types::EndReason::Moved, "2026-12-15T01:00:00Z");
+    assert!(post(&st, "main", ID, brain).await.is_err());
+    assert!(st.list_prompts().await.is_empty() && off.list_prompts().await.is_empty());
+}
+
+/// The brief's test: a tiny raise draws no frame, no push and no awaiting mark, and a clash is a full card that does.
+#[tokio::test]
+async fn a_keep_or_drop_card_is_tiny_and_draws_no_frame_and_a_clash_draws_one() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let mut frames = st.notifier.subscribe();
+    let brain = FakeBrain::with(vec![
+        shown(ID, "candidate", &["Keep it", "Make it a rule", "Drop it"]),
+        shown(CLASH_ID, "clash", &["Keep: a", "Keep: b", "They do not clash"]),
+    ]);
+    assert_eq!(post(&st, "main", ID, brain.clone()).await.unwrap(), Posted::Raised);
+    let listed = brain_prompts(&st.list_prompts().await);
+    assert_eq!(listed.len(), 1);
+    let payload = &listed[0]["payload"];
+    assert_eq!(payload["tiny"], true);
+    assert_eq!(payload["quiet"], true);
+    assert_eq!(payload["daemon_card"], true);
+    assert_eq!(payload["brain_card"], ID);
+    assert_eq!(payload["tiny_choices"], json!(["Keep it", "Make it a rule", "Drop it"]));
+    assert_eq!(payload["display_session_id"], "main");
+    assert_eq!(st.registry.get("main").unwrap().awaiting, None, "a tiny card never marks the chat as waiting");
+    let mut seen = Vec::new();
+    while let Ok(f) = frames.try_recv() {
+        seen.push(f["method"].as_str().unwrap_or_default().to_string());
+    }
+    assert!(!seen.iter().any(|m| m == "question_request"), "a tiny card draws no frame: {seen:?}");
+
+    assert_eq!(post(&st, "main", CLASH_ID, brain).await.unwrap(), Posted::Raised);
+    let clash = brain_prompts(&st.list_prompts().await).into_iter().find(|p| p["payload"]["brain_card"] == CLASH_ID).unwrap();
+    assert_ne!(clash["payload"]["tiny"], true, "the clash is a full card");
+    assert!(clash["payload"].get("tiny_choices").is_none());
+    assert_eq!(st.registry.get("main").unwrap().awaiting.as_deref(), Some("question"));
+    let mut frame = None;
+    while let Ok(f) = frames.try_recv() {
+        if f["method"] == "question_request" {
+            frame = Some(f);
+        }
+    }
+    assert_eq!(frame.expect("the clash card draws its frame")["params"]["card_kind"], CARD_KIND);
+}
+
+/// The card's wording is the brain's: nothing the poster sent can reach it, because the poster sends only the id.
+#[tokio::test]
+async fn the_card_says_what_the_brain_says() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
+    post(&st, "main", ID, brain).await.unwrap();
+    let p = &brain_prompts(&st.list_prompts().await)[0]["payload"];
+    assert_eq!(p["questions"][0]["question"], "A chat worked this out: \"never force push\" (rule). Keep it?");
+    assert_eq!(p["questions"][0]["header"], "Keep this?");
+}
+
+#[tokio::test]
+async fn posting_the_same_card_twice_shows_it_once() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
+    assert_eq!(post(&st, "main", ID, brain.clone()).await.unwrap(), Posted::Raised);
+    assert_eq!(post(&st, "main", ID, brain.clone()).await.unwrap(), Posted::Already);
+    assert_eq!(brain_prompts(&st.list_prompts().await).len(), 1);
+}
+
+#[tokio::test]
+async fn one_window_holds_a_bounded_number_of_brain_cards() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let ids: Vec<String> = (0..=MAX_OPEN).map(|i| format!("card-{i:010x}")).collect();
+    let brain = FakeBrain::with(ids.iter().map(|i| shown(i, "candidate", &["Keep it", "Drop it"])).collect());
+    for id in &ids[..MAX_OPEN] {
+        post(&st, "main", id, brain.clone()).await.unwrap();
+    }
+    let err = post(&st, "main", &ids[MAX_OPEN], brain).await.unwrap_err();
+    assert!(err.contains("already open"), "{err}");
+}
+
+/// The brief's test: a sub's card lands in its main chat, with the sub named.
+#[tokio::test]
+async fn a_subs_card_lands_in_its_main_chat() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    add_sub(&st);
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
+    assert_eq!(post(&st, "sub", ID, brain).await.unwrap(), Posted::Raised);
+    let p = &brain_prompts(&st.list_prompts().await)[0]["payload"];
+    assert_eq!(p["display_session_id"], "main");
+    assert_eq!(p["session_id"], "main");
+    assert_eq!(p["sub_id"], "sub");
+}
+
+/// The brief's test, through the real answer path: the file exists (and is not yet applied) when `card-answer` runs,
+/// and is marked applied after. No model is woken: the card's answer is the daemon's own (`delivered`).
+#[tokio::test]
+async fn the_answer_file_exists_before_card_answer_runs_and_is_marked_applied_after() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Make it a rule", "Drop it"])]);
+    post(&st, "main", ID, brain.clone()).await.unwrap();
+    let prompt_id = brain_prompts(&st.list_prompts().await)[0]["id"].as_str().unwrap().to_string();
+    let out = respond_tiny_question(&st, &prompt_id, Some("main"), "Make it a rule").await;
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["delivered"], true, "the daemon's card has no model to hand the answer to: {out}");
+    until("card-answer ran", || !brain.answers.lock().unwrap().is_empty()).await;
+    let (id, choice, file_first) = brain.answers.lock().unwrap()[0].clone();
+    assert_eq!((id.as_str(), &choice), (ID, &Choice::Label("Make it a rule".into())));
+    assert!(file_first, "the answer file was not on disk, unapplied, when card-answer ran");
+    until("the file is marked applied", || read_record(ID).is_some_and(|r| r.applied)).await;
+    assert!(st.prompt_payload(&prompt_id).await.is_none(), "the card is gone");
+}
+
+#[tokio::test]
+async fn a_failed_card_answer_leaves_the_file_unapplied_and_the_next_post_applies_it() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
+    *brain.reply.lock().unwrap() = None;
+    post(&st, "main", ID, brain.clone()).await.unwrap();
+    let prompt_id = brain_prompts(&st.list_prompts().await)[0]["id"].as_str().unwrap().to_string();
+    respond_tiny_question(&st, &prompt_id, Some("main"), "Keep it").await;
+    until("the first run", || brain.answers.lock().unwrap().len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!read_record(ID).unwrap().applied, "the brain did not answer, so the click is still owed");
+
+    // The brain is back, and the card is posted again (a SessionStart): the owed click is applied, no card is raised.
+    *brain.reply.lock().unwrap() = Some(json!({"ok": true, "applied": true}));
+    assert_eq!(post(&st, "main", ID, brain.clone()).await, Ok(Posted::Applied));
+    assert_eq!(brain.answers.lock().unwrap().len(), 2);
+    assert!(read_record(ID).unwrap().applied);
+    assert!(brain_prompts(&st.list_prompts().await).is_empty());
+}
+
+/// The restart story: the daemon forgets the card, an answer file survives, and the boot replay applies it once.
+#[tokio::test]
+async fn the_boot_replay_applies_an_unapplied_click_and_leaves_an_applied_one() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![]);
+    let owed = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), text: None, at: now(), applied: false, tries: 0 };
+    let done = AnswerRecord { id: CLASH_ID.into(), applied: true, ..owed.clone() };
+    let old = AnswerRecord { id: "card-1111111111".into(), at: now() - REPLAY_WINDOW_SECS - 10, ..owed.clone() };
+    for r in [&owed, &done, &old] {
+        write_record(r).unwrap();
+    }
+    for rec in unapplied() {
+        apply(rec, brain.clone()).await;
+    }
+    let calls = brain.answers.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].0, ID);
+    assert!(read_record(ID).unwrap().applied);
+    assert!(!read_record("card-1111111111").unwrap().applied, "a click past the window is left alone");
+}
+
+#[tokio::test]
+async fn a_card_answered_already_counts_as_spent() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![]);
+    *brain.reply.lock().unwrap() = Some(json!({"ok": false, "error": "unknown card: nothing is waiting with that id (answered already, never made)"}));
+    let rec = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), text: None, at: now(), applied: false, tries: 0 };
+    write_record(&rec).unwrap();
+    apply(rec, brain).await;
+    assert!(read_record(ID).unwrap().applied, "nothing is left to apply, so the file stops being replayed");
+}
+
+/// Words settle nothing on a card of choices, so only a label the card showed reaches the brain.
+#[tokio::test]
+async fn words_that_are_not_a_button_reach_the_brain_only_on_a_forget_card() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![]);
+    settle(ID.into(), PathBuf::from("."), "keep it, please".into(), vec!["Keep it".into(), "Drop it".into()], false, brain.clone()).await;
+    assert!(brain.answers.lock().unwrap().is_empty(), "free words on a card of choices are dropped");
+    assert!(read_record(ID).is_none());
+    settle(CLASH_ID.into(), PathBuf::from("."), "forget the one about tabs".into(), vec!["Keep it".into()], true, brain.clone()).await;
+    assert_eq!(brain.answers.lock().unwrap()[0].1, Choice::Text("forget the one about tabs".into()));
+}
+
+/// A brain that keeps refusing the click: the post says so (never "applied"), and after MAX_TRIES the click is given
+/// up, so the card is shown again instead of being swallowed for the whole replay window.
+#[tokio::test]
+async fn a_click_the_brain_keeps_refusing_is_reported_then_given_up() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
+    *brain.reply.lock().unwrap() = Some(json!({"ok": false, "error": "not one of the card's choices"}));
+    write_record(&AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), text: None, at: now(), applied: false, tries: 0 }).unwrap();
+    for n in 1..=MAX_TRIES {
+        let err = post(&st, "main", ID, brain.clone()).await.unwrap_err();
+        assert!(err.contains("did not take it"), "{err}");
+        assert_eq!(read_record(ID).unwrap().tries, n);
+    }
+    assert!(unapplied().is_empty(), "a given-up click is not replayed at boot either");
+    assert_eq!(post(&st, "main", ID, brain.clone()).await.unwrap(), Posted::Raised, "the card comes back to be answered again");
+    assert_eq!(brain.answers.lock().unwrap().len(), MAX_TRIES as usize);
+}
+
+/// Boot's replay and a post of the same id at once: the brain is asked once.
+#[tokio::test]
+async fn a_replay_and_a_post_of_the_same_click_apply_it_once() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![]);
+    write_record(&AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), text: None, at: now(), applied: false, tries: 0 }).unwrap();
+    let rec = unapplied().remove(0);
+    let (a, b) = tokio::join!(apply(rec, brain.clone()), post(&st, "main", ID, brain.clone()));
+    assert!(a && b.is_ok());
+    assert_eq!(brain.answers.lock().unwrap().len(), 1, "one card-answer for one click");
+}
+
+/// An open card or a full window is refused before any lookup child process runs.
+#[tokio::test]
+async fn an_open_card_or_a_full_window_costs_no_lookup() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let ids: Vec<String> = (0..=MAX_OPEN).map(|i| format!("card-{i:010x}")).collect();
+    let brain = FakeBrain::with(ids.iter().map(|i| shown(i, "candidate", &["Keep it", "Drop it"])).collect());
+    for id in &ids[..MAX_OPEN] {
+        post(&st, "main", id, brain.clone()).await.unwrap();
+    }
+    let before = brain.shows.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(post(&st, "main", &ids[0], brain.clone()).await.unwrap(), Posted::Already);
+    assert!(post(&st, "main", &ids[MAX_OPEN], brain.clone()).await.is_err());
+    assert_eq!(brain.shows.load(std::sync::atomic::Ordering::SeqCst), before, "neither asked the brain");
+}
+
+/// A reply typed into the card's own box, through the daemon's question answer path.
+async fn type_reply(st: &Arc<DaemonState>, prompt_id: &str, words: &str) {
+    let question = st.prompt_payload(prompt_id).await.unwrap()["questions"][0]["question"].as_str().unwrap().to_string();
+    crate::daemon::methods::permission::respond_question_as(st, prompt_id, json!({ question: words }), false, false).await;
+}
+
+/// Words typed on a clash or make-a-rule card settle nothing, even though the brain's card says it takes free text:
+/// only a forget card is answered in words (posted through `post`, so the gate in `post` itself is exercised).
+#[tokio::test]
+async fn a_typed_reply_on_a_card_that_is_not_a_forget_card_is_never_applied() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(CLASH_ID, "clash", &["Keep: a", "Keep: b"]), shown(ID, "forget", &["Forget it", "Keep it"])]);
+    post(&st, "main", CLASH_ID, brain.clone()).await.unwrap();
+    let clash = brain_prompts(&st.list_prompts().await)[0]["id"].as_str().unwrap().to_string();
+    type_reply(&st, &clash, "Keep a and drop b").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(brain.answers.lock().unwrap().is_empty(), "words on a clash card are not an answer");
+
+    post(&st, "main", ID, brain.clone()).await.unwrap();
+    let forget = brain_prompts(&st.list_prompts().await).into_iter().find(|p| p["payload"]["brain_card"] == ID).unwrap()["id"].as_str().unwrap().to_string();
+    type_reply(&st, &forget, "the tabs one").await;
+    until("the forget card's words reached the brain", || !brain.answers.lock().unwrap().is_empty()).await;
+    assert_eq!(brain.answers.lock().unwrap()[0].1, Choice::Text("the tabs one".into()));
+}

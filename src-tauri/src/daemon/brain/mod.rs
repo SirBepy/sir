@@ -2,6 +2,8 @@
 //! "is the brain on in this chat", shared by every piece that behaves differently
 //! where it is (Auto Memory off today, the provenance stamp's hook beside it).
 
+pub mod cards;
+
 use serde_json::{Map, Value};
 
 use crate::types::Settings;

@@ -35,7 +35,7 @@ fn cache() -> &'static Cache {
 
 /// `<install path>/scripts/brain.py` of the installed brain plugin, or None when
 /// it is not installed, is switched off in the user's settings, or lost its script.
-fn plugin_script(claude_dir: &Path) -> Option<PathBuf> {
+pub(crate) fn plugin_script(claude_dir: &Path) -> Option<PathBuf> {
     let read = |name: &str| -> Option<Value> {
         serde_json::from_str(&std::fs::read_to_string(claude_dir.join(name)).ok()?).ok()
     };
@@ -90,7 +90,14 @@ fn times(n: u64) -> String {
 /// Runs `cmd`, kills it when it outlives `timeout`, and returns its stdout when
 /// it exited 0. A reader thread drains the pipe so a chatty child cannot block
 /// on a full pipe while this loop waits.
-fn run_capped(mut cmd: Command, timeout: Duration) -> Option<String> {
+fn run_capped(cmd: Command, timeout: Duration) -> Option<String> {
+    run_output(cmd, timeout).filter(|(ok, _)| *ok).map(|(_, out)| out)
+}
+
+/// [`run_capped`] that also gives the stdout of a child that exited non-zero, with whether it exited 0: the brain's
+/// verbs say why they could not in a JSON object on exit 1, and a caller that must tell "no such card" from "no brain"
+/// needs it. None when the child did not start, outlived the timeout or printed something that is not UTF-8.
+pub(crate) fn run_output(mut cmd: Command, timeout: Duration) -> Option<(bool, String)> {
     crate::util::process::hide_console(&mut cmd);
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut pipe = child.stdout.take()?;
@@ -113,21 +120,26 @@ fn run_capped(mut cmd: Command, timeout: Duration) -> Option<String> {
     };
     // Killed or not, the pipe closes with the child, so this join cannot hang.
     let out = reader.join().ok()?;
-    status.filter(|s| s.success())?;
-    String::from_utf8(out).ok()
+    Some((status?.success(), String::from_utf8(out).ok()?))
 }
 
 fn status_command(python: &str, script: &Path, cwd: &Path) -> Command {
+    verb_command(python, script, &["status", "--json"], cwd)
+}
+
+/// `python -I -B <script> <verb args> --cwd <folder>`, for the brain verbs a program calls (`status`, `card-show`,
+/// `card-answer`).
+pub(crate) fn verb_command(python: &str, script: &Path, verb: &[&str], cwd: &Path) -> Command {
     let mut cmd = Command::new(python);
     // -I and -B: no user site, no PYTHONPATH, no cwd imports, no .pyc written into the plugin cache.
-    cmd.args(["-I", "-B"]).arg(script).args(["status", "--json", "--cwd"]).arg(cwd);
+    cmd.args(["-I", "-B"]).arg(script).args(verb).arg("--cwd").arg(cwd);
     // The brain's verbs for a program refuse to run inside a shell Claude started; status does not, but the
     // daemon may itself have been launched from one.
     cmd.env_remove("CLAUDECODE");
     cmd
 }
 
-fn python() -> &'static str {
+pub(crate) fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }
 }
 

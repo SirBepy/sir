@@ -13,6 +13,9 @@ export interface TinyPrompt {
   /** The chat that asked. */
   asker: string;
   question: string;
+  /** Only a card with buttons of its own (the brain's keep-or-drop, `daemon::brain::cards`): the labels to draw instead of
+   *  Yes and No. The daemon takes no other answer for such a card, so it has no reply box. */
+  choices?: string[];
   /** When the Feed first saw it (ms): the daemon stamps no time on a prompt, and a card's place in the list needs one. */
   at: number;
 }
@@ -31,6 +34,19 @@ export interface TinySide {
 
 /** A question this short is the card's title; a longer one is its body under a plain title, so the title is never cut mid-question. */
 export const TITLE_MAX = 70;
+/** The plain title over a long question, by what the card offers. `feed-card.ts` reads the question back from the text under these. */
+export const LONG_TITLE = "Yes or no?";
+export const LONG_TITLE_CHOICES = "Your call";
+export const isLongTitle = (verdict: string): boolean => verdict === LONG_TITLE || verdict === LONG_TITLE_CHOICES;
+/** Most buttons a card can carry: the daemon sends the brain's options, which are never more. */
+const CHOICES_MAX = 4;
+
+/** The labels a prompt's `tiny_choices` names, or none. Anything that is not a short list of words reads as no buttons. */
+function choicesOf(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > CHOICES_MAX) return undefined;
+  const labels = raw.map((l) => (typeof l === "string" ? l.trim() : ""));
+  return labels.every((l) => l !== "") ? labels : undefined;
+}
 
 /** The tiny prompts of one `list_pending_prompts` snapshot that show in `chatId`'s Feed: the chat's own, and each hidden
  *  sub's (`display_session_id`). `seen` gives the time a prompt was first read, so a poll does not move its card. */
@@ -48,7 +64,8 @@ export function tinyPromptsOf(prompts: unknown, chatId: string, seen: ReadonlyMa
     const first = Array.isArray(questions) ? (questions[0] as { question?: unknown } | undefined) : undefined;
     const question = typeof first?.question === "string" ? first.question.trim() : "";
     if (!question) continue;
-    out.push({ id: p.id, asker, question, at: seen.get(p.id) ?? now });
+    const choices = choicesOf(payload.tiny_choices);
+    out.push({ id: p.id, asker, question, ...(choices ? { choices } : {}), at: seen.get(p.id) ?? now });
   }
   return out;
 }
@@ -63,10 +80,10 @@ export function tinyAnswerWords(answer: string): string {
 function candidateOf(p: TinyPrompt, chatId: string, answer: string | undefined, order: number): TopicCandidate {
   const writer: FeedWriter = p.asker === chatId ? { id: null, name: "this chat", own: true } : { id: p.asker, name: "a subchat", own: false };
   const short = p.question.length <= TITLE_MAX && !p.question.includes("\n");
-  const tiny: TinyRef = { id: p.id, asker: p.asker, ...(answer === undefined ? {} : { answer }) };
+  const tiny: TinyRef = { id: p.id, asker: p.asker, ...(p.choices ? { choices: p.choices } : {}), ...(answer === undefined ? {} : { answer }) };
   const base: FeedCandidate = {
     key: `tiny:${p.id}`, kind: "other", tone: "warning",
-    verdict: short ? p.question : "Yes or no?",
+    verdict: short ? p.question : p.choices ? LONG_TITLE_CHOICES : LONG_TITLE,
     // An answered card says what Joe answered: that is what its History line reads.
     text: answer === undefined ? (short ? "" : p.question) : `${short ? "" : `${p.question}\n`}You answered: ${answer}`,
     at: p.at, order, turn: null, writer, live: false, cleared: null, contextKey: null,

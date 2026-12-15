@@ -90,6 +90,8 @@ export interface TinyRef {
   id: string;
   /** The chat that asked: the answer goes to it. A sub's card shows in its main chat, so this is not always the dashboard's chat. */
   asker: string;
+  /** The card's own buttons (the brain's keep-or-drop): drawn instead of Yes and No, with no reply box. */
+  choices?: string[];
   /** What Joe answered, once he did: the card then carries no buttons. */
   answer?: string;
 }

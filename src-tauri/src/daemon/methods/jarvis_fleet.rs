@@ -401,6 +401,37 @@ mod tests {
         assert_eq!(state.prompt_event("req-q").await.as_deref(), Some("question-requested"), "the card is still listed");
     }
 
+    /// The brain's keep-or-drop cards (`daemon::brain::cards`) are daemon cards in a question's shape: Jarvis cannot
+    /// answer one, whether it shows in a worker's window or in anyone else's. Answering one is Joe's click through
+    /// `respond_tiny_question`, which applies it with the brain.
+    #[tokio::test]
+    async fn respond_worker_prompt_cannot_answer_a_brain_card() {
+        let state = test_state();
+        let mut rx = setup_worker_prompt(&state, "jv-fleet-6", "worker-6", "req-b1", "question-requested").await;
+        state
+            .add_prompt(
+                "req-b1",
+                "question-requested",
+                json!({"session_id": "worker-6", "daemon_card": true, "card_kind": "brain_card", "tiny": true, "brain_card": "card-0123456789",
+                       "tiny_choices": ["Keep it", "Drop it"]}),
+                true,
+            )
+            .await;
+        // Another chat's card: not a worker of this Jarvis.
+        state.registry.upsert_interactive("stranger", std::path::Path::new("."), "proj-x", "2026-07-27T00:00:00Z");
+        state
+            .add_prompt("req-b2", "question-requested", json!({"session_id": "stranger", "daemon_card": true, "card_kind": "brain_card"}), true)
+            .await;
+        for id in ["req-b1", "req-b2"] {
+            let err = respond_worker_prompt(&state, "jv-fleet-6", id, true, Some("Keep it".to_string()), None)
+                .await
+                .expect_err("Jarvis answers no brain card");
+            assert!(err.contains("Joe") || err.contains("does not belong"), "{err}");
+            assert!(state.prompt_event(id).await.is_some(), "{id} stays open");
+        }
+        assert!(rx.try_recv().is_err(), "nothing was sent");
+    }
+
     /// A credential save off a page is Joe's click, not Jarvis's: the card stays open.
     #[tokio::test]
     async fn respond_worker_prompt_refuses_a_workers_secret_capture_card() {

@@ -195,3 +195,4 @@ test("reduced motion fades the row and moves nothing sideways", async ({ page })
 // Reviewed 2026-12-12 (topic cards round 12, tiny yes/no): the contract this spec asserts still holds.
 // Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
+// Reviewed for the brain cards (tiny choices): the contract here still holds, run 2026-12-15.

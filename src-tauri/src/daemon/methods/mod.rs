@@ -14,7 +14,7 @@ mod promote;
 mod put_away;
 mod sub_view;
 pub(crate) mod quick_views;
-mod brain_health;
+pub(crate) mod brain_health;
 mod ask;
 mod claude_ai_publish;
 mod context;
@@ -94,7 +94,7 @@ pub(crate) mod spawn_chat;
 mod statusbar;
 mod step_comments;
 // Registered by `permission::register_responders`, beside `respond_question`.
-mod tiny_question;
+pub(crate) mod tiny_question;
 // pub(crate): holds the desktop-only `search_ai_todos` Tauri command, which
 // `lib.rs` registers by this path - not an RPC method, same non-RPC shape as `channel`.
 pub(crate) mod todo_search;

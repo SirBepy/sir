@@ -178,3 +178,4 @@ test.describe("Feed reminder card on a phone", () => {
     await expect.poll(() => rpcs.filter((m) => m === "reminder_done").length).toBe(1);
   });
 });
+// Reviewed for the brain cards (tiny choices): the contract here still holds, run 2026-12-15.

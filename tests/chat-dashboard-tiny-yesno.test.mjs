@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 // asserts: src/shared/chat/dashboard/tiny-model.ts
 // asserts: src/views/sessions/chat-dashboard/tiny-source.ts
+// asserts: src/views/sessions/chat-dashboard/feed-yesno.ts
 // The tiny yes/no's Feed side (PLAN-topic-cards.md round 12): which stored prompts become cards, what a card says, and
 // when an answer is sent (after its undo window, and never if it was undone).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +14,7 @@ vi.mock("../src/shared/toast.ts", () => ({ showToast: (...a) => toastMock(...a) 
 const { tinyCandidates, tinyPromptsOf, tinyAnswerWords } = await import("../src/shared/chat/dashboard/tiny-model.ts");
 const { feedStateOf } = await import("../src/shared/chat/dashboard/topic-feed.ts");
 const { TinySource, TINY_UNDO_MS } = await import("../src/views/sessions/chat-dashboard/tiny-source.ts");
+const { yesNoHtml, tinyButtonAnswer } = await import("../src/views/sessions/chat-dashboard/feed-yesno.ts");
 
 const prompt = (over = {}, payload = {}) => ({
   id: "q1", event: "question-requested",
@@ -189,5 +192,61 @@ describe("TinySource sending", () => {
     await vi.advanceTimersByTimeAsync(TINY_UNDO_MS + 1);
     expect(unsent).not.toHaveBeenCalled();
     expect(toastMock.mock.calls[0][0]).toContain("already answered");
+  });
+});
+
+// The brain's keep-or-drop cards (daemon/brain/cards.rs): a tiny card whose buttons are its own option labels.
+describe("a tiny card with buttons of its own", () => {
+  const choices = ["Keep it", "Make it a rule", "Drop it"];
+  const brain = (over = {}) => prompt({ id: "b1" }, { tiny_choices: choices, questions: [{ question: "Keep this note?" }], ...over });
+
+  it("reads the daemon's choices, and a malformed list as none", () => {
+    expect(tinyPromptsOf([brain()], "chat-a", new Map(), 5)[0].choices).toEqual(choices);
+    for (const bad of [[], "Keep it", ["Keep it", ""], ["a", "b", "c", "d", "e"], [1, 2]]) {
+      expect(tinyPromptsOf([brain({ tiny_choices: bad })], "chat-a", new Map(), 5)[0].choices).toBeUndefined();
+    }
+  });
+
+  it("carries the choices to the card and keeps a long question under its own plain title", () => {
+    const open = [{ id: "b1", asker: "chat-a", question: "x".repeat(90), choices, at: 1 }];
+    const [c] = tinyCandidates({ open, answered: [] }, "chat-a");
+    expect(c.tiny).toEqual({ id: "b1", asker: "chat-a", choices });
+    expect(c.verdict).toBe("Your call");
+  });
+
+  it("draws one button per choice, the first filled, and no reply box", () => {
+    const html = yesNoHtml({ tiny: { id: "b1", asker: "chat-a", choices }, reason: null, verdict: "Keep this note?" });
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const buttons = [...host.querySelectorAll(".fd-yn-b")];
+    expect(buttons.map((b) => b.textContent)).toEqual(choices);
+    expect(buttons.map((b) => b.classList.contains("is-yes"))).toEqual([true, false, false]);
+    expect(host.querySelector(".fd-yn-reply")).toBeNull();
+    expect(tinyButtonAnswer(buttons[1])).toBe("Make it a rule");
+  });
+
+  it("a label is escaped, and a plain yes/no card still draws Yes, No and the reply box", () => {
+    const html = yesNoHtml({ tiny: { id: "b1", asker: "chat-a", choices: ['<b>"x"</b>'] }, reason: null, verdict: "Q" });
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    expect(host.querySelector("b")).toBeNull();
+    expect(host.querySelector(".fd-yn-b").textContent).toBe('<b>"x"</b>');
+    const plain = document.createElement("div");
+    plain.innerHTML = yesNoHtml({ tiny: { id: "q1", asker: "chat-a" }, reason: null, verdict: "Q" });
+    expect([...plain.querySelectorAll(".fd-yn-b")].map((b) => tinyButtonAnswer(b))).toEqual(["yes", "no"]);
+    expect(plain.querySelector(".fd-yn-reply")).not.toBeNull();
+  });
+
+  it("an answer is sent as the label, as written", async () => {
+    vi.useFakeTimers();
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(async (m) => (m === "respond_tiny_question" ? { ok: true, delivered: true } : []));
+    const src = new TinySource({ sessionId: () => "chat-a", schedule: vi.fn(), unsent: vi.fn() });
+    src.answer({ id: "b1", asker: "chat-a", choices }, "Keep this note?", "Make it a rule");
+    await vi.advanceTimersByTimeAsync(TINY_UNDO_MS + 1);
+    expect(invokeMock.mock.calls.filter((c) => c[0] === "respond_tiny_question")).toEqual([
+      ["respond_tiny_question", { id: "b1", sessionId: "chat-a", answer: "Make it a rule" }],
+    ]);
+    vi.useRealTimers();
   });
 });

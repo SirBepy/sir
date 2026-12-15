@@ -87,6 +87,45 @@ for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a pho
     });
   });
 }
+// A brain card (daemon/brain/cards.rs) is the same tiny card with buttons of its own: one per option label, the first
+// filled, no reply box, and the label itself is the answer.
+const BRAIN_CHOICES = ["Keep it", "Make it a rule", "Drop it"];
+const BRAIN_PENDING = [{
+  id: "tiny-brain", event: "question-requested", ts: 0,
+  payload: {
+    session_id: SESSION.session_id, tiny: true, kind: "yes_no", daemon_card: true, card_kind: "brain_card",
+    questions: [{ question: "Keep this note?" }], tiny_choices: BRAIN_CHOICES,
+  },
+}];
+
+for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a phone", { width: 390, height: 844 }]] as const) {
+  test.describe(`Feed brain card with its own buttons on ${name}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize(size);
+      await mountView(page, { view: "sessions", chatView: "dashboard", invoke: { ...INVOKE, list_pending_prompts: BRAIN_PENDING } });
+      await installFeedMarks(page);
+      await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    });
+
+    test("one button per option, no reply box, and it fits", async ({ page }) => {
+      const c = card(page);
+      await expect(c).toHaveCount(1);
+      await expect(c.locator(".fd-yn-b")).toHaveText(BRAIN_CHOICES);
+      await expect(c.locator(".fd-yn-b.is-yes")).toHaveText("Keep it");
+      await expect(c.locator(".fd-yn-in")).toHaveCount(0);
+      expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const box = (await c.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+    });
+
+    test("the clicked label is the answer, sent after the undo window", async ({ page }) => {
+      await card(page).locator(".fd-yn-b", { hasText: "Make it a rule" }).click();
+      await expect(card(page)).toHaveCount(0);
+      await expect.poll(async () => (await calls(page, "respond_tiny_question")).length, { timeout: 12000 }).toBe(1);
+      expect((await calls(page, "respond_tiny_question"))[0]).toMatchObject({ id: "tiny-brain", sessionId: SESSION.session_id, answer: "Make it a rule" });
+    });
+  });
+}
 // Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.
 
 // Reviewed 2026-12-14 (round 15 deleted the Recap: Try again, the recap kind and the recap RPCs are gone; legacy cards still draw): what this spec asserts is unchanged, and it passes.
