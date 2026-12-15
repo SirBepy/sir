@@ -81,6 +81,75 @@ pub(crate) fn redeem(token: &str, bind: &str) -> bool {
     e.at.elapsed() < TTL && crate::daemon::broker::session::constant_time_eq(e.bind.as_bytes(), bind.as_bytes())
 }
 
+// ---- scope grants: what a card-answer run may do while it runs -----------------------------------------------------------
+//
+// `card-answer` is where a rule goes live or ends (`rules.ground`, `rules.promote`, `rules.end` run inside it). Those calls
+// are also reachable from any Python file that imports the brain's modules, with the brain's own state key, so they ask
+// the daemon too (`POST /hooks/brain/verify-op`). The one-use grant above is spent by the verb's first check, so the run
+// also gets a SCOPE grant: valid for one card id, for as many checks as the run makes, gone when the run ends.
+
+/// The environment variable that carries a scope grant to the `card-answer` run the daemon starts.
+pub(crate) const ENV_SCOPE: &str = "BRAIN_SCOPE_GRANT";
+/// Card-answer runs in flight at once are one or two; the cap only bounds a flood.
+const MAX_SCOPES: usize = 16;
+
+struct Scope {
+    card: String,
+    at: Instant,
+}
+
+fn scopes() -> MutexGuard<'static, HashMap<String, Scope>> {
+    static SCOPES: OnceLock<Mutex<HashMap<String, Scope>>> = OnceLock::new();
+    SCOPES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The proof that a `card-answer` run for one card is the daemon's. Dropping it (the run ended) withdraws it.
+pub(crate) struct ScopeGrant {
+    token: String,
+}
+
+impl ScopeGrant {
+    /// The value for the child's `BRAIN_SCOPE_GRANT` environment variable.
+    pub(crate) fn token(&self) -> &str {
+        &self.token
+    }
+}
+
+impl Drop for ScopeGrant {
+    fn drop(&mut self) {
+        scopes().remove(&self.token);
+    }
+}
+
+/// A scope grant for a run that answers card `card`.
+pub(crate) fn mint_scope(card: &str) -> ScopeGrant {
+    let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    let mut map = scopes();
+    map.retain(|_, s| s.at.elapsed() < TTL);
+    if map.len() >= MAX_SCOPES {
+        if let Some(oldest) = map.iter().min_by_key(|(_, s)| s.at).map(|(k, _)| k.clone()) {
+            map.remove(&oldest);
+        }
+    }
+    map.insert(token.clone(), Scope { card: card.to_string(), at: Instant::now() });
+    ScopeGrant { token }
+}
+
+/// True while the scope grant is alive and was minted for `card`. It is not used up (a run asks several times), but a
+/// wrong card or an old grant ends it, so a leaked token cannot be tried against several cards.
+pub(crate) fn check_scope(token: &str, card: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    let mut map = scopes();
+    let Some(s) = map.get(token) else { return false };
+    if s.at.elapsed() < TTL && crate::daemon::broker::session::constant_time_eq(s.card.as_bytes(), card.as_bytes()) {
+        return true;
+    }
+    map.remove(token);
+    false
+}
+
 /// The `bind` of an `import` run: the verb's own arguments and the digest of the rows on its stdin, so a grant for
 /// one set of rows cannot import another.
 pub(crate) fn import_bind(source: &str, candidate: bool, rows: &[u8]) -> String {
@@ -150,6 +219,32 @@ mod tests {
             "import\nagent\ncandidate\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert!(import_bind("agent", false, b"abc").starts_with("import\nagent\nlive\n"));
+    }
+
+    #[test]
+    fn a_scope_grant_serves_every_check_of_its_own_card_and_ends_with_the_run() {
+        let card = "card-0123456789";
+        let g = mint_scope(card);
+        assert!(check_scope(g.token(), card));
+        assert!(check_scope(g.token(), card), "a run asks more than once");
+        let token = g.token().to_string();
+        // Another card burns it: a leaked token is not tried against several cards.
+        assert!(!check_scope(&token, "card-abcdef0123"));
+        assert!(!check_scope(&token, card));
+        let g = mint_scope(card);
+        let token = g.token().to_string();
+        drop(g);
+        assert!(!check_scope(&token, card), "the run ended");
+        assert!(!check_scope("", card) && !check_scope("guess", card));
+    }
+
+    #[test]
+    fn an_old_scope_grant_is_dead() {
+        let g = mint_scope("card-0123456789");
+        if let Some(old) = Instant::now().checked_sub(TTL + Duration::from_secs(1)) {
+            scopes().get_mut(g.token()).unwrap().at = old;
+            assert!(!check_scope(g.token(), "card-0123456789"));
+        }
     }
 
     #[test]

@@ -279,6 +279,7 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         )
         .route("/hooks/brain/card", post(brain_card::on_brain_card))
         .route("/hooks/brain/verify", post(brain_verify::on_brain_verify))
+        .route("/hooks/brain/verify-op", post(brain_verify::on_brain_verify_op))
         .route("/hooks/publish-gate", post(publish_gate::on_publish_gate))
         .route("/hooks/shared-mockup", post(shared_mockup::on_shared_mockup).layer(axum::extract::DefaultBodyLimit::max(crate::daemon::preview::PREVIEW_BODY_BYTES)))
         .route("/hooks/main-chat-retro", post(main_chat_retro::on_main_chat_retro))

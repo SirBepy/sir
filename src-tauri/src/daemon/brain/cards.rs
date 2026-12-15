@@ -36,7 +36,8 @@
 //!
 //! **Who wrote the words.** A note's title or check can be written by a model (`remember`, a sub's learned rows, a
 //! review's findings). Such text is shown as a quote labelled "a chat wrote", never inside the frame, and a make-it-a-rule
-//! card for a note a model wrote is a full card that shows the words, not a tiny card ([`Origin`], [`compose`]).
+//! card for a note a model wrote is a full card that shows the words, not a tiny card ([`Origin`], [`compose`]). A card
+//! the brain sends with no `quoted` has all its text quoted, labelled as the brain's text that may hold a chat's words.
 
 use crate::daemon::brain::grants;
 use crate::daemon::methods::brain_health::{plugin_script, python, run_output, verb_command};
@@ -89,13 +90,13 @@ pub(crate) trait BrainVerbs: Send + Sync {
 pub(crate) struct Installed;
 
 impl Installed {
-    /// `grant` is the proof the verb checks with the daemon before it changes anything (`card-answer`); `card-show`
-    /// only reads and carries none.
-    fn run(cwd: &Path, verb: &[&str], timeout: Duration, grant: Option<&grants::Grant>) -> Option<Value> {
+    /// `env` is the proof the verb checks with the daemon before it changes anything (`card-answer`: its grant and its
+    /// scope grant); `card-show` only reads and carries none.
+    fn run(cwd: &Path, verb: &[&str], timeout: Duration, env: &[(&str, &str)]) -> Option<Value> {
         let script = plugin_script(&dirs::home_dir()?.join(".claude"))?;
         let mut cmd = verb_command(python(), &script, verb, cwd);
-        if let Some(g) = grant {
-            cmd.env(grants::ENV, g.token());
+        for (name, value) in env {
+            cmd.env(name, value);
         }
         let (_, out) = run_output(cmd, timeout)?;
         serde_json::from_str::<Value>(out.trim()).ok().filter(Value::is_object)
@@ -104,7 +105,7 @@ impl Installed {
 
 impl BrainVerbs for Installed {
     fn show(&self, cwd: &Path, id: &str) -> Option<Value> {
-        Self::run(cwd, &["card-show", id], SHOW_TIMEOUT, None)
+        Self::run(cwd, &["card-show", id], SHOW_TIMEOUT, &[])
     }
 
     fn answer(&self, cwd: &Path, id: &str, choice: &Choice) -> Option<Value> {
@@ -113,9 +114,11 @@ impl BrainVerbs for Installed {
             Choice::Label(label) => (format!("--label={label}"), grants::answer_bind(id, Some(label), None)),
             Choice::Text(text) => (format!("--text={text}"), grants::answer_bind(id, None, Some(text))),
         };
-        // Held until the verb has finished: dropping it withdraws the grant.
+        // Held until the verb has finished: dropping them withdraws the grants. The first is spent by the verb's own
+        // check; the scope grant answers the checks of `rules.ground`, `promote` and `end` inside the run.
         let grant = grants::mint(&bind);
-        Self::run(cwd, &["card-answer", id, &arg], ANSWER_TIMEOUT, Some(&grant))
+        let scope = grants::mint_scope(id);
+        Self::run(cwd, &["card-answer", id, &arg], ANSWER_TIMEOUT, &answer_env(&grant, &scope))
     }
 }
 
@@ -172,6 +175,10 @@ fn model_made(origin: Origin, shown: &Shown) -> bool {
 /// Quote lines for `text`: one line, every character of it inside the quote, so words cannot step out of it.
 fn quote(author: &str, what: &str, text: &str, max: usize) -> String {
     let label = if what.is_empty() { format!("{author} wrote:") } else { format!("{author} wrote ({what}):") };
+    quote_labelled(&label, text, max)
+}
+
+fn quote_labelled(label: &str, text: &str, max: usize) -> String {
     format!("> **{label}**\n> {}", clip(text, max))
 }
 
@@ -183,8 +190,12 @@ fn compose(shown: &Shown, origin: Origin) -> String {
         return format!("{}\n\n{}", shown.question, quotes.join("\n\n"));
     }
     if model_made(origin, shown) {
-        // The brain did not separate its frame from the model's words, so all of it is shown as theirs.
-        return format!("{author} wrote this note. It is not words you said:\n\n{}", quote(author, "", &shown.question, MAX_QUESTION));
+        // The brain did not separate its frame from the model's words (the rule-check and still-true cards pass no
+        // `quoted`), so all of it stays inside the quote: words a model put in it cannot read as the card's own
+        // sentence. The label says only what is known (the text may hold a chat's words), because the brain's own
+        // frame is in there too and "a chat wrote this" would be wrong for it.
+        let label = format!("The brain's card text, which may include words {} wrote:", author.to_lowercase());
+        return format!("This card does not separate the brain's own words from what a chat wrote, so all of it is quoted. It is not words you said.\n\n{}", quote_labelled(&label, &shown.question, MAX_QUESTION));
     }
     shown.question.clone()
 }
@@ -393,6 +404,30 @@ fn pending() -> std::sync::MutexGuard<'static, Option<HashMap<String, AnswerReco
 
 fn pending_get(id: &str) -> Option<AnswerRecord> {
     pending().as_ref()?.get(&pending_key(id)?).cloned()
+}
+
+/// Whether the daemon itself holds a click on card `id` that the brain has not applied yet: a real click, or a signed
+/// record read at boot. This is what lets the brain's own crash recovery (`decide.recover`) ask the daemon instead of
+/// trusting a journal in its own folder.
+pub(crate) fn click_owed(id: &str, label: Option<&str>, text: Option<&str>) -> bool {
+    // The choice is part of the question: a journal that names another button than Joe's click is not his.
+    let want = match (label, text) {
+        (Some(l), None) => Choice::Label(l.to_string()),
+        (None, Some(t)) => Choice::Text(t.to_string()),
+        _ => return false,
+    };
+    valid_id(id) && pending_get(id).is_some_and(|r| r.owed() && r.choice().as_ref() == Some(&want))
+}
+
+/// The environment of a `card-answer` run: its one-use grant and its scope grant.
+fn answer_env<'a>(grant: &'a grants::Grant, scope: &'a grants::ScopeGrant) -> [(&'static str, &'a str); 2] {
+    [(grants::ENV, grant.token()), (grants::ENV_SCOPE, scope.token())]
+}
+
+/// A click held in memory as a real click leaves it, for the route's test.
+#[cfg(test)]
+pub(crate) fn tests_hold_click(id: &str) {
+    pending_put(&AnswerRecord { id: id.into(), cwd: ".".into(), label: Some("Keep it".into()), at: now(), ..AnswerRecord::default() });
 }
 
 fn pending_put(rec: &AnswerRecord) {

@@ -477,6 +477,8 @@ fn backoff_for(fails: u32) -> Duration {
 const FAILS_BEFORE_CARD: u32 = 3;
 /// Set once the card for the current outage is out; cleared by the next success.
 static CARDED: AtomicBool = AtomicBool::new(false);
+/// Set once the "no chat to show it in" WARN is out for the current outage; cleared with `CARDED` by the next success.
+static NO_CHAT_WARNED: AtomicBool = AtomicBool::new(false);
 
 /// Books the outcome. Returns the words for a card to Joe when this is the failure that makes an outage worth saying
 /// out loud, at most once until a pass succeeds again.
@@ -500,18 +502,20 @@ fn note(outcome: &Outcome) -> Option<String> {
         Outcome::Done { committed, pushed } => {
             *b = (0, None);
             CARDED.store(false, Ordering::Release);
+            NO_CHAT_WARNED.store(false, Ordering::Release);
             log::info!("brain vault sync: committed={committed} pushed={pushed}");
         }
         Outcome::Idle => {
             *b = (0, None);
             CARDED.store(false, Ordering::Release);
+            NO_CHAT_WARNED.store(false, Ordering::Release);
         }
-        Outcome::Waiting => {}
-        Outcome::Busy | Outcome::Skipped(_) => {}
+        Outcome::Waiting | Outcome::Busy | Outcome::Skipped(_) => {}
     }
     drop(b);
-    note_stall(outcome);
-    alert
+    // A stall is its own way to be stuck, but it is the same outage to Joe: one card per outage, whichever came first.
+    let stall = note_stall(outcome).filter(|_| !CARDED.swap(true, Ordering::AcqRel));
+    alert.or(stall)
 }
 
 /// What Joe reads when the vault has stopped syncing: plain words, never git's own output (it can carry a remote's
@@ -533,7 +537,10 @@ fn outage_text(why: &Fail) -> String {
 async fn tell_joe(state: &Arc<DaemonState>, text: String) -> bool {
     use crate::daemon::subchats::cards::{raise_card, CardOption, RaisedCard};
     let Some(display) = newest_main_chat(state) else {
-        log::warn!("brain vault sync: no open chat to tell about the outage");
+        // Once per outage: a stall retries every tick until a chat opens, and one WARN a minute would drown the report.
+        if !NO_CHAT_WARNED.swap(true, Ordering::AcqRel) {
+            log::warn!("brain vault sync: no open chat to tell about the outage");
+        }
         return false;
     };
     let card = RaisedCard {
@@ -575,20 +582,39 @@ static STALLED: AtomicU32 = AtomicU32::new(0);
 static STAGED_TICKS: AtomicU32 = AtomicU32::new(0);
 const STALLS_BEFORE_WARNING: u32 = 5;
 
-fn note_stall(outcome: &Outcome) {
+/// Ticks in a row that did nothing before Joe is told (one tick is about a minute, so about half an hour). Longer than
+/// the WARN: a chat that commits in the vault holds the lock for a moment, and a review writes notes for a while.
+const STALLS_BEFORE_CARD: u32 = 30;
+
+/// Counts the ticks that could neither commit nor push for a plain reason. Returns the words for a card to Joe on the
+/// tick that makes the stall long enough to say out loud; the caller owns the once-per-outage flag.
+fn note_stall(outcome: &Outcome) -> Option<String> {
+    // `Waiting` is notes written a moment ago: it only counts as a stall when it never ends (a note rewritten every
+    // minute), so it has no WARN of its own.
     let stalled = match outcome {
-        Outcome::Busy => Some("a lock or the index is held".to_string()),
-        Outcome::Skipped(why) => Some((*why).to_string()),
+        Outcome::Busy => Some(("a lock or the index is held".to_string(), true)),
+        Outcome::Skipped(why) => Some(((*why).to_string(), true)),
+        Outcome::Waiting => Some(("notes are being written every minute".to_string(), false)),
         _ => None,
     };
-    let Some(why) = stalled else {
+    let Some((why, warn)) = stalled else {
         STALLED.store(0, Ordering::Relaxed);
-        return;
+        return None;
     };
+    let ticks = STALLED.fetch_add(1, Ordering::Relaxed) + 1;
     // `==`: one WARN per stall, not one a minute.
-    if STALLED.fetch_add(1, Ordering::Relaxed) + 1 == STALLS_BEFORE_WARNING {
+    if warn && ticks == STALLS_BEFORE_WARNING {
         log::warn!("brain vault sync: stalled for {STALLS_BEFORE_WARNING} ticks in a row: {why}");
     }
+    (ticks >= STALLS_BEFORE_CARD).then(|| stall_text(&why))
+}
+
+/// What Joe reads when the vault has been stuck for a long time without a failure: the reason is one of this module's
+/// own fixed phrases, never git's output.
+fn stall_text(why: &str) -> String {
+    format!(
+        "The brain's notes have not been committed or pushed for about {STALLS_BEFORE_CARD} minutes: {why}. The notes are still saved on this PC. The daemon keeps trying every minute and will not ask again until the vault syncs."
+    )
 }
 
 fn backing_off() -> bool {

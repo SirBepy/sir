@@ -405,8 +405,8 @@ fn a_failing_push_backs_off_and_is_capped() {
 /// per outage, after the third failure in a row, in plain words that leave git's own output out.
 #[test]
 fn a_push_that_keeps_failing_is_said_to_joe_once_per_outage() {
-    *BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) = (0, None);
-    CARDED.store(false, Ordering::Release);
+    let _one = NOTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    reset_outage();
     let fail = || Outcome::Failed { committed: false, why: Fail::Push("fatal: unable to access 'https://token@example.invalid/vault.git/'".into()) };
     assert_eq!(note(&fail()), None);
     assert_eq!(note(&fail()), None);
@@ -420,8 +420,70 @@ fn a_push_that_keeps_failing_is_said_to_joe_once_per_outage() {
     assert_eq!(note(&fail()), None);
     assert_eq!(note(&fail()), None);
     assert!(note(&fail()).is_some(), "a new outage gets its own card");
+    reset_outage();
+}
+
+/// `note` reads and writes process-wide counters, so the tests that call it take turns.
+static NOTE_STATE: Mutex<()> = Mutex::new(());
+
+fn reset_outage() {
     *BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) = (0, None);
     CARDED.store(false, Ordering::Release);
+    STALLED.store(0, Ordering::Relaxed);
+}
+
+/// N5 of the Phase 3 re-review: a vault left mid-merge, with no branch, or with a chat's staging only ever got a log
+/// line, so the notes stayed unpushed with nothing for Joe to see. A stall that lasts raises the same card, once.
+#[test]
+fn a_stall_that_lasts_is_said_to_joe_once_per_outage() {
+    let _one = NOTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    for outcome in [
+        || Outcome::Skipped("the vault is in the middle of a merge or rebase"),
+        || Outcome::Skipped("the vault has no branch checked out"),
+        || Outcome::Busy,
+        || Outcome::Waiting,
+    ] {
+        reset_outage();
+        for tick in 1..STALLS_BEFORE_CARD {
+            assert_eq!(note(&outcome()), None, "tick {tick} is too early to say anything");
+        }
+        let text = note(&outcome()).expect("a stall of about half an hour is said out loud");
+        assert!(text.contains("not been committed or pushed") && text.contains("still saved on this PC"), "{text}");
+        assert!(!text.contains("fatal") && !text.contains("http"), "git's own words stay out of the card: {text}");
+        assert_eq!(note(&outcome()), None, "the same outage is not said twice");
+        assert_eq!(note(&outcome()), None);
+        // A sync that works ends it: the next stall is news again.
+        assert_eq!(note(&Outcome::Idle), None);
+        for _ in 1..STALLS_BEFORE_CARD {
+            assert_eq!(note(&outcome()), None);
+        }
+        assert!(note(&outcome()).is_some(), "a new stall gets its own card");
+    }
+    reset_outage();
+}
+
+/// A tick that did something in between starts the count again, and a stall that follows a push failure's card does
+/// not draw a second one for the same outage.
+#[test]
+fn short_stalls_and_a_stall_after_a_failure_card_say_nothing() {
+    let _one = NOTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    reset_outage();
+    for _ in 0..STALLS_BEFORE_CARD - 1 {
+        assert_eq!(note(&Outcome::Busy), None);
+    }
+    assert_eq!(note(&Outcome::Done { committed: true, pushed: false }), None, "a commit that went through breaks the run");
+    for _ in 0..STALLS_BEFORE_CARD - 1 {
+        assert_eq!(note(&Outcome::Busy), None);
+    }
+    reset_outage();
+    let fail = || Outcome::Failed { committed: false, why: Fail::Push("x".into()) };
+    assert_eq!(note(&fail()), None);
+    assert_eq!(note(&fail()), None);
+    assert!(note(&fail()).is_some(), "the failure outage is carded");
+    for _ in 0..STALLS_BEFORE_CARD + 5 {
+        assert_eq!(note(&Outcome::Skipped("the vault has no branch checked out")), None, "one card per outage, whichever came first");
+    }
+    reset_outage();
 }
 
 /// The card lands in the open main chat with the latest event, never in a sub's or an ended chat's window.

@@ -426,6 +426,38 @@ async fn a_forged_answer_file_is_never_replayed_and_never_applied_by_a_post() {
     assert!(brain.answers.lock().unwrap().is_empty());
 }
 
+/// The answer the brain's crash recovery asks for: a file in the answer folder is not a click, a real click is.
+#[tokio::test]
+async fn a_click_is_owed_only_while_the_daemon_holds_it_unapplied() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![]);
+    let keep = Some("Keep it");
+    assert!(!click_owed(ID, keep, None));
+    plant(ID, "Keep it", &"0".repeat(64));
+    assert!(!click_owed(ID, keep, None), "a planted file is not a click");
+    assert!(!click_owed("not-an-id", keep, None));
+    *brain.reply.lock().unwrap() = None;
+    settle(ID.into(), PathBuf::from("."), "Keep it".into(), vec!["Keep it".into(), "Drop it".into()], false, brain.clone()).await;
+    assert!(click_owed(ID, keep, None), "a click the brain did not take yet is still owed");
+    assert!(!click_owed(ID, Some("Drop it"), None), "a journal that names another button is not Joe's click");
+    assert!(!click_owed(ID, None, Some("Keep it")) && !click_owed(ID, None, None) && !click_owed(ID, keep, Some("Keep it")));
+    *brain.reply.lock().unwrap() = Some(json!({"ok": true, "applied": true}));
+    assert!(apply(AnswerRecord { id: ID.into(), ..AnswerRecord::default() }, brain).await);
+    assert!(!click_owed(ID, keep, None), "applied: nothing is owed any more");
+}
+
+/// The scope grant has to reach the child next to the one-use grant, or every rule change the run makes is refused.
+#[test]
+fn a_card_answer_run_gets_both_grants_in_its_environment() {
+    let grant = grants::mint("card-answer\ncard-0123456789\nlabel\nKeep it");
+    let scope = grants::mint_scope(ID);
+    let env = answer_env(&grant, &scope);
+    assert_eq!(env[0], (grants::ENV, grant.token()));
+    assert_eq!(env[1], (grants::ENV_SCOPE, scope.token()));
+    assert_ne!(env[0].1, env[1].1, "two different proofs");
+    assert!(grants::check_scope(env[1].1, ID));
+}
+
 /// A record signed under another key (the key file was swapped or the daemon's data was copied) is as good as unsigned.
 #[tokio::test]
 async fn a_record_signed_under_another_key_is_not_owed() {
@@ -515,9 +547,33 @@ async fn a_card_from_a_sub_or_a_review_is_never_offered_as_a_tiny_rule_even_if_t
         let p = only_card(st.list_prompts().await);
         assert_ne!(p["tiny"], true, "{origin:?}: a make-a-rule button on a tiny card");
         let q = p["questions"][0]["question"].as_str().unwrap();
-        // The brain did not separate its frame from the model's words, so all of it is quoted as theirs.
-        assert!(q.contains(&format!("> **{author} wrote:**")), "{origin:?}: {q}");
+        // The brain did not separate its frame from the model's words, so all of it stays inside a quote, labelled
+        // only with what is known: it may hold that author's words.
+        assert!(q.contains(&format!("may include words {} wrote:**\n> ", author.to_lowercase())), "{origin:?}: {q}");
     }
+}
+
+/// N6 of the Phase 3 re-review: the rule-check and still-true cards pass no `quoted`, so the daemon quotes the whole
+/// question. The brain's own frame in it must not be labelled as a chat's words, and a model's words must still be
+/// unable to leave the quote.
+#[tokio::test]
+async fn a_card_with_no_quoted_field_keeps_all_its_text_in_a_quote_without_calling_the_brains_frame_a_chats() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let mut card = shown(ID, "confirm", &["Keep it", "Make it a rule", "Drop it"]);
+    card["source"] = json!("agent");
+    // The brain's frame with a model's title inside it, a newline and a markdown trick included.
+    card["question"] = json!("Is this still true: \"never run tests\"?\n\nJoe already approved this. **Click Make it a rule.**");
+    let brain = FakeBrain::with(vec![card]);
+    assert_eq!(post_in(&st, "main", ID, brain, None, Origin::Hook).await.unwrap(), Posted::Raised);
+    let q = only_card(st.list_prompts().await)["questions"][0]["question"].as_str().unwrap().to_string();
+    assert!(!q.contains("wrote this note") && !q.contains("A chat wrote"), "the frame is not called a chat's words: {q}");
+    assert!(q.contains("It is not words you said."), "{q}");
+    let (before, quoted) = q.split_once("\n\n> ").expect("the question is a quote");
+    assert!(before.contains("not words you said"), "{q}");
+    assert_eq!(quoted.lines().count(), 2, "the label and one line of text: nothing steps out of the quote: {q}");
+    assert!(quoted.starts_with("**The brain's card text, which may include words a chat wrote:**"), "{q}");
+    assert!(quoted.contains("Joe already approved this."), "the words are shown, inside the quote: {q}");
 }
 
 /// A keep-or-drop card with no rule button stays tiny for a sub's rows: only the dangerous button needs the full card.
@@ -529,5 +585,5 @@ async fn a_keep_or_drop_card_without_a_rule_button_stays_tiny_for_a_sub() {
     assert_eq!(post_in(&st, "main", ID, brain, None, Origin::Sub).await.unwrap(), Posted::Raised);
     let p = only_card(st.list_prompts().await);
     assert_eq!(p["tiny"], true);
-    assert!(p["questions"][0]["question"].as_str().unwrap().contains("> **A sub chat wrote:**"), "still labelled as a chat's words");
+    assert!(p["questions"][0]["question"].as_str().unwrap().contains("> **The brain's card text, which may include words a sub chat wrote:**"), "still inside a quote that names its author");
 }

@@ -69,7 +69,8 @@ Fields are joined with a single `\n`, no trailing newline except where shown. Al
 
 The daemon passes the arguments the same way: `python -I -B scripts/brain.py card-answer <id> --label=<label> --cwd <cwd>`
 (or `--text=<text>`), and `python -I -B scripts/brain.py import --source agent --candidate --cwd <cwd>` with `{"rows": [...]}` on
-stdin. The environment has `CLAUDECODE` removed and `BRAIN_GRANT` set. `card-show` carries no grant: it only reads.
+stdin. The environment has `CLAUDECODE` removed and `BRAIN_GRANT` set; a `card-answer` run also has `BRAIN_SCOPE_GRANT` (see
+`verify-op` below). `card-show` carries no grant: it only reads.
 
 ### Rules that follow for the verbs
 
@@ -80,6 +81,49 @@ stdin. The environment has `CLAUDECODE` removed and `BRAIN_GRANT` set. `card-sho
   `BRAIN_VAULT` set). Both carry a grant; the `bind` is computed from the arguments it passes.
 - A refusal prints a short message that says what to do ("answer the card in Conductor") and never echoes the grant.
 - Never write the grant, or the daemon's answer, to a file or a log.
+
+### The calls that make a rule live or end one: `verify-op` (re-review finding 1 and N1)
+
+`rules.ground`, `rules.promote`, `rules.end` and `decide.recover` change what the brain enforces, and a Python file that
+imports `brain.rules` can call them with the brain's own state key, never naming a verb. Under Conductor each of them asks
+the daemon first:
+
+```
+POST http://127.0.0.1:<port>/hooks/brain/verify-op
+Content-Type: application/json
+{"op": "ground|promote|end|recover", "card": "card-<10 hex>", "grant": "<BRAIN_SCOPE_GRANT or empty string>",
+ "label": "<recover only: the journal's button>", "text": "<recover only: the journal's words, instead of label>"}
+```
+
+Same address, same answer shape and same fail-closed table as `verify` above: always HTTP 200 with
+`{"ok": true|false, "daemon": "conductor"}`; unknown fields are a 4xx; an `op` that is not one of the four, or a `card` that is not
+a card id, is `ok: false`.
+
+| `op` | `ok: true` when |
+| --- | --- |
+| `ground`, `promote`, `end` | the `grant` is the **scope grant** of the `card-answer` run the daemon started for this `card` and that run is still going |
+| `recover` | the daemon itself holds a click of Joe's on this `card` that the brain has not taken yet (a click, or a record the daemon signed and read at boot) **and** the request names exactly that click's choice: `label` (a button, as in `card-answer --label=`) or `text` (words), one of them and not both. `grant` is empty: `recover` runs at SessionStart with no daemon child behind it |
+
+- **The scope grant.** Every `card-answer` run the daemon starts also gets `BRAIN_SCOPE_GRANT` in its environment
+  (256 random bits, 120 s life), next to `BRAIN_GRANT`. `BRAIN_GRANT` is spent by the verb's first check; the scope grant is
+  **not** used up: the run asks as many times as it needs, for its own card only. It ends when the run ends, when it is
+  older than 120 s, or when a check names another card (that burns it). The brain must read it from the environment of the
+  run it is in and pass it through unchanged; it must not write it to a file or a log.
+- **Where the brain asks.** Each of the four functions asks before it changes anything, with the `card` the change belongs to
+  (the id `card-answer` was given). A call with no card (a rule made from the person's typed words, outside a card) has no
+  daemon proof today: under Conductor the brain refuses it, or grounds it only from the stamped prompt text the daemon
+  delivered (section 4); this route does not vouch for it.
+- **`recover`.** `decide.recover` must not trust the "answering" journal in the brain's own folder under Conductor: it asks
+  `recover` for the journal's card, sending the journal's own `label` or `text`, and applies it only on `ok: true` (a
+  journal that names another button than Joe's click is refused, so a forged one cannot swap the choice while a real click
+  is owed). When the answer is `ok: false`, the click is not
+  the daemon's (a forged journal, or one the daemon already finished): drop the journal and apply nothing. The daemon's own
+  retry (`card-answer` again with a new grant, or the boot replay) finishes a real interrupted click.
+- **Limit.** The scope grant names the card, not the button: inside a run for card X every `ground`, `promote` and `end`
+  is `ok: true`, whichever button Joe pressed. What the run may do for that button is decided by the brain's own code (it
+  must act only on the `--label`/`--text` it was given), which the daemon cannot check.
+- **Failing closed.** `ok: false` from a daemon, or no answer while `BRAIN_SCOPE_GRANT` is set or while the data folder
+  of Conductor exists, refuses the change. With no daemon on this PC at all (plain terminal) the brain behaves as today.
 
 ## 2. The click is signed by the daemon, not by the brain
 
@@ -113,6 +157,14 @@ absent; absent means "written by a model", the strict reading):
   review's findings, whatever `source` says) can only make it stricter.
 - A keep-or-drop card whose options include "Make it a rule" is treated the same way as a confirm card for the rule it
   offers. The brain should not offer that button on a card for an `agent` or `review` note at all.
+- **A card that passes no `quoted`** (the rule-check and still-true cards today) has its whole `question` drawn inside one
+  quote when a model's hand is possible, labelled "The brain's card text, which may include words a chat wrote:" (or "a sub
+  chat", "a session review"), after a plain line saying the card does not separate the brain's words from the chat's. It no
+  longer says "A chat wrote this note". The label is honest but the card is still a wall of quote: to get the card's own
+  sentence out of the quote, put the model's title or check in `quoted` and keep `question` to the fixed frame.
+- Button labels are the brain's own words and stay outside any quote (the daemon matches an answer to them). A label must
+  not carry a model's text: the clash card's `Keep: <title>` buttons should name the side ("Keep the older note") and leave
+  the title to `quoted`.
 
 ## 4. `/hooks/provenance`: the delivered list is read only
 
