@@ -182,7 +182,7 @@ function template() {
             <div class="kit-section-title">Data &amp; storage</div>
             <!-- Cards injected as a plain innerHTML string (NOT a lit .map):
                  production lit-html silently drops repeated/nested templates
-                 containing a <select>. See project memory. -->
+                 containing a select element. See project memory. -->
             <div id="dataCards" class="data-cards"></div>
             <div id="dataTotal" class="data-total"></div>
           </div>
