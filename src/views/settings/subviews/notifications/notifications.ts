@@ -192,14 +192,14 @@ function template() {
             <div class="kit-row notif-sound-row" style="display:none">
               <span class="kit-row-label notif-dim-label">Sound</span>
               <div class="notif-sound-controls">
-                <select class="notif-sound-file"></select>
+                <cc-select class="notif-sound-file"></cc-select>
                 <button class="btn-secondary notif-sound-preview notif-preview-btn"><i class="ph ph-play"></i></button>
               </div>
             </div>
             <div class="notif-voice-rows" style="display:none">
               <div class="kit-row notif-row-plain">
                 <span class="kit-row-label notif-dim-label">Voice</span>
-                <select class="notif-voice-select"></select>
+                <cc-select class="notif-voice-select"></cc-select>
               </div>
               <div class="kit-row notif-message-row">
                 <span class="kit-row-label notif-template-label">Message</span>
@@ -215,7 +215,7 @@ function template() {
         <div id="notifCards"></div>
         <div class="kit-row" id="voicePreviewProjectRow" style="display:none">
           <span class="kit-row-label notif-dim-label">Preview with project</span>
-          <select id="voicePreviewProject" class="notif-preview-project-select"></select>
+          <cc-select id="voicePreviewProject" class="notif-preview-project-select"></cc-select>
         </div>
         `}
 
@@ -224,9 +224,9 @@ function template() {
           <div class="kit-section-title">Sound output</div>
           <div class="kit-row">
             <span class="kit-row-label">Output device</span>
-            <select id="audioOutputDevice">
+            <cc-select id="audioOutputDevice">
               <option value="">System default</option>
-            </select>
+            </cc-select>
           </div>
           <div class="settings-caption">"System default" follows your computer's default output - if you switch the default device, sounds follow automatically.</div>
         </div>

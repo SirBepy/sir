@@ -46,9 +46,9 @@ function template() {
           `}
           <div class="kit-row">
             <span class="kit-row-label">Microphone</span>
-            <select id="audioInputDevice">
+            <cc-select id="audioInputDevice">
               <option value="">System default</option>
-            </select>
+            </cc-select>
           </div>
           <div class="settings-caption">Microphone used for voice input. Device labels appear after granting microphone permission.</div>
           ${isRemote() ? "" : html`

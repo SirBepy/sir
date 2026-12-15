@@ -43,6 +43,13 @@ describe("notifications settings screen on the phone", () => {
     // Hydration cloned one card per notification type into #notifCards.
     expect(root.querySelectorAll("#notifCards .notif-card").length).toBe(NOTIF_TYPES.length);
     expect(root.querySelector("#audioOutputDevice")).not.toBeNull();
+    // The sound and voice pickers are the app's cc-select, filled by code after connect.
+    await Promise.resolve();
+    const sound = root.querySelector("#notifCards .notif-sound-file");
+    expect(sound.tagName).toBe("CC-SELECT");
+    expect(sound.querySelectorAll("option").length).toBeGreaterThan(1);
+    expect(sound.value).toMatch(/^sound\d\.mp3$/);
+    expect(sound.querySelector(".ccs-trigger")).not.toBeNull();
     expect(root.querySelector("#phoneSoundsSwitch")).toBeNull();
     // Moved to the Voice and Characters pages.
     for (const id of ["#voiceDictationSwitch", "#audioInputDevice", "#pttCaptureBtn", "#characterSoundsSection", "#selectOnSessionClickSwitch", "#muteSystemSwitch"]) {

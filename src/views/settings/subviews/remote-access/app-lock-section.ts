@@ -1,5 +1,5 @@
 import { html, type TemplateResult } from "lit-html";
-import { toggleRow } from "../../ui";
+import { toggleRow, type CcSelectEl } from "../../ui";
 
 // The Android app's fingerprint/PIN lock. Stored on the phone by the shell
 // (window.ConductorLock), so it only shows inside the Android app. The shell's
@@ -78,7 +78,7 @@ export function appLockSectionTemplate(): TemplateResult | string {
             disabled: !screenLock,
             onChange: (e: Event) => {
               const input = e.target as HTMLInputElement;
-              const select = input.closest("#ra-app-lock-section")?.querySelector<HTMLSelectElement>("#ra-app-lock-minutes");
+              const select = input.closest("#ra-app-lock-section")?.querySelector<CcSelectEl>("#ra-app-lock-minutes");
               const want = input.checked;
               const settle = (applied: boolean) => {
                 input.disabled = !screenLock;
@@ -112,8 +112,8 @@ export function appLockSectionTemplate(): TemplateResult | string {
         : ""}
       <div class="kit-row">
         <span class="kit-row-label">Ask for fingerprint</span>
-        <select id="ra-app-lock-minutes" class="kit-select" ?disabled=${hasSwitch && !switchOn} @change=${(e: Event) => {
-          const select = e.target as HTMLSelectElement;
+        <cc-select id="ra-app-lock-minutes" ?disabled=${hasSwitch && !switchOn} @change=${(e: Event) => {
+          const select = e.currentTarget as CcSelectEl;
           const v = Number(select.value);
           const previous = current;
           const sw = select.closest("#ra-app-lock-section")?.querySelector<HTMLInputElement>("#ra-app-lock-enabled");
@@ -140,7 +140,7 @@ export function appLockSectionTemplate(): TemplateResult | string {
           current = v;
         }}>
           ${choices.map((m) => html`<option value=${String(m)} ?selected=${m === current}>${minutesLabel(m)}</option>`)}
-        </select>
+        </cc-select>
       </div>
       <p class="ra-caption">How long this phone can be away from the app before it asks again. Reopening the app after Android closed it always asks. "Every time" asks after leaving the app, but not right after picking a photo or file from inside it.</p>
     </div>

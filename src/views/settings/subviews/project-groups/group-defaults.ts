@@ -17,6 +17,8 @@ import { renderMcpServersList } from "../../../sessions/project-dashboard/projec
 import "../../../sessions/project-dashboard/project-config/project-settings.css";
 import "../../../../shared/account-chip.css";
 import { APP_NAME } from "../../../../shared/app-name";
+import "../../../../shared/cc-select/cc-select";
+import type { CcSelectEl } from "../../ui";
 
 const TRACKER_LABEL: Record<string, string> = { shortcut: "Shortcut", linear: "Linear", trello: "Trello" };
 const needsWorkspace = (kind: string) => kind in TRACKER_LABEL;
@@ -77,7 +79,7 @@ export async function renderGroupDefaults(host: HTMLElement, groupId: string): P
     await redraw();
   };
 
-  const saveTracker = async (select: HTMLSelectElement, input: HTMLInputElement): Promise<void> => {
+  const saveTracker = async (select: CcSelectEl, input: HTMLInputElement): Promise<void> => {
     const k = select.value;
     if (needsWorkspace(k) && !input.value.trim()) {
       input.placeholder = workspacePlaceholder(k);
@@ -106,10 +108,10 @@ export async function renderGroupDefaults(host: HTMLElement, groupId: string): P
               ${account
                 ? html`<span .innerHTML=${accountIconBadgeHtml(account)} style="display:contents"></span>`
                 : html`<i class="ph ph-user-circle" style="font-size:20px"></i>`}
-              <select id="groupAccountSelect" class="inline-select" aria-label="Group account" @change=${(e: Event) => void saveAccount((e.target as HTMLSelectElement).value)}>
+              <cc-select id="groupAccountSelect" class="inline-select" aria-label="Group account" @change=${(e: Event) => void saveAccount((e.currentTarget as CcSelectEl).value)}>
                 <option value="">Not set (each repo uses its own or the default)</option>
                 ${accounts.map((a) => html`<option value=${a.id} ?selected=${a.id === defaults.preferred_account_id}>${a.label}</option>`)}
-              </select>
+              </cc-select>
             </span>
           </div>
           <div class="ps-field">
@@ -117,9 +119,9 @@ export async function renderGroupDefaults(host: HTMLElement, groupId: string): P
             <span class="acc-row-control" id="groupTrackerControl">
               <span class="account-icon-badge"><i class="ph ph-ticket"></i></span>
               <span class="tracker-fields">
-                <select id="groupTrackerKind" class="inline-select" aria-label="Group ticket tracker"
+                <cc-select id="groupTrackerKind" class="inline-select" aria-label="Group ticket tracker"
                   @change=${(e: Event) => {
-                    const select = e.target as HTMLSelectElement;
+                    const select = e.currentTarget as CcSelectEl;
                     const input = host.querySelector<HTMLInputElement>("#groupTrackerWorkspace")!;
                     // A Shortcut/Linear slug is not a Trello board id, so crossing that line drops it.
                     if ((select.value === "trello") !== (kind === "trello")) input.value = "";
@@ -128,10 +130,10 @@ export async function renderGroupDefaults(host: HTMLElement, groupId: string): P
                   ${[["", "Not set (each repo follows its git remote)"], ["shortcut", "Shortcut"], ["linear", "Linear"], ["trello", "Trello"], ["off", "None"]].map(
                     ([v, label]) => html`<option value=${v!} ?selected=${v === kind}>${label}</option>`,
                   )}
-                </select>
+                </cc-select>
                 <input id="groupTrackerWorkspace" class="inline-input" type="text" placeholder=${workspacePlaceholder(kind)}
                   .value=${workspace} ?hidden=${!needsWorkspace(kind)} aria-label="Workspace"
-                  @change=${(e: Event) => void saveTracker(host.querySelector<HTMLSelectElement>("#groupTrackerKind")!, e.target as HTMLInputElement)}>
+                  @change=${(e: Event) => void saveTracker(host.querySelector<CcSelectEl>("#groupTrackerKind")!, e.target as HTMLInputElement)}>
               </span>
             </span>
           </div>
@@ -140,10 +142,10 @@ export async function renderGroupDefaults(host: HTMLElement, groupId: string): P
                 <div class="ps-label" title="Which of your browsers this group's chats drive in My browser mode">Browser</div>
                 <span class="acc-row-control">
                   <span class="account-icon-badge"><i class="ph ph-globe"></i></span>
-                  <select id="groupBrowserSelect" class="inline-select" aria-label="Group browser" @change=${(e: Event) => void saveBrowser((e.target as HTMLSelectElement).value)}>
+                  <cc-select id="groupBrowserSelect" class="inline-select" aria-label="Group browser" @change=${(e: Event) => void saveBrowser((e.currentTarget as CcSelectEl).value)}>
                     <option value="">Not set (each repo uses its own or the default)</option>
                     ${browserOptions(browsers, defaults.browser ?? "").map((o) => html`<option value=${o.id} ?selected=${o.id === defaults.browser}>${o.label}</option>`)}
-                  </select>
+                  </cc-select>
                 </span>
               </div>`
             : ""}

@@ -133,18 +133,15 @@
   font-size: 0.82rem;
   font-weight: 600;
 }
+/* A cc-select[quiet]: no box until pointed at; the row's accent colour carries to its trigger. */
 .pg-add-select {
   flex: 1;
   min-width: 0;
-  height: 28px;
-  background: transparent;
-  border: none;
-  color: var(--color-primary);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
 }
-.pg-add-select option { color: var(--color-text); background: var(--color-surface); }
+.pg-add-select .ccs-trigger {
+  color: var(--color-primary);
+  font-weight: 600;
+}
 .pg-danger {
   display: flex;
   align-items: center;
@@ -199,6 +196,15 @@
   color: var(--color-text);
   font: inherit;
   font-size: 0.84rem;
+}
+/* The New group dialog's cc-select: its trigger draws the box. */
+.ng-home { flex: none; min-width: 210px; }
+/* The shared project-settings rule boxes .inline-select; a cc-select draws its own box. */
+.pg-defaults cc-select.inline-select {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 .pg-note { font-size: 0.76rem; color: var(--color-text-muted); line-height: 1.45; margin: 0; }
 .pg-pick { display: flex; align-items: center; gap: 10px; }

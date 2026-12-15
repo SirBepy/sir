@@ -55,3 +55,4 @@ test("the overdue-hours input and its unit sit together at the row's right edge"
   const section = page.locator(".kit-section", { hasText: "Nightly" }).first();
   await capture(section, "1234-nightly-overdue-rows-fixed");
 });
+// Rechecked 2026-12-15 (settings selects became cc-select): this contract is unchanged, and it passes.

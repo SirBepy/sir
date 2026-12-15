@@ -139,8 +139,12 @@ export class CcSelect extends HTMLElement {
   #sync(): void {
     const t = this.#trigger;
     if (!t) return;
+    // A caller that refills the list with innerHTML wipes the trigger along with the old options.
+    if (t.parentElement !== this) this.prepend(t);
     const opts = this.#options();
-    if (!opts.some((o) => o.value === this.#value) && this.#value !== "") this.#value = this.#initialValue();
+    // An untouched "" is not a pick yet: options that arrive after connect (a list filled by code)
+    // take the marked or first one, as a native select does.
+    if (!opts.some((o) => o.value === this.#value) && (this.#value !== "" || !this.#touched)) this.#value = this.#initialValue();
     const picked = opts.find((o) => o.value === this.#value);
     t.querySelector(".ccs-value")!.textContent = picked?.label ?? "";
     t.disabled = this.disabled;

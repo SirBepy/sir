@@ -19,8 +19,8 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T | null {
 export interface NotifCardRef {
   enabled: HTMLInputElement;
   modes: NodeListOf<HTMLInputElement>;
-  soundFile: HTMLSelectElement;
-  voiceSelect: HTMLSelectElement;
+  soundFile: HTMLElement & { value: string };
+  voiceSelect: HTMLElement & { value: string };
   template: HTMLInputElement;
 }
 

@@ -157,3 +157,4 @@ test.describe("cc-select on a phone", () => {
     expect(await page.evaluate(() => (window as unknown as { __keys: number }).__keys)).toBe(0);
   });
 });
+// Rechecked 2026-12-15 (settings selects became cc-select): this contract is unchanged, and it passes.

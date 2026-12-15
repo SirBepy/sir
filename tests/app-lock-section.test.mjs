@@ -9,12 +9,15 @@ const { appLockSectionTemplate } = await import("../src/views/settings/subviews/
 
 function mount() {
   const host = document.createElement("div");
+  // Attached: a <cc-select> reads its marked option when it connects.
+  document.body.appendChild(host);
   render(appLockSectionTemplate(), host);
   return host;
 }
 
 describe("App lock section", () => {
   afterEach(() => {
+    document.body.innerHTML = "";
     delete window.ConductorLock;
     delete window.__ccLockSwitchResult;
   });

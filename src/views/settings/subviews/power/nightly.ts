@@ -3,7 +3,7 @@ import { showToast } from "../../../../shared/toast";
 import { updateSettings } from "../../../../shared/settings-update";
 import type { TerminalAction } from "../../../../types/ipc.generated";
 import type { SettingsShape } from "../../../../shared/state";
-import { toggleRow } from "../../ui";
+import { toggleRow, type CcSelectEl } from "../../ui";
 import { invoke } from "../../../../shared/ipc";
 
 export type OverdueAction = "cancel" | "force";
@@ -47,7 +47,7 @@ export function wireNightly(root: HTMLElement): void {
   const enabled = root.querySelector<HTMLInputElement>("#nightlyWhenDoneEnabled");
   enabled?.addEventListener("change", () => saveNightly({ enabled: enabled.checked }));
 
-  const action = root.querySelector<HTMLSelectElement>("#nightlyWhenDoneAction");
+  const action = root.querySelector<CcSelectEl>("#nightlyWhenDoneAction");
   action?.addEventListener("change", () => {
     saveNightly({ action: action.value === "sleep" ? "sleep" : "shutdown" });
   });
@@ -65,7 +65,7 @@ export function wireNightly(root: HTMLElement): void {
     if (Number.isFinite(n) && n >= 0) saveNightly({ overdueHours: n });
   });
 
-  const overdueAction = root.querySelector<HTMLSelectElement>("#nightlyWhenDoneOverdueAction");
+  const overdueAction = root.querySelector<CcSelectEl>("#nightlyWhenDoneOverdueAction");
   overdueAction?.addEventListener("change", () => {
     saveNightly({ overdueAction: overdueAction.value === "force" ? "force" : "cancel" });
   });
@@ -83,10 +83,10 @@ export function nightlySection(n: NightlyWhenDone) {
       })}
       <div class="kit-row">
         <span class="kit-row-label">Action</span>
-        <select id="nightlyWhenDoneAction" class="kit-select">
+        <cc-select id="nightlyWhenDoneAction">
           <option value="shutdown" ?selected=${n.action === "shutdown"}>Shut down</option>
           <option value="sleep" ?selected=${n.action === "sleep"}>Sleep</option>
-        </select>
+        </cc-select>
       </div>
       <div class="kit-row">
         <span class="kit-row-label">Starting at</span>
@@ -110,10 +110,10 @@ export function nightlySection(n: NightlyWhenDone) {
       </div>
       <div class="kit-row">
         <span class="kit-row-label">If still waiting then</span>
-        <select id="nightlyWhenDoneOverdueAction" class="kit-select">
+        <cc-select id="nightlyWhenDoneOverdueAction">
           <option value="cancel" ?selected=${n.overdueAction === "cancel"}>Cancel it, back to normal</option>
           <option value="force" ?selected=${n.overdueAction === "force"}>Do it anyway</option>
-        </select>
+        </cc-select>
       </div>
       <div class="kit-row">
         <span class="kit-row-label">Try it without shutting down</span>

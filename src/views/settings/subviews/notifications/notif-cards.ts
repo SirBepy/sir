@@ -11,6 +11,7 @@ import {
 } from "../../../../shared/settings-save";
 import type { NotifCardRef } from "../../../../shared/settings-save";
 import { api } from "../../../../shared/api";
+import type { CcSelectEl } from "../../ui";
 
 const DEFAULT_SOUNDS: { id: string; label: string }[] = [
   { id: "sound1.mp3", label: "Sound 1" },
@@ -21,7 +22,7 @@ const DEFAULT_SOUNDS: { id: string; label: string }[] = [
   { id: "sound6.mp3", label: "Sound 6" },
 ];
 
-function populateDefaultSoundSelect(sel: HTMLSelectElement, currentSoundId: string | undefined): void {
+function populateDefaultSoundSelect(sel: HTMLElement & { value: string }, currentSoundId: string | undefined): void {
   sel.innerHTML = DEFAULT_SOUNDS.map((s) => {
     const selected = s.id === currentSoundId ? " selected" : "";
     return `<option value="${s.id}"${selected}>${s.label}</option>`;
@@ -41,7 +42,7 @@ function getInstalledPiperVoices(): PiperVoice[] {
   return (piperStatusCache?.voices || []).filter((v) => v.installed);
 }
 
-function populateVoiceSelect(sel: HTMLSelectElement, selected: string | null): void {
+function populateVoiceSelect(sel: HTMLElement & { value: string }, selected: string | null): void {
   const webVoices = (window.speechSynthesis?.getVoices() || []).filter((v) => v.name && v.name !== "Matej");
   const piperVoices = getInstalledPiperVoices();
   const parts: string[] = [];
@@ -53,10 +54,7 @@ function populateVoiceSelect(sel: HTMLSelectElement, selected: string | null): v
   }
   if (!parts.length) parts.push(`<option value="">(loading voices...)</option>`);
   sel.innerHTML = parts.join("");
-  if (selected) {
-    const opt = Array.from(sel.options).find((o) => o.value === selected);
-    if (opt) sel.value = selected;
-  }
+  if (selected && Array.from(sel.querySelectorAll("option")).some((o) => o.value === selected)) sel.value = selected;
 }
 
 function refreshAllVoiceSelects(): void {
@@ -129,7 +127,7 @@ function wireNotifCard(type: string): void {
     });
   };
   c.voicePreview.onclick = () => {
-    const voicePreviewProject = $("voicePreviewProject") as HTMLSelectElement | null;
+    const voicePreviewProject = $("voicePreviewProject") as CcSelectEl | null;
     const cwd = voicePreviewProject?.value || "";
     const rawName = cwd ? (basename(cwd) || "Project") : "Project";
     const name = rawName.replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
@@ -170,10 +168,10 @@ export function buildNotifCards(): void {
       body: node.querySelector<HTMLElement>(".notif-body")!,
       modes: node.querySelectorAll<HTMLInputElement>(".notif-mode"),
       soundRow: node.querySelector<HTMLElement>(".notif-sound-row")!,
-      soundFile: node.querySelector<HTMLSelectElement>(".notif-sound-file")!,
+      soundFile: node.querySelector<CcSelectEl>(".notif-sound-file")!,
       soundPreview: node.querySelector<HTMLButtonElement>(".notif-sound-preview")!,
       voiceRows: node.querySelector<HTMLElement>(".notif-voice-rows")!,
-      voiceSelect: node.querySelector<HTMLSelectElement>(".notif-voice-select")!,
+      voiceSelect: node.querySelector<CcSelectEl>(".notif-voice-select")!,
       template: node.querySelector<HTMLInputElement>(".notif-template")!,
       voicePreview: node.querySelector<HTMLButtonElement>(".notif-voice-preview")!,
     };
@@ -213,7 +211,7 @@ export function primeWebVoices(): void {
 }
 
 export async function populateVoicePreview(): Promise<void> {
-  const voicePreviewProject = $("voicePreviewProject") as HTMLSelectElement | null;
+  const voicePreviewProject = $("voicePreviewProject") as CcSelectEl | null;
   if (!voicePreviewProject) return;
   const history = (await api.getTokenHistory()) || [];
   const seen = new Set<string>();

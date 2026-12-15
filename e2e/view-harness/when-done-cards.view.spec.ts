@@ -61,3 +61,4 @@ test("the Rehearse row", async ({ page }) => {
 });
 
 // Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.
+// Rechecked 2026-12-15 (settings selects became cc-select): this contract is unchanged, and it passes.

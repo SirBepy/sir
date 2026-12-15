@@ -35,6 +35,19 @@ describe("the element as a select stand-in", () => {
     expect(trigger(sel).textContent).toContain("B");
   });
 
+  it("options filled by code after connect are picked up: the marked one, else the first", async () => {
+    const sel = mount("");
+    expect(sel.value).toBe("");
+    sel.innerHTML = `<option value="a">A</option><option value="b" selected>B</option>`;
+    await Promise.resolve();
+    expect(sel.value).toBe("b");
+    expect(trigger(sel).textContent).toContain("B");
+    const other = mount("");
+    other.innerHTML = opts(2);
+    await Promise.resolve();
+    expect(other.value).toBe("v0");
+  });
+
   it("setting value moves the label and fires no change; an unknown value selects nothing", () => {
     const sel = mount(opts(3));
     const heard = vi.fn();

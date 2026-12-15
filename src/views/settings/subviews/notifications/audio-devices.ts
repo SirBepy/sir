@@ -6,6 +6,7 @@
 import { saveSettings } from "../../../../shared/settings-save";
 import { getSettings } from "../../../../shared/state";
 import { api } from "../../../../shared/api";
+import type { CcSelectEl } from "../../ui";
 import { populateAudioDevicePicker } from "../../../../../vendor/tauri_kit/frontend/audio/device-picker";
 import { listMics, getSelectedMic, setSelectedMic } from "../../../../shared/chat/voice/voice-devices";
 import {
@@ -21,17 +22,20 @@ function $(id: string): HTMLElement | null {
 }
 
 export async function populateDevicePicker(): Promise<void> {
-  const sel = $("audioOutputDevice") as HTMLSelectElement | null;
+  const sel = $("audioOutputDevice") as CcSelectEl | null;
   if (!sel) return;
   const current = (getSettings().audioOutputDevice as string | null) || "";
   const devices = await api.listAudioOutputDevices();
-  populateAudioDevicePicker(sel, devices, current);
+  // The kit helper only fills children, which a <cc-select> reads like a <select>'s.
+  populateAudioDevicePicker(sel as unknown as HTMLSelectElement, devices, current);
+  // The "(not found)" entry is selected by property, which a cc-select cannot see.
+  sel.value = current;
   sel.removeEventListener("change", saveSettings);
   sel.addEventListener("change", saveSettings);
 }
 
 export async function populateMicPicker(): Promise<void> {
-  const sel = $("audioInputDevice") as HTMLSelectElement | null;
+  const sel = $("audioInputDevice") as CcSelectEl | null;
   if (!sel) return;
   const mics = await listMics();
   const current = getSelectedMic() || "";
@@ -40,15 +44,15 @@ export async function populateMicPicker(): Promise<void> {
     const opt = document.createElement("option");
     opt.value = mic.deviceId;
     opt.textContent = mic.label;
-    if (mic.deviceId === current) opt.selected = true;
     sel.appendChild(opt);
   }
+  sel.value = current;
   sel.removeEventListener("change", onMicChange);
   sel.addEventListener("change", onMicChange);
 }
 
 function onMicChange(e: Event): void {
-  const sel = e.target as HTMLSelectElement;
+  const sel = e.target as CcSelectEl;
   setSelectedMic(sel.value || null);
 }
 

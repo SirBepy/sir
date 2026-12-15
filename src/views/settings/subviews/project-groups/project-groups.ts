@@ -14,7 +14,7 @@ import {
   eligibleRepos, homeRepoOfGroup, inheritSummary, listCachedRepoGroups, refreshRepoGroups, reposOfGroup,
 } from "../../../../shared/repo-groups";
 import type { ProjectConfig, RepoGroup } from "../../../../types/ipc.generated";
-import { settingsHeader } from "../../ui";
+import { settingsHeader, type CcSelectEl } from "../../ui";
 import { renderGroupDefaults } from "./group-defaults";
 import { openNewGroupModal } from "./new-group-modal";
 import "./project-groups.css";
@@ -182,14 +182,14 @@ export async function renderProjectGroupsView(root: HTMLElement): Promise<() => 
               })}
               ${addable.length > 0
                 ? html`<label class="pg-add"><i class="ph ph-plus"></i>
-                    <select class="pg-add-select" aria-label="Add a repo to the group"
+                    <cc-select quiet class="pg-add-select" aria-label="Add a repo to the group"
                       @change=${(e: Event) => {
-                        const id = (e.target as HTMLSelectElement).value;
+                        const id = (e.currentTarget as CcSelectEl).value;
                         if (id) void edit(g.id, { repos: [...g.repos, id] }, "Added to the group.");
                       }}>
                       <option value="">Add a repo to the group</option>
                       ${addable.map((p) => html`<option value=${p.id}>${p.name}</option>`)}
-                    </select></label>`
+                    </cc-select></label>`
                 : nothing}
             </div>
 

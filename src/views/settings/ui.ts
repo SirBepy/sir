@@ -132,6 +132,9 @@ export function toggleRow(opts: ToggleRowOpts): TemplateResult {
 // Appearance color rows) build a plain string and assign it via `.innerHTML`
 // instead of a lit `.map()`.
 
+/** What a `<cc-select>` offers a caller: the native select's `.value` and `.disabled`. */
+export type CcSelectEl = HTMLElement & { value: string; disabled: boolean };
+
 export interface SelectOption {
   value: string;
   label: string;

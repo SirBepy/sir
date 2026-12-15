@@ -3,6 +3,7 @@
 // Rechecked with the project Browser setting (2026-12-08): this contract is unchanged.
 import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView } from "./harness";
+import { ccValue, pickCc } from "./cc-select-pick";
 
 // Settings > Project groups in the browser harness: the list, a group's page (repos,
 // home, defaults, Delete group), the New group dialog, and the "from group" / "own"
@@ -92,14 +93,14 @@ test.describe("view-harness / project groups", () => {
     await expect(app).toContainText("home");
     await expect(app).toContainText("inherits all");
     await expect(api).toContainText("own account");
-    await expect(page.locator("#groupAccountSelect")).toHaveValue("acct-sub");
-    await expect(page.locator("#groupTrackerKind")).toHaveValue("linear");
+    await expect.poll(() => ccValue(page.locator("#groupAccountSelect"))).toBe("acct-sub");
+    await expect.poll(() => ccValue(page.locator("#groupTrackerKind"))).toBe("linear");
     await capture(page, "pg-editor", { fullPage: true });
 
     await api.locator(".pg-make-home").click();
     await expect.poll(async () => (await calls(page, "update_repo_group")).at(-1)?.["patch"]).toEqual({ home_repo_id: "p2" });
 
-    await page.locator("#groupAccountSelect").selectOption("acct-work");
+    await pickCc(page.locator("#groupAccountSelect"), "acct-work");
     await expect
       .poll(async () => ((await calls(page, "update_repo_group")).at(-1)?.["patch"] as { defaults?: { preferred_account_id?: string } })?.defaults?.preferred_account_id)
       .toBe("acct-work");
@@ -107,7 +108,7 @@ test.describe("view-harness / project groups", () => {
 
   test("adding and removing a repo sends the new list, and the last repo cannot be removed", async ({ page }) => {
     await openGroup(page);
-    await page.locator(".pg-add-select").selectOption("p3");
+    await pickCc(page.locator(".pg-add-select"), "p3");
     await expect.poll(async () => (await calls(page, "update_repo_group")).at(-1)?.["patch"]).toEqual({ repos: ["p1", "p2", "p3"] });
     await page.locator('.pg-rrow[data-repo="p1"] .pg-remove').click();
     await expect
@@ -145,8 +146,8 @@ test.describe("view-harness / project groups", () => {
     await expect(create).toBeDisabled();
     await modal.locator('.ng-row[data-id="p4"] .slider').click();
     await modal.locator('.ng-row[data-id="p3"] .slider').click();
-    await expect(modal.locator("#ngHome")).toHaveValue("p4");
-    await modal.locator("#ngHome").selectOption("p3");
+    await expect.poll(() => ccValue(modal.locator("#ngHome"))).toBe("p4");
+    await pickCc(modal.locator("#ngHome"), "p3");
     await expect(create).toBeEnabled();
     await capture(modal, "pg-new-group");
 

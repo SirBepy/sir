@@ -10,6 +10,7 @@ import { showToast } from "../../../../shared/toast";
 import { closeHostCard, modalCardSlot, presentHostCard, setBackdropCancel } from "../../../../shared/modal";
 import { eligibleRepos, groupFormError, refreshRepoGroups } from "../../../../shared/repo-groups";
 import type { ProjectConfig, RepoGroup } from "../../../../types/ipc.generated";
+import "../../../../shared/cc-select/cc-select";
 import "../../../../shared/modal.css";
 import "../../../sessions/project-picker.css";
 import "./project-groups.css";
@@ -65,9 +66,9 @@ export async function openNewGroupModal(): Promise<RepoGroup | null> {
           </div>
           <div class="pg-field"><span class="pg-label">Main chat runs in</span>
             <div class="pg-pick">
-              <select class="pg-select" id="ngHome" aria-label="Main chat runs in"${pickedProjects.length === 0 ? " disabled" : ""}>
+              <cc-select class="ng-home" id="ngHome" aria-label="Main chat runs in"${pickedProjects.length === 0 ? " disabled" : ""}>
                 ${pickedProjects.length === 0 ? `<option>Pick a repo first</option>` : pickedProjects.map((p) => `<option value="${escapeHtml(p.id)}"${p.id === home ? " selected" : ""}>${escapeHtml(p.name)}${p.id === home ? " (home)" : ""}</option>`).join("")}
-              </select>
+              </cc-select>
               <span class="pg-note">The group's one main chat lives here. Its subs can work in any repo of the group.</span>
             </div>
           </div>
@@ -122,8 +123,8 @@ export async function openNewGroupModal(): Promise<RepoGroup | null> {
           draw();
         });
       });
-      card.querySelector<HTMLSelectElement>("#ngHome")?.addEventListener("change", (e) => {
-        home = (e.target as HTMLSelectElement).value;
+      card.querySelector<HTMLElement & { value: string }>("#ngHome")?.addEventListener("change", (e) => {
+        home = (e.currentTarget as HTMLElement & { value: string }).value;
         draw();
       });
       card.querySelector(".ng-cancel")?.addEventListener("click", () => close(null));
