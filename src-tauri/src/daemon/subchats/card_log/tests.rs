@@ -55,6 +55,18 @@ fn finish_sub_with(st: &Arc<DaemonState>, root: &Path, sub: &str, round: u32, tr
 }
 
 #[test]
+fn a_finish_card_keeps_the_start_of_the_sub_so_the_done_history_still_has_it_after_the_row_is_gone() {
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let st = state();
+    let (_main, subs) = world(&st, "startkept", Path::new("."), &["header"]);
+    let root = tempfile::tempdir().unwrap();
+    let started = chrono::DateTime::parse_from_rfc3339(&st.registry.get(&subs[0]).unwrap().started_at).expect("the test registry row has a start").timestamp_millis();
+    let drawn = finish_sub(&st, root.path(), &subs[0], 1);
+    let card = drawn.iter().find(|e| e.kind == KIND_FINISH).unwrap();
+    assert_eq!(card.started_at, Some(started));
+}
+
+#[test]
 fn a_finish_that_answers_a_question_carries_it_on_its_card_and_one_that_does_not_has_no_key() {
     let _data = crate::daemon::subchats::TempDataDir::new();
     let st = state();

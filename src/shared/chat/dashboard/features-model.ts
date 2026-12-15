@@ -86,6 +86,8 @@ export interface DoneSubRecord {
   sub_id: string;
   name: string;
   finished_at: number;
+  /** When the sub started (ms); absent on a finish the daemon logged before it kept the start. */
+  started_at?: number | null;
   verdict: string;
   tone?: string | null;
   model?: string | null;
@@ -231,7 +233,7 @@ function lineKeys(byStart: readonly FeatureSource[], places: ReadonlyMap<Feature
 function groupRows(sources: readonly FeatureSource[], ticketUrl: TicketUrl): FeatureRow[] {
   const startOf = (s: FeatureSource): number => ms(s.item.startedAt) ?? Number.MAX_SAFE_INTEGER;
   const places = new Map(sources.map((s) => [s, placeOf(s)] as const));
-  // A sub only the history knows has no start, so its finish places it: one that started after that
+  // A sub only the history knows from before the daemon kept starts has none, so its finish places it: one that started after that
   // finish never claims an id or phrase ahead of it.
   const claimOf = (s: FeatureSource): number => ms(s.item.startedAt) ?? s.item.finishedAt ?? Number.MAX_SAFE_INTEGER;
   const keys = lineKeys([...sources].sort((a, b) => claimOf(a) - claimOf(b)), places);

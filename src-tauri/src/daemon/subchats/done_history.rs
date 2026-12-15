@@ -19,6 +19,9 @@ pub struct DoneSub {
     pub name: String,
     /// Unix milliseconds of the latest finish.
     pub finished_at: i64,
+    /// Unix milliseconds the sub started, when its finish card kept it (older cards did not).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<i64>,
     pub verdict: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tone: Option<String>,
@@ -84,6 +87,7 @@ fn row(card: CardEntry, config: Option<&ChatConfig>) -> Option<DoneSub> {
     Some(DoneSub {
         name,
         finished_at: card.ts,
+        started_at: card.started_at,
         verdict: card.verdict,
         tone: card.tone,
         model: card.model.filter(|s| !s.is_empty()),
@@ -174,6 +178,20 @@ mod tests {
         let rows = list_in(dir.path(), &project, &HashMap::new());
         assert_eq!(ids(&rows), ["a"]);
         assert_eq!((rows[0].verdict.as_str(), rows[0].finished_at), ("Second", 30));
+    }
+
+    #[test]
+    fn a_finish_card_that_kept_the_start_gives_it_and_an_older_card_gives_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut kept = finish("kept", "kept", 90, "Done");
+        kept["started_at"] = json!(40);
+        log(dir.path(), "main", &[kept, finish("old", "old", 80, "Done")]);
+        let none = |_: &str| None;
+        let project = Project { main_id: "main", key: String::new(), projects_dir: None, cwd_of: &none };
+        let rows = list_in(dir.path(), &project, &HashMap::new());
+        assert_eq!(rows.iter().map(|r| (r.sub_id.as_str(), r.started_at)).collect::<Vec<_>>(), [("kept", Some(40)), ("old", None)]);
+        let wire = serde_json::to_value(&rows[1]).unwrap();
+        assert!(wire.get("started_at").is_none(), "{wire}");
     }
 
     #[test]

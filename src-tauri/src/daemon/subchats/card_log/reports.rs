@@ -42,7 +42,7 @@ pub(crate) fn draw_finish_at(
     let log = read_in(root, &parent);
     let check = crate::daemon::subchats::project::check_mode(state, &inst.cwd);
     let facts = sub_facts(&inst, check, record.reviewer_tool_use_id.as_deref(), &log, transcript.as_deref());
-    draw_finish_and_all(root, state, &parent, &sub_name(&inst), &inst.model, &inst.effort, &record, facts, None)
+    draw_finish_and_all(root, state, &parent, &sub_name(&inst), &inst.model, &inst.effort, &record, facts, None, chrono::DateTime::parse_from_rfc3339(&inst.started_at).ok().map(|t| t.timestamp_millis()))
 }
 
 /// The finish card of a sub that runs on another machine, from the facts its host
@@ -64,7 +64,7 @@ pub(crate) fn draw_remote_finish_at(
         facts.merged = merged;
     }
     let machine = crate::daemon::subchats::remote::machine_label(state, &rec.machine_id);
-    draw_finish_and_all(root, state, &rec.main_id, &remote_sub_name(rec), model, effort, &record, facts, machine)
+    draw_finish_and_all(root, state, &rec.main_id, &remote_sub_name(rec), model, effort, &record, facts, machine, None)
 }
 
 /// Whether the finish card of the round the stored finish record is for is in the main chat's
@@ -122,6 +122,7 @@ fn draw_finish_and_all(
     record: &finish::FinishRecord,
     facts: Facts,
     machine: Option<String>,
+    started_at: Option<i64>,
 ) -> Vec<CardEntry> {
     let mut drawn = Vec::new();
     let sub_id = record.sub_id.as_str();
@@ -146,6 +147,7 @@ fn draw_finish_and_all(
         facts: Some(facts),
         question: record.question.clone(),
         machine,
+        started_at,
         ..CardEntry::default()
     };
     if store_and_announce(state, root, &mut finish_entry) {

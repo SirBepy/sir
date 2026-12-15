@@ -371,6 +371,23 @@ describe("the Done lines by day", () => {
     expect(f.done[0].chats[0]).toMatchObject({ id: "z", gone: true, state: "done", kind: "build", verdict: "Done" });
   });
 
+  // pc-1942: with no start on the history record, the finish placed the dismissed sub after the live
+  // Beta sub's start, and the unfeatured chat moved from Alpha's line to Beta's.
+  it("keep a chat with no feature on the older line once that line's first sub is only history, because the history knows its start", () => {
+    const now = Date.parse(at(59));
+    const derive = (alpha) => deriveFeatures({
+      messages: [], plans: [], busy: false, now, sessionId: "main", mainChat: true,
+      subs: [item("b", "pc-1005 beta work", "working", 10), item("c", "pc-1005 check", "working", 20)],
+      subFeatures: new Map([["b", "Beta"]]),
+      doneHistory: [alpha],
+    });
+    const alpha = record("a", "pc-1005 alpha work", Date.parse(at(50)), { feature: "Alpha" });
+    const lineOf = (f, id) => f.rows.find((r) => r.chats.some((c) => c.id === id)).chats.map((c) => c.id);
+    expect(lineOf(derive({ ...alpha, started_at: Date.parse(at(0)) }), "c")).toEqual(["a", "c"]);
+    // A record logged before starts were kept still falls back to its finish.
+    expect(lineOf(derive(alpha), "c")).toEqual(["b", "c"]);
+  });
+
   it("take a sub the instance list still holds once, as the live one", () => {
     const now = Date.parse(at(59));
     const f = deriveFeatures({

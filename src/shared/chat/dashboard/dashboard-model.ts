@@ -262,7 +262,7 @@ function mainFeatures(input: DashboardInput): FeaturesState {
 
 /** A finished sub only the daemon's history still knows, as the card item the line builder reads. */
 function goneItem(r: DoneSubRecord): SubCardItem {
-  return { id: r.sub_id, name: r.name, model: r.model ?? "", effort: r.effort ?? "", kind: "finished", closing: false, progress: "", startedAt: null, finishedAt: r.finished_at };
+  return { id: r.sub_id, name: r.name, model: r.model ?? "", effort: r.effort ?? "", kind: "finished", closing: false, progress: "", startedAt: r.started_at ? new Date(r.started_at).toISOString() : null, finishedAt: r.finished_at };
 }
 
 /** The main chat's subs as the sources of feature rows (`sources` the live ones, `history` the

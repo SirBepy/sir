@@ -59,6 +59,11 @@ pub struct CardEntry {
     pub sub_id: Option<String>,
     #[serde(default)]
     pub sub_name: Option<String>,
+    /// Unix milliseconds the sub was registered, on a finish card: the done history reads a sub's start
+    /// from it once the registry row is gone. `None` for a card written before it was kept, or for a
+    /// sub on another machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<i64>,
     /// Which finish of a continued sub this is.
     #[serde(default)]
     pub round: Option<u32>,
