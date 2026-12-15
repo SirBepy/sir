@@ -289,8 +289,16 @@ pub(crate) struct Announcement {
 }
 
 impl Announcement {
+    /// The text is written later, not now: the announcement stays, and from here it is
+    /// like a held item's (its removal withdraws it, [`withdraw_held`]).
     pub(crate) fn keep(&mut self) {
-        self.id = None;
+        if let Some(id) = self.id.take() {
+            if let Some(ch) = book().chats.get_mut(&self.chat) {
+                if let Some(a) = ch.announced.iter_mut().find(|a| a.id == id) {
+                    a.scoped = false;
+                }
+            }
+        }
     }
 }
 
@@ -430,7 +438,9 @@ pub(crate) fn disown(sub: &str, text: &str) {
     ch.not_joes.push_back(text.into());
     // Joe's words of the same text that are already announced were announced before the
     // mark existed: they must not be spent on the main chat's item (a mid-turn delivery).
-    ch.announced.retain(|a| !(a.source.is_joes() && a.written == text));
+    // Not a `Passed` one: `subchat send` announces the pass and then holds the same text
+    // here, and that pass is the one announcement that text is meant to keep.
+    ch.announced.retain(|a| !(matches!(a.source, Source::Typed | Source::Card) && a.written == text));
 }
 
 /// Held messages about to be written as the one turn `joined`: the announcements of

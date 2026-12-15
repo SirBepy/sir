@@ -385,6 +385,27 @@ fn a_disowned_text_takes_joes_earlier_announcement_of_the_same_words_with_it() {
     assert!(lookup("pt-dis", "nothing").delivered.is_empty());
 }
 
+/// `subchat send` to a busy or not-started sub announces the pass and then holds the same
+/// text (`hold_plain` disowns it): the pass must survive for the later write.
+#[test]
+fn a_pass_held_for_a_busy_sub_keeps_its_announcement_through_the_disown() {
+    use crate::types::chat::ContentBlock;
+    joe_sends("pt-hp-main", "do the footer");
+    let written = "Joe said to you: do the footer";
+    let mut pass = announce_passed("pt-hp-main", "pt-hp-sub", written, "do the footer");
+    disown("pt-hp-sub", written);
+    pass.keep();
+    drop(pass);
+    // The held pass is now like a held item's: removing the item withdraws it.
+    let mut again = announce_passed("pt-hp-main", "pt-hp-sub2", written, "do the footer");
+    again.keep();
+    withdraw_held("pt-hp-sub2", &[ContentBlock::Text { text: written.into() }]);
+    stamp("pt-hp-sub2", written, written, false, None);
+    assert_eq!(read("pt-hp-sub2", written).0, "daemon");
+    stamp("pt-hp-sub", written, written, false, None);
+    assert_eq!(read("pt-hp-sub", written), ("passed", "do the footer".to_string()));
+}
+
 /// A write that fails puts the announcement back, but never twice, and never past the cap.
 #[test]
 fn an_undone_stamp_restores_its_announcement_once_and_within_the_cap() {
