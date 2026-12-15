@@ -116,7 +116,9 @@ a card id, is `ok: false`.
 - **`recover`.** `decide.recover` must not trust the "answering" journal in the brain's own folder under Conductor: it asks
   `recover` for the journal's card, sending the journal's own `label` or `text`, and applies it only on `ok: true` (a
   journal that names another button than Joe's click is refused, so a forged one cannot swap the choice while a real click
-  is owed). When the answer is `ok: false`, the click is not
+  is owed). It is also `ok: false` while the daemon's own `card-answer` for that card is running, so the two never apply
+  the same click together. Limit: between the daemon's retries of a failed run a forged journal that names Joe's own choice
+  gets `ok: true`; it can only apply what Joe chose, and the brain must take nothing but the choice from the journal. When the answer is `ok: false`, the click is not
   the daemon's (a forged journal, or one the daemon already finished): drop the journal and apply nothing. The daemon's own
   retry (`card-answer` again with a new grant, or the boot replay) finishes a real interrupted click.
 - **Limit.** The scope grant names the card, not the button: inside a run for card X every `ground`, `promote` and `end`

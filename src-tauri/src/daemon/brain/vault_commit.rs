@@ -613,7 +613,7 @@ fn note_stall(outcome: &Outcome) -> Option<String> {
 /// own fixed phrases, never git's output.
 fn stall_text(why: &str) -> String {
     format!(
-        "The brain's notes have not been committed or pushed for about {STALLS_BEFORE_CARD} minutes: {why}. The notes are still saved on this PC. The daemon keeps trying every minute and will not ask again until the vault syncs."
+        "The brain's notes have not been committed or pushed for a long time ({STALLS_BEFORE_CARD} checks in a row): {why}. The notes are still saved on this PC. The daemon keeps trying every minute and will not ask again until the vault syncs."
     )
 }
 

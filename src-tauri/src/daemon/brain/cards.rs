@@ -416,7 +416,39 @@ pub(crate) fn click_owed(id: &str, label: Option<&str>, text: Option<&str>) -> b
         (None, Some(t)) => Choice::Text(t.to_string()),
         _ => return false,
     };
-    valid_id(id) && pending_get(id).is_some_and(|r| r.owed() && r.choice().as_ref() == Some(&want))
+    // Not while the daemon's own `card-answer` for it is running: a second apply beside it would be a double apply.
+    valid_id(id) && !in_flight(id) && pending_get(id).is_some_and(|r| r.owed() && r.choice().as_ref() == Some(&want))
+}
+
+/// Cards whose `card-answer` run is going right now, by [`pending_key`].
+static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn in_flight(id: &str) -> bool {
+    pending_key(id).is_some_and(|k| RUNNING.lock().unwrap_or_else(|e| e.into_inner()).contains(&k))
+}
+
+/// Marks a card's run as going for as long as it lives.
+struct Running(Option<String>);
+
+impl Running {
+    fn start(id: &str) -> Self {
+        let key = pending_key(id);
+        if let Some(k) = &key {
+            RUNNING.lock().unwrap_or_else(|e| e.into_inner()).push(k.clone());
+        }
+        Running(key)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(k) = self.0.take() {
+            let mut run = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(i) = run.iter().position(|x| *x == k) {
+                run.remove(i);
+            }
+        }
+    }
 }
 
 /// The environment of a `card-answer` run: its one-use grant and its scope grant.
@@ -469,7 +501,10 @@ async fn apply(rec: AnswerRecord, verbs: Arc<dyn BrainVerbs>) -> bool {
     let Some(rec) = pending_get(&rec.id) else { return true };
     let Some(choice) = rec.choice() else { return false };
     let (id, cwd) = (rec.id.clone(), PathBuf::from(&rec.cwd));
-    let reply = tokio::task::spawn_blocking(move || verbs.answer(&cwd, &id, &choice)).await.ok().flatten();
+    let reply = {
+        let _running = Running::start(&rec.id);
+        tokio::task::spawn_blocking(move || verbs.answer(&cwd, &id, &choice)).await.ok().flatten()
+    };
     match reply {
         Some(r) if spent(&r) => {
             pending_drop(&rec.id);

@@ -430,6 +430,7 @@ fn reset_outage() {
     *BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) = (0, None);
     CARDED.store(false, Ordering::Release);
     STALLED.store(0, Ordering::Relaxed);
+    NO_CHAT_WARNED.store(false, Ordering::Release);
 }
 
 /// N5 of the Phase 3 re-review: a vault left mid-merge, with no branch, or with a chat's staging only ever got a log

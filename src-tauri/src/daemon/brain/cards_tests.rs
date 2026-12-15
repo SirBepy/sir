@@ -446,6 +446,26 @@ async fn a_click_is_owed_only_while_the_daemon_holds_it_unapplied() {
     assert!(!click_owed(ID, keep, None), "applied: nothing is owed any more");
 }
 
+/// While the daemon's own `card-answer` runs, the brain's crash recovery gets no yes: it would apply the click twice.
+#[tokio::test]
+async fn recover_is_refused_while_the_daemons_own_run_is_going() {
+    struct Probe(Mutex<Vec<bool>>);
+    impl BrainVerbs for Probe {
+        fn show(&self, _cwd: &Path, _id: &str) -> Option<Value> {
+            None
+        }
+        fn answer(&self, _cwd: &Path, id: &str, _choice: &Choice) -> Option<Value> {
+            self.0.lock().unwrap().push(click_owed(id, Some("Keep it"), None));
+            Some(json!({"ok": true, "applied": true}))
+        }
+    }
+    let _data = TempDataDir::new();
+    let probe = Arc::new(Probe(Mutex::new(Vec::new())));
+    settle(ID.into(), PathBuf::from("."), "Keep it".into(), vec!["Keep it".into(), "Drop it".into()], false, probe.clone()).await;
+    assert_eq!(*probe.0.lock().unwrap(), vec![false], "owed to the daemon, but its run is going");
+    assert!(!in_flight(ID), "the mark ends with the run");
+}
+
 /// The scope grant has to reach the child next to the one-use grant, or every rule change the run makes is refused.
 #[test]
 fn a_card_answer_run_gets_both_grants_in_its_environment() {
