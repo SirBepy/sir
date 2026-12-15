@@ -579,11 +579,16 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
         return Outcome::NoJoe;
     }
     // The sweep chose this chat a moment ago, from a row that may have changed while the transcript was read.
-    if let Some(row) = state.registry.get(&id) {
-        let f = facts_for(state, &row, now).await;
-        if blocker(&row, &f).is_some() {
-            return Outcome::Nothing;
-        }
+    let Some(row) = state.registry.get(&id) else { return Outcome::Nothing };
+    let f = facts_for(state, &row, now).await;
+    if blocker(&row, &f).is_some() {
+        return Outcome::Nothing;
+    }
+    // A folder that is gone (a removed sub worktree) cannot start a child; that is not the account failing, so it must
+    // not count toward the global pause.
+    if !chat.cwd.is_dir() {
+        touch(root, &today, cap, &id, now);
+        return Outcome::Nothing;
     }
     let (Some(brain_script), Some(vault)) = ((deps.brain_script)(), (deps.vault)()) else {
         return fail(root, &today, cap, &id, &found.tail, now, "no brain plugin or vault", false);

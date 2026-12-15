@@ -86,9 +86,10 @@ pub fn args(playbook: &str, prompt: &str, mcp_config_path: &Path, plugin_dir: &P
         // The brain's hooks, which write what `remember` was told.
         s("--plugin-dir"),
         plugin_dir.to_string_lossy().to_string(),
-        // Joe's user and project settings (hooks, skills, commands) stay out of the review.
+        // No settings file at all: the reviewed project's own (hooks, `env`, permission rules) must not shape a run that
+        // bills Joe's subscription, and the brain's hooks come in through `--plugin-dir`, not through settings.
         s("--setting-sources"),
-        s("local"),
+        s(""),
         s("--disable-slash-commands"),
         s("--output-format"),
         s("stream-json"),

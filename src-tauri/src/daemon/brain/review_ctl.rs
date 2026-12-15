@@ -205,6 +205,11 @@ impl ReviewCtl {
         let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if i.report.is_some() {
             i.refused += 1;
+            // A model that keeps calling after its report is as stuck as one asking for tools it has not.
+            if i.refused > MAX_REFUSED && !i.stopped {
+                i.stopped = true;
+                self.abort.notify_one();
+            }
             return refusal(id, "The review was already reported. Stop now.");
         }
         i.report = Some(report);

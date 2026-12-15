@@ -317,7 +317,7 @@ fn the_arguments_leave_the_review_no_tool_but_three() {
     assert_eq!(value_after(&argv, "--mcp-config"), "C:/tmp/review-x.json");
     assert_eq!(value_after(&argv, "--allowedTools"), "mcp__review__review_report mcp__brain-py__remember mcp__brain-py__recall");
     assert_eq!(value_after(&argv, "--plugin-dir"), "C:/plugins/brain");
-    assert_eq!(value_after(&argv, "--setting-sources"), "local");
+    assert_eq!(value_after(&argv, "--setting-sources"), "", "no settings file of the reviewed project is read");
     assert_eq!(value_after(&argv, "--session-id"), "sid");
     assert!(argv.contains(&"--no-session-persistence".to_string()));
     assert!(argv.contains(&"--disable-slash-commands".to_string()));
@@ -476,7 +476,10 @@ fn rig(chats: &[&str], plan: Plan, review_on: bool, cap: Option<u32>, joes: Vec<
     let files = tempfile::tempdir().unwrap();
     let mut paths: Vec<(String, PathBuf)> = Vec::new();
     for id in chats {
-        state.registry.upsert_interactive(id, Path::new(&format!("C:/work/{id}")), "proj", "2026-12-15T00:00:00Z");
+        // A real folder: a review of a chat whose folder is gone is skipped.
+        let cwd = files.path().join(format!("work-{id}"));
+        std::fs::create_dir_all(&cwd).unwrap();
+        state.registry.upsert_interactive(id, &cwd, "proj", "2026-12-15T00:00:00Z");
         let path = files.path().join(format!("{id}.jsonl"));
         std::fs::write(&path, jsonl(&[(&format!("{id}-u1"), "user", TYPED), (&format!("{id}-a1"), "assistant", "Done, using pnpm.")])).unwrap();
         paths.push((id.to_string(), path));
@@ -532,13 +535,13 @@ async fn a_grown_quiet_chat_is_reviewed_once_and_its_finding_becomes_a_card() {
     assert_eq!(r.host.launches(), 1);
     {
         let seen = r.host.seen.lock().unwrap();
-        assert_eq!(seen[0].1, PathBuf::from("C:/work/chat-a"), "it runs in the reviewed chat's folder");
+        assert_eq!(seen[0].1, r.files.path().join("work-chat-a"), "it runs in the reviewed chat's folder");
         assert!(seen[0].2.contains(&format!("[JOE] {TYPED}")));
     }
     // The finding went to the brain from the chat's folder, as words only, and its card shows in that chat.
     let calls = r.brain.calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, PathBuf::from("C:/work/chat-a"));
+    assert_eq!(calls[0].0, r.files.path().join("work-chat-a"));
     assert_eq!(calls[0].1[0]["statement"], "Claude pushed to master");
     drop(calls);
     let cards: Vec<Value> = r.state.list_prompts().await.into_iter().filter(|p| p["payload"]["card_kind"] == cards::CARD_KIND).collect();
@@ -785,6 +788,29 @@ async fn a_chat_that_became_busy_after_it_was_chosen_is_not_reviewed() {
     assert_eq!(review_chat(&r.state, r.root.path(), &chosen, &r.deps, 8).await, Outcome::Nothing);
     assert_eq!(r.host.launches(), 0);
     assert_eq!(r.stored().count, 0, "no slot was spent");
+}
+
+#[tokio::test]
+async fn a_chat_whose_folder_or_row_is_gone_is_skipped_without_counting_as_a_failure() {
+    let _data = TempDataDir::new();
+    let r = rig(&["chat-a"], report_one(), true, None, joe());
+    let mut chosen = r.state.registry.get("chat-a").unwrap();
+    chosen.cwd = r.files.path().join("removed-worktree");
+    assert_eq!(review_chat(&r.state, r.root.path(), &chosen, &r.deps, 8).await, Outcome::Nothing);
+    let s = r.stored();
+    assert_eq!((s.count, s.global_fails), (0, 0), "no slot spent, no failure counted");
+    assert!(s.chats["chat-a"].at > 0, "the look is stamped so the pick moves on");
+    assert_eq!(r.host.launches(), 0);
+}
+
+#[tokio::test]
+async fn a_model_that_keeps_reporting_after_its_report_is_stopped() {
+    let ctl = ReviewCtl::new();
+    assert!(!is_refusal(&call(&ctl, review_ctl::REPORT_TOOL, json!({"outcome": "nothing_to_save"}))));
+    for _ in 0..8 {
+        call(&ctl, review_ctl::REPORT_TOOL, json!({"outcome": "nothing_to_save"}));
+    }
+    assert!(ctl.stopped());
 }
 
 #[tokio::test]
