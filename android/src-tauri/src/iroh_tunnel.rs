@@ -586,8 +586,11 @@ impl Tunnel {
             ("none", 0)
         };
         let fresh_at = self.session_fresh_at.load(Ordering::SeqCst);
-        let fresh_ms = match ms_of((self.clock)()).saturating_sub(fresh_at) {
-            age if fresh_at != 0 && age <= FRESH_REPORT_MS => age.to_string(),
+        // A wall clock stepped back past the stamp reports none, never a constant 0 that
+        // the page would read as a new start on every poll.
+        let now_ms = ms_of((self.clock)());
+        let fresh_ms = match now_ms.checked_sub(fresh_at) {
+            Some(age) if fresh_at != 0 && age <= FRESH_REPORT_MS => age.to_string(),
             _ => "null".to_string(),
         };
         format!("{{\"v\":1,\"up\":{},\"down_ms\":{down_ms},\"session\":\"{session}\",\"detached_ms\":{detached_ms},\"fresh_ms\":{fresh_ms}}}", since == 0)
