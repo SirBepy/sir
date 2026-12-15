@@ -8,7 +8,9 @@
 //! graph checks and [`settle`], which reads each step from the state of its sub.
 //! `run/action.rs` is the `run_plan` tool (create, status, add, done, skip, stop),
 //! which registers sub steps through the same `spawn_chat` path a hand-written
-//! `after` chain takes. `run/advance.rs` is what fires when a step settles: it
+//! `after` chain takes, except a sub step that waits for a main step: it has no sub
+//! until that step is done, and `run_plan done` (or the tick) registers it then.
+//! `run/advance.rs` is what fires when a step settles: it
 //! reads the subs again on a finish, an end, the 60 second tick and the boot pass,
 //! and wakes the main chat only for a main step that is next, a blocked step, or
 //! the end of the run. `run/watch.rs` is what a main step that waits too long
@@ -36,7 +38,7 @@ mod watch_tests;
 #[cfg(test)]
 mod tests;
 
-pub use action::run;
+pub use action::{run, start_deferred_all};
 pub use advance::{advance_all, advance_all_after_boot, mark_booted, on_sub_settled, tracks};
 pub use carry::{live_plan, move_run};
 pub use watch::refuse_done_once;
@@ -360,11 +362,18 @@ pub fn settle(run: &mut Run, probe: &dyn Fn(&str) -> SubProbe) -> bool {
     *run != before
 }
 
+/// Whether a sub step that waits for `step` cannot be registered with `held.rs` yet:
+/// `step` is not settled and is either a main step (a held sub only waits for subs) or
+/// a sub step that has no sub of its own because it waits for one itself.
+pub(crate) fn gates(step: &Step) -> bool {
+    !step.status.settled() && (step.owner == Owner::Main || step.sub_id.is_none())
+}
+
 /// The ids of `new` in an order that never puts a step before one it waits for.
 /// `old` are the steps already in the run. Ids must be new and plain, every `after`
-/// must name a step of `old` or `new`, a step cannot wait for itself, and a sub
-/// step cannot wait for a main step (the daemon starts a held sub when a SUB
-/// finishes; start such a lane with `add` once the main step is done).
+/// must name a step of `old` or `new`, and a step cannot wait for itself. A sub
+/// step may wait for a main step: it registers with no sub and the run starts it
+/// once the main step is done ([`gates`], `run/action.rs` `start_deferred`).
 pub fn order(old: &[Step], new: &[Step]) -> Result<Vec<usize>, String> {
     let mut known: HashMap<&str, Owner> = old.iter().map(|s| (s.id.as_str(), s.owner)).collect();
     for s in new {
@@ -382,9 +391,6 @@ pub fn order(old: &[Step], new: &[Step]) -> Result<Vec<usize>, String> {
             }
             match known.get(dep.as_str()) {
                 None => return Err(format!("step {} waits for {dep}, which is not a step of this run (ids: {})", s.id, known.keys().copied().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", "))),
-                Some(Owner::Main) if s.owner == Owner::Sub => {
-                    return Err(format!("sub step {} waits for {dep}, which is a main step: the daemon only starts a lane when a sub finishes. Add this lane with run_plan add once {dep} is done, or make it wait for the sub step before {dep}", s.id));
-                }
                 Some(_) => {}
             }
         }

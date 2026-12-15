@@ -86,7 +86,7 @@ fn order_puts_a_step_after_what_it_waits_for_whatever_order_it_was_written_in() 
 }
 
 #[test]
-fn order_refuses_a_loop_a_missing_step_a_repeat_and_a_sub_waiting_for_a_main_step() {
+fn order_refuses_a_loop_a_missing_step_a_repeat_and_a_bad_id() {
     let e = order(&[], &[step("a", Owner::Sub, &["b"]), step("b", Owner::Sub, &["a"])]).unwrap_err();
     assert!(e.contains("circle") && e.contains('a') && e.contains('b'), "{e}");
     let e = order(&[], &[step("a", Owner::Sub, &["ghost"])]).unwrap_err();
@@ -97,8 +97,12 @@ fn order_refuses_a_loop_a_missing_step_a_repeat_and_a_sub_waiting_for_a_main_ste
     assert!(e.contains("used twice"), "{e}");
     let e = order(&[], &[step("Bad Id", Owner::Sub, &[])]).unwrap_err();
     assert!(e.contains("not usable"), "{e}");
-    let e = order(&[], &[step("m", Owner::Main, &[]), step("a", Owner::Sub, &["m"])]).unwrap_err();
-    assert!(e.contains("main step") && e.contains("run_plan add"), "{e}");
+}
+
+#[test]
+fn order_lets_a_sub_step_wait_for_a_main_step() {
+    let new = vec![step("a", Owner::Sub, &["m"]), step("m", Owner::Main, &["x"]), step("x", Owner::Sub, &[])];
+    assert_eq!(order(&[], &new).unwrap(), vec![2, 1, 0], "x, then the main step, then the lane behind it");
 }
 
 #[test]
@@ -106,6 +110,85 @@ fn order_lets_a_new_step_wait_for_a_step_the_run_already_holds() {
     let old = vec![step("s1", Owner::Sub, &[])];
     assert_eq!(order(&old, &[step("s2", Owner::Sub, &["s1"])]).unwrap(), vec![0]);
     assert!(order(&old, &[step("s1", Owner::Sub, &[])]).unwrap_err().contains("used twice"));
+}
+
+// ---- a sub step behind a main step ----
+
+fn behind_main_plan() -> Value {
+    json!({
+        "action": "create", "title": "Rank then build", "goal": "\"rank, then build the top two\"",
+        "steps": [
+            {"id": "s1", "title": "scan", "spawn": {"name": "scan", "task": "t", "goal": "g", "done_when": "d", "writes": false}},
+            {"id": "s2", "title": "pick", "owner": "main", "after": ["s1"]},
+            {"id": "s3", "title": "build-a", "after": ["s2"], "spawn": {"name": "build-a", "task": "t", "goal": "g", "done_when": "d", "writes": false}},
+            {"id": "s4", "title": "build-b", "after": ["s3"], "spawn": {"name": "build-b", "task": "t", "goal": "g", "done_when": "d", "writes": false}},
+        ],
+    })
+}
+
+#[tokio::test]
+async fn a_sub_step_after_a_main_step_registers_whole_and_starts_when_the_main_step_is_done() {
+    let (_d, st, calls, probes) = fixtures();
+    let out = call(&st, MAIN, behind_main_plan(), &calls, &probes).await;
+    assert_eq!(out["ok"], json!(true), "one create takes the whole plan: {out}");
+    let names = |c: &Calls| c.lock().unwrap().iter().map(|x| x.0.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&calls), vec!["scan"], "only the lane before the main step has a sub");
+    let stored = load_in(&decisions::data_root().unwrap(), MAIN).unwrap();
+    assert_eq!(stored.steps.len(), 4);
+    assert!(stored.step("s3").unwrap().sub_id.is_none() && stored.step("s4").unwrap().sub_id.is_none());
+    assert_eq!(stored.step("s3").unwrap().status, StepStatus::Waiting);
+
+    // The first lane finishing makes the main step ready and still starts nothing.
+    probes.lock().unwrap().insert("sid-scan".into(), SubProbe::Done);
+    let status = call(&st, MAIN, json!({"action": "status"}), &calls, &probes).await;
+    assert_eq!(status["run"]["yours"], json!(["s2"]), "{status}");
+    assert_eq!(names(&calls), vec!["scan"], "a lane never starts before its main step is done");
+
+    // Closing the main step starts the lane behind it, with nothing to wait for (the first
+    // lane is done), and the lane behind THAT one waits for its sub.
+    let closed = call(&st, MAIN, json!({"action": "done", "step": "s2"}), &calls, &probes).await;
+    assert_eq!(closed["ok"], json!(true), "{closed}");
+    let seen = calls.lock().unwrap().clone();
+    assert_eq!(seen.iter().map(|x| (x.0.as_str(), x.1.as_deref())).collect::<Vec<_>>(), vec![("scan", None), ("build-a", None), ("build-b", Some("sid-build-a"))]);
+    let steps = closed["run"]["steps"].as_array().unwrap();
+    assert_eq!(steps[2]["status"], json!("running"));
+    assert_eq!(steps[3]["status"], json!("waiting"), "queued behind build-a");
+    let stored = load_in(&decisions::data_root().unwrap(), MAIN).unwrap();
+    assert_eq!(stored.step("s3").unwrap().sub_id.as_deref(), Some("sid-build-a"));
+    assert_eq!(stored.step("s4").unwrap().sub_id.as_deref(), Some("sid-build-b"));
+
+    // A second call starts nothing twice.
+    call(&st, MAIN, json!({"action": "status"}), &calls, &probes).await;
+    call(&st, MAIN, json!({"action": "done", "step": "s2"}), &calls, &probes).await;
+    assert_eq!(calls.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn skipping_the_main_step_starts_the_lane_behind_it_and_a_lane_that_cannot_start_is_blocked() {
+    let (_d, st, calls, probes) = fixtures();
+    call(&st, MAIN, behind_main_plan(), &calls, &probes).await;
+    probes.lock().unwrap().insert("sid-scan".into(), SubProbe::Done);
+    let failing = run_with(&st, MAIN, &json!({"action": "skip", "step": "s2"}), spawner(&calls, Some("build-a")), &probe_of(&probes, &calls)).await;
+    assert_eq!(failing["ok"], json!(true), "{failing}");
+    let steps = failing["run"]["steps"].as_array().unwrap();
+    assert_eq!(steps[2]["status"], json!("blocked"), "{failing}");
+    assert!(steps[2]["note"].as_str().unwrap().contains("start cap"), "{failing}");
+    assert_eq!(steps[3]["status"], json!("waiting"), "the lane behind a blocked one stays put");
+    // Only a lane with no sub, still waiting, is a candidate: a blocked one is not tried again.
+    call(&st, MAIN, json!({"action": "status"}), &calls, &probes).await;
+    assert_eq!(calls.lock().unwrap().len(), 2, "scan and the one refused spawn");
+}
+
+#[tokio::test]
+async fn a_lane_waiting_for_a_main_step_can_be_skipped_and_stop_drops_nothing_for_it() {
+    let (_d, st, calls, probes) = fixtures();
+    call(&st, MAIN, behind_main_plan(), &calls, &probes).await;
+    let skipped = call(&st, MAIN, json!({"action": "skip", "step": "s4"}), &calls, &probes).await;
+    assert_eq!(skipped["ok"], json!(true), "{skipped}");
+    let stopped = call(&st, MAIN, json!({"action": "stop"}), &calls, &probes).await;
+    assert_eq!(stopped["ok"], json!(true), "{stopped}");
+    assert_eq!(stopped["run"]["status"], json!("stopped"));
+    assert_eq!(calls.lock().unwrap().len(), 1, "a stopped run starts no lane");
 }
 
 // ---- settle ----

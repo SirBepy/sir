@@ -50,25 +50,74 @@ pub struct SpawnCall {
 /// The tool, with the real spawn and the real read of each sub.
 pub async fn run(state: &Arc<DaemonState>, caller: &str, args: &Value) -> Value {
     let (st, who) = (state.clone(), caller.to_string());
-    let spawn = move |call: SpawnCall| {
-        let (st, who) = (st.clone(), who.clone());
-        async move {
-            crate::daemon::methods::spawn_chat::spawn_chat_or_forward(
-                &st,
-                &who,
-                &call.cwd,
-                &call.prompt,
-                call.model.as_deref(),
-                call.effort.as_deref(),
-                Some(&call.name),
-                false,
-                None,
-                &call.args,
-            )
-            .await
-        }
-    };
+    let spawn = move |call: SpawnCall| real_spawn(st.clone(), who.clone(), call);
     run_with(state, caller, args, spawn, &real_probe(state)).await
+}
+
+/// One lane's `spawn_chat`, as a hand-written call would make it.
+async fn real_spawn(state: Arc<DaemonState>, caller: String, call: SpawnCall) -> Value {
+    crate::daemon::methods::spawn_chat::spawn_chat_or_forward(
+        &state,
+        &caller,
+        &call.cwd,
+        &call.prompt,
+        call.model.as_deref(),
+        call.effort.as_deref(),
+        Some(&call.name),
+        false,
+        None,
+        &call.args,
+    )
+    .await
+}
+
+/// The main chats whose open run holds a sub step that waits for a main step and has no sub
+/// yet. `done` and `skip` start such a lane themselves; the tick and the boot pass find
+/// one they could not (the daemon went down between the two, or the chat was put away).
+fn mains_with_deferred(root: &Path) -> Vec<String> {
+    let Ok(dir) = std::fs::read_dir(root.join("subchats")) else { return Vec::new() };
+    let mut out = Vec::new();
+    for entry in dir.flatten() {
+        let path = entry.path();
+        if !path.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".run.json")) {
+            continue;
+        }
+        let Some(run) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Run>(&t).ok()) else { continue };
+        if run.status == RunStatus::Open && !run.main_id.is_empty() && path_in(root, &run.main_id) == path && run.steps.iter().any(is_deferred) {
+            out.push(run.main_id);
+        }
+    }
+    out
+}
+
+/// A sub step that has no sub yet because it waits for a main step.
+fn is_deferred(s: &Step) -> bool {
+    s.owner == Owner::Sub && s.sub_id.is_none() && s.status == StepStatus::Waiting
+}
+
+/// The tick and boot pass: starts every lane whose main step is done, in every open
+/// run. Gated like [`advance_all_after_boot`](super::advance_all_after_boot): before the
+/// registry is restored a main chat reads as gone.
+pub async fn start_deferred_all(state: &Arc<DaemonState>) {
+    if !super::advance::booted() {
+        return;
+    }
+    let Some(root) = decisions::data_root() else { return };
+    for main in mains_with_deferred(&root) {
+        // A put-away chat spawns nothing; its lane waits for the reopen.
+        if crate::daemon::subchats::put_away::is_gated(state, &main) {
+            continue;
+        }
+        let Some(me) = state.registry.get(&main) else { continue };
+        if crate::daemon::subchats::is_sub(&me) || !crate::sessions::chat_config::get(&main).is_some_and(|c| c.subchats_on) {
+            continue;
+        }
+        let (st, who) = (state.clone(), main.clone());
+        let spawn = move |call: SpawnCall| real_spawn(st.clone(), who.clone(), call);
+        let _action = ACTION_LOCK.lock().await;
+        let cx = Cx { state, caller: &main, root: &root, cwd: me.cwd.to_string_lossy().to_string(), probe: &real_probe(state) };
+        cx.start_deferred(&spawn).await;
+    }
 }
 
 /// A sub's state from the registry and the hold file: the same reads `held.rs`
@@ -122,8 +171,15 @@ where
         "create" => cx.create(args, &spawn).await,
         "add" => cx.add(args, &spawn).await,
         "status" => cx.status(),
-        "done" => cx.done(args),
-        "skip" => cx.skip(args),
+        "done" => {
+            let out = cx.done(args);
+            // Read again when a lane started: the result shows what the main chat sees now.
+            if out["ok"] == json!(true) && cx.start_deferred(&spawn).await { cx.status() } else { out }
+        }
+        "skip" => {
+            let out = cx.skip(args);
+            if out["ok"] == json!(true) && cx.start_deferred(&spawn).await { cx.status() } else { out }
+        }
         // `cancel` is what the tool's first description called it.
         "stop" | "cancel" => cx.stop(args),
         "" => refusal("action is missing: one of create, status, add, done, skip, stop"),
@@ -315,22 +371,16 @@ impl Cx<'_> {
         Fut: Future<Output = Value>,
     {
         let mut subs: std::collections::HashMap<String, Option<String>> = old.iter().map(|s| (s.id.clone(), s.sub_id.clone())).collect();
+        let mut gating: std::collections::HashMap<String, bool> = old.iter().map(|s| (s.id.clone(), gates(s))).collect();
         let mut kept: Vec<Step> = Vec::new();
         let mut rest = new.into_iter();
         while let Some(mut step) = rest.next() {
-            if step.owner == Owner::Sub {
+            // A lane behind a main step (or behind a lane that is) is registered whole but
+            // starts later: `start_deferred` registers its sub once what it waits for is done.
+            let deferred = step.after.iter().any(|d| gating.get(d) == Some(&true));
+            if step.owner == Owner::Sub && !deferred {
                 let after: Vec<String> = step.after.iter().filter_map(|d| subs.get(d).cloned().flatten()).collect();
-                let spec = step.spawn.clone().unwrap_or_default();
-                let gate = spec.gate == Some(true);
-                let call = SpawnCall {
-                    cwd: spec.cwd.clone().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| self.cwd.clone()),
-                    prompt: spec.prompt.clone().unwrap_or_default(),
-                    model: spec.model.clone(),
-                    effort: spec.effort.clone().or_else(|| gate.then(|| "high".to_string())),
-                    name: step.sub_name(),
-                    args: spec.to_args(&after),
-                };
-                let result = spawn(call).await;
+                let result = spawn(self.spawn_call(&step, &after)).await;
                 let sid = result["session_id"].as_str().filter(|_| result["ok"] == json!(true)).map(str::to_string);
                 match sid {
                     Some(sid) => {
@@ -345,10 +395,86 @@ impl Cx<'_> {
                     }
                 }
             }
+            gating.insert(step.id.clone(), gates(&step));
             subs.insert(step.id.clone(), step.sub_id.clone());
             kept.push(step);
         }
         (kept, None)
+    }
+
+    /// What a sub step's `spawn_chat` is called with; `after` are the subs it waits for.
+    fn spawn_call(&self, step: &Step, after: &[String]) -> SpawnCall {
+        let spec = step.spawn.clone().unwrap_or_default();
+        let gate = spec.gate == Some(true);
+        SpawnCall {
+            cwd: spec.cwd.clone().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| self.cwd.clone()),
+            prompt: spec.prompt.clone().unwrap_or_default(),
+            model: spec.model.clone(),
+            effort: spec.effort.clone().or_else(|| gate.then(|| "high".to_string())),
+            name: step.sub_name(),
+            args: spec.to_args(after),
+        }
+    }
+
+    /// Registers the sub of every deferred lane whose main steps are done. A lane that
+    /// cannot be started is marked blocked with the reason, which wakes the main chat; a
+    /// lane behind another deferred lane starts in the same pass once that one has a sub.
+    /// Called with `ACTION_LOCK` held; true when a lane was registered or marked blocked.
+    async fn start_deferred<F, Fut>(&self, spawn: &F) -> bool
+    where
+        F: Fn(SpawnCall) -> Fut,
+        Fut: Future<Output = Value>,
+    {
+        let Ok(((), run)) = self.update_as(false, |_| Ok(())) else { return false };
+        if run.status != RunStatus::Open || !run.steps.iter().any(is_deferred) {
+            return false;
+        }
+        let mut steps = run.steps.clone();
+        let mut changes: Vec<(String, Option<String>, StepStatus, String)> = Vec::new();
+        for i in 0..steps.len() {
+            if !is_deferred(&steps[i]) || steps[i].after.iter().any(|d| steps.iter().any(|o| &o.id == d && gates(o))) {
+                continue;
+            }
+            // A finished or skipped step is no wait: a held sub that names a finished sub that
+            // was closed since would read as ended blocked.
+            let after: Vec<String> = steps[i]
+                .after
+                .iter()
+                .filter_map(|d| steps.iter().find(|o| &o.id == d))
+                .filter(|o| !o.status.settled())
+                .filter_map(|o| o.sub_id.clone())
+                .collect();
+            let result = spawn(self.spawn_call(&steps[i], &after)).await;
+            match result["session_id"].as_str().filter(|_| result["ok"] == json!(true)) {
+                Some(sid) => {
+                    steps[i].sub_id = Some(sid.to_string());
+                    steps[i].status = if result["queued"] == json!(true) { StepStatus::Waiting } else { StepStatus::Running };
+                }
+                None => {
+                    let why = result["error"].as_str().unwrap_or("it could not be started");
+                    steps[i].status = StepStatus::Blocked;
+                    steps[i].note = clip(&format!("it could not be started: {why}"), NOTE_CAP);
+                }
+            }
+            changes.push((steps[i].id.clone(), steps[i].sub_id.clone(), steps[i].status, steps[i].note.clone()));
+        }
+        if changes.is_empty() {
+            return false;
+        }
+        // The action lock is held, so no `stop` or `skip` ran meanwhile; the run is re-read
+        // only because a settle elsewhere may have saved it.
+        let saved = self.update_as(false, |run| {
+            for (id, sub, status, note) in changes {
+                if let Some(step) = run.steps.iter_mut().find(|s| s.id == id && is_deferred(s)) {
+                    (step.sub_id, step.status, step.note) = (sub, status, note);
+                }
+            }
+            Ok(())
+        });
+        if let Err(e) = &saved {
+            log::warn!("subchats: started lanes of a run plan could not be saved: {e}");
+        }
+        saved.is_ok()
     }
 
     async fn create<F, Fut>(&self, args: &Value, spawn: &F) -> Value
@@ -496,7 +622,8 @@ impl Cx<'_> {
             if step.status.settled() {
                 return Ok(());
             }
-            if step.owner == Owner::Sub && step.status != StepStatus::Blocked {
+            // A lane that waits for a main step has no sub to drop or to end, so it can be skipped.
+            if step.owner == Owner::Sub && step.sub_id.is_some() && step.status != StepStatus::Blocked {
                 return Err(format!("step {id} is {:?}: only a blocked sub step can be skipped. A lane that has not started is dropped with subchat drop, and one that is working is Joe's to end.", step.status));
             }
             step.status = StepStatus::Skipped;

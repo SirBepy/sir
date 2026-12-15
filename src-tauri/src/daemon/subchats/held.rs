@@ -1072,6 +1072,8 @@ pub async fn sweep(state: &Arc<DaemonState>) {
     super::waits::sweep(state);
     // Run plans: the boot pass and the tick that finds a finish no event reached.
     super::run::advance_all_after_boot(state);
+    // Lanes of a run plan that wait for a main step the main chat has since closed.
+    super::run::start_deferred_all(state).await;
     // Subs held on a paired machine wait on this machine's family too. Detached: a start is a
     // host call (up to 120 s, after a cold dial), and this pass runs inside the one watchdog
     // task every other sweep of the tick waits behind. Without a runtime (a test) it runs here.

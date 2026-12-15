@@ -159,6 +159,11 @@ pub fn tracks(main: &str, sub_id: &str) -> bool {
 /// would be saved blocked and the main chat told so.
 static BOOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether the registry is restored.
+pub(super) fn booted() -> bool {
+    BOOTED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Called by `held::on_boot`, after the registry snapshot is back.
 pub fn mark_booted() {
     BOOTED.store(true, std::sync::atomic::Ordering::SeqCst);
