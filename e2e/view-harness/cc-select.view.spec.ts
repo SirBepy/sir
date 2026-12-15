@@ -112,6 +112,61 @@ test.describe("cc-select on a desktop", () => {
     expect(box.y + box.height).toBeLessThanOrEqual(700);
     expect(box.x).toBeGreaterThanOrEqual(0);
   });
+
+  test("the list is exactly as wide as its trigger, never past the window, never clipped, flips up at the bottom", async ({ page }) => {
+    await mountView(page, { view: "settings-about", invoke: INVOKE });
+    await page.evaluate(async () => {
+      await import("/shared/cc-select/cc-select.ts");
+      const long = "A very long option label that would never fit inside a narrow dropdown box at all";
+      const many = Array.from({ length: 12 }, (_, i) => `<option value="v${i}">v0.2.${171 - i}</option>`).join("");
+      const mk = (id: string, css: string, inner: string, tag = "div"): void => {
+        const el = document.createElement(tag);
+        el.id = id;
+        el.style.cssText = css;
+        el.innerHTML = inner;
+        document.body.appendChild(el);
+      };
+      // Far right of a narrow panel, with a long label.
+      mk("edge", "position:fixed;right:4px;top:80px;width:170px;z-index:5", `<cc-select id="s-edge" aria-label="Edge"><option value="a">${long}</option><option value="b">Short</option></cc-select>`);
+      // Inside an overflow:hidden box that is smaller than the list.
+      mk("clip", "position:fixed;left:40px;top:200px;width:200px;height:60px;overflow:hidden;z-index:5;background:var(--color-surface)", `<cc-select id="s-clip" aria-label="Clipped"><option value="a">One</option><option value="b">Two</option><option value="c">Three</option><option value="d">${long}</option></cc-select>`);
+      // Bottom of the window.
+      mk("low", "position:fixed;left:300px;bottom:6px;width:220px;z-index:5", `<cc-select id="s-low" aria-label="Low">${many}</cc-select>`);
+      // A quiet trigger, as in What's new.
+      mk("quietbox", "position:fixed;left:300px;top:120px;z-index:5", `<cc-select id="s-quiet" quiet aria-label="Version">${many}</cc-select>`);
+    });
+    const vw = 900;
+    const vh = 700;
+    for (const id of ["s-edge", "s-clip", "s-low", "s-quiet"]) {
+      const trigger = page.locator(`#${id} .ccs-trigger`);
+      const tb = (await trigger.boundingBox())!;
+      await trigger.click();
+      const pop = page.locator(".ccs-pop.is-open");
+      await expect(pop).toBeVisible();
+      await page.waitForTimeout(250);
+      const pb = (await pop.boundingBox())!;
+      // A quiet trigger can be narrower than a readable list: the list takes the boxed minimum then.
+      expect(Math.abs(pb.width - Math.max(tb.width, 176)), `${id} width`).toBeLessThan(1);
+      expect(pb.x, `${id} left`).toBeGreaterThanOrEqual(8 - 0.5);
+      expect(pb.x + pb.width, `${id} right`).toBeLessThanOrEqual(vw - 8 + 0.5);
+      expect(pb.y, `${id} top`).toBeGreaterThanOrEqual(0);
+      expect(pb.y + pb.height, `${id} bottom`).toBeLessThanOrEqual(vh);
+      // Nothing cuts the list off: the element under its middle is the list itself.
+      const hit = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".ccs-pop"), { x: pb.x + pb.width / 2, y: pb.y + pb.height / 2 });
+      expect(hit, `${id} not covered or clipped`).toBe(true);
+      // No row grows past the list: long labels are cut, not widened.
+      expect(await pop.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${id} no sideways overflow`).toBe(true);
+      if (id === "s-low") expect(pb.y + pb.height, "flipped above the trigger").toBeLessThanOrEqual(tb.y);
+      if (id === "s-edge") {
+        const label = pop.locator(".ccs-row-label").first();
+        expect(await label.getAttribute("title")).toContain("A very long option label");
+        expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      }
+      await capture(page, `cc-select-width-${id}`);
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".ccs-pop.is-open")).toHaveCount(0);
+    }
+  });
 });
 
 test.describe("cc-select on a phone", () => {

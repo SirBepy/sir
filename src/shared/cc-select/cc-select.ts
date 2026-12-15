@@ -2,7 +2,8 @@
 // <optgroup> elements like a native <select>, so a call site changes its tag and little
 // else: `.value` reads and sets the pick (setting it fires nothing), and a pick the user
 // makes fires one bubbling `change` on the element. It draws a trigger button; the list
-// is a body-appended popover anchored under it on a desktop, and the shared bottom sheet
+// is a body-appended popover exactly as wide as the trigger, anchored under it (above when there
+// is no room) on a desktop, and the shared bottom sheet
 // on a phone (a popover there is left mid-screen when the keyboard closes under it).
 // A list of more than SEARCH_OVER rows gets a search box; shorter ones jump by typing.
 //
@@ -18,6 +19,8 @@ import "./cc-select.css";
 
 /** A list longer than this gets a search box. */
 export const SEARCH_OVER = 10;
+/** Narrowest desktop list: a version with its day ("v0.2.171 · Dec 14", bold, plus the check column) fits whole. */
+const LIST_MIN_W = 176;
 const TYPE_RESET_MS = 700;
 const LEAVE_MS = 120;
 
@@ -216,7 +219,7 @@ export class CcSelect extends ElementBase {
         const picked = e.value === this.#value;
         const cls = `${rowClass}${picked ? " is-picked" : ""}${e.disabled ? " is-disabled" : ""}${e.index === active ? " is-active" : ""}`;
         rows.push(
-          `<div class="${cls}" role="option" id="ccs-opt-${e.index}" data-i="${e.index}" aria-selected="${picked}"${e.disabled ? ` aria-disabled="true"` : ""}><span class="ccs-row-label">${escapeHtml(e.label)}</span><i class="ph ph-check ccs-check" aria-hidden="true"></i></div>`,
+          `<div class="${cls}" role="option" id="ccs-opt-${e.index}" data-i="${e.index}" aria-selected="${picked}"${e.disabled ? ` aria-disabled="true"` : ""}><span class="ccs-row-label" title="${escapeHtml(e.label)}">${escapeHtml(e.label)}</span><i class="ph ph-check ccs-check" aria-hidden="true"></i></div>`,
         );
       }
       list.innerHTML = rows.length ? rows.join("") : `<div class="ccs-empty">No matches</div>`;
@@ -372,13 +375,18 @@ export class CcSelect extends ElementBase {
       pop.className = "ccs-pop";
       pop.appendChild(body);
       document.body.appendChild(pop);
-      pop.style.minWidth = `${trigger.offsetWidth}px`;
       let handle: AnchoredPopoverHandle;
       const place = (): void => {
+        // Exactly the trigger's width, so the list can never be wider than the box it hangs from (a
+        // long label truncates instead); only a trigger wider than the window is cut to it.
+        const r = trigger.getBoundingClientRect();
+        // A boxed trigger is never under LIST_MIN_W, but a quiet one can shrink to its label, and a list
+        // of "v..." rows cannot be read or searched.
+        const width = Math.min(Math.max(r.width, LIST_MIN_W), window.innerWidth - 16);
+        pop.style.width = `${width}px`;
         handle.reposition();
         // Hangs from the trigger's left edge, not its right as the shared popover would.
-        const r = trigger.getBoundingClientRect();
-        pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))}px`;
+        pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px`;
       };
       handle = openAnchoredPopover({
         anchor: trigger,

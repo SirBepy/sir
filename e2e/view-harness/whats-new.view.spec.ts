@@ -170,6 +170,12 @@ test.describe("What's new on the empty session screen", () => {
     // More than ten releases get a search box. Escape shuts the list and leaves the panel open.
     expect(await page.locator(".ccs-pop.is-open .ccs-search-input").count()).toBe(VERSIONS.length > 10 ? 1 : 0);
     await expect(options.first()).toHaveText(new RegExp(`^v${LATEST.replace(/\./g, "\\.")} \u00b7 [A-Z][a-z]{2} \\d{1,2}$`));
+    // The list is as wide as the picker and hangs from its left edge.
+    await page.waitForTimeout(250);
+    const [trigBox, listBox] = await Promise.all([pickerButton(page).boundingBox(), page.locator(".ccs-pop.is-open").boundingBox()]);
+    expect(Math.abs(listBox!.width - Math.max(trigBox!.width, 176))).toBeLessThan(1);
+    expect(Math.abs(listBox!.x - trigBox!.x)).toBeLessThan(1.5);
+    await capture(page, "whats-new-picker-open");
     await page.keyboard.press("Escape");
     await expect(page.locator(".ccs-pop.is-open")).toHaveCount(0);
     await expect(panel(page)).toBeVisible();

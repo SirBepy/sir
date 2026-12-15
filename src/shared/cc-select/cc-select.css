@@ -159,6 +159,14 @@ cc-select[quiet] .ccs-trigger[aria-expanded="true"] {
   overflow-wrap: anywhere;
 }
 
+/* The desktop list is as wide as its trigger, so a long label is cut (the full text is its title).
+   The phone sheet has the whole width and keeps wrapping. */
+.ccs-pop .ccs-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Every row reserves the check's width, so labels line up whether or not one is picked. */
 .ccs-check {
   flex: 0 0 16px;
