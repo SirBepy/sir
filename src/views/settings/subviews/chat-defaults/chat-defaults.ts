@@ -143,7 +143,7 @@ function template(models: string[], def: { model: string; effort: string }, chip
                 label: "Brain reviews a chat when it goes quiet",
                 inputId: "chatDefaultsBrainReview",
                 checked: brainReview,
-                tooltip: "About ten minutes after a chat goes quiet, Conductor makes one Sonnet call on your subscription. It reads what you typed since the last review, saves what the chat left unsaved, and checks it against your saved rules; a rule it finds broken becomes a keep-or-drop card. It makes at most 8 calls a day, one at a time, and stops itself after repeated failures. Skips subs, Jarvis and chats still working. Needs the brain switch above. Off until you turn it on.",
+                tooltip: "About ten minutes after a chat goes quiet, Conductor makes one Sonnet call on your subscription. It reads what you typed since the last review, saves what the chat left unsaved, and checks it against your saved rules; a rule it finds broken becomes a keep-or-drop card. The same call also notes ideas you floated, details you added to them and up to 5 journal bullets about you, only from your own typed words, kept as notes that are recalled and never enforced. It makes at most 8 calls a day, one at a time, and stops itself after repeated failures. Skips subs, Jarvis and chats still working. Needs the brain switch above. Off until you turn it on.",
               })}
           ${toggleRow({
             label: "Quick reply chips",

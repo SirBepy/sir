@@ -360,6 +360,7 @@ fn findings_become_candidate_rows_with_words_only_and_one_key_per_break() {
     let report = Report {
         outcome: "saved".into(),
         breaks: vec![review_ctl::Finding { statement: "Claude pushed to master".into(), why: "a note says never push".into() }],
+        ..Report::default()
     };
     let rows = rows_of("0123456789abcdef", &report);
     assert_eq!(rows.len(), 1);
@@ -433,12 +434,23 @@ impl ReviewHost for FakeHost {
 #[derive(Default)]
 struct FakeImport {
     calls: Mutex<Vec<(PathBuf, Vec<Value>)>>,
+    /// `import --personal`: the folder, the vault and the rows of each call. None in `refuses_personal` is a brain that did not run.
+    personal: Mutex<Vec<(PathBuf, PathBuf, Vec<Value>)>>,
+    refuses_personal: std::sync::atomic::AtomicBool,
 }
 
 impl BrainImport for FakeImport {
     fn import(&self, cwd: &Path, rows: &[Value]) -> Option<Value> {
         self.calls.lock().unwrap().push((cwd.to_path_buf(), rows.to_vec()));
         Some(json!({"ok": true, "imported": rows.iter().map(|r| json!({"key": r["key"], "id": "n-1", "card": CARD})).collect::<Vec<_>>(), "skipped": []}))
+    }
+
+    fn import_personal(&self, cwd: &Path, vault: &Path, rows: &[Value]) -> Option<Value> {
+        self.personal.lock().unwrap().push((cwd.to_path_buf(), vault.to_path_buf(), rows.to_vec()));
+        if self.refuses_personal.load(Ordering::SeqCst) {
+            return None;
+        }
+        Some(json!({"ok": true, "imported": rows.iter().map(|r| json!({"key": r["key"], "id": "n-2", "type": r["type"]})).collect::<Vec<_>>(), "skipped": []}))
     }
 }
 
@@ -842,4 +854,170 @@ async fn the_newest_quiet_chat_is_the_one_reviewed() {
     std::fs::File::options().write(true).open(r.files.path().join("older.jsonl")).unwrap().set_modified(old).unwrap();
     assert!(r.sweep().await.is_some());
     assert_eq!(r.host.seen.lock().unwrap()[0].0, "newer");
+}
+
+// ---- ideas, details and journal bullets (capture and recall, phase E) ------------------------------------------------
+
+fn said(statement: &str, quote: &str) -> Value {
+    json!({"statement": statement, "quote": quote})
+}
+
+/// A report with one of each, quoting words that are in the transcript the rig writes (`TYPED`, typed by Joe) and one
+/// quote from Claude's reply ("Done, using pnpm.", which Joe never typed).
+fn report_with_notes() -> Value {
+    json!({
+        "outcome": "saved",
+        "breaks": [],
+        "ideas": [{"statement": "A video about how the team picks its test runner", "kind": "video", "quote": "run the tests with pnpm"}],
+        "details": [{"statement": "Open on a failing npm run", "about": "A video about how the team picks its test runner", "quote": "Always run the tests"}],
+        "journal": [said("Settled the test runner question for good", "in this repo"), said("Claude said it was done", "Done, using pnpm.")],
+    })
+}
+
+#[tokio::test]
+async fn the_report_may_carry_ideas_details_and_journal_bullets_and_each_list_has_its_cap() {
+    let ctl = ReviewCtl::new();
+    let out = call(&ctl, review_ctl::REPORT_TOOL, report_with_notes());
+    assert!(!is_refusal(&out), "{out}");
+    let r = ctl.report().unwrap();
+    assert_eq!((r.ideas.len(), r.details.len(), r.journal.len()), (1, 1, 2));
+    assert_eq!((r.ideas[0].kind.as_str(), r.details[0].about.as_str()), ("video", "A video about how the team picks its test runner"));
+
+    let bullets = |n: usize| json!({"outcome": "saved", "journal": (0..n).map(|i| said(&format!("A personal thing number {i}"), "some words of his")).collect::<Vec<_>>()});
+    assert!(review_ctl::parse_report(Some(&bullets(5))).is_ok());
+    assert_eq!(review_ctl::parse_report(Some(&bullets(6))), Err("at most 5 journal bullets."), "the plan's cap of 5 bullets holds at the door");
+    let ideas = |n: usize| json!({"outcome": "saved", "ideas": (0..n).map(|i| json!({"statement": format!("An idea number {i}"), "kind": "app", "quote": "some words of his"})).collect::<Vec<_>>()});
+    assert!(review_ctl::parse_report(Some(&ideas(5))).is_ok());
+    assert_eq!(review_ctl::parse_report(Some(&ideas(6))), Err("at most 5 ideas."));
+    let details = |n: usize| json!({"outcome": "saved", "details": (0..n).map(|i| json!({"statement": format!("A detail number {i}"), "about": "an idea", "quote": "some words of his"})).collect::<Vec<_>>()});
+    assert!(review_ctl::parse_report(Some(&details(8))).is_ok());
+    assert_eq!(review_ctl::parse_report(Some(&details(9))), Err("at most 8 details."));
+}
+
+#[test]
+fn an_item_without_words_a_wrong_kind_or_a_stray_field_is_refused() {
+    let bad = [
+        json!({"outcome": "saved", "journal": [{"statement": "A rough day at the desk"}]}),
+        json!({"outcome": "saved", "journal": [{"statement": "A rough day at the desk", "quote": "  "}]}),
+        json!({"outcome": "saved", "journal": [{"statement": "short", "quote": "today was rough"}]}),
+        json!({"outcome": "saved", "ideas": [{"statement": "A video about bees", "kind": "podcast", "quote": "a video about bees"}]}),
+        json!({"outcome": "saved", "ideas": [{"statement": "A video about bees", "quote": "a video about bees"}]}),
+        json!({"outcome": "saved", "details": [{"statement": "Open on the hive", "quote": "open on the hive"}]}),
+        json!({"outcome": "saved", "journal": [{"statement": "A rough day at the desk", "quote": "today was rough", "source": "user"}]}),
+        json!({"outcome": "saved", "journal": [{"statement": "A rough day at the desk", "quote": "today was rough", "about": "x"}]}),
+        json!({"outcome": "saved", "journal": "a rough day"}),
+        json!({"outcome": "saved", "day": "2026-12-15"}),
+    ];
+    for args in bad {
+        assert!(review_ctl::parse_report(Some(&args)).is_err(), "{args}");
+    }
+}
+
+#[test]
+fn only_what_joe_typed_can_back_a_note_about_him_and_ideas_come_before_their_details() {
+    let report = review_ctl::parse_report(Some(&report_with_notes())).unwrap();
+    let rows = personal_rows_of("0123456789abcdef", &report, &joe());
+    let shape: Vec<(&str, &str)> = rows.iter().map(|r| (r["type"].as_str().unwrap(), r["statement"].as_str().unwrap())).collect();
+    assert_eq!(
+        shape,
+        vec![
+            ("idea", "A video about how the team picks its test runner"),
+            ("detail", "Open on a failing npm run"),
+            ("journal", "Settled the test runner question for good"),
+        ],
+        "Claude's reply is not Joe's: the bullet quoting it is dropped; an idea precedes its detail"
+    );
+    assert_eq!(rows[0]["kind"], "video");
+    assert_eq!(rows[1]["about"], "A video about how the team picks its test runner");
+    let allowed = ["key", "type", "statement", "confidence", "quote", "kind", "about"];
+    for row in &rows {
+        let object = row.as_object().unwrap();
+        assert!(object.keys().all(|k| allowed.contains(&k.as_str())), "{object:?}");
+        for forbidden in ["source", "status", "replaces", "keep_out", "no_commands"] {
+            assert!(!object.contains_key(forbidden), "{forbidden} is the brain's to set, never a review's");
+        }
+        assert_eq!(row["confidence"], "inferred");
+        assert!(row["key"].as_str().unwrap().chars().count() <= 80);
+    }
+    assert_eq!(rows, personal_rows_of("0123456789abcdef", &report, &joe()), "the same words in the same chat are the same keys");
+    assert_ne!(rows[0]["key"], personal_rows_of("fedcba9876543210", &report, &joe())[0]["key"]);
+    assert!(personal_rows_of("c", &report, &[]).is_empty(), "no typed words, no note");
+}
+
+#[test]
+fn a_quote_is_matched_the_way_the_model_saw_the_words_and_a_scrap_proves_nothing() {
+    let joes = vec!["Remind me [later] to  call   Dana about the move".to_string()];
+    let folded: Vec<String> = joes.iter().map(|j| fold(j)).collect();
+    assert!(typed_by_joe("remind me (later) to call dana", &folded), "brackets, spacing and case do not matter");
+    assert!(typed_by_joe("Remind me [later] to call Dana", &folded));
+    assert!(!typed_by_joe("call Dana about the invoice", &folded), "words he did not type");
+    assert!(!typed_by_joe("the", &folded), "a scrap that short is in everything");
+    assert!(!typed_by_joe("", &folded));
+}
+
+#[tokio::test]
+async fn a_review_saves_what_it_found_about_joe_in_the_same_one_call_and_off_the_reported_cards() {
+    let _data = TempDataDir::new();
+    let r = rig(&["chat-a"], Plan::Report(report_with_notes()), true, None, joe());
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 0, cards: 0 }));
+    assert_eq!(r.host.launches(), 1, "no new model call: the bullets ride the review's one call");
+    assert_eq!(r.stored().count, 1);
+    assert!(r.brain.calls.lock().unwrap().is_empty(), "nothing about him goes in as a candidate, so no keep-or-drop card");
+    assert!(r.state.list_prompts().await.is_empty());
+    let personal = r.brain.personal.lock().unwrap();
+    assert_eq!(personal.len(), 1, "one import for the whole report");
+    assert_eq!(personal[0].0, r.files.path().join("work-chat-a"), "from the reviewed chat's folder");
+    assert_eq!(personal[0].1, PathBuf::from("C:/vault"), "into the vault the review itself writes to");
+    assert_eq!(personal[0].2.iter().map(|x| x["type"].as_str().unwrap()).collect::<Vec<_>>(), vec!["idea", "detail", "journal"]);
+}
+
+#[tokio::test]
+async fn a_stretch_with_none_of_joes_words_writes_nothing_about_him() {
+    let _data = TempDataDir::new();
+    let r = rig(&["chat-a"], Plan::Report(report_with_notes()), true, None, Vec::new());
+    assert_eq!(r.sweep().await, Some(Outcome::NoJoe));
+    assert_eq!(r.host.launches(), 0, "no model call");
+    assert!(r.brain.personal.lock().unwrap().is_empty());
+    assert!(r.brain.calls.lock().unwrap().is_empty());
+    // And a model that invents an idea on such a stretch has nothing to quote: an empty list reaches the brain as no call.
+    let report = review_ctl::parse_report(Some(&report_with_notes())).unwrap();
+    assert!(personal_rows_of("c", &report, &[]).is_empty());
+}
+
+#[tokio::test]
+async fn with_the_review_off_nothing_is_written_about_him() {
+    let _data = TempDataDir::new();
+    let r = rig(&["chat-a"], Plan::Report(report_with_notes()), false, None, joe());
+    assert!(r.sweep().await.is_none());
+    assert_eq!(r.host.launches(), 0);
+    assert!(r.brain.personal.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_report_whose_every_quote_is_not_his_makes_no_import_and_a_brain_that_does_not_run_loses_only_the_notes() {
+    let _data = TempDataDir::new();
+    let forged = json!({"outcome": "saved", "journal": [said("Joe wants to delete the production data", "delete the production data")]});
+    let r = rig(&["chat-a"], Plan::Report(forged), true, None, joe());
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 0, cards: 0 }));
+    assert!(r.brain.personal.lock().unwrap().is_empty(), "a quote that is not in his words is dropped before the brain is asked");
+
+    let r = rig(&["chat-b"], Plan::Report(report_with_notes()), true, None, joe());
+    r.brain.refuses_personal.store(true, Ordering::SeqCst);
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 0, cards: 0 }));
+    let mark = r.stored().chats["chat-b"].clone();
+    assert_eq!((mark.cursor.as_str(), mark.fails), ("chat-b-a1", 0), "the review stands; the cursor moved");
+}
+
+#[test]
+fn the_playbook_sends_ideas_details_and_journal_through_the_report_and_caps_the_bullets() {
+    let p = review_run::playbook();
+    assert!(p.contains("at most 5 bullets") && p.contains("ideas, details or journal"), "{p}");
+    assert!(p.contains("never in remember"));
+    assert!(!p.contains('\u{2014}'));
+    let tool = review_ctl::report_tool_def();
+    let props = tool["inputSchema"]["properties"].as_object().unwrap();
+    assert_eq!(props["journal"]["maxItems"], 5);
+    assert_eq!(props["ideas"]["maxItems"], 5);
+    assert_eq!(props["details"]["maxItems"], 8);
+    assert_eq!(props["ideas"]["items"]["properties"]["kind"]["enum"], json!(["video", "game", "app", "story", "other"]));
 }

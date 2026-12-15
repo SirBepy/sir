@@ -137,6 +137,11 @@ fn write_ledger(root: &Path, sub_id: &str, keys: &[String]) {
 pub(crate) trait BrainImport: Send + Sync {
     /// The parsed JSON object the verb printed, or None when it did not run.
     fn import(&self, cwd: &Path, rows: &[Value]) -> Option<Value>;
+
+    /// `brain.py import --source agent --personal`: ideas, details and journal bullets a session review found, saved as
+    /// recall-only notes in the vault (no candidate, no card). `vault` is where the brain writes: this child has no
+    /// plugin option to say so.
+    fn import_personal(&self, cwd: &Path, vault: &Path, rows: &[Value]) -> Option<Value>;
 }
 
 /// The installed brain plugin, run as `python -I -B scripts/brain.py` (see `brain_health`).
@@ -146,11 +151,22 @@ impl BrainImport for Installed {
     fn import(&self, cwd: &Path, rows: &[Value]) -> Option<Value> {
         let script = plugin_script(&dirs::home_dir()?.join(".claude"))?;
         let cmd = verb_command(python(), &script, &["import", "--source", "agent", "--candidate"], cwd);
-        let input = serde_json::to_vec(&json!({ "rows": rows })).ok()?;
-        // Exit 1 still prints the object that says why, so the exit code is not asked.
-        let (_, out) = run_output_with(cmd, Some(input), IMPORT_TIMEOUT)?;
-        serde_json::from_str::<Value>(out.trim()).ok().filter(Value::is_object)
+        run_import(cmd, rows)
     }
+
+    fn import_personal(&self, cwd: &Path, vault: &Path, rows: &[Value]) -> Option<Value> {
+        let script = plugin_script(&dirs::home_dir()?.join(".claude"))?;
+        let mut cmd = verb_command(python(), &script, &["import", "--source", "agent", "--personal"], cwd);
+        cmd.env("BRAIN_VAULT", vault);
+        run_import(cmd, rows)
+    }
+}
+
+fn run_import(cmd: std::process::Command, rows: &[Value]) -> Option<Value> {
+    let input = serde_json::to_vec(&json!({ "rows": rows })).ok()?;
+    // Exit 1 still prints the object that says why, so the exit code is not asked.
+    let (_, out) = run_output_with(cmd, Some(input), IMPORT_TIMEOUT)?;
+    serde_json::from_str::<Value>(out.trim()).ok().filter(Value::is_object)
 }
 
 /// Every import into the brain, a sub's rows and a session review's, takes this: `brain.py import` has no lock across its
@@ -161,6 +177,12 @@ static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub(crate) fn import_alone(brain: &dyn BrainImport, cwd: &Path, rows: &[Value]) -> Option<Value> {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     brain.import(cwd, rows)
+}
+
+/// `brain.import_personal(cwd, vault, rows)` as the only import running; blocking, like [`import_alone`].
+pub(crate) fn import_personal_alone(brain: &dyn BrainImport, cwd: &Path, vault: &Path, rows: &[Value]) -> Option<Value> {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    brain.import_personal(cwd, vault, rows)
 }
 
 /// The ids of the keep-or-drop cards an `import` answer raised (empty when it did not say `ok`).

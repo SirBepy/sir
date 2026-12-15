@@ -22,14 +22,19 @@
 //!
 //! What a review may write: notes through `remember` (a prompt of its own is never typed, so the brain saves them as
 //! recall only and refuses any `replaces`), and up to three findings through the door (`review_ctl`), which become
-//! candidate notes with a card. Nothing else: no file, shell or web tool exists in the child (`review_run::args`).
+//! candidate notes with a card. The same report lists what Joe said about himself or floated to make: up to 5 ideas, 8
+//! details of ideas and 5 journal bullets, each kept only when its quote is found in the words he typed in the stretch,
+//! and saved by the brain's `import --personal` as a recall-only note of source `agent` (`personal_rows_of`). They ride
+//! the same one call: no new model call, and a stretch with none of his typed words never reaches the model. (The
+//! brain refuses these three types from the child's own `remember`, so the report is the only way in.) Nothing else: no
+//! file, shell or web tool exists in the child (`review_run::args`).
 //!
 //! Skipped chats: Jarvis and its workers, subs (their rows go in through `feed`), a chat moving under a main chat,
 //! external chats, a chat that lives on or is mirrored from another machine, ended or closing chats, anything with a
 //! turn open, work in flight or held messages, an account at its limit, and a freeze that is not the idle sweep's own.
 
 use super::feed::{self, BrainImport};
-use super::review_ctl::{DoorGuard, Report, ReviewCtl};
+use super::review_ctl::{self, DoorGuard, Report, ReviewCtl, Said};
 use super::review_run::{self, End, Launch, ReviewHost};
 use crate::daemon::brain::cards::{self, BrainVerbs};
 use crate::daemon::state::DaemonState;
@@ -401,6 +406,8 @@ pub(crate) struct Found {
     pub tail: String,
     /// At least one of the messages kept is Joe's.
     pub has_joe: bool,
+    /// The words of the messages kept that are Joe's: what a quote in the report is checked against.
+    pub joe_texts: Vec<String>,
 }
 
 /// The stretch of `jsonl` past `cursor` (empty: from the start), cut to the newest messages that fit.
@@ -428,9 +435,10 @@ pub(crate) fn read_stretch(jsonl: &str, cursor: &str, joes: &[String]) -> Stretc
         kept.push(r);
     }
     kept.reverse();
-    let has_joe = kept.iter().any(|r| r.who == Who::Joe);
+    let joe_texts: Vec<String> = kept.iter().filter(|r| r.who == Who::Joe).map(|r| r.text.clone()).collect();
+    let has_joe = !joe_texts.is_empty();
     let text = kept.iter().map(|r| render(r)).collect::<Vec<_>>().join("\n\n");
-    Stretch::Found(Found { text, tail, has_joe })
+    Stretch::Found(Found { text, tail, has_joe, joe_texts })
 }
 
 fn read_transcript(path: &Path) -> Option<String> {
@@ -547,6 +555,79 @@ fn rows_of(chat: &str, report: &Report) -> Vec<Value> {
         .collect()
 }
 
+/// A quote shorter than this proves nothing about where it came from.
+const MIN_QUOTE: usize = 6;
+
+/// Text as compared for a quote: the brackets turned to parentheses as the model saw them, whitespace folded, case folded.
+fn fold(text: &str) -> String {
+    defang(text).split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// True when `quote` is a stretch of something Joe typed. Nothing the model writes is saved on its own say: an idea, a
+/// detail or a bullet whose quote is not in his words (it came from Claude, a program, or the model's own head) is dropped.
+fn typed_by_joe(quote: &str, joe_folded: &[String]) -> bool {
+    let q = fold(quote);
+    q.chars().count() >= MIN_QUOTE && joe_folded.iter().any(|j| j.contains(&q))
+}
+
+fn key_of(chat: &str, kind: &str, statement: &str) -> String {
+    let digest = Sha256::digest(format!("{chat}\n{kind}\n{}", statement.to_lowercase()).as_bytes());
+    let hex: String = digest.iter().take(8).map(|x| format!("{x:02x}")).collect();
+    format!("review-{kind}-{}-{hex}", chat.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect::<String>())
+}
+
+/// The rows the brain's `import --personal` takes: the report's ideas, then its details (an idea has to be saved before a
+/// detail can name it), then its journal bullets, each only when its quote is found in what Joe typed. The brain makes
+/// every one a recall-only note of source `agent`; a row carries no source, status or `replaces` of its own, and the
+/// brain drops any it was handed. At most the door's caps, kept again here so the report's shape is not the only guard.
+fn personal_rows_of(chat: &str, report: &Report, joes: &[String]) -> Vec<Value> {
+    let joe_folded: Vec<String> = joes.iter().map(|j| fold(j)).collect();
+    let mut rows = Vec::new();
+    let mut add = |kind: &str, said: &Said, extra: Value| {
+        if !typed_by_joe(&said.quote, &joe_folded) {
+            return;
+        }
+        let mut row = json!({
+            "key": key_of(chat, kind, &said.statement),
+            "type": kind,
+            "statement": said.statement,
+            "confidence": "inferred",
+            "quote": said.quote,
+        });
+        if let (Some(o), Some(e)) = (row.as_object_mut(), extra.as_object()) {
+            o.extend(e.clone());
+        }
+        rows.push(row);
+    };
+    for s in report.ideas.iter().take(review_ctl::MAX_IDEAS) {
+        add("idea", s, json!({"kind": s.kind}));
+    }
+    for s in report.details.iter().take(review_ctl::MAX_DETAILS) {
+        add("detail", s, json!({"about": s.about}));
+    }
+    for s in report.journal.iter().take(review_ctl::MAX_JOURNAL) {
+        add("journal", s, json!({}));
+    }
+    rows
+}
+
+/// What the report said about the person goes to the brain as recall-only notes (one import, off the runtime's threads).
+/// Returns how many the brain took. A brain that did not run loses them: the cursor has moved, and the next stretch is a
+/// different one.
+async fn file_personal(deps: &Deps, chat: &str, cwd: &Path, vault: &Path, report: &Report, joes: &[String]) -> usize {
+    let rows = personal_rows_of(chat, report, joes);
+    if rows.is_empty() {
+        return 0;
+    }
+    let (brain, dir, vault) = (deps.brain.clone(), cwd.to_path_buf(), vault.to_path_buf());
+    let reply = tokio::task::spawn_blocking(move || feed::import_personal_alone(brain.as_ref(), &dir, &vault, &rows)).await.ok().flatten();
+    let Some(reply) = reply.filter(|r| r.get("ok").and_then(Value::as_bool) == Some(true)) else {
+        log::info!("brain review: the brain did not take {chat}'s notes about the person");
+        return 0;
+    };
+    reply.get("imported").and_then(Value::as_array).map_or(0, Vec::len)
+}
+
 /// Reviews `chat` once: the whole path from the stretch to the cursor. Never panics on a bad transcript.
 pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &Instance, deps: &Deps, cap: u32) -> Outcome {
     let id = chat.session_id.clone();
@@ -611,7 +692,7 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
     }
     let ctl = ReviewCtl::new();
     let _door = DoorGuard::open(&ctl);
-    let launch = Launch { chat_id: id.clone(), cwd: chat.cwd.clone(), account_id: chat.account_id.clone(), stretch: found.text.clone(), brain_script, vault };
+    let launch = Launch { chat_id: id.clone(), cwd: chat.cwd.clone(), account_id: chat.account_id.clone(), stretch: found.text.clone(), brain_script, vault: vault.clone() };
     let watch = state.clone();
     let keep_going = move || wanted(&watch.settings.snapshot()) && !guarded();
     let end = deps.host.run(&launch, ctl.clone(), &keep_going).await;
@@ -622,7 +703,8 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
         (End::Exited { success: true } | End::Aborted, Some(report)) => {
             move_cursor(root, &today, cap, &id, &found.tail, now, true);
             let cards = file_findings(state, deps, &id, &chat.cwd, &report).await;
-            log::info!("brain review: {id} reviewed, {} findings, {cards} cards", report.breaks.len());
+            let own = file_personal(deps, &id, &chat.cwd, &vault, &report, &found.joe_texts).await;
+            log::info!("brain review: {id} reviewed, {} findings, {cards} cards, {own} notes about the person", report.breaks.len());
             Outcome::Reviewed { breaks: report.breaks.len(), cards }
         }
         (End::StartFailed, _) => fail(root, &today, cap, &id, &found.tail, now, "the child did not start", true),

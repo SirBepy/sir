@@ -139,3 +139,5 @@ test("Settings > Chat defaults shows the compaction switch and size", async ({ p
 // Reviewed 2026-12-11 (the phone draws no latest-message strip, and its Settings row is gone): what this spec asserts is unchanged, run after it and passing.
 
 // Re-run green 2026-12-15 after the project rail's account, tracker, browser and payment group selects became cc-select; contract unchanged.
+
+// Checked 2026-12-15: the Chat defaults review switch tooltip gained a sentence; nothing here asserts its text.

@@ -3,9 +3,12 @@
 //! file says and nothing a prompt can widen. The brain's own `remember` and `recall` are a second, separate MCP server
 //! (`review_run::mcp_config`); they never pass through here.
 //!
-//! What a report can carry is cut to a fixed shape: an outcome word and up to [`MAX_BREAKS`] short findings, each a
-//! statement and a reason. The daemon turns a finding into a CANDIDATE note with a keep-or-drop card (never a live
-//! rule), so the worst a steered model can do through this door is raise a few cards Joe drops.
+//! What a report can carry is cut to a fixed shape: an outcome word, up to [`MAX_BREAKS`] short findings (a statement
+//! and a reason), and what the stretch said about the person: up to [`MAX_IDEAS`] ideas, [`MAX_DETAILS`] details of
+//! ideas and [`MAX_JOURNAL`] journal bullets, each a statement and the exact words of Joe's it came from. The daemon turns
+//! a finding into a CANDIDATE note with a keep-or-drop card (never a live rule), and keeps an idea, detail or bullet
+//! only when its quote is found in the words Joe typed (`review.rs`), as a recall-only note. So the worst a steered model
+//! can do through this door is raise a few cards Joe drops and save a few recall-only notes out of his own words.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -18,9 +21,17 @@ pub const REPORT_TOOL: &str = "review_report";
 pub const BRAIN_SERVER_NAME: &str = "brain-py";
 /// Findings one report may carry.
 pub const MAX_BREAKS: usize = 3;
+/// What a stretch may add about the person, whatever it holds: the plan's "up to 5 journal bullets" and a few ideas and
+/// details beside them.
+pub const MAX_IDEAS: usize = 5;
+pub const MAX_DETAILS: usize = 8;
+pub const MAX_JOURNAL: usize = 5;
+/// The kinds an idea may have; the brain's `remember` takes the same five.
+pub const KINDS: [&str; 5] = ["video", "game", "app", "story", "other"];
 const MIN_STATEMENT: usize = 8;
 const MAX_STATEMENT: usize = 300;
 const MAX_WHY: usize = 200;
+const MAX_QUOTE: usize = 300;
 /// A model that keeps asking for tools it was never given is being steered: the runner stops it.
 const MAX_REFUSED: u32 = 6;
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
@@ -42,11 +53,26 @@ pub struct Finding {
     pub why: String,
 }
 
+/// Something Joe said about himself or something he floats to make: the model's one-sentence statement and the words of his
+/// it comes from (checked against what he typed before anything is saved).
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub statement: String,
+    pub quote: String,
+    /// An idea's kind; empty for the other two.
+    pub kind: String,
+    /// A detail's idea, by its statement or its exact title; empty for the other two.
+    pub about: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
     /// `saved` (the review used `remember`) or `nothing_to_save`.
     pub outcome: String,
     pub breaks: Vec<Finding>,
+    pub ideas: Vec<Said>,
+    pub details: Vec<Said>,
+    pub journal: Vec<Said>,
 }
 
 #[derive(Default)]
@@ -73,10 +99,10 @@ fn refusal(id: &Value, text: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": {"isError": true, "content": [{"type": "text", "text": text}]}})
 }
 
-fn report_tool_def() -> Value {
+pub(crate) fn report_tool_def() -> Value {
     json!({
         "name": REPORT_TOOL,
-        "description": "Say how the review ended, then stop. outcome saved: you saved notes with remember. outcome nothing_to_save: nothing was worth saving. breaks lists up to 3 times the person's saved notes (rules, decisions) were broken in this stretch: each is a statement of what was broken and a reason. Call it exactly once, last.",
+        "description": "Say how the review ended, then stop. outcome saved: you saved notes with remember, or listed ideas, details or journal bullets here. outcome nothing_to_save: nothing was worth saving. breaks lists up to 3 times the person's saved notes (rules, decisions) were broken in this stretch: each is a statement of what was broken and a reason. ideas, details and journal list what the person said that is about them and not about the code: each has a statement and a quote, their exact words copied from a [JOE] message (an item whose quote is not found in what they typed is dropped). Call it exactly once, last.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -88,6 +114,39 @@ fn report_tool_def() -> Value {
                         "type": "object",
                         "properties": {"statement": {"type": "string"}, "why": {"type": "string"}},
                         "required": ["statement"],
+                        "additionalProperties": false
+                    }
+                },
+                "ideas": {
+                    "type": "array",
+                    "maxItems": MAX_IDEAS,
+                    "description": "Something the person floated to make (a video, game, app, story or other): a sentence naming it, its kind, their words.",
+                    "items": {
+                        "type": "object",
+                        "properties": {"statement": {"type": "string"}, "kind": {"type": "string", "enum": KINDS}, "quote": {"type": "string"}},
+                        "required": ["statement", "kind", "quote"],
+                        "additionalProperties": false
+                    }
+                },
+                "details": {
+                    "type": "array",
+                    "maxItems": MAX_DETAILS,
+                    "description": "Something the person added to an idea (a title, a hook, a scene, a reason it would work): a sentence, the idea it adds to (its statement as you listed it, or its exact title), their words.",
+                    "items": {
+                        "type": "object",
+                        "properties": {"statement": {"type": "string"}, "about": {"type": "string"}, "quote": {"type": "string"}},
+                        "required": ["statement", "about", "quote"],
+                        "additionalProperties": false
+                    }
+                },
+                "journal": {
+                    "type": "array",
+                    "maxItems": MAX_JOURNAL,
+                    "description": "Personal things the person said (how the day went, something they finished, a plan, a mood): one short sentence each, their words.",
+                    "items": {
+                        "type": "object",
+                        "properties": {"statement": {"type": "string"}, "quote": {"type": "string"}},
+                        "required": ["statement", "quote"],
                         "additionalProperties": false
                     }
                 }
@@ -105,8 +164,8 @@ fn flat(text: &str, max: usize) -> String {
 /// The report in `args`, or why it is refused. Unknown keys are refused, never dropped.
 pub fn parse_report(args: Option<&Value>) -> Result<Report, &'static str> {
     let obj = args.and_then(Value::as_object).ok_or("review_report needs an object.")?;
-    if obj.keys().any(|k| k != "outcome" && k != "breaks") {
-        return Err("review_report takes only outcome and breaks.");
+    if obj.keys().any(|k| !["outcome", "breaks", "ideas", "details", "journal"].contains(&k.as_str())) {
+        return Err("review_report takes only outcome, breaks, ideas, details and journal.");
     }
     let outcome = match obj.get("outcome").and_then(Value::as_str) {
         Some(o @ ("saved" | "nothing_to_save")) => o.to_string(),
@@ -131,7 +190,49 @@ pub fn parse_report(args: Option<&Value>) -> Result<Report, &'static str> {
             breaks.push(Finding { statement, why });
         }
     }
-    Ok(Report { outcome, breaks })
+    let ideas = parse_said(obj.get("ideas"), "ideas", MAX_IDEAS, &["statement", "kind", "quote"])?;
+    let details = parse_said(obj.get("details"), "details", MAX_DETAILS, &["statement", "about", "quote"])?;
+    let journal = parse_said(obj.get("journal"), "journal", MAX_JOURNAL, &["statement", "quote"])?;
+    Ok(Report { outcome, breaks, ideas, details, journal })
+}
+
+/// One list of things the person said: at most `max` items, each an object of exactly the `fields`, with a statement and
+/// a quote (the words are what the daemon checks against what the person typed, so an item without them is no item).
+fn parse_said(list: Option<&Value>, name: &'static str, max: usize, fields: &[&str]) -> Result<Vec<Said>, &'static str> {
+    let Some(list) = list else { return Ok(Vec::new()) };
+    let list = list.as_array().ok_or("ideas, details and journal must be lists.")?;
+    if list.len() > max {
+        return Err(match name {
+            "ideas" => "at most 5 ideas.",
+            "details" => "at most 8 details.",
+            _ => "at most 5 journal bullets.",
+        });
+    }
+    let mut out = Vec::new();
+    for item in list {
+        let o = item.as_object().ok_or("an idea, detail or journal bullet is an object.")?;
+        if o.keys().any(|k| !fields.contains(&k.as_str())) || fields.iter().any(|f| !o.contains_key(*f)) {
+            return Err("an idea has statement, kind and quote; a detail has statement, about and quote; a journal bullet has statement and quote.");
+        }
+        let text = |key: &str, max: usize| flat(o.get(key).and_then(Value::as_str).unwrap_or(""), max);
+        let (statement, quote) = (text("statement", MAX_STATEMENT), text("quote", MAX_QUOTE));
+        if statement.chars().count() < MIN_STATEMENT {
+            return Err("a statement is too short to mean anything.");
+        }
+        if quote.is_empty() {
+            return Err("every idea, detail and journal bullet needs the person's words as its quote.");
+        }
+        let kind = text("kind", 20).to_lowercase();
+        if name == "ideas" && !KINDS.contains(&kind.as_str()) {
+            return Err("an idea's kind is video, game, app, story or other.");
+        }
+        let about = text("about", MAX_STATEMENT);
+        if name == "details" && about.is_empty() {
+            return Err("a detail needs the idea it adds to.");
+        }
+        out.push(Said { statement, quote, kind, about });
+    }
+    Ok(out)
 }
 
 impl ReviewCtl {

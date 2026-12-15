@@ -73,3 +73,5 @@ test("turning the brain switch on saves brainEnabled", async ({ page }) => {
     })
     .toBe(true);
 });
+
+// Checked 2026-12-15: the Chat defaults review switch tooltip gained a sentence; nothing here asserts its text.

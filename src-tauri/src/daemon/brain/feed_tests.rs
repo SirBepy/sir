@@ -54,6 +54,10 @@ impl BrainImport for FakeImport {
             })),
         }
     }
+
+    fn import_personal(&self, _cwd: &Path, _vault: &Path, _rows: &[Value]) -> Option<Value> {
+        None
+    }
 }
 
 #[test]
@@ -196,6 +200,10 @@ fn a_row_the_brain_skips_for_good_is_not_asked_again_but_one_it_never_named_is()
         fn import(&self, _cwd: &Path, rows: &[Value]) -> Option<Value> {
             // Names the first row as skipped (a secret, say) and leaves the second out of its answer.
             Some(json!({"ok": true, "imported": [], "skipped": [{"key": rows[0]["key"], "why": "it holds something that looks like a secret value"}]}))
+        }
+
+        fn import_personal(&self, _cwd: &Path, _vault: &Path, _rows: &[Value]) -> Option<Value> {
+            None
         }
     }
     let rec = record("s1", &["First row that is skipped", "Second row never named"], &[]);
