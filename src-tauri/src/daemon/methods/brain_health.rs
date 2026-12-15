@@ -97,9 +97,23 @@ fn run_capped(cmd: Command, timeout: Duration) -> Option<String> {
 /// [`run_capped`] that also gives the stdout of a child that exited non-zero, with whether it exited 0: the brain's
 /// verbs say why they could not in a JSON object on exit 1, and a caller that must tell "no such card" from "no brain"
 /// needs it. None when the child did not start, outlived the timeout or printed something that is not UTF-8.
-pub(crate) fn run_output(mut cmd: Command, timeout: Duration) -> Option<(bool, String)> {
+pub(crate) fn run_output(cmd: Command, timeout: Duration) -> Option<(bool, String)> {
+    run_output_with(cmd, None, timeout)
+}
+
+/// [`run_output`] that writes `input` to the child's stdin and closes it (the brain's `import` reads its rows there).
+/// A thread writes it, so a child that stops reading cannot block this loop past the timeout.
+pub(crate) fn run_output_with(mut cmd: Command, input: Option<Vec<u8>>, timeout: Duration) -> Option<(bool, String)> {
     crate::util::process::hide_console(&mut cmd);
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    if let (Some(bytes), Some(mut pipe)) = (input, child.stdin.take()) {
+        // Dropping the pipe at the end of the thread is what tells the child the input is complete.
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = pipe.write_all(&bytes);
+        });
+    }
     let mut pipe = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut out = Vec::new();
@@ -245,6 +259,20 @@ mod tests {
         failed.args(["-c", "import sys; print('{}'); sys.exit(1)"]);
         assert_eq!(run_capped(failed, Duration::from_secs(20)), None);
         assert_eq!(run_capped(Command::new("definitely-not-a-program-xyz"), Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn input_reaches_the_childs_stdin_and_a_child_that_never_reads_is_still_killed() {
+        let mut echo = Command::new(python());
+        echo.args(["-c", "import sys; print(sys.stdin.read().upper())"]);
+        let got = run_output_with(echo, Some(b"rows go in".to_vec()), Duration::from_secs(20));
+        assert_eq!(got.map(|(ok, out)| (ok, out.trim().to_string())), Some((true, "ROWS GO IN".to_string())));
+        // More than a pipe holds, to a child that never reads it: the writer thread blocks, the loop still times out.
+        let mut deaf = Command::new(python());
+        deaf.args(["-c", "import time; time.sleep(60)"]);
+        let started = Instant::now();
+        assert_eq!(run_output_with(deaf, Some(vec![b'x'; 4 * 1024 * 1024]), Duration::from_millis(400)), None);
+        assert!(started.elapsed() < Duration::from_secs(10), "waited for the child: {:?}", started.elapsed());
     }
 
     #[test]

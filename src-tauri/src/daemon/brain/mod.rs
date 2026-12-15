@@ -3,6 +3,7 @@
 //! where it is (Auto Memory off today, the provenance stamp's hook beside it).
 
 pub mod cards;
+pub mod feed;
 
 use serde_json::{Map, Value};
 

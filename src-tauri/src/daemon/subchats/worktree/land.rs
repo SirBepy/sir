@@ -196,6 +196,11 @@ pub(in super::super) fn land_counted(state: &Arc<DaemonState>, sub_id: &str, inf
     let landing = land_and_report(state, sub_id, info);
     drop(in_flight);
     super::super::writers::sweep(state);
+    // A refusal that lands now frees the rule rows the brain was not offered while the work was out of the repo
+    // (the ledger keeps everything already sent from going twice).
+    if matches!(landing, Landing::Merged | Landing::Nothing) {
+        crate::daemon::brain::feed::on_finished(state, sub_id);
+    }
     landing
 }
 

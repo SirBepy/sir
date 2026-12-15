@@ -339,6 +339,12 @@ fn open_or_full(open: &[Value], card_id: &str, display: &str) -> Result<bool, St
 
 /// The post of card `card_id` by chat `chat`. Every refusal is an `Err` that names why.
 pub(crate) async fn post(state: &Arc<DaemonState>, chat: &str, card_id: &str, verbs: Arc<dyn BrainVerbs>) -> Result<Posted, String> {
+    post_in(state, chat, card_id, verbs, None).await
+}
+
+/// [`post`] with the folder the brain is asked in: a card made by an import in the main repo is found, and answered,
+/// there, whatever folder the chat that shows it runs in. None is the chat's own folder.
+pub(crate) async fn post_in(state: &Arc<DaemonState>, chat: &str, card_id: &str, verbs: Arc<dyn BrainVerbs>, brain_cwd: Option<PathBuf>) -> Result<Posted, String> {
     if !valid_id(card_id) {
         return Err(format!("{card_id:?} is not a brain card id (the word card, a dash and ten hex digits)"));
     }
@@ -350,7 +356,7 @@ pub(crate) async fn post(state: &Arc<DaemonState>, chat: &str, card_id: &str, ve
         .get(chat)
         .filter(|i| i.ended_at.is_none())
         .ok_or_else(|| format!("chat {chat:?} is unknown or has ended: a brain card has no window to show in"))?;
-    let cwd = inst.cwd.clone();
+    let cwd = brain_cwd.unwrap_or_else(|| inst.cwd.clone());
     // A click that was written and never applied (a restart, a failed run): apply it, whoever posts the id. A run that
     // fails again is an error to the poster, not a quiet "applied"; after MAX_TRIES the click is given up and the card
     // can be shown (and answered) again.

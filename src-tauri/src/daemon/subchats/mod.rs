@@ -218,6 +218,8 @@ fn finished_rest(state: &Arc<DaemonState>, sub_id: &str) {
     // The decisions log.
     decisions::on_finished(state, sub_id);
     card_log::on_finished(state, sub_id);
+    // What the sub learned goes to the brain as candidates, from a task of its own: this runs on the pump or merge thread.
+    crate::daemon::brain::feed::on_finished(state, sub_id);
     // The one line Joe's next message to the main chat carries, and the opt-in
     // wake for a sub spawned with `report_back`.
     back::on_finished(state, sub_id);
