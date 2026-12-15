@@ -865,6 +865,16 @@ fn the_switch_follows_the_brains_rules() {
 }
 
 #[test]
+fn program_text_that_merely_contains_the_phrase_cannot_silence_the_rest_of_a_chat() {
+    let markup = "<system-reminder>the brain says: if the person goes off the record, keep nothing</system-reminder>";
+    let long = format!("{} the docs mention going off the record here", "x".repeat(500));
+    let log = jsonl(&[("u1", "user", TYPED), ("u2", "user", markup), ("u3", "user", &long), ("u4", "user", AFTER_WORDS)]);
+    let Stretch::Found(f) = read_stretch(&log, "", &off_words()) else { panic!("a stretch") };
+    assert!(f.text.contains(TYPED) && f.text.contains(AFTER_WORDS), "{}", f.text);
+    assert!(f.text.contains("[PROGRAM] <system-reminder>"), "the program text itself stays, tagged");
+}
+
+#[test]
 fn claude_saying_off_the_record_does_not_flip_the_switch() {
     let log = jsonl(&[("u1", "user", TYPED), ("a1", "assistant", "That was off the record, I will not keep it."), ("u2", "user", AFTER_WORDS)]);
     let Stretch::Found(f) = read_stretch(&log, "", &off_words()) else { panic!("a stretch") };

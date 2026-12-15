@@ -72,25 +72,39 @@ pub(crate) fn switch_of(text: &str) -> Switch {
     }
 }
 
-/// Walks the messages in order and says, for each, whether the review must leave it out. `msgs` is (text, typed): `typed`
-/// is true only for words the provenance ledger holds as Joe's. A message is left out when it flips the switch either way
-/// or arrives while it is off (the raw log keeps none of the three), and that covers Claude's and a program's messages too,
-/// since they would repeat what he said.
+/// Where a message came from, as far as the review can tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// Words the provenance ledger holds as typed by Joe.
+    Joe,
+    /// Program text that looks like something typed: short, no markup. After a restart empties the ledger his own earlier
+    /// messages land here.
+    Plain,
+    /// Claude's replies and every other program text (hook context, relays, long pastes): never flips the switch, since a
+    /// file or a diff that merely contains the phrase must not silence the rest of a chat.
+    Other,
+}
+
+/// The longest program text that still counts as [`Origin::Plain`].
+pub(crate) const PLAIN_MAX: usize = 400;
+
+/// Walks the messages in order and says, for each, whether the review must leave it out. A message is left out when it
+/// flips the switch either way or arrives while it is off (the raw log keeps none of the three), and that covers Claude's
+/// and a program's messages too, since they would repeat what he said.
 ///
-/// Fails closed: the ledger is empty after a restart, so a message of his from before it reads as a program's. Such a
-/// message can still turn the switch OFF (over-matching only costs messages), but only his own typed words turn it back on,
-/// so a switch the ledger cannot see stays off until he says he is back on the record.
-pub(crate) fn left_out(msgs: &[(&str, bool)]) -> Vec<bool> {
+/// Fails closed: a `Plain` message can turn the switch OFF (over-matching only costs messages), but only his own typed
+/// words turn it back on, so a switch the ledger cannot see stays off until he says he is back on the record.
+pub(crate) fn left_out(msgs: &[(&str, Origin)]) -> Vec<bool> {
     let mut off = false;
     msgs.iter()
-        .map(|(text, typed)| {
-            let flip = switch_of(text);
-            match (flip, typed) {
+        .map(|(text, origin)| {
+            let flip = if *origin == Origin::Other { Switch::None } else { switch_of(text) };
+            match (flip, origin) {
                 (Switch::Off, _) => {
                     off = true;
                     true
                 }
-                (Switch::On, true) => {
+                (Switch::On, Origin::Joe) => {
                     off = false;
                     true
                 }

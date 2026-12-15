@@ -40,7 +40,7 @@
 use super::feed::{self, BrainImport};
 use super::review_ctl::{self, DoorGuard, Report, ReviewCtl, Said};
 use super::review_run::{self, End, Launch, ReviewHost};
-use super::review_switch;
+use super::review_switch::{self, Origin};
 use crate::daemon::brain::cards::{self, BrainVerbs};
 use crate::daemon::state::DaemonState;
 use crate::sessions::kinds::InstanceKind;
@@ -431,7 +431,12 @@ pub(crate) fn read_stretch(jsonl: &str, cursor: &str, joes: &[String]) -> Stretc
     let Some(tail) = new.last().map(|r| r.uuid.clone()) else { return Stretch::Nothing };
     // Off the record: the switch state is walked from the transcript's start, so a stretch that begins while Joe is still
     // off (he went off in an earlier one) loses its messages from the first. Claude's own text never flips it.
-    let msgs: Vec<(&str, bool)> = recs.iter().map(|r| (if r.who == Who::Claude { "" } else { r.text.as_str() }, r.who == Who::Joe)).collect();
+    let origin = |r: &Rec| match r.who {
+        Who::Joe => Origin::Joe,
+        Who::Program if r.text.chars().count() <= review_switch::PLAIN_MAX && !r.text.contains('<') => Origin::Plain,
+        _ => Origin::Other,
+    };
+    let msgs: Vec<(&str, Origin)> = recs.iter().map(|r| (r.text.as_str(), origin(r))).collect();
     let left_out = review_switch::left_out(&msgs);
     let mut kept: Vec<&Rec> = Vec::new();
     let mut size = 0;
