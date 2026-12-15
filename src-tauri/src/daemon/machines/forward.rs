@@ -252,7 +252,7 @@ pub(crate) async fn forward_one(
         .flatten();
     // Joe's answer to a visiting sub's card ends that sub's pause for good: its host opens the gate
     // only on the home's resume, so the resume goes first.
-    let answers_card = (method == "respond_question" && is_submitted_answer(&params_value)) || tiny || answered_by_message.as_ref().is_some_and(|(cards, _)| !cards.is_empty());
+    let answers_card = (method == "respond_question" && is_submitted_answer(&params_value)) || (tiny && answered_card.as_ref().is_some_and(|(_, a)| !a.is_null())) || answered_by_message.as_ref().is_some_and(|(cards, _)| !cards.is_empty());
     if answers_card {
         if let Some(sid) = params_value.get("session_id").and_then(Value::as_str) {
             crate::daemon::subchats::put_away::release_visiting_answered(state, &machine_id, sid).await;
