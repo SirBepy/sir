@@ -379,6 +379,8 @@ enum Plan {
     Silent,
     TimedOut,
     NoStart,
+    /// Reports, then is stopped by the door for spamming it.
+    ReportThenAborted(Value),
 }
 
 struct FakeHost {
@@ -411,6 +413,11 @@ impl ReviewHost for FakeHost {
                     let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_report", "arguments": args}});
                     assert!(ctl.handle(body.to_string().as_bytes()).is_some());
                     End::Exited { success: true }
+                }
+                Plan::ReportThenAborted(args) => {
+                    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_report", "arguments": args}});
+                    assert!(ctl.handle(body.to_string().as_bytes()).is_some());
+                    End::Aborted
                 }
                 Plan::Silent => End::Exited { success: true },
                 Plan::TimedOut => End::TimedOut,
@@ -791,7 +798,18 @@ async fn a_chat_that_became_busy_after_it_was_chosen_is_not_reviewed() {
 }
 
 #[tokio::test]
-async fn a_chat_whose_folder_or_row_is_gone_is_skipped_without_counting_as_a_failure() {
+async fn a_report_survives_the_door_stopping_a_model_that_kept_calling() {
+    let _data = TempDataDir::new();
+    let Plan::Report(args) = report_one() else { unreachable!() };
+    let r = rig(&["chat-a"], Plan::ReportThenAborted(args), true, None, joe());
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 1, cards: 1 }));
+    let mark = r.stored().chats["chat-a"].clone();
+    assert_eq!((mark.cursor.as_str(), mark.fails), ("chat-a-a1", 0), "a good report is a success, not a retry");
+    assert_eq!(r.stored().global_fails, 0);
+}
+
+#[tokio::test]
+async fn a_chat_whose_folder_is_gone_is_skipped_without_counting_as_a_failure() {
     let _data = TempDataDir::new();
     let r = rig(&["chat-a"], report_one(), true, None, joe());
     let mut chosen = r.state.registry.get("chat-a").unwrap();

@@ -617,7 +617,9 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
     let end = deps.host.run(&launch, ctl.clone(), &keep_going).await;
     let report = ctl.report();
     match (&end, report) {
-        (End::Exited { success: true }, Some(report)) => {
+        // A door that stopped a model for spamming after its report still holds a good report (the first one stands and
+        // its shape is bounded): throwing it away would review the same stretch again and spend another slot.
+        (End::Exited { success: true } | End::Aborted, Some(report)) => {
             move_cursor(root, &today, cap, &id, &found.tail, now, true);
             let cards = file_findings(state, deps, &id, &chat.cwd, &report).await;
             log::info!("brain review: {id} reviewed, {} findings, {cards} cards", report.breaks.len());
