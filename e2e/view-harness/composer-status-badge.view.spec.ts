@@ -55,7 +55,9 @@ async function measure(page: Page) {
     const ta = document.querySelector("#session-pane .session-composer > .composer-field .composer-textarea") as HTMLElement;
     const textLeft = ta.getBoundingClientRect().left + parseFloat(getComputedStyle(ta).paddingLeft) - f.left;
     const b = document.querySelector("#session-pane .composer-shell .cs-ib")?.getBoundingClientRect();
+    const ring = b ? getComputedStyle(document.querySelector("#session-pane .composer-shell .cs-ib")!, "::after") : null;
     return {
+      circle: ring ? { opacity: Number(ring.opacity), scale: Number(ring.scale) } : null,
       textLeft,
       fieldH: f.height,
       badge: b ? { left: b.left - f.left, centreY: b.top + b.height / 2 - f.top, size: b.width, height: b.height } : null,
@@ -63,16 +65,19 @@ async function measure(page: Page) {
   });
 }
 
-/** Empty box: inside it, centred, the placeholder padded for it. */
+/** Empty box: inside it, centred, bare (no circle), the placeholder padded for it. */
 function expectRestSeat(m: Awaited<ReturnType<typeof measure>>): void {
+  expect(m.circle!.opacity).toBe(0);
   expect(m.badge!.size).toBe(24);
   expect(Math.abs(m.badge!.centreY - m.fieldH / 2)).toBeLessThanOrEqual(0.5);
   expect(m.badge!.left).toBe(6);
   expect(m.textLeft).toBe(36);
 }
 
-/** A draft: on the top edge, 10px in from the corner, the text at the field's own padding. */
+/** A draft: on the top edge, 10px in from the corner, circled and a little smaller, the text at the field's own padding. */
 function expectEdgeSeat(m: Awaited<ReturnType<typeof measure>>): void {
+  expect(m.circle!.opacity).toBe(1);
+  expect(m.circle!.scale).toBeCloseTo(0.85, 2);
   expect(m.badge!.size).toBe(24);
   expect(Math.abs(m.badge!.centreY)).toBeLessThanOrEqual(0.5);
   expect(m.badge!.left).toBe(10);

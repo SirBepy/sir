@@ -42,6 +42,9 @@
   /* The empty seat is this far below and left of the edge seat: the middle of a one-line field, 6px in. */
   --cs-dx: -4px;
   --cs-dy: calc(var(--control-h) / 2);
+  /* 0 = a bare glyph inside the box, 1 = a circled, slightly smaller badge on the edge (Joe 2026-12-15: no
+     circle inside the field). A number, not a class, so the circle fades and shrinks on the same clock as the lift. */
+  --cs-lifted: 0;
   position: absolute;
   left: calc(var(--cs-edge) + 10px);
   /* The edge seat is centred on the border: half of the badge above the row's top edge, half below. */
@@ -53,6 +56,7 @@
 .session-pane:has(.session-composer > .composer-field :is(.composer-textarea:not(:placeholder-shown), .composer-attachments:not(:empty))) .cs-lead {
   --cs-dx: 0px;
   --cs-dy: 0px;
+  --cs-lifted: 1;
 }
 
 /* Room for the badge in an empty box: its inset, its width and the same again after it. */
@@ -72,24 +76,42 @@
   width: var(--cs-badge);
   height: var(--cs-badge);
   padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  /* The circle is a layer behind the glyph, so the button's own box (and its press area) never changes size. */
+  isolation: isolate;
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+.cs-ib::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-sizing: border-box;
   border: 1px solid var(--color-border);
   border-radius: 50%;
   background: var(--color-surface-alt);
-  color: var(--color-text-muted);
-  cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+  opacity: var(--cs-lifted);
+  scale: calc(1.1 - 0.25 * var(--cs-lifted));
+  transition: opacity var(--motion-base) var(--motion-ease), scale var(--motion-base) var(--motion-ease), background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
 }
 @media (hover: hover) {
   .cs-ib:hover {
+    color: var(--color-text);
+  }
+  .cs-ib:hover::after {
     background: var(--color-surface);
     border-color: color-mix(in srgb, var(--color-primary) 60%, var(--color-border));
   }
 }
-/* Working: the rim takes the accent. */
-.cs-ib[data-state="busy"] {
+/* Working: the circle's rim takes the accent. */
+.cs-ib[data-state="busy"]::after {
   border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
 }
-.cs-ib:active {
+.cs-ib:active::after {
   background: var(--color-border);
 }
 .cs-ib:focus-visible {
@@ -102,8 +124,10 @@
 .cs-face {
   grid-area: 1 / 1;
   position: relative;
-  font-size: 14px;
-  transition: opacity var(--motion-fast) var(--motion-ease), rotate var(--motion-base) var(--motion-ease);
+  font-size: 16px;
+  /* Bare inside the box it is 16px; on the edge it shrinks to about 13px inside its circle. */
+  scale: calc(1 - 0.2 * var(--cs-lifted));
+  transition: opacity var(--motion-fast) var(--motion-ease), rotate var(--motion-base) var(--motion-ease), scale var(--motion-base) var(--motion-ease);
 }
 .cs-ib[data-state="idle"] .cs-face-work,
 .cs-ib[data-state="busy"] .cs-face-idle {
@@ -168,6 +192,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cs-lead,
+  .cs-ib::after,
+  .cs-face {
+    transition-duration: 0s;
+  }
   .cs-face-open,
   .cs-lead[data-open] :is(.cs-face-idle, .cs-face-work) {
     rotate: 0deg;
