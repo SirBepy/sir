@@ -49,6 +49,7 @@ mod permission;
 mod plan;
 mod preview;
 mod dive_mcp;
+mod review_mcp;
 mod mcp_proxy;
 mod project_mcp;
 mod brain_card;
@@ -245,6 +246,10 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route(
             "/dive-mcp/:id",
             axum::routing::any(dive_mcp::on_dive_mcp).layer(axum::extract::DefaultBodyLimit::max(dive_mcp::BODY_LIMIT_BYTES)),
+        )
+        .route(
+            "/review-mcp/:id",
+            axum::routing::any(review_mcp::on_review_mcp).layer(axum::extract::DefaultBodyLimit::max(review_mcp::BODY_LIMIT_BYTES)),
         )
         .route("/channel/list-peers", post(channel::on_list_peers))
         .route("/channel/read-messages", post(channel::on_read_messages))

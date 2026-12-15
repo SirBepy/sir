@@ -153,6 +153,25 @@ impl BrainImport for Installed {
     }
 }
 
+/// Every import into the brain, a sub's rows and a session review's, takes this: `brain.py import` has no lock across its
+/// read and its write.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `brain.import(cwd, rows)` as the only import running. Blocking: call it off the runtime's threads.
+pub(crate) fn import_alone(brain: &dyn BrainImport, cwd: &Path, rows: &[Value]) -> Option<Value> {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    brain.import(cwd, rows)
+}
+
+/// The ids of the keep-or-drop cards an `import` answer raised (empty when it did not say `ok`).
+pub(crate) fn cards_of(reply: &Value) -> Vec<String> {
+    if reply.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Vec::new();
+    }
+    let imported = reply.get("imported").and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or_default();
+    imported.iter().filter_map(|r| r.get("card").and_then(Value::as_str)).filter(|id| cards::valid_id(id)).map(str::to_string).collect()
+}
+
 /// What one feed did.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Fed {
@@ -167,7 +186,6 @@ pub(crate) struct Fed {
 pub(crate) fn feed(root: &Path, record: &FinishRecord, landed: bool, cwd: &Path, brain: &dyn BrainImport) -> Fed {
     // One feed at a time: round 2 can finish while round 1's import is still running, and two imports at once can save
     // the same title twice (`brain.py import` takes no lock across its read and its write). The ledger is read inside.
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let sub_id = record.sub_id.as_str();
     let held: HashSet<String> = read_ledger(root, sub_id).into_iter().collect();

@@ -248,6 +248,9 @@ pub async fn idle_sweep(state: &Arc<DaemonState>) {
     // Also on this tick: the brain's notes are written by Python hooks the daemon cannot hear, so git is asked (off
     // until Joe turns the vault sync on; the call returns at once and the git work runs in a task).
     crate::daemon::brain::vault_commit::sweep(state).await;
+    // And the brain's session review: one cheap model call for a chat that went quiet (off until Joe turns it on; the
+    // call returns at once and the review runs in a task, one at a time).
+    crate::daemon::brain::review::sweep(state).await;
 }
 
 async fn run(state: &Arc<DaemonState>, session_id: &str, trigger: Trigger) -> Result<(), Skip> {

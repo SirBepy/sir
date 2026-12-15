@@ -553,6 +553,15 @@ pub(crate) fn stamp_bare(chat: &str, text: &str) -> Stamped {
     Stamped { chat: chat.to_string(), seq, taken: None, armed: true }
 }
 
+/// Joe's typed words of the writes still in `chat`'s ledger, oldest first (the session review marks which transcript
+/// messages are his by them). Read only: it matches nothing and marks nothing. A restart empties the ledger, so a
+/// chat Joe has not written to since reads as having none, which is the closed side for the review.
+pub(crate) fn joes_words(chat: &str) -> Vec<String> {
+    let b = book();
+    let Some(ch) = b.chats.get(chat) else { return Vec::new() };
+    ch.ledger.iter().filter(|e| e.source.is_joes() && !e.typed.trim().is_empty()).map(|e| e.typed.clone()).collect()
+}
+
 /// The chat ended.
 pub(crate) fn forget(chat: &str) {
     book().chats.remove(chat);

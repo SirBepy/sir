@@ -333,6 +333,17 @@ impl Settings {
     /// absent: it moves data out of the vault, so it only runs once Joe turns it on.
     pub fn brain_vault_sync(&self) -> bool { self.bool_extra(crate::daemon::brain::vault_commit::SETTING_KEY) }
 
+    /// Whether the daemon reviews a chat that went quiet with one `claude -p` call on the subscription
+    /// (`daemon::brain::review`). Off when absent: every review spends Joe's usage.
+    pub fn brain_review(&self) -> bool { self.bool_extra(crate::daemon::brain::review::SETTING_KEY) }
+
+    /// Reviews the daemon may start per local day: 1 to 50, [`crate::daemon::brain::review::DEFAULT_DAILY_CAP`] when
+    /// absent or not a number.
+    pub fn brain_review_cap(&self) -> u32 {
+        let cap = self.extra.get(crate::daemon::brain::review::CAP_KEY).and_then(|v| v.as_u64());
+        cap.map_or(crate::daemon::brain::review::DEFAULT_DAILY_CAP, |n| n.clamp(1, 50) as u32)
+    }
+
     fn bool_extra(&self, key: &str) -> bool {
         self.extra.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
     }
