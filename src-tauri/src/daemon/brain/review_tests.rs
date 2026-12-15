@@ -286,6 +286,9 @@ async fn a_model_that_keeps_asking_for_tools_it_has_not_is_stopped() {
         call(&ctl, "Write", json!({"file_path": "x"}));
     }
     assert!(ctl.stopped());
+    // A report that arrives after the door decided to stop the model is not taken.
+    assert!(is_refusal(&call(&ctl, review_ctl::REPORT_TOOL, json!({"outcome": "nothing_to_save"}))));
+    assert!(ctl.report().is_none());
     // The runner is woken, once.
     tokio::time::timeout(Duration::from_secs(2), ctl.abort.notified()).await.expect("the abort was notified");
 }

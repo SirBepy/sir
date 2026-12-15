@@ -203,6 +203,10 @@ impl ReviewCtl {
             Err(why) => return self.refuse(id, why),
         };
         let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        // Once the door decided to stop the model, nothing it says after that is a report.
+        if i.stopped {
+            return refusal(id, "The review was stopped. Stop now.");
+        }
         if i.report.is_some() {
             i.refused += 1;
             // A model that keeps calling after its report is as stuck as one asking for tools it has not.
