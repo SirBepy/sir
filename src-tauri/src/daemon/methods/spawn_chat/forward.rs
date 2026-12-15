@@ -298,6 +298,12 @@ pub(crate) async fn spawn_chat_or_forward(
         }
     }
 
+    // An offline-marked peer is asked before the caller is refused, and the refusal names the
+    // machine ("<label> is offline"), not a bare "unreachable" the model reads as "no such
+    // machine". A paired machine with no chat is still reachable here: only its link decides.
+    if let Err(e) = crate::daemon::machines::forward::require_online(state, &peer).await {
+        return json!({"ok": false, "error": e.message, "code": e.code});
+    }
     let client = match crate::daemon::machines::client_for(state, &peer).await {
         Ok(c) => c,
         Err(e) => {
@@ -310,6 +316,7 @@ pub(crate) async fn spawn_chat_or_forward(
             if let Some(obj) = result.as_object_mut() {
                 obj.insert("machine".to_string(), json!(peer.label));
             }
+            super::remote_end::note_started(&result, caller_session_id);
             result
         }
         Err(e) => {
@@ -461,10 +468,10 @@ mod tests {
         assert!(err.contains("done_when") && !err.contains("unreachable"), "planned as a sub, checked before dialling: {err}");
         let plain = SubchatArgs { plain: Some(true), ..Default::default() };
         let r = spawn_as(&state, "main", dir.path(), &plain, false, Some("Mac"), None, "hello").await;
-        assert!(r["error"].as_str().unwrap().contains("unreachable"), "plain went to the machine: {r:?}");
+        assert!(r["error"].as_str().unwrap().contains("Mac is offline"), "plain went to the machine: {r:?}");
         caller_in(&state, "off", dir.path());
         let r = spawn_as(&state, "off", dir.path(), &SubchatArgs::default(), false, Some("Mac"), None, "hello").await;
-        assert!(r["error"].as_str().unwrap().contains("unreachable"), "mode off: the plain forward: {r:?}");
+        assert!(r["error"].as_str().unwrap().contains("Mac is offline"), "mode off: the plain forward: {r:?}");
     }
 
     /// A sub's spawn goes the sibling way (`subchats::sibling_spawn`), which needs a
@@ -754,6 +761,9 @@ mod tests {
             icon: None,
         });
         state.registry.upsert_interactive("sess-fwd", std::path::Path::new("."), "proj-x", "2026-11-04T00:00:00Z");
+        // A linked, idle machine: online with no chat, which a spawn must reach.
+        state.mirror.set_instances("peer-id", "Mac Mini", vec![]);
+        state.mirror.set_online("peer-id", true);
         (state, server)
     }
 

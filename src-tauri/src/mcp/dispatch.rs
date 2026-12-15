@@ -244,6 +244,16 @@ fn session_tools(ctx: &Ctx, name: &str) -> Option<Value> {
             // `Some` fallback so a daemon `ok:false` (a sub is told to use
             // finish_subchat) reaches the model as an error instead of being
             // swallowed by the fixed success text.
+            // A named `session_id` ends that chat (one this chat started on another machine)
+            // right away, instead of this one at turn end.
+            if let Some(target) = ctx.args.get("session_id").and_then(|s| s.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                return Some(ctx.relay(
+                    "/sessions/close-confirm",
+                    json!({ "session_id": ctx.session_id, "target_session_id": target }),
+                    Some("close_session refused"),
+                    Some("that chat was ended on its machine"),
+                ));
+            }
             Some(ctx.relay(
                 "/sessions/close-confirm",
                 json!({ "session_id": ctx.session_id }),

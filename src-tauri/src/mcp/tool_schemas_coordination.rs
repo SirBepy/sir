@@ -131,11 +131,11 @@ pub fn coordination_schemas() -> Vec<Value> {
     vec![
         json!({
             "name": TOOL_LIST_PEERS,
-            "description": "Lists other Claude Conductor sessions currently active in this same project (repo), with their busy/awaiting state; finished subs are not listed. Call it when Joe asked you to talk to another chat, or when you share one checkout with other running sessions and are about to edit or commit a file one of them may be editing (their commit can sweep your uncommitted edits into it). Working in your own git worktree needs no such check. A peer with `busy: false` and `awaiting: null` is genuinely idle right now - trust that instead of broadcasting a \"are you working on this?\" check.",
+            "description": "Lists other Claude Conductor sessions currently active in this same project (repo), with their busy/awaiting state; finished subs are not listed. Call it when Joe asked you to talk to another chat, or when you share one checkout with other running sessions and are about to edit or commit a file one of them may be editing (their commit can sweep your uncommitted edits into it). Working in your own git worktree needs no such check. A peer with `busy: false` and `awaiting: null` is genuinely idle right now - trust that instead of broadcasting a \"are you working on this?\" check. `peers` lists CHATS, never machines: when the user has paired machines (a Mac, say) the reply also carries `machines`, every paired machine whether or not it has a chat, each with `label`, `machine_id`, `online` (the live link to it), `chats` (how many it has open) and `they_can_drive_here` (that machine may act on chats of THIS one). A machine with `chats: 0` and `online: true` is on and idle, not off: start a chat on it with spawn_chat's `machine` (its `label` or `machine_id`) and end that chat later with close_session's `session_id`. Never conclude a machine is off or missing because `peers` shows nothing on it; only `online: false` means that.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "scope": {"type": "string", "description": "Widen the listing past this project. Omit for today's default (just this project, here). \"all\" lists every session across every one of the user's paired machines too - use it when the user asks what's running anywhere, or which machine something is on. \"machine:<label>\" (a label from an \"all\" listing) narrows to just that one machine."}
+                    "scope": {"type": "string", "description": "Widen the listing past this project. Omit for today's default (just this project, here). \"all\" lists every session across every one of the user's paired machines too - use it when the user asks what's running anywhere, or which machine something is on. \"machine:<label>\" (a label from `machines`) narrows to just that one machine."}
                 }
             }
         }),
@@ -248,6 +248,21 @@ mod tests {
         assert!(peers.contains("Working in your own git worktree needs no such check"), "{peers}");
         assert!(!peers.contains("call post_message before proceeding"), "{peers}");
         assert!(!said(TOOL_READ_MESSAGES).contains("before editing or committing"));
+    }
+
+    /// A model once read an empty `peers` as "the Mac is off". The description now names the
+    /// `machines` list, says an idle online machine is on, and points at the spawn and close tools.
+    #[test]
+    fn list_peers_says_machines_are_listed_even_with_no_chat() {
+        let all = coordination_schemas();
+        let d = all.iter().find(|t| t["name"] == TOOL_LIST_PEERS).unwrap()["description"].as_str().unwrap().to_string();
+        for needle in ["`machines`", "whether or not it has a chat", "`online: true` is on and idle, not off", "spawn_chat", "close_session"] {
+            assert!(d.contains(needle), "missing {needle:?}: {d}");
+        }
+        let workflow = crate::mcp::tool_schemas_workflow::workflow_schemas();
+        let spawn = workflow.iter().find(|t| t["name"] == "spawn_chat").unwrap();
+        let machine = spawn["inputSchema"]["properties"]["machine"]["description"].as_str().unwrap();
+        assert!(machine.contains("`machines` list of list_peers") && machine.contains("is offline"), "{machine}");
     }
 
     // A `call` reads as handled to Joe, so a declined or skipped request sent as one

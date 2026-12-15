@@ -37,6 +37,10 @@ pub(super) struct SessionEndPayload {
 #[derive(Deserialize, Debug, Default)]
 pub(super) struct CloseConfirmPayload {
     pub session_id: String,
+    /// A chat this one started on another machine (`spawn_chat` with `machine`) to end
+    /// instead of this one. Absent: the caller itself is closed, as always.
+    #[serde(default)]
+    pub target_session_id: Option<String>,
 }
 
 /// What a sub is told when it calls `close_session`.
@@ -58,6 +62,14 @@ pub(super) async fn on_close_confirm(
     );
     // todo 824 remaining 1: reachable only via the MCP `close_session` tool.
     super::mark_mcp_tool_used(&ctx, &payload.session_id);
+    // Naming another chat ends THAT one, on its own machine; a sub still cannot close anything.
+    if let Some(target) = payload.target_session_id.as_deref().map(str::trim).filter(|t| !t.is_empty() && *t != payload.session_id) {
+        if ctx.state.registry.get(&payload.session_id).is_some_and(|i| crate::daemon::subchats::is_sub(&i)) {
+            return (StatusCode::OK, Json(json!({"ok": false, "error": SUB_CLOSE_REFUSAL})));
+        }
+        let body = crate::daemon::methods::spawn_chat::end_remote_chat(&ctx.state, &payload.session_id, target).await;
+        return (StatusCode::OK, Json(body));
+    }
     // Every chat is told by the global rules to end itself with `close_session`
     // when its job is done, so a sub reaches here by habit; only `finish_subchat`
     // ends one, and it keeps the row.
@@ -268,7 +280,7 @@ mod tests {
     }
 
     async fn close_confirm(ctx: &Arc<HookCtx>, session: &str) -> serde_json::Value {
-        let payload = CloseConfirmPayload { session_id: session.to_string() };
+        let payload = CloseConfirmPayload { session_id: session.to_string(), target_session_id: None };
         let resp = on_close_confirm(AxState(ctx.clone()), Json(payload)).await.into_response();
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()

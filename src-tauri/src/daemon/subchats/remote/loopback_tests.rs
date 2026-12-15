@@ -246,7 +246,7 @@ async fn a_host_that_cannot_be_reached_leaves_no_record_to_hold_a_slot_or_a_name
     for (name, writes) in [("port", true), ("look", false)] {
         let reply = spawn(&rig, name, &job(writes)).await;
         assert_eq!(reply["ok"], false);
-        assert!(reply["error"].as_str().unwrap().contains("unreachable"), "{reply}");
+        assert!(reply["error"].as_str().unwrap().contains("Mac is offline"), "{reply}");
         assert!(records::all().is_empty(), "{name}: nothing is counted or named");
     }
     rig.stop();
@@ -320,6 +320,10 @@ async fn spawn_against_a_host_that_dies_after_the_have_call(stop_listening: bool
         added_at: 0,
         icon: None,
     });
+    // The link is up: the fake host speaks only the two calls above, so an offline mark would
+    // send a health probe it cannot answer and the spawn would be refused before either call.
+    home.mirror.set_instances("mac-id", "Mac", vec![]);
+    home.mirror.set_online("mac-id", true);
     home.registry.upsert_interactive("home-main", &pair.home, "proj", "2026-11-15T00:00:00Z");
     crate::sessions::chat_config::set_subchats_on("home-main", true);
     let cwd = pair.home.to_string_lossy().into_owned();

@@ -35,11 +35,55 @@ fn parse_scope(raw: Option<&str>) -> PeerScope {
 /// `scope` widens this to every machine (see `parse_scope`).
 pub(crate) fn list_peers(state: &Arc<DaemonState>, session_id: &str, scope: Option<&str>) -> Result<Value, String> {
     let project_id = super::caller_project(state, session_id)?;
-    match parse_scope(scope) {
-        PeerScope::Project => list_peers_project(state, session_id, &project_id),
-        PeerScope::All => Ok(json!({"peers": list_peers_all(state, session_id)})),
-        PeerScope::Machine(label) => list_peers_machine(state, session_id, &label),
+    let mut reply = match parse_scope(scope) {
+        PeerScope::Project => list_peers_project(state, session_id, &project_id)?,
+        PeerScope::All => json!({"peers": list_peers_all(state, session_id)}),
+        PeerScope::Machine(label) => list_peers_machine(state, session_id, &label)?,
+    };
+    // `peers` lists CHATS, so a paired machine with no open chat is absent from it. The
+    // machines are listed beside it on every scope, so an idle one is never taken for off.
+    if let Some(machines) = paired_machines(state) {
+        reply["machines"] = machines;
     }
+    Ok(reply)
+}
+
+/// Every paired machine, whether or not it has a chat: `label` and `machine_id` (what
+/// `spawn_chat`'s `machine` takes), `online` from the live peer link, how many chats it has
+/// open here (`chats`), and `they_can_drive_here`, this machine's "Can drive chats" switch for
+/// it. That switch is about the OTHER machine acting on THIS one's chats; a chat the caller
+/// starts on a machine is the caller's to drive there whatever that machine's own switch says
+/// about other chats. `None` when nothing is paired, so a single-machine reply is unchanged.
+fn paired_machines(state: &Arc<DaemonState>) -> Option<Value> {
+    let registry = state.machines.get()?;
+    let peers = registry.peers();
+    if peers.is_empty() {
+        return None;
+    }
+    let mut machines = vec![json!({
+        "label": self_label(state),
+        "machine_id": registry.self_machine().map(|m| m.machine_id),
+        "this_machine": true,
+        "online": true,
+    })];
+    for peer in peers {
+        let chats = state
+            .mirror
+            .instances()
+            .iter()
+            .filter(|i| visible_for_peers(i) && i.machine.as_ref().is_some_and(|m| m.id == peer.machine_id))
+            .count();
+        machines.push(json!({
+            "label": peer.label,
+            "machine_id": peer.machine_id,
+            "os": peer.os,
+            "this_machine": false,
+            "online": state.mirror.is_online(&peer.machine_id),
+            "chats": chats,
+            "they_can_drive_here": registry.can_drive(&peer.machine_id),
+        }));
+    }
+    Some(json!(machines))
 }
 
 /// Today's exact behaviour (byte-identical to before `scope` existed): only
@@ -439,6 +483,79 @@ mod tests {
         let v = list_peers(&state, "s1", Some("machine:mac mini")).unwrap();
         let ids: Vec<&str> = v["peers"].as_array().unwrap().iter().map(|p| p["session_id"].as_str().unwrap()).collect();
         assert_eq!(ids, vec!["m1"], "must be ONLY Mac Mini's row, not s2's local one");
+    }
+
+    fn pair(state: &Arc<DaemonState>, id: &str, label: &str) {
+        state.machines.get().unwrap().upsert_peer(crate::daemon::machines::registry::PeerMachine {
+            machine_id: id.into(),
+            label: label.into(),
+            os: "macos".into(),
+            iroh_id: None,
+            direct_url: None,
+            token: "tok".into(),
+            reverse_device_id: None,
+            added_at: 0,
+            icon: None,
+        });
+    }
+
+    fn state_with_caller() -> Arc<DaemonState> {
+        let state = test_state();
+        state.init_machines(tempfile::tempdir().unwrap().path().to_path_buf());
+        state.machines.get().unwrap().ensure_self();
+        state.machines.get().unwrap().set_label("Main_Desktop");
+        state.registry.upsert_interactive("s1", std::path::Path::new("."), "proj-1", "2026-12-16T00:00:00Z");
+        state
+    }
+
+    /// The reported bug: a paired Mac that is on but has no chat showed up nowhere, so a
+    /// chat concluded it was off. It is listed, online, with no chats, under every scope.
+    #[test]
+    fn an_idle_online_paired_machine_is_listed_with_no_chats_under_every_scope() {
+        let state = state_with_caller();
+        pair(&state, "mac-id", "Mac Mini");
+        state.mirror.set_instances("mac-id", "Mac Mini", vec![]);
+        state.mirror.set_online("mac-id", true);
+
+        for scope in [None, Some("all"), Some("machine:Mac Mini")] {
+            let v = list_peers(&state, "s1", scope).unwrap();
+            let machines = v["machines"].as_array().unwrap_or_else(|| panic!("no machines under {scope:?}: {v}"));
+            let mac = machines.iter().find(|m| m["label"] == "Mac Mini").unwrap();
+            assert_eq!(mac["online"], true, "{scope:?}");
+            assert_eq!(mac["chats"], 0, "{scope:?}");
+            assert_eq!(mac["machine_id"], "mac-id");
+            assert_eq!(mac["they_can_drive_here"], true);
+            let me = machines.iter().find(|m| m["this_machine"] == true).unwrap();
+            assert_eq!(me["label"], "Main_Desktop");
+        }
+    }
+
+    #[test]
+    fn an_offline_paired_machine_is_listed_as_offline_and_a_view_only_one_says_so() {
+        let state = state_with_caller();
+        pair(&state, "mac-id", "Mac Mini");
+        state.machines.get().unwrap().set_can_drive("mac-id", false);
+        state.mirror.set_instances("mac-id", "Mac Mini", vec![mirrored_instance("m1")]);
+        state.mirror.set_online("mac-id", false);
+        // A peer whose link never came up has no mirror entry at all.
+        pair(&state, "pi-id", "Pi");
+
+        let v = list_peers(&state, "s1", None).unwrap();
+        let machines = v["machines"].as_array().unwrap();
+        let mac = machines.iter().find(|m| m["label"] == "Mac Mini").unwrap();
+        assert_eq!((mac["online"].clone(), mac["chats"].clone(), mac["they_can_drive_here"].clone()), (json!(false), json!(1), json!(false)));
+        let pi = machines.iter().find(|m| m["label"] == "Pi").unwrap();
+        assert_eq!(pi["online"], false);
+    }
+
+    #[test]
+    fn a_daemon_with_nothing_paired_lists_no_machines_so_its_reply_is_unchanged() {
+        let state = state_with_caller();
+        let v = list_peers(&state, "s1", None).unwrap();
+        assert!(v.get("machines").is_none(), "{v}");
+        let bare = test_state();
+        bare.registry.upsert_interactive("s1", std::path::Path::new("."), "proj-1", "2026-12-16T00:00:00Z");
+        assert!(list_peers(&bare, "s1", None).unwrap().get("machines").is_none());
     }
 
     #[test]

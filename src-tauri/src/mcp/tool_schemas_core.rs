@@ -130,10 +130,12 @@ pub fn core_schemas() -> Vec<Value> {
         }),
         json!({
             "name": TOOL_CLOSE,
-            "description": "End this chat. Call it once, when the task is fully done and nothing is pending for Joe (after the save step), or when Joe tells you to close. The session ends when the turn completes, so end the turn right after the call. A sub cannot call it: a sub ends with finish_subchat. A main chat with running subs is held: Joe is asked on a card, and the call answers that the chat is not closed yet.",
+            "description": "End this chat. Call it once, when the task is fully done and nothing is pending for Joe (after the save step), or when Joe tells you to close. The session ends when the turn completes, so end the turn right after the call. A sub cannot call it: a sub ends with finish_subchat. A main chat with running subs is held: Joe is asked on a card, and the call answers that the chat is not closed yet. With `session_id` it ends THAT chat instead, right away: only one you started on another of Joe's machines with spawn_chat's `machine` (this chat keeps going). It is refused for any other chat, and a main chat is never deleted there: it is put away or held for Joe, and the call says so. An offline machine is answered \"<label> is offline\".",
             "inputSchema": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                    "session_id": {"type": "string", "description": "Optional: the session_id spawn_chat returned for a chat you started on another machine. Omit to end this chat."}
+                }
             }
         }),
     ]

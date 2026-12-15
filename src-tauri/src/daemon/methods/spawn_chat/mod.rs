@@ -30,9 +30,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 mod forward;
+mod remote_end;
 mod route;
 mod todo;
 pub(crate) use forward::{resolve_machine, spawn_chat_or_forward};
+pub(crate) use remote_end::end_remote_chat;
 pub(crate) use route::{plain_kind, route_plain};
 pub use todo::register_todo_chat_rpc;
 

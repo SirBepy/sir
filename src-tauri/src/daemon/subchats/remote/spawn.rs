@@ -133,6 +133,8 @@ async fn run(state: &Arc<DaemonState>, peer: &PeerMachine, req: &Request<'_>, fo
             return Err(refused.text.into());
         }
     }
+    // The same ask-before-refusing as a plain `spawn_chat` to a machine: "<label> is offline".
+    crate::daemon::machines::forward::require_online(state, peer).await.map_err(|e| e.message)?;
     let client = client_for(state, peer).await.map_err(|e| unreachable_text(&peer.label, &e))?;
 
     // A writing sub's have-negotiation doubles as the preflight; a reader makes the
