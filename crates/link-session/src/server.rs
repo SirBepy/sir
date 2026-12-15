@@ -246,6 +246,22 @@ impl<C: Carrier, U: Upstream, E: Entropy> Server<C, U, E> {
         progress
     }
 
+    /// Ends everything: closes every connection with `reason` and drops every session,
+    /// closing the PC-side socket of each of its streams. Unlike a lost connection, which
+    /// leaves its sessions in grace for a resume, nothing is kept: the PC no longer
+    /// serves the link.
+    pub fn shutdown(&mut self, reason: CloseReason, now: Millis) {
+        let ids: Vec<ConnId> = self.conns.keys().copied().collect();
+        for id in ids {
+            self.close_conn(id, reason, now);
+        }
+        for (_, mut s) in std::mem::take(&mut self.sessions) {
+            for pipe in s.streams.values_mut() {
+                pipe.sock.close();
+            }
+        }
+    }
+
     /// Forgets connections that are gone and detaches their sessions.
     fn drop_closed(&mut self, now: Millis) -> bool {
         let gone: Vec<ConnId> = self

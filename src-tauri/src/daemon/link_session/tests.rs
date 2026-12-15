@@ -95,7 +95,11 @@ async fn daemon_on(port: u16, upstream: Arc<Upstream>, cfg: ServerConfig, enable
     let addr = server.addr();
     let flag = Arc::new(AtomicBool::new(enabled));
     let gate_flag = flag.clone();
-    let gate = SessionGate::new(move || gate_flag.load(Ordering::SeqCst), Host::start_with(port, cfg));
+    let host_flag = flag.clone();
+    let gate = SessionGate::new(
+        move || gate_flag.load(Ordering::SeqCst),
+        Host::start_with(port, cfg, move || host_flag.load(Ordering::SeqCst)),
+    );
     tokio::spawn(accept_loop_gated(server.clone(), port, Limits::default(), gate));
     Daemon { addr, enabled: flag, upstream, _server: server }
 }
@@ -392,4 +396,50 @@ async fn grace_expiry_closes_tcp() {
     }
     let closed_at = d.upstream.eofs.lock().unwrap()[0];
     assert!(closed_at.duration_since(dropped) >= Duration::from_millis(800), "closed no earlier than the 1 s grace");
+}
+
+/// Turning the Setting off while a phone is attached closes its connection with
+/// `session_disabled` and drops its session at once: the PC's TCP socket to the loopback
+/// server closes within a second (no grace wait), and the phone's old token is refused.
+#[tokio::test]
+async fn turning_the_setting_off_closes_attached_connections_and_their_sockets() {
+    let d = daemon(true).await;
+    let ep = client_endpoint().await;
+    let mut phone = Phone::new(&ep).await;
+    phone.attach(&d.addr, false).await;
+    let sock = MemSocket::new();
+    let now = phone.now();
+    phone.client.open_stream(StreamKind::Req, sock.clone(), now).unwrap();
+    sock.push_input(b"hello ");
+    let up = d.upstream.clone();
+    phone.until("the stream reached the loopback server", |_| up.received.lock().unwrap().len() == 6).await;
+    assert!(d.upstream.eofs.lock().unwrap().is_empty());
+
+    let conn = phone.conn.clone().expect("a connection");
+    d.enabled.store(false, Ordering::SeqCst);
+    let turned_off = Instant::now();
+
+    match tokio::time::timeout(WAIT, conn.closed()).await.expect("the attached connection is closed") {
+        ConnectionError::ApplicationClosed(ac) => {
+            assert_eq!(u64::from(ac.error_code), CODE_SESSION_DISABLED as u64);
+        }
+        other => panic!("expected an application close, got {other:?}"),
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while d.upstream.eofs.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the TCP socket stayed open after the Setting went off");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let closed_at = d.upstream.eofs.lock().unwrap()[0];
+    assert!(closed_at.duration_since(turned_off) < Duration::from_secs(3), "closed within a few seconds, not the grace");
+
+    // The session is gone, not parked for a resume: with the Setting back on the old
+    // session id is refused as unknown.
+    d.enabled.store(true, Ordering::SeqCst);
+    phone.until("Detached", |p| p.client.state() == ClientState::Idle).await;
+    phone.events.clear();
+    phone.dial(&d.addr).await;
+    phone
+        .until("the dropped session is refused", |p| p.events.contains(&ClientEvent::Refused(RefuseReason::Unknown)))
+        .await;
 }

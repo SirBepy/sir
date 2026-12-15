@@ -272,9 +272,10 @@ pub fn spawn(app_data: PathBuf, settings: crate::daemon::settings_cache::Setting
     let handle = tunnel.clone();
     tokio::spawn(async move {
         let target_port = resolve_port();
+        let host_settings = settings.clone();
         let gate = SessionGate::new(
             move || settings.phone_link_session(),
-            crate::daemon::link_session::Host::start(target_port),
+            crate::daemon::link_session::Host::start(target_port, move || host_settings.phone_link_session()),
         );
         let mut announced_off = false;
         loop {

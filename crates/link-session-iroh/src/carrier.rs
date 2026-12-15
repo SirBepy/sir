@@ -56,6 +56,9 @@ fn close_code(reason: CloseReason) -> u32 {
         CloseReason::Refused => CODE_REFUSED,
         CloseReason::Timeout => CODE_TIMEOUT,
         CloseReason::Protocol => CODE_PROTOCOL,
+        // The same code a refused-at-accept `/1` connection gets, so the phone takes both
+        // as "serve me on /0" and remembers it.
+        CloseReason::Disabled => CODE_SESSION_DISABLED,
     }
 }
 

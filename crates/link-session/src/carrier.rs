@@ -34,6 +34,9 @@ pub enum CloseReason {
     Timeout,
     /// The peer sent something the protocol forbids.
     Protocol,
+    /// The PC turned the session link off while this connection was attached
+    /// ([`Server::shutdown`](crate::server::Server::shutdown)).
+    Disabled,
 }
 
 /// One live connection. Dropping it ends the connection.

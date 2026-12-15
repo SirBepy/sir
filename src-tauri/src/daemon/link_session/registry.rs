@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ::link_session::carrier::Entropy;
+use ::link_session::carrier::{CloseReason, Entropy};
 use ::link_session::server::{Server, ServerConfig};
 use ::link_session_iroh::{IrohCarrier, CODE_NO_CONTROL};
 use iroh::endpoint::Connection;
@@ -21,6 +21,11 @@ use super::splice::TcpUpstream;
 const TICK: Duration = Duration::from_millis(25);
 /// Polls per wake before the driver yields to other tasks.
 const POLLS_PER_TURN: usize = 64;
+/// How often the driver re-reads the kill switch while it holds a connection or session.
+const ENABLED_CHECK_MS: u64 = 250;
+
+/// The Settings kill switch (`phone_link_session`), read live.
+type Enabled = Box<dyn Fn() -> bool + Send>;
 
 /// OS randomness for tokens and session ids (design 3.4: the token is a capability).
 struct OsEntropy;
@@ -40,16 +45,18 @@ pub struct Host {
 
 impl Host {
     /// Starts the driver. Needs a tokio runtime. `target_port` is the remote server's
-    /// loopback port (always 27183 in production; tests pass an ephemeral one).
-    pub fn start(target_port: u16) -> Arc<Host> {
-        Self::start_with(target_port, ServerConfig::default())
+    /// loopback port (always 27183 in production; tests pass an ephemeral one). `enabled`
+    /// is the kill switch: the accept path refuses a new `/1` connection while it is off,
+    /// and the driver ends every connection and session it already holds once it turns off.
+    pub fn start(target_port: u16, enabled: impl Fn() -> bool + Send + 'static) -> Arc<Host> {
+        Self::start_with(target_port, ServerConfig::default(), enabled)
     }
 
-    pub fn start_with(target_port: u16, cfg: ServerConfig) -> Arc<Host> {
+    pub fn start_with(target_port: u16, cfg: ServerConfig, enabled: impl Fn() -> bool + Send + 'static) -> Arc<Host> {
         let (tx, rx) = mpsc::unbounded_channel();
         let wake = Arc::new(Notify::new());
         let server = Server::new(cfg, TcpUpstream::new(target_port, wake.clone()), OsEntropy);
-        tokio::spawn(drive(server, rx, wake.clone()));
+        tokio::spawn(drive(server, rx, wake.clone(), Box::new(enabled)));
         Arc::new(Host { tx, wake })
     }
 
@@ -70,9 +77,10 @@ impl Host {
     }
 }
 
-async fn drive(mut server: Engine, mut rx: mpsc::UnboundedReceiver<IrohCarrier>, wake: Arc<Notify>) {
+async fn drive(mut server: Engine, mut rx: mpsc::UnboundedReceiver<IrohCarrier>, wake: Arc<Notify>, enabled: Enabled) {
     let t0 = Instant::now();
     let now = || t0.elapsed().as_millis() as u64;
+    let mut checked_at = 0;
     loop {
         let busy = server.connection_count() > 0 || server.session_count() > 0;
         tokio::select! {
@@ -88,6 +96,23 @@ async fn drive(mut server: Engine, mut rx: mpsc::UnboundedReceiver<IrohCarrier>,
         }
         while let Ok(c) = rx.try_recv() {
             server.add_connection(c, now());
+        }
+        // The accept path reads the switch once per connection; a connection or session
+        // already here must not outlive it. Only read while something is held: with
+        // nothing held the driver sleeps, and the next accept reads the switch itself.
+        if server.connection_count() > 0 || server.session_count() > 0 {
+            let t = now();
+            if t.saturating_sub(checked_at) >= ENABLED_CHECK_MS {
+                checked_at = t;
+                if !enabled() {
+                    log::info!(
+                        "link session: phone_link_session turned off, closing {} connection(s) and {} session(s)",
+                        server.connection_count(),
+                        server.session_count()
+                    );
+                    server.shutdown(CloseReason::Disabled, t);
+                }
+            }
         }
         for _ in 0..POLLS_PER_TURN {
             if !server.poll(now()) {
