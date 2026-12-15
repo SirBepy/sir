@@ -81,7 +81,9 @@ export async function pollRemoteAuqChange(sessionId: string | undefined, promptI
  *  the poll does not adopt an older daemon copy right after. */
 export async function lateAuqDraft(sessionId: string | undefined, promptId: string, localSavedAt: string | null): Promise<QuestionDraft | null> {
   const remote = await fetchRemoteAuqDraftMeta(sessionId, promptId, true);
-  if (!remote || localPushPending()) return null;
+  // Not skipped for a pending push, unlike the live poll: a tap made before this landed is
+  // exactly when the PC's earlier answers are at risk, and the card merges them in.
+  if (!remote) return null;
   daemonCopy = { promptId, json: JSON.stringify(serializeQuestionDraft(remote.draft)), updatedAt: remote.updatedAt };
   return localSavedAt !== null && remote.updatedAt <= localSavedAt ? null : remote.draft;
 }

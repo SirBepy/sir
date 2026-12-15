@@ -88,6 +88,21 @@ describe("phone prompt feed", () => {
     expect(cb.onResolved).toHaveBeenCalledWith("replayed", true);
   });
 
+  it("a card replayed while the snapshot is in flight is not dismissed by it", async () => {
+    let answerList;
+    const list = vi.fn(() => new Promise((r) => { answerList = r; }));
+    const cb = { onQuestion: vi.fn(), onPermission: vi.fn(), onSecret: vi.fn(), onResolved: vi.fn() };
+    const known = ["old"];
+    const feed = startPromptFeed({ list, listen: async () => {}, cb, known: () => known });
+    const ticking = feed.tick();
+    // A chat open raises its card now, after the request left and with no frame to show for it.
+    known.push("replayed");
+    answerList([]);
+    await ticking;
+    expect(cb.onResolved).toHaveBeenCalledTimes(1);
+    expect(cb.onResolved).toHaveBeenCalledWith("old", true);
+  });
+
   it("a card both announced and known resolves once, not twice", async () => {
     const list = vi.fn(async () => []);
     const cb = { onQuestion: vi.fn(), onPermission: vi.fn(), onSecret: vi.fn(), onResolved: vi.fn() };

@@ -50,7 +50,6 @@ describe("composer reply strip", () => {
     composer.setReply(target());
     root.querySelector(".composer-reply-x").click();
     expect(strip(root).hidden).toBe(true);
-    expect(composer.getReply()).toBeNull();
     typeInto(textarea, "no reply");
     pressEnter(textarea);
     expect(texts(onSend.mock.calls[0][0])).toEqual(["no reply"]);
@@ -66,7 +65,6 @@ describe("composer reply strip", () => {
     await vi.waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
     expect(texts(onSend.mock.calls[0][0])).toEqual(["> Re: Stuck on auth\n\npaste it in settings"]);
     expect(strip(root).hidden).toBe(true);
-    expect(composer.getReply()).toBeNull();
   });
 
   it("sends a reply aimed at a sub through that sub only: this chat's onSend and held queue never see it", async () => {
@@ -98,7 +96,7 @@ describe("composer reply strip", () => {
     pressEnter(textarea);
     await vi.waitFor(() => expect(textarea.value).toBe("try again"));
     expect(strip(root).hidden).toBe(false);
-    expect(composer.getReply()?.key).toBe("k1");
+    expect(composer.hasSubReply()).toBe(true);
     expect(onSent).not.toHaveBeenCalled();
   });
 
@@ -111,7 +109,7 @@ describe("composer reply strip", () => {
     pressEnter(textarea);
     await vi.waitFor(() => expect(textarea.value).toBe("retry me"));
     expect(strip(root).hidden).toBe(false);
-    expect(composer.getReply()?.lead).toBe("> Re: Stuck on auth");
+    expect(root.querySelector(".composer-reply-v").textContent).toBe("Stuck on auth");
   });
 
   it("stages a reply that stays in this chat with its lead while the chat is busy", async () => {
@@ -137,7 +135,7 @@ describe("composer reply strip", () => {
     await Promise.resolve();
     expect(onSend).not.toHaveBeenCalled();
     expect(sendTo).not.toHaveBeenCalled();
-    expect(composer.getReply()).not.toBeNull();
+    expect(composer.hasSubReply()).toBe(true);
   });
 
   it("does not revive a reply that was already sent when a later, unrelated send fails", async () => {
@@ -153,7 +151,6 @@ describe("composer reply strip", () => {
     pressEnter(textarea);
     await vi.waitFor(() => expect(textarea.value).toBe("second"));
     expect(strip(root).hidden).toBe(true);
-    expect(composer.getReply()).toBeNull();
     expect(onSent).toHaveBeenCalledTimes(1);
   });
 
@@ -163,7 +160,7 @@ describe("composer reply strip", () => {
     typeInto(textarea, "later");
     composer.openSchedule(document.body);
     expect(document.querySelector(".schedule-picker-popover")).toBeNull();
-    expect(composer.getReply()).not.toBeNull();
+    expect(composer.hasSubReply()).toBe(true);
     // Without the sub reply the same call opens the picker.
     composer.setReply(null);
     composer.openSchedule(document.body);
@@ -177,7 +174,53 @@ describe("composer reply strip", () => {
     pressEnter(textarea);
     await vi.waitFor(() => expect(textarea.value).toBe(""));
     expect(strip(root).hidden).toBe(false);
-    expect(composer.getReply()?.key).toBe("k1");
+    expect(root.querySelector(".composer-reply-v").textContent).toBe("Stuck on auth");
+  });
+
+  it("does not answer the row, or clear the strip, when Enter is pressed on an empty box with held messages queued", async () => {
+    const flushHeldWithDraft = vi.fn(async () => true);
+    const onSent = vi.fn();
+    const { composer, root, textarea } = await mountComposer({ hasHeld: () => true, flushHeldWithDraft });
+    composer.setReply(target({ onSent }));
+    pressEnter(textarea);
+    await Promise.resolve();
+    expect(flushHeldWithDraft).not.toHaveBeenCalled();
+    expect(onSent).not.toHaveBeenCalled();
+    expect(strip(root).hidden).toBe(false);
+  });
+
+  it("keeps the strip when a scheduled-message edit is cancelled, and a later failed send does not bring back an old one", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onSend = vi.fn(async () => { throw new Error("daemon down"); });
+    const { composer, root, textarea } = await mountComposer({ onSend });
+    composer.beginScheduledEdit("old text", { label: "9:00", onSave: vi.fn(async () => {}) });
+    composer.setReply(target());
+    root.querySelector(".composer-edit-cancel").click();
+    expect(textarea.value).toBe("");
+    expect(strip(root).hidden).toBe(false);
+    // Dropping the strip by hand, then a failed unrelated send: nothing old comes back.
+    root.querySelector(".composer-reply-x").click();
+    typeInto(textarea, "unrelated");
+    pressEnter(textarea);
+    await vi.waitFor(() => expect(textarea.value).toBe("unrelated"));
+    expect(strip(root).hidden).toBe(true);
+  });
+
+  it("answers the row and leaves no stale strip when the draft is parked on the held list", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onSend = vi.fn(async () => { throw new Error("daemon down"); });
+    const onSent = vi.fn();
+    const { composer, root, textarea } = await mountComposer({ onSend });
+    composer.setReply(target({ onSent }));
+    typeInto(textarea, "parked");
+    composer.clearComposer(true, true);
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(strip(root).hidden).toBe(true);
+    // A later failed send must not revive the parked draft's strip.
+    typeInto(textarea, "later");
+    pressEnter(textarea);
+    await vi.waitFor(() => expect(textarea.value).toBe("later"));
+    expect(strip(root).hidden).toBe(true);
   });
 
   it("drops the strip with the draft when the composer is cleared", async () => {

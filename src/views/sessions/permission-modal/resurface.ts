@@ -157,7 +157,9 @@ export function surfaceParkedPrompt(pending: PendingPrompt, reopened = false): v
 
 function surfacePending(pending: PendingPrompt, reopened = false): void {
   if (pending.kind === "question") {
-    void showQuestionCard(pending.payload, pending.draft, { reopened });
+    // A replayed or next-in-line card waits for Joe's typing like a fresh one; a reopen is
+    // his own click on it, so it opens at once.
+    void showQuestionCard(pending.payload, pending.draft, { reopened, deferWhileTyping: !reopened });
     return;
   }
   // Never auto-answerable (only Joe can supply the value) - no auto-accept /

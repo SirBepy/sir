@@ -406,6 +406,8 @@ describe("HeldMessages - sendNow claims the daemon list before interrupting", ()
     expect(send).not.toHaveBeenCalled();
     expect(held.itemsForActive().map((i) => i.blocks)).toEqual([textBlocks("typed draft")]);
     expect(attach.clearComposer).toHaveBeenCalledTimes(1);
+    // Parked, not sent: the composer must not keep the reply strip for a failed send to bring back.
+    expect(attach.clearComposer).toHaveBeenCalledWith(true, true);
   });
 
   it("still interrupts when the daemon reports nothing injected", async () => {
@@ -882,6 +884,51 @@ describe("HeldMessages - a message only the page holds survives a reload", () =>
     expect(await afterReload(attach, "sess-B")).toEqual([textBlocks("not yet")]);
     state.busy = false;
     await run;
+  });
+
+  it.each([
+    ["Send now", {}],
+    ["the rescue", { onlyIfStalled: true }],
+  ])("keeps what %s's claim took off the PC while the run waits out the turn", async (_who, opts) => {
+    addHeldMessage.mockResolvedValue({ id: 41, updated_at: "t" });
+    clearHeldMessages.mockResolvedValue({ updated_at: "t", removed_ids: [41], injected_ids: [] });
+    // A controller left running by the test before writes its list to storage when its
+    // run settles; let that land before this test's own writes, or it replaces them.
+    await new Promise((r) => setTimeout(r, 50));
+    const { held, attach, interrupt, state } = makeHarness();
+    // The turn takes the interrupt but does not end, so the run is still waiting at the reload.
+    interrupt.mockImplementation(async () => true);
+    held.stage(textBlocks("claimed, not sent"));
+    await held.sync.addsSettled();
+    const run = held.sendNow(opts);
+    await vi.waitFor(() => expect(interrupt).toHaveBeenCalled());
+    await vi.waitFor(() => expect(clearHeldMessages).toHaveBeenCalled());
+
+    expect(await afterReload(attach, "sess-A")).toEqual([textBlocks("claimed, not sent")]);
+    state.busy = false;
+    await run;
+  });
+
+  // What the page saved while an add was still in flight: the item still has its local id, and the
+  // request died with the page, so no failure was ever recorded (nothing marks it `unsynced`).
+  const inFlightAtReload = (text) => localStorage.setItem(
+    "chat-held:v1",
+    JSON.stringify({ "sess-A": [{ id: 100_000_000_000_005, blocks: textBlocks(text) }] }),
+  );
+
+  it("keeps a message whose add was still in flight when the page reloaded", async () => {
+    inFlightAtReload("in flight");
+    const { attach } = makeHarness();
+
+    expect(await afterReload(attach, "sess-A")).toEqual([textBlocks("in flight")]);
+  });
+
+  it("does not duplicate a message whose in-flight add had landed when the page reloaded", async () => {
+    inFlightAtReload("landed");
+    const { attach } = makeHarness();
+    getSessionDrafts.mockResolvedValue({ composer: null, auq: null, held: [{ id: 7, blocks: textBlocks("landed"), updated_at: "t" }], held_updated_at: "t" });
+
+    expect(await afterReload(attach, "sess-A")).toEqual([textBlocks("landed")]);
   });
 
   it("keeps a message whose add never reached the PC", async () => {

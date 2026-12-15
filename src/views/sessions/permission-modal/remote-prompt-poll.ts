@@ -252,6 +252,10 @@ export function startPromptFeed(deps: PromptFeedDeps): PromptFeed {
     async tick(): Promise<void> {
       const startedAt = frames;
       const mine = ++asked;
+      // Read before the request: a prompt raised by a path that bumps no `frames` (a chat
+      // open's replay) while the snapshot is in flight is not in it, and was not known
+      // when it was asked for, so it must not be dismissed as answered elsewhere.
+      const knownAtStart = deps.known ? new Set(deps.known()) : null;
       let prompts: unknown;
       try {
         prompts = await deps.list();
@@ -270,10 +274,10 @@ export function startPromptFeed(deps: PromptFeedDeps): PromptFeed {
       applied = mine;
       const surfaced = new Set(emitted.keys());
       reconcilePendingPrompts(prompts, emitted, deps.cb);
-      if (!deps.known || !Array.isArray(prompts)) return;
+      if (!knownAtStart || !Array.isArray(prompts)) return;
       const open = new Set((prompts as Array<{ id?: unknown }>).map((p) => p?.id));
       // An id in `emitted` was handled by the diff above; this is for the ones it never saw.
-      for (const id of deps.known()) {
+      for (const id of knownAtStart) {
         if (!open.has(id) && !surfaced.has(id)) deps.cb.onResolved(id, true);
       }
     },

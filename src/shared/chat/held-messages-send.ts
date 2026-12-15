@@ -77,7 +77,7 @@ export class HeldMessagesSend {
       if (this.host.activeSid() !== run.sid) return true;
       if (!a.isDraftEmpty()) {
         const draft = a.getDraftBlocks();
-        a.clearComposer();
+        a.clearComposer(true, true);
         if (draft.length > 0) this.host.stageFor(run.sid, draft);
       }
       this.host.clearDeferral();
@@ -175,7 +175,12 @@ export class HeldMessagesSend {
     const injectedItems = new Set(injected);
     this.host.dropDelivered(sid, (i) => injectedItems.has(i));
     const wasHeld = new Set(snapshot);
-    return { emptied: (i) => wasHeld.has(i) || (removedSet.has(i.id) && !run.mergedIn.has(i)), injected: injected.length > 0 };
+    const emptied: HeldFilter = (i) => wasHeld.has(i) || (removedSet.has(i.id) && !run.mergedIn.has(i));
+    // The claim took these off the PC's list while the run waits out the turn. Marked
+    // as held by this page alone, a reload reads them as sent by the PC and drops them;
+    // a re-push (`repushHeld`) lifts the mark again.
+    this.host.sync.keepLocal(this.host.itemsOf(sid).filter(emptied));
+    return { emptied, injected: injected.length > 0 };
   }
 
   /** Wait out an interrupted turn. False when it never ended. */

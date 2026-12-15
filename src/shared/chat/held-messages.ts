@@ -83,8 +83,10 @@ export interface HeldAttach {
   isDraftEmpty: () => boolean;
   isComposing: () => boolean;
   /** `refreshStrip` false when the draft is being sent: the chat reads finished until
-   *  the daemon answers, and a refresh would bring the quick-reply strip back. */
-  clearComposer: (refreshStrip?: boolean) => void;
+   *  the daemon answers, and a refresh would bring the quick-reply strip back.
+   *  `parked` is for a draft that goes onto the held list instead of out: the reply strip
+   *  it carried is spent, not kept for a failed send to hand back. */
+  clearComposer: (refreshStrip?: boolean, parked?: boolean) => void;
   /** Return focus to the composer's textarea (dropdown row Ctrl+Enter). */
   focusComposer: () => void;
   getIsBusy: () => boolean;
@@ -279,7 +281,9 @@ export class HeldMessages {
    *  next local item it does have, so the order stays the one they were typed in. */
   private mergeHeld(local: HeldItem[], serverItems: HeldItem[]): HeldItem[] {
     const serverById = new Map(serverItems.map((i) => [i.id, i]));
-    const unsynced = (i: HeldItem): boolean => !this.sync.isPending(i.id) && this.sync.isUnsynced(i);
+    // An id still in the local range means no add ever answered: the page was reloaded
+    // while it was in flight, so the PC may never have heard of the item.
+    const unsynced = (i: HeldItem): boolean => !this.sync.isPending(i.id) && (this.sync.isUnsynced(i) || i.id >= LOCAL_ID_BASE);
     // Server copies no local item accounts for: one may be a failed add that did land.
     const unclaimed = new Set(serverItems);
     for (const item of local) {

@@ -181,7 +181,7 @@ export function mountComposer(
       getDraftBlocks: () => (composer.hasSubReply() ? [] : composer.getDraftBlocks()),
       isDraftEmpty: () => composer.isDraftEmpty() || composer.hasSubReply(),
       isComposing: () => composer.isComposing(),
-      clearComposer: (refreshStrip) => composer.clearComposer(refreshStrip),
+      clearComposer: (refreshStrip, parked) => composer.clearComposer(refreshStrip, parked),
       focusComposer: () => composer.focus(),
       getIsBusy: () => isCurrentSessionBusy(),
       onChange: () => updateThinkingBar(),

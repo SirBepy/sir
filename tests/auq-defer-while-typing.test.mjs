@@ -166,6 +166,20 @@ describe("a question card arriving while Joe types", () => {
     expect(card.expand).not.toHaveBeenCalled();
   });
 
+  it("holds a parked card that is brought up again while he types, but not one he reopened by hand", async () => {
+    snap.writing = true;
+    snap.lastKeyAt = Date.now();
+    const { surfaceParkedPrompt } = await import("../src/views/sessions/permission-modal/resurface.ts");
+    const payload = () => ({ id: fresh("parked"), session_id: main, seq: ++n, questions });
+    surfaceParkedPrompt({ kind: "question", payload: payload() });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(renderCalls.at(-1).opts.startMinimized).toBe(true);
+    qs.setActiveCard(null);
+    surfaceParkedPrompt({ kind: "question", payload: payload() }, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(renderCalls.at(-1).opts.startMinimized).toBe(false);
+  });
+
   it("leaves the typed text alone: nothing is sent, staged or cleared by holding or opening", async () => {
     snap.writing = true;
     snap.lastKeyAt = Date.now();

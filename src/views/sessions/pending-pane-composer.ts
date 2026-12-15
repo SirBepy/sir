@@ -399,7 +399,7 @@ export function wirePendingComposer(
       getDraftBlocks: () => composer.getDraftBlocks(),
       isDraftEmpty: () => composer.isDraftEmpty(),
       isComposing: () => composer.isComposing(),
-      clearComposer: (refreshStrip) => composer.clearComposer(refreshStrip),
+      clearComposer: (refreshStrip, parked) => composer.clearComposer(refreshStrip, parked),
       focusComposer: () => composer.focus(),
       getIsBusy: () => isCurrentSessionBusy(),
       onChange: () => updateThinkingBar(),

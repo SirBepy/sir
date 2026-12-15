@@ -829,6 +829,10 @@ export class Composer {
     // Not busy, but a held set exists: a normal send bundles the held messages
     // with this draft into ONE message (handled by the held controller).
     if (this.opts.hasHeld?.()) {
+      // An empty box under a reply strip answers nothing: flushing would run `sent()` and
+      // dismiss the Feed row as answered with nothing written. (A plain empty Enter still
+      // flushes the held set.)
+      if (empty && reply) return;
       const draftBlocks = empty ? [] : this.undo.buildBlocks(led);
       const savedHeldAttachments = this.att.attachments;
       const savedHeldPastedBlocks = this.att.pastedBlocks;
@@ -882,7 +886,9 @@ export class Composer {
   private cancelScheduledEdit(): void {
     if (!this.scheduledEdit) return;
     this.scheduledEdit = null;
-    this.clearComposer();
+    // Not a send: a reply being drafted stays (as when the edit is saved), and no stale
+    // `clearedReply` is left for a later failed send to revive.
+    this.clearComposerKeepingReply();
     this.renderEditBar();
   }
 
@@ -908,13 +914,21 @@ export class Composer {
    * refresh would bring the quick-reply strip back for that gap. Every other
    * clear (schedule, discard, slash command) must refresh, or the strip stays
    * hidden over an empty box. */
-  clearComposer(refreshStrip = true): void {
+  clearComposer(refreshStrip = true, parked = false): void {
     this.lastClearAt = Date.now();
     // The reply goes with the text it was for; a failed send hands both back (restoreDraft).
     if (this.reply) {
-      this.clearedReply = this.reply;
+      const reply = this.reply;
       this.reply = null;
       this.renderReply();
+      if (parked) {
+        // The draft (with the reply's quote line in front) is parked on the held list, which
+        // sends it: nothing will hand the reply back, and the row is answered.
+        this.clearedReply = null;
+        reply.onSent?.();
+      } else {
+        this.clearedReply = reply;
+      }
     }
     if (this.textarea) this.textarea.value = "";
     this.putBack.reset();
@@ -1035,10 +1049,6 @@ export class Composer {
     this.reply = keep;
     this.clearedReply = null;
     this.renderReply();
-  }
-
-  getReply(): ReplyTarget | null {
-    return this.reply;
   }
 
   /** True while the draft answers a row a sub wrote: it goes to that sub, never to this chat's
