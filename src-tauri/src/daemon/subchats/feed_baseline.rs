@@ -57,11 +57,10 @@ pub fn run_in(root: &Path, config: &Path, state_of: impl Fn(&str) -> Option<Path
         return 0;
     }
     // `chat_config` reads an unparseable file as an empty map, which would judge every chat never
-    // viewed and then end the pass for good, so only a file that parses as an object counts.
+    // viewed and then end the pass for good, so only a file that parses the way it does counts.
     let config_ok = std::fs::read_to_string(config)
         .ok()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .is_some_and(|v| v.is_object());
+        .is_some_and(|s| serde_json::from_str::<std::collections::HashMap<String, crate::sessions::chat_config::ChatConfig>>(&s).is_ok());
     if !config_ok {
         return 0;
     }
@@ -71,6 +70,11 @@ pub fn run_in(root: &Path, config: &Path, state_of: impl Fn(&str) -> Option<Path
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(parent) = name.strip_suffix(".cards.jsonl") else { continue };
+        // `read_in` reads an unreadable log as empty, which would spend the pass on a lock held for a moment.
+        if std::fs::read_to_string(entry.path()).is_err() {
+            clean = false;
+            continue;
+        }
         let cards = card_log::read_in(root, parent);
         let mut ids = vec![parent.to_string()];
         ids.extend(cards.iter().filter_map(|c| c.sub_id.clone()));
@@ -79,7 +83,10 @@ pub fn run_in(root: &Path, config: &Path, state_of: impl Fn(&str) -> Option<Path
         if rows.is_empty() {
             continue;
         }
-        let Some(path) = state_of(parent) else { continue };
+        let Some(path) = state_of(parent) else {
+            clean = false;
+            continue;
+        };
         let mut added = 0;
         let saved = answer_state::update_at(&path, |s| {
             for (key, at) in &rows {
@@ -216,7 +223,18 @@ mod tests {
         std::fs::write(rig.config(), "{not json").unwrap();
         assert_eq!(rig.run(), 0);
         assert!(!rig.dir.path().join("subchats").join(DONE_FILE).exists(), "no done mark: the next boot judges again");
+        std::fs::write(rig.config(), r#"{"main":{"viewed_at_ms":"never"}}"#).unwrap();
+        assert_eq!(rig.run(), 0, "a file the chat config would read as empty is no better");
+        assert!(!rig.dir.path().join("subchats").join(DONE_FILE).exists());
         std::fs::write(rig.config(), r#"{"main":{"viewed_at_ms":500}}"#).unwrap();
         assert_eq!(rig.run(), 3);
+    }
+
+    #[test]
+    fn a_chat_whose_marks_cannot_be_saved_keeps_the_pass_for_the_next_boot() {
+        let rig = Rig::new(&old_cards(), 500);
+        assert_eq!(run_in(rig.dir.path(), &rig.config(), |_| None), 0);
+        assert!(!rig.dir.path().join("subchats").join(DONE_FILE).exists());
+        assert_eq!(rig.run(), 3, "the next boot dismisses them");
     }
 }
