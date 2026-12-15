@@ -174,7 +174,9 @@ async fn fire_message(
             Some(s) => s,
             None => respawn_for_message(state, session_id, cwd).await?,
         };
-        lifecycle::send_message(&session, &tag_schedule(prompt), true).await.map_err(|e| e.to_string())
+        let tagged = tag_schedule(prompt);
+        crate::daemon::provenance::announce_scheduled(session_id, &tagged, prompt);
+        lifecycle::send_message(&session, &tagged, true).await.map_err(|e| e.to_string())
     }
     .await;
     if let Err(e) = sent {
@@ -339,7 +341,9 @@ async fn fire_new_chat(
     crate::daemon::subchats::main_pointer::reconcile(state);
     crate::sessions::persistence::save_snapshot_default(&state.registry);
 
-    lifecycle::send_message(&session, &tag_schedule(prompt), true).await.map_err(|e| e.to_string())?;
+    let tagged = tag_schedule(prompt);
+    crate::daemon::provenance::announce_scheduled(&sid, &tagged, prompt);
+    lifecycle::send_message(&session, &tagged, true).await.map_err(|e| e.to_string())?;
     state.registry.set_awaiting(&sid, None);
     state.registry.set_busy_from_wake(&sid);
     crate::sessions::chat_state::set_busy(&sid, true);

@@ -221,6 +221,9 @@ where
         // would start siblings from each.
         if let Some(j) = joe_for_this_sub.filter(|j| !all && joe_message::claim_unlock(caller, &sub.session_id, j)) {
             super::super::joe_unlock::expect_passed(caller, &sub.session_id, &text, j);
+            // Only the first sub gets the pass (`claim_unlock`), as for the unlock: one
+            // sentence of Joe's is one passed message, not one per sub.
+            crate::daemon::provenance::announce_passed(caller, &sub.session_id, &text, j);
         }
         match deliver(state, sub, &text, &resume, has_transcript).await {
             Ok(d) => {

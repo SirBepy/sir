@@ -95,6 +95,7 @@ where
     // Joe's words entering a chat: what lets a sub's turn start a sibling. Only what he
     // typed, since the framing names a region and a page that chats wrote.
     crate::daemon::subchats::joe_unlock::expect_framed(&target.session_id, &target.framed, text);
+    let _announced = crate::daemon::provenance::announce_scoped(&target.session_id, &target.framed, text);
     deliver(target.session_id.clone(), target.framed.clone()).await?;
     if target.session_id != target.owner {
         match root {

@@ -1,0 +1,99 @@
+//! `POST /hooks/provenance?session_id=<tracking id>`: who wrote the prompt a
+//! `UserPromptSubmit` hook just saw (`daemon::provenance`). Read only.
+//!
+//! The chat is named by the URL alone, baked into the `CC_PROVENANCE_URL` env var of
+//! the chat's own child (`lifecycle::spawn`); a field of the body never names it, or a
+//! model could ask about another chat's ledger by editing a payload. A nested `claude`
+//! run a chat starts from Bash inherits the URL, and its prompt is in nobody's ledger,
+//! so it reads `unknown`. The caller treats `unknown`, and the daemon being down, as
+//! program text.
+
+use super::validated_json::ValidatedJson;
+use super::HookCtx;
+use axum::{extract::Query, extract::State as AxState, http::StatusCode, response::IntoResponse, Json};
+use serde::Deserialize;
+use serde_json::json;
+use std::sync::Arc;
+
+/// A prompt bigger than this is not Joe typing; a larger body is refused by the router.
+pub(super) const BODY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Deserialize)]
+pub(super) struct ProvenanceQuery {
+    #[serde(default)]
+    session_id: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ProvenanceBody {
+    /// The hook payload's `prompt`. The rest of the payload (the CLI's own session id,
+    /// transcript path) is ignored: none of it names a chat.
+    #[serde(default)]
+    prompt: String,
+}
+
+pub(super) async fn on_provenance(
+    AxState(_ctx): AxState<Arc<HookCtx>>,
+    Query(q): Query<ProvenanceQuery>,
+    ValidatedJson(body): ValidatedJson<ProvenanceBody>,
+) -> impl IntoResponse {
+    let v = crate::daemon::provenance::lookup(&q.session_id, &body.prompt);
+    let delivered: Vec<_> = v.delivered.iter().map(|(seq, typed)| json!({ "seq": seq, "typed": typed })).collect();
+    (StatusCode::OK, Json(json!({ "source": v.source, "typed": v.typed, "seq": v.seq, "delivered": delivered })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::provenance as ledger;
+    use crate::daemon::session::new_session_map;
+    use crate::daemon::settings_cache::SettingsCache;
+    use crate::daemon::state::DaemonState;
+    use crate::types::Settings;
+
+    fn ctx() -> Arc<HookCtx> {
+        Arc::new(HookCtx { state: DaemonState::new(new_session_map(), SettingsCache::new(Settings::default())) })
+    }
+
+    async fn ask(chat: &str, prompt: &str) -> serde_json::Value {
+        let resp = on_provenance(
+            AxState(ctx()),
+            Query(ProvenanceQuery { session_id: chat.to_string() }),
+            ValidatedJson(ProvenanceBody { prompt: prompt.to_string() }),
+        )
+        .await
+        .into_response();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_route_answers_from_the_ledger_of_the_chat_in_the_url_only() {
+        ledger::announce("pv-route-a", "ship the footer", "ship the footer");
+        ledger::stamp("pv-route-a", "ship the footer", "ship the footer", false, None);
+        let own = ask("pv-route-a", "ship the footer").await;
+        assert_eq!(own["source"], "typed");
+        assert_eq!(own["typed"], "ship the footer");
+        // Another chat's id, and an empty one, never read this chat's entry.
+        assert_eq!(ask("pv-route-b", "ship the footer").await["source"], "unknown");
+        assert_eq!(ask("", "ship the footer").await["source"], "unknown");
+    }
+
+    /// The body's own `session_id` is ignored: the id comes from the URL.
+    #[tokio::test]
+    async fn a_session_id_in_the_body_names_nothing() {
+        ledger::announce("pv-route-c", "words", "words");
+        ledger::stamp("pv-route-c", "words", "words", false, None);
+        let body: ProvenanceBody = serde_json::from_str(r#"{"prompt":"words","session_id":"pv-route-c"}"#).unwrap();
+        let resp = on_provenance(
+            AxState(ctx()),
+            Query(ProvenanceQuery { session_id: "pv-route-other".into() }),
+            ValidatedJson(body),
+        )
+        .await
+        .into_response();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["source"], "unknown");
+    }
+}

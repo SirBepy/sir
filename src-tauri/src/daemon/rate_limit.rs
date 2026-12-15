@@ -126,6 +126,10 @@ pub(crate) fn handle_rate_limit_rejection(
 
     let fire_at =
         crate::daemon::schedule::next_stagger_slot(state, Some(&session.account_id), resets_at);
+    // The schedule that fires this prompt reads `replay`, not `schedule`, to the prompt hook.
+    if !saw_stream_turn {
+        crate::daemon::provenance::note_replay(&session.session_id, &prompt);
+    }
     let item = crate::sessions::scheduled_items::ScheduledItem::new(
         crate::sessions::scheduled_items::ScheduledKind::Message {
             session_id: session.session_id.clone(),

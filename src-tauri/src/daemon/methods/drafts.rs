@@ -126,6 +126,7 @@ pub fn register_drafts(router: &mut Router, state: Arc<DaemonState>) {
                     .map_err(|e| RpcError::invalid_params(e.to_string()))?;
                 reject_unknown_session(&state, &p.session_id)?;
                 crate::daemon::subchats::joe_unlock::expect_held(&p.session_id, &p.blocks);
+                crate::daemon::provenance::announce_held(&p.session_id, &p.blocks);
                 let (id, updated_at) = state.draft_store.add_held(&p.session_id, p.blocks);
                 sync_held_count(&state, &p.session_id);
                 crate::daemon::subchats::window_held::watch(&state, &p.session_id, id);
@@ -145,6 +146,11 @@ pub fn register_drafts(router: &mut Router, state: Arc<DaemonState>) {
                     .map_err(|e| RpcError::invalid_params(e.to_string()))?;
                 reject_unknown_session(&state, &p.session_id)?;
                 crate::daemon::subchats::joe_unlock::expect_held(&p.session_id, &p.blocks);
+                // The old words are no longer waiting to be sent; the new ones are.
+                if let Some(old) = state.draft_store.get(&p.session_id).held.iter().find(|i| i.id == p.id) {
+                    crate::daemon::provenance::withdraw_held(&p.session_id, &old.blocks);
+                }
+                crate::daemon::provenance::announce_held(&p.session_id, &p.blocks);
                 match state.draft_store.update_held(&p.session_id, p.id, p.blocks) {
                     Some(updated_at) => Ok(json!({"updated_at": updated_at})),
                     None => Err(RpcError::invalid_params("no such held item".to_string())),
@@ -163,6 +169,10 @@ pub fn register_drafts(router: &mut Router, state: Arc<DaemonState>) {
                 let p: P = serde_json::from_value(params.unwrap_or(serde_json::Value::Null))
                     .map_err(|e| RpcError::invalid_params(e.to_string()))?;
                 reject_unknown_session(&state, &p.session_id)?;
+                // Removed, so its announced words are not waiting to be sent any more.
+                if let Some(old) = state.draft_store.get(&p.session_id).held.iter().find(|i| i.id == p.id) {
+                    crate::daemon::provenance::withdraw_held(&p.session_id, &old.blocks);
+                }
                 match state.draft_store.remove_held(&p.session_id, p.id) {
                     Some(updated_at) => {
                         sync_held_count(&state, &p.session_id);

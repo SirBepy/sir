@@ -24,6 +24,7 @@ pub(in super::super) fn hold_plain(state: &Arc<DaemonState>, sub_id: &str, text:
     // draft store, never through here. Delivery (`nudge`) must not count this as his message.
     super::super::joe_log::mark_not_joe(sub_id, text);
     super::super::joe_unlock::disown(sub_id, text);
+    crate::daemon::provenance::disown(sub_id, text);
     let (id, _) = state.draft_store.add_held(sub_id, vec![ContentBlock::Text { text: text.to_string() }]);
     crate::daemon::methods::drafts::sync_held_count(state, sub_id);
     id

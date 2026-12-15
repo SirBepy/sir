@@ -720,6 +720,7 @@ async fn launch_steps(state: &Arc<DaemonState>, sub_id: &str) -> Result<(), Stri
     // The running siblings are read now, not when it was queued. The stored message
     // stays as it was, so a re-hold does not stack a second list on it.
     let first_message = super::siblings::with_start_block(state, &parent, sub_id, &entry.launch.first_message);
+    crate::daemon::provenance::announce_source(sub_id, &first_message, crate::daemon::provenance::Source::Brief);
     if let Err(e) = lifecycle::send_message(&session, &first_message, false).await {
         // NotFound just means the child already exited.
         let _ = lifecycle::end_session(&state.sessions, sub_id).await;

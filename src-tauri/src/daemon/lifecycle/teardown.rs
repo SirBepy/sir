@@ -32,6 +32,7 @@ async fn unfreeze(state: &Arc<DaemonState>, session_id: &str, may_continue: bool
     // "continue" would restart the job it finished. The mark is taken either way.
     let finished = state.registry.get(session_id).is_some_and(|i| crate::daemon::repo_channel_wake::is_finished_sub(&i));
     if state.registry.take_frozen_needs_continue(session_id) && may_continue && !finished {
+        crate::daemon::provenance::announce_source(session_id, "continue", crate::daemon::provenance::Source::Continue);
         if let Err(e) = send_message_with_respawn(state, session_id, "continue", false).await {
             log::warn!("unfreeze: auto-continue failed for {session_id}: {e}");
         }
@@ -128,6 +129,8 @@ fn subchats_note_for_message(
 pub async fn send_typed_messages(session: &Arc<Session>, texts: &[String]) -> Result<(), LifecycleError> {
     let joined = texts.join("\n\n");
     crate::daemon::subchats::joe_unlock::on_joined(&session.session_id, texts, &joined);
+    // Each piece's announcement rides into the joined text, or Joe's words would read as program text.
+    crate::daemon::provenance::on_joined(&session.session_id, texts, &joined);
     send_message_inner_echo(session, &joined, false, None, false).await?;
     for text in texts {
         echo_user_message(session, text, false, None);
@@ -202,8 +205,15 @@ async fn send_message_inner_echo(
     let mut line = serde_json::to_vec(&msg).expect("serialize");
     line.push(b'\n');
     let mut stdin = session.stdin.lock().await;
+    // Under the stdin lock, so lines reach the CLI in the order they are stamped, and
+    // before the write: the CLI fires its UserPromptSubmit hook as soon as it reads the
+    // line, and that hook asks the ledger who wrote it.
+    // Dropped unconfirmed (a failed write, or this future cancelled mid-write), the stamp
+    // undoes itself: the line never reached the CLI.
+    let stamped = crate::daemon::provenance::stamp_guarded(&session.session_id, text, &wire_text, is_meta, author_session_id);
     stdin.write_all(&line).await?;
     stdin.flush().await?;
+    stamped.confirm();
     if echo {
         echo_user_message(session, text, is_meta, author_session_id);
     }
@@ -261,8 +271,10 @@ pub async fn send_bare_command(session: &Arc<Session>, text: &str) -> Result<(),
     debug_assert!(text.starts_with('/'), "a bare command starts with a slash: {text}");
     let line = bare_command_line(text);
     let mut stdin = session.stdin.lock().await;
+    let stamped = crate::daemon::provenance::stamp_bare(&session.session_id, text);
     stdin.write_all(&line).await?;
     stdin.flush().await?;
+    stamped.confirm();
     Ok(())
 }
 
@@ -603,6 +615,36 @@ mod tests {
         assert!(events.try_recv().is_err(), "no echo of the command");
         let line: serde_json::Value = serde_json::from_slice(&bare_command_line(command)).unwrap();
         assert_eq!(line["message"]["content"], command, "no sentinel, no mention block, no subchats note");
+        let _ = child.kill().await;
+    }
+
+    /// The CLI fires its prompt hook as soon as it reads the line, and the hook asks the
+    /// provenance ledger who wrote it: the entry is stamped under the stdin lock (so two
+    /// sends are stamped in the order they are written) and before the write. The test
+    /// holds the lock: the send waits there with nothing stamped, and the entry is in the
+    /// ledger once the send has returned.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_provenance_entry_is_stamped_under_the_stdin_lock_before_the_write() {
+        use crate::daemon::provenance;
+        use crate::daemon::session_test_support::spawn_fake_session;
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let map = new_session_map();
+        let mut child = spawn_fake_session(&map, "prov-s").await;
+        let session = map.get("prov-s").unwrap().clone();
+        provenance::announce("prov-s", "ship the footer", "ship the footer");
+        let guard = session.stdin.lock().await;
+        let sender = {
+            let session = session.clone();
+            tokio::spawn(async move { send_message(&session, "ship the footer", false).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!sender.is_finished(), "the write is blocked on the stdin lock");
+        assert_eq!(provenance::lookup("prov-s", "ship the footer").source, "unknown", "nothing is stamped before the lock is held");
+        drop(guard);
+        sender.await.unwrap().unwrap();
+        let v = provenance::lookup("prov-s", "ship the footer");
+        assert_eq!((v.source, v.typed.as_str()), ("typed", "ship the footer"));
         let _ = child.kill().await;
     }
 

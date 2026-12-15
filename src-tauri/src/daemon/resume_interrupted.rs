@@ -159,6 +159,8 @@ pub fn spawn_resumes(state: Arc<DaemonState>, session_ids: Vec<String>) {
     tokio::spawn(async move {
         for sid in session_ids {
             log::info!("resume_interrupted: auto-continuing {sid}, cut off mid-turn by the last daemon exit");
+            // Named, so it never reads as a "continue" Joe typed (`daemon::provenance`).
+            crate::daemon::provenance::announce_source(&sid, "continue", crate::daemon::provenance::Source::Continue);
             let sent = crate::daemon::lifecycle::send_message_with_respawn(&state, &sid, "continue", false).await;
             if let Err(e) = &sent {
                 log::warn!("resume_interrupted: auto-continue failed for {sid}: {e}");

@@ -225,6 +225,8 @@ pub(super) async fn on_tool_batch(
         delivered_blocks.extend(blocks);
     }
     crate::daemon::subchats::joe_message::note_delivered(&q.session_id, &typed);
+    // Context of a running turn, never a prompt: recorded for the provenance route to list.
+    crate::daemon::provenance::on_delivered(&q.session_id, &typed);
     // Text held for a busy sub is also on disk until it is delivered; this was.
     crate::daemon::subchats::followup::settle_many(&q.session_id, &delivered_ids);
     // New words end a declared wait, also ones that land in the turn that declared it.

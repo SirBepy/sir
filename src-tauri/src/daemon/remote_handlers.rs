@@ -265,6 +265,9 @@ async fn deliver_send(
     }
     // Joe's words entering a sub: what lets that turn start a sibling.
     crate::daemon::subchats::joe_unlock::expect(&id, &body.text);
+    // After the forward to a peer above, so the host that runs the chat is the one that announces.
+    // Withdrawn again by the guard when a refusal below sends nothing.
+    let _announced = crate::daemon::provenance::announce_scoped(&id, &body.text, &body.text);
     // Respawns the session first if its per-turn `claude -p` process already
     // exited since the last turn (the daemon-side equivalent of the desktop's
     // -32004 -> start_session(resume) -> retry dance - see

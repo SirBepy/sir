@@ -166,6 +166,7 @@ pub fn parent_post_refusal(state: &DaemonState, caller: &str, addressed: &[Strin
 /// - Text held for a sub that ended goes to a card instead of being lost.
 pub fn on_chat_ended(state: &Arc<DaemonState>, session_id: &str) {
     joe_message::forget(session_id);
+    crate::daemon::provenance::forget(session_id);
     waits::forget(state, session_id);
     // A sub visiting from another machine: its home hears of the end through the outbox.
     if is_visiting(session_id) {

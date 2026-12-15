@@ -381,7 +381,11 @@ async fn switch(
     let text = handoff(folder, &project_name(folder), &moved, forked, fresh);
     let send = {
         let session = session.clone();
-        async move { lifecycle::send_message(&session, &text, false).await.map_err(|e| e.to_string()) }
+        async move {
+            // The handoff the old chat wrote for its successor, not Joe's words.
+            crate::daemon::provenance::announce_source(&session.session_id, &text, crate::daemon::provenance::Source::Brief);
+            lifecycle::send_message(&session, &text, false).await.map_err(|e| e.to_string())
+        }
     };
     let ctx = Handover { chat_id, new_id: &new_id, folder, project_id, forked, owes_hand_off: fresh && forked, model: &session.model, effort: &session.effort, account_id: &session.account_id };
     match hand_over(state, &inst, &ctx, moved, send).await {

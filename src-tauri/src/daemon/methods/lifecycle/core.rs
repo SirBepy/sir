@@ -78,6 +78,10 @@ pub fn register_core(router: &mut Router, state: Arc<DaemonState>) {
                 lifecycle::refuse_if_put_away(&state, &p.session_id).map_err(err_to_rpc)?;
                 // Joe's words entering a sub: what lets that turn start a sibling.
                 crate::daemon::subchats::joe_unlock::expect(&p.session_id, &p.text);
+                // The same words, for every chat and for a paired machine's send too: the
+                // prompt hook's provenance stamp (`daemon::provenance`). Withdrawn again by
+                // the guard when a refusal below sends nothing.
+                let mut announced = crate::daemon::provenance::announce_scoped(&p.session_id, &p.text, &p.text);
                 // A reply typed into a sub opened in the main chat's window. Ahead
                 // of the NotFound answer below: a finished sub has no child, and the
                 // desktop's resume-and-retry for that answer would bring it back
@@ -115,6 +119,8 @@ pub fn register_core(router: &mut Router, state: Arc<DaemonState>) {
                     // A card answer settles its card now, not when the text goes out.
                     crate::daemon::methods::permission::settle_answered_questions(&state, &p.session_id, &p.text).await;
                     if crate::daemon::subchats::compaction::hold_typed(&p.session_id, &p.text) {
+                        // Written when the compaction ends, which is after this returns.
+                        announced.keep();
                         state.draft_store.note_sent(&p.session_id, &p.text);
                         return Ok(json!({"ok": true, "held": "compaction"}));
                     }

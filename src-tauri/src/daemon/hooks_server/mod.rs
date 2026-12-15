@@ -51,6 +51,7 @@ mod preview;
 mod dive_mcp;
 mod mcp_proxy;
 mod project_mcp;
+mod provenance;
 pub(crate) mod preview_render;
 mod publish_gate;
 mod question;
@@ -264,6 +265,10 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route("/browser/call", post(browser::on_browser_call))
         .route("/hooks/prompt-submit", post(user_todos::on_prompt_submit))
         .route("/hooks/tool-batch", post(nudge::on_tool_batch))
+        .route(
+            "/hooks/provenance",
+            post(provenance::on_provenance).layer(axum::extract::DefaultBodyLimit::max(provenance::BODY_LIMIT_BYTES)),
+        )
         .route("/hooks/publish-gate", post(publish_gate::on_publish_gate))
         .route("/hooks/shared-mockup", post(shared_mockup::on_shared_mockup).layer(axum::extract::DefaultBodyLimit::max(crate::daemon::preview::PREVIEW_BODY_BYTES)))
         .route("/hooks/main-chat-retro", post(main_chat_retro::on_main_chat_retro))

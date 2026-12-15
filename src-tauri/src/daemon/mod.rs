@@ -45,6 +45,7 @@ pub mod notify_gate;
 pub mod plan_close;
 pub mod preview;
 pub mod pump;
+pub(crate) mod provenance;
 pub mod push;
 pub mod ram_guard;
 pub mod rate_limit;

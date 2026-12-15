@@ -362,7 +362,11 @@ pub(crate) async fn spawn_chat_routed(
     };
     // Lazy: nothing is written to the child until `adopt_spawned` awaits it, after
     // the row is registered and marked.
-    let first_send = async { lifecycle::send_message(&session, &first_message, false).await.map_err(|e| e.to_string()) };
+    let first_send = async {
+        // A brief or a prompt another chat wrote: never Joe's words (`daemon::provenance`).
+        crate::daemon::provenance::announce_source(&sid, &first_message, crate::daemon::provenance::Source::Brief);
+        lifecycle::send_message(&session, &first_message, false).await.map_err(|e| e.to_string())
+    };
     let spawned = Spawned {
         sid: &sid,
         cwd: &target_cwd,
