@@ -81,9 +81,11 @@ export class FeedClearing {
     if (topics.length > 0) writes.push(this.m.sync(sid, () => feedApi().gone(sid, topics, "dismissed")));
     void Promise.all(writes).then((done) => {
       if (done.every(Boolean) || this.m.disposed || this.host.deps.sessionId() !== sid) return;
-      // The dismiss never happened, so Ctrl+Z has nothing to undo for it, and a `gone` mark that landed alone is lifted too.
+      // The dismiss never happened, so Ctrl+Z has nothing to undo for it: a write that landed alone is taken back too, or
+      // the daemon would hide the card again on the next load while the toast says it is back.
       this.m.gone = goneBefore;
       if (topics.length > 0) void this.m.sync(sid, () => feedApi().unclear(sid, topics, null));
+      if (done[0]) void this.m.sync(sid, () => feedApi().mark(sid, live, "restored"));
       putBack();
       this.forget(step);
       showToast("Could not save that. The row is back.");

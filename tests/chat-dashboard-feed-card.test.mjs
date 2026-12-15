@@ -43,7 +43,7 @@ function fakeDaemon() {
     // A Close also marks its topic gone, so a later plain update does not draw the card again.
     async gone(_sid, keys, reason) {
       db.goneCalls.push({ keys: [...keys], reason });
-      if (db.failMark) throw new Error("daemon down");
+      if (db.failMark || db.failGone) throw new Error("daemon down");
       for (const k of keys) db.gone[k] = { reason, at: Date.now(), batch: null };
       return maps();
     },
@@ -204,6 +204,19 @@ describe("Feed card", () => {
     row(pane, "d1").querySelector(".fd-x").click();
     await vi.waitFor(() => expect(row(pane, "d1")).not.toBeNull(), { timeout: 3000 });
     expect(Object.keys(db.dismissed)).toEqual([]);
+  });
+
+  it("takes the dismissed mark back at the daemon when only the topic's gone write fails", async () => {
+    const { pane, r } = mountPane();
+    threeRows(r);
+    await drawn(pane);
+    db.failGone = true;
+    row(pane, "d1").querySelector(".fd-x").click();
+    await vi.waitFor(() => expect(row(pane, "d1")).not.toBeNull(), { timeout: 3000 });
+    // The row is back on screen, so the daemon must not keep it hidden for the next load.
+    await vi.waitFor(() => expect(db.marks.at(-1)).toEqual({ keys: ["d1"], state: "restored" }), { timeout: 3000 });
+    expect(Object.keys(db.dismissed)).toEqual([]);
+    expect(db.gone).toEqual({});
   });
 
   it("reads the Context fold lazily, steps back 2 at a time and ends on the link to the writer", async () => {
