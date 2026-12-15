@@ -363,30 +363,17 @@ fn records(jsonl: &str, joes: &[String]) -> Vec<Rec> {
     out
 }
 
-/// Message text with the speaker tags made harmless: Claude's and the program's text is not Joe's, and a line in it that
-/// starts `[JOE]` must not read as a turn of his.
+/// Message text with every square bracket turned into a parenthesis: the speaker tags are the only bracketed words the
+/// model is told to trust, and Claude's or a program's text is not Joe's. Matching the tag names instead would leave the
+/// spellings that read as one (`[Joe]`, zero-width letters, lookalike letters); no bracket, no tag.
 fn defang(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < chars.len() {
-        // `[Joe]`, `[ JOE ]` and fullwidth brackets read as a tag to the model as well as the exact `[JOE]` does.
-        if matches!(chars[i], '[' | '\u{FF3B}') {
-            if let Some(len) = chars[i + 1..].iter().take(12).position(|c| matches!(c, ']' | '\u{FF3D}')) {
-                let inner: String = chars[i + 1..i + 1 + len].iter().collect();
-                if ["joe", "claude", "program"].contains(&inner.trim().to_lowercase().as_str()) {
-                    out.push('(');
-                    out.push_str(inner.trim());
-                    out.push(')');
-                    i += len + 2;
-                    continue;
-                }
-            }
-        }
-        out.push(chars[i]);
-        i += 1;
-    }
-    out
+    text.chars()
+        .map(|c| match c {
+            '[' | '\u{FF3B}' => '(',
+            ']' | '\u{FF3D}' => ')',
+            c => c,
+        })
+        .collect()
 }
 
 fn render(r: &Rec) -> String {
