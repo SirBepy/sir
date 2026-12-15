@@ -83,7 +83,7 @@ fn mains_with_deferred(root: &Path) -> Vec<String> {
             continue;
         }
         let Some(run) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Run>(&t).ok()) else { continue };
-        if run.status == RunStatus::Open && !run.main_id.is_empty() && path_in(root, &run.main_id) == path && run.steps.iter().any(is_deferred) {
+        if run.status == RunStatus::Open && !run.main_id.is_empty() && path_in(root, &run.main_id) == path && run.steps.iter().any(|s| startable(&run.steps, s)) {
             out.push(run.main_id);
         }
     }
@@ -93,6 +93,12 @@ fn mains_with_deferred(root: &Path) -> Vec<String> {
 /// A sub step that has no sub yet because it waits for a main step.
 fn is_deferred(s: &Step) -> bool {
     s.owner == Owner::Sub && s.sub_id.is_none() && s.status == StepStatus::Waiting
+}
+
+/// A deferred step whose waits are all over. Read from the stored statuses only: `gates`
+/// looks at a step's owner, settled mark and sub, none of which a probe changes.
+fn startable(steps: &[Step], s: &Step) -> bool {
+    is_deferred(s) && !s.after.iter().any(|d| steps.iter().any(|o| &o.id == d && gates(o)))
 }
 
 /// The tick and boot pass: starts every lane whose main step is done, in every open
@@ -114,7 +120,9 @@ pub async fn start_deferred_all(state: &Arc<DaemonState>) {
         }
         let (st, who) = (state.clone(), main.clone());
         let spawn = move |call: SpawnCall| real_spawn(st.clone(), who.clone(), call);
-        let _action = ACTION_LOCK.lock().await;
+        // A plan action holds the lock across its spawns: the tick tries again in a minute
+        // rather than stalling the watchdog task every other sweep waits behind.
+        let Ok(_action) = ACTION_LOCK.try_lock() else { return };
         let cx = Cx { state, caller: &main, root: &root, cwd: me.cwd.to_string_lossy().to_string(), probe: &real_probe(state) };
         cx.start_deferred(&spawn).await;
     }
@@ -425,14 +433,17 @@ impl Cx<'_> {
         F: Fn(SpawnCall) -> Fut,
         Fut: Future<Output = Value>,
     {
-        let Ok(((), run)) = self.update_as(false, |_| Ok(())) else { return false };
-        if run.status != RunStatus::Open || !run.steps.iter().any(is_deferred) {
-            return false;
+        // Looked at before the settling read below, which saves the file and announces it:
+        // a lane that waits for a main step for hours must not cost a write per tick.
+        match load_in(self.root, self.caller) {
+            Some(run) if run.status == RunStatus::Open && run.steps.iter().any(|s| startable(&run.steps, s)) => {}
+            _ => return false,
         }
+        let Ok(((), run)) = self.update_as(false, |_| Ok(())) else { return false };
         let mut steps = run.steps.clone();
         let mut changes: Vec<(String, Option<String>, StepStatus, String)> = Vec::new();
         for i in 0..steps.len() {
-            if !is_deferred(&steps[i]) || steps[i].after.iter().any(|d| steps.iter().any(|o| &o.id == d && gates(o))) {
+            if !startable(&steps, &steps[i]) {
                 continue;
             }
             // A finished or skipped step is no wait: a held sub that names a finished sub that
@@ -453,7 +464,7 @@ impl Cx<'_> {
                 None => {
                     let why = result["error"].as_str().unwrap_or("it could not be started");
                     steps[i].status = StepStatus::Blocked;
-                    steps[i].note = clip(&format!("it could not be started: {why}"), NOTE_CAP);
+                    steps[i].note = clip(&format!("it could not be started: {why}. Skip this step and add the lane again"), NOTE_CAP);
                 }
             }
             changes.push((steps[i].id.clone(), steps[i].sub_id.clone(), steps[i].status, steps[i].note.clone()));
