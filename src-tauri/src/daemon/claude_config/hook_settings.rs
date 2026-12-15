@@ -197,8 +197,9 @@ pub(crate) fn write_hook_settings(
         // beats the spawn environment (checked live, 2026-12-15), but a `--settings` file's `env` beats it in turn. So
         // the stamp address is pinned here: a project (or a model that writes that file) cannot send the hook to a
         // server of its own and have it read back "this was Joe's" for text Joe never typed.
-        obj.insert("env".into(), serde_json::json!({ "CC_PROVENANCE_URL": provenance_url(daemon_hook_port(), tracking_id) }));
+        // Inserted after `skills` so nothing merged in can replace the pin.
         obj.extend(skills);
+        obj.insert("env".into(), serde_json::json!({ "CC_PROVENANCE_URL": provenance_url(daemon_hook_port(), tracking_id) }));
     }
     let path = dir.join(format!("{turn_id}.settings.json"));
     let body = serde_json::to_string(&config).ok()?;

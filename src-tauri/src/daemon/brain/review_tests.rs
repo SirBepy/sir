@@ -389,6 +389,10 @@ enum Plan {
     ReportThenFailed(Value),
     /// Joe turned the review off while it ran.
     SwitchedOff,
+    /// Reports, then runs out of time.
+    ReportThenTimedOut(Value),
+    /// Reports, then Joe turns the review off.
+    ReportThenSwitchedOff(Value),
 }
 
 struct FakeHost {
@@ -431,6 +435,16 @@ impl ReviewHost for FakeHost {
                     let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_report", "arguments": args}});
                     assert!(ctl.handle(body.to_string().as_bytes()).is_some());
                     End::Exited { success: false }
+                }
+                Plan::ReportThenTimedOut(args) => {
+                    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_report", "arguments": args}});
+                    assert!(ctl.handle(body.to_string().as_bytes()).is_some());
+                    End::TimedOut
+                }
+                Plan::ReportThenSwitchedOff(args) => {
+                    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_report", "arguments": args}});
+                    assert!(ctl.handle(body.to_string().as_bytes()).is_some());
+                    End::Stopped
                 }
                 Plan::SwitchedOff => End::Stopped,
                 Plan::Silent => End::Exited { success: true },
@@ -1043,6 +1057,21 @@ async fn a_report_survives_a_run_that_ended_with_an_error() {
     let mark = r.stored().chats["chat-a"].clone();
     assert_eq!((mark.cursor.as_str(), mark.fails), ("chat-a-a1", 0));
     assert_eq!(r.stored().count, 1, "one slot, not two");
+}
+
+/// The same holds when the time ran out, or Joe turned the review off, after the model had already reported.
+#[tokio::test]
+async fn a_report_survives_a_timeout_or_a_switch_off_after_it() {
+    for late in [0, 1] {
+        let _data = TempDataDir::new();
+        let Plan::Report(args) = report_one() else { unreachable!() };
+        let plan = if late == 0 { Plan::ReportThenTimedOut(args) } else { Plan::ReportThenSwitchedOff(args) };
+        let r = rig(&["chat-a"], plan, true, None, joe());
+        assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 1, cards: 1 }), "case {late}");
+        let mark = r.stored().chats["chat-a"].clone();
+        assert_eq!((mark.cursor.as_str(), mark.fails), ("chat-a-a1", 0), "case {late}");
+        assert_eq!(r.stored().count, 1, "one slot, not two");
+    }
 }
 
 /// Minor of the Phase 3 review: Joe turning the review off mid-run counted as a failure, and three in a row paused

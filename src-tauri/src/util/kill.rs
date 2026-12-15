@@ -75,7 +75,8 @@ pub fn kill_tree(_pid: u32) {}
 
 /// Ends a tokio child and everything it started, then reaps it. `Child::kill` alone ends only the top process: a shim
 /// launch (cmd, then node), a python server or any grandchild would keep running (and keep billing or holding files)
-/// until the daemon exits.
+/// until the daemon exits. On Windows the tree is found by parent pid; on macOS the child must have been started in its
+/// own process group (`process_group(0)`); elsewhere `kill_tree` does nothing and only the top process ends.
 pub async fn kill_child_tree(child: &mut tokio::process::Child) {
     if let Some(pid) = child.id() {
         kill_tree(pid);

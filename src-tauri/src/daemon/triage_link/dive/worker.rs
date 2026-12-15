@@ -137,6 +137,9 @@ impl Drop for RemoveOnDrop {
 }
 
 async fn supervise(mut cmd: tokio::process::Command, ctl: &DiveCtl, secs: u64, keep_going: &(dyn Fn() -> bool + Sync)) -> WorkerEnd {
+    // Its own process group, so `kill_tree` (a `killpg` on macOS) reaches the grandchildren too.
+    #[cfg(unix)]
+    cmd.process_group(0);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
