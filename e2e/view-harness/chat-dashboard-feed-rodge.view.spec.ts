@@ -470,7 +470,7 @@ test("To and Cc fold into one line until it is pressed, and nothing shows an Edi
   await c.locator("[data-act='fd-dr-open']").click();
   const line = c.locator("[data-dr-recips]");
   await expect(line.locator(".dr-rodge-k")).toHaveText(["From", "To"]);
-  await expect(line.locator(".dr-rodge-recips-v")).toHaveText("From joe@example.com To marta.horvat@example.com +1");
+  await expect(line.locator(".dr-rodge-recips-v")).toHaveText("From joe@example.com To marta.horvat@example.com");
   await expect(line).toHaveAttribute("aria-expanded", "false");
   await expect(c.locator("[data-dr-mode]")).toHaveCount(0);
   await line.click();
@@ -487,7 +487,7 @@ test("To and Cc fold into one line until it is pressed, and nothing shows an Edi
   }
   await capture(c, "feed-r16-rodge-recips-open");
   await line.click();
-  await expect(c.locator(".dr-rodge-recips-v")).toHaveText("From joe@example.com To marta.horvat@example.com +1");
+  await expect(c.locator(".dr-rodge-recips-v")).toHaveText("From joe@example.com To marta.horvat@example.com");
   // Folding it does not start an edit.
   await expect(c.locator(".dr-rodge-text")).toBeHidden();
 });
@@ -574,6 +574,23 @@ test("Send sits bottom right under the mail, on the file chip's row, and a long 
   // Save appearing does not move Send.
   expect(Math.abs(q.send.right - p.send.right)).toBeLessThan(0.5);
   await capture(c, "feed-r16-rodge-foot-edit");
+});
+
+test("Send is drawn as the Feed card's own button, the same as Open, and the folded line has no +N", async ({ page }) => {
+  await openChat(page);
+  const style = (loc: ReturnType<typeof cards>) =>
+    loc.evaluate((n) => {
+      const s = getComputedStyle(n);
+      return [s.backgroundColor, s.borderTopStyle, s.borderTopColor, s.borderTopLeftRadius, s.fontSize, s.color].join("|");
+    });
+  // The second card stays closed, so its Open button is the one to compare with.
+  const open = await style(cards(page).nth(1).locator("[data-act='fd-dr-open']"));
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator("[data-send]")).toBeVisible();
+  expect(await style(c.locator("[data-send]"))).toBe(open);
+  expect(await c.locator("[data-send]").evaluate((n) => getComputedStyle(n).borderTopStyle)).toBe("solid");
+  await expect(c.locator(".dr-rodge-recips-v")).not.toContainText("+");
 });
 
 test("hostile text in the preview becomes words: no element, no handler", async ({ page }) => {

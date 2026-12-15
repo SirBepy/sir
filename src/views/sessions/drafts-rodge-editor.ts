@@ -128,8 +128,8 @@ export class RodgeDraftEditor {
             .join("")}</div>`
           : "") +
         `<span class="dr-rodge-acts">` +
-          `<button type="button" class="dr-learn" data-save disabled${editing ? "" : " hidden"}><i class="ph ph-floppy-disk"></i>Save</button>` +
-          `<button type="button" class="dr-learn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
+          `<button type="button" class="fd-dr-btn" data-save disabled${editing ? "" : " hidden"}><i class="ph ph-floppy-disk"></i>Save</button>` +
+          `<button type="button" class="fd-dr-btn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
         `</span>` +
       `</div>`;
     // The value is set as a property, never spliced into markup: the text is untrusted.
@@ -150,8 +150,8 @@ export class RodgeDraftEditor {
       return `<span class="dr-rodge-recips-lines dr-rodge-quiet">${line("From", [d.inbox])}${line("To", d.to)}${line("Cc", d.cc)}</span>${caret}`;
     }
     const first = d.to[0] ?? d.cc[0] ?? "";
-    const more = d.to.length + d.cc.length - (first ? 1 : 0);
-    const who = first ? ` <span class="dr-rodge-k">${d.to.length ? "To" : "Cc"}</span> ${escapeHtml(first)}${more > 0 ? ` +${more}` : ""}` : "";
+    // No count: the arrow says there is more to open.
+    const who = first ? ` <span class="dr-rodge-k">${d.to.length ? "To" : "Cc"}</span> ${escapeHtml(first)}` : "";
     return `<span class="dr-rodge-recips-v"><span class="dr-rodge-k">From</span> ${escapeHtml(d.inbox)}${who}</span>${caret}`;
   }
 
