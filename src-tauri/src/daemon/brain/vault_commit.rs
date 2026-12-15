@@ -258,8 +258,14 @@ fn commit_brain(vault: &Path, locks: &dyn Locks, key: &str) -> Step {
     // swept into our commit, and could not be told apart from ours to unstage afterwards: wait until the chat commits
     // it. When git cannot say, wait too.
     if !matches!(staged_under_brain(vault), Some(staged) if staged.is_empty()) {
+        // A reset that failed after a refused commit leaves our own staging behind, which reads the same as a chat's:
+        // nothing here can tell them apart, so a stall that lasts is said out loud (once) for Joe to look at.
+        if STAGED_TICKS.fetch_add(1, Ordering::Relaxed) + 1 == STALLS_BEFORE_WARNING {
+            log::warn!("brain vault sync: files under Brain/ have stayed staged for {STALLS_BEFORE_WARNING} ticks, so nothing is committed or pushed; if no chat is mid-commit, `git reset -- Brain/` in the vault clears it");
+        }
         return Step::Busy;
     }
+    STAGED_TICKS.store(0, Ordering::Relaxed);
     match git_retrying_index(vault, &["add", "--", "Brain/"], QUICK) {
         Some(o) if o.ok => {}
         Some(o) if o.err.contains("index.lock") => return Step::Busy,
@@ -487,6 +493,8 @@ fn note(outcome: &Outcome) {
 /// Ticks in a row that could neither commit nor skip for a plain reason (a lock a chat holds, an index another process
 /// holds, a merge or rebase left open). A stuck repo stays quiet otherwise: the sync does nothing every minute.
 static STALLED: AtomicU32 = AtomicU32::new(0);
+/// Consecutive runs that found something staged under `Brain/`.
+static STAGED_TICKS: AtomicU32 = AtomicU32::new(0);
 const STALLS_BEFORE_WARNING: u32 = 5;
 
 fn note_stall(outcome: &Outcome) {
