@@ -5,6 +5,7 @@
 // Reviewed 2026-11-29 (shared-mockup-bar.ts clamps the popover from a ResizeObserver on the panel instead of the window's resize event): nothing this spec asserts changed, and it passes.
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { pickCc } from "./cc-select-pick";
 import { mountSessionsLayout, mountView, capture, invokeCalls, sessionInstance } from "./harness";
 
 // asserts: src/views/sessions/shared-mockup-message.ts, src/views/sessions/shared-mockup-bar.ts, src/views/sessions/shared-mockup-model.ts, src/views/sessions/preview-panel.ts, src/views/sessions/shared-mockup.css
@@ -111,9 +112,9 @@ test.describe("view-harness / shared mockup element message and Page entry", () 
     await expect(chip(page, "shell")).toContainText("Page");
     await expect(frameEl(page, "main")).toHaveAttribute("data-layout", "wide");
     await chip(page, "shell").click();
-    await expect(pop(page).locator("select")).toHaveCount(1);
+    await expect(pop(page).locator("cc-select")).toHaveCount(1);
     await expect(pop(page).locator('[role="switch"]')).toHaveCount(1);
-    await pop(page).locator("select").selectOption("narrow");
+    await pickCc(pop(page).locator("cc-select"), "narrow");
     await expect(frameEl(page, "main")).toHaveAttribute("data-layout", "narrow");
     await expect(frameEl(page, ".shellp")).toHaveCSS("color", "rgb(200, 0, 0)");
     expect(await calls(page, "set_preview_state")).toContainEqual({ id: "shared-1", key: "ctl|shell|layout", value: "narrow" });

@@ -8,6 +8,7 @@
 import { escapeHtml } from "../escape-html";
 import type { Recurrence, RecurrenceRule } from "../../types/ipc.generated";
 import { openAnchoredPopover } from "./anchored-popover";
+import "../cc-select/cc-select";
 import "./schedule-picker.css";
 
 export interface SchedulePickerResult {
@@ -225,12 +226,12 @@ export function openSchedulePicker(opts: SchedulePickerOptions): void {
       </label>
       <label class="schedule-picker-field">
         <span>Repeat</span>
-        <select class="schedule-picker-recur">
+        <cc-select class="schedule-picker-recur" aria-label="Repeat">
           <option value="none"${recurRule === "none" ? " selected" : ""}>Does not repeat</option>
           <option value="daily"${recurRule === "daily" ? " selected" : ""}>Daily</option>
           <option value="weekly"${recurRule === "weekly" ? " selected" : ""}>Weekly</option>
           <option value="every_n_days"${recurRule === "every_n_days" ? " selected" : ""}>Every N days</option>
-        </select>
+        </cc-select>
       </label>
       ${recurRule === "weekly" ? `
         <div class="schedule-picker-weekdays">
@@ -257,7 +258,7 @@ export function openSchedulePicker(opts: SchedulePickerOptions): void {
       dtValue = dt.value;
       updateConfirmLabel();
     });
-    const sel = pop.querySelector<HTMLSelectElement>(".schedule-picker-recur");
+    const sel = pop.querySelector<HTMLElement & { value: string }>(".schedule-picker-recur");
     sel?.addEventListener("change", () => {
       recurRule = sel.value as typeof recurRule;
       if (recurRule === "weekly" && weekdays.size === 0) weekdays.add(localWeekdayIndex(dtValue));

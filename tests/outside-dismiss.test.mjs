@@ -74,6 +74,26 @@ describe("wireOutsideDismiss", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
+  it("a press inside an open cc-select list is not outside, and Escape then belongs to the list", async () => {
+    const box = document.createElement("div");
+    setup(box);
+    const list = document.createElement("div");
+    list.className = "ccs-pop";
+    const row = document.createElement("div");
+    list.appendChild(row);
+    document.body.appendChild(list);
+    const onDismiss = vi.fn();
+    wireOutsideDismiss({ isInside: (t) => box.contains(t), onDismiss, escape: true });
+    await tick();
+    row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(onDismiss).not.toHaveBeenCalled();
+    // Once the list has left (fading out), both dismiss as before.
+    list.classList.add("is-leaving");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
   it("dispose stops further dismissals", async () => {
     const box = document.createElement("div");
     setup(box);

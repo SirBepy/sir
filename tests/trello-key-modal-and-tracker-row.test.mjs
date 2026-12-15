@@ -101,7 +101,7 @@ describe("Project settings tracker row: Trello", () => {
   it("lists Trello and shows the board placeholder when Trello is stored", async () => {
     listProjects.mockResolvedValue([{ id: "p1", path: PATH, tracker: { kind: "trello", workspace: "AbCd1234" } }]);
     await renderTrackerRow(PATH);
-    expect([...select().options].map((o) => o.value)).toContain("trello");
+    expect([...select().querySelectorAll("option")].map((o) => o.value)).toContain("trello");
     expect(select().value).toBe("trello");
     expect(input().placeholder).toBe("board id (trello.com/b/<id>)");
     expect(input().value).toBe("AbCd1234");

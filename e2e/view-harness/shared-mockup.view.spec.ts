@@ -5,6 +5,7 @@
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 // Reviewed 2026-11-29: the popover's clamp follows the panel's own size (ResizeObserver), so the narrower-window step of the drag test pulls it back inside once the layout has settled.
 import { test, expect, type Page } from "@playwright/test";
+import { pickCc } from "./cc-select-pick";
 import { mountSessionsLayout, mountView, capture, fireEvent, invokeCalls, sessionInstance } from "./harness";
 
 // asserts: src/views/sessions/shared-mockup-bar.ts, src/views/sessions/shared-mockup-model.ts, src/views/sessions/shared-mockup-scope.ts, src/views/sessions/shared-mockup.css, src/views/sessions/preview-panel.ts, src/views/sessions/preview-panel-history.ts, src/views/sessions/preview-panel-header.ts, src/views/sessions/preview-panel-selection.ts
@@ -128,10 +129,10 @@ test.describe("view-harness / shared mockup", () => {
     await openShared(page);
     await chip(page, "sub-hero").click();
     await expect(pop(page)).toBeVisible();
-    await expect(pop(page).locator("select")).toHaveCount(2);
+    await expect(pop(page).locator("cc-select")).toHaveCount(2);
     await expect(pop(page).locator('[role="switch"]')).toHaveCount(3);
-    const label = await rect(page, `${PANEL} .pvs-field >> nth=0 >> span`);
-    const select = await rect(page, `${PANEL} .pvs-field >> nth=0 >> select`);
+    const label = await rect(page, `${PANEL} .pvs-field >> nth=0 >> span >> nth=0`);
+    const select = await rect(page, `${PANEL} .pvs-field >> nth=0 >> cc-select`);
     expect(label.bottom).toBeLessThanOrEqual(select.y + 1);
     expect(Math.abs(label.x - select.x)).toBeLessThan(2);
     // Opens clear of the row, so the other chips stay clickable.
@@ -139,7 +140,7 @@ test.describe("view-harness / shared mockup", () => {
     const p = await rect(page, `${PANEL} .pvs-pop`);
     expect(p.y).toBeGreaterThanOrEqual(row.bottom);
     await chip(page, "sub-contact").click();
-    await expect(pop(page).locator("select")).toHaveCount(1);
+    await expect(pop(page).locator("cc-select")).toHaveCount(1);
     await capture(page.locator(PANEL), "shared-mockup-popover");
   });
 
@@ -152,7 +153,7 @@ test.describe("view-harness / shared mockup", () => {
     await page.locator(`${PANEL} .pv-iframe`).evaluate((f) => { (f as HTMLIFrameElement).dataset.mark = "kept"; });
     await expect(frameEl(page, "h3")).toHaveCSS("color", "rgb(10, 20, 30)");
     await chip(page, "sub-hero").click();
-    await pop(page).locator("select").first().selectOption("ember");
+    await pickCc(pop(page).locator("cc-select").first(), "ember");
     await expect(frameEl(page, "h3")).toHaveCSS("color", "rgb(200, 0, 0)");
     await expect(frameEl(page, ".photo")).toBeVisible();
     await pop(page).locator('[role="switch"]').first().click();
@@ -222,7 +223,7 @@ test.describe("view-harness / shared mockup", () => {
     await expect(pop(page)).toHaveCount(0);
     await chip(page, "sub-skills").click();
     await expect(chip(page, "sub-skills")).not.toHaveClass(/fresh/);
-    await expect(pop(page).locator("select")).toHaveCount(1);
+    await expect(pop(page).locator("cc-select")).toHaveCount(1);
   });
 
   test("the picker lists Shared then Dedicated with the owner's tag, and a dedicated page leads back", async ({ page }) => {

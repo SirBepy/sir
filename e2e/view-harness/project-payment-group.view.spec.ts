@@ -76,7 +76,7 @@ async function pickKind(page: Page, label: string): Promise<void> {
 test.describe("view-harness / project payment group", () => {
   test("a project with no overrides reads Personal, says every role follows the group and offers every kind", async ({ page }) => {
     await mount(page);
-    await expect(page.locator("#paymentGroupSelect")).toHaveValue("personal");
+    await expect.poll(() => ccValue(page.locator("#paymentGroupSelect"))).toBe("personal");
     await expect(rows(page)).toHaveCount(0);
     await expect(page.locator("#paymentGroupEmpty")).toHaveClass(/\bon\b/);
     await expect(page.locator("#paymentGroupEmpty")).toContainText("Every role uses the Personal payment group.");
@@ -87,7 +87,7 @@ test.describe("view-harness / project payment group", () => {
 
   test("the group select saves payment_group and the link follows it", async ({ page }) => {
     await mount(page);
-    await page.locator("#paymentGroupSelect").selectOption("client");
+    await pickCc(page.locator("#paymentGroupSelect"), "client");
     await expect.poll(() => lastPatch(page, "payment_group")).toEqual({ payment_group: "client" });
     await expect(page.locator("#paymentGroupEdit")).toContainText("Edit the Client roles");
     await expect(page.locator("#paymentGroupEmpty")).toContainText("Client payment group");

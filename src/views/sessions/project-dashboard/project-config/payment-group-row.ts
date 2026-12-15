@@ -13,6 +13,7 @@ import type { RoutingConfig } from "../../../../types/ipc.generated";
 import { patchKeyedList } from "../../../settings/subviews/models-providers/keyed-list";
 import type { SheetCtx } from "../../../settings/subviews/models-providers/role-sheet";
 import { freeKinds, GROUP_OPTION_LABELS, groupShortName, menuItemsHtml, overrideRowHtml } from "./override-rows";
+import type { CcSelectEl } from "../../../settings/ui";
 import type { ProjectCfg } from "./project-cfg";
 import { openOverrideSheet } from "./role-override-sheet";
 import "../../../settings/subviews/models-providers/models-providers.css";
@@ -25,7 +26,7 @@ let disposeMenu: (() => void) | null = null;
  *  and a way to add one. A project with no config yet is created on first change
  *  via `ensureProject`. Rows patch in place, so a save never replays an entrance. */
 export async function renderPaymentGroupRow(cwd: string): Promise<void> {
-  const select = document.getElementById("paymentGroupSelect") as HTMLSelectElement | null;
+  const select = document.getElementById("paymentGroupSelect") as CcSelectEl | null;
   const list = document.getElementById("paymentGroupRows");
   const fold = document.getElementById("paymentGroupEmpty");
   const addBtn = document.getElementById("paymentGroupAdd") as HTMLButtonElement | null;

@@ -15,6 +15,7 @@ import { adoptSubchatsOn } from "./permission-modal/gating";
 import {
   defaultHandOff, handOffLine, movedToast, movesLine, type Promoted, type TurnOffer, type TurnPreview,
 } from "./turn-into-main-model";
+import "../../shared/cc-select/cc-select";
 import "../../styles/toggle-switch.css";
 import "../../shared/modal.css";
 import "./project-picker.css";
@@ -124,12 +125,12 @@ export async function openTurnIntoMain(chatId: string, offer: Exclude<TurnOffer,
   const where = () => html`
     <label class="pg-field">
       <span class="pg-label">Project</span>
-      <select class="pg-select" data-tim-target ?disabled=${busy}
-        @change=${(e: Event) => { target = (e.target as HTMLSelectElement).value; error = ""; draw(); }}>
+      <cc-select data-tim-target aria-label="Project" ?disabled=${busy}
+        @change=${(e: Event) => { target = (e.target as HTMLElement & { value: string }).value; error = ""; draw(); }}>
         ${canMove ? html`<option value=${NEW} ?selected=${target === NEW}>New project</option>` : nothing}
         ${canMove ? preview.projects.map((p, i) => html`<option value=${`p${i}`} ?selected=${target === `p${i}`}>Existing: ${p.name}</option>`) : nothing}
         ${offer === "main" ? html`<option value=${HERE} ?selected=${target === HERE}>No project (stays here)</option>` : nothing}
-      </select>
+      </cc-select>
     </label>
     <div class="tim-reveal ${target === NEW ? "is-open" : ""}" data-tim-new ?inert=${target !== NEW}>
       <div class="tim-reveal-body">

@@ -89,7 +89,6 @@
 
 @media (hover: hover) {
   .tim-modal .pg-input:hover:not(:disabled),
-  .tim-modal .pg-select:hover:not(:disabled),
   .tim-switch-row input:not(:disabled) + .slider:hover {
     border-color: var(--color-primary);
   }

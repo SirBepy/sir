@@ -8,6 +8,7 @@ import { renderBrokerRow } from "./broker-row";
 import { renderGroupSources } from "./group-source";
 import { refreshRepoGroups } from "../../../../shared/repo-groups";
 import { renderPaymentGroupRow } from "./payment-group-row";
+import "../../../../shared/cc-select/cc-select";
 import "./project-settings.css";
 import { APP_NAME } from "../../../../shared/app-name";
 
@@ -70,7 +71,7 @@ function template() {
         <div class="ps-group-title" title="Which accounts and models this project's chats and helpers use">Payment group</div>
         <div class="ps-field">
           <div class="ps-label" title="The payment group this project takes its roles from">This project is a</div>
-          <select class="inline-select" id="paymentGroupSelect" aria-label="Payment group"></select>
+          <cc-select class="inline-select" id="paymentGroupSelect" aria-label="Payment group"></cc-select>
         </div>
         <div class="ps-field pg-rows" id="paymentGroupRows"></div>
         <div class="mp-fold on pg-empty" id="paymentGroupEmpty"><div><div class="pg-hint"></div></div></div>

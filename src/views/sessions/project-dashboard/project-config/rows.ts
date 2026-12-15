@@ -14,6 +14,8 @@ import { browserLabel, browserOptions, defaultBrowserId, listBrowsers } from "..
 import type { GroupDefaultField } from "../../../../shared/repo-groups";
 import type { ProjectConfig } from "../../../../types/ipc.generated";
 import type { ProjectCfg } from "./project-cfg";
+import type { CcSelectEl } from "../../../settings/ui";
+import "../../../../shared/cc-select/cc-select";
 import "../../../../shared/account-chip.css";
 
 /** Which account new chats in this project spawn under (multi-account
@@ -71,13 +73,13 @@ export async function renderAccountRow(cwd: string): Promise<void> {
 
   control.innerHTML = `
     ${current ? accountIconBadgeHtml(current) : `<i class="ph ph-user-circle" style="font-size:20px"></i>`}
-    <select id="projectAccountSelect" class="inline-select">
+    <cc-select id="projectAccountSelect" class="inline-select" aria-label="Account">
       <option value="">${escapeHtml(defaultLabel)}</option>
       ${accounts.map((a) => `<option value="${escapeHtml(a.id)}"${a.id === currentId ? " selected" : ""}>${escapeHtml(a.label)}</option>`).join("")}
-    </select>
+    </cc-select>
   `;
 
-  const select = document.getElementById("projectAccountSelect") as HTMLSelectElement | null;
+  const select = document.getElementById("projectAccountSelect") as CcSelectEl | null;
   if (select) {
     select.onchange = () => {
       void (async () => {
@@ -226,13 +228,13 @@ export async function renderTrackerRow(cwd: string): Promise<void> {
   control.innerHTML = `
     <span class="account-icon-badge"><i class="ph ph-ticket"></i></span>
     <span class="tracker-fields">
-      <select id="trackerKind" class="inline-select">
+      <cc-select id="trackerKind" class="inline-select" aria-label="Ticket tracker">
         ${opt("", autoLabel)}${opt("shortcut", "Shortcut")}${opt("linear", "Linear")}${opt("trello", "Trello")}${opt("off", "None")}
-      </select>
+      </cc-select>
       <input id="trackerWorkspace" class="inline-input" type="text" placeholder="${workspacePlaceholder(kind)}" value="${escapeHtml(workspace)}"${needsWorkspace(kind) ? "" : " hidden"}>
     </span>
   `;
-  const select = document.getElementById("trackerKind") as HTMLSelectElement | null;
+  const select = document.getElementById("trackerKind") as CcSelectEl | null;
   const input = document.getElementById("trackerWorkspace") as HTMLInputElement | null;
   if (!select || !input) return;
   const save = async () => {
@@ -298,11 +300,11 @@ export async function renderBrowserRow(cwd: string): Promise<void> {
   const option = (id: string, label: string) => `<option value="${escapeHtml(id)}"${id === own ? " selected" : ""}>${escapeHtml(label)}</option>`;
   control.innerHTML = `
     <span class="account-icon-badge"><i class="ph ph-globe"></i></span>
-    <select id="projectBrowserSelect" class="inline-select" aria-label="Browser">
+    <cc-select id="projectBrowserSelect" class="inline-select" aria-label="Browser">
       ${option("", blank)}${browserOptions(browsers, own).map((o) => option(o.id, o.label)).join("")}
-    </select>
+    </cc-select>
   `;
-  const select = document.getElementById("projectBrowserSelect") as HTMLSelectElement | null;
+  const select = document.getElementById("projectBrowserSelect") as CcSelectEl | null;
   if (!select) return;
   select.onchange = () => {
     void (async () => {

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ccValue } from "./cc-select-pick";
+import { ccValue, pickCc } from "./cc-select-pick";
 import { capture, invokeCalls, mountView } from "./harness";
 
 // asserts: src/views/settings/subviews/browser/browser.ts, src/views/settings/subviews/browser/browser-section.ts, src/views/settings/subviews/browser/browser.css, src/views/sessions/project-dashboard/project-config/rows.ts, src/views/sessions/project-dashboard/project-config/project-settings.ts, src/views/sessions/project-dashboard/project-config/project-settings.css, src/views/sessions/project-dashboard/project-config/group-source.ts, src/shared/browsers.ts
@@ -92,10 +92,10 @@ test.describe("view-harness / browser per project", () => {
   test("a project picks its own browser, and the blank choice names the default", async ({ page }) => {
     await mountRail(page, {});
     const select = page.locator("#rail #projectBrowserSelect");
-    await expect(select).toHaveValue("");
+    await expect.poll(() => ccValue(select)).toBe("");
     await expect(select.locator("option").first()).toHaveText("Default (Brave Tecnomon)");
     expect(await style(page, "#rail #browserField", "transition-duration")).toContain("0.2s");
-    await select.selectOption("brave/Profile 8");
+    await pickCc(select, "brave/Profile 8");
     await expect
       .poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "update_project").at(-1)?.args)
       .toEqual({ id: "p1", patch: { browser: "brave/Profile 8" } });

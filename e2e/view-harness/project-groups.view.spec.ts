@@ -181,7 +181,7 @@ test.describe("view-harness / project groups", () => {
     await expect(page.locator("#groupNote")).toContainText("In the Zirtue group.");
     await expect(page.locator('[data-src="preferred_account_id"] .ps-src-chip')).toHaveText("from group");
     await expect(page.locator('[data-src="tracker"] .ps-src-chip')).toHaveText("from group");
-    await expect(page.locator("#projectAccountSelect option:checked")).toContainText("Zirtue group");
+    await expect(page.locator("#projectAccountSelect .ccs-value")).toContainText("Zirtue group");
     await capture(page.locator("#rail"), "pg-rail-from-group");
 
     await draw("C:/work/zng-api");

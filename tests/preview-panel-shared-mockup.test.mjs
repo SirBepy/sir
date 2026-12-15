@@ -122,7 +122,7 @@ describe("shared mockup controls", () => {
     const { root, tab } = await openShared();
     root.querySelector('.pvs-chip[data-owner="sub-hero"]').click();
     const pop = root.querySelector(".pvs-pop");
-    expect(pop.querySelectorAll("select").length).toBe(1);
+    expect(pop.querySelectorAll("cc-select").length).toBe(1);
     expect(pop.querySelector("label.pvs-field > span").textContent).toBe("style");
     expect(pop.querySelectorAll('[role="switch"]').length).toBe(1);
     expect(pop.querySelector(".pvs-title, .pv-hist-lbl")).toBeNull();
@@ -134,7 +134,7 @@ describe("shared mockup controls", () => {
     const renders = () => calls.filter((c) => c.cmd === "render_preview_doc").length;
     const before = renders();
     root.querySelector('.pvs-chip[data-owner="sub-hero"]').click();
-    const sel = root.querySelector("select");
+    const sel = root.querySelector("cc-select");
     sel.value = "ember";
     sel.dispatchEvent(new Event("change", { bubbles: true }));
     expect(post).toHaveBeenLastCalledWith({ cc: "control", part: "header", id: "style", value: "ember" }, "*");

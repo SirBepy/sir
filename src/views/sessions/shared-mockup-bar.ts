@@ -5,6 +5,7 @@
 // page never reloads. Control values are saved on the snapshot's daemon-side
 // view_state, so a pop-out window, a reload and a re-pushed page all get them back.
 
+import "../../shared/cc-select/cc-select";
 import "./shared-mockup.css";
 import { escapeHtml } from "../../shared/escape-html";
 import type { PreviewMeta, PreviewSnapshot } from "../../types/ipc.generated";
@@ -183,7 +184,7 @@ export class SharedBar {
     const value = controlValue(this.values, this.snap!.id, oc);
     if (control.kind === "select") {
       const opts = control.options.map((o) => `<option value="${escapeHtml(o)}"${o === value ? " selected" : ""}>${escapeHtml(o)}</option>`).join("");
-      return `<label class="pvs-field"><span>${escapeHtml(control.label)}</span><select ${key}>${opts}</select></label>`;
+      return `<label class="pvs-field"><span>${escapeHtml(control.label)}</span><cc-select ${key} aria-label="${escapeHtml(control.label)}">${opts}</cc-select></label>`;
     }
     return `<button type="button" role="switch" aria-checked="${value === "on"}" class="pvs-tg${value === "on" ? " on" : ""}" ${key}><span class="pvs-sw"></span>${escapeHtml(control.label)}</button>`;
   }
@@ -236,7 +237,7 @@ export class SharedBar {
   }
 
   private onPopChange(e: Event): void {
-    const sel = (e.target as HTMLElement).closest<HTMLSelectElement>("select[data-ctl]");
+    const sel = (e.target as HTMLElement).closest<HTMLElement & { value: string }>("cc-select[data-ctl]");
     if (!sel) return;
     const oc = this.find(sel.dataset.part!, sel.dataset.ctl!);
     if (oc) this.set(oc, sel.value);

@@ -1,6 +1,9 @@
 // `isInside` is checked live on every event, so this serves both a per-instance
 // popover and a singleton tooltip whose anchor changes on every show().
 
+/** An open <cc-select> list: its desktop popover or phone sheet (cc-select.ts). */
+const CC_SELECT_LIST = ".ccs-pop:not(.is-leaving), .ccs-sheet";
+
 export interface OutsideDismissOptions {
   /** True if a pointer/tap at `target` should NOT dismiss. */
   isInside: (target: Node) => boolean;
@@ -27,11 +30,15 @@ export function wireOutsideDismiss(opts: OutsideDismissOptions): OutsideDismissH
   function onPointer(e: Event): void {
     const target = e.target as Node;
     if (opts.isInside(target)) return;
+    // A <cc-select> list opened from inside this surface hangs off the body, outside it.
+    if (target instanceof Element && target.closest(CC_SELECT_LIST)) return;
     opts.onDismiss();
   }
 
   function onKey(e: KeyboardEvent): void {
-    if (e.key === "Escape") {
+    // This listener was added before the open list's own, so it would see Escape first:
+    // the press belongs to the list alone.
+    if (e.key === "Escape" && !document.querySelector(CC_SELECT_LIST)) {
       e.preventDefault();
       opts.onDismiss();
     }

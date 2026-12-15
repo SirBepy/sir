@@ -36,7 +36,10 @@ type Entry = OptionEntry | GroupEntry;
 /** The one open list, so opening another (or a redraw) closes it. */
 let current: { owner: CcSelect; close: () => void } | null = null;
 
-export class CcSelect extends HTMLElement {
+// A module that imports this for its markup also loads in node unit tests, which have no DOM.
+const ElementBase: typeof HTMLElement = typeof HTMLElement === "undefined" ? (class {} as unknown as typeof HTMLElement) : HTMLElement;
+
+export class CcSelect extends ElementBase {
   static observedAttributes = ["disabled", "aria-label"];
 
   #value = "";

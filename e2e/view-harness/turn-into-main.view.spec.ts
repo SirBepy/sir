@@ -71,6 +71,12 @@ const calls = async (page: Page, cmd: string) => (await invokeCalls(page)).filte
 /** The switch's input is visually hidden behind its slider. */
 const flip = (page: Page) => dialog(page).locator(".tim-switch-row .slider").click();
 
+/** The Project dropdown is a <cc-select>: open it and click the row by its label. */
+async function pickTarget(page: Page, label: string): Promise<void> {
+  await dialog(page).locator("[data-tim-target] .ccs-trigger").click();
+  await page.locator(".ccs-pop.is-open .ccs-row, .ccs-sheet .ccs-row").getByText(label, { exact: true }).click();
+}
+
 async function open(page: Page, label = "Turn into main chat"): Promise<void> {
   await openPaletteFor(page, label);
   await paletteRow(page, label).click();
@@ -178,7 +184,7 @@ test("a No project chat with no conversation yet says its new main chat starts e
 test("a No project chat can join an existing project that has no main chat", async ({ page }) => {
   await mountChat(page, "scratch", SCRATCH_PREVIEW);
   await open(page);
-  await dialog(page).locator("[data-tim-target]").selectOption({ label: "Existing: portfolio" });
+  await pickTarget(page, "Existing: portfolio");
   await expect(dialog(page).locator("[data-tim-new]")).toHaveAttribute("inert", "");
   await expect(go(page)).toHaveText("Make main chat in portfolio");
   await page.waitForTimeout(400);
@@ -191,7 +197,7 @@ test("a No project chat can join an existing project that has no main chat", asy
 test("a No project chat can stay where it is", async ({ page }) => {
   await mountChat(page, "scratch", SCRATCH_PREVIEW);
   await open(page);
-  await dialog(page).locator("[data-tim-target]").selectOption({ label: "No project (stays here)" });
+  await pickTarget(page, "No project (stays here)");
   await expect(dialog(page).locator("[data-tim-moves]")).toHaveAttribute("inert", "");
   await expect(line(page)).toHaveText("62% context used: this chat writes it, then closes into History");
   await expect(go(page)).toHaveText("Turn into main chat");

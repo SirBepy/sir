@@ -83,7 +83,7 @@ describe("project Browser row", () => {
     const { field, select } = await draw({ project: { browser: "brave/Profile 3" }, browsers: [] });
     expect(field.hidden).toBe(false);
     expect(select.value).toBe("brave/Profile 3");
-    expect(select.selectedOptions[0].textContent).toBe("Brave Profile 3 (not found)");
+    expect(select.querySelector(".ccs-value").textContent).toBe("Brave Profile 3 (not found)");
   });
 
   it("stays away where the daemon cannot name any browser", async () => {

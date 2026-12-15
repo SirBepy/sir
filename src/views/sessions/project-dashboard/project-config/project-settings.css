@@ -43,6 +43,14 @@
   font-size: var(--fs-body);
 }
 
+/* The rule above boxes a native select; a cc-select draws its own box in its trigger. */
+.view-project-settings cc-select.inline-select {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 /* A number beside its label, not a full-width field. */
 .view-project-settings .ps-line .inline-input[type="number"] { width: 84px; flex: none; }
 
