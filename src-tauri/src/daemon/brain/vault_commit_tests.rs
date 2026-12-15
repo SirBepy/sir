@@ -441,6 +441,16 @@ async fn the_outage_card_is_raised_in_the_main_chat_joe_used_last() {
     assert!(card["payload"]["questions"][0]["question"].as_str().unwrap().contains("could not be pushed"));
 }
 
+/// An outage that starts with no open main chat is not lost: `tell_joe` says the card was not shown, so the caller
+/// frees the once-per-outage flag and the next failure tries again.
+#[tokio::test]
+async fn an_outage_card_with_no_chat_to_show_it_in_reports_that_it_was_not_shown() {
+    let st = state();
+    assert!(!tell_joe(&st, outage_text(&Fail::Push("x".into()))).await);
+    st.registry.upsert_interactive("only", Path::new("."), "proj", "2026-12-15T01:00:00Z");
+    assert!(tell_joe(&st, outage_text(&Fail::Push("x".into()))).await);
+}
+
 /// The push backs off for up to half an hour, but a note that is written meanwhile is still committed.
 #[tokio::test]
 async fn a_push_that_is_backing_off_still_commits() {

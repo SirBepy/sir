@@ -327,9 +327,20 @@ fn record_path(id: &str) -> Option<PathBuf> {
 /// time (a test swaps the data folder, and the file is 64 bytes). A file that is not a key is replaced, which makes
 /// every record signed under the old one unreadable: the click it held is lost, never forged.
 fn signing_key() -> Option<Vec<u8>> {
+    // One reader-or-maker at a time, so two first calls never each write a different key.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let path = crate::settings::paths::data_dir().ok()?.join("brain-answer.key");
-    if let Some(key) = std::fs::read_to_string(&path).ok().and_then(|s| decode_key(s.trim())) {
-        return Some(key);
+    match std::fs::read_to_string(&path) {
+        Ok(s) => {
+            if let Some(key) = decode_key(s.trim()) {
+                return Some(key);
+            }
+        }
+        // A read that failed for any reason but a missing file (a sharing violation, say) never makes a new key: that
+        // would strand every signed record still owed.
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return None,
+        Err(_) => {}
     }
     let key: [u8; 32] = rand::random();
     let hex = crate::util::to_hex(&key);

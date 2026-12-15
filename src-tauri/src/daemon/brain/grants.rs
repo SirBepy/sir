@@ -131,8 +131,25 @@ mod tests {
     #[test]
     fn an_old_grant_is_dead() {
         let g = mint("x");
-        live().get_mut(g.token()).unwrap().at = Instant::now() - TTL - Duration::from_secs(1);
-        assert!(!redeem(g.token(), "x"));
+        // A fresh boot can have an `Instant` clock younger than the TTL: age the entry only when that can be shown.
+        if let Some(old) = Instant::now().checked_sub(TTL + Duration::from_secs(1)) {
+            live().get_mut(g.token()).unwrap().at = old;
+            assert!(!redeem(g.token(), "x"));
+        }
+    }
+
+    /// The brain verbs build these strings on their own side (docs/brain-click-contract.md): a change here is a
+    /// change of the contract, so the exact bytes are pinned.
+    #[test]
+    fn the_bind_strings_are_the_contract_byte_for_byte() {
+        assert_eq!(answer_bind("card-0123456789", Some("Keep it"), None), "card-answer\ncard-0123456789\nlabel\nKeep it");
+        assert_eq!(answer_bind("card-0123456789", None, Some("two words")), "card-answer\ncard-0123456789\ntext\ntwo words");
+        // sha256 of the three bytes `abc`.
+        assert_eq!(
+            import_bind("agent", true, b"abc"),
+            "import\nagent\ncandidate\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert!(import_bind("agent", false, b"abc").starts_with("import\nagent\nlive\n"));
     }
 
     #[test]

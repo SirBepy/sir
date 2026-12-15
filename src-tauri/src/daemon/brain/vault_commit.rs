@@ -529,12 +529,12 @@ fn outage_text(why: &Fail) -> String {
 }
 
 /// Puts the outage in front of Joe in the main chat he used last. With no such chat it stays in the log, which is where
-/// the release report reads it.
-async fn tell_joe(state: &Arc<DaemonState>, text: String) {
+/// the release report reads it. True when the card was shown.
+async fn tell_joe(state: &Arc<DaemonState>, text: String) -> bool {
     use crate::daemon::subchats::cards::{raise_card, CardOption, RaisedCard};
     let Some(display) = newest_main_chat(state) else {
         log::warn!("brain vault sync: no open chat to tell about the outage");
-        return;
+        return false;
     };
     let card = RaisedCard {
         kind: "brain_vault_sync",
@@ -545,8 +545,12 @@ async fn tell_joe(state: &Arc<DaemonState>, text: String) {
         options: vec![CardOption::new("Got it", "Dismiss. The daemon keeps trying.")],
         domain: Some("tooling"),
     };
-    if let Err(e) = raise_card(state, card).await {
-        log::warn!("brain vault sync: the outage card could not be shown: {e}");
+    match raise_card(state, card).await {
+        Ok(_) => true,
+        Err(e) => {
+            log::warn!("brain vault sync: the outage card could not be shown: {e}");
+            false
+        }
     }
 }
 
@@ -646,7 +650,10 @@ fn start(state: &Arc<DaemonState>, vault: PathBuf, quiet: Duration, push_allowed
         // more failure of it. Only a commit that failed is booked.
         let alert = if push_allowed || matches!(outcome, Outcome::Failed { why: Fail::Commit(_), .. }) { note(&outcome) } else { None };
         if let Some(text) = alert {
-            tell_joe(&state, text).await;
+            // A card nobody saw leaves the outage unsaid: the next failure tries again.
+            if !tell_joe(&state, text).await {
+                CARDED.store(false, Ordering::Release);
+            }
         }
     });
 }

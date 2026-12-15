@@ -73,9 +73,10 @@ stdin. The environment has `CLAUDECODE` removed and `BRAIN_GRANT` set. `card-sho
 ### Rules that follow for the verbs
 
 - Ask the daemon **first**, then touch the store. The check is the first thing after argument parsing.
-- `import` without `--candidate` is `live`: Conductor passes it only if it ever starts one. Today only
-  `--source agent --candidate` and `--source review --candidate` are started by the daemon (the review's findings go in
-  through the same `import` with a `review` source: the daemon computes the `bind` from whatever `--source` it passes).
+- `import` without `--candidate` is `live`: Conductor passes it only if it ever starts one. Today the only `import` the
+  daemon starts is `--source agent --candidate` (a sub chat's finish, `daemon/brain/feed.rs`). The session review does not
+  call `import`: its findings reach the brain through its own MCP door, so it carries no grant. If a later run starts
+  `import` with another `--source`, the daemon computes the `bind` from whatever it passes.
 - A refusal prints a short message that says what to do ("answer the card in Conductor") and never echoes the grant.
 - Never write the grant, or the daemon's answer, to a file or a log.
 
@@ -117,10 +118,15 @@ absent; absent means "written by a model", the strict reading):
 `POST /hooks/provenance?session_id=<tracking id>` with body `{"prompt": "...", "after_seq": N}`; `after_seq` defaults to 0.
 The reply is `{"source", "typed", "seq", "delivered": [{"seq": n, "typed": "..."}]}`. **Listing marks nothing.** Any caller
 (the real hook, a model's own curl, a hook that timed out before it read the reply) gets every delivered entry with
-`seq > after_seq`, again and again, until it is evicted by age. The hook must:
+`seq > after_seq`, again and again, until 50 later writes for that chat push it out of the ledger (`LEDGER_MAX`). The
+hook must:
 
 - remember the highest `seq` it has taken in, per chat, and send it as `after_seq` next time;
-- advance that mark only after it has stored the words it read (not before the reply is used).
+- advance that mark only after it has stored the words it read (not before the reply is used);
+- treat a reply whose top-level `seq` is nonzero and lower than its mark as a restart (`seq` counts per chat in the
+  daemon's memory and starts again at 1 after a daemon restart or a forgotten chat; the top-level `seq` is the matched
+  prompt's own, 0 when the prompt matched nothing) and reset its mark to 0, or it would skip every new delivery up to the
+  old number.
 
 ## 5. The stamp address is pinned by the daemon
 
