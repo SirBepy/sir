@@ -25,7 +25,10 @@ fn load_initial_settings() -> Settings {
     // starts with Settings::default(); the app pushes its authoritative copy on
     // connect via `set_settings`.
     let Ok(path) = crate::settings::paths::settings_file() else { return Settings::default() };
-    crate::settings::load(&path)
+    let mut s = crate::settings::load(&path);
+    // The same fixed-id entry the app process adds on its own load, so the two agree.
+    crate::settings::no_project::ensure_beside(&mut s, &path);
+    s
 }
 
 /// Set once the daemon starts killing its children to exit. A child killed then

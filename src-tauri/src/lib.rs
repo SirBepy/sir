@@ -84,7 +84,9 @@ pub fn run() {
     }
     let settings_path = paths::settings_file().expect("settings path");
     let session_path = paths::session_file().expect("session path");
-    let (loaded_settings, settings_load_notice) = settings::load_with_notice(&settings_path);
+    let (mut loaded_settings, settings_load_notice) = settings::load_with_notice(&settings_path);
+    // Every install has a "No project" row (settings/no_project.rs); an older one gains it here.
+    settings::no_project::ensure_beside(&mut loaded_settings, &settings_path);
     let auth = if session::load(&session_path).is_some() {
         AuthState::LoggedIn
     } else {

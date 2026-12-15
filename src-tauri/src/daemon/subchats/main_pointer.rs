@@ -108,11 +108,11 @@ pub fn reconcile(state: &DaemonState) -> Vec<String> {
     apply(state, &mode_on())
 }
 
-/// The folder the front end calls "No project" (`src/shared/no-project.ts`): the Obsidian vault.
-/// Every main chat started there stands alone, so no pointer names one of them.
+/// The folder the front end calls "No project" (`src/shared/no-project.ts`): the built-in
+/// scratch folder, or the legacy Obsidian vault. Every main chat started there stands alone, so
+/// no pointer names one of them.
 pub fn is_no_project_dir(path: &std::path::Path) -> bool {
-    let text = path.to_string_lossy().replace('\\', "/").to_lowercase();
-    text.trim_end_matches('/').ends_with("/documents/obsidianvault")
+    crate::settings::no_project::is_no_project_dir(path)
 }
 
 /// Whether `session_id` is a live main chat in the "No project" folder. Such a chat is its own
@@ -324,6 +324,22 @@ mod tests {
         chat(&st, "second", &id, "2026-11-21T11:00:00Z");
         assert!(reconcile_with(&st, &on(&["scratch", "second"])).is_empty());
         assert_eq!(pointer(&st, &id).as_deref(), Some("scratch"));
+    }
+
+    /// The built-in "No project" entry every install gets (settings/no_project.rs) is a "No project"
+    /// folder to the daemon too, so a Mac's scratch chat is its own main chat like this PC's vault one.
+    #[test]
+    fn the_built_in_no_project_folder_is_a_no_project_main_chat_folder() {
+        let data = tempfile::tempdir().unwrap();
+        let mut s = Settings::default();
+        crate::settings::no_project::ensure(&mut s, data.path());
+        let project = s.projects.remove(0);
+        assert!(is_no_project_dir(&project.path));
+        let id = project.id.clone();
+        let st = DaemonState::new(new_session_map(), SettingsCache::new(Settings { projects: vec![project], ..Settings::default() }));
+        chat(&st, "scratch", &id, "2026-12-16T10:00:00Z");
+        assert_eq!(reconcile_with(&st, &on(&["scratch"])), [id.clone()]);
+        assert_eq!(pointer(&st, &id).as_deref(), Some("scratch"), "an ordinary registered project");
     }
 
     /// pc-1944: a pointer at a chat whose row was not restored (its folder missing at boot) is

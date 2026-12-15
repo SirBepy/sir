@@ -1,4 +1,5 @@
 pub mod identity;
+pub mod no_project;
 pub mod repo_groups;
 pub mod store;
 pub mod paths;

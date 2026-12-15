@@ -69,6 +69,31 @@ test.describe("view-harness / project picker No project row", () => {
     await expect(first.locator(".project-picker-avatar .ph-circle-dashed")).toHaveCount(1);
   });
 
+  // A Mac (or fresh install) has no vault: its row is the built-in folder in the app data dir.
+  test("the built-in folder of a Mac renders as No project, first, with no vault anywhere", async ({ page }) => {
+    const BUILT_IN = "/Users/joe/Library/Application Support/claude-conductor/conductor-no-project";
+    await mountView(page, {
+      invoke: {
+        ...BASE_INVOKE,
+        list_project_groups: [
+          proj("countoff", "/Users/joe/countoff"),
+          proj("No project", BUILT_IN),
+          proj("zng-app", "/Users/joe/zng-app"),
+        ],
+      },
+    });
+    await page.evaluate(() => {
+      void (window as unknown as { __startNewSession: () => Promise<void> }).__startNewSession();
+    });
+    await page.waitForSelector(".project-picker-row");
+
+    expect(await page.locator(".project-picker-name").allTextContents()).toEqual(["No project", "countoff", "zng-app"]);
+    const first = page.locator(".project-picker-row").first();
+    await expect(first.locator(".project-picker-path")).toHaveText("Not tied to any project");
+    await expect(first.locator(".project-picker-avatar .ph-circle-dashed")).toHaveCount(1);
+    if (process.env.NO_PROJECT_SHOT) await page.screenshot({ path: process.env.NO_PROJECT_SHOT });
+  });
+
   test("picking No project skips the location step", async ({ page }) => {
     await openPicker(page);
 

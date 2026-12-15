@@ -14,6 +14,18 @@ describe("isNoProjectPath", () => {
     expect(isNoProjectPath("C:/Users/tecno/Documents/ObsidianVault/")).toBe(true);
   });
 
+  it("matches the built-in scratch folder under every OS's app data dir, so a Mac and a Linux box have the row too", () => {
+    expect(isNoProjectPath("C:\\Users\\a\\AppData\\Roaming\\claude-conductor\\conductor-no-project")).toBe(true);
+    expect(isNoProjectPath("/Users/a/Library/Application Support/claude-conductor/conductor-no-project")).toBe(true);
+    expect(isNoProjectPath("/home/a/.config/claude-conductor/conductor-no-project/")).toBe(true);
+    expect(isNoProjectPath("/home/a/.config/claude-conductor/conductor-no-project/sub")).toBe(false);
+    expect(isNoProjectPath("/home/a/my-conductor-no-project")).toBe(false);
+  });
+
+  it("labels the built-in folder 'No project' like the vault", () => {
+    expect(cwdToProjectName("/Users/a/Library/Application Support/claude-conductor/conductor-no-project")).toBe(NO_PROJECT_LABEL);
+  });
+
   it("does not match a project folder", () => {
     expect(isNoProjectPath("C:\\Users\\tecno\\Desktop\\Projects\\countoff")).toBe(false);
     expect(isNoProjectPath("C:\\Users\\tecno\\Documents\\ObsidianVault\\notes")).toBe(false);
