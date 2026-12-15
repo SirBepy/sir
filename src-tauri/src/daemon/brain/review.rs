@@ -701,8 +701,9 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
         // A door that stopped a model for spamming after its report still holds a good report (the first one stands and
         // its shape is bounded): throwing it away would review the same stretch again and spend another slot.
         // A run that ended with an error after it had reported (a late crash, a non-zero exit) holds the same good report.
-        // A timeout or a switch-off after the report holds the same good report.
-        (End::Exited { .. } | End::Aborted | End::TimedOut | End::Stopped, Some(report)) => {
+        // A timeout after the report holds the same good report. A switch-off does not: Joe turned the review off, so
+        // nothing more is written for that chat (the `Stopped` arm below).
+        (End::Exited { .. } | End::Aborted | End::TimedOut, Some(report)) => {
             move_cursor(root, &today, cap, &id, &found.tail, now, true);
             let cards = file_findings(state, deps, &id, &chat.cwd, &report).await;
             let own = file_personal(deps, &id, &chat.cwd, &vault, &report, &found.joe_texts).await;
