@@ -269,8 +269,8 @@ describe("keyboard and screen reader wiring", () => {
     btn.click();
     const panel = pane.querySelector(".wn-panel");
     expect(btn.getAttribute("aria-controls")).toBe(panel.id);
-    // Expanded/controls belong to the opener only, not to anything inside the panel.
-    expect(panel.querySelector("[aria-expanded]")).toBeNull();
+    // The panel's own controls say nothing about the opener (the cards inside it are their own disclosures).
+    expect(panel.querySelector(`[aria-controls="${panel.id}"]`)).toBeNull();
   });
 
   it("the picker is a labelled native select, so its keys and popup are the platform's own", () => {
@@ -383,7 +383,7 @@ describe("a picture-only card opens its picture in the lightbox", () => {
   });
 });
 
-describe("a card with a detail list opens it in place", () => {
+describe("a card with a detail list opens it in a side pane", () => {
   const mount = () => {
     document.body.innerHTML = `<div id="pane">${view.whatsNewHtml()}</div>`;
     const pane = document.getElementById("pane");
@@ -397,42 +397,72 @@ describe("a card with a detail list opens it in place", () => {
   const withMore = detailed.items.findIndex((it) => (it.details ?? []).some((d) => typeof d !== "string" && d.more));
   const withPics = detailed.items.findIndex((it) => (it.details ?? []).some((d) => typeof d !== "string" && d.image));
 
-  it("the card says how many changes it holds, and a click lists every one of them", () => {
+  it("the card says how many changes it holds, and a click lists every one of them beside the cards", () => {
     const pane = mount();
     const card = pane.querySelectorAll(".wn-card")[idx];
     expect(card.querySelector(".wn-card-more").textContent).toContain(String(item.details.length));
     expect(card.getAttribute("aria-label")).toBe(`Open ${item.title}`);
+    expect(card.getAttribute("aria-expanded")).toBe("false");
+    expect(pane.querySelector(".wn-pane")).toBeNull();
     card.click();
-    expect(pane.querySelector(".wn-grid")).toBeNull();
-    expect([...pane.querySelectorAll(".wn-detail-list > li")].map(rowText)).toEqual(item.details.map(sentenceOf));
+    // The cards stay: the changes open in a pane beside them.
+    expect(pane.querySelectorAll(".wn-card").length).toBe(detailed.items.length);
+    expect(pane.querySelector(".wn-split").classList.contains("has-pane")).toBe(true);
+    expect([...pane.querySelectorAll(".wn-pane .wn-detail-list > li")].map(rowText)).toEqual(item.details.map(sentenceOf));
     expect(pane.querySelector(".wn-detail-title").textContent).toBe(item.title);
+    const opened = pane.querySelectorAll(".wn-card")[idx];
+    expect(opened.getAttribute("aria-expanded")).toBe("true");
+    expect(opened.getAttribute("aria-controls")).toBe(pane.querySelector(".wn-pane").id);
+    expect(opened.classList.contains("is-selected")).toBe(true);
     // Opening the list is not a fullscreen picture.
     expect(openCard).not.toHaveBeenCalled();
   });
 
-  it("the back button and Escape return to the grid with focus on the card, and a second Escape closes the panel", () => {
+  it("another card swaps the pane, the opened card again puts it away, and focus goes with it", () => {
+    const pane = mount();
+    const other = detailed.items.findIndex((it, i) => i !== idx && it.details?.length);
+    pane.querySelectorAll(".wn-card")[idx].click();
+    expect(document.activeElement).toBe(pane.querySelector(".wn-pane-close"));
+    pane.querySelectorAll(".wn-card")[other].click();
+    expect(pane.querySelector(".wn-detail-title").textContent).toBe(detailed.items[other].title);
+    expect(pane.querySelectorAll(".wn-card.is-selected").length).toBe(1);
+    pane.querySelectorAll(".wn-card")[other].click();
+    expect(pane.querySelector(".wn-pane")).toBeNull();
+    expect(document.activeElement).toBe(pane.querySelectorAll(".wn-card")[other]);
+  });
+
+  it("the pane's close button and Escape put it away with focus back on the card, and a second Escape closes the panel", () => {
     const pane = mount();
     pane.querySelectorAll(".wn-card")[idx].click();
-    expect(document.activeElement).toBe(pane.querySelector(".wn-back"));
-    pane.querySelector(".wn-back").click();
+    pane.querySelector(".wn-pane-close").click();
+    expect(pane.querySelector(".wn-pane")).toBeNull();
     expect(pane.querySelectorAll(".wn-card").length).toBe(detailed.items.length);
     expect(document.activeElement).toBe(pane.querySelectorAll(".wn-card")[idx]);
 
     pane.querySelectorAll(".wn-card")[idx].click();
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    expect(pane.querySelector(".wn-grid")).not.toBeNull();
+    expect(pane.querySelector(".wn-pane")).toBeNull();
     expect(pane.querySelector(".wn-panel")).not.toBeNull();
+    expect(document.activeElement).toBe(pane.querySelectorAll(".wn-card")[idx]);
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(pane.querySelector(".wn-panel")).toBeNull();
   });
 
-  it("picking another version leaves the detail list for that version's grid", () => {
+  it("picking another version closes the pane and shows that version's cards", () => {
     const pane = mount();
     pane.querySelectorAll(".wn-card")[idx].click();
     const other = ENTRIES.find((e) => e.version !== detailed.version);
     pickVersion(pane, other.version);
     expect(pane.querySelector(".wn-detail")).toBeNull();
     expect(pane.querySelectorAll(".wn-card").length).toBe(other.items.length);
+  });
+
+  it("a picture inside a change is drawn without lazy loading, so a shut row is ready when it opens", () => {
+    const pane = mount();
+    pane.querySelectorAll(".wn-card")[withPics].click();
+    const imgs = [...pane.querySelectorAll(".wn-d-shot img")];
+    expect(imgs.length).toBeGreaterThan(0);
+    for (const img of imgs) expect(img.getAttribute("loading")).toBeNull();
   });
 
   it("a change with more to say is a button that opens in place, and stays open across a redraw", () => {
@@ -464,7 +494,7 @@ describe("a card with a detail list opens it in place", () => {
     const pane = mount();
     pane.querySelectorAll(".wn-card")[withMore].click();
     pane.querySelector(".wn-d.is-expandable .wn-d-head").click();
-    pane.querySelector(".wn-back").click();
+    pane.querySelector(".wn-pane-close").click();
     pane.querySelectorAll(".wn-card")[withMore].click();
     expect(pane.querySelectorAll(".wn-d.is-open").length).toBe(0);
   });
@@ -494,14 +524,14 @@ describe("a card with a detail list opens it in place", () => {
     expect(card.querySelector(".wn-shot")).toBeNull();
   });
 
-  it("a detail view redrawn by the daemon does not replay the fade", async () => {
+  it("a pane redrawn by the daemon does not slide in again", async () => {
     const pane = mount();
     pane.querySelectorAll(".wn-card")[idx].click();
-    expect(pane.querySelector(".wn-main").classList.contains("is-swapping")).toBe(true);
+    expect(pane.querySelector(".wn-pane").classList.contains("is-entering")).toBe(true);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0))));
     window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
     expect(pane.querySelector(".wn-detail")).not.toBeNull();
-    expect(pane.querySelector(".wn-main").classList.contains("is-swapping")).toBe(false);
+    expect(pane.querySelector(".wn-pane").classList.contains("is-entering")).toBe(false);
   });
 });
 

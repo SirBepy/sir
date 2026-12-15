@@ -1,9 +1,9 @@
 // The "What's new" block on the empty session screen: a button, and under it
 // (open) the chosen release's card grid with a quiet version picker (a native
 // select showing the version and the day it came out). A card that carries a
-// detail list opens it in place, and a change in that list can open to say more
-// and show a picture; a card with only a picture opens the picture in the
-// lightbox. Part of paneEmptyStateHtml, so every surface that draws the empty
+// detail list opens it in a side pane beside the cards, and a change in that list
+// can open to say more and show a picture; a card with only a picture opens the
+// picture in the lightbox. Part of paneEmptyStateHtml, so every surface that draws the empty
 // state gets it.
 import "./whats-new.css";
 import { ENTRIES, type ChangelogDetail, type ChangelogEntry, type ChangelogItem } from "../../../changelog/entries";
@@ -15,7 +15,7 @@ import { autoOpenWanted, clearPending, latestEntry, PENDING_EVENT } from "./what
 // daemon connects or stalls, and the open panel must survive that.
 let open = false;
 let shownVersion: string | null = null;
-// Index of the card whose detail list is showing, or null for the grid.
+// Index of the card whose changes show in the side pane, or null for no pane.
 let detailIdx: number | null = null;
 // Rows of that list that are opened. A set, so a redraw keeps them open; a row
 // toggles in place (no redraw) so its open/close can animate.
@@ -28,6 +28,8 @@ let opening = false;
 // Same idea for the card area: only the draw that follows a version pick or a
 // card open/back fades it in, a daemon-driven redraw never replays it.
 let swapping = false;
+// The side pane slides in only on the draw that opened it or switched its card.
+let paneIn = false;
 let spendTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** How long an auto-opened panel must stay on screen before the pending flag
@@ -65,7 +67,9 @@ const hasDetails = (item: ChangelogItem): boolean => (item.details?.length ?? 0)
 /** The card is a button: it opens its detail list, or (a picture-only card) its picture in the lightbox. */
 function cardHtml(item: ChangelogItem, index: number): string {
   const details = hasDetails(item);
-  const popup = details ? "" : ` aria-haspopup="dialog"`;
+  const selected = details && detailIdx === index;
+  // A card with changes is a disclosure of the side pane; a picture-only one opens a dialog.
+  const popup = details ? ` aria-expanded="${selected}" aria-controls="${PANE_ID}"` : ` aria-haspopup="dialog"`;
   const label = details ? `Open ${item.title}` : `View ${item.title} fullscreen`;
   const open = ` data-wn="card" data-wn-idx="${index}" role="button" tabindex="0"${popup} aria-label="${escapeHtml(label)}"`;
   // A card with no picture gets a tile of its icon in the picture's place, so a row of cards stays one height.
@@ -74,7 +78,7 @@ function cardHtml(item: ChangelogItem, index: number): string {
     : `<div class="wn-tile" aria-hidden="true"><i class="ph ${escapeHtml(item.icon)}"></i></div>`;
   const count = item.details?.length ?? 0;
   const more = details ? `<span class="wn-card-more">${count} ${count === 1 ? "change" : "changes"}<i class="ph ph-caret-right"></i></span>` : "";
-  return `<article class="wn-card is-openable${item.image ? "" : " is-plain"}"${open}>
+  return `<article class="wn-card is-openable${item.image ? "" : " is-plain"}${selected ? " is-selected" : ""}"${open}>
     ${shot}
     <div class="wn-card-body">
       <i class="ph ${escapeHtml(item.icon)} wn-card-icon"></i>
@@ -89,7 +93,7 @@ function rowHtml(row: DetailRow, i: number, pictureAt: number): string {
   if (!row.more && !row.image) return `<li class="wn-d">${escapeHtml(row.text)}</li>`;
   const open = openRows.has(i);
   const shot = row.image
-    ? `<button type="button" class="wn-d-shot" data-wn="shot" data-wn-pic="${pictureAt}" aria-haspopup="dialog" aria-label="View the picture for ${escapeHtml(row.text)} fullscreen"><img src="${escapeHtml(row.image)}" alt="${escapeHtml(row.alt ?? row.text)}" loading="lazy"></button>`
+    ? `<button type="button" class="wn-d-shot" data-wn="shot" data-wn-pic="${pictureAt}" aria-haspopup="dialog" aria-label="View the picture for ${escapeHtml(row.text)} fullscreen"><img src="${escapeHtml(row.image)}" alt="${escapeHtml(row.alt ?? row.text)}"></button>`
     : "";
   const body = `${row.more ? `<p>${escapeHtml(row.more)}</p>` : ""}${shot}`;
   // The body stays in the DOM when shut (grid rows 0fr) so opening can animate; `inert` keeps its controls out of the Tab order.
@@ -99,26 +103,26 @@ function rowHtml(row: DetailRow, i: number, pictureAt: number): string {
   </li>`;
 }
 
-function detailHtml(entry: ChangelogEntry, item: ChangelogItem): string {
-  const picked = item.image ? 1 : 0;
-  let pic = picked;
+function paneHtml(item: ChangelogItem): string {
+  let pic = item.image ? 1 : 0;
   const list = rowsOf(item).map((r, i) => rowHtml(r, i, r.image ? pic++ : -1)).join("");
   const shot = item.image
-    ? `<div class="wn-detail-shots"><button type="button" class="wn-detail-shot" data-wn="shot" data-wn-pic="0" aria-haspopup="dialog" aria-label="View the picture of ${escapeHtml(item.title)} fullscreen"><img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.alt ?? item.title)}" loading="lazy"></button></div>`
+    ? `<div class="wn-detail-shots"><button type="button" class="wn-detail-shot" data-wn="shot" data-wn-pic="0" aria-haspopup="dialog" aria-label="View the picture of ${escapeHtml(item.title)} fullscreen"><img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.alt ?? item.title)}"></button></div>`
     : "";
-  return `<div class="wn-detail${shot ? " has-shots" : ""}">
-    <button type="button" class="wn-back" data-wn="back"><i class="ph ph-arrow-left"></i><span>All changes in v${escapeHtml(entry.version)}</span></button>
-    <div class="wn-detail-head">
+  return `<aside class="wn-pane wn-detail${paneIn ? " is-entering" : ""}" id="${PANE_ID}" aria-label="${escapeHtml(item.title)}, changes">
+    <header class="wn-detail-head">
       <i class="ph ${escapeHtml(item.icon)} wn-detail-icon"></i>
       <div><h3 class="wn-detail-title">${escapeHtml(item.title)}</h3><p class="wn-detail-caption">${escapeHtml(item.caption)}</p></div>
-    </div>
+      <button type="button" class="wn-pane-close" data-wn="pane-close" aria-label="Close the changes of ${escapeHtml(item.title)}"><i class="ph ph-x" aria-hidden="true"></i></button>
+    </header>
     ${shot}
     <ul class="wn-detail-list">${list}</ul>
-  </div>`;
+  </aside>`;
 }
 
 // Fixed ids: one empty screen exists per document, and the opener points at the panel through aria-controls.
 const PANEL_ID = "wn-panel";
+const PANE_ID = "wn-pane";
 
 function panelHtml(entry: ChangelogEntry, entries: ChangelogEntry[]): string {
   const newestYear = latestEntry(entries)?.date.slice(0, 4);
@@ -130,9 +134,8 @@ function panelHtml(entry: ChangelogEntry, entries: ChangelogEntry[]): string {
     }).join("")}</select><i class="ph ph-caret-down" aria-hidden="true"></i></label>`
     : `<span class="wn-pick wn-pick-one">v${escapeHtml(entry.version)} \u00b7 ${escapeHtml(dateLabel(entry.date, false))}</span>`;
   const item = detailIdx !== null ? entry.items[detailIdx] : undefined;
-  const inner = item && hasDetails(item)
-    ? detailHtml(entry, item)
-    : `<div class="wn-grid">${entry.items.map((it, i) => cardHtml(it, i)).join("")}</div>`;
+  const pane = item && hasDetails(item) ? paneHtml(item) : "";
+  const inner = `<div class="wn-split${pane ? " has-pane" : ""}"><div class="wn-cards"><div class="wn-grid">${entry.items.map((it, i) => cardHtml(it, i)).join("")}</div></div>${pane}</div>`;
   return `<section class="wn-panel${opening ? " is-opening" : ""}" id="${PANEL_ID}" aria-label="What's new">
     <header class="wn-head">
       <div class="wn-title"><i class="ph ph-sparkle"></i><h2>What's new</h2></div>
@@ -160,7 +163,7 @@ function spendWhenSeen(): void {
 /** The grow-in and the card-area fade belong to the draw that started them:
  *  once that draw has been painted, the next one is drawn without the class. */
 function clearMotionAfterPaint(): void {
-  requestAnimationFrame(() => requestAnimationFrame(() => { opening = false; swapping = false; }));
+  requestAnimationFrame(() => requestAnimationFrame(() => { opening = false; swapping = false; paneIn = false; }));
 }
 
 function innerHtml(entries: ChangelogEntry[]): string {
@@ -175,7 +178,7 @@ function innerHtml(entries: ChangelogEntry[]): string {
     // Every draw of the open panel while the flag is set may be the one that stays.
     if (autoOpenWanted(entries)) spendWhenSeen();
     const html = panelHtml(entry, entries);
-    if (opening || swapping) clearMotionAfterPaint();
+    if (opening || swapping || paneIn) clearMotionAfterPaint();
     return html;
   }
   // The button always names the newest entry, whatever release was last looked at.
@@ -192,7 +195,7 @@ export function whatsNewHtml(entries: ChangelogEntry[] = ENTRIES): string {
 
 /** Where keyboard focus lands after a redraw that replaced the control the
  *  user was on (replacing innerHTML drops focus to the body otherwise). */
-type FocusTarget = "back" | "open" | "pick" | { card: number };
+type FocusTarget = "close" | "open" | "pick" | { card: number };
 
 function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): void {
   // A redraw nobody asked focus for (the update event, a daemon-driven repaint)
@@ -202,7 +205,7 @@ function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): voi
     const host = active?.closest<HTMLElement>(".wn-host") ?? null;
     if (active && host) {
       if (active.dataset.wn === "open") refocus = { host, target: "open" };
-      else if (active.dataset.wn === "back") refocus = { host, target: "back" };
+      else if (active.dataset.wn === "pane-close") refocus = { host, target: "close" };
       else if (active.dataset.wn === "pick") refocus = { host, target: "pick" };
       else if (active.dataset.wn === "card") refocus = { host, target: { card: Number(active.dataset.wnIdx) } };
     }
@@ -212,7 +215,7 @@ function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): voi
   });
   if (!refocus || !refocus.host.isConnected) return;
   const t = refocus.target;
-  const sel = t === "back" ? ".wn-back" : t === "open" ? ".wn-btn" : t === "pick" ? ".wn-pick select" : `.wn-card[data-wn-idx="${t.card}"]`;
+  const sel = t === "close" ? ".wn-pane-close" : t === "open" ? ".wn-btn" : t === "pick" ? ".wn-pick select" : `.wn-card[data-wn-idx="${t.card}"]`;
   refocus.host.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
 }
 
@@ -233,10 +236,16 @@ export function setupWhatsNew(): void {
         const item = entry?.items[idx];
         if (!item) return;
         if (hasDetails(item)) {
-          detailIdx = idx;
-          openRows = new Set();
-          swapping = true;
-          target = "back";
+          // The opened card is a toggle: a second click puts the pane away.
+          if (detailIdx === idx) {
+            detailIdx = null;
+            target = { card: idx };
+          } else {
+            detailIdx = idx;
+            openRows = new Set();
+            paneIn = true;
+            target = "close";
+          }
           break;
         }
         // No redraw: the panel and the card's focus stay exactly where they are behind the lightbox.
@@ -261,7 +270,7 @@ export function setupWhatsNew(): void {
         if (item) void openWhatsNewCard(picturesOf(item), Number(el.dataset.wnPic));
         return;
       }
-      case "back": target = { card: detailIdx ?? 0 }; detailIdx = null; swapping = true; break;
+      case "pane-close": target = { card: detailIdx ?? 0 }; detailIdx = null; break;
       // A click is a look: spend the flag so a later redraw cannot reopen what was just closed.
       case "open": open = true; opening = true; detailIdx = null; shownVersion = latestEntry(ENTRIES)?.version ?? null; clearPending(); target = "pick"; break;
       default: return;
@@ -290,7 +299,6 @@ export function setupWhatsNew(): void {
       if (detailIdx !== null) {
         const idx = detailIdx;
         detailIdx = null;
-        swapping = true;
         refreshHosts({ host, target: { card: idx } });
       } else {
         open = false;
@@ -330,6 +338,7 @@ export function resetWhatsNewForTests(): void {
   open = false;
   opening = false;
   swapping = false;
+  paneIn = false;
   detailIdx = null;
   openRows = new Set();
   shownVersion = null;

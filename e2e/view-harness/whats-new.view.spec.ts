@@ -1,4 +1,4 @@
-// Reworked 2026-12-15 (What's new: one quiet version picker (a native select showing the version and its day) instead of the chips or a list, no X, three columns, a card's detail list whose changes open to more text and pictures): the chip and Close cases now use the picker and Escape, and the wide case is new.
+// Reworked 2026-12-15 (round 3: a card's changes open in a side pane beside the cards, the hint line is hidden while the panel is open, an opened change's picture has its height before it loads) (What's new: one quiet version picker (a native select showing the version and its day) instead of the chips or a list, no X, three columns, a card's detail list whose changes open to more text and pictures): the chip and Close cases now use the picker and Escape, and the wide case is new.
 // Reviewed 2026-12-14 (0.2.171 entry gained three Feed items, topic cards round 16): this spec reads the newest versions from entries.ts, its contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry gained the resolved-message card): this spec's contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry): src/changelog/entries.ts gained a seven-card 0.2.168 entry on top; this spec's contract (button, panel, pills, auto-open once) is unchanged and it passes.
@@ -61,6 +61,8 @@ test.describe("What's new on the empty session screen", () => {
 
     await button(page).click();
     await expect(panel(page)).toBeVisible();
+    // With the panel open the screen's own hint line gives way to it.
+    await expect(page.locator("#session-pane .session-empty-line")).toBeHidden();
     await expect(panel(page).locator("h2")).toHaveText("What's new");
     await expect(picker(page)).toHaveValue(LATEST);
     expect(await panel(page).locator(".wn-card").count()).toBeGreaterThan(0);
@@ -176,30 +178,47 @@ test.describe("What's new on the empty session screen", () => {
     expect(Math.abs((tb!.x + tb!.width / 2) - (ib!.x + ib!.width / 2))).toBeLessThan(1.5);
     expect(Math.abs((tb!.y + tb!.height / 2) - (ib!.y + ib!.height / 2))).toBeLessThan(1.5);
 
-    // A card with changes opens them in place and Back returns to the grid.
+    // A card with changes opens them in a side pane beside the cards, which narrow to two columns.
     const withDetails = panel(page).locator(".wn-card", { has: page.locator(".wn-card-more") }).first();
     const title = await withDetails.locator(".wn-card-title").innerText();
     await withDetails.click();
-    await expect(panel(page).locator(".wn-detail-title")).toHaveText(title);
-    expect(await panel(page).locator(".wn-detail-list > li").count()).toBeGreaterThan(1);
-    await expect(panel(page).locator(".wn-grid")).toHaveCount(0);
+    const pane = panel(page).locator(".wn-pane");
+    await expect(pane.locator(".wn-detail-title")).toHaveText(title);
+    expect(await pane.locator(".wn-detail-list > li").count()).toBeGreaterThan(1);
+    await expect(panel(page).locator(".wn-grid")).toBeVisible();
+    const [cardBox, paneBox] = await Promise.all([withDetails.boundingBox(), pane.boundingBox()]);
+    expect(paneBox!.x).toBeGreaterThan(cardBox!.x + cardBox!.width - 1);
+    const shrunk = await panel(page).locator(".wn-card").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
+    expect(Math.abs(shrunk[0]!.top - shrunk[1]!.top)).toBeLessThan(2);
+    expect(shrunk[2]!.top).toBeGreaterThan(shrunk[0]!.bottom - 1);
 
     // A change that has more to say opens under its line, with its picture, and shuts again.
-    const row = panel(page).locator(".wn-d.is-expandable").first();
+    const row = pane.locator(".wn-d.is-expandable", { has: page.locator(".wn-d-shot") }).first();
     const body = row.locator(".wn-d-more");
     await expect(row.locator(".wn-d-head")).toHaveAttribute("aria-expanded", "false");
     expect((await body.boundingBox())?.height ?? 0).toBeLessThan(2);
-    await row.locator(".wn-d-head").click();
-    await expect(row.locator(".wn-d-head")).toHaveAttribute("aria-expanded", "true");
-    await expect.poll(async () => (await body.boundingBox())?.height ?? 0).toBeGreaterThan(20);
+    // The picture's box has its height before it is loaded: it takes 16:10 of its width, so opening cannot jump.
+    const shot = row.locator(".wn-d-shot");
+    // The picture inside the shut row is already loaded: nothing arrives late to push the page down.
     for (const img of await row.locator(".wn-d-shot img").all()) {
       await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
     }
     await row.locator(".wn-d-head").click();
+    await expect(row.locator(".wn-d-head")).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(async () => (await body.boundingBox())?.height ?? 0).toBeGreaterThan(20);
+    const sb = await shot.boundingBox();
+    expect(Math.abs(sb!.width / sb!.height - 1.6)).toBeLessThan(0.05);
+    // After the grow transition the height is final and stays put.
+    await page.waitForTimeout(600);
+    const before = (await body.boundingBox())!.height;
+    await page.waitForTimeout(300);
+    expect(Math.abs((await body.boundingBox())!.height - before)).toBeLessThan(1);
+    expect(before).toBeGreaterThan(sb!.height);
+    await row.locator(".wn-d-head").click();
     await expect.poll(async () => (await body.boundingBox())?.height ?? 0).toBeLessThan(2);
 
-    await panel(page).locator(".wn-back").click();
-    await expect(panel(page).locator(".wn-grid")).toBeVisible();
+    await pane.locator(".wn-pane-close").click();
+    await expect(panel(page).locator(".wn-pane")).toHaveCount(0);
   });
 
   test("narrow pane: one picture per row", async ({ page }) => {
@@ -212,6 +231,15 @@ test.describe("What's new on the empty session screen", () => {
     expect(boxes[1]!.top).toBeGreaterThan(boxes[0]!.bottom - 1);
     expect(boxes[0]!.right).toBeLessThanOrEqual(390);
     expect(boxes[0]!.left).toBeGreaterThanOrEqual(0);
+    // Narrow: the opened card's pane takes the width in place of the cards, and its close button brings them back.
+    await panel(page).locator(".wn-card", { has: page.locator(".wn-card-more") }).first().click();
+    await expect(panel(page).locator(".wn-pane")).toBeVisible();
+    await expect(panel(page).locator(".wn-grid")).toBeHidden();
+    const pb = await panel(page).locator(".wn-pane").boundingBox();
+    expect(pb!.x).toBeGreaterThanOrEqual(0);
+    expect(pb!.x + pb!.width).toBeLessThanOrEqual(390);
+    await panel(page).locator(".wn-pane-close").click();
+    await expect(panel(page).locator(".wn-grid")).toBeVisible();
     await page.waitForTimeout(700);
     await capture(page, "whats-new-3-phone");
   });
