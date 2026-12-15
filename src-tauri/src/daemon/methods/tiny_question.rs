@@ -25,7 +25,7 @@ const MAX_ANSWER_BYTES: usize = 8 * 1024;
 
 /// `yes`/`no` in any case or spacing is the card's own button, answered with the
 /// card's own labels; anything else is the typed reply, kept as written.
-fn answer_text(answer: &str) -> String {
+pub(crate) fn answer_text(answer: &str) -> String {
     match answer.trim().to_ascii_lowercase().as_str() {
         "yes" => "Yes".to_string(),
         "no" => "No".to_string(),

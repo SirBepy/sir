@@ -233,10 +233,14 @@ pub(crate) async fn forward_one(
     let label = peer_label(state, &machine_id);
     // Joe's answer to a visiting sub's question is a decision of the main chat that lives
     // here: read the card before the forward drops it from the mirror.
-    let answered_card = (method == "respond_question" && is_submitted_answer(&params_value))
+    let tiny = method == "respond_tiny_question";
+    let answered_card = ((method == "respond_question" && is_submitted_answer(&params_value)) || tiny)
         .then(|| request_id.as_deref().and_then(|rid| mirrored_prompt(state, &machine_id, rid)))
         .flatten()
-        .map(|prompt| (prompt, params_value.get("answers").cloned().unwrap_or(Value::Null)));
+        .map(|prompt| {
+            let answers = if tiny { tiny_answers(&prompt, &params_value) } else { params_value.get("answers").cloned().unwrap_or(Value::Null) };
+            (prompt, answers)
+        });
     // The same decision can arrive as the answer message instead (the client's fallback when its
     // `respond_question` call failed): read the cards it names before the forward changes them.
     let answered_by_message = (method == "send_message")
@@ -248,7 +252,7 @@ pub(crate) async fn forward_one(
         .flatten();
     // Joe's answer to a visiting sub's card ends that sub's pause for good: its host opens the gate
     // only on the home's resume, so the resume goes first.
-    let answers_card = (method == "respond_question" && is_submitted_answer(&params_value)) || answered_by_message.as_ref().is_some_and(|(cards, _)| !cards.is_empty());
+    let answers_card = (method == "respond_question" && is_submitted_answer(&params_value)) || tiny || answered_by_message.as_ref().is_some_and(|(cards, _)| !cards.is_empty());
     if answers_card {
         if let Some(sid) = params_value.get("session_id").and_then(Value::as_str) {
             crate::daemon::subchats::put_away::release_visiting_answered(state, &machine_id, sid).await;
@@ -259,7 +263,12 @@ pub(crate) async fn forward_one(
     // `delivered: false` with no `open` card is the peer saying the card was already settled
     // (answered elsewhere or withdrawn): that answer reached nobody, so it is no decision. A
     // durable question card has no waiter, so it is `delivered: false` while still open.
+    // A tiny answer is strict: the host refuses (`ok:false`) a card it no longer holds, and
+    // otherwise accepts it even with no waiter (`delivered: false`).
     let accepted = result.as_ref().is_ok_and(|v| {
+        if tiny {
+            return v.get("ok").and_then(Value::as_bool) == Some(true);
+        }
         v.get("delivered").and_then(Value::as_bool) != Some(false) || v.get("open").and_then(Value::as_bool) == Some(true)
     });
     if result.is_ok() {
@@ -296,6 +305,17 @@ fn record_message_answers(state: &DaemonState, machine_id: &str, cards: &[Value]
         if let Some(id) = card["id"].as_str() {
             state.mirror.drop_prompt(machine_id, id);
         }
+    }
+}
+
+/// The `{question text: answer}` map of a `respond_tiny_question` call, shaped like a
+/// `respond_question`'s `answers`, so the log step treats both alike. The answer is normalised
+/// the way the host does (`Yes`/`No`, or the typed reply), and an empty one logs nothing.
+fn tiny_answers(prompt: &Value, params: &Value) -> Value {
+    let text = crate::daemon::methods::tiny_question::answer_text(params.get("answer").and_then(Value::as_str).unwrap_or_default());
+    match prompt["payload"]["questions"][0]["question"].as_str() {
+        Some(q) if !text.is_empty() => serde_json::json!({ q: text }),
+        _ => Value::Null,
     }
 }
 
@@ -1280,6 +1300,59 @@ Connection: close
         let log = crate::daemon::subchats::decisions::read_log("fw-main").expect("the answer is logged on the home");
         assert!(log.contains("Answer: notes"), "{log}");
         assert!(!log.contains("memo"), "a card the host no longer holds is no decision: {log}");
+
+        b_serve.kill();
+    }
+
+    /// pc-1991: a tiny yes/no answered for a remote sub is a decision of the main chat here too,
+    /// logged once; a card the host no longer holds (`ok:false`) is none.
+    #[tokio::test]
+    async fn a_tiny_answer_for_a_remote_sub_is_logged_here_once() {
+        use crate::daemon::methods::register_responders;
+        use crate::daemon::subchats::remote::records;
+
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let dir = tempdir().unwrap();
+        let peer_dir = tempdir().unwrap();
+        let card = json!({
+            "session_id": "ft-sub", "tiny": true, "kind": "yes_no",
+            "questions": [{"question": "Push it now?", "options": [{"label": "Yes"}, {"label": "No"}]}],
+        });
+
+        let b_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        b_state.add_prompt("tiny-1", "question-requested", card.clone(), true).await;
+        let mut b_router = Router::new();
+        register_responders(&mut b_router, b_state.clone());
+        let (_b_stt, b_port, b_serve) =
+            crate::daemon::remote_server::spawn_on(b_state.clone(), peer_dir.path().to_path_buf(), b_router, 0);
+
+        let (state, _peer) = state_with_machines_and_peer(dir.path(), peer_dir.path(), b_port, true).await;
+        mirror_owned_session(&state, "ft-sub");
+        records::record(records::RemoteSub {
+            sub_id: "ft-sub".into(),
+            machine_id: "mach-b".into(),
+            main_id: "ft-main".into(),
+            name: "push".into(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        for (request_id, answer) in [("tiny-1", " YES "), ("tiny-1", "no"), ("tiny-gone", "no")] {
+            state.mirror.set_prompts("mach-b", vec![json!({"id": request_id, "event": "question-requested", "payload": card.clone()})]);
+            let result = forward_one(
+                &state,
+                "respond_tiny_question",
+                Some(json!({"request_id": request_id, "session_id": "ft-sub", "answer": answer})),
+                &Transport::Local,
+            )
+            .await;
+            assert!(matches!(result, Some(Ok(_))), "expected the forward to succeed, got {result:?}");
+        }
+
+        let log = crate::daemon::subchats::decisions::read_log("ft-main").expect("the tiny answer is logged on the home");
+        assert!(log.contains("Answer: Yes"), "{log}");
+        assert_eq!(log.matches("Push it now?").count(), 1, "one card, one entry: {log}");
+        assert!(!log.contains("Answer: No"), "a card the host no longer holds is no decision: {log}");
 
         b_serve.kill();
     }
