@@ -112,6 +112,11 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     // announced is read before it is first used (`subchats::announced`).
     crate::daemon::subchats::announced::init();
 
+    // Sub cards Joe saw before the Feed drew them as rows go to History once. It runs here, before
+    // any server accepts a call, because a window opening a chat advances that chat's viewed mark
+    // and the pass reads the mark as it was. One read of each card log, so it does not hold boot up.
+    crate::daemon::subchats::feed_baseline::run();
+
     // Durable question cards come back before the hooks server or any RPC
     // serves, so the first `list_pending_prompts` poll already sees them. The
     // registry is not restored yet; `reconcile_pending_questions` (run once
@@ -323,9 +328,6 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
         // so its subs come back pointing at nothing. Settle them now rather than
         // hide them until the first tick.
         crate::daemon::subchats::closing::heal_orphans(&state).await;
-        // Sub cards Joe saw before the Feed drew them as rows go to History once, before a
-        // window can advance a chat's viewed mark by opening it. Off the boot path: it reads every card log.
-        tokio::task::spawn_blocking(crate::daemon::subchats::feed_baseline::run);
         // Subs held for their project's writer slot when the daemon stopped:
         // their rows are back, so the queue is too, and its head starts.
         crate::daemon::subchats::writers::restore(&state);

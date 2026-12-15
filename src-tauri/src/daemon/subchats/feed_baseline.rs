@@ -53,7 +53,16 @@ fn seen_rows(cards: &[CardEntry], viewed: &BTreeMap<String, i64>, parent: &str) 
 pub fn run_in(root: &Path, config: &Path, state_of: impl Fn(&str) -> Option<PathBuf>) -> usize {
     let dir = root.join("subchats");
     let done = dir.join(DONE_FILE);
-    if done.exists() || !config.exists() {
+    if done.exists() {
+        return 0;
+    }
+    // `chat_config` reads an unparseable file as an empty map, which would judge every chat never
+    // viewed and then end the pass for good, so only a file that parses as an object counts.
+    let config_ok = std::fs::read_to_string(config)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .is_some_and(|v| v.is_object());
+    if !config_ok {
         return 0;
     }
     let Ok(entries) = std::fs::read_dir(&dir) else { return 0 };
@@ -199,5 +208,15 @@ mod tests {
         std::fs::remove_file(rig.config()).unwrap();
         assert_eq!(rig.run(), 0);
         assert!(!rig.dir.path().join("subchats").join(DONE_FILE).exists());
+    }
+
+    #[test]
+    fn an_unreadable_chat_config_leaves_the_pass_for_the_next_boot() {
+        let rig = Rig::new(&old_cards(), 500);
+        std::fs::write(rig.config(), "{not json").unwrap();
+        assert_eq!(rig.run(), 0);
+        assert!(!rig.dir.path().join("subchats").join(DONE_FILE).exists(), "no done mark: the next boot judges again");
+        std::fs::write(rig.config(), r#"{"main":{"viewed_at_ms":500}}"#).unwrap();
+        assert_eq!(rig.run(), 3);
     }
 }
