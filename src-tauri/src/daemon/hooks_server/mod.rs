@@ -54,6 +54,7 @@ mod review_mcp;
 mod mcp_proxy;
 mod project_mcp;
 mod brain_card;
+mod brain_verify;
 mod provenance;
 pub(crate) mod preview_render;
 mod publish_gate;
@@ -277,6 +278,7 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
             post(provenance::on_provenance).layer(axum::extract::DefaultBodyLimit::max(provenance::BODY_LIMIT_BYTES)),
         )
         .route("/hooks/brain/card", post(brain_card::on_brain_card))
+        .route("/hooks/brain/verify", post(brain_verify::on_brain_verify))
         .route("/hooks/publish-gate", post(publish_gate::on_publish_gate))
         .route("/hooks/shared-mockup", post(shared_mockup::on_shared_mockup).layer(axum::extract::DefaultBodyLimit::max(crate::daemon::preview::PREVIEW_BODY_BYTES)))
         .route("/hooks/main-chat-retro", post(main_chat_retro::on_main_chat_retro))

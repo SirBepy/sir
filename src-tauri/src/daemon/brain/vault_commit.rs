@@ -71,6 +71,8 @@ pub(crate) fn git_command(vault: &Path, args: &[&str]) -> Command {
         .env("GCM_INTERACTIVE", "never")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_EDITOR", "true")
+        // An ssh remote whose key has a passphrase would otherwise ask through a helper window.
+        .env("SSH_ASKPASS_REQUIRE", "never")
         .env("LC_ALL", "C");
     crate::util::process::hide_console(&mut cmd);
     // Its own process group, so a timeout can end git and what it started in one kill.
@@ -411,6 +413,12 @@ fn recover_rejected(vault: &Path, locks: &dyn Locks, key: &str, committed: bool)
 /// One pass over the vault: commit `Brain/` when it changed and has been quiet for `quiet`, then push when a commit of
 /// ours is waiting. `key` is the chats' lock key for the vault's git dir.
 pub(crate) fn sync(vault: &Path, locks: &dyn Locks, key: &str, quiet: Duration) -> Outcome {
+    sync_with(vault, locks, key, quiet, true)
+}
+
+/// [`sync`] that may be told not to touch the network. A push that keeps failing backs off, but the commit is local and
+/// cheap: held back with the push it would leave notes uncommitted for half an hour, in a vault chats commit in too.
+pub(crate) fn sync_with(vault: &Path, locks: &dyn Locks, key: &str, quiet: Duration, push_allowed: bool) -> Outcome {
     // `.git` in the vault itself: git run inside a vault that is only a folder of some parent repo would commit there.
     if !vault.join(".git").exists() || !vault.join(BRAIN_DIR).is_dir() {
         return Outcome::Skipped("the vault is not a git repo with a Brain folder");
@@ -439,7 +447,7 @@ pub(crate) fn sync(vault: &Path, locks: &dyn Locks, key: &str, quiet: Duration) 
             Step::Failed(why) => return Outcome::Failed { committed, why: Fail::Commit(tail(&why)) },
         }
     }
-    if !has_upstream(vault) {
+    if !push_allowed || !has_upstream(vault) {
         return if committed { Outcome::Done { committed, pushed: false } } else { Outcome::Idle };
     }
     if !ours_unpushed(vault) {
@@ -465,8 +473,16 @@ fn backoff_for(fails: u32) -> Duration {
     Duration::from_secs(60u64.saturating_mul(1 << fails.min(5))).min(Duration::from_secs(30 * 60))
 }
 
-fn note(outcome: &Outcome) {
+/// Failures in a row before Joe is told, once per outage.
+const FAILS_BEFORE_CARD: u32 = 3;
+/// Set once the card for the current outage is out; cleared by the next success.
+static CARDED: AtomicBool = AtomicBool::new(false);
+
+/// Books the outcome. Returns the words for a card to Joe when this is the failure that makes an outage worth saying
+/// out loud, at most once until a pass succeeds again.
+fn note(outcome: &Outcome) -> Option<String> {
     let mut b = BACKOFF.lock().unwrap_or_else(|e| e.into_inner());
+    let mut alert = None;
     match outcome {
         Outcome::Failed { why, .. } => {
             b.0 += 1;
@@ -477,17 +493,75 @@ fn note(outcome: &Outcome) {
             } else {
                 log::info!("brain vault sync: failed: {why:?}");
             }
+            if b.0 >= FAILS_BEFORE_CARD && !CARDED.swap(true, Ordering::AcqRel) {
+                alert = Some(outage_text(why));
+            }
         }
         Outcome::Done { committed, pushed } => {
             *b = (0, None);
+            CARDED.store(false, Ordering::Release);
             log::info!("brain vault sync: committed={committed} pushed={pushed}");
         }
-        Outcome::Idle => *b = (0, None),
+        Outcome::Idle => {
+            *b = (0, None);
+            CARDED.store(false, Ordering::Release);
+        }
         Outcome::Waiting => {}
         Outcome::Busy | Outcome::Skipped(_) => {}
     }
     drop(b);
     note_stall(outcome);
+    alert
+}
+
+/// What Joe reads when the vault has stopped syncing: plain words, never git's own output (it can carry a remote's
+/// address or a path).
+fn outage_text(why: &Fail) -> String {
+    let what = match why {
+        Fail::Commit(_) => "Git refused to commit the brain's notes in the vault.",
+        Fail::RejectedDirty => "The remote has newer notes, but the vault has changes that are not committed, so they were not merged.",
+        Fail::RejectedNoMerge(_) => "The remote has newer notes that clash with the ones here, so they could not be merged.",
+        Fail::Push(_) => "The vault could not be pushed (offline, no access, or the remote did not answer).",
+    };
+    format!(
+        "The brain's notes have not been pushed after {FAILS_BEFORE_CARD} tries in a row. {what} The notes are still saved on this PC. The daemon keeps trying with longer pauses and will not ask again until a push works."
+    )
+}
+
+/// Puts the outage in front of Joe in the main chat he used last. With no such chat it stays in the log, which is where
+/// the release report reads it.
+async fn tell_joe(state: &Arc<DaemonState>, text: String) {
+    use crate::daemon::subchats::cards::{raise_card, CardOption, RaisedCard};
+    let Some(display) = newest_main_chat(state) else {
+        log::warn!("brain vault sync: no open chat to tell about the outage");
+        return;
+    };
+    let card = RaisedCard {
+        kind: "brain_vault_sync",
+        display_session_id: display,
+        sub_id: None,
+        header: "Vault not syncing".to_string(),
+        question: text,
+        options: vec![CardOption::new("Got it", "Dismiss. The daemon keeps trying.")],
+        domain: Some("tooling"),
+    };
+    if let Err(e) = raise_card(state, card).await {
+        log::warn!("brain vault sync: the outage card could not be shown: {e}");
+    }
+}
+
+/// The open main chat with the latest event: the window Joe is most likely reading.
+fn newest_main_chat(state: &DaemonState) -> Option<String> {
+    state
+        .registry
+        .list()
+        .into_iter()
+        .filter(|i| i.subchat_of.is_none() && i.worker_of.is_none() && crate::daemon::subchats::held::chat_live(state, &i.session_id))
+        .max_by(|a, b| {
+            let key = |i: &crate::types::Instance| i.last_event_at.clone().unwrap_or_else(|| i.started_at.clone());
+            key(a).cmp(&key(b))
+        })
+        .map(|i| i.session_id)
 }
 
 /// Ticks in a row that could neither commit nor skip for a plain reason (a lock a chat holds, an index another process
@@ -517,13 +591,13 @@ fn backing_off() -> bool {
     BACKOFF.lock().unwrap_or_else(|e| e.into_inner()).1.is_some_and(|t| Instant::now() < t)
 }
 
-/// [`sync`] for the vault at `vault`, off the runtime's threads.
-pub(crate) async fn run_once(state: &Arc<DaemonState>, vault: PathBuf, quiet: Duration) -> Outcome {
+/// [`sync_with`] for the vault at `vault`, off the runtime's threads.
+pub(crate) async fn run_once(state: &Arc<DaemonState>, vault: PathBuf, quiet: Duration, push_allowed: bool) -> Outcome {
     let Some(key) = crate::daemon::hooks_server::commit_lock::git_dir_key(vault.clone()).await else {
         return Outcome::Skipped("git cannot say where the vault's git dir is");
     };
     let state = state.clone();
-    tokio::task::spawn_blocking(move || sync(&vault, state.as_ref(), &key, quiet))
+    tokio::task::spawn_blocking(move || sync_with(&vault, state.as_ref(), &key, quiet, push_allowed))
         .await
         .unwrap_or(Outcome::Failed { committed: false, why: Fail::Commit("the sync task panicked".into()) })
 }
@@ -534,11 +608,27 @@ pub async fn sweep(state: &Arc<DaemonState>) {
         return;
     }
     let Some(vault) = crate::people::vault_dir() else { return };
-    sweep_in(state, vault);
+    sweep_in(state, vault, QUIET);
 }
 
-pub(crate) fn sweep_in(state: &Arc<DaemonState>, vault: PathBuf) {
-    if backing_off() || RUNNING.swap(true, Ordering::AcqRel) {
+/// A session review just wrote its notes: commit them now instead of at the next tick, so a crash or a chat's
+/// `git reset` cannot lose a review's worth of notes. The review's notes are all written by then, so no quiet period.
+/// The push waits for the sweep.
+pub(crate) fn after_review(state: &Arc<DaemonState>) {
+    if !wanted(&state.settings.snapshot()) {
+        return;
+    }
+    let Some(vault) = crate::people::vault_dir() else { return };
+    start(state, vault, Duration::ZERO, false);
+}
+
+pub(crate) fn sweep_in(state: &Arc<DaemonState>, vault: PathBuf, quiet: Duration) {
+    // A push that is backing off still lets the commit through: only the network waits.
+    start(state, vault, quiet, !backing_off());
+}
+
+fn start(state: &Arc<DaemonState>, vault: PathBuf, quiet: Duration, push_allowed: bool) {
+    if RUNNING.swap(true, Ordering::AcqRel) {
         return;
     }
     let state = state.clone();
@@ -551,8 +641,13 @@ pub(crate) fn sweep_in(state: &Arc<DaemonState>, vault: PathBuf) {
             }
         }
         let _running = Running;
-        let outcome = run_once(&state, vault, QUIET).await;
-        note(&outcome);
+        let outcome = run_once(&state, vault, quiet, push_allowed).await;
+        // A pass that never tried the network says nothing about the push: it must not end an outage or count as one
+        // more failure of it. Only a commit that failed is booked.
+        let alert = if push_allowed || matches!(outcome, Outcome::Failed { why: Fail::Commit(_), .. }) { note(&outcome) } else { None };
+        if let Some(text) = alert {
+            tell_joe(&state, text).await;
+        }
     });
 }
 

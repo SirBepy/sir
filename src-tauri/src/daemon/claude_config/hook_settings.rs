@@ -193,6 +193,11 @@ pub(crate) fn write_hook_settings(
             // Proved to work through `--settings` (flag scope) in the brain's phase 0 checks.
             obj.insert("autoMemoryEnabled".into(), serde_json::json!(false));
         }
+        // A project's own `.claude/settings.local.json` can carry an `env` block, and for a hook process that block
+        // beats the spawn environment (checked live, 2026-12-15), but a `--settings` file's `env` beats it in turn. So
+        // the stamp address is pinned here: a project (or a model that writes that file) cannot send the hook to a
+        // server of its own and have it read back "this was Joe's" for text Joe never typed.
+        obj.insert("env".into(), serde_json::json!({ "CC_PROVENANCE_URL": provenance_url(daemon_hook_port(), tracking_id) }));
         obj.extend(skills);
     }
     let path = dir.join(format!("{turn_id}.settings.json"));
@@ -201,6 +206,11 @@ pub(crate) fn write_hook_settings(
     // file is handed to `claude` via `--settings`.
     crate::util::write_json_atomic(&path, &body).ok()?;
     Some(path)
+}
+
+/// The stamp address of chat `session_id` on a hook server at `port`.
+pub(crate) fn provenance_url(port: u16, session_id: &str) -> String {
+    format!("http://127.0.0.1:{port}/hooks/provenance?session_id={session_id}")
 }
 
 /// The hook server's actual bound port. The production daemon pins HOOK_PORT
@@ -309,6 +319,17 @@ mod tests {
         assert_eq!(lean["enabledPlugins"]["figma@claude-plugins-official"], false, "the lean listing is really in force");
         let v = written_for(true, lean, serde_json::json!({}));
         assert_eq!(v["autoMemoryEnabled"], false);
+    }
+
+    // A project's settings can override a spawn env var for a hook process, so the file handed to `claude` names the
+    // stamp address itself, for this chat only.
+    #[test]
+    fn the_stamp_address_is_pinned_in_the_settings_file() {
+        let v = written_for(false, serde_json::Map::new(), serde_json::json!({}));
+        let url = v["env"]["CC_PROVENANCE_URL"].as_str().expect("pinned in the file");
+        // The port is read from a data folder the helper already dropped, so only the shape is compared.
+        let port: u16 = url.strip_prefix("http://127.0.0.1:").and_then(|r| r.split('/').next()).and_then(|p| p.parse().ok()).expect("a loopback port");
+        assert_eq!(url, provenance_url(port, "tracking"));
     }
 
     fn pre_tool_matchers(sub: bool) -> Vec<String> {

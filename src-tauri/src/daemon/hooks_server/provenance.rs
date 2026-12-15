@@ -30,6 +30,11 @@ pub(super) struct ProvenanceBody {
     /// transcript path) is ignored: none of it names a chat.
     #[serde(default)]
     prompt: String,
+    /// The highest delivered `seq` the caller has already taken in. The route lists only later ones and
+    /// never marks any as listed (`provenance::lookup_after`), so another caller or a timed-out hook
+    /// cannot use up what the real hook has not read yet.
+    #[serde(default)]
+    after_seq: u64,
 }
 
 pub(super) async fn on_provenance(
@@ -37,7 +42,7 @@ pub(super) async fn on_provenance(
     Query(q): Query<ProvenanceQuery>,
     ValidatedJson(body): ValidatedJson<ProvenanceBody>,
 ) -> impl IntoResponse {
-    let v = crate::daemon::provenance::lookup(&q.session_id, &body.prompt);
+    let v = crate::daemon::provenance::lookup_after(&q.session_id, &body.prompt, body.after_seq);
     let delivered: Vec<_> = v.delivered.iter().map(|(seq, typed)| json!({ "seq": seq, "typed": typed })).collect();
     (StatusCode::OK, Json(json!({ "source": v.source, "typed": v.typed, "seq": v.seq, "delivered": delivered })))
 }
@@ -59,7 +64,7 @@ mod tests {
         let resp = on_provenance(
             AxState(ctx()),
             Query(ProvenanceQuery { session_id: chat.to_string() }),
-            ValidatedJson(ProvenanceBody { prompt: prompt.to_string() }),
+            ValidatedJson(ProvenanceBody { prompt: prompt.to_string(), after_seq: 0 }),
         )
         .await
         .into_response();
@@ -77,6 +82,29 @@ mod tests {
         // Another chat's id, and an empty one, never read this chat's entry.
         assert_eq!(ask("pv-route-b", "ship the footer").await["source"], "unknown");
         assert_eq!(ask("", "ship the footer").await["source"], "unknown");
+    }
+
+    /// Finding 3 of the Phase 3 review, through the route: whoever asks (the real hook, a model's own curl, a hook that
+    /// timed out) leaves the list where it was, and only `after_seq` moves what a caller is told.
+    #[tokio::test]
+    async fn asking_for_the_delivered_list_never_drains_it() {
+        let chat = "pv-route-drain";
+        ledger::announce_held(chat, &[crate::types::chat::ContentBlock::Text { text: "also: use tabs".into() }]);
+        ledger::on_delivered(chat, &["also: use tabs".to_string()]);
+        for _ in 0..3 {
+            let v = ask(chat, "anything").await;
+            assert_eq!(v["delivered"], json!([{ "seq": 1, "typed": "also: use tabs" }]));
+        }
+        let resp = on_provenance(
+            AxState(ctx()),
+            Query(ProvenanceQuery { session_id: chat.into() }),
+            ValidatedJson(ProvenanceBody { prompt: "next".into(), after_seq: 1 }),
+        )
+        .await
+        .into_response();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["delivered"], json!([]), "past what the caller has taken in");
     }
 
     /// The body's own `session_id` is ignored: the id comes from the URL.

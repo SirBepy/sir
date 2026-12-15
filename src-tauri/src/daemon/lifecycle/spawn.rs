@@ -337,7 +337,7 @@ async fn spawn_session_inner(
     // Where a prompt hook asks who wrote the prompt it saw (`hooks_server::provenance`):
     // this chat's id is part of the URL, so the id never comes from a payload. A nested
     // `claude` a Bash call starts inherits it, and its prompt is in no ledger.
-    cmd.env("CC_PROVENANCE_URL", provenance_url(crate::daemon::claude_config::daemon_hook_port(), &session_id));
+    cmd.env("CC_PROVENANCE_URL", crate::daemon::claude_config::provenance_url(crate::daemon::claude_config::daemon_hook_port(), &session_id));
     // A test sub offloaded here keeps its package caches inside its throwaway copy.
     for (k, v) in crate::daemon::subchats::remote::scratch::child_env(&params.cwd) {
         cmd.env(k, v);
@@ -594,11 +594,6 @@ fn sub_auto_compact_env(is_sub: bool, own_window: Option<u64>) -> Option<(&'stat
     is_sub.then(|| ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", window.to_string()))
 }
 
-/// The `CC_PROVENANCE_URL` of chat `session_id` on a hook server at `port`.
-fn provenance_url(port: u16, session_id: &str) -> String {
-    format!("http://127.0.0.1:{port}/hooks/provenance?session_id={session_id}")
-}
-
 /// The compact-window env pair a chat gets: an Endpoint chat (main or sub) compacts
 /// at [`endpoint_trim::ENDPOINT_COMPACT_WINDOW_TOKENS`] or its own smaller window,
 /// any other sub at 300K, any other chat at the CLI's default (no pair).
@@ -648,7 +643,7 @@ mod tests {
     #[test]
     fn the_provenance_url_names_the_chat_in_its_query() {
         assert_eq!(
-            provenance_url(27182, "chat-1"),
+            crate::daemon::claude_config::provenance_url(27182, "chat-1"),
             "http://127.0.0.1:27182/hooks/provenance?session_id=chat-1"
         );
     }

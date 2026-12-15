@@ -21,6 +21,7 @@
 //! line: the rows stay unsent and the next round offers them again.
 
 use crate::daemon::brain::cards::{self, BrainVerbs};
+use crate::daemon::brain::grants;
 use crate::daemon::methods::brain_health::{plugin_script, python, run_output_with, verb_command};
 use crate::daemon::state::DaemonState;
 use crate::daemon::subchats::decisions::is_nothing;
@@ -151,19 +152,23 @@ impl BrainImport for Installed {
     fn import(&self, cwd: &Path, rows: &[Value]) -> Option<Value> {
         let script = plugin_script(&dirs::home_dir()?.join(".claude"))?;
         let cmd = verb_command(python(), &script, &["import", "--source", "agent", "--candidate"], cwd);
-        run_import(cmd, rows)
+        run_import(cmd, rows, "candidate")
     }
 
     fn import_personal(&self, cwd: &Path, vault: &Path, rows: &[Value]) -> Option<Value> {
         let script = plugin_script(&dirs::home_dir()?.join(".claude"))?;
         let mut cmd = verb_command(python(), &script, &["import", "--source", "agent", "--personal"], cwd);
         cmd.env("BRAIN_VAULT", vault);
-        run_import(cmd, rows)
+        run_import(cmd, rows, "personal")
     }
 }
 
-fn run_import(cmd: std::process::Command, rows: &[Value]) -> Option<Value> {
+/// Runs an `import` (`mode` is its flag: `candidate` or `personal`). The verb asks the daemon whether it started this
+/// exact import (`grants`); the grant is held until the run ends.
+fn run_import(mut cmd: std::process::Command, rows: &[Value], mode: &str) -> Option<Value> {
     let input = serde_json::to_vec(&json!({ "rows": rows })).ok()?;
+    let grant = grants::mint(&grants::import_bind_mode("agent", mode, &input));
+    cmd.env(grants::ENV, grant.token());
     // Exit 1 still prints the object that says why, so the exit code is not asked.
     let (_, out) = run_output_with(cmd, Some(input), IMPORT_TIMEOUT)?;
     serde_json::from_str::<Value>(out.trim()).ok().filter(Value::is_object)
@@ -324,7 +329,7 @@ pub(crate) async fn run(state: &Arc<DaemonState>, sub_id: &str, target: Target, 
     if let Some(parent) = target.parent.or(recorded_parent) {
         for id in &fed.cards {
             // Asked in the repo the import ran in: that is where the brain keeps the card.
-            if let Err(why) = cards::post_in(state, &parent, id, verbs.clone(), Some(target.cwd.clone())).await {
+            if let Err(why) = cards::post_in(state, &parent, id, verbs.clone(), Some(target.cwd.clone()), cards::Origin::Sub).await {
                 log::info!("brain feed: card {id} was not shown now: {why}");
             }
         }

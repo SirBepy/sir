@@ -385,6 +385,10 @@ enum Plan {
     NoStart,
     /// Reports, then is stopped by the door for spamming it.
     ReportThenAborted(Value),
+    /// Reports, then exits with an error (a late crash, a non-zero code).
+    ReportThenFailed(Value),
+    /// Joe turned the review off while it ran.
+    SwitchedOff,
 }
 
 struct FakeHost {
@@ -423,6 +427,12 @@ impl ReviewHost for FakeHost {
                     assert!(ctl.handle(body.to_string().as_bytes()).is_some());
                     End::Aborted
                 }
+                Plan::ReportThenFailed(args) => {
+                    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_report", "arguments": args}});
+                    assert!(ctl.handle(body.to_string().as_bytes()).is_some());
+                    End::Exited { success: false }
+                }
+                Plan::SwitchedOff => End::Stopped,
                 Plan::Silent => End::Exited { success: true },
                 Plan::TimedOut => End::TimedOut,
                 Plan::NoStart => End::StartFailed,
@@ -1020,4 +1030,34 @@ fn the_playbook_sends_ideas_details_and_journal_through_the_report_and_caps_the_
     assert_eq!(props["ideas"]["maxItems"], 5);
     assert_eq!(props["details"]["maxItems"], 8);
     assert_eq!(props["ideas"]["items"]["properties"]["kind"]["enum"], json!(["video", "game", "app", "story", "other"]));
+}
+
+/// Minor of the Phase 3 review: a run that reported and then ended with an error had its report thrown away, and the
+/// same stretch was reviewed again for a second slot.
+#[tokio::test]
+async fn a_report_survives_a_run_that_ended_with_an_error() {
+    let _data = TempDataDir::new();
+    let Plan::Report(args) = report_one() else { unreachable!() };
+    let r = rig(&["chat-a"], Plan::ReportThenFailed(args), true, None, joe());
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 1, cards: 1 }));
+    let mark = r.stored().chats["chat-a"].clone();
+    assert_eq!((mark.cursor.as_str(), mark.fails), ("chat-a-a1", 0));
+    assert_eq!(r.stored().count, 1, "one slot, not two");
+}
+
+/// Minor of the Phase 3 review: Joe turning the review off mid-run counted as a failure, and three in a row paused
+/// every review for an hour.
+#[tokio::test]
+async fn switching_the_review_off_mid_run_is_not_a_failure() {
+    let _data = TempDataDir::new();
+    let r = rig(&["chat-a"], Plan::SwitchedOff, true, None, joe());
+    let chat = r.state.registry.get("chat-a").unwrap();
+    for step in [0, 2 * 3600, 5 * 3600, 8 * 3600] {
+        r.at(step, DAY);
+        assert!(matches!(review_chat(&r.state, r.root.path(), &chat, &r.deps, 8).await, Outcome::Failed(_)));
+    }
+    let s = r.stored();
+    assert_eq!((s.global_fails, s.pause_until), (0, 0), "no pause for a switch Joe flipped");
+    let mark = &s.chats["chat-a"];
+    assert_eq!((mark.fails, mark.cursor.as_str()), (0, ""), "the stretch is still to be reviewed");
 }

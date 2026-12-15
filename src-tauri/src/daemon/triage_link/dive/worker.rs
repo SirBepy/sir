@@ -187,7 +187,8 @@ async fn supervise(mut cmd: tokio::process::Command, ctl: &DiveCtl, secs: u64, k
         }
     };
     if !matches!(end, WorkerEnd::Exited { .. }) {
-        let _ = child.kill().await;
+        // The whole tree: a shim or helper the worker started outlives a plain `kill`.
+        crate::util::kill::kill_child_tree(&mut child).await;
     }
     end
 }

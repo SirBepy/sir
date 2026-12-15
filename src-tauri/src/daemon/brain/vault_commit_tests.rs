@@ -312,6 +312,7 @@ fn every_git_call_is_made_without_a_prompt() {
     let has = |k: &str, v: &str| envs.iter().any(|(ek, ev)| ek == k && ev.as_deref() == Some(v));
     assert!(has("GIT_TERMINAL_PROMPT", "0"), "{envs:?}");
     assert!(has("GCM_INTERACTIVE", "never"), "{envs:?}");
+    assert!(has("SSH_ASKPASS_REQUIRE", "never"), "an ssh remote must not open a passphrase window: {envs:?}");
     let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
     assert!(args.windows(2).any(|w| w == ["-c", "credential.interactive=never"]), "{args:?}");
 }
@@ -398,6 +399,76 @@ fn a_failing_push_backs_off_and_is_capped() {
     assert_eq!(backoff_for(1), Duration::from_secs(120));
     assert_eq!(backoff_for(3), Duration::from_secs(480));
     assert_eq!(backoff_for(40), Duration::from_secs(30 * 60));
+}
+
+/// Finding 4 of the Phase 3 review: the only trace of a vault that cannot be pushed was one log line. Joe is told once
+/// per outage, after the third failure in a row, in plain words that leave git's own output out.
+#[test]
+fn a_push_that_keeps_failing_is_said_to_joe_once_per_outage() {
+    *BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) = (0, None);
+    CARDED.store(false, Ordering::Release);
+    let fail = || Outcome::Failed { committed: false, why: Fail::Push("fatal: unable to access 'https://token@example.invalid/vault.git/'".into()) };
+    assert_eq!(note(&fail()), None);
+    assert_eq!(note(&fail()), None);
+    let text = note(&fail()).expect("the third failure in a row is said out loud");
+    assert!(text.contains("could not be pushed") && text.contains("still saved on this PC"), "{text}");
+    assert!(!text.contains("token") && !text.contains("example.invalid") && !text.contains("fatal"), "git's own words stay out of the card: {text}");
+    assert_eq!(note(&fail()), None, "the same outage is not said twice");
+    assert_eq!(note(&fail()), None);
+    // A push that works ends the outage: the next one is news again.
+    assert_eq!(note(&Outcome::Done { committed: false, pushed: true }), None);
+    assert_eq!(note(&fail()), None);
+    assert_eq!(note(&fail()), None);
+    assert!(note(&fail()).is_some(), "a new outage gets its own card");
+    *BACKOFF.lock().unwrap_or_else(|e| e.into_inner()) = (0, None);
+    CARDED.store(false, Ordering::Release);
+}
+
+/// The card lands in the open main chat with the latest event, never in a sub's or an ended chat's window.
+#[tokio::test]
+async fn the_outage_card_is_raised_in_the_main_chat_joe_used_last() {
+    let st = state();
+    for (id, at) in [("older", "2026-12-15T01:00:00Z"), ("newer", "2026-12-15T05:00:00Z"), ("newest-but-a-sub", "2026-12-15T09:00:00Z"), ("newest-but-ended", "2026-12-15T08:00:00Z")] {
+        st.registry.upsert_interactive(id, Path::new("."), "proj", at);
+    }
+    st.registry.set_subchat_of("newest-but-a-sub", Some("older".into()));
+    st.registry.mark_ended("newest-but-ended", crate::types::EndReason::Moved, "2026-12-15T09:30:00Z");
+    assert_eq!(newest_main_chat(&st).as_deref(), Some("newer"));
+
+    tell_joe(&st, outage_text(&Fail::Push("x".into()))).await;
+    let card = st.list_prompts().await.into_iter().find(|p| p["payload"]["card_kind"] == "brain_vault_sync").expect("a card was raised");
+    assert_eq!(card["payload"]["display_session_id"], "newer");
+    assert!(card["payload"]["questions"][0]["question"].as_str().unwrap().contains("could not be pushed"));
+}
+
+/// The push backs off for up to half an hour, but a note that is written meanwhile is still committed.
+#[tokio::test]
+async fn a_push_that_is_backing_off_still_commits() {
+    let rig = rig();
+    rig.write("Brain/a/new.md", "a note");
+    let out = sync_with(rig.path(), rig.state.as_ref(), &rig.key(), NOW, false);
+    assert_eq!(out, Outcome::Done { committed: true, pushed: false });
+    assert_eq!(plain(rig.path(), &["log", "-1", "--format=%s"]), SUBJECT, "the note is committed");
+    assert!(!rig.remote_log().contains(SUBJECT), "nothing went to the remote");
+    // The next pass that may use the network sends it.
+    assert_eq!(rig.sync(NOW), Outcome::Done { committed: false, pushed: true });
+    assert!(rig.remote_log().contains(SUBJECT));
+}
+
+/// A review's notes are committed by the review itself (no quiet period, no push), not by the next minute's tick.
+#[tokio::test]
+async fn the_commit_after_a_review_needs_no_quiet_period_and_does_not_push() {
+    let rig = rig();
+    rig.write("Brain/a/just-written.md", "a note written a moment ago");
+    start(&rig.state, rig.path().to_path_buf(), Duration::ZERO, false);
+    for _ in 0..200 {
+        if plain(rig.path(), &["log", "-1", "--format=%s"]) == SUBJECT {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(plain(rig.path(), &["log", "-1", "--format=%s"]), SUBJECT, "committed right away, though the file is seconds old");
+    assert!(!rig.remote_log().contains(SUBJECT), "the push waits for the sweep");
 }
 
 #[test]

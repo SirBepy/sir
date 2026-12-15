@@ -254,7 +254,67 @@ async fn supervise(mut cmd: tokio::process::Command, stretch: &str, ctl: &Review
         }
     };
     if !matches!(end, End::Exited { .. }) {
-        let _ = child.kill().await;
+        // The whole tree: the child's own helpers (a shim, the brain's server) outlive a plain `kill`.
+        crate::util::kill::kill_child_tree(&mut child).await;
     }
     end
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// A parent that starts a long-lived grandchild and writes its pid down.
+    fn parent_with_a_grandchild(pid_file: &Path) -> tokio::process::Command {
+        let script = format!(
+            "$p = Start-Process ping -ArgumentList '-n','300','127.0.0.1' -PassThru -WindowStyle Hidden; [IO.File]::WriteAllText('{}', [string]$p.Id); Wait-Process -Id $p.Id",
+            pid_file.display()
+        );
+        let mut cmd = tokio::process::Command::new("powershell");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        cmd
+    }
+
+    fn alive(pid: u32) -> bool {
+        let out = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().expect("tasklist runs");
+        String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
+    }
+
+    async fn grandchild_of(pid_file: &Path) -> u32 {
+        for _ in 0..200 {
+            if let Some(pid) = std::fs::read_to_string(pid_file).ok().and_then(|t| t.trim().parse::<u32>().ok()) {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the grandchild never started");
+    }
+
+    /// Finding 7 of the Phase 3 review: the switch going off used to end only the top process.
+    #[tokio::test]
+    async fn stopping_a_review_ends_its_helpers_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("grandchild.pid");
+        let ctl = ReviewCtl::new();
+        let started = Arc::new(AtomicBool::new(false));
+        let (flag, file) = (started.clone(), pid_file.clone());
+        // Keeps going until the grandchild exists, then asks to stop.
+        let keep_going = move || {
+            if file.exists() {
+                flag.store(true, Ordering::SeqCst);
+            }
+            !flag.load(Ordering::SeqCst)
+        };
+        let end = supervise(parent_with_a_grandchild(&pid_file), "stretch", &ctl, &keep_going).await;
+        assert_eq!(end, End::Stopped);
+        let grandchild = grandchild_of(&pid_file).await;
+        for _ in 0..50 {
+            if !alive(grandchild) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let _ = std::process::Command::new("taskkill").args(["/PID", &grandchild.to_string(), "/F"]).status();
+        panic!("the grandchild is still running after the review was stopped");
+    }
 }

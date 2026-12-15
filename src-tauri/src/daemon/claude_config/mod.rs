@@ -21,5 +21,5 @@ pub(crate) use args::{
     SUBCHAT_GATE_PROMPT, SUBCHAT_SUB_PROMPT,
 };
 pub(crate) use gc::gc_temp_files;
-pub(crate) use hook_settings::{daemon_hook_port, write_hook_settings};
+pub(crate) use hook_settings::{daemon_hook_port, provenance_url, write_hook_settings};
 pub(crate) use mcp_config::write_mcp_config;

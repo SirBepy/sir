@@ -11,21 +11,42 @@
 //! Keep-or-drop and make-it-a-rule are TINY cards (Feed only, no frame, push or sound, `raise_tiny_card`) whose
 //! buttons are the brain's own option labels; the clash is a full card. A sub's card shows in its main chat.
 //!
-//! **Answer order.** The click is written to `<data_dir>/brain-answers/<id>.json` first, then `card-answer` runs;
-//! the file is marked `applied` only once the brain says the card is spent. A restart or a failed run between the
-//! two leaves an unapplied file, which [`spawn_replay`] (boot) and the next post of that id apply. No model is
+//! **Answer order.** The click is held in memory ([`PENDING`]) and written to `<data_dir>/brain-answers/<id>.json`
+//! first, then `card-answer` runs; the file is marked `applied` only once the brain says the card is spent. A restart
+//! or a failed run between the two leaves an unapplied file, which [`spawn_replay`] (boot) applies. No model is
 //! woken: the brain tells the chat the outcome in its next prompt's hook context.
+//!
+//! **The answer file is a crash journal, never a way to make a click.** Anything that can write a file in the data
+//! folder (a model with a shell, any process of the same user) could otherwise write `card-<id>.json` and have the
+//! daemon run `card-answer` for it. So:
+//! - at runtime the daemon applies only what is in [`PENDING`], which only a real click ([`settle`]) fills; it never
+//!   reads a file to decide what to apply;
+//! - at boot it reads a file only when its `sig` is the HMAC of its fields under the daemon's own key file
+//!   (`brain-answer.key`, made on first use); a file with a missing or wrong `sig` is ignored;
+//! - the verb itself is run with a one-use grant ([`super::grants`]) that the brain checks with the daemon, so a
+//!   `card-answer` nobody asked for is refused whatever file exists.
+//!
+//! **Limit.** The key file is readable by the user's own processes, so a process that reads it and then waits for a
+//! daemon restart can still plant a click that replays at boot. A shell that only writes the file, runs the verb or
+//! posts an id cannot. The same-user case cannot be fully stopped; this raises the bar from "write a JSON file" to
+//! "read a key, sign, and wait for a crash".
 //!
 //! **Restart.** A daemon card is memory only (`state/pending_questions.rs`), so a restart drops the card. The
 //! brain keeps it waiting and posts its pending ids again at every SessionStart, which raises it again.
+//!
+//! **Who wrote the words.** A note's title or check can be written by a model (`remember`, a sub's learned rows, a
+//! review's findings). Such text is shown as a quote labelled "a chat wrote", never inside the frame, and a make-it-a-rule
+//! card for a note a model wrote is a full card that shows the words, not a tiny card ([`Origin`], [`compose`]).
 
+use crate::daemon::brain::grants;
 use crate::daemon::methods::brain_health::{plugin_script, python, run_output, verb_command};
 use crate::daemon::state::DaemonState;
 use crate::daemon::subchats::cards::{raise_card_with, raise_tiny_card, CardAnswer, CardOption, RaisedCard};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The `card_kind` of every card this module raises.
@@ -47,6 +68,10 @@ const MAX_TRIES: u32 = 5;
 const MAX_SHOWS: usize = 4;
 /// What the brain's `card-answer` keeps of free words.
 const MAX_WORDS: usize = 600;
+const MAX_QUESTION: usize = 1500;
+/// One model-written text shown on a card, and how many a card shows.
+const MAX_QUOTED: usize = 400;
+const MAX_QUOTES: usize = 4;
 
 pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == 15 && id.starts_with("card-") && id[5..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -64,24 +89,33 @@ pub(crate) trait BrainVerbs: Send + Sync {
 pub(crate) struct Installed;
 
 impl Installed {
-    fn run(cwd: &Path, verb: &[&str], timeout: Duration) -> Option<Value> {
+    /// `grant` is the proof the verb checks with the daemon before it changes anything (`card-answer`); `card-show`
+    /// only reads and carries none.
+    fn run(cwd: &Path, verb: &[&str], timeout: Duration, grant: Option<&grants::Grant>) -> Option<Value> {
         let script = plugin_script(&dirs::home_dir()?.join(".claude"))?;
-        let (_, out) = run_output(verb_command(python(), &script, verb, cwd), timeout)?;
+        let mut cmd = verb_command(python(), &script, verb, cwd);
+        if let Some(g) = grant {
+            cmd.env(grants::ENV, g.token());
+        }
+        let (_, out) = run_output(cmd, timeout)?;
         serde_json::from_str::<Value>(out.trim()).ok().filter(Value::is_object)
     }
 }
 
 impl BrainVerbs for Installed {
     fn show(&self, cwd: &Path, id: &str) -> Option<Value> {
-        Self::run(cwd, &["card-show", id], SHOW_TIMEOUT)
+        Self::run(cwd, &["card-show", id], SHOW_TIMEOUT, None)
     }
 
     fn answer(&self, cwd: &Path, id: &str, choice: &Choice) -> Option<Value> {
-        match choice {
-            // `--label=<value>`, one argument: a value that starts with a dash is never read as a flag.
-            Choice::Label(label) => Self::run(cwd, &["card-answer", id, &format!("--label={label}")], ANSWER_TIMEOUT),
-            Choice::Text(text) => Self::run(cwd, &["card-answer", id, &format!("--text={text}")], ANSWER_TIMEOUT),
-        }
+        // `--label=<value>`, one argument: a value that starts with a dash is never read as a flag.
+        let (arg, bind) = match choice {
+            Choice::Label(label) => (format!("--label={label}"), grants::answer_bind(id, Some(label), None)),
+            Choice::Text(text) => (format!("--text={text}"), grants::answer_bind(id, None, Some(text))),
+        };
+        // Held until the verb has finished: dropping it withdraws the grant.
+        let grant = grants::mint(&bind);
+        Self::run(cwd, &["card-answer", id, &arg], ANSWER_TIMEOUT, Some(&grant))
     }
 }
 
@@ -100,6 +134,71 @@ struct Shown {
     question: String,
     options: Vec<CardOption>,
     free_text: bool,
+    /// The saved note's source as the brain says it: `user` (Joe's own words), `agent`, `review`, `sub`. Empty when the
+    /// brain does not say, which reads as written by a model.
+    source: String,
+    /// Words a model wrote (a note's title, its check) that the brain keeps OUT of `question`: `(what it is, the text)`.
+    quoted: Vec<(String, String)>,
+}
+
+/// Who put a card in front of the daemon, as far as the daemon itself knows. A card the daemon raises for a sub's
+/// finish or a session review is about words a model wrote, whatever the brain's answer says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// A hook in a chat posted the id (`/hooks/brain/card`): the card's `source` decides.
+    Hook,
+    /// The rows of a finished sub (`brain::feed`).
+    Sub,
+    /// The findings of a session review (`brain::review`).
+    Review,
+}
+
+impl Origin {
+    /// Who the quote says wrote the words.
+    fn author(self, source: &str) -> &'static str {
+        match (self, source) {
+            (Origin::Sub, _) | (_, "sub") => "A sub chat",
+            (Origin::Review, _) | (_, "review") => "A session review",
+            _ => "A chat",
+        }
+    }
+}
+
+/// A model's hand is in the note: the daemon knows it (`origin`) or the brain says so, or does not say it was Joe's.
+fn model_made(origin: Origin, shown: &Shown) -> bool {
+    origin != Origin::Hook || shown.source != "user"
+}
+
+/// Quote lines for `text`: one line, every character of it inside the quote, so words cannot step out of it.
+fn quote(author: &str, what: &str, text: &str, max: usize) -> String {
+    let label = if what.is_empty() { format!("{author} wrote:") } else { format!("{author} wrote ({what}):") };
+    format!("> **{label}**\n> {}", clip(text, max))
+}
+
+/// The card's question: the brain's own frame, with everything a model wrote shown as a labelled quote.
+fn compose(shown: &Shown, origin: Origin) -> String {
+    let author = origin.author(&shown.source);
+    if !shown.quoted.is_empty() {
+        let quotes: Vec<String> = shown.quoted.iter().map(|(what, text)| quote(author, what, text, MAX_QUOTED)).collect();
+        return format!("{}\n\n{}", shown.question, quotes.join("\n\n"));
+    }
+    if model_made(origin, shown) {
+        // The brain did not separate its frame from the model's words, so all of it is shown as theirs.
+        return format!("{author} wrote this note. It is not words you said:\n\n{}", quote(author, "", &shown.question, MAX_QUESTION));
+    }
+    shown.question.clone()
+}
+
+/// Whether a button on the card makes a rule: the confirm card is that question, and a keep-or-drop card of a note with a
+/// check carries it as a second button.
+fn offers_rule(shown: &Shown) -> bool {
+    shown.kind == "confirm" || shown.options.iter().any(|o| o.label.to_lowercase().contains("make it a rule"))
+}
+
+/// Keep-or-drop is tiny. A card that offers to make a rule is tiny only for Joe's own words: a rule a model wrote is
+/// shown whole, on a full card, so one tap on a tiny card cannot enforce a check the model chose.
+fn is_tiny(shown: &Shown, origin: Origin) -> bool {
+    TINY_KINDS.contains(&shown.kind.as_str()) && !(offers_rule(shown) && model_made(origin, shown))
 }
 
 fn clip(text: &str, max: usize) -> String {
@@ -111,7 +210,7 @@ fn parse_show(v: &Value, id: &str) -> Option<Shown> {
     if v.get("ok")?.as_bool()? != true || v.get("id")?.as_str()? != id {
         return None;
     }
-    let question = clip(v.get("question")?.as_str()?, 1500);
+    let question = clip(v.get("question")?.as_str()?, MAX_QUESTION);
     let options: Vec<CardOption> = v
         .get("options")?
         .as_array()?
@@ -129,6 +228,18 @@ fn parse_show(v: &Value, id: &str) -> Option<Shown> {
         question,
         options,
         free_text: v.get("free_text").and_then(Value::as_bool).unwrap_or(false),
+        source: clip(v.get("source").and_then(Value::as_str).unwrap_or(""), 20),
+        quoted: v
+            .get("quoted")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|q| Some((clip(q.get("what").and_then(Value::as_str).unwrap_or(""), 40), clip(q.get("text")?.as_str()?, MAX_QUOTED))))
+                    .filter(|(_, text)| !text.is_empty())
+                    .take(MAX_QUOTES)
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -155,9 +266,40 @@ pub(crate) struct AnswerRecord {
     /// Runs of `card-answer` that did not finish; at [`MAX_TRIES`] the click is given up.
     #[serde(default)]
     pub tries: u32,
+    /// HMAC-SHA256 of every other field under the daemon's key file ([`sign`]); boot reads only a record that checks.
+    #[serde(default)]
+    pub sig: String,
+}
+
+/// One field of a record in the signed text: its length first, so no field can run into the next.
+fn field(out: &mut String, tag: char, value: &str) {
+    out.push_str(&format!("{tag}{}:{value};", value.len()));
 }
 
 impl AnswerRecord {
+    /// The text the signature covers: every field but `sig`, `None` and `Some("")` told apart.
+    fn signed_text(&self) -> String {
+        let mut s = String::new();
+        field(&mut s, 'i', &self.id);
+        field(&mut s, 'c', &self.cwd);
+        field(&mut s, 'l', self.label.as_deref().unwrap_or(""));
+        field(&mut s, 'L', if self.label.is_some() { "1" } else { "0" });
+        field(&mut s, 't', self.text.as_deref().unwrap_or(""));
+        field(&mut s, 'T', if self.text.is_some() { "1" } else { "0" });
+        field(&mut s, 'a', &self.at.to_string());
+        field(&mut s, 'd', if self.applied { "1" } else { "0" });
+        field(&mut s, 'n', &self.tries.to_string());
+        s
+    }
+
+    fn signature(&self, key: &[u8]) -> String {
+        crate::util::to_hex(&crate::daemon::broker::session::hmac_sha256(key, self.signed_text().as_bytes()))
+    }
+
+    fn verifies(&self, key: &[u8]) -> bool {
+        crate::daemon::broker::session::constant_time_eq(self.signature(key).as_bytes(), self.sig.as_bytes())
+    }
+
     /// Still owed to the brain: not applied and not given up.
     fn owed(&self) -> bool {
         !self.applied && self.tries < MAX_TRIES
@@ -181,15 +323,77 @@ fn record_path(id: &str) -> Option<PathBuf> {
     valid_id(id).then(|| answers_dir().map(|d| d.join(format!("{id}.json")))).flatten()
 }
 
+/// The daemon's own signing key: 32 random bytes in `<data_dir>/brain-answer.key`, made on first use. Read whole every
+/// time (a test swaps the data folder, and the file is 64 bytes). A file that is not a key is replaced, which makes
+/// every record signed under the old one unreadable: the click it held is lost, never forged.
+fn signing_key() -> Option<Vec<u8>> {
+    let path = crate::settings::paths::data_dir().ok()?.join("brain-answer.key");
+    if let Some(key) = std::fs::read_to_string(&path).ok().and_then(|s| decode_key(s.trim())) {
+        return Some(key);
+    }
+    let key: [u8; 32] = rand::random();
+    let hex = crate::util::to_hex(&key);
+    let _ = std::fs::create_dir_all(path.parent()?);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    use std::io::Write;
+    opts.open(&path).ok()?.write_all(hex.as_bytes()).ok()?;
+    Some(key.to_vec())
+}
+
+fn decode_key(hex: &str) -> Option<Vec<u8>> {
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| (0..32).filter_map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()).collect::<Vec<u8>>())
+        .filter(|k| k.len() == 32)
+}
+
+/// Writes `rec` signed. The file is a crash journal: nothing reads it at runtime.
 fn write_record(rec: &AnswerRecord) -> Result<(), String> {
     let path = record_path(&rec.id).ok_or("no folder for the answer file")?;
-    let json = serde_json::to_string(rec).map_err(|e| e.to_string())?;
+    let key = signing_key().ok_or("no signing key")?;
+    let signed = AnswerRecord { sig: rec.signature(&key), ..rec.clone() };
+    let json = serde_json::to_string(&signed).map_err(|e| e.to_string())?;
     crate::util::write_json_atomic(&path, &json).map_err(|e| e.to_string())
 }
 
+/// The record on disk for `id`, only when its signature checks: a file anything else wrote reads as no file.
 fn read_record(id: &str) -> Option<AnswerRecord> {
     let rec: AnswerRecord = serde_json::from_str(&std::fs::read_to_string(record_path(id)?).ok()?).ok()?;
-    (rec.id == id).then_some(rec)
+    (rec.id == id && rec.verifies(&signing_key()?)).then_some(rec)
+}
+
+/// The clicks that are owed and not yet applied, by (data folder, card id): the only thing the daemon applies. A real
+/// click puts its record here ([`settle`]); at boot the records that verify come back ([`load_owed`]). A file never
+/// does at any other time. The folder is part of the key so two data folders (a test's) never share a click.
+static PENDING: Mutex<Option<HashMap<String, AnswerRecord>>> = Mutex::new(None);
+
+fn pending_key(id: &str) -> Option<String> {
+    Some(format!("{}|{id}", answers_dir()?.display()))
+}
+
+fn pending() -> std::sync::MutexGuard<'static, Option<HashMap<String, AnswerRecord>>> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn pending_get(id: &str) -> Option<AnswerRecord> {
+    pending().as_ref()?.get(&pending_key(id)?).cloned()
+}
+
+fn pending_put(rec: &AnswerRecord) {
+    if let Some(key) = pending_key(&rec.id) {
+        pending().get_or_insert_with(HashMap::new).insert(key, rec.clone());
+    }
+}
+
+fn pending_drop(id: &str) {
+    if let (Some(key), Some(map)) = (pending_key(id), pending().as_mut()) {
+        map.remove(&key);
+    }
 }
 
 fn now() -> i64 {
@@ -209,30 +413,35 @@ fn spent(reply: &Value) -> bool {
 /// restart, and the second finds the first's file already marked applied.
 static APPLYING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Runs `card-answer` for a written record and marks it applied when the card is spent; true when it is. A run that
-/// did not finish is counted on the file, and the click is given up after [`MAX_TRIES`]. The brain call is blocking
-/// (a child process), so it runs off the runtime's threads.
+/// Runs `card-answer` for the owed click of `rec.id` ([`PENDING`]) and marks it applied when the card is spent; true when
+/// it is, or when nothing is owed (an earlier run applied it). Only the in-memory click is applied: `rec` names the
+/// card and nothing else of it is read, so a record that was not made by a click or a verified boot read applies
+/// nothing. A run that did not finish is counted, and the click is given up after [`MAX_TRIES`]. The brain call is
+/// blocking (a child process), so it runs off the runtime's threads.
 async fn apply(rec: AnswerRecord, verbs: Arc<dyn BrainVerbs>) -> bool {
     let _one_at_a_time = APPLYING.lock().await;
-    let rec = match read_record(&rec.id) {
-        Some(current) if current.applied => return true,
-        Some(current) => current,
-        None => rec,
-    };
+    let Some(rec) = pending_get(&rec.id) else { return true };
     let Some(choice) = rec.choice() else { return false };
     let (id, cwd) = (rec.id.clone(), PathBuf::from(&rec.cwd));
     let reply = tokio::task::spawn_blocking(move || verbs.answer(&cwd, &id, &choice)).await.ok().flatten();
     match reply {
         Some(r) if spent(&r) => {
+            pending_drop(&rec.id);
             if let Err(e) = write_record(&AnswerRecord { applied: true, ..rec.clone() }) {
                 log::warn!("brain card {}: applied, but the answer file could not be marked: {e}", rec.id);
             }
             true
         }
-        // Left unapplied: boot and the next post of this id try again, up to MAX_TRIES.
+        // Left owed: the next post of this id tries again, up to MAX_TRIES; boot reads the file.
         other => {
-            log::warn!("brain card {}: card-answer did not finish ({other:?}); the answer file stays for a retry", rec.id);
-            let _ = write_record(&AnswerRecord { tries: rec.tries + 1, ..rec });
+            log::warn!("brain card {}: card-answer did not finish ({other:?}); the click stays owed for a retry", rec.id);
+            let tried = AnswerRecord { tries: rec.tries + 1, ..rec };
+            if tried.owed() {
+                pending_put(&tried);
+            } else {
+                pending_drop(&tried.id);
+            }
+            let _ = write_record(&tried);
             false
         }
     }
@@ -249,7 +458,8 @@ async fn settle(id: String, cwd: PathBuf, said: String, labels: Vec<String>, fre
         log::warn!("brain card {id}: {said:?} is none of the card's choices; nothing was applied");
         return;
     };
-    let rec = AnswerRecord { id, cwd: cwd.to_string_lossy().into_owned(), label, text, at: now(), applied: false, tries: 0 };
+    let rec = AnswerRecord { id, cwd: cwd.to_string_lossy().into_owned(), label, text, at: now(), ..AnswerRecord::default() };
+    pending_put(&rec);
     if let Err(e) = write_record(&rec) {
         // The click still goes to the brain: losing it would be worse than losing the restart insurance.
         log::error!("brain card {}: the answer file was not written ({e}); applying anyway", rec.id);
@@ -257,14 +467,25 @@ async fn settle(id: String, cwd: PathBuf, said: String, labels: Vec<String>, fre
     apply(rec, verbs).await;
 }
 
-/// Every owed answer file inside the replay window, oldest first. Files past a month, whatever their state, are deleted.
+/// Every owed answer file inside the replay window whose signature checks, oldest first. A file with a missing or wrong
+/// signature (anything but this daemon wrote it) is never returned. Files past a month, whatever their state, are
+/// deleted (a record by its own `at`, a file that does not verify by its modified time).
 fn unapplied() -> Vec<AnswerRecord> {
     let Some(dir) = answers_dir() else { return Vec::new() };
+    let key = signing_key();
     let mut found = Vec::new();
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let path = entry.path();
         let Some(rec) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<AnswerRecord>(&s).ok()) else { continue };
         if !valid_id(&rec.id) || path.file_stem().and_then(|s| s.to_str()) != Some(rec.id.as_str()) {
+            continue;
+        }
+        if !key.as_deref().is_some_and(|k| rec.verifies(k)) {
+            log::warn!("brain card {}: an answer file that this daemon did not sign was ignored", rec.id);
+            let old = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs() as i64 > KEEP_APPLIED_SECS);
+            if old {
+                let _ = std::fs::remove_file(&path);
+            }
             continue;
         }
         let age = now() - rec.at;
@@ -280,14 +501,42 @@ fn unapplied() -> Vec<AnswerRecord> {
     found
 }
 
-/// At boot: applies the clicks a restart or a failed run left behind.
-pub(crate) fn spawn_replay() {
-    tokio::spawn(async {
-        let verbs: Arc<dyn BrainVerbs> = Arc::new(Installed);
-        for rec in tokio::task::spawn_blocking(unapplied).await.unwrap_or_default() {
-            apply(rec, verbs.clone()).await;
+/// Puts the verified, owed clicks of the answer folder into [`PENDING`], the only place a run is taken from, and returns them.
+fn load_owed() -> Vec<AnswerRecord> {
+    let owed = unapplied();
+    for rec in &owed {
+        pending_put(rec);
+    }
+    owed
+}
+
+/// Consecutive runs that did not finish before boot's replay stops: a brain that is not there fails every one for 15 s.
+const REPLAY_GIVE_UP: usize = 3;
+
+/// At boot: applies the clicks a restart or a failed run left behind. Not with the brain switched off, and not past
+/// [`REPLAY_GIVE_UP`] failures in a row (the click stays in its file for the next boot).
+pub(crate) fn spawn_replay(state: &Arc<DaemonState>) {
+    spawn_replay_with(state, Arc::new(Installed));
+}
+
+fn spawn_replay_with(state: &Arc<DaemonState>, verbs: Arc<dyn BrainVerbs>) -> tokio::task::JoinHandle<()> {
+    let state = state.clone();
+    tokio::spawn(async move {
+        if !state.settings.snapshot().brain_enabled() {
+            return;
         }
-    });
+        let mut failed = 0;
+        for rec in tokio::task::spawn_blocking(load_owed).await.unwrap_or_default() {
+            if apply(rec, verbs.clone()).await {
+                failed = 0;
+            } else {
+                failed += 1;
+                if failed >= REPLAY_GIVE_UP {
+                    break;
+                }
+            }
+        }
+    })
 }
 
 // ---- the post -------------------------------------------------------------------------------------------------------
@@ -339,12 +588,20 @@ fn open_or_full(open: &[Value], card_id: &str, display: &str) -> Result<bool, St
 
 /// The post of card `card_id` by chat `chat`. Every refusal is an `Err` that names why.
 pub(crate) async fn post(state: &Arc<DaemonState>, chat: &str, card_id: &str, verbs: Arc<dyn BrainVerbs>) -> Result<Posted, String> {
-    post_in(state, chat, card_id, verbs, None).await
+    post_in(state, chat, card_id, verbs, None, Origin::Hook).await
 }
 
 /// [`post`] with the folder the brain is asked in: a card made by an import in the main repo is found, and answered,
-/// there, whatever folder the chat that shows it runs in. None is the chat's own folder.
-pub(crate) async fn post_in(state: &Arc<DaemonState>, chat: &str, card_id: &str, verbs: Arc<dyn BrainVerbs>, brain_cwd: Option<PathBuf>) -> Result<Posted, String> {
+/// there, whatever folder the chat that shows it runs in. None is the chat's own folder. `origin` is who made the
+/// note, as far as the daemon knows.
+pub(crate) async fn post_in(
+    state: &Arc<DaemonState>,
+    chat: &str,
+    card_id: &str,
+    verbs: Arc<dyn BrainVerbs>,
+    brain_cwd: Option<PathBuf>,
+    origin: Origin,
+) -> Result<Posted, String> {
     if !valid_id(card_id) {
         return Err(format!("{card_id:?} is not a brain card id (the word card, a dash and ten hex digits)"));
     }
@@ -357,10 +614,10 @@ pub(crate) async fn post_in(state: &Arc<DaemonState>, chat: &str, card_id: &str,
         .filter(|i| i.ended_at.is_none())
         .ok_or_else(|| format!("chat {chat:?} is unknown or has ended: a brain card has no window to show in"))?;
     let cwd = brain_cwd.unwrap_or_else(|| inst.cwd.clone());
-    // A click that was written and never applied (a restart, a failed run): apply it, whoever posts the id. A run that
-    // fails again is an error to the poster, not a quiet "applied"; after MAX_TRIES the click is given up and the card
-    // can be shown (and answered) again.
-    if let Some(rec) = read_record(card_id).filter(AnswerRecord::owed) {
+    // A click that was made and never applied (a failed run, a verified boot read): apply it, whoever posts the id. A
+    // run that fails again is an error to the poster, not a quiet "applied"; after MAX_TRIES the click is given up and
+    // the card can be shown (and answered) again. A file in the answer folder is not a click: only `PENDING` is.
+    if let Some(rec) = pending_get(card_id) {
         return if apply(rec, verbs).await { Ok(Posted::Applied) } else { Err(format!("the answer to {card_id} is saved, but the brain did not take it yet: it is tried again")) };
     }
     // The cheap refusals come before the child process: an open card or a full window costs no lookup.
@@ -382,22 +639,22 @@ pub(crate) async fn post_in(state: &Arc<DaemonState>, chat: &str, card_id: &str,
         .and_then(|v| parse_show(&v, card_id))
         .ok_or_else(|| format!("the brain holds no waiting card {card_id:?} (answered already, never made, or the brain could not be asked)"))?;
     let _one_at_a_time = GATE.lock().await;
-    // The lookup took time: a click on this card may have landed (its file is written before the brain is asked) or
+    // The lookup took time: a click on this card may have landed (it is held before the brain is asked) or
     // another post may have raised it, so the checks run again under the gate.
-    if read_record(card_id).is_some_and(|r| r.owed()) {
+    if pending_get(card_id).is_some() {
         return Ok(Posted::Already);
     }
     if open_or_full(&open_cards(state, "").await, card_id, &display)? {
         return Ok(Posted::Already);
     }
-    let tiny = TINY_KINDS.contains(&shown.kind.as_str());
+    let tiny = is_tiny(&shown, origin);
     let labels: Vec<String> = shown.options.iter().map(|o| o.label.clone()).collect();
     let card = RaisedCard {
         kind: CARD_KIND,
         display_session_id: display,
         sub_id,
         header: shown.header.clone(),
-        question: shown.question.clone(),
+        question: compose(&shown, origin),
         options: shown.options.clone(),
         domain: None,
     };

@@ -1,0 +1,155 @@
+//! Grants: how the brain's verbs `card-answer` and `import` know the daemon asked for them.
+//!
+//! A verb that changes what the brain enforces (a click on a card, an import of rows) must run only because Joe clicked
+//! or because the daemon fed it. A model with a shell can run `brain.py` itself, and a name or an environment variable
+//! the verb checks is a barrier the model can step over (`env -u`, a file that imports the module). So the daemon keeps
+//! the proof in its own memory:
+//!
+//! 1. For each run it starts, the daemon [`mint`]s a one-use token bound to a description of the run (`bind`) and gives
+//!    it to the child's environment as `BRAIN_GRANT`. The child is the daemon's, not the chat's, so the chat's shell
+//!    never holds it.
+//! 2. The verb asks the daemon's hook port `POST /hooks/brain/verify {"grant", "bind"}` ([`redeem`]) before it does
+//!    anything. The daemon answers `ok: true` once, for the exact `bind` it was minted for, within [`TTL`].
+//!
+//! The contract the brain follows is in `docs/brain-click-contract.md`.
+//!
+//! **Limit, stated plainly.** Same-user processes cannot be fully stopped: a process that can read the daemon's memory
+//! or a running verb's environment in the window of one run can use that run's grant for that run's exact `bind` and
+//! nothing else. What this closes is the cheap routes: running the verb, importing the module or writing a file.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+/// The environment variable that carries a grant to the verb the daemon starts.
+pub(crate) const ENV: &str = "BRAIN_GRANT";
+/// A grant is for one run that starts at once; one that is not used inside this is dead.
+pub(crate) const TTL: Duration = Duration::from_secs(120);
+/// Runs in flight at once are a handful (one answer at a time, one import at a time); a flood of mints is a bug.
+const MAX_LIVE: usize = 64;
+
+struct Entry {
+    bind: String,
+    at: Instant,
+}
+
+fn live() -> MutexGuard<'static, HashMap<String, Entry>> {
+    static LIVE: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
+    LIVE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The proof of one run. Dropping it withdraws the grant, so a run that never started leaves nothing behind.
+pub(crate) struct Grant {
+    token: String,
+}
+
+impl Grant {
+    /// The value for the child's `BRAIN_GRANT` environment variable.
+    pub(crate) fn token(&self) -> &str {
+        &self.token
+    }
+}
+
+impl Drop for Grant {
+    fn drop(&mut self) {
+        live().remove(&self.token);
+    }
+}
+
+/// A new grant for a run described by `bind`. 256 random bits: nothing about it can be guessed.
+pub(crate) fn mint(bind: &str) -> Grant {
+    let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    insert(&mut live(), &token, bind, MAX_LIVE);
+    Grant { token }
+}
+
+fn insert(map: &mut HashMap<String, Entry>, token: &str, bind: &str, max: usize) {
+    map.retain(|_, e| e.at.elapsed() < TTL);
+    if map.len() >= max {
+        // The oldest goes: a flood cannot push out a fresh grant.
+        if let Some(oldest) = map.iter().min_by_key(|(_, e)| e.at).map(|(k, _)| k.clone()) {
+            map.remove(&oldest);
+        }
+    }
+    map.insert(token.to_string(), Entry { bind: bind.to_string(), at: Instant::now() });
+}
+
+/// True once, for the `bind` the grant was minted for. A wrong `bind` burns the grant too, so a leaked token cannot be
+/// tried against several runs.
+pub(crate) fn redeem(token: &str, bind: &str) -> bool {
+    let Some(e) = live().remove(token) else { return false };
+    e.at.elapsed() < TTL && crate::daemon::broker::session::constant_time_eq(e.bind.as_bytes(), bind.as_bytes())
+}
+
+/// The `bind` of an `import` run: the verb's own arguments and the digest of the rows on its stdin, so a grant for
+/// one set of rows cannot import another.
+pub(crate) fn import_bind(source: &str, candidate: bool, rows: &[u8]) -> String {
+    import_bind_mode(source, if candidate { "candidate" } else { "live" }, rows)
+}
+
+/// [`import_bind`] for any mode of the run: `candidate`, `live` or `personal` (the recall-only notes of a session review).
+pub(crate) fn import_bind_mode(source: &str, mode: &str, rows: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("import\n{source}\n{mode}\n{}", crate::util::to_hex(&Sha256::digest(rows)))
+}
+
+/// The `bind` of a `card-answer` run: the card and the one choice, a button's label or typed words.
+pub(crate) fn answer_bind(id: &str, label: Option<&str>, text: Option<&str>) -> String {
+    match (label, text) {
+        (Some(l), _) => format!("card-answer\n{id}\nlabel\n{l}"),
+        (None, Some(t)) => format!("card-answer\n{id}\ntext\n{t}"),
+        _ => format!("card-answer\n{id}\nnone\n"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grant_redeems_once_for_its_own_bind_and_no_other() {
+        let g = mint("card-answer\ncard-0123456789\nlabel\nKeep it");
+        assert!(!redeem(g.token(), "card-answer\ncard-0123456789\nlabel\nMake it a rule"), "another choice");
+        // The wrong try burned it.
+        assert!(!redeem(g.token(), "card-answer\ncard-0123456789\nlabel\nKeep it"));
+        let g = mint("x");
+        assert!(redeem(g.token(), "x"));
+        assert!(!redeem(g.token(), "x"), "one use");
+    }
+
+    #[test]
+    fn a_guess_or_a_dropped_grant_redeems_nothing() {
+        assert!(!redeem("", ""));
+        assert!(!redeem("0123456789abcdef", "x"));
+        let token = {
+            let g = mint("x");
+            g.token().to_string()
+        };
+        assert!(!redeem(&token, "x"), "a run that never started leaves nothing");
+    }
+
+    #[test]
+    fn an_old_grant_is_dead() {
+        let g = mint("x");
+        live().get_mut(g.token()).unwrap().at = Instant::now() - TTL - Duration::from_secs(1);
+        assert!(!redeem(g.token(), "x"));
+    }
+
+    #[test]
+    fn a_flood_of_mints_is_bounded_and_keeps_the_newest() {
+        let mut map = HashMap::new();
+        for i in 0..10 {
+            insert(&mut map, &format!("t{i}"), &format!("run {i}"), 4);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(map.len(), 4);
+        assert!(map.contains_key("t9") && !map.contains_key("t0"));
+    }
+
+    #[test]
+    fn the_binds_name_the_exact_run() {
+        assert_ne!(import_bind("agent", true, b"a"), import_bind("agent", true, b"b"));
+        assert_ne!(import_bind("agent", true, b"a"), import_bind("agent", false, b"a"));
+        assert_ne!(answer_bind("card-0123456789", Some("Keep it"), None), answer_bind("card-0123456789", None, Some("Keep it")));
+    }
+}

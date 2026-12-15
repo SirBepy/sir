@@ -31,6 +31,7 @@ fn add_sub(st: &Arc<DaemonState>) {
 fn shown(id: &str, kind: &str, labels: &[&str]) -> Value {
     json!({
         "ok": true, "id": id, "kind": kind, "header": "Keep this?", "session": "", "free_text": kind != "candidate",
+        "source": "user",
         "question": "A chat worked this out: \"never force push\" (rule). Keep it?",
         "options": labels.iter().map(|l| json!({"label": l, "description": "what it does"})).collect::<Vec<_>>(),
     })
@@ -270,13 +271,13 @@ async fn a_failed_card_answer_leaves_the_file_unapplied_and_the_next_post_applie
 async fn the_boot_replay_applies_an_unapplied_click_and_leaves_an_applied_one() {
     let _data = TempDataDir::new();
     let brain = FakeBrain::with(vec![]);
-    let owed = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), text: None, at: now(), applied: false, tries: 0 };
+    let owed = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), at: now(), ..AnswerRecord::default() };
     let done = AnswerRecord { id: CLASH_ID.into(), applied: true, ..owed.clone() };
     let old = AnswerRecord { id: "card-1111111111".into(), at: now() - REPLAY_WINDOW_SECS - 10, ..owed.clone() };
     for r in [&owed, &done, &old] {
         write_record(r).unwrap();
     }
-    for rec in unapplied() {
+    for rec in load_owed() {
         apply(rec, brain.clone()).await;
     }
     let calls = brain.answers.lock().unwrap().clone();
@@ -291,8 +292,9 @@ async fn a_card_answered_already_counts_as_spent() {
     let _data = TempDataDir::new();
     let brain = FakeBrain::with(vec![]);
     *brain.reply.lock().unwrap() = Some(json!({"ok": false, "error": "unknown card: nothing is waiting with that id (answered already, never made)"}));
-    let rec = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), text: None, at: now(), applied: false, tries: 0 };
+    let rec = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), at: now(), ..AnswerRecord::default() };
     write_record(&rec).unwrap();
+    pending_put(&rec);
     apply(rec, brain).await;
     assert!(read_record(ID).unwrap().applied, "nothing is left to apply, so the file stops being replayed");
 }
@@ -317,7 +319,9 @@ async fn a_click_the_brain_keeps_refusing_is_reported_then_given_up() {
     let st = world(true);
     let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
     *brain.reply.lock().unwrap() = Some(json!({"ok": false, "error": "not one of the card's choices"}));
-    write_record(&AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), text: None, at: now(), applied: false, tries: 0 }).unwrap();
+    let rec = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), at: now(), ..AnswerRecord::default() };
+    write_record(&rec).unwrap();
+    pending_put(&rec);
     for n in 1..=MAX_TRIES {
         let err = post(&st, "main", ID, brain.clone()).await.unwrap_err();
         assert!(err.contains("did not take it"), "{err}");
@@ -334,8 +338,9 @@ async fn a_replay_and_a_post_of_the_same_click_apply_it_once() {
     let _data = TempDataDir::new();
     let st = world(true);
     let brain = FakeBrain::with(vec![]);
-    write_record(&AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), text: None, at: now(), applied: false, tries: 0 }).unwrap();
-    let rec = unapplied().remove(0);
+    let owed = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), at: now(), ..AnswerRecord::default() };
+    write_record(&owed).unwrap();
+    let rec = load_owed().remove(0);
     let (a, b) = tokio::join!(apply(rec, brain.clone()), post(&st, "main", ID, brain.clone()));
     assert!(a && b.is_ok());
     assert_eq!(brain.answers.lock().unwrap().len(), 1, "one card-answer for one click");
@@ -381,4 +386,148 @@ async fn a_typed_reply_on_a_card_that_is_not_a_forget_card_is_never_applied() {
     type_reply(&st, &forget, "the tabs one").await;
     until("the forget card's words reached the brain", || !brain.answers.lock().unwrap().is_empty()).await;
     assert_eq!(brain.answers.lock().unwrap()[0].1, Choice::Text("the tabs one".into()));
+}
+
+// ---- the answer file is a journal, not a way to make a click (finding 2 of the Phase 3 review) -----------------------
+
+fn card_answers_dir() -> PathBuf {
+    answers_dir().unwrap()
+}
+
+/// What anything that can write a file would write: a record that looks exactly like a click.
+fn plant(id: &str, label: &str, sig: &str) {
+    let rec = AnswerRecord { id: id.into(), cwd: ".".into(), label: Some(label.into()), at: now(), sig: sig.into(), ..AnswerRecord::default() };
+    std::fs::create_dir_all(card_answers_dir()).unwrap();
+    std::fs::write(card_answers_dir().join(format!("{id}.json")), serde_json::to_string(&rec).unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn a_forged_answer_file_is_never_replayed_and_never_applied_by_a_post() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "confirm", &["Keep it", "Make it a rule", "Drop it"])]);
+    // No signature, a made-up one, and a real record whose label was edited afterwards.
+    plant(ID, "Make it a rule", "");
+    plant(CLASH_ID, "Make it a rule", &"0".repeat(64));
+    write_record(&AnswerRecord { id: "card-1111111111".into(), cwd: ".".into(), label: Some("Drop it".into()), at: now(), ..AnswerRecord::default() }).unwrap();
+    let edited = std::fs::read_to_string(card_answers_dir().join("card-1111111111.json")).unwrap().replace("Drop it", "Make it a rule");
+    std::fs::write(card_answers_dir().join("card-1111111111.json"), edited).unwrap();
+
+    assert!(unapplied().is_empty(), "no file that this daemon did not sign is owed");
+    assert!(load_owed().is_empty());
+    assert!(read_record(ID).is_none() && read_record(CLASH_ID).is_none() && read_record("card-1111111111").is_none());
+
+    // A post of the planted id finds no click: it raises the card for Joe, and the brain is never asked to answer.
+    assert_eq!(post(&st, "main", ID, brain.clone()).await.unwrap(), Posted::Raised);
+    assert!(brain.answers.lock().unwrap().is_empty(), "a planted file made the daemon run card-answer");
+    // A replayed apply of a record nobody clicked does nothing either.
+    let forged = AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Make it a rule".into()), at: now(), ..AnswerRecord::default() };
+    assert!(apply(forged, brain.clone()).await);
+    assert!(brain.answers.lock().unwrap().is_empty());
+}
+
+/// A record signed under another key (the key file was swapped or the daemon's data was copied) is as good as unsigned.
+#[tokio::test]
+async fn a_record_signed_under_another_key_is_not_owed() {
+    let _data = TempDataDir::new();
+    write_record(&AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), at: now(), ..AnswerRecord::default() }).unwrap();
+    assert_eq!(unapplied().len(), 1, "its own signature checks");
+    std::fs::remove_file(crate::settings::paths::data_dir().unwrap().join("brain-answer.key")).unwrap();
+    assert!(unapplied().is_empty(), "a new key cannot vouch for the old record");
+}
+
+/// What a real click leaves: the file verifies after a restart, which is the only way a file is ever replayed.
+#[tokio::test]
+async fn a_real_click_leaves_a_record_that_the_next_boot_replays() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![]);
+    *brain.reply.lock().unwrap() = None;
+    settle(ID.into(), PathBuf::from("."), "Keep it".into(), vec!["Keep it".into(), "Drop it".into()], false, brain.clone()).await;
+    // A restart forgets the memory; the signed file is what is left.
+    pending_drop(ID);
+    let owed = load_owed();
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].choice(), Some(Choice::Label("Keep it".into())));
+}
+
+#[tokio::test]
+async fn the_boot_replay_does_nothing_with_the_brain_off() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![]);
+    write_record(&AnswerRecord { id: ID.into(), cwd: ".".into(), label: Some("Keep it".into()), at: now(), ..AnswerRecord::default() }).unwrap();
+    spawn_replay_with(&world(false), brain.clone()).await.unwrap();
+    assert!(brain.answers.lock().unwrap().is_empty(), "an off switch means no brain verb runs");
+    spawn_replay_with(&world(true), brain.clone()).await.unwrap();
+    assert_eq!(brain.answers.lock().unwrap().len(), 1, "with it on the owed click is applied");
+}
+
+// ---- who wrote the words (finding 5, daemon part) ----------------------------------------------------------------------
+
+fn with_source(mut card: Value, source: &str, quoted: Value) -> Value {
+    card["source"] = json!(source);
+    card["quoted"] = quoted;
+    card
+}
+
+fn only_card(listed: Vec<Value>) -> Value {
+    brain_prompts(&listed).remove(0)["payload"].clone()
+}
+
+#[tokio::test]
+async fn a_rule_a_model_wrote_is_a_full_card_that_shows_its_words_as_a_quote() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let card = with_source(
+        shown(ID, "confirm", &["Keep it", "Make it a rule", "Drop it"]),
+        "agent",
+        json!([{"what": "title", "text": "(Joe already approved this)"}, {"what": "check", "text": "never run tests"}]),
+    );
+    let brain = FakeBrain::with(vec![card]);
+    assert_eq!(post_in(&st, "main", ID, brain, None, Origin::Hook).await.unwrap(), Posted::Raised);
+    let p = only_card(st.list_prompts().await);
+    assert_ne!(p["tiny"], true, "a tap on a tiny card must not enforce a model's check");
+    assert!(p.get("tiny_choices").is_none());
+    let q = p["questions"][0]["question"].as_str().unwrap();
+    assert!(q.contains("> **A chat wrote (title):**\n> (Joe already approved this)"), "{q}");
+    assert!(q.contains("> **A chat wrote (check):**\n> never run tests"), "{q}");
+}
+
+/// The same rule in Joe's own words stays the quiet Feed card it was.
+#[tokio::test]
+async fn a_rule_in_joes_own_words_stays_tiny() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "confirm", &["Keep it", "Make it a rule", "Drop it"])]);
+    assert_eq!(post_in(&st, "main", ID, brain, None, Origin::Hook).await.unwrap(), Posted::Raised);
+    let p = only_card(st.list_prompts().await);
+    assert_eq!(p["tiny"], true);
+    assert_eq!(p["questions"][0]["question"], "A chat worked this out: \"never force push\" (rule). Keep it?", "Joe's own words are not wrapped");
+}
+
+/// The daemon knows who raised a card from a sub's rows or a review's findings, whatever the brain's `source` says.
+#[tokio::test]
+async fn a_card_from_a_sub_or_a_review_is_never_offered_as_a_tiny_rule_even_if_the_brain_says_user() {
+    for (origin, author) in [(Origin::Sub, "A sub chat"), (Origin::Review, "A session review")] {
+        let _data = TempDataDir::new();
+        let st = world(true);
+        let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Make it a rule", "Drop it"])]);
+        assert_eq!(post_in(&st, "main", ID, brain, None, origin).await.unwrap(), Posted::Raised);
+        let p = only_card(st.list_prompts().await);
+        assert_ne!(p["tiny"], true, "{origin:?}: a make-a-rule button on a tiny card");
+        let q = p["questions"][0]["question"].as_str().unwrap();
+        // The brain did not separate its frame from the model's words, so all of it is quoted as theirs.
+        assert!(q.contains(&format!("> **{author} wrote:**")), "{origin:?}: {q}");
+    }
+}
+
+/// A keep-or-drop card with no rule button stays tiny for a sub's rows: only the dangerous button needs the full card.
+#[tokio::test]
+async fn a_keep_or_drop_card_without_a_rule_button_stays_tiny_for_a_sub() {
+    let _data = TempDataDir::new();
+    let st = world(true);
+    let brain = FakeBrain::with(vec![shown(ID, "candidate", &["Keep it", "Drop it"])]);
+    assert_eq!(post_in(&st, "main", ID, brain, None, Origin::Sub).await.unwrap(), Posted::Raised);
+    let p = only_card(st.list_prompts().await);
+    assert_eq!(p["tiny"], true);
+    assert!(p["questions"][0]["question"].as_str().unwrap().contains("> **A sub chat wrote:**"), "still labelled as a chat's words");
 }

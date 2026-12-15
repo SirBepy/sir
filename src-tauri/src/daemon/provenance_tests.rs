@@ -124,9 +124,9 @@ fn a_joined_turn_nobody_announced_stays_program_text() {
 }
 
 /// A held message delivered into a running turn is context, never a prompt: the route
-/// lists it once and a prompt of the same words matches nothing.
+/// lists it (read only, past the caller's `after_seq`) and a prompt of the same words matches nothing.
 #[test]
-fn a_mid_turn_delivery_is_listed_once_and_never_matches_a_prompt() {
+fn a_mid_turn_delivery_is_listed_and_never_matches_a_prompt() {
     let chat = "pt-mid";
     announce_held(chat, &[crate::types::chat::ContentBlock::Text { text: "also the header".into() }]);
     on_delivered(chat, &["also the header".to_string()]);
@@ -134,9 +134,53 @@ fn a_mid_turn_delivery_is_listed_once_and_never_matches_a_prompt() {
     assert_eq!(first.source, "unknown");
     assert_eq!(first.delivered.len(), 1);
     assert_eq!(first.delivered[0].1, "also the header");
-    assert!(lookup(chat, "x").delivered.is_empty(), "listed once");
+    assert!(lookup_after(chat, "x", first.delivered[0].0).delivered.is_empty(), "past what the caller has taken in");
     on_delivered(chat, &["nobody announced this".to_string()]);
-    assert!(lookup(chat, "x").delivered.is_empty(), "not Joe's, not recorded");
+    assert_eq!(lookup(chat, "x").delivered.len(), 1, "not Joe's, not recorded");
+}
+
+/// Finding 3 of the Phase 3 review: any caller of the route (a model that curls its own `CC_PROVENANCE_URL`, another
+/// chat that knows the id) used to mark the list as read and so drain it before the real hook saw it. Listing
+/// marks nothing now, however many times anyone asks.
+#[test]
+fn asking_for_the_delivered_list_never_drains_it() {
+    let chat = "pt-drain";
+    announce_held(chat, &[crate::types::chat::ContentBlock::Text { text: "also the header".into() }]);
+    on_delivered(chat, &["also the header".to_string()]);
+    for _ in 0..5 {
+        // A foreign caller asks with no `after_seq`, again and again.
+        assert_eq!(lookup(chat, "anything").delivered, vec![(1, "also the header".to_string())]);
+    }
+    // The real hook reads it, still whole, and then says what it has taken in.
+    let hook = lookup_after(chat, "next prompt", 0);
+    assert_eq!(hook.delivered, vec![(1, "also the header".to_string())]);
+    assert!(lookup_after(chat, "next prompt", 1).delivered.is_empty());
+    // A later delivery is listed past what was taken in, and the earlier one is not repeated.
+    announce_held(chat, &[crate::types::chat::ContentBlock::Text { text: "and the footer".into() }]);
+    on_delivered(chat, &["and the footer".to_string()]);
+    assert_eq!(lookup_after(chat, "next prompt", 1).delivered, vec![(2, "and the footer".to_string())]);
+}
+
+/// A hook that timed out never reads its reply, and the list must still be there for the next one.
+#[test]
+fn a_reply_nobody_read_loses_nothing() {
+    let chat = "pt-timeout";
+    announce_held(chat, &[crate::types::chat::ContentBlock::Text { text: "wait, use tabs".into() }]);
+    on_delivered(chat, &["wait, use tabs".to_string()]);
+    let _lost = lookup_after(chat, "p1", 0);
+    assert_eq!(lookup_after(chat, "p2", 0).delivered, vec![(1, "wait, use tabs".to_string())]);
+}
+
+/// A chat id nothing ever wrote to (an unknown id a send route announced for, then refused) leaves no entry behind.
+#[test]
+fn an_id_that_was_never_written_to_is_not_kept() {
+    let chat = "pt-ghost";
+    drop(announce_scoped(chat, "hello there", "hello there"));
+    assert!(!book().chats.contains_key(chat));
+    // A chat that has written something is kept.
+    stamp("pt-real", "hello", "hello", false, None);
+    drop(announce_scoped("pt-real", "again", "again"));
+    assert!(book().chats.contains_key("pt-real"));
 }
 
 #[test]

@@ -700,18 +700,27 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
     match (&end, report) {
         // A door that stopped a model for spamming after its report still holds a good report (the first one stands and
         // its shape is bounded): throwing it away would review the same stretch again and spend another slot.
-        (End::Exited { success: true } | End::Aborted, Some(report)) => {
+        // A run that ended with an error after it had reported (a late crash, a non-zero exit) holds the same good report.
+        (End::Exited { .. } | End::Aborted, Some(report)) => {
             move_cursor(root, &today, cap, &id, &found.tail, now, true);
             let cards = file_findings(state, deps, &id, &chat.cwd, &report).await;
             let own = file_personal(deps, &id, &chat.cwd, &vault, &report, &found.joe_texts).await;
             log::info!("brain review: {id} reviewed, {} findings, {cards} cards, {own} notes about the person", report.breaks.len());
+            // The review's notes are all written by now: commit them at once, the push waits for the sweep.
+            super::vault_commit::after_review(state);
             Outcome::Reviewed { breaks: report.breaks.len(), cards }
         }
         (End::StartFailed, _) => fail(root, &today, cap, &id, &found.tail, now, "the child did not start", true),
         (End::Exited { .. }, _) => fail(root, &today, cap, &id, &found.tail, now, "it ended without a report", true),
         (End::TimedOut, _) => fail(root, &today, cap, &id, &found.tail, now, "it timed out", true),
         (End::Aborted, _) => fail(root, &today, cap, &id, &found.tail, now, "the door stopped it", true),
-        (End::Stopped, _) => fail(root, &today, cap, &id, &found.tail, now, "the switch went off", true),
+        // Joe turned the review off while it ran: his choice, not the account failing. Three of these in a row must not
+        // pause every review for an hour, so nothing counts against the chat or the global tally.
+        (End::Stopped, _) => {
+            touch(root, &today, cap, &id, now);
+            log::info!("brain review: {id} stopped, the switch went off; its cursor stays");
+            Outcome::Failed("the switch went off")
+        }
     }
 }
 
@@ -767,7 +776,7 @@ async fn file_findings(state: &Arc<DaemonState>, deps: &Deps, chat: &str, cwd: &
     };
     let mut shown = 0;
     for id in feed::cards_of(&reply) {
-        match cards::post_in(state, chat, &id, deps.verbs.clone(), Some(cwd.to_path_buf())).await {
+        match cards::post_in(state, chat, &id, deps.verbs.clone(), Some(cwd.to_path_buf()), cards::Origin::Review).await {
             Ok(_) => shown += 1,
             Err(why) => log::info!("brain review: card {id} was not shown now: {why}"),
         }

@@ -107,8 +107,6 @@ struct Entry {
     /// A held message the mid-turn hook delivered into a running turn: it never reaches
     /// the hook as a prompt, so [`lookup`] lists it instead of matching it.
     delivered: bool,
-    /// The route already listed a delivered entry.
-    listed: bool,
     first_match: Option<Instant>,
     at: Instant,
 }
@@ -209,7 +207,6 @@ impl Chat {
             source,
             typed,
             delivered,
-            listed: false,
             first_match: None,
             at: Instant::now(),
         });
@@ -316,8 +313,15 @@ pub(crate) fn announce_scoped(chat: &str, written: &str, typed: &str) -> Announc
 }
 
 fn withdraw(chat: &str, id: u64) {
-    if let Some(ch) = book().chats.get_mut(chat) {
+    let mut b = book();
+    if let Some(ch) = b.chats.get_mut(chat) {
         ch.announced.retain(|a| a.id != id);
+        // An id nothing was ever written to (a send to an unknown chat announced first and was refused) would otherwise
+        // stay in the book for the life of the daemon: no `forget` comes for a chat that never existed. A chat that
+        // wrote keeps its entry, because its `seq` must not restart under a caller's `after_seq`.
+        if ch.seq == 0 && ch.announced.is_empty() && ch.not_joes.is_empty() && ch.replays.is_empty() {
+            b.chats.remove(chat);
+        }
     }
 }
 
@@ -573,8 +577,10 @@ pub(crate) struct Verdict {
     pub source: &'static str,
     pub typed: String,
     pub seq: u64,
-    /// Held messages of Joe's delivered mid-turn since the route last listed them:
-    /// `(seq, words)`.
+    /// Held messages of Joe's delivered mid-turn with a `seq` past the caller's `after_seq`:
+    /// `(seq, words)`. Listing never marks anything: the caller remembers the highest `seq`
+    /// it has taken in, so a caller that is not the hook (a model that curls its own
+    /// `CC_PROVENANCE_URL`), or a hook that timed out, costs the real hook nothing.
     pub delivered: Vec<(u64, String)>,
 }
 
@@ -587,23 +593,26 @@ fn norm(s: &str) -> String {
 /// Looks `prompt`, the text the CLI's hook saw, up in `chat`'s ledger. Unknown (the
 /// chat, or the text) answers `unknown` with no typed part: program text.
 pub(crate) fn lookup(chat: &str, prompt: &str) -> Verdict {
-    lookup_at(chat, prompt, Instant::now())
+    lookup_after(chat, prompt, 0)
 }
 
+/// [`lookup`] that lists only delivered entries past `after_seq`.
+pub(crate) fn lookup_after(chat: &str, prompt: &str, after_seq: u64) -> Verdict {
+    lookup_inner(chat, prompt, after_seq, Instant::now())
+}
+
+#[cfg(test)]
 fn lookup_at(chat: &str, prompt: &str, now: Instant) -> Verdict {
+    lookup_inner(chat, prompt, 0, now)
+}
+
+fn lookup_inner(chat: &str, prompt: &str, after_seq: u64, now: Instant) -> Verdict {
     let mut b = book();
     let Some(ch) = b.chats.get_mut(chat) else {
         return Verdict { source: "unknown", typed: String::new(), seq: 0, delivered: Vec::new() };
     };
-    let delivered: Vec<(u64, String)> = ch
-        .ledger
-        .iter_mut()
-        .filter(|e| e.delivered && !e.listed)
-        .map(|e| {
-            e.listed = true;
-            (e.seq, e.typed.clone())
-        })
-        .collect();
+    // Read only: nothing here changes what the next caller sees.
+    let delivered: Vec<(u64, String)> = ch.ledger.iter().filter(|e| e.delivered && e.seq > after_seq).map(|e| (e.seq, e.typed.clone())).collect();
     let wanted = norm(prompt);
     let same = |e: &Entry| !e.delivered && (e.wire == prompt || norm(&e.wire) == wanted);
     // The oldest write not yet matched is the next prompt the CLI reads; a matched one
