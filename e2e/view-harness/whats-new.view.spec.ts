@@ -1,4 +1,4 @@
-// Reworked 2026-12-15 (round 3: a card's changes open in a side pane beside the cards, the hint line is hidden while the panel is open, an opened change's picture has its height before it loads) (What's new: one quiet version picker (a native select showing the version and its day) instead of the chips or a list, no X, three columns, a card's detail list whose changes open to more text and pictures): the chip and Close cases now use the picker and Escape, and the wide case is new.
+// Reworked 2026-12-15 (round 4: three columns stay beside the open pane when the width fits them) (round 3: a card's changes open in a side pane beside the cards, the hint line is hidden while the panel is open, an opened change's picture has its height before it loads) (What's new: one quiet version picker (a native select showing the version and its day) instead of the chips or a list, no X, three columns, a card's detail list whose changes open to more text and pictures): the chip and Close cases now use the picker and Escape, and the wide case is new.
 // Reviewed 2026-12-14 (0.2.171 entry gained three Feed items, topic cards round 16): this spec reads the newest versions from entries.ts, its contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry gained the resolved-message card): this spec's contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry): src/changelog/entries.ts gained a seven-card 0.2.168 entry on top; this spec's contract (button, panel, pills, auto-open once) is unchanged and it passes.
@@ -178,7 +178,7 @@ test.describe("What's new on the empty session screen", () => {
     expect(Math.abs((tb!.x + tb!.width / 2) - (ib!.x + ib!.width / 2))).toBeLessThan(1.5);
     expect(Math.abs((tb!.y + tb!.height / 2) - (ib!.y + ib!.height / 2))).toBeLessThan(1.5);
 
-    // A card with changes opens them in a side pane beside the cards, which narrow to two columns.
+    // A card with changes opens them in a side pane beside the cards, which keep three columns at this width.
     const withDetails = panel(page).locator(".wn-card", { has: page.locator(".wn-card-more") }).first();
     const title = await withDetails.locator(".wn-card-title").innerText();
     await withDetails.click();
@@ -189,8 +189,9 @@ test.describe("What's new on the empty session screen", () => {
     const [cardBox, paneBox] = await Promise.all([withDetails.boundingBox(), pane.boundingBox()]);
     expect(paneBox!.x).toBeGreaterThan(cardBox!.x + cardBox!.width - 1);
     const shrunk = await panel(page).locator(".wn-card").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
-    expect(Math.abs(shrunk[0]!.top - shrunk[1]!.top)).toBeLessThan(2);
-    expect(shrunk[2]!.top).toBeGreaterThan(shrunk[0]!.bottom - 1);
+    expect(Math.abs(shrunk[0]!.top - shrunk[2]!.top)).toBeLessThan(2);
+    expect(shrunk[2]!.left).toBeGreaterThan(shrunk[1]!.left);
+    expect(shrunk[3]!.top).toBeGreaterThan(shrunk[0]!.bottom - 1);
 
     // A change that has more to say opens under its line, with its picture, and shuts again.
     const row = pane.locator(".wn-d.is-expandable", { has: page.locator(".wn-d-shot") }).first();

@@ -14,6 +14,11 @@
   overflow-y: auto;
 }
 
+.session-empty--home:has(.wn-split.has-pane) {
+  /* The open pane takes its own width, so the cards keep the room they had. */
+  width: min(100%, 1440px);
+}
+
 .wn-host {
   width: 100%;
   display: flex;
@@ -143,7 +148,7 @@
 
 /* The panel answers its own width, not the window's: the pane can be narrow on a
    wide window (side panels open) and wide on a small one. The cards answer the
-   width they are left with, so opening the side pane turns three columns into two. */
+   width they are left with, so three columns stay until a card would get narrower than about 180px. */
 .wn-main {
   container: wnmain / inline-size;
   min-width: 0;
@@ -166,7 +171,7 @@
 }
 
 .wn-split.has-pane {
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
 }
 
 .wn-cards {
@@ -205,7 +210,9 @@
   }
 }
 
-@container (min-width: 640px) {
+/* About 180px is the narrowest a card reads well; three columns need that, so the
+   switch sits where the cards would drop below it, beside an open pane or not. */
+@container (min-width: 570px) {
   .wn-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
