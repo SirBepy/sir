@@ -328,10 +328,122 @@ const LONG_HISTORY = [
   }, NOW - 60_000, "lg1"),
 ];
 
+// ---- day Clear, Reply and Close, draft Ask again --------------------------------------------------------------------
+
+const STATUS = "mcp__cc_conductor__report_turn_status";
+const DAY = new Date(NOW);
+const YESTERDAY = new Date(DAY.getFullYear(), DAY.getMonth(), DAY.getDate() - 1, 12).getTime();
+const TODAY = NOW - 120_000;
+/** Two cards yesterday, two today: a day header (with its quiet Clear) over each pair. */
+const TWO_DAYS = [
+  user("is the board id stored per project?", YESTERDAY - 60_000),
+  ...tool(SEND, { kind: "answer", verdict: "Yes, per project", text: "Each project keeps its own board id." }, YESTERDAY, "y1"),
+  ...tool(SEND, { kind: "do_this", verdict: "Add the board name", text: "Type the board name in the settings modal." }, YESTERDAY + 60_000, "y2"),
+  ...tool(SEND, { kind: "report", verdict: "Trello is in", tone: "good", text: "Trello works next to Shortcut and Linear.", done: ["Board id per project"] }, TODAY, "t1"),
+  ...tool(SEND, { kind: "blocker", verdict: "Stuck on the hook", text: "A hook blocks every flutter command." }, TODAY + 30_000, "t2"),
+  ...tool(STATUS, { status: "done" }, TODAY + 40_000, "t3"),
+];
+
+const DRAFT_TOOL = "mcp__cc_conductor__write_draft";
+const LENAR = {
+  id: "d1", topic: "Fix shipped", brief: "", receipts: [], state: "needs-you", origin_session_id: SESSION.session_id, origin_label: "",
+  created_at: "", updated_at: "2026-12-12T16:32:00Z", seen_by_origin: true,
+  variants: [{
+    recipient: "Lenar Rakhmatulin", handle_n: 1, current: 2, person: null, platform: "Shortcut", sent: false,
+    versions: [
+      { n: 1, body: "Fixed in v0.2.150. Moving this to Ready for QA.", author: "ai", note: "First wording", created_at: "" },
+      { n: 2, body: "Fixed in **v0.2.150**, out Thursday the 14th.\n\nThe hover card now waits for the board to confirm the card id, so it stops flickering. Moving this to Ready for QA.", author: "ai", note: "Shorter, with the date", created_at: "" },
+    ],
+  }],
+};
+const DRAFT_HISTORY = [
+  user("comment on sc-1234 for lenar saying it's fixed", NOW - 300_000),
+  { type: "tool_use", tool_name: DRAFT_TOOL, input: { action: "add", topic: "Fix shipped", recipient: "Lenar Rakhmatulin", body: "Fixed" }, id: "w1", timestamp: NOW - 290_000, parent_tool_use_id: null },
+  { type: "tool_result", tool_use_id: "w1", output: { type: "text", text: JSON.stringify({ ok: true, draft: LENAR }) }, is_error: false, timestamp: NOW - 290_000 },
+];
+
+/** The draft card opened (and its note box when `ask`), on the viewport's own Feed. */
+function draftAskState(ask: boolean, description: string): SceneState {
+  return {
+    description,
+    viewports: ["phone", "desktop"],
+    async run(page, viewport) {
+      const extra = { list_message_drafts: { drafts: [LENAR] }, ask_list_threads: [], list_previews: [], set_draft_state: null, set_draft_body: null, set_draft_version: null, send_message: null };
+      if (viewport === "desktop") {
+        await page.setViewportSize(VIEWPORTS.desktop);
+        await mountView(page, { view: "sessions", chatView: "dashboard", invoke: { ...FEED_INVOKE, ...extra, load_history_page: pageOf(DRAFT_HISTORY) } });
+        await installFeedMarks(page, {});
+        await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+      } else {
+        await page.setViewportSize(VIEWPORTS.phone);
+        await mountViewPhone(page, {
+          view: "sessions",
+          invoke: { ...FEED_INVOKE, ...PHONE_MAIN, ...extra, load_history_page: pageOf(DRAFT_HISTORY), answers_state: phoneMarks({}),
+            feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false } },
+        });
+        await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+      }
+      const c = page.locator(viewport === "phone" ? "#session-pane .cdash-left .fd-row[data-kind='draft']" : "#session-pane .cdash .cdash-feed .fd-row[data-kind='draft']");
+      await c.waitFor();
+      const press = (l: Locator) => (viewport === "phone" ? l.tap() : l.click());
+      await press(c.locator("[data-act='fd-dr-open']"));
+      await c.locator(".fd-dr-askbtn").waitFor();
+      if (ask) {
+        await press(c.locator(".fd-dr-askbtn"));
+        await c.locator("[data-dr-ask-field]").fill("make it shorter");
+        await page.waitForTimeout(500);
+      }
+      return { crop: c };
+    },
+  };
+}
+
 const FEED: Scene = {
   name: "feed",
   description: "The Feed cards of a chat: phone (a main chat, first swipe page) and desktop dashboard",
   states: {
+    "day-clear": {
+      description: "Two day headers (Yesterday, Today), each with its quiet Clear, over two cards each",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await open(page, viewport, { history: TWO_DAYS });
+        return { crop: feedOf(page, viewport).locator(".fd-day").first() };
+      },
+    },
+    "day-clear-hover": {
+      description: "Pointer on a day header's Clear (desktop): the hover look of the button",
+      viewports: ["desktop"],
+      async run(page, viewport) {
+        await open(page, viewport, { history: TWO_DAYS });
+        const head = feedOf(page, viewport).locator(".fd-day").first();
+        await head.hover();
+        await head.locator(".fd-day-clear").hover();
+        await page.waitForTimeout(300);
+        return { crop: head };
+      },
+    },
+    "reply-close": {
+      description: "Reply and Close on a card: always shown on the phone, shown in place of the time on a desktop hover",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await open(page, viewport, { history: TWO_DAYS });
+        const card = (viewport === "phone" ? phoneCard : deskCard)(page, "Trello is in");
+        if (viewport === "desktop") { await card.hover(); await page.waitForTimeout(300); }
+        return { crop: card };
+      },
+    },
+    "reply-close-rest": {
+      description: "The same card with the pointer elsewhere (desktop): the time shows and the two buttons take no room",
+      viewports: ["desktop"],
+      async run(page, viewport) {
+        await open(page, viewport, { history: TWO_DAYS });
+        await page.mouse.move(5, 5);
+        await page.waitForTimeout(300);
+        return { crop: deskCard(page, "Trello is in") };
+      },
+    },
+    "draft-ask-again": draftAskState(false, "A draft card opened: Ask again beside the version chip, its note box closed"),
+    "draft-ask-again-open": draftAskState(true, "The draft card's Ask again note box open with a note typed"),
     idle: {
       description: "The Feed as it first draws, nothing touched",
       viewports: ["phone", "desktop"],
