@@ -467,6 +467,21 @@ async fn recover_is_refused_while_the_daemons_own_run_is_going() {
     assert!(!click_owed(ID, Some("Keep it"), None), "applied: nothing owed after the run either");
 }
 
+/// A click that waits for its turn (another `card-answer` is running) is already the daemon's to apply.
+#[tokio::test]
+async fn a_click_waiting_for_its_turn_is_not_open_to_the_brains_recovery() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![]);
+    let turn = APPLYING.lock().await;
+    let task = tokio::spawn(settle(ID.into(), PathBuf::from("."), "Keep it".into(), vec!["Keep it".into(), "Drop it".into()], false, brain.clone()));
+    until("the click is held", || pending_get(ID).is_some()).await;
+    assert!(!click_owed(ID, Some("Keep it"), None), "queued behind another run, but the daemon's own");
+    drop(turn);
+    task.await.unwrap();
+    assert!(!in_flight(ID) && !click_owed(ID, Some("Keep it"), None), "applied and unmarked");
+    assert_eq!(brain.answers.lock().unwrap().len(), 1);
+}
+
 /// A run that did not finish leaves the click owed, and recovery may take it once the run is over.
 #[tokio::test]
 async fn a_click_stays_recoverable_after_a_run_that_did_not_finish() {

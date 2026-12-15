@@ -540,6 +540,9 @@ async fn settle(id: String, cwd: PathBuf, said: String, labels: Vec<String>, fre
         return;
     };
     let rec = AnswerRecord { id, cwd: cwd.to_string_lossy().into_owned(), label, text, at: now(), ..AnswerRecord::default() };
+    // In flight from the moment the click is held, not from when `apply` gets its turn: a run queued behind another
+    // one must not read as a click only the brain's recovery can take.
+    let _running = Running::start(&rec.id);
     pending_put(&rec);
     if let Err(e) = write_record(&rec) {
         // The click still goes to the brain: losing it would be worse than losing the restart insurance.
