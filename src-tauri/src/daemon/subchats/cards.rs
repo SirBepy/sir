@@ -363,6 +363,7 @@ async fn drop_matching(state: &Arc<DaemonState>, matches: impl Fn(&Value) -> boo
         // Dropping the sender is what resolves a daemon card's handle.
         state.pending.lock().await.remove(card_id);
         state.remove_prompt(card_id).await;
+        crate::daemon::hooks_server::ask_dedupe_wake::on_settled(state, card_id);
         crate::daemon::subchats::card_log::release_reply(state, card_id, payload);
         state.clear_question_awaiting_if_no_others_pending(session_id).await;
         state

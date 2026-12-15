@@ -6,8 +6,9 @@
 //! plus live card answers from the last 14 days (the decisions log's `Entry`
 //! rows, `answer` = the entry body). A hit refuses the ask with the earlier id
 //! and answer as data unless the asker passes `differs_from`, and every hit or
-//! override goes to `ask-dedupe.jsonl`. Round 3 may wake the second asker when
-//! the open card it duplicated is answered; round 4 documents it for subs.
+//! override goes to `ask-dedupe.jsonl`. `ask_dedupe_wake` (round 3) wakes the refused
+//! asker when the open card it duplicated settles; the sub prompt (round 4) tells subs about
+//! `differs_from`.
 //!
 //! The rule is deliberately narrow, because a wrongly refused question is
 //! worse than a repeated one: a match needs at least one shared anchor

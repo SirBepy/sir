@@ -188,6 +188,83 @@ async fn another_main_chats_cards_and_answers_are_not_candidates() {
     assert!(dedupe_lines(&rig).is_empty());
 }
 
+/// What `sub-b` was told since the last look: the daemon-built notices queued for it.
+fn queued_for(rig: &Rig, session: &str) -> Vec<(String, bool)> {
+    let queues = rig.state.repo_channel_wakes.lock().unwrap();
+    queues.get(session).map(|q| q.iter().map(|l| (l.text.clone(), l.code_built)).collect()).unwrap_or_default()
+}
+
+/// Round 3: the refused asker waits for nothing unless the open card's settling wakes it.
+#[tokio::test(start_paused = true)]
+async fn the_asker_refused_for_an_open_card_is_woken_once_when_that_card_is_answered() {
+    let rig = rig();
+    assert_eq!(ask(&rig, body("card-a", "sub-a", OLD)).await["acknowledged"], true);
+    assert_eq!(ask(&rig, body("card-b", "sub-b", REWORDED)).await["acknowledged"], false);
+    assert!(queued_for(&rig, "sub-b").is_empty(), "nothing is woken while the card is still open");
+
+    crate::daemon::methods::permission::respond_question_inner(&rig.state, "card-a", json!({ OLD: "Yes, post it" }), false).await;
+
+    let woken = queued_for(&rig, "sub-b");
+    assert_eq!(woken.len(), 1, "{woken:?}");
+    assert_eq!(woken[0].0, super::super::ask_dedupe_wake::SETTLED_NOTICE);
+    assert!(woken[0].1, "only a daemon-built notice may be a wake body");
+    assert!(queued_for(&rig, "sub-a").is_empty(), "the card's own asker is told through the answer, not this wake");
+
+    // A second settle of the same id finds nobody left waiting.
+    crate::daemon::methods::permission::settle_prompt(&rig.state, "card-a", true).await;
+    assert_eq!(queued_for(&rig, "sub-b").len(), 1, "woken once, not per settle");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_skipped_open_card_wakes_the_refused_asker_too() {
+    let rig = rig();
+    ask(&rig, body("card-a", "sub-a", OLD)).await;
+    ask(&rig, body("card-b", "sub-b", REWORDED)).await;
+
+    crate::daemon::methods::permission::respond_question_inner(&rig.state, "card-a", json!({}), true).await;
+
+    assert_eq!(queued_for(&rig, "sub-b").len(), 1, "a Skip leaves no answer, and the asker still has to hear that the card is gone");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_open_card_taken_down_with_its_ended_sub_wakes_the_refused_asker() {
+    let rig = rig();
+    ask(&rig, body("card-a", "sub-a", OLD)).await;
+    ask(&rig, body("card-b", "sub-b", REWORDED)).await;
+
+    crate::daemon::subchats::cards::drop_prompts_of_sub(&rig.state, "sub-a").await;
+
+    assert_eq!(queued_for(&rig, "sub-b").len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nobody_is_woken_for_a_card_that_refused_no_one_or_a_refusal_that_named_an_answer() {
+    let rig = rig();
+    // A card nobody was refused for settles quietly.
+    ask(&rig, body("card-solo", "sub-a", "Is the weather nice in `lisbon.ts` today?")).await;
+    crate::daemon::methods::permission::respond_question_inner(&rig.state, "card-solo", json!({ "x": "y" }), false).await;
+    // A refusal that quoted a settled answer has no open card to wait on.
+    answered("main", Some("sub-a"), OLD, "Yes, post it", 1);
+    assert_eq!(ask(&rig, body("card-b", "sub-b", REWORDED)).await["acknowledged"], false);
+    // A differs_from override is posted, so it is no one's waiter either.
+    let mut c = body("card-c", "sub-b", REWORDED);
+    // D1 is the settled `card-solo` above, so Joe's answer to the repeated question is D2.
+    c.differs_from = vec!["D2".to_string()];
+    assert_eq!(ask(&rig, c).await["acknowledged"], true);
+    crate::daemon::methods::permission::respond_question_inner(&rig.state, "card-c", json!({ "x": "y" }), false).await;
+
+    assert!(queued_for(&rig, "sub-a").is_empty() && queued_for(&rig, "sub-b").is_empty());
+    assert!(super::super::ask_dedupe_wake::waiting_on("card-c").is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_refusal_tells_the_asker_it_will_be_woken() {
+    let rig = rig();
+    ask(&rig, body("card-a", "sub-a", OLD)).await;
+    let v = ask(&rig, body("card-b", "sub-b", REWORDED)).await;
+    assert!(v["note"].as_str().unwrap().contains("the app wakes you when that card is settled"), "{v}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_final_stamp_is_never_checked_for_a_repeat() {
     let rig = rig();

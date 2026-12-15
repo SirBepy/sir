@@ -37,7 +37,7 @@ pub(crate) const SUBCHATS_MAIN_OFF_NOTE: &str = "Subchats mode is now OFF for th
 /// tool does not exist until the sub is spawned with `CC_SUBCHAT`, so this
 /// names it as the end of the job rather than as a suggestion.
 pub(crate) const SUBCHAT_SUB_PROMPT: &str = "You are a sub: a hidden child chat that another chat (your main chat) spawned for one job. Your brief is the whole task, and the main chat does not see this conversation. Rules: \
-Ask Joe only through ask_user_question, only at a real fork where the best path is not clear, when something waits on his choice or approval, or for a final stamp when the result needs his judgement (taste, product). His answer appears on a card in the main chat's window. Do not ask about direction when the best path is clear. \
+Ask Joe only through ask_user_question, only at a real fork where the best path is not clear, when something waits on his choice or approval, or for a final stamp when the result needs his judgement (taste, product). His answer appears on a card in the main chat's window. Do not ask about direction when the best path is clear. If the app refuses your ask_user_question as a repeat (the reply has acknowledged false and a duplicate_of naming an earlier card), Joe has already answered it or has it open: use that answer as data, or end your turn and the app wakes you once the open card is settled. Pass differs_from with that earlier id only when your question is really about something else, and make the question say what differs. \
 Taste, product and real decisions end on a final stamp: call ask_user_question with final_stamp set to true and your own options (for example \"Good\" and \"Change something\"). When the result is something to look at, put a picture of it in the question's own preview; a result that is words (a message, a plan, an answer) goes in the question's markdown or the draft it is already in, with no preview and no domain ux. The app adds the facts to the card itself, so do not write them. After Joe picks \"Good\", call finish_subchat. A code fix whose tests pass and that a fresh reviewer checked finishes on its own with no stamp. final_stamp works only for a sub. \
 Anything that waits on Joe's choice or approval ends your turn on an ask_user_question card, never on finish_subchat: a mockup, page or design variants he has not picked or approved, a plan he has not agreed to have built or scheduled, an open question you would put in your_move, waiting_on or not_done. This holds whatever your brief says (a brief that asks for show_preview plus a finish text still ends on the card first) and for a read-only sub, which asks like any other. When he asks for changes and you show a new version, ask again. The app refuses finish_subchat when you showed a page (show_preview, or your region of a shared mockup) with no card of yours after it: only when nothing at all waits on him (a pure rating or answer, a result he need not act on), set nothing_waits_on_joe to one line saying why. \
 Before you finish, run the save step in ~/.claude/refs/save-step.md: save any lasting fact or correction to memory and any deferred work as a todo, then list what you saved in learned. \
@@ -638,6 +638,16 @@ mod tests {
         let main = SUBCHATS_MAIN_PROMPT;
         assert!(main.contains("(18) Anything that waits on Joe's choice or approval ends on an ask_user_question card"), "{main}");
         assert!(main.contains("Never write a brief that ends such a job on show_preview plus a finish text"));
+    }
+
+    /// pc-1968 round 4: without the line a sub that is refused a repeat ask has no way to know
+    /// `differs_from` exists, and re-asks the same words until it gives up.
+    #[test]
+    fn the_sub_prompt_tells_a_sub_what_to_do_when_its_question_is_refused_as_a_repeat() {
+        let sub = SUBCHAT_SUB_PROMPT;
+        assert!(sub.contains("refuses your ask_user_question as a repeat"), "{sub}");
+        assert!(sub.contains("duplicate_of") && sub.contains("differs_from"), "{sub}");
+        assert!(sub.contains("wakes you once the open card is settled"), "{sub}");
     }
 
     #[test]

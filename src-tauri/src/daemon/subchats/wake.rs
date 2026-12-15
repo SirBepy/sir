@@ -50,7 +50,7 @@ pub(super) fn short_and_shown(name: &str, sub_id: &str) -> (String, String) {
 /// The drain is detached, never awaited: callers run inside the pump's result
 /// handler (see `repo_channel_wake::spawn_drain`). Outside a runtime there is
 /// nothing to drain with, and the next idle drain finds the queue anyway.
-pub(super) fn wake_main_chat(state: &Arc<DaemonState>, target: &str, notice: String) {
+pub(crate) fn wake_main_chat(state: &Arc<DaemonState>, target: &str, notice: String) {
     // A put-away main chat takes no wake: the notice folds into one "N subs changed"
     // row, kept until a reopen drains it, and no drain starts.
     if super::put_away::is_gated(state, target) {

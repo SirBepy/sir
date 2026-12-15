@@ -13,6 +13,7 @@ mod activity;
 mod api_broker;
 mod ask_dedupe;
 mod ask_dedupe_gate;
+pub(crate) mod ask_dedupe_wake;
 mod api_broker_card;
 mod api_broker_http;
 #[cfg(test)]

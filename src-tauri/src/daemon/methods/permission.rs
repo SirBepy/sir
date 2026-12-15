@@ -24,6 +24,8 @@ use std::sync::Arc;
 pub(crate) async fn settle_prompt(state: &Arc<DaemonState>, request_id: &str, clear_awaiting: bool) {
     let session_id = state.prompt_session_id(request_id).await;
     state.remove_prompt(request_id).await;
+    // An asker the repeat check refused for this card is woken now that it is gone.
+    crate::daemon::hooks_server::ask_dedupe_wake::on_settled(state, request_id);
     if !clear_awaiting {
         return;
     }
