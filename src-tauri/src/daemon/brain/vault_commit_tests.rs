@@ -360,8 +360,25 @@ async fn a_push_refspec_in_the_vaults_config_cannot_redirect_it() {
 }
 
 #[tokio::test]
-async fn staging_that_was_there_before_a_refused_commit_is_left_alone() {
+async fn a_note_a_chat_staged_under_brain_makes_the_sync_wait_and_stays_staged() {
+    // `add -- Brain/` would swap a chat's partial staging for the whole file and commit it under our subject.
     let rig = rig();
+    rig.write("Brain/first.md", "a chat staged this edit");
+    plain(rig.path(), &["add", "Brain/first.md"]);
+    rig.write("Brain/new.md", "a note");
+
+    assert_eq!(rig.sync(NOW), Outcome::Busy);
+    assert_eq!(plain(rig.path(), &["diff", "--cached", "--name-only"]), "Brain/first.md", "the chat's staging stays");
+    assert!(!plain(rig.path(), &["log", "--format=%s"]).contains(SUBJECT), "nothing was committed");
+}
+
+#[tokio::test]
+async fn a_refused_commit_unstages_a_moved_note_on_both_sides() {
+    // `git diff --cached` pairs a rename into one path by default: the old path's deletion must not stay staged.
+    let rig = rig();
+    rig.write("Brain/old.md", "a long enough note body to be paired as a rename");
+    plain(rig.path(), &["add", "Brain/old.md"]);
+    plain(rig.path(), &["commit", "-q", "-m", "chat: old note"]);
     let hook = rig.path().join(".git/hooks/pre-commit");
     fs::create_dir_all(hook.parent().unwrap()).unwrap();
     fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
@@ -370,12 +387,10 @@ async fn staging_that_was_there_before_a_refused_commit_is_left_alone() {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    rig.write("Brain/first.md", "a chat staged this edit");
-    plain(rig.path(), &["add", "Brain/first.md"]);
-    rig.write("Brain/new.md", "a note");
+    fs::rename(rig.path().join("Brain/old.md"), rig.path().join("Brain/moved.md")).unwrap();
 
     assert!(matches!(rig.sync(NOW), Outcome::Failed { why: Fail::Commit(_), .. }));
-    assert_eq!(plain(rig.path(), &["diff", "--cached", "--name-only"]), "Brain/first.md", "the chat's staging stays");
+    assert_eq!(plain(rig.path(), &["diff", "--cached", "--name-only"]), "", "neither side of the move stays staged");
 }
 
 #[test]

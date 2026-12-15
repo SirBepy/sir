@@ -254,8 +254,12 @@ enum Step {
 /// Stages and commits `Brain/` alone, under the lock.
 fn commit_brain(vault: &Path, locks: &dyn Locks, key: &str) -> Step {
     let Some(_held) = hold(locks, key) else { return Step::Busy };
-    // Something under Brain/ already staged (a chat's `add -p`) is not ours to unstage if the commit fails.
-    let staged_before = staged_under_brain(vault);
+    // Something under Brain/ already staged (a chat's `add -p`) would be swapped for the whole file by our `add` and
+    // swept into our commit, and could not be told apart from ours to unstage afterwards: wait until the chat commits
+    // it. When git cannot say, wait too.
+    if !matches!(staged_under_brain(vault), Some(staged) if staged.is_empty()) {
+        return Step::Busy;
+    }
     match git_retrying_index(vault, &["add", "--", "Brain/"], QUICK) {
         Some(o) if o.ok => {}
         Some(o) if o.err.contains("index.lock") => return Step::Busy,
@@ -280,22 +284,16 @@ fn commit_brain(vault: &Path, locks: &dyn Locks, key: &str) -> Step {
             Step::Failed("git commit did not finish".into())
         }
     };
-    // What this run staged must not wait in the index for a chat's next plain `git commit` to sweep it up; what was
-    // staged before it ran is left alone. When git cannot say what was staged before, nothing is unstaged.
-    if let (Some(before), Some(now)) = (staged_before, staged_under_brain(vault)) {
-        let ours: Vec<&str> = now.iter().filter(|p| !before.contains(p)).map(String::as_str).collect();
-        if !ours.is_empty() {
-            let mut args = vec!["reset", "-q", "--"];
-            args.extend(ours);
-            let _ = git_retrying_index(vault, &args, QUICK);
-        }
-    }
+    // Nothing under Brain/ was staged before this run, so everything staged there now is ours: it must not wait in the
+    // index for a chat's next plain `git commit` to sweep it up.
+    let _ = git_retrying_index(vault, &["reset", "-q", "--", "Brain/"], QUICK);
     step
 }
 
-/// The paths under `Brain/` that are staged right now, None when git cannot say.
+/// The paths under `Brain/` that are staged right now, None when git cannot say. Renames are not paired, so a moved
+/// note lists both its old and its new path.
 fn staged_under_brain(vault: &Path) -> Option<Vec<String>> {
-    let out = git(vault, &["diff", "--cached", "--name-only", "-z", "--", "Brain/"], QUICK).filter(|o| o.ok)?;
+    let out = git(vault, &["diff", "--cached", "--name-only", "--no-renames", "-z", "--", "Brain/"], QUICK).filter(|o| o.ok)?;
     Some(out.out.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())
 }
 
@@ -336,7 +334,8 @@ fn push(vault: &Path) -> Option<GitOut> {
     };
     let (Some(remote), Some(merge)) = (config("remote"), config("merge")) else { return refuse("the branch has no upstream to push to") };
     // `.` is "this repo": an upstream that is a local branch is not a push target.
-    if remote.is_empty() || remote == "." || !merge.starts_with("refs/heads/") {
+    // A name starting with `-` would be read by `git push` as an option.
+    if remote.is_empty() || remote == "." || remote.starts_with('-') || !merge.starts_with("refs/heads/") {
         return refuse("the upstream is not a remote branch");
     }
     let refspec = format!("HEAD:{merge}");
