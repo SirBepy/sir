@@ -1,0 +1,81 @@
+// asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-swipe.ts
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test, type Page } from "@playwright/test";
+import { capture } from "./harness";
+import { shotDir } from "./shot-dir";
+import { sceneFor, VIEWPORTS, type Viewport } from "./visual-review-scenes";
+
+// The picture-taking half of `pnpm run visual-review` (scripts/visual-review.mjs, docs/architecture/visual-review.md).
+// Not a test of the app: it asserts nothing about what it sees, so a broken layout still produces its pictures for a
+// reviewer to judge. It runs only when the script sets VR_TARGET, so the full `pnpm run test:view` skips it.
+
+const TARGET = process.env.VR_TARGET ?? "";
+const RUN = process.env.VR_RUN ?? "run";
+const WANT_STATES = (process.env.VR_STATES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const WANT_VIEWPORTS = (process.env.VR_VIEWPORTS ?? "phone,desktop").split(",").map((s) => s.trim()).filter(Boolean);
+
+interface Entry {
+  file: string;
+  scene: string;
+  viewport: Viewport;
+  state: string;
+  kind: "page" | "crop";
+  description: string;
+  width: number;
+  height: number;
+}
+
+function addToManifest(scene: string, entries: Entry[]): string {
+  const manifest = path.join(shotDir(), `visual-review-${scene}-${RUN}.manifest.json`);
+  const prior = existsSync(manifest) ? (JSON.parse(readFileSync(manifest, "utf8")) as { entries: Entry[] }).entries : [];
+  writeFileSync(manifest, JSON.stringify({ scene, run: RUN, entries: [...prior, ...entries] }, null, 2));
+  return manifest;
+}
+
+async function size(page: Page): Promise<{ width: number; height: number }> {
+  return page.viewportSize() ?? { width: 0, height: 0 };
+}
+
+test.skip(!TARGET, "run through `pnpm run visual-review`");
+test.describe.configure({ mode: "serial" });
+
+if (TARGET) {
+  const scene = sceneFor(TARGET);
+  const unknown = WANT_STATES.filter((s) => !(s in scene.states));
+  if (unknown.length) throw new Error(`[visual-review] scene "${scene.name}" has no state ${unknown.join(", ")}; it has: ${Object.keys(scene.states).join(", ")}`);
+
+  for (const viewport of ["phone", "desktop"] as Viewport[]) {
+    if (!WANT_VIEWPORTS.includes(viewport)) continue;
+    test.describe(`${scene.name} ${viewport}`, () => {
+      test.use({
+        viewport: VIEWPORTS[viewport],
+        // The phone path is a touch device, so tap, pointer type and the swipe's touch events behave as on a phone.
+        ...(viewport === "phone" ? { hasTouch: true, isMobile: true } : {}),
+      });
+      for (const [state, def] of Object.entries(scene.states)) {
+        if (!def.viewports.includes(viewport)) continue;
+        if (WANT_STATES.length && !WANT_STATES.includes(state)) continue;
+        test(state, async ({ page }) => {
+          const result = (await def.run(page, viewport)) ?? {};
+          // Let a transition that the state just started finish: a half-slid picture would be the harness's, not the app's.
+          // A mid-swipe state is the exception, where the held position is the point, so it never waits long.
+          await page.waitForTimeout(result.release ? 150 : 400);
+          const label = `vr-${scene.name}-${viewport}-${state}`;
+          const entries: Entry[] = [];
+          const { width, height } = await size(page);
+          entries.push({ file: await capture(page, label), scene: scene.name, viewport, state, kind: "page", description: def.description, width, height });
+          if (result.crop) {
+            const box = await result.crop.boundingBox();
+            entries.push({
+              file: await capture(result.crop, `${label}-card`), scene: scene.name, viewport, state, kind: "crop",
+              description: `${def.description} (close crop of the card)`, width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0),
+            });
+          }
+          if (result.release) await result.release();
+          console.log(`[visual-review] manifest: ${addToManifest(scene.name, entries)}`);
+        });
+      }
+    });
+  }
+}
