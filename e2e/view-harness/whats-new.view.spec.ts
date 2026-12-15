@@ -1,3 +1,4 @@
+// Reworked 2026-12-15 (the version picker is a cc-select, the app's own dropdown, not a native select: this spec opens its list and clicks a row, and Escape closes only the list).
 // Reworked 2026-12-15 (round 4: three columns stay beside the open pane when the width fits them) (round 3: a card's changes open in a side pane beside the cards, the hint line is hidden while the panel is open, an opened change's picture has its height before it loads) (What's new: one quiet version picker (a native select showing the version and its day) instead of the chips or a list, no X, three columns, a card's detail list whose changes open to more text and pictures): the chip and Close cases now use the picker and Escape, and the wide case is new.
 // Reviewed 2026-12-14 (0.2.171 entry gained three Feed items, topic cards round 16): this spec reads the newest versions from entries.ts, its contract is unchanged and it passes.
 // Reviewed 2026-12-04 (0.2.168 entry gained the resolved-message card): this spec's contract is unchanged and it passes.
@@ -46,7 +47,14 @@ async function mountEmpty(page: Page, opts: { lastSeen: string | null; running: 
 
 const panel = (page: Page) => page.locator("#session-pane .wn-panel");
 const button = (page: Page) => page.locator("#session-pane .wn-btn");
-const picker = (page: Page) => page.locator("#session-pane .wn-pick select");
+const picker = (page: Page) => page.locator("#session-pane .wn-pick cc-select");
+const pickerButton = (page: Page) => picker(page).locator(".ccs-trigger");
+const pickerValue = (page: Page) => picker(page).evaluate((el) => (el as HTMLElement & { value: string }).value);
+/** Opens the list and clicks the release's row, as a person would. */
+const choose = async (page: Page, version: string): Promise<void> => {
+  await pickerButton(page).click();
+  await page.locator(".ccs-pop.is-open .ccs-row").nth(VERSIONS.indexOf(version)).click();
+};
 
 test.describe("What's new on the empty session screen", () => {
   test("no update: a What's new button, and the button opens a picture grid that Close puts away", async ({ page }) => {
@@ -64,14 +72,14 @@ test.describe("What's new on the empty session screen", () => {
     // With the panel open the screen's own hint line gives way to it.
     await expect(page.locator("#session-pane .session-empty-line")).toBeHidden();
     await expect(panel(page).locator("h2")).toHaveText("What's new");
-    await expect(picker(page)).toHaveValue(LATEST);
+    expect(await pickerValue(page)).toBe(LATEST);
     expect(await panel(page).locator(".wn-card").count()).toBeGreaterThan(0);
     for (const img of await panel(page).locator(".wn-shot").all()) {
       await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
     }
 
-    await picker(page).selectOption(PREVIOUS);
-    await expect(picker(page)).toHaveValue(PREVIOUS);
+    await choose(page, PREVIOUS);
+    expect(await pickerValue(page)).toBe(PREVIOUS);
 
     // No close button: Escape folds the panel back to its button.
     await expect(panel(page).locator("[data-wn='close']")).toHaveCount(0);
@@ -96,15 +104,15 @@ test.describe("What's new on the empty session screen", () => {
     });
     await button(page).click();
     await expect(panel(page)).toBeVisible();
-    await expect(picker(page)).toBeFocused();
+    await expect(pickerButton(page)).toBeFocused();
     expect(await page.evaluate(() => (window as unknown as { __wnOpening: boolean }).__wnOpening)).toBe(true);
 
     // A redraw of the open panel (a version pick here) neither drops focus nor replays the grow-in.
     // The opening class is dropped two frames after the first paint, so wait those out first.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
-    await picker(page).selectOption(PREVIOUS);
-    await expect(picker(page)).toHaveValue(PREVIOUS);
-    await expect(picker(page)).toBeFocused();
+    await choose(page, PREVIOUS);
+    expect(await pickerValue(page)).toBe(PREVIOUS);
+    await expect(pickerButton(page)).toBeFocused();
     await expect(panel(page)).not.toHaveClass(/is-opening/);
     expect(await panel(page).evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
 
@@ -118,7 +126,7 @@ test.describe("What's new on the empty session screen", () => {
     await mountEmpty(page, { lastSeen: stepBack(LATEST), running: LATEST });
     await expect(panel(page)).toBeVisible();
     await expect(panel(page).locator("h2")).toHaveText("What's new");
-    await expect(picker(page)).toHaveValue(LATEST);
+    expect(await pickerValue(page)).toBe(LATEST);
     await expect(button(page)).toHaveCount(0);
     await page.locator("#session-pane .wn-card").first().waitFor();
     await page.waitForTimeout(700); // view-enter fade and the grow-in
@@ -155,15 +163,26 @@ test.describe("What's new on the empty session screen", () => {
     await waitForPaneSettled(page);
 
     // The picker: every release, newest first, each with its day; no chips, no side list, no X.
-    const options = panel(page).locator(".wn-pick select option");
+    await pickerButton(page).click();
+    await expect(page.locator(".ccs-pop.is-open")).toBeVisible();
+    const options = page.locator(".ccs-pop.is-open .ccs-row");
     expect(await options.count()).toBe(VERSIONS.length);
-    expect(await options.evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(VERSIONS);
+    // More than ten releases get a search box. Escape shuts the list and leaves the panel open.
+    expect(await page.locator(".ccs-pop.is-open .ccs-search-input").count()).toBe(VERSIONS.length > 10 ? 1 : 0);
     await expect(options.first()).toHaveText(new RegExp(`^v${LATEST.replace(/\./g, "\\.")} \u00b7 [A-Z][a-z]{2} \\d{1,2}$`));
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".ccs-pop.is-open")).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+    await expect(pickerButton(page)).toBeFocused();
     await expect(panel(page).locator(".wn-tab, .wn-close, .wn-versions")).toHaveCount(0);
     // The picker sits beside the heading, on its line, and is quiet: no fill and no border at rest.
-    const [hb, pb] = await Promise.all([panel(page).locator("h2").boundingBox(), picker(page).boundingBox()]);
+    // The pointer is still over the picker from opening it: the box only shows under the pointer.
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(250);
+    const [hb, pb] = await Promise.all([panel(page).locator("h2").boundingBox(), pickerButton(page).boundingBox()]);
     expect(Math.abs((hb!.y + hb!.height / 2) - (pb!.y + pb!.height / 2))).toBeLessThan(6);
-    expect(await picker(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+    expect(await pickerButton(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+    expect(await pickerButton(page).evaluate((el) => getComputedStyle(el).borderTopColor)).toBe("rgba(0, 0, 0, 0)");
 
     // Three columns: the first three cards share a top edge, the fourth starts the next row.
     const boxes = await panel(page).locator(".wn-card").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));

@@ -1,0 +1,252 @@
+/* <cc-select> (cc-select.ts). Void theme tokens only. The options a call site writes inside
+   the element are data for the list, never drawn in place. */
+
+cc-select {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+cc-select > option,
+cc-select > optgroup { display: none; }
+
+.ccs-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 150px;
+  min-height: var(--control-h);
+  margin: 0;
+  padding: 0 10px 0 12px;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: var(--fs-body);
+  line-height: 1.2;
+  color: var(--color-text);
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.ccs-trigger:disabled { opacity: 0.5; cursor: default; }
+
+.ccs-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ccs-caret {
+  flex: 0 0 auto;
+  font-size: 0.8em;
+  color: var(--color-text-muted);
+  transition: transform var(--motion-base) var(--motion-ease);
+}
+
+.ccs-trigger[aria-expanded="true"] { border-color: var(--color-primary); }
+.ccs-trigger[aria-expanded="true"] .ccs-caret { transform: rotate(180deg); }
+
+@media (hover: hover) {
+  .ccs-trigger:hover:not(:disabled) { border-color: var(--color-primary); }
+}
+
+.ccs-trigger:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Quiet: reads as text with a small caret, boxed only under the pointer. It sits in a
+   heading line, so it is as high as the line, not as a form field. */
+cc-select[quiet] { width: auto; }
+
+cc-select[quiet] .ccs-trigger {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  background: transparent;
+  border-color: transparent;
+  border-radius: 8px;
+}
+
+cc-select[quiet] .ccs-caret { font-size: 0.75rem; }
+
+@media (hover: hover) {
+  cc-select[quiet] .ccs-trigger:hover:not(:disabled) {
+    color: var(--color-text);
+    background: var(--color-surface);
+    border-color: transparent;
+  }
+}
+
+cc-select[quiet] .ccs-trigger[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-surface);
+  border-color: transparent;
+}
+
+/* ── The list, on a desktop: a popover that hangs from the trigger ── */
+
+.ccs-pop {
+  position: fixed;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  box-sizing: border-box;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  transform-origin: top left;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+  transition: opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease);
+}
+
+.ccs-pop.is-open { opacity: 1; transform: none; }
+.ccs-pop.is-leaving { opacity: 0; pointer-events: none; transition-duration: 100ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Keeps its timing, loses the movement. */
+  .ccs-pop,
+  .ccs-pop.is-open { transform: none; }
+}
+
+.ccs-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ccs-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
+.ccs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 10px 0 12px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  font-size: var(--fs-body);
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.ccs-row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Every row reserves the check's width, so labels line up whether or not one is picked. */
+.ccs-check {
+  flex: 0 0 16px;
+  font-size: 15px;
+  color: var(--color-primary);
+  opacity: 0;
+}
+
+.ccs-row.is-picked { font-weight: 600; }
+.ccs-row.is-picked .ccs-check { opacity: 1; }
+
+.ccs-row.is-active { background: color-mix(in srgb, var(--color-text) 8%, transparent); }
+.ccs-row:active:not(.is-disabled) { background: color-mix(in srgb, var(--color-text) 12%, transparent); }
+
+.ccs-row.is-disabled { cursor: default; color: var(--color-text-muted); }
+.ccs-row.is-disabled .ccs-row-label { opacity: 0.55; }
+
+.ccs-group {
+  padding: 8px 12px 4px;
+  font-size: 0.7rem;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.ccs-group:first-child { padding-top: 4px; }
+
+.ccs-empty {
+  padding: 10px 12px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-body);
+}
+
+.ccs-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-h);
+  margin: 0 0 4px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-muted);
+  transition: border-color var(--motion-fast) ease;
+}
+
+.ccs-search:focus-within { border-color: var(--color-primary); }
+
+.ccs-search .ccs-search-input,
+.ccs-search .ccs-search-input:focus {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--color-text);
+  /* The box is the row's own: the app's text-field look must not draw a second one inside it. */
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}
+
+/* ── The list, on a phone: the shared bottom sheet, rows as tall as its other rows ── */
+
+/* Over a settings modal or a question card, like the message box's own sheet. */
+.msheet.ccs-sheet { z-index: 10000; }
+
+.ccs-sheet .ccs-list { max-height: none; overflow: visible; }
+.ccs-sheet .ccs-row { min-height: 48px; padding: 6px 10px; border-radius: 10px; font-size: 15px; }
+.ccs-sheet .ccs-group { padding: 12px 10px 4px; }
+
+.ccs-sheet .ccs-search {
+  /* Sticks to the sheet's own scroll, over the rows, so the sheet's background shows through. */
+  top: 0;
+  margin-bottom: 6px;
+}
+
+.ccs-sheet .ccs-search .ccs-search-input { font-size: 16px; }
+
+@media (hover: hover) {
+  .ccs-row:hover:not(.is-disabled) { background: color-mix(in srgb, var(--color-text) 8%, transparent); }
+}

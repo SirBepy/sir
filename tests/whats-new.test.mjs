@@ -26,12 +26,13 @@ const ENTRY = (version, titles) => ({
 });
 const FIXTURE = [ENTRY("2.0.0", ["Big picture", "Second"]), ENTRY("1.0.0", ["Old one"])];
 
-/** What a person does with the picker: choose an option, which fires the select's change. */
+/** What a person does with the picker: open the list and click a row, which fires the cc-select's change. */
 const pickVersion = (pane, version) => {
-  const sel = pane.querySelector(".wn-pick select");
-  sel.value = version;
-  sel.dispatchEvent(new Event("change", { bubbles: true }));
+  pane.querySelector(".wn-pick .ccs-trigger").click();
+  document.querySelector(`.ccs-pop:not(.is-leaving) .ccs-row[data-i="${ENTRIES.findIndex((e) => e.version === version)}"]`).click();
 };
+/** The picker's control: the one that holds focus and shows the version. */
+const trigger = (pane) => pane.querySelector(".wn-pick .ccs-trigger");
 /** A change's sentence: a plain row is its whole text, an opening row's sentence is its head. */
 const rowText = (li) => (li.querySelector(".wn-d-head span") ?? li).textContent;
 const sentenceOf = (d) => (typeof d === "string" ? d : d.text);
@@ -110,7 +111,7 @@ describe("panel markup", () => {
     expect(html).toContain("wn-panel");
     expect(html).toContain("<h2>What's new</h2>");
     // Two releases: the version is a select, the day sits in each option.
-    expect(html).toContain('<select data-wn="pick"');
+    expect(html).toContain('<cc-select quiet data-wn="pick"');
     expect((html.match(/class="wn-card[ "]/g) ?? []).length).toBe(2);
     // The empty state is redrawn on daemon changes: the panel must survive.
     expect(view.whatsNewHtml(FIXTURE)).toContain("wn-panel");
@@ -193,15 +194,15 @@ describe("clicks (the document-level listener)", () => {
     const pane = mount();
     pane.querySelector("[data-wn='open']").click();
     expect(pane.querySelector("h2").textContent).toBe("What's new");
-    expect(pane.querySelector(".wn-pick select").value).toBe(ENTRIES[0].version);
+    expect(pane.querySelector(".wn-pick cc-select").value).toBe(ENTRIES[0].version);
     expect(pane.querySelectorAll(".wn-card").length).toBe(ENTRIES[0].items.length);
 
     const older = ENTRIES[1];
     pickVersion(pane, older.version);
-    expect(pane.querySelector(".wn-pick select").value).toBe(older.version);
+    expect(pane.querySelector(".wn-pick cc-select").value).toBe(older.version);
     expect(pane.querySelectorAll(".wn-card").length).toBe(older.items.length);
 
-    escape(pane.querySelector(".wn-pick select"));
+    escape(trigger(pane));
     expect(pane.querySelector(".wn-panel")).toBeNull();
     expect(pane.querySelector(".wn-btn")).not.toBeNull();
     // The button names the newest entry, not the release that was last looked at.
@@ -221,9 +222,9 @@ describe("clicks (the document-level listener)", () => {
   it("the version picker lists every release newest first, each with the day it came out", () => {
     const pane = mount();
     pane.querySelector("[data-wn='open']").click();
-    const opts = [...pane.querySelectorAll(".wn-pick select option")];
+    const opts = [...pane.querySelectorAll(".wn-pick cc-select option")];
     expect(opts.map((o) => o.value)).toEqual(ENTRIES.map((e) => e.version));
-    expect(opts[0].selected).toBe(true);
+    expect(pane.querySelector(".wn-pick cc-select").value).toBe(opts[0].value);
     // The newest entry's year is left out; the day is month and day ("Dec 14").
     expect(opts[0].textContent).toMatch(new RegExp(`^v${ENTRIES[0].version.replace(/\./g, "\\.")} \u00b7 [A-Z][a-z]{2} \\d{1,2}$`));
     for (const o of opts) expect(o.textContent).toMatch(/\u00b7 [A-Z][a-z]{2} \d{1,2}/);
@@ -233,7 +234,7 @@ describe("clicks (the document-level listener)", () => {
     const pane = mount();
     state.markUpdatedTo(ENTRIES[0].version);
     expect(pane.querySelector(".wn-panel")).not.toBeNull();
-    escape(pane.querySelector(".wn-pick select"));
+    escape(trigger(pane));
     expect(pane.querySelector(".wn-panel")).toBeNull();
     expect(state.pendingVersion()).toBeNull();
   });
@@ -273,20 +274,22 @@ describe("keyboard and screen reader wiring", () => {
     expect(panel.querySelector(`[aria-controls="${panel.id}"]`)).toBeNull();
   });
 
-  it("the picker is a labelled native select, so its keys and popup are the platform's own", () => {
+  it("the picker is a labelled list button that names the shown version", () => {
     const pane = mount();
     pane.querySelector("[data-wn='open']").click();
-    const sel = pane.querySelector(".wn-pick select");
+    const sel = trigger(pane);
     expect(sel.getAttribute("aria-label")).toBe("Change version");
+    expect(sel.getAttribute("aria-haspopup")).toBe("listbox");
+    expect(sel.textContent).toContain(`v${ENTRIES[0].version}`);
     expect(pane.querySelector("[role='tablist']")).toBeNull();
   });
 
   it("a redraw nobody asked focus for keeps focus on the same control", () => {
     const pane = mount();
     pane.querySelector("[data-wn='open']").click();
-    pane.querySelector(".wn-pick select").focus();
+    trigger(pane).focus();
     window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
-    expect(document.activeElement).toBe(pane.querySelector(".wn-pick select"));
+    expect(document.activeElement).toBe(trigger(pane));
     const card = pane.querySelector(".wn-card[data-wn-idx='1']");
     card.focus();
     window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
@@ -306,9 +309,9 @@ describe("keyboard and screen reader wiring", () => {
   it("focus lands on the picker when the panel opens, and on the opener when Escape folds it", () => {
     const pane = mount();
     pane.querySelector("[data-wn='open']").click();
-    expect(document.activeElement).toBe(pane.querySelector(".wn-pick select"));
+    expect(document.activeElement).toBe(trigger(pane));
     pickVersion(pane, ENTRIES[1].version);
-    expect(document.activeElement).toBe(pane.querySelector(".wn-pick select"));
+    expect(document.activeElement).toBe(trigger(pane));
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(pane.querySelector("[data-wn='open']"));
   });

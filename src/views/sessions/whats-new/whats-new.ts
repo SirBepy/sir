@@ -1,6 +1,6 @@
 // The "What's new" block on the empty session screen: a button, and under it
-// (open) the chosen release's card grid with a quiet version picker (a native
-// select showing the version and the day it came out). A card that carries a
+// (open) the chosen release's card grid with a quiet version picker (a cc-select
+// showing the version and the day it came out). A card that carries a
 // detail list opens it in a side pane beside the cards, and a change in that list
 // can open to say more and show a picture; a card with only a picture opens the
 // picture in the lightbox. Part of paneEmptyStateHtml, so every surface that draws the empty
@@ -8,6 +8,8 @@
 import "./whats-new.css";
 import { ENTRIES, type ChangelogDetail, type ChangelogEntry, type ChangelogItem } from "../../../changelog/entries";
 import { escapeHtml } from "../../../shared/escape-html";
+import "../../../shared/cc-select/cc-select";
+import type { CcSelect } from "../../../shared/cc-select/cc-select";
 import { openWhatsNewCard, type PicturedItem } from "./whats-new-lightbox";
 import { autoOpenWanted, clearPending, latestEntry, PENDING_EVENT } from "./whats-new-state";
 
@@ -128,10 +130,10 @@ function panelHtml(entry: ChangelogEntry, entries: ChangelogEntry[]): string {
   const newestYear = latestEntry(entries)?.date.slice(0, 4);
   // One quiet control: the version and its day. Picking another is the only way to look at an older release.
   const pick = entries.length > 1
-    ? `<label class="wn-pick"><select data-wn="pick" aria-label="Change version">${entries.map((e) => {
-      const label = `v${e.version} \u00b7 ${dateLabel(e.date, e.date.slice(0, 4) !== newestYear)}`;
+    ? `<span class="wn-pick"><cc-select quiet data-wn="pick" aria-label="Change version">${entries.map((e) => {
+      const label = `v${e.version} · ${dateLabel(e.date, e.date.slice(0, 4) !== newestYear)}`;
       return `<option value="${escapeHtml(e.version)}"${e.version === entry.version ? " selected" : ""}>${escapeHtml(label)}</option>`;
-    }).join("")}</select><i class="ph ph-caret-down" aria-hidden="true"></i></label>`
+    }).join("")}</cc-select></span>`
     : `<span class="wn-pick wn-pick-one">v${escapeHtml(entry.version)} \u00b7 ${escapeHtml(dateLabel(entry.date, false))}</span>`;
   const item = detailIdx !== null ? entry.items[detailIdx] : undefined;
   const pane = item && hasDetails(item) ? paneHtml(item) : "";
@@ -206,7 +208,7 @@ function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): voi
     if (active && host) {
       if (active.dataset.wn === "open") refocus = { host, target: "open" };
       else if (active.dataset.wn === "pane-close") refocus = { host, target: "close" };
-      else if (active.dataset.wn === "pick") refocus = { host, target: "pick" };
+      else if (active.closest<HTMLElement>("cc-select")?.dataset.wn === "pick") refocus = { host, target: "pick" };
       else if (active.dataset.wn === "card") refocus = { host, target: { card: Number(active.dataset.wnIdx) } };
     }
   }
@@ -215,7 +217,7 @@ function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): voi
   });
   if (!refocus || !refocus.host.isConnected) return;
   const t = refocus.target;
-  const sel = t === "close" ? ".wn-pane-close" : t === "open" ? ".wn-btn" : t === "pick" ? ".wn-pick select" : `.wn-card[data-wn-idx="${t.card}"]`;
+  const sel = t === "close" ? ".wn-pane-close" : t === "open" ? ".wn-btn" : t === "pick" ? ".wn-pick cc-select" : `.wn-card[data-wn-idx="${t.card}"]`;
   refocus.host.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
 }
 
@@ -310,9 +312,9 @@ export function setupWhatsNew(): void {
       return;
     }
   });
-  // The version picker is a native select: its change is the only version switch.
+  // The version picker is a cc-select: its change is the only version switch.
   document.addEventListener("change", (e) => {
-    const sel = e.target instanceof HTMLSelectElement && e.target.dataset.wn === "pick" ? e.target : null;
+    const sel = e.target instanceof Element ? e.target.closest<CcSelect>("cc-select[data-wn='pick']") : null;
     const host = sel?.closest<HTMLElement>(".wn-host");
     if (!sel || !host || sel.value === shownVersion) return;
     shownVersion = sel.value;

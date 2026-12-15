@@ -95,51 +95,14 @@
   font-weight: 600;
 }
 
-/* The version and its day: one quiet line that is a native select. It reads as
-   text with a small caret; the picker itself is the platform's own. */
+/* The version and its day: one quiet line that is a quiet cc-select (no box until
+   the pointer is on it). The control's own look lives in shared/cc-select. */
 .wn-pick {
-  position: relative;
   display: inline-flex;
   align-items: center;
   margin-left: 4px;
   color: var(--color-text-muted);
   font-size: 0.85rem;
-}
-
-.wn-pick select {
-  appearance: none;
-  padding: 4px 22px 4px 8px;
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
-}
-
-.wn-pick select option {
-  color: var(--color-text);
-  background: var(--color-surface);
-}
-
-@media (hover: hover) {
-  .wn-pick select:hover {
-    color: var(--color-text);
-    background: var(--color-surface);
-  }
-}
-
-.wn-pick select:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 1px;
-}
-
-.wn-pick i {
-  position: absolute;
-  right: 7px;
-  font-size: 0.75rem;
-  pointer-events: none;
 }
 
 .wn-pick-one {
