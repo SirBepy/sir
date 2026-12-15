@@ -273,6 +273,7 @@ impl Model {
             }
             let chat = &*chat;
             return match (method, child) {
+                (m, _) if reaches_other_targets(m) => Route::Fail(ONLY_OWN_TABS.into()),
                 ("Page.bringToFront", None) => Route::Activate { ext, tab },
                 // `page.close()` reaches the browser as this command, and Joe's tab is only ever let go of.
                 ("Page.close", None) if chat.tabs.get(&tab).is_some_and(|t| t.adopted) => Route::ReleaseTab { ext, tab },
@@ -323,6 +324,16 @@ impl Model {
                     (window, _) => Route::CloseWindow { ext, window, release },
                 }
             }
+            // The root session is the chat's own fake browser: a tab it did not open is not in it, and
+            // forwarding these to a tab's debugger would ask Chrome, which knows all of Joe's tabs.
+            "Target.attachToTarget" => {
+                let target_id = params["targetId"].as_str().unwrap_or_default();
+                match chat.tabs.values().find(|t| t.target_info["targetId"].as_str() == Some(target_id)) {
+                    Some(t) => Route::Reply(json!({ "sessionId": t.session_id })),
+                    None => Route::Fail(ONLY_OWN_TABS.into()),
+                }
+            }
+            m if reaches_other_targets(m) => Route::Fail(ONLY_OWN_TABS.into()),
             // Separate browser contexts would need a browser-wide session the
             // extension cannot give; Playwright MCP uses the default one.
             m if m.starts_with("Target.") && m.contains("BrowserContext") => Route::Fail(format!("{m} is not supported in Joe's browser")),
@@ -545,6 +556,15 @@ impl Model {
     }
 }
 
+const ONLY_OWN_TABS: &str = "A chat reaches only the tabs it opened (or adopted) in Joe's browser: other tabs are not available. Use browser_adopt_tab to take one of Joe's tabs when he asks for it.";
+
+/// `Target.*` commands that list or attach to targets by Chrome's own view of
+/// the browser. Sent to a tab's debugger they are answered from every tab Joe
+/// has open, so a chat never gets them as is; its own tabs are known here.
+fn reaches_other_targets(method: &str) -> bool {
+    matches!(method, "Target.getTargets" | "Target.attachToTarget" | "Target.attachToBrowserTarget" | "Target.sendMessageToTarget" | "Target.autoAttachRelated")
+}
+
 pub fn tab_target(tab: TabId, child: Option<&str>) -> Value {
     match child {
         Some(s) => json!({ "tabId": tab, "sessionId": s }),
@@ -625,6 +645,32 @@ mod tests {
         assert_eq!(r, Route::Reply(json!({ "success": false })), "closing someone else's tab is a no-op");
         let (r, _) = route(&mut m, "a", "Target.getTargets", json!({}), None);
         assert_eq!(r, Route::Reply(json!({ "targetInfos": [] })), "other chats' tabs are invisible");
+    }
+
+    #[test]
+    fn a_chat_cannot_list_or_attach_to_a_tab_it_did_not_open() {
+        let mut m = model_with_chat("a");
+        let own = add_tab(&mut m, "a", 5, "T5");
+        m.chats.insert("b".into(), Chat { want: brave(None), ext: Some(1), window_id: Some(11), tabs: HashMap::new(), auto_attach: false, reconnect: None, parked: None });
+        add_tab(&mut m, "b", 7, "T7");
+        // Joe's own tab (no chat owns it) is just as foreign as another chat's.
+        for foreign in ["T7", "JOES-GMAIL"] {
+            let (r, _) = route(&mut m, "a", "Target.attachToTarget", json!({ "targetId": foreign, "flatten": true }), None);
+            assert!(matches!(&r, Route::Fail(e) if e.contains("only the tabs")), "root attach to {foreign}: {r:?}");
+            let (r, _) = route(&mut m, "a", "Target.attachToTarget", json!({ "targetId": foreign, "flatten": true }), Some(&own));
+            assert!(matches!(&r, Route::Fail(e) if e.contains("only the tabs")), "tab-session attach to {foreign}: {r:?}");
+        }
+        for method in ["Target.getTargets", "Target.attachToBrowserTarget", "Target.sendMessageToTarget", "Target.autoAttachRelated"] {
+            let (r, _) = route(&mut m, "a", method, json!({}), Some(&own));
+            assert!(matches!(&r, Route::Fail(e) if e.contains("only the tabs")), "{method} on a tab session: {r:?}");
+        }
+        for method in ["Target.attachToBrowserTarget", "Target.sendMessageToTarget", "Target.autoAttachRelated"] {
+            let (r, _) = route(&mut m, "a", method, json!({}), None);
+            assert!(matches!(&r, Route::Fail(e) if e.contains("only the tabs")), "{method} on the root session: {r:?}");
+        }
+        // The chat's own tab still attaches, under the session it already has.
+        let (r, _) = route(&mut m, "a", "Target.attachToTarget", json!({ "targetId": "T5", "flatten": true }), None);
+        assert_eq!(r, Route::Reply(json!({ "sessionId": own })));
     }
 
     #[test]
