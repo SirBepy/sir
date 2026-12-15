@@ -111,9 +111,6 @@ export class RodgeDraftEditor {
       head +
       `<div class="dr-meta">` +
         `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"}</span>` +
-        `<span class="dr-grow"></span>` +
-        `<button type="button" class="dr-learn" data-save disabled${editing ? "" : " hidden"}><i class="ph ph-floppy-disk"></i>Save</button>` +
-        `<button type="button" class="dr-learn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
       `</div>` +
       recips +
       (d.lossy
@@ -122,12 +119,19 @@ export class RodgeDraftEditor {
       // Pressing the mail edits it; a read-only draft is only ever looked at, so it is no button.
       `<div class="dr-rodge-preview${d.lossy ? "" : " is-editable"}" data-preview${d.lossy ? ` aria-label="The mail as it will look"` : ` role="button" tabindex="0" aria-label="The mail as it will look. Press to edit."`}${editing ? " hidden" : ""}></div>` +
       `<textarea class="dr-rodge-text" spellcheck="true" aria-label="Draft text"${d.lossy ? " readonly" : ""}${editing ? "" : " hidden"}></textarea>` +
-      // Files ride along with the mail whichever mode shows; only their names are shown, as text.
-      (d.attachments.length
-        ? `<div class="dr-rodge-files" aria-label="Attachments">${d.attachments
-          .map((f) => `<span class="dr-rodge-file"><i class="ph ph-paperclip" aria-hidden="true"></i><span>${escapeHtml(f.filename)}</span></span>`)
-          .join("")}</div>`
-        : "");
+      // The foot, where a mail's Send sits: the files ride along on the left (whichever mode shows; only their names,
+      // as text), the buttons stay bottom right, and the chips wrap before they could push a button off the row.
+      `<div class="dr-rodge-foot">` +
+        (d.attachments.length
+          ? `<div class="dr-rodge-files" aria-label="Attachments">${d.attachments
+            .map((f) => `<span class="dr-rodge-file"><i class="ph ph-paperclip" aria-hidden="true"></i><span>${escapeHtml(f.filename)}</span></span>`)
+            .join("")}</div>`
+          : "") +
+        `<span class="dr-rodge-acts">` +
+          `<button type="button" class="dr-learn" data-save disabled${editing ? "" : " hidden"}><i class="ph ph-floppy-disk"></i>Save</button>` +
+          `<button type="button" class="dr-learn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
+        `</span>` +
+      `</div>`;
     // The value is set as a property, never spliced into markup: the text is untrusted.
     const box = this.textEl()!;
     box.value = d.text;

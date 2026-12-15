@@ -538,6 +538,44 @@ test("the preview sits exactly where the box does, and the box starts at the To 
   expect(Math.abs(preview.x - to.x)).toBeLessThanOrEqual(2);
 });
 
+test("Send sits bottom right under the mail, on the file chip's row, and a long file name wraps instead of pushing it off", async ({ page }) => {
+  await openChat(page);
+  await page.evaluate(() => {
+    const tauri = (window as any).__TAURI__;
+    const prev = tauri.core.invoke;
+    tauri.core.invoke = (cmd: string, args: any) =>
+      cmd === "rodge_draft_read"
+        ? prev(cmd, args).then((d: any) => ({ ...d, attachments: [{ id: "a", filename: "ponuda.pdf" }, { id: "b", filename: "a-very-long-file-name-that-keeps-going-and-going-for-the-whole-width-of-the-card-ugovor-2026.pdf" }] }))
+        : prev(cmd, args);
+  });
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator("[data-preview]")).toBeVisible();
+  await page.waitForTimeout(500);
+  const probe = () =>
+    c.locator(".fd-dr-rodge").evaluate((root) => {
+      const o = root.getBoundingClientRect();
+      const r = (s: string) => {
+        const b = (root.querySelector(s) as HTMLElement).getBoundingClientRect();
+        return { left: b.left - o.left, right: b.right - o.left, bottom: b.bottom - o.top, top: b.top - o.top, w: o.width };
+      };
+      return { send: r("[data-send]"), preview: r("[data-preview]"), file: r(".dr-rodge-file:last-child") };
+    });
+  const p = await probe();
+  // Under the mail, and the card's content padding (12px) plus its 1px border from the right edge.
+  expect(p.send.top).toBeGreaterThan(p.preview.bottom);
+  expect(Math.abs(p.send.w - p.send.right - 13)).toBeLessThanOrEqual(1.5);
+  // The chips wrap on the left; the last one shares the button's bottom line and ends before the button starts.
+  expect(p.file.right).toBeLessThanOrEqual(p.send.left);
+  expect(Math.abs(p.file.bottom - p.send.bottom)).toBeLessThan(1.5);
+  await c.locator("[data-preview]").click();
+  await expect(c.locator("[data-save]")).toBeVisible();
+  const q = await probe();
+  // Save appearing does not move Send.
+  expect(Math.abs(q.send.right - p.send.right)).toBeLessThan(0.5);
+  await capture(c, "feed-r16-rodge-foot-edit");
+});
+
 test("hostile text in the preview becomes words: no element, no handler", async ({ page }) => {
   await openChat(page);
   const c = cards(page).first();

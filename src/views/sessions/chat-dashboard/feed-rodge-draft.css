@@ -87,7 +87,10 @@
   .fd-dr-rodge .dr-rodge-recips:hover { color: var(--color-text); }
 }
 .fd-dr-rodge .dr-rodge-recips:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 3px; }
-.fd-dr-rodge .dr-rodge-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; margin-top: -4px; }
+/* Foot of the card: the files on the left, Save and Send bottom right (the chips wrap, the buttons never leave the row). */
+.fd-dr-rodge .dr-rodge-foot { display: flex; align-items: flex-end; gap: 8px; padding: 0 12px 10px; margin-top: -4px; }
+.fd-dr-rodge .dr-rodge-files { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.fd-dr-rodge .dr-rodge-acts { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; margin-left: auto; }
 .fd-dr-rodge .dr-rodge-file {
   display: inline-flex;
   align-items: center;
