@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+// asserts: src/shared/chat/dashboard/dashboard-feed.ts
+
+// A sub's clean finish is History's, never an unread Feed card. `subNoteRow` (dashboard-feed.ts, from 0.2.171)
+// turned every finish with a your_move or not_done row into a live row. Now only a finish whose facts show
+// trouble stays a Feed row; a question, a blocker, a do_this and a correction are unchanged. The old stored
+// finish shape has no `facts` at all.
+
+import { describe, it, expect, beforeEach } from "vitest";
+import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
+
+const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
+const { resetTransportForTests } = await import("../src/shared/transport.ts");
+const { deriveDashboard } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
+const { subCardEvent } = await import("../src/shared/chat/subchat-cards.ts");
+const { finishNeedsJoe, FINISH_CLEAN } = await import("../src/shared/chat/dashboard/dashboard-feed.ts");
+const { drawnState } = await import("../src/shared/chat/dashboard/topic-feed.ts");
+
+beforeEach(() => {
+  document.body.innerHTML = "";
+  globalThis.window.__TAURI__ = undefined;
+  resetTransportForTests();
+});
+
+const card = (id, over = {}) => ({
+  id, ts: 1796040697134, parent_id: "main", kind: "finish", sub_id: `sub-${id}`, sub_name: `job-${id}`, round: 1,
+  model: "opus", effort: "high", verdict: "Built, not pushed", tone: "good", text: "Done.",
+  points: [], done: ["a"], not_done: [], waiting_on: [], your_move: [], ...over,
+});
+
+function feedWith(cards, marks) {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const r = new ChatRenderer(container);
+  r.handleEvent(userEvent("go"));
+  for (const c of cards) r.handleEvent(subCardEvent(c));
+  const zones = deriveDashboard({ messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, feed: marks });
+  const zone = [...zones.left, ...zones.right].find((z) => z.id === "feed");
+  return zone ? zone.state : null;
+}
+
+const liveKeys = (f) => (f ? drawnState(f).live.flatMap((x) => x.memberKeys ?? [x.key]) : []);
+const historyOf = (f, id) => (f ? drawnState(f).hidden.find((x) => (x.memberKeys ?? [x.key]).includes(id)) : undefined);
+
+describe("a sub's clean finish in the Feed", () => {
+  it("is no unread row when it names a move of Joe's or work left undone, only a History line", () => {
+    const moves = card("f1", { your_move: ["Open the app and look"] });
+    const undone = card("f2", { not_done: ["The phone check"] });
+    const f = feedWith([moves, undone]);
+    expect(liveKeys(f)).toEqual([]);
+    for (const c of [moves, undone]) expect(historyOf(f, c.id)?.reason).toBe(FINISH_CLEAN);
+  });
+
+  it("reads the stored shape from before facts existed as clean, so an old card never comes up unread", () => {
+    const old = card("old", { your_move: ["Say who gets it"], not_done: ["Tests"] });
+    expect("facts" in old).toBe(false);
+    const f = feedWith([old]);
+    expect(liveKeys(f)).toEqual([]);
+    expect(historyOf(f, "old")?.reason).toBe(FINISH_CLEAN);
+    // A card the daemon stored with its facts null (a sub on another machine, no git) is the same.
+    expect(liveKeys(feedWith([card("nul", { not_done: ["x"], facts: null })]))).toEqual([]);
+  });
+
+  it("stays a live row when its merge did not land or files were left uncommitted", () => {
+    const refused = card("m", { your_move: ["Resolve the conflict"], facts: { merged: false, merged_into: "master" } });
+    const dirty = card("u", { not_done: ["Commit"], facts: { uncommitted: 2 } });
+    const f = feedWith([refused, dirty]);
+    expect(liveKeys(f).sort()).toEqual(["m", "u"]);
+    expect(finishNeedsJoe(refused)).toBe(true);
+    expect(finishNeedsJoe(card("ok", { facts: { merged: true, uncommitted: 0 } }))).toBe(false);
+  });
+
+  it("stays a live row when its test run was red, and clean when it passed", () => {
+    // The daemon's words for a test run (facts/judge.rs).
+    const red = card("t", { not_done: ["Fix the tests"], facts: { test: { state: "failed" } } });
+    const green = card("p", { not_done: ["Look"], facts: { test: { state: "passed" } } });
+    expect(liveKeys(feedWith([red, green]))).toEqual(["t"]);
+  });
+
+  it("stays clean when it is merged and committed", () => {
+    const c = card("g", { your_move: ["Look at it"], facts: { merged: true, uncommitted: 0 } });
+    expect(liveKeys(feedWith([c]))).toEqual([]);
+  });
+
+  it("draws no row at all for a finish with no move and no leftovers", () => {
+    const f = feedWith([card("plain")]);
+    expect(liveKeys(f)).toEqual([]);
+    expect(historyOf(f, "plain")).toBeUndefined();
+  });
+
+  it("still draws a finish that carries Joe's question, a sub's blocker, do_this and correction", () => {
+    const ask = card("q", { question: "Which one?", your_move: ["Pick"] });
+    const blocker = card("b", { kind: "blocker", tone: "bad", verdict: "Stuck", text: "Needs a decision" });
+    const doThis = card("d", { kind: "do_this", verdict: "Paste it", text: "In settings." });
+    const fix = card("c", { kind: "correction", verdict: "Wrong earlier", text: "It was X." });
+    const live = liveKeys(feedWith([ask, blocker, doThis, fix]));
+    for (const id of ["q", "b", "d", "c"]) expect(live).toContain(id);
+  });
+
+  it("lets Joe's dismissal of a trouble row move it to History as before", () => {
+    const refused = card("m", { your_move: ["Resolve it"], facts: { merged: false } });
+    const f = feedWith([refused], { dismissed: new Set(["m"]), restored: new Set() });
+    expect(liveKeys(f)).toEqual([]);
+    expect(historyOf(f, "m")?.reason).toBe("Dismissed");
+  });
+});

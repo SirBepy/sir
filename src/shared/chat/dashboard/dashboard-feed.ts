@@ -164,9 +164,24 @@ function finishRowsText(card: SubCardEntry): string {
   return [card.text.trim(), list("Your move", card.your_move), list("Not done", card.not_done)].filter(Boolean).join("\n\n");
 }
 
+/** The daemon's word for a test run that went red (facts/judge.rs). */
+const TEST_RED = "failed";
+
+/** A finish whose facts show trouble: a merge that did not land, uncommitted files or a red test run.
+ *  Any other finish is the sub saying it is done; the main chat tells Joe what matters. */
+export function finishNeedsJoe(card: SubCardEntry): boolean {
+  const run = card.facts?.test;
+  return card.facts?.merged === false || (card.facts?.uncommitted ?? 0) > 0 || (!!run && run.state === TEST_RED);
+}
+
+/** The reason a clean finish's row sits in History. */
+export const FINISH_CLEAN = "Finished";
+
 /** A sub's card the Feed has no row for yet, as that row: its `do_this` (something only Joe can do) and
- *  `correction`, and a finish that names a move of Joe's or work left undone. Each is the sub's word and
- *  stands until Joe dismisses it, except a "not done" list that a newer finish of the same sub replaced.
+ *  `correction` stand until Joe dismisses them. A finish that names a move of Joe's or work left undone is
+ *  a Feed row only when its facts show trouble (`finishNeedsJoe`), and then also stands until he dismisses it
+ *  (except a "not done" list that a newer finish of the same sub replaced); a clean one is a row of History
+ *  (`FINISH_CLEAN`), read from the start, so the cards an older build stored with no mark are not unread.
  *  A finish that answers a question is the answer row instead (answers-model.ts). Null for any other card. */
 function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[]): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared" | "steps"> | null {
   const card = m.subCard;
@@ -177,7 +192,10 @@ function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessag
   if (card.kind !== "finish" || card.question?.trim()) return null;
   const move = !!card.your_move?.length;
   if (!move && !card.not_done?.length) return null;
+  const clean = !finishNeedsJoe(card);
   const replaced = !move && msgs.some((n, j) => j > i && n.kind === "message" && !n.retracted && n.subCard?.kind === "finish" && n.subCard.sub_id === card.sub_id);
+  // A clean finish is History's: its own words stay readable there, but nothing waits on Joe.
+  if (clean) return { kind: "other", tone: "border", verdict, text: finishRowsText(card), cleared: FINISH_CLEAN };
   // Two or more things named for Joe to do are a checklist; one is the card's own business.
   return { kind: move ? "do_this" : "other", tone: move ? "warning" : "border", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null, ...(move ? stepsField("", card.your_move) : {}) };
 }
