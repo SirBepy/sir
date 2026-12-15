@@ -156,6 +156,8 @@ test.describe("cc-select on a desktop", () => {
       expect(hit, `${id} not covered or clipped`).toBe(true);
       // No row grows past the list: long labels are cut, not widened.
       expect(await pop.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${id} no sideways overflow`).toBe(true);
+      // Room below: the list hangs under the trigger, never above it.
+      if (id !== "s-low") expect(pb.y, `${id} under the trigger`).toBeGreaterThanOrEqual(tb.y + tb.height);
       if (id === "s-low") expect(pb.y + pb.height, "flipped above the trigger").toBeLessThanOrEqual(tb.y);
       if (id === "s-edge") {
         const label = pop.locator(".ccs-row-label").first();

@@ -2,7 +2,7 @@
 // <optgroup> elements like a native <select>, so a call site changes its tag and little
 // else: `.value` reads and sets the pick (setting it fires nothing), and a pick the user
 // makes fires one bubbling `change` on the element. It draws a trigger button; the list
-// is a body-appended popover exactly as wide as the trigger, anchored under it (above when there
+// is a body-appended popover as wide as the trigger (176 px at least), anchored under it (above when there
 // is no room) on a desktop, and the shared bottom sheet
 // on a phone (a popover there is left mid-screen when the keyboard closes under it).
 // A list of more than SEARCH_OVER rows gets a search box; shorter ones jump by typing.
@@ -384,7 +384,15 @@ export class CcSelect extends ElementBase {
         // of "v..." rows cannot be read or searched.
         const width = Math.min(Math.max(r.width, LIST_MIN_W), window.innerWidth - 16);
         pop.style.width = `${width}px`;
-        handle.reposition();
+        // Below the trigger whenever the whole list fits there; the shared popover prefers above, which
+        // would open a mid-screen list upward. It flips (and caps the height) only when below is short.
+        const natural = pop.offsetHeight;
+        if (window.innerHeight - r.bottom >= natural + 14) {
+          pop.style.top = `${r.bottom + 6}px`;
+          pop.style.bottom = "";
+        } else {
+          handle.reposition();
+        }
         // Hangs from the trigger's left edge, not its right as the shared popover would.
         pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px`;
       };
