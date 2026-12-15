@@ -273,3 +273,4 @@ test.describe("view-harness / AUQ reply slide on the phone", () => {
 // Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).
 
 // Reviewed 2026-12-15 (Feed swipe: one action per side, the card over a static row; the tray lost its More button): the contract this spec asserts still holds, run green.
+// Reviewed 2026-12-15 (Feed swipe review fixes: a press mid-slide, dead menu press-toggle removed): the contract this spec asserts still holds, run green.

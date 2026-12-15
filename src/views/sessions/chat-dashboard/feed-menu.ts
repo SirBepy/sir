@@ -47,8 +47,6 @@ interface Open {
 }
 
 let active: Open | null = null;
-/** The anchor whose press just closed the menu: the click that follows that press must not open it again. */
-let pressClosed: { anchor: HTMLElement; at: number } | null = null;
 
 /** When the context-menu key (or Shift+F10) last went down. Chromium reports that key's contextmenu event with
  *  differing button and pointer fields (-1 in one build, 0 in another, even a second event on key up), so the
@@ -61,13 +59,6 @@ export function contextMenuFromKey(e: MouseEvent): boolean {
   // One key press answers one menu: a pointer right click right after it must not read as the key.
   menuKeyAt = 0;
   return byKey || e.button === -1 || (e.clientX === 0 && e.clientY === 0);
-}
-
-/** True for the click that ends the press which closed this anchor's menu. */
-export function closedByPressOn(anchor: HTMLElement): boolean {
-  const hit = pressClosed !== null && pressClosed.anchor === anchor && Date.now() - pressClosed.at < 400;
-  pressClosed = null;
-  return hit;
 }
 
 export function feedMenuOpen(): boolean {
@@ -175,14 +166,7 @@ if (typeof document !== "undefined") {
     const open = active;
     if (!open) return;
     const t = e.target as Node;
-    // Pressing the tray's More that opened it is the click that closes it, not a reopen.
     if (open.menu.contains(t)) return;
-    // Only a button anchor (the tray's More) toggles; a press on the card a right click opened the menu from is an ordinary outside press.
-    if (open.anchor.matches("button") && open.anchor.contains(t)) {
-      pressClosed = { anchor: open.anchor, at: Date.now() };
-      closeFeedMenu();
-      return;
-    }
     closeFeedMenu();
   }, true);
   // A fixed menu would be left hanging where its card used to be. Only a scroll that moves the card counts: the

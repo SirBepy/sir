@@ -38,7 +38,7 @@ import { scrollerOf, swapIn, syncTabs, TabScroll, type FeedTab } from "./feed-ta
 import { FeedFolds, growFrom } from "./feed-card-folds";
 import { focusNeighbour, handleRowKey, type KeyHost } from "./feed-card-keys";
 import { clearableCards } from "./feed-clear-all";
-import { closedByPressOn, closeFeedMenu, contextMenuFromKey, feedMenuItems, openFeedMenu, type FeedMenuId } from "./feed-menu";
+import { closeFeedMenu, contextMenuFromKey, feedMenuItems, openFeedMenu, type FeedMenuId } from "./feed-menu";
 import { captureTops, daysShown, pinSignature, playFlip } from "./feed-pins";
 import { FeedSwipe } from "./feed-swipe";
 import "./feed-card.css";
@@ -266,8 +266,6 @@ export class FeedCard {
   private openMenu(key: string, anchor: HTMLElement, fromKeyboard: boolean, at?: { x: number; y: number }): void {
     const row = this.rows.get(key);
     if (!row || row.reason || !this.nodes.item(key)) return;
-    // The press that closed this anchor's menu ends in this click: it is not a second open.
-    if (closedByPressOn(anchor)) return;
     openFeedMenu({
       anchor, fromKeyboard, at,
       items: feedMenuItems(row),

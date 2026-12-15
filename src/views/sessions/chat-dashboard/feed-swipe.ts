@@ -89,6 +89,8 @@ interface Drag {
   y0: number;
   reach: Reach;
   locked: boolean;
+  /** Where the row is drawn when the drag locks: a press on a card still sliding back picks it up from there. */
+  base: number;
   x: number;
   samples: { t: number; x: number }[];
 }
@@ -105,7 +107,7 @@ export class FeedSwipe {
   private readonly onOutside = (e: PointerEvent): void => {
     const o = this.open;
     if (!o || !o.isConnected) return;
-    // A press on the menu: the menu shuts the tray itself when it closes.
+    // A press while the menu is open only closes the menu; the tray stays for the next press.
     if (feedMenuOpen()) return;
     if (e.target instanceof Node && o.contains(e.target)) return;
     this.closeTray();
@@ -174,7 +176,7 @@ export class FeedSwipe {
     const key = item.dataset.fdItem ?? "";
     this.drag = {
       id: e.pointerId, item, key, x0: e.clientX, y0: e.clientY,
-      reach: this.reachOf(item, key), locked: false, x: 0, samples: [{ t: e.timeStamp, x: e.clientX }],
+      reach: this.reachOf(item, key), locked: false, base: 0, x: 0, samples: [{ t: e.timeStamp, x: e.clientX }],
     };
   }
 
@@ -191,11 +193,13 @@ export class FeedSwipe {
       }
       if (Math.abs(dx) < LOCK_PX || Math.abs(dx) < Math.abs(dy)) return;
       d.locked = true;
+      // The rendered offset, not --fd-sx: mid-slide the variable already holds the target.
+      d.base = parseFloat(getComputedStyle(d.item.firstElementChild as Element).translate) || 0;
       d.item.classList.remove("is-settling");
       d.item.classList.add("is-swiping", "is-swipe-on");
       try { (d.item.firstElementChild as HTMLElement | null)?.setPointerCapture?.(d.id); } catch { /* a pointer that is already gone */ }
     }
-    d.x = rubberBand(dx, d.reach, d.item.offsetWidth);
+    d.x = rubberBand(dx + d.base, d.reach, d.item.offsetWidth);
     // Only the action of the side the card is moving toward shows beneath it.
     if (d.x !== 0) d.item.dataset.fdSide = d.x > 0 ? "start" : "end";
     d.item.style.setProperty("--fd-sx", `${d.x}px`);
@@ -247,8 +251,14 @@ export class FeedSwipe {
         delete item.dataset.fdSide;
       }
     };
-    // Only the row's own slide ends the settle (a background fade bubbles a transitionend too).
-    item.addEventListener("transitionend", (e) => { if (e.propertyName === "translate" && e.target === item.firstElementChild) hide(); }, { once: true });
-    window.setTimeout(hide, ms + 60);
+    // Only the row's own slide ends the settle (a background fade or the button's own slide bubbles a transitionend too,
+    // so the listener stays until the row's arrives; the timer is the net for a slide that never reports its end).
+    const onEnd = (e: TransitionEvent): void => {
+      if (e.propertyName !== "translate" || e.target !== item.firstElementChild) return;
+      item.removeEventListener("transitionend", onEnd);
+      hide();
+    };
+    item.addEventListener("transitionend", onEnd);
+    window.setTimeout(() => { item.removeEventListener("transitionend", onEnd); hide(); }, ms + 60);
   }
 }

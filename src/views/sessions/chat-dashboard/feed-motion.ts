@@ -116,6 +116,8 @@ export function reviveItem(item: HTMLElement): void {
   const from = snapshot(item);
   halt(item);
   item.classList.remove("is-leaving");
+  // A card swiped away left with its row displaced; a card turned back stands where it was.
+  item.style.removeProperty("--fd-sx");
   if (reducedMotion()) {
     play(item, [{ opacity: from.opacity }, { opacity: 1 }], { duration: ENTER_MS, easing: "ease" });
     return;

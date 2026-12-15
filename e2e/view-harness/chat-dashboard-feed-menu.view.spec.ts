@@ -396,6 +396,37 @@ test.describe("Feed round 7 on a phone", () => {
     expect(phone.calls.some((c) => c.params.state === "pinned")).toBe(true);
   });
 
+  test("a finger put down on a card still sliding back picks it up where it is drawn, with no jump to the other side", async ({ page }) => {
+    await openPhone(page);
+    const row = card(page, "Trello is in");
+    const item = row.locator("xpath=..");
+    const box = (await row.boundingBox())!;
+    const y = Math.round(box.y + box.height / 2);
+    const startX = Math.round(box.x + box.width * 0.5);
+    const open = await hold(page, startX, startX - Math.round(box.width * 0.25), y);
+    await open.release();
+    await expect(item).toHaveClass(/is-swiped/);
+    await animationsDone(item);
+    // A slower slide back than the real one, so a press lands while the card is on its way (the swipe's own timer
+    // ends a settle after its set time, so this is measured well inside that).
+    await page.addStyleTag({ content: ".fd-item.is-settling > .fd-row { transition-duration: 2500ms !important; }" });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 120, y }] });
+    await page.waitForTimeout(40);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(40);
+    await expect(item).toHaveClass(/is-settling/);
+    const mid = (await row.boundingBox())!;
+    expect(mid.x).toBeLessThan(box.x - 5);
+    expect(mid.x).toBeGreaterThan(box.x - 76 + 5);
+    const nudge = await hold(page, startX, startX + 24, y, 4);
+    const held = (await row.boundingBox())!;
+    // Picked up where it was drawn: still on the Dismiss side of its rest. A drag that started from zero would put it
+    // 24px over on the Pin side.
+    expect(held.x).toBeLessThan(box.x - 10);
+    await nudge.release();
+  });
+
   test("a long swipe dismisses the card toward the left, and a mostly vertical drag still scrolls", async ({ page }) => {
     await openPhone(page);
     const row = card(page, "Trello is in");
