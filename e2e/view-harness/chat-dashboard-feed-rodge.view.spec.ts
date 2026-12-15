@@ -433,7 +433,7 @@ test("a draft with formatting only Gmail keeps has a Send button that is off", a
 test("an opened draft shows the mail with its link, a quote and a signature, and the box is behind Edit", async ({ page }) => {
   await openChat(page);
   await page.evaluate(() => {
-    (window as any).__rodge.text = "Pozdrav Marta,\n\nponuda je ovdje: https://example.com/ponuda-4471.\n\n> Cijena?\n\nLijep pozdrav\n-- \nJoe\njoe@example.com";
+    (window as any).__rodge.text = "Pozdrav Marta,\n\nponuda je ovdje: https://example.com/ponuda-4471.\n\n> Cijena?\n\nLijep pozdrav,\nJoe\n-- \nJoe Horvat\njoe@example.com";
   });
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
@@ -445,7 +445,38 @@ test("an opened draft shows the mail with its link, a quote and a signature, and
   await expect(view.locator(".mt-quote")).toHaveText("Cijena?");
   await expect(view.locator(".mt-sig")).toContainText("Joe");
   await expect(c.locator("[data-save]")).toBeHidden();
+  // The header says plainly what it is, without Gmail's word for where drafts live.
+  await expect(c.locator(".dr-ver-only")).toHaveText("Reply from joe@example.com");
+  // The attached file is named under the mail, in both modes.
+  await expect(c.locator(".dr-rodge-file")).toHaveText("ponuda.pdf");
+  await c.locator("[data-dr-mode]").click();
+  await expect(c.locator(".dr-rodge-file")).toHaveText("ponuda.pdf");
+  await c.locator("[data-dr-mode]").click();
+  // To and Cc are quieter than the mail's own words.
+  const colour = (sel: string) => c.locator(sel).first().evaluate((n) => getComputedStyle(n).color);
+  expect(await colour(".dr-rodge-quiet .dr-rodge-v")).not.toBe(await colour(".mt-p"));
   await capture(c, "feed-r16-rodge-preview");
+});
+
+test("a draft with no files draws no attachment row, and a file name is text, not markup", async ({ page }) => {
+  await openChat(page);
+  await page.evaluate(() => {
+    const tauri = (window as any).__TAURI__;
+    const prev = tauri.core.invoke;
+    tauri.core.invoke = (cmd: string, args: any) =>
+      cmd === "rodge_draft_read"
+        ? prev(cmd, args).then((d: any) => ({ ...d, attachments: d.kind === "reply" ? [{ id: "a", filename: '<img src=x onerror="window.__pwned=3">.pdf' }] : [] }))
+        : prev(cmd, args);
+  });
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator(".dr-rodge-file")).toHaveText('<img src=x onerror="window.__pwned=3">.pdf');
+  await expect(c.locator(".dr-rodge-file img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+  await c.locator("[data-back]").click();
+  await cards(page).nth(1).locator("[data-act='fd-dr-open']").click();
+  await expect(cards(page).nth(1).locator("[data-preview]")).toBeVisible();
+  await expect(cards(page).nth(1).locator(".dr-rodge-files")).toHaveCount(0);
 });
 
 test("the preview sits exactly where the box does, and Edit and Send are one height on one line", async ({ page }) => {
@@ -516,6 +547,9 @@ test("Edit swaps in the box, Preview swaps back and shows the unsaved words, Sav
 
 test("on a phone the opened card fits the screen", async ({ page }) => {
   await openChat(page, "ok", 390);
+  await page.evaluate(() => {
+    (window as any).__rodge.text = "Pozdrav Marta,\n\nhvala na ponudi. Cijena 4.200 EUR nam odgovara, pa mozemo potpisati ugovor do petka: https://example.com/ugovor-4471\n\nLijep pozdrav,\nJoe";
+  });
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
   await expect(c.locator("[data-preview]")).toBeVisible();

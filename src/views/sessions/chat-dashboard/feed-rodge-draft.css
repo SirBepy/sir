@@ -49,11 +49,27 @@
   border-bottom: 1px solid var(--color-border);
 }
 .fd-dr-rodge .dr-ver-only {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
   color: var(--color-text-muted);
 }
+/* To and Cc are the mail's header, not its words: quiet, so the text below is what the eye lands on. */
+.fd-dr-rodge .dr-rodge-quiet .dr-rodge-line { font-size: 11.5px; color: var(--color-text-muted); }
+.fd-dr-rodge .dr-rodge-quiet .dr-rodge-k { opacity: 0.7; }
+.fd-dr-rodge .dr-rodge-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; margin-top: -4px; }
+.fd-dr-rodge .dr-rodge-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: var(--control-h-sm);
+  padding: 0 8px;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.fd-dr-rodge .dr-rodge-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-dr-rodge .dr-grow { flex: 1; }
 .fd-dr-rodge .dr-none {
   margin: 0;

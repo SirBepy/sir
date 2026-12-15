@@ -106,7 +106,7 @@ export class RodgeDraftEditor {
     this.root.innerHTML =
       head +
       `<div class="dr-meta">` +
-        `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"} in ${escapeHtml(d.inbox)} Drafts</span>` +
+        `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"} from ${escapeHtml(d.inbox)}</span>` +
         `<span class="dr-grow"></span>` +
         (d.lossy
           ? ""
@@ -114,12 +114,18 @@ export class RodgeDraftEditor {
         `<button type="button" class="dr-learn" data-save disabled${editing ? "" : " hidden"}><i class="ph ph-floppy-disk"></i>Save</button>` +
         `<button type="button" class="dr-learn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
       `</div>` +
-      `<div class="dr-rodge-fields">${people("To", d.to)}${people("Cc", d.cc)}</div>` +
+      `<div class="dr-rodge-fields dr-rodge-quiet">${people("To", d.to)}${people("Cc", d.cc)}</div>` +
       (d.lossy
         ? `<p class="dr-none dr-rodge-note">This draft has formatting only Gmail can keep, so it is read-only here.</p>`
         : "") +
       `<div class="dr-rodge-preview" data-preview aria-label="The mail as it will look"${editing ? " hidden" : ""}></div>` +
-      `<textarea class="dr-rodge-text" spellcheck="true" aria-label="Draft text"${d.lossy ? " readonly" : ""}${editing ? "" : " hidden"}></textarea>`;
+      `<textarea class="dr-rodge-text" spellcheck="true" aria-label="Draft text"${d.lossy ? " readonly" : ""}${editing ? "" : " hidden"}></textarea>` +
+      // Files ride along with the mail whichever mode shows; only their names are shown, as text.
+      (d.attachments.length
+        ? `<div class="dr-rodge-files" aria-label="Attachments">${d.attachments
+          .map((f) => `<span class="dr-rodge-file"><i class="ph ph-paperclip" aria-hidden="true"></i><span>${escapeHtml(f.filename)}</span></span>`)
+          .join("")}</div>`
+        : "");
     // The value is set as a property, never spliced into markup: the text is untrusted.
     const box = this.textEl()!;
     box.value = d.text;
