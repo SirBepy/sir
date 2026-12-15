@@ -1,6 +1,6 @@
-// asserts: src/views/sessions/chat-dashboard/feed-rodge-draft.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.css, src/views/sessions/chat-dashboard/rodge-list.ts, src/shared/chat/dashboard/rodge-drafts-model.ts, src/views/sessions/drafts-rodge-editor.ts, src/views/sessions/drafts-rodge-send.ts, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
+// asserts: src/shared/chat/mail-text-preview.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.css, src/views/sessions/chat-dashboard/rodge-list.ts, src/shared/chat/dashboard/rodge-drafts-model.ts, src/views/sessions/drafts-rodge-editor.ts, src/views/sessions/drafts-rodge-send.ts, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
 
 // Round 10 of the living topic cards: rodge's waiting Gmail drafts are cards in the Feed (the Drafts panel that listed
 // them is gone). Each is a pointer row from rodge_drafts_list; Open reads the text live with rodge_draft_read and mounts
@@ -151,6 +151,7 @@ test("an edit goes through update_draft on Save and the text is read back", asyn
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator("[data-dr-mode]").click();
   const text = c.locator(".dr-rodge-text");
   const save = c.locator("[data-save]");
   await expect(text).toBeVisible();
@@ -167,6 +168,7 @@ test("Back saves an unsaved edit and closes the card in the Feed", async ({ page
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator("[data-dr-mode]").click();
   await c.locator(".dr-rodge-text").fill("Kratko.");
   await c.locator("[data-back]").click();
   await expect(feed(page).locator(".dr-rodge-text")).toHaveCount(0);
@@ -178,6 +180,7 @@ test("a Back whose save fails keeps the card, a second Back leaves it", async ({
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator("[data-dr-mode]").click();
   await c.locator(".dr-rodge-text").fill("Nesto.");
   await page.evaluate(() => {
     const tauri = (window as any).__TAURI__;
@@ -202,6 +205,7 @@ test("clicking the card's header while words are unsaved does not fold them away
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator("[data-dr-mode]").click();
   await c.locator(".dr-rodge-text").fill("Jos nesnimljeno.");
   await c.locator(".fd-verdict").click();
   await expect(c.locator(".dr-rodge-text")).toHaveValue("Jos nesnimljeno.");
@@ -213,6 +217,7 @@ test("an open card with unsaved typing survives a list refresh that fails, and a
   await page.clock.install();
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator("[data-dr-mode]").click();
   await c.locator(".dr-rodge-text").fill("Jos nesnimljeno.");
   await page.evaluate(() => {
     (window as any).__rodge.down = true;
@@ -252,7 +257,7 @@ async function openForSend(page: Page, opts: { key?: boolean; text?: string } = 
   await page.clock.install();
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
-  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  await expect(c.locator("[data-preview]")).toBeVisible();
   return c;
 }
 
@@ -289,7 +294,7 @@ test("after Send now the mail is held 30 seconds: Undo brings the draft back and
   await expect(c.locator("[data-sf-count]")).toHaveText(/^Sending in (19|20) s$/);
   expect(await sendsOf(page)).toEqual([]);
   await c.locator("[data-sf-undo]").click();
-  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  await expect(c.locator("[data-preview]")).toBeVisible();
   await page.clock.fastForward(60_000);
   expect(await sendsOf(page)).toEqual([]);
 });
@@ -331,7 +336,7 @@ test("leaving the review during the hold cancels the send", async ({ page }) => 
   await page.clock.fastForward(1100);
   await c.locator("[data-sf-send]").click();
   await c.locator("[data-sf-back]").click();
-  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  await expect(c.locator("[data-preview]")).toBeVisible();
   await page.clock.fastForward(60_000);
   expect(await sendsOf(page)).toEqual([]);
 });
@@ -342,12 +347,13 @@ test("a hold that wakes long after its end (the PC slept) is cancelled, not sent
   await page.clock.fastForward(1100);
   await c.locator("[data-sf-send]").click();
   await page.clock.fastForward(10 * 60_000);
-  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  await expect(c.locator("[data-preview]")).toBeVisible();
   expect(await sendsOf(page)).toEqual([]);
 });
 
 test("unsaved typing is saved first, so the review and the send are the saved mail", async ({ page }) => {
   const c = await openForSend(page);
+  await c.locator("[data-dr-mode]").click();
   await c.locator(".dr-rodge-text").fill("Potvrdjujem cijenu.");
   await c.locator("[data-send]").click();
   await expect(c.locator("[data-sf-text]")).toHaveText("Potvrdjujem cijenu.");
@@ -378,7 +384,7 @@ test("a refused send shows the daemon's sentence and keeps the draft", async ({ 
   await page.clock.fastForward(31_000);
   await expect(c.locator("[data-sf-error]")).toContainText("the draft changed");
   await c.locator("[data-sf-back]").first().click();
-  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  await expect(c.locator("[data-preview]")).toBeVisible();
   expect(await sendsOf(page)).toEqual([]);
 });
 
@@ -417,13 +423,104 @@ test("a draft with formatting only Gmail keeps has a Send button that is off", a
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
   await expect(c.locator("[data-send]")).toBeDisabled();
+  // Read-only: the preview is all there is, with no Edit to a box that would not take a word.
+  await expect(c.locator("[data-dr-mode]")).toHaveCount(0);
+  await expect(c.locator("[data-preview]")).toBeVisible();
+});
+
+// The formatted preview: a draft opens as the mail will look, and Edit is the text box.
+
+test("an opened draft shows the mail with its link, a quote and a signature, and the box is behind Edit", async ({ page }) => {
+  await openChat(page);
+  await page.evaluate(() => {
+    (window as any).__rodge.text = "Pozdrav Marta,\n\nponuda je ovdje: https://example.com/ponuda-4471.\n\n> Cijena?\n\nLijep pozdrav\n-- \nJoe\njoe@example.com";
+  });
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  const view = c.locator("[data-preview]");
+  await expect(view).toBeVisible();
+  await expect(c.locator(".dr-rodge-text")).toBeHidden();
+  await expect(view.locator("a").first()).toHaveAttribute("href", "https://example.com/ponuda-4471");
+  await expect(view.locator("a").first()).toHaveText("https://example.com/ponuda-4471");
+  await expect(view.locator(".mt-quote")).toHaveText("Cijena?");
+  await expect(view.locator(".mt-sig")).toContainText("Joe");
+  await expect(c.locator("[data-save]")).toBeHidden();
+  await capture(c, "feed-r16-rodge-preview");
+});
+
+test("the preview sits exactly where the box does, and Edit and Send are one height on one line", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator("[data-preview]")).toBeVisible();
+  // Rects relative to the card's own top left, read in one go, so the open motion and a focus scroll cannot skew them.
+  const rectsOf = (sel: string) =>
+    c.locator(".fd-dr-rodge").evaluate((root, s) => {
+      const r = (root.querySelector(s) as HTMLElement).getBoundingClientRect();
+      const o = root.getBoundingClientRect();
+      return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
+    }, sel);
+  await page.waitForTimeout(500);
+  const preview = await rectsOf("[data-preview]");
+  const edit = await rectsOf("[data-dr-mode]");
+  const send = await rectsOf("[data-send]");
+  const to = await rectsOf(".dr-rodge-k");
+  await c.locator("[data-dr-mode]").click();
+  const box = await rectsOf(".dr-rodge-text");
+  // Same left edge, top and width, so Edit does not make the words jump.
+  expect(Math.abs(preview.x - box.x)).toBeLessThan(0.5);
+  expect(Math.abs(preview.y - box.y)).toBeLessThan(0.5);
+  expect(Math.abs(preview.w - box.w)).toBeLessThan(0.5);
+  // The two buttons are the same size and sit on one line.
+  expect(Math.abs(edit.h - send.h)).toBeLessThan(0.5);
+  expect(Math.abs(edit.y - send.y)).toBeLessThan(0.5);
+  // The box starts at the To label's column.
+  expect(Math.abs(preview.x - to.x)).toBeLessThanOrEqual(2);
+});
+
+test("hostile text in the preview becomes words: no element, no handler", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  const view = c.locator("[data-preview]");
+  await expect(view).toContainText("hvala na ponudi");
+  await expect(view).toContainText("<img src=x onerror=");
+  await expect(view.locator("img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+});
+
+test("Edit swaps in the box, Preview swaps back and shows the unsaved words, Save appears for them", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  const mode = c.locator("[data-dr-mode]");
+  await expect(mode).toHaveText("Edit");
+  await mode.click();
+  await expect(mode).toHaveText("Preview");
+  await expect(c.locator(".dr-rodge-text")).toBeFocused();
+  await capture(c, "feed-r16-rodge-edit");
+  await c.locator(".dr-rodge-text").fill("Novo.\n\nvidi https://example.org");
+  await mode.click();
+  const view = c.locator("[data-preview]");
+  await expect(view).toContainText("Novo.");
+  await expect(view.locator("a")).toHaveAttribute("href", "https://example.org");
+  // Words rodge does not hold yet can still be saved from the preview.
+  await expect(c.locator("[data-save]")).toBeEnabled();
+  expect(await updates(page)).toEqual([]);
+  await c.locator("[data-save]").click();
+  await expect.poll(() => updates(page)).toEqual([{ id: REPLY_ID, text: "Novo.\n\nvidi https://example.org" }]);
+  // Saved: the preview stays, and the button goes again.
+  await expect(view).toBeVisible();
+  await expect(c.locator("[data-save]")).toBeHidden();
 });
 
 test("on a phone the opened card fits the screen", async ({ page }) => {
   await openChat(page, "ok", 390);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
-  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+  await expect(c.locator("[data-preview]")).toBeVisible();
+  // The pane slides in; a box read mid-slide is offset by what is left of the slide.
+  await waitForPaneSettled(page);
   const box = (await c.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);

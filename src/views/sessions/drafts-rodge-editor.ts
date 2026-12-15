@@ -2,13 +2,15 @@
 // from Gmail Drafts through rodge when the row is opened and live only in this
 // card's DOM while it is open; nothing is stored. The text is untrusted (it can
 // quote a mail), so it is only ever set as textContent or a textarea value, never
-// as HTML. An edit is written back through rodge's update_draft on Save, Ctrl+S or
+// as HTML. The card opens on the mail as it will look (mail-text-preview.ts, built
+// from DOM nodes) and Edit swaps in the textarea. An edit is written back through rodge's update_draft on Save, Ctrl+S or
 // Back. Send opens the review step in drafts-rodge-send.ts (whole mail, then a
 // hold with Undo); the daemon makes the call, this card never holds the send key.
 
 import { invoke } from "../../shared/ipc";
 import { showToast } from "../../shared/toast";
 import { escapeHtml } from "../../shared/escape-html";
+import { fillMailPreview } from "../../shared/chat/mail-text-preview";
 import { RodgeSendFlow } from "./drafts-rodge-send";
 import type { RodgeDraftDetail, RodgeDraftPointer } from "../../types/ipc.generated";
 
@@ -33,6 +35,8 @@ export class RodgeDraftEditor {
   private discardNext = false;
   /** The words were given up with a second Back: save() writes nothing from here on. */
   private discarded = false;
+  /** The text box is showing; false is the preview, where a draft opens. Kept across a re-render after a save. */
+  private editing = false;
 
   constructor(private root: HTMLElement, private pointer: RodgeDraftPointer, private deps: RodgeEditorDeps) {
     this.root.addEventListener("click", this.onClick);
@@ -97,29 +101,62 @@ export class RodgeDraftEditor {
     }
     const people = (label: string, list: string[]) =>
       list.length ? `<div class="dr-rodge-line"><span class="dr-rodge-k">${label}</span><span class="dr-rodge-v">${escapeHtml(list.join(", "))}</span></div>` : "";
+    // A read-only draft has nothing to edit, so it is only ever previewed.
+    const editing = this.editing && !d.lossy;
     this.root.innerHTML =
       head +
       `<div class="dr-meta">` +
         `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"} in ${escapeHtml(d.inbox)} Drafts</span>` +
         `<span class="dr-grow"></span>` +
-        `<button type="button" class="dr-learn" data-save disabled><i class="ph ph-floppy-disk"></i>Save</button>` +
+        (d.lossy
+          ? ""
+          : `<button type="button" class="dr-learn" data-dr-mode><i class="ph ${editing ? "ph-eye" : "ph-pencil-simple"}"></i>${editing ? "Preview" : "Edit"}</button>`) +
+        `<button type="button" class="dr-learn" data-save disabled${editing ? "" : " hidden"}><i class="ph ph-floppy-disk"></i>Save</button>` +
         `<button type="button" class="dr-learn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
       `</div>` +
       `<div class="dr-rodge-fields">${people("To", d.to)}${people("Cc", d.cc)}</div>` +
       (d.lossy
         ? `<p class="dr-none dr-rodge-note">This draft has formatting only Gmail can keep, so it is read-only here.</p>`
         : "") +
-      `<textarea class="dr-rodge-text" spellcheck="true" aria-label="Draft text"${d.lossy ? " readonly" : ""}></textarea>`;
+      `<div class="dr-rodge-preview" data-preview aria-label="The mail as it will look"${editing ? " hidden" : ""}></div>` +
+      `<textarea class="dr-rodge-text" spellcheck="true" aria-label="Draft text"${d.lossy ? " readonly" : ""}${editing ? "" : " hidden"}></textarea>`;
     // The value is set as a property, never spliced into markup: the text is untrusted.
     const box = this.textEl()!;
     box.value = d.text;
     // The box's own reading of the text (it folds CRLF to LF) is the baseline, so an untouched draft is never dirty.
     this.base = box.value;
+    this.drawPreview();
+  }
+
+  /** The preview shows the box's words, typed or not, so leaving Edit never shows an older mail than the one Back would save. */
+  private drawPreview(): void {
+    const box = this.textEl();
+    const view = this.root.querySelector<HTMLElement>("[data-preview]");
+    if (box && view) fillMailPreview(view, box.value);
+  }
+
+  private setEditing(on: boolean): void {
+    const d = this.draft;
+    if (!d || d.lossy || this.editing === on) return;
+    this.editing = on;
+    const box = this.textEl();
+    const view = this.root.querySelector<HTMLElement>("[data-preview]");
+    const mode = this.root.querySelector<HTMLElement>("[data-dr-mode]");
+    if (!box || !view || !mode) return;
+    if (!on) this.drawPreview();
+    box.hidden = !on;
+    view.hidden = on;
+    mode.innerHTML = on ? `<i class="ph ph-eye"></i>Preview` : `<i class="ph ph-pencil-simple"></i>Edit`;
+    this.syncSave();
+    if (on) box.focus();
   }
 
   private syncSave(): void {
     const btn = this.root.querySelector<HTMLButtonElement>("[data-save]");
-    if (btn) btn.disabled = !this.dirty() || this.saving !== null;
+    if (!btn) return;
+    btn.disabled = !this.dirty() || this.saving !== null;
+    // Unsaved words stay saveable from the preview; with nothing unsaved the button is only in the way there.
+    btn.hidden = !this.editing && !this.dirty();
   }
 
   /** Writes the edit through rodge's update_draft, then reads the draft again so what is shown is what
@@ -248,6 +285,11 @@ export class RodgeDraftEditor {
           showToast("Not saved. Press Back again to leave without saving.");
         }
       })();
+      return;
+    }
+    // The attribute is `data-dr-mode`: a bare `data-mode` sits on ancestors in the page, and closest() would find those.
+    if (el.closest("[data-dr-mode]")) {
+      this.setEditing(!this.editing);
       return;
     }
     if (el.closest("[data-save]")) {

@@ -119,6 +119,35 @@
 .fd-dr-rodge .dr-rodge-text:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
 .fd-dr-rodge .dr-rodge-text[readonly] { color: var(--color-text-muted); }
 
+.fd-dr-rodge [hidden] { display: none; }
+
+/* The mail as it will look (mail-text-preview.ts): the same box as the text field it swaps with, so Edit does not move the card. */
+.fd-dr-rodge .dr-rodge-preview {
+  flex: 1 1 auto;
+  min-height: 140px;
+  box-sizing: border-box;
+  margin: 8px 12px 12px;
+  padding: 9px 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.fd-dr-rodge .mt-p { margin: 0 0 0.8em; white-space: pre-wrap; }
+.fd-dr-rodge .mt-mail > :last-child { margin-bottom: 0; }
+.fd-dr-rodge .mt-sig { color: var(--color-text-muted); }
+.fd-dr-rodge .mt-none { margin: 0; color: var(--color-text-muted); }
+.fd-dr-rodge .mt-quote {
+  margin: 0 0 0.8em;
+  padding-left: 10px;
+  color: var(--color-text-muted);
+  border-left: 3px solid var(--color-border);
+}
+.fd-dr-rodge .mt-mail a { color: var(--color-primary); text-decoration: underline; text-underline-offset: 2px; }
+
 /* Sending one of rodge's drafts: the review, then the hold with Undo. */
 .fd-dr-rodge .dr-sf-k { width: 36px; }
 
