@@ -155,6 +155,7 @@ async fn a_refused_commit_leaves_the_notes_alone_and_frees_the_lock() {
     let out = rig.sync(NOW);
     assert!(matches!(out, Outcome::Failed { committed: false, why: Fail::Commit(_) }), "{out:?}");
     assert!(plain(rig.path(), &["status", "--porcelain", "--untracked-files=all"]).contains("Brain/new.md"));
+    assert_eq!(plain(rig.path(), &["diff", "--cached", "--name-only"]), "", "what the failed run staged is unstaged again");
     assert!(rig.state.try_acquire_commit_lock(&rig.key(), "sess-chat"), "an early return still frees the lock");
 }
 

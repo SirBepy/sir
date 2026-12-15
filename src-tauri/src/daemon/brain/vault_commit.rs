@@ -56,6 +56,7 @@ pub(crate) fn wanted(settings: &crate::types::Settings) -> bool {
 
 pub(crate) struct GitOut {
     pub ok: bool,
+    pub code: Option<i32>,
     pub out: String,
     pub err: String,
 }
@@ -72,20 +73,33 @@ pub(crate) fn git_command(vault: &Path, args: &[&str]) -> Command {
         .env("GIT_EDITOR", "true")
         .env("LC_ALL", "C");
     crate::util::process::hide_console(&mut cmd);
+    // Its own process group, so a timeout can end git and what it started in one kill.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     cmd
 }
 
 /// Runs `cmd` with no stdin, killing it at `timeout`. None when it did not start or timed out.
 fn run(mut cmd: Command, timeout: Duration) -> Option<GitOut> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
-    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut out = Vec::new();
             if let Some(p) = pipe {
                 let _ = p.take(MAX_OUTPUT).read_to_end(&mut out);
             }
-            out
-        })
+            let _ = tx.send(out);
+        });
+        rx
+    }
+    /// What the reader thread collected, waiting at most a moment: a hook's shell or `git-remote-https` that outlives a
+    /// killed git keeps the pipe open, and joining the thread would hang the sync (and the lock it holds) for good.
+    fn collected(rx: &std::sync::mpsc::Receiver<Vec<u8>>) -> Vec<u8> {
+        rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default()
     }
     let (so, se) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + timeout;
@@ -100,10 +114,9 @@ fn run(mut cmd: Command, timeout: Duration) -> Option<GitOut> {
             }
         }
     };
-    // Killed or not, the pipes close with the child, so these joins cannot hang.
-    let (out, err) = (so.join().ok()?, se.join().ok()?);
+    let (out, err) = (collected(&so), collected(&se));
     let status = status?;
-    Some(GitOut { ok: status.success(), out: String::from_utf8_lossy(&out).into_owned(), err: String::from_utf8_lossy(&err).into_owned() })
+    Some(GitOut { ok: status.success(), code: status.code(), out: String::from_utf8_lossy(&out).into_owned(), err: String::from_utf8_lossy(&err).into_owned() })
 }
 
 /// Stops a timed-out git and what it started. On Windows `Child::kill` ends only `git.exe`, and a hung push leaves
@@ -116,6 +129,13 @@ fn kill_tree(child: &mut std::process::Child) {
         crate::util::process::hide_console(&mut cmd);
         let _ = cmd.status();
     }
+    #[cfg(unix)]
+    {
+        // The child leads its own group (`git_command`): a negative pid is the whole group.
+        let mut cmd = Command::new("kill");
+        cmd.args(["-KILL", "--", &format!("-{}", child.id())]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let _ = cmd.status();
+    }
     let _ = child.kill();
 }
 
@@ -124,9 +144,9 @@ fn git(vault: &Path, args: &[&str], timeout: Duration) -> Option<GitOut> {
 }
 
 /// `git(...)` again while another process holds the index (a chat's commit, an editor's refresh).
-fn git_retrying_index(vault: &Path, args: &[&str]) -> Option<GitOut> {
+fn git_retrying_index(vault: &Path, args: &[&str], timeout: Duration) -> Option<GitOut> {
     for attempt in 0..INDEX_TRIES {
-        let out = git(vault, args, QUICK)?;
+        let out = git(vault, args, timeout)?;
         if out.ok || !out.err.contains("index.lock") || attempt + 1 == INDEX_TRIES {
             return Some(out);
         }
@@ -232,22 +252,40 @@ enum Step {
 /// Stages and commits `Brain/` alone, under the lock.
 fn commit_brain(vault: &Path, locks: &dyn Locks, key: &str) -> Step {
     let Some(_held) = hold(locks, key) else { return Step::Busy };
-    match git_retrying_index(vault, &["add", "--", "Brain/"]) {
+    match git_retrying_index(vault, &["add", "--", "Brain/"], QUICK) {
         Some(o) if o.ok => {}
         Some(o) if o.err.contains("index.lock") => return Step::Busy,
         Some(o) => return Step::Failed(o.err),
-        None => return Step::Failed("git add did not finish".into()),
+        None => {
+            warn_if_index_locked(vault, "git add");
+            return Step::Failed("git add did not finish".into());
+        }
     }
     // Nothing staged under Brain/ (a note that went back to its committed text) is not a failure.
     if git(vault, &["diff", "--cached", "--quiet", "--", "Brain/"], QUICK).is_some_and(|o| o.ok) {
         return Step::Nothing;
     }
-    // A pathspec makes this `--only`: what another chat staged elsewhere is left staged.
-    match git_retrying_index(vault, &["commit", "-m", SUBJECT, "--", "Brain/"]) {
-        Some(o) if o.ok => Step::Committed,
+    // A pathspec makes this `--only`: what another chat staged elsewhere is left staged. The vault's own hooks run
+    // here (never `--no-verify`), so it gets the long timeout.
+    let step = match git_retrying_index(vault, &["commit", "-m", SUBJECT, "--", "Brain/"], NET) {
+        Some(o) if o.ok => return Step::Committed,
         Some(o) if o.err.contains("index.lock") => Step::Busy,
         Some(o) => Step::Failed(format!("{}{}", o.err, o.out)),
-        None => Step::Failed("git commit did not finish".into()),
+        None => {
+            warn_if_index_locked(vault, "git commit");
+            Step::Failed("git commit did not finish".into())
+        }
+    };
+    // What this run staged must not wait in the index for a chat's next plain `git commit` to sweep it up.
+    let _ = git(vault, &["reset", "-q", "--", "Brain/"], QUICK);
+    step
+}
+
+/// A git this module killed may have left `index.lock` behind, which git never cleans up and which stops every chat's
+/// commit in the vault. Nothing here deletes it (it may be a live process's): the WARN says what to look at.
+fn warn_if_index_locked(vault: &Path, what: &str) {
+    if git_dir_of(vault).is_some_and(|d| d.join("index.lock").exists()) {
+        log::warn!("brain vault sync: {what} timed out and .git/index.lock is still there; chats cannot commit in the vault until it is gone");
     }
 }
 
@@ -299,12 +337,23 @@ fn recover_rejected(vault: &Path, locks: &dyn Locks, key: &str, committed: bool)
             Some(o) if o.ok => return failed(Fail::RejectedDirty),
             _ => return failed(Fail::Push("git status failed".into())),
         }
+        // A conflict is found without touching the working tree at all (git 2.38+; an older git answers with another
+        // code and falls through to the merge below, which aborts a conflict itself).
+        if git(vault, &["merge-tree", "--write-tree", "--no-messages", "HEAD", "@{u}"], QUICK).is_some_and(|o| o.code == Some(1)) {
+            return failed(Fail::RejectedNoMerge("the remote's notes conflict with ours".into()));
+        }
         match git(vault, &["merge", "--no-edit", "-m", MERGE_SUBJECT, "@{u}"], NET) {
             Some(o) if o.ok => {}
             other => {
                 // Only a merge that really stopped half way has anything to abort.
                 if git_dir_of(vault).is_some_and(|d| d.join("MERGE_HEAD").exists()) {
-                    let _ = git(vault, &["merge", "--abort"], QUICK);
+                    // A write to a note the merge brought in makes git refuse the abort: that leaves the vault
+                    // mid-merge (every later tick skips it), so it is said out loud.
+                    if !git(vault, &["merge", "--abort"], QUICK).is_some_and(|o| o.ok) {
+                        log::warn!("brain vault sync: the vault is left in the middle of a merge: git refused `merge --abort`");
+                    }
+                } else if other.is_none() {
+                    warn_if_index_locked(vault, "git merge");
                 }
                 return failed(Fail::RejectedNoMerge(other.map(|o| tail(&format!("{}{}", o.err, o.out))).unwrap_or_else(|| "timed out".into())));
             }
