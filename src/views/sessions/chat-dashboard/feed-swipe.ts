@@ -1,11 +1,13 @@
-// The swipe on a Feed card (PLAN-topic-cards.md round 7, frame v12-menu.png, phone: "swipe left for
-// actions"). A finger drags the card left over a tray holding More (the card menu) and Dismiss. A short
-// drag that carries on past half the tray opens it; a long or fast one dismisses the card straight
-// away. It follows the polish bar for a drag: the card moves with the finger, rubber-bands past the
-// edges, and a release hands its velocity to the settle, which snaps by where the card would come to
-// rest. Only a touch pointer swipes; a mouse has the right click and the x.
+// The swipe on a Feed card (PLAN-topic-cards.md round 7, phone). The card slides over a static row that
+// lies beneath it and holds ONE action per side, never two (Joe, 2026-12-15): a drag to the right uncovers
+// Pin (Unpin) on the left edge, a drag to the left uncovers Dismiss on the right edge. A short drag that
+// carries on past half the button leaves it open to tap; a long or fast one does the action straight
+// away. Everything else (Reply, Mute) stays in the card's menu, a right click or a long press. It follows
+// the polish bar for a drag: the card moves with the finger, rubber-bands past the edges, and a release
+// hands its velocity to the settle, which snaps by where the card would come to rest. Only a touch pointer
+// swipes; a mouse has the right click and the x.
 //
-// The row moves by the CSS variable `--fd-sx` on its item (feed-card.css reads it as the row's
+// The row moves by the CSS variable `--fd-sx` on its item (feed-menu.css reads it as the row's
 // `translate`), never by a style on the row: a re-draw patches the row's attributes in place and
 // would drop it.
 
@@ -13,11 +15,11 @@ import { escapeHtml } from "../../../shared/escape-html";
 import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { feedMenuOpen } from "./feed-menu";
 
-/** The width of one tray button: wide enough for a thumb, the same as the drawn frame. */
-const BUTTON_PX = 66;
+/** The width of one action's zone: wide enough for a thumb. feed-menu.css's `--fd-zone` is the same number. */
+const BUTTON_PX = 76;
 /** The drag has to travel this far sideways, and further sideways than up, before it is a swipe and not a scroll. */
 const LOCK_PX = 8;
-/** A release that would come to rest past this share of the card's width dismisses it. */
+/** A release that would come to rest past this share of the card's width does the action. */
 const FAR = 0.55;
 /** How far ahead a release's velocity is projected to find the rest position. */
 const PROJECT_MS = 140;
@@ -28,33 +30,55 @@ const SETTLE_MAX_MS = 320;
 /** A click this soon after a swipe is the finger lifting, not a tap. */
 const CLICK_GUARD_MS = 350;
 
-/** The tray behind a card: More always, Dismiss unless the card is still being checked. */
-export function trayHtml(row: Pick<FeedRow, "live">): string {
-  const more = `<button type="button" class="fd-tray-b" data-act="fd-more" tabindex="-1"><i class="ph ph-dots-three" aria-hidden="true"></i><span>More</span></button>`;
-  const dismiss = row.live ? "" : `<button type="button" class="fd-tray-b is-danger" data-act="fd-x" tabindex="-1"><i class="ph ph-x" aria-hidden="true"></i><span>${escapeHtml("Dismiss")}</span></button>`;
-  return `<div class="fd-tray" aria-hidden="true">${more}${dismiss}</div>`;
+/** `start` is the left edge, uncovered when the card moves right; `end` is the right edge, uncovered when it moves left. */
+export type Side = "start" | "end";
+/** How far each side's action reaches, in px: 0 where the card has no action on that side. */
+export interface Reach { start: number; end: number }
+export type Rest = "closed" | "open-start" | "open-end" | "commit-start" | "commit-end";
+
+/** The row beneath a card: Pin or Unpin on the left, Dismiss on the right. A card still being checked has no
+ *  Dismiss, and a legacy card (several messages folded into one) cannot be pinned. */
+export function trayHtml(row: Pick<FeedRow, "live" | "pinned" | "reason" | "sources">): string {
+  const canPin = !row.reason && !row.sources;
+  const pin = canPin
+    ? `<div class="fd-side is-start"><button type="button" class="fd-tray-b" data-act="fd-pin" tabindex="-1"><i class="ph ${row.pinned ? "ph-push-pin-slash" : "ph-push-pin"}" aria-hidden="true"></i><span>${row.pinned ? "Unpin" : "Pin"}</span></button></div>`
+    : "";
+  const dismiss = row.live ? "" : `<div class="fd-side is-end"><button type="button" class="fd-tray-b is-danger" data-act="fd-x" tabindex="-1"><i class="ph ph-x" aria-hidden="true"></i><span>${escapeHtml("Dismiss")}</span></button></div>`;
+  return `<div class="fd-tray" aria-hidden="true">${pin}${dismiss}</div>`;
 }
 
-/** Where a drag to `x` is drawn: dragging right of rest resists, and dragging left past the tray gives way
- *  more slowly, so the edge is felt but a long swipe can still reach the far edge. */
-export function rubberBand(x: number, tray: number, width: number): number {
-  if (x > 0) return x * 0.2;
-  if (x >= -tray) return x;
-  const past = -tray - x;
-  return Math.max(-width, -tray - past * 0.7);
+/** Where a drag to `x` is drawn: past the side's action the card gives way more slowly, so the edge is felt but a
+ *  long swipe can still reach the far edge; a side with no action only resists. */
+export function rubberBand(x: number, reach: Reach, width: number): number {
+  if (x === 0) return 0;
+  const sign = x > 0 ? 1 : -1;
+  const to = x > 0 ? reach.start : reach.end;
+  const m = Math.abs(x);
+  if (to <= 0) return sign * m * 0.2;
+  if (m <= to) return x;
+  return sign * Math.min(width, to + (m - to) * 0.7);
 }
 
-/** Where a release comes to rest: dismissed, the tray open, or closed. `velocity` is px per ms, negative leftwards. */
-export function restOf(x: number, velocity: number, tray: number, width: number, canDismiss: boolean): "dismiss" | "open" | "closed" {
+/** Where a release comes to rest: the action done, its button left open, or closed. `velocity` is px per ms,
+ *  negative leftwards. A side with no action (reach 0) always closes. */
+export function restOf(x: number, velocity: number, reach: Reach, width: number): Rest {
   const projected = x + velocity * PROJECT_MS;
-  if (canDismiss && projected < -width * FAR) return "dismiss";
-  return projected < -tray * 0.5 ? "open" : "closed";
+  const side: Side = projected > 0 ? "start" : "end";
+  const to = side === "start" ? reach.start : reach.end;
+  if (to <= 0) return "closed";
+  const m = Math.abs(projected);
+  if (m > width * FAR) return side === "start" ? "commit-start" : "commit-end";
+  if (m > to * 0.5) return side === "start" ? "open-start" : "open-end";
+  return "closed";
 }
 
 export interface SwipeHost {
   canDismiss(key: string): boolean;
+  canPin(key: string): boolean;
   /** The card was swiped away: it leaves toward the left, where the finger took it. */
   dismiss(key: string): void;
+  /** The card was swiped right all the way: it pins (or unpins) and the card settles back. */
+  pin(key: string): void;
 }
 
 interface Drag {
@@ -63,8 +87,7 @@ interface Drag {
   key: string;
   x0: number;
   y0: number;
-  /** Where the row was when the finger landed: 0, or the tray's width negated when the tray was open. */
-  base: number;
+  reach: Reach;
   locked: boolean;
   x: number;
   samples: { t: number; x: number }[];
@@ -82,7 +105,7 @@ export class FeedSwipe {
   private readonly onOutside = (e: PointerEvent): void => {
     const o = this.open;
     if (!o || !o.isConnected) return;
-    // A press on the menu the tray's More opened: the menu shuts the tray itself when it closes.
+    // A press on the menu: the menu shuts the tray itself when it closes.
     if (feedMenuOpen()) return;
     if (e.target instanceof Node && o.contains(e.target)) return;
     this.closeTray();
@@ -116,16 +139,20 @@ export class FeedSwipe {
     this.open = null;
   }
 
-  /** Slides the open tray shut. */
+  /** Slides the open card back over its action. */
   closeTray(): void {
     const item = this.open;
     this.open = null;
     if (item?.isConnected) this.settle(item, 0, 0);
   }
 
-  private trayOf(item: HTMLElement): number {
-    const tray = item.querySelector<HTMLElement>(":scope > .fd-tray");
-    return tray?.offsetWidth || (tray?.children.length ?? 0) * BUTTON_PX;
+  /** What each side offers on this card: the action's zone, or 0 where there is none (or the host refuses it). */
+  private reachOf(item: HTMLElement, key: string): Reach {
+    const zone = (side: Side): number => {
+      const b = item.querySelector<HTMLElement>(`:scope > .fd-tray > .fd-side.is-${side} > .fd-tray-b`);
+      return b ? b.offsetWidth || BUTTON_PX : 0;
+    };
+    return { start: this.host.canPin(key) ? zone("start") : 0, end: this.host.canDismiss(key) ? zone("end") : 0 };
   }
 
   private down(e: PointerEvent): void {
@@ -136,7 +163,7 @@ export class FeedSwipe {
     const item = row?.parentElement;
     if (!row || !item || item.classList.contains("is-leaving")) return;
     if (this.open && this.open !== item) this.closeTray();
-    // A press on a card whose tray is open only shuts the tray; it is not a tap on the card.
+    // A press on a card whose action is open only shuts it; it is not a tap on the card.
     if (this.open === item) {
       this.closeTray();
       this.guardUntil = performance.now() + CLICK_GUARD_MS;
@@ -144,9 +171,10 @@ export class FeedSwipe {
     }
     // Text being selected or typed in, and a card's own links, keep the finger.
     if (t.closest("input, textarea, [contenteditable], .fd-dcard, .fd-dlink, iframe")) return;
+    const key = item.dataset.fdItem ?? "";
     this.drag = {
-      id: e.pointerId, item, key: item.dataset.fdItem ?? "", x0: e.clientX, y0: e.clientY,
-      base: 0, locked: false, x: 0, samples: [{ t: e.timeStamp, x: e.clientX }],
+      id: e.pointerId, item, key, x0: e.clientX, y0: e.clientY,
+      reach: this.reachOf(item, key), locked: false, x: 0, samples: [{ t: e.timeStamp, x: e.clientX }],
     };
   }
 
@@ -167,7 +195,9 @@ export class FeedSwipe {
       d.item.classList.add("is-swiping", "is-swipe-on");
       try { (d.item.firstElementChild as HTMLElement | null)?.setPointerCapture?.(d.id); } catch { /* a pointer that is already gone */ }
     }
-    d.x = rubberBand(d.base + dx, this.trayOf(d.item), d.item.offsetWidth);
+    d.x = rubberBand(dx, d.reach, d.item.offsetWidth);
+    // Only the action of the side the card is moving toward shows beneath it.
+    if (d.x !== 0) d.item.dataset.fdSide = d.x > 0 ? "start" : "end";
     d.item.style.setProperty("--fd-sx", `${d.x}px`);
     d.samples.push({ t: e.timeStamp, x: e.clientX });
     while (d.samples.length > 2 && e.timeStamp - d.samples[0]!.t > WINDOW_MS) d.samples.shift();
@@ -185,15 +215,20 @@ export class FeedSwipe {
     const dt = last.t - first.t;
     // A cancel (the browser took the gesture for a scroll) has no velocity to hand on.
     const v = cancelled || dt <= 0 ? 0 : (last.x - first.x) / dt;
-    const tray = this.trayOf(d.item);
-    const rest = restOf(d.x, v, tray, d.item.offsetWidth, this.host.canDismiss(d.key));
-    if (rest === "dismiss") {
+    const rest = restOf(d.x, v, d.reach, d.item.offsetWidth);
+    if (rest === "commit-end") {
       d.item.classList.remove("is-swipe-on");
       this.host.dismiss(d.key);
       return;
     }
-    if (rest === "open") this.open = d.item;
-    this.settle(d.item, rest === "open" ? -tray : 0, v);
+    if (rest === "commit-start") {
+      // The card carries on in its place: the pin moves it in the list, and the row is back over its action by then.
+      this.settle(d.item, 0, v);
+      this.host.pin(d.key);
+      return;
+    }
+    if (rest !== "closed") this.open = d.item;
+    this.settle(d.item, rest === "open-start" ? d.reach.start : rest === "open-end" ? -d.reach.end : 0, v);
   }
 
   /** Slides the row to `to`, taking as long as the release's own speed suggests. */
@@ -205,12 +240,15 @@ export class FeedSwipe {
     item.classList.toggle("is-swiped", to !== 0);
     item.style.setProperty("--fd-sx", `${to}px`);
     if (to !== 0) return;
-    // Shut: the tray hides once the row is back over it.
+    // Shut: the action hides once the row is back over it.
     const hide = (): void => {
-      if (!item.classList.contains("is-swiped") && !item.classList.contains("is-swiping")) item.classList.remove("is-swipe-on", "is-settling");
+      if (!item.classList.contains("is-swiped") && !item.classList.contains("is-swiping")) {
+        item.classList.remove("is-swipe-on", "is-settling");
+        delete item.dataset.fdSide;
+      }
     };
     // Only the row's own slide ends the settle (a background fade bubbles a transitionend too).
-    item.addEventListener("transitionend", (e) => { if (e.propertyName === "translate") hide(); }, { once: true });
+    item.addEventListener("transitionend", (e) => { if (e.propertyName === "translate" && e.target === item.firstElementChild) hide(); }, { once: true });
     window.setTimeout(hide, ms + 60);
   }
 }

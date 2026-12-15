@@ -184,7 +184,7 @@ test.describe("Feed round 7 on a phone", () => {
   /** The phone reads its marks over /api/rpc: a small stateful daemon for them, layered over the harness's static answers. */
   async function phoneMarks(page: Page): Promise<{ calls: { method: string; params: Record<string, unknown> }[] }> {
     const calls: { method: string; params: Record<string, unknown> }[] = [];
-    const marks = { dismissed: {} as Record<string, number>, restored: {} as Record<string, number>, seen: {} as Record<string, number>, pinned: {}, muted: {}, gone: {} };
+    const marks = { dismissed: {} as Record<string, number>, restored: {} as Record<string, number>, seen: {} as Record<string, number>, pinned: {} as Record<string, number>, muted: {}, gone: {} };
     await page.route("**/api/rpc", async (route) => {
       const body = route.request().postDataJSON() as { method: string; params?: Record<string, unknown> };
       if (body.method === "feed_mark") {
@@ -194,6 +194,8 @@ test.describe("Feed round 7 on a phone", () => {
         if (state === "dismissed") keys.forEach((k) => { marks.dismissed[k] = Date.now(); });
         else if (state === "restored") keys.forEach((k) => { marks.restored[k] = Date.now(); delete marks.dismissed[k]; });
         else if (state === "seen") keys.forEach((k) => { marks.seen[k] = Date.now(); });
+        else if (state === "pinned") keys.forEach((k) => { marks.pinned[k] = Date.now(); });
+        else if (state === "unpinned") keys.forEach((k) => { delete marks.pinned[k]; });
         await route.fulfill({ json: { read: {}, threads: {}, questions: [], ...marks, recaps: [] } });
       } else if (body.method === "answers_state") {
         await route.fulfill({ json: { read: {}, threads: {}, questions: [], ...marks, recaps: [] } });
@@ -259,41 +261,139 @@ test.describe("Feed round 7 on a phone", () => {
 
   const card = (page: Page, text: string) => page.locator("#session-pane .cdash-left .fd-row", { has: page.locator(".fd-verdict", { hasText: text }) });
 
-  test("a slow swipe left opens the tray, the tray's More opens the menu inside the screen, a tap on the card shuts it", async ({ page }) => {
+  /** A finger that goes down and moves but stays on the glass: `release` lifts it. */
+  async function hold(page: Page, fromX: number, toX: number, y: number, steps = 12): Promise<{ release: () => Promise<void> }> {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: fromX, y }] });
+    for (let i = 1; i <= steps; i++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: Math.round(fromX + ((toX - fromX) * i) / steps), y }] });
+      await page.waitForTimeout(30);
+    }
+    return { release: () => cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }).then(() => undefined) };
+  }
+
+  /** What is drawn at a point of the page: the layer a finger would land on. */
+  const topAt = (page: Page, x: number, y: number) => page.evaluate(([px, py]) => {
+    const el = document.elementFromPoint(px!, py!);
+    return { row: !!el?.closest(".fd-row"), tray: !!el?.closest(".fd-tray"), act: el?.closest<HTMLElement>("[data-act]")?.dataset.act ?? null };
+  }, [x, y]);
+
+  test("a swipe uncovers one action per side under the card: Dismiss on the right edge going left, Pin on the left edge going right", async ({ page }) => {
     await openPhone(page);
     const row = card(page, "Trello is in");
     await expect(row).toBeInViewport();
     const item = row.locator("xpath=..");
+    const tray = item.locator(":scope > .fd-tray");
     const box = (await row.boundingBox())!;
     const y = Math.round(box.y + box.height / 2);
-    await drag(page, Math.round(box.x + box.width * 0.8), Math.round(box.x + box.width * 0.8) - 90, y, 12, 30);
+    const startX = Math.round(box.x + box.width * 0.5);
+    // At rest no action is drawn at all, and one action per side is all the tray ever holds.
+    await expect(tray).toBeHidden();
+    await expect(tray.locator(".fd-tray-b")).toHaveCount(2);
+    await expect(tray.locator(".is-start .fd-tray-b")).toHaveText("Pin");
+    await expect(tray.locator(".is-end .fd-tray-b")).toHaveText("Dismiss");
+    await expect(page.locator("#session-pane .cdash-left .fd-tray [data-act='fd-more']")).toHaveCount(0);
+
+    // 25% to the left, held: the card is over the row beneath, and only Dismiss shows, in the strip the card left.
+    const quarter = Math.round(box.width * 0.25);
+    const left = await hold(page, startX, startX - quarter, y);
+    await expect(item).toHaveClass(/is-swiping/);
+    await expect(tray.locator(".is-end")).toBeVisible();
+    await expect(tray.locator(".is-start")).toBeHidden();
+    const moved = (await row.boundingBox())!;
+    expect(Math.round(box.x - moved.x)).toBeGreaterThan(quarter - 12);
+    // Nothing is painted above the card: its own point is the card, the freed strip is the action.
+    expect(await topAt(page, startX - 40, y)).toMatchObject({ row: true, tray: false });
+    expect(await topAt(page, Math.round(box.x + box.width - 12), y)).toMatchObject({ tray: true, act: "fd-x" });
+    expect(await row.evaluate((el) => getComputedStyle(el).zIndex)).toBe("1");
+    expect(await tray.evaluate((el) => getComputedStyle(el).zIndex)).toBe("0");
+    await capture(page, "feed-swipe-left-25-phone");
+    await left.release();
     await expect(item).toHaveClass(/is-swiped/);
     await animationsDone(item);
-    const moved = (await row.boundingBox())!;
-    expect(moved.x).toBeLessThan(box.x - 40);
-    await capture(page, "feed-r7-swipe-tray-phone");
+    // Short of the far edge it rests open on exactly the button's width.
+    const open = (await row.boundingBox())!;
+    expect(Math.round(box.x - open.x)).toBe(76);
+    await capture(page, "feed-swipe-left-open-phone");
     // The page behind did not scroll sideways: the card took the gesture.
     expect(await page.locator("#session-pane .cdp-scroller").evaluate((el) => Math.round((el.scrollLeft / el.clientWidth) * 100) / 100)).toBe(0);
-
-    await finger(page, item.locator(".fd-tray-b", { hasText: "More" }));
-    await expect(menu(page)).toBeVisible();
-    await menuInside(page);
-    await animationsDone(menu(page));
-    await capture(page, "feed-r7-menu-phone");
-    await page.keyboard.press("Escape");
-    await expect(menu(page)).toHaveCount(0);
-    // Closing the menu that the tray's More opened shuts the tray too.
-    await expect(item).not.toHaveClass(/is-swiped/);
-    // A press on a card whose tray is open only shuts the tray; it does not open the card.
-    // The tray's settle back is a transition: measure the card once it came to rest.
-    await animationsDone(item);
-    const again = (await row.boundingBox())!;
-    await drag(page, Math.round(again.x + again.width * 0.8), Math.round(again.x + again.width * 0.8) - 90, y, 12, 30);
-    await expect(item).toHaveClass(/is-swiped/);
-    // The row sits 66px to the left of its place, so a point well inside it is on screen.
-    await finger(page, row, { x: 160, y: 10 }, false);
+    // A press on a card whose action is open only shuts it; it does not open the card.
+    await finger(page, row, { x: 120, y: 10 }, false);
     await expect(item).not.toHaveClass(/is-swiped/);
     await expect(row).not.toHaveClass(/is-open/);
+    await animationsDone(item);
+    await expect(tray).toBeHidden();
+
+    // 60% to the right, held: Pin shows on the left edge, Dismiss stays away, and the button is centred in the strip.
+    const start2 = Math.round(box.x + box.width * 0.2);
+    const right = await hold(page, start2, start2 + Math.round(box.width * 0.6), y, 16);
+    await expect(tray.locator(".is-start")).toBeVisible();
+    await expect(tray.locator(".is-end")).toBeHidden();
+    const slid = (await row.boundingBox())!;
+    expect(slid.x - box.x).toBeGreaterThan(box.width * 0.3);
+    expect(await topAt(page, Math.round(box.x + 10), y)).toMatchObject({ tray: true });
+    expect(await topAt(page, Math.round(slid.x + 60), y)).toMatchObject({ row: true, tray: false });
+    const pin = (await tray.locator(".is-start .fd-tray-b").boundingBox())!;
+    const strip = slid.x - box.x;
+    // Centred in what the card uncovered, and what a finger lands on there is the Pin button.
+    expect(Math.abs(pin.x + pin.width / 2 - (box.x + strip / 2))).toBeLessThan(3);
+    expect(await topAt(page, Math.round(pin.x + pin.width / 2), y)).toMatchObject({ tray: true, act: "fd-pin" });
+    await capture(page, "feed-swipe-right-60-phone");
+    await right.release();
+    await page.waitForTimeout(70);
+    await capture(page, "feed-swipe-right-released-phone");
+    // Past the far edge the pin is done, and the card comes back over its row.
+    await expect(row.locator(".fd-pin")).toBeVisible();
+    await animationsDone(item);
+    expect(Math.abs((await row.boundingBox())!.x - box.x)).toBeLessThan(2);
+    await expect(tray.locator(".is-start .fd-tray-b")).toHaveText("Unpin");
+    expect(phone.calls.some((c) => c.params.state === "pinned")).toBe(true);
+  });
+
+
+  test("the other swipe states: 60% left, 25% right, open on the left edge, and released past the far edge either way", async ({ page }) => {
+    await openPhone(page);
+    const row = card(page, "Trello is in");
+    const item = row.locator("xpath=..");
+    const tray = item.locator(":scope > .fd-tray");
+    const box = (await row.boundingBox())!;
+    const y = Math.round(box.y + box.height / 2);
+
+    const left60 = await hold(page, Math.round(box.x + box.width * 0.9), Math.round(box.x + box.width * 0.9 - box.width * 0.6), y, 16);
+    await expect(tray.locator(".is-end")).toBeVisible();
+    await expect(tray.locator(".is-start")).toBeHidden();
+    const moved = (await row.boundingBox())!;
+    const dismiss = (await tray.locator(".is-end .fd-tray-b").boundingBox())!;
+    // The button sits in the middle of the strip the card uncovered on the right.
+    const stripMid = (moved.x + moved.width + box.x + box.width) / 2;
+    expect(Math.abs(dismiss.x + dismiss.width / 2 - stripMid)).toBeLessThan(3);
+    expect(await topAt(page, Math.round(dismiss.x + dismiss.width / 2), y)).toMatchObject({ tray: true, act: "fd-x" });
+    await capture(page, "feed-swipe-left-60-phone");
+    // Let go past the far edge: the card leaves toward the left and the dismiss is written.
+    await left60.release();
+    await page.waitForTimeout(90);
+    await capture(page, "feed-swipe-left-released-phone");
+    await expect(card(page, "Trello is in")).toHaveCount(0);
+    expect(phone.calls.some((c) => c.params.state === "dismissed")).toBe(true);
+
+    // Another card, to the right: 25% held, then released short of the far edge so Pin stays open under it.
+    const other = card(page, "Add the Trello key");
+    const oitem = other.locator("xpath=..");
+    const obox = (await other.boundingBox())!;
+    const oy = Math.round(obox.y + obox.height / 2);
+    const right25 = await hold(page, Math.round(obox.x + obox.width * 0.2), Math.round(obox.x + obox.width * 0.2 + obox.width * 0.25), oy);
+    await expect(oitem.locator(".fd-tray .is-start")).toBeVisible();
+    await expect(oitem.locator(".fd-tray .is-end")).toBeHidden();
+    await capture(page, "feed-swipe-right-25-phone");
+    await right25.release();
+    await expect(oitem).toHaveClass(/is-swiped/);
+    await animationsDone(oitem);
+    expect(Math.round((await other.boundingBox())!.x - obox.x)).toBe(76);
+    await capture(page, "feed-swipe-right-open-phone");
+    // Tapping the Pin under the card pins it and the card slides back.
+    await finger(page, oitem.locator(".fd-tray-b[data-act='fd-pin']"));
+    await expect(oitem).not.toHaveClass(/is-swiped/);
+    expect(phone.calls.some((c) => c.params.state === "pinned")).toBe(true);
   });
 
   test("a long swipe dismisses the card toward the left, and a mostly vertical drag still scrolls", async ({ page }) => {

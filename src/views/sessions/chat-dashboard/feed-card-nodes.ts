@@ -1,7 +1,6 @@
 // The Feed list's nodes: building a row, patching new markup into the same node, and the exit an item plays where it
 // stands before it leaves the DOM (how it moves is feed-motion.ts). FeedCard decides which items exist; this only touches nodes.
 
-import { rebindFeedMenuAnchor } from "./feed-menu";
 import { syncSteps } from "./feed-checklist";
 import { exitItem, reviveItem } from "./feed-motion";
 
@@ -72,7 +71,6 @@ export class FeedNodes {
       row.prepend(...around.slice(0, at));
       row.append(...around.slice(at + 1));
     } else row.replaceChildren(...Array.from(next.childNodes));
-    rebindFeedMenuAnchor(el);
   }
 
   /** The drawn item for a key, not one already on its way out. A key is an id, so it is compared, never put in a selector. */

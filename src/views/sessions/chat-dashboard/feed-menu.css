@@ -89,8 +89,10 @@
   }
 }
 
-/* ---- The swipe (feed-swipe.ts). The tray lies behind the row, on the item's right; the row moves by
-   --fd-sx as a `translate`, so the leave animation's own transform stays free. ---- */
+/* ---- The swipe (feed-swipe.ts). The tray is a static row the size of the item, lying UNDER the card; the card
+   moves over it by --fd-sx as a `translate` (so the leave animation's own transform stays free) and uncovers one
+   action per side: Pin on the left edge, Dismiss on the right. The card is raised over the tray (z-index below),
+   or the tray, a later positioned sibling, would paint on top of it. ---- */
 .fd-item {
   position: relative;
 }
@@ -117,15 +119,46 @@
     touch-action: pan-y;
   }
 }
+.fd-item.is-swipe-on > .fd-row {
+  position: relative;
+  z-index: 1;
+}
+/* The card is opaque while it is held: a faded (seen, resolved) card would show the action through itself. */
+.fd-item.is-swipe-on > .fd-row[data-fd-key] {
+  opacity: 1;
+}
 .fd-tray {
+  --fd-zone: 76px;
   position: absolute;
-  inset: 0 0 0 auto;
-  display: flex;
+  inset: 0;
+  z-index: 0;
   visibility: hidden;
-  border-radius: 0 10px 10px 0;
+  border-radius: 10px;
   overflow: hidden;
 }
 .fd-item.is-swipe-on > .fd-tray {
+  visibility: visible;
+}
+/* Each side is a full-width coloured layer with its one button at the edge; only the side the card moves toward shows. */
+.fd-side {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  visibility: hidden;
+}
+.fd-side.is-start {
+  justify-content: flex-start;
+  background: color-mix(in srgb, var(--fd-pin, #f472b6) 85%, var(--color-surface));
+  color: #fff;
+}
+.fd-side.is-end {
+  justify-content: flex-end;
+  background: color-mix(in srgb, var(--color-danger) 85%, var(--color-surface));
+  color: #fff;
+}
+/* Gated on is-swipe-on too: a side's own `visible` would beat the hidden tray around it (a card swiped away leaves no slab behind). */
+.fd-item.is-swipe-on[data-fd-side="start"] > .fd-tray > .fd-side.is-start,
+.fd-item.is-swipe-on[data-fd-side="end"] > .fd-tray > .fd-side.is-end {
   visibility: visible;
 }
 .fd-tray-b {
@@ -134,22 +167,28 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  width: 66px;
+  width: var(--fd-zone);
   padding: 0;
   border: 0;
-  background: var(--color-surface);
-  color: var(--color-text);
+  background: transparent;
+  color: inherit;
   font: inherit;
   font-size: 11px;
   cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease), filter var(--motion-fast) var(--motion-ease);
+  transition: filter var(--motion-fast) var(--motion-ease);
+}
+/* Past its zone the card keeps uncovering colour: the button stays centred in what is uncovered, and a release follows the card's own settle. */
+.is-start > .fd-tray-b {
+  translate: calc((max(var(--fd-sx, 0px), var(--fd-zone)) - var(--fd-zone)) / 2) 0;
+}
+.is-end > .fd-tray-b {
+  translate: calc((min(var(--fd-sx, 0px), calc(0px - var(--fd-zone))) + var(--fd-zone)) / 2) 0;
+}
+.fd-item.is-settling .fd-tray-b {
+  transition: translate var(--fd-settle, 220ms) cubic-bezier(0.22, 1, 0.36, 1), filter var(--motion-fast) var(--motion-ease);
 }
 .fd-tray-b .ph {
   font-size: 18px;
-}
-.fd-tray-b.is-danger {
-  background: color-mix(in srgb, var(--color-danger) 85%, var(--color-surface));
-  color: #fff;
 }
 .fd-tray-b:active {
   filter: brightness(0.9);
@@ -163,7 +202,8 @@
 @media (prefers-reduced-motion: reduce) {
   .fd-menu,
   .fd-menu-item,
-  .fd-item.is-settling > .fd-row {
+  .fd-item.is-settling > .fd-row,
+  .fd-item.is-settling .fd-tray-b {
     transition-duration: 0.01ms;
   }
 }

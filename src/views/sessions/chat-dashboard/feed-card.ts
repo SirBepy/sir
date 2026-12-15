@@ -268,13 +268,10 @@ export class FeedCard {
     if (!row || row.reason || !this.nodes.item(key)) return;
     // The press that closed this anchor's menu ends in this click: it is not a second open.
     if (closedByPressOn(anchor)) return;
-    const inTray = !!anchor.closest(".fd-tray");
     openFeedMenu({
       anchor, fromKeyboard, at,
       items: feedMenuItems(row),
       restore: () => this.nodes.item(key)?.querySelector<HTMLElement>("[data-fd-key]") ?? anchor,
-      // A Dismiss from the tray's menu carries the row on to the left, so the tray is left open for it to leave from.
-      afterClose: (picked) => { if (inTray) { if (picked === "dismiss") this.swipe?.forget(); else this.swipe?.closeTray(); } },
       pick: (id) => this.pickMenu(id, key, fromKeyboard),
     });
   }
@@ -325,7 +322,9 @@ export class FeedCard {
     this.rail.attach(host, this.listEl!);
     this.swipe = new FeedSwipe(host, {
       canDismiss: (key) => { const r = this.rows.get(key); return !!r && !r.live && !r.reason; },
+      canPin: (key) => { const r = this.rows.get(key); return !!r && !r.reason && !r.sources; },
       dismiss: (key) => this.dismiss([key], "swipe-left"),
+      pin: (key) => this.clearing.togglePin(key),
     });
   }
 
@@ -621,11 +620,11 @@ export class FeedCard {
       return;
     }
     if (t.closest(".fd-dcard") && !act) return;
-    // A tap anywhere on a card but its x and the tray's More counts as seen: the x clears the card, and the menu is a place to act, not to read.
-    if (row && act?.dataset.act !== "fd-x" && act?.dataset.act !== "fd-more") this.store.markSeen(key);
+    // A tap anywhere on a card but its x counts as seen: the x clears the card. The tray's Pin is a place to act, not to read (it sits outside the row).
+    if (row && act?.dataset.act !== "fd-x") this.store.markSeen(key);
     if (act) {
       e.stopPropagation();
-      this.act(act.dataset.act!, act, key, e.detail === 0);
+      this.act(act.dataset.act!, act, key);
       return;
     }
     // A preview row is cleared once Joe opens it; the dashboard's own handler opens the panel as the click bubbles on.
@@ -636,7 +635,7 @@ export class FeedCard {
     this.toggleOpen(key);
   };
 
-  private act(name: string, el: HTMLElement, key: string, fromKeyboard: boolean): void {
+  private act(name: string, el: HTMLElement, key: string): void {
     switch (name) {
       case "fd-x":
         if (el.closest(".fd-tray")) {
@@ -645,7 +644,11 @@ export class FeedCard {
           this.dismiss([key], "swipe-left");
         } else this.dismiss([key]);
         break;
-      case "fd-more": this.openMenu(key, el, fromKeyboard); break;
+      case "fd-pin":
+        // The tray's Pin: the card slides back over it, and the pin moves the card.
+        this.swipe?.closeTray();
+        this.clearing.togglePin(key);
+        break;
       case "fd-tick": this.clearing.tick(key, el.dataset.step ?? "", el); break;
       case "fd-reply": this.replyTo(key); break;
       case "fd-all": this.clearing.clearAll(); break;

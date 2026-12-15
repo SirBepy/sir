@@ -1,6 +1,6 @@
 // The menu of a Feed card (PLAN-topic-cards.md round 7, frame v12-menu.png): Reply, Pin to top, Mute this
 // topic and Dismiss. It opens where a right click (or a long press) landed, under the card for the context-menu
-// key, or under the swipe tray's More; position-dropdown.ts keeps it on screen from every anchor. It closes on a
+// key; position-dropdown.ts keeps it on screen from every anchor. It closes on a
 // pick, an outside press, a scroll or Escape. The card decides what each pick does; this file only draws and places the menu.
 
 import { escapeHtml } from "../../../shared/escape-html";
@@ -42,13 +42,8 @@ const CLOSE_MS = 120;
 interface Open {
   menu: HTMLElement;
   anchor: HTMLElement;
-  inTray: boolean;
   /** Where focus goes back to when the menu closes without a pick moving it elsewhere. */
   restore: () => HTMLElement | null;
-  /** `picked` is the item that closed it, if one did. */
-  afterClose: (picked?: FeedMenuId) => void;
-  /** The card the anchor sits in: a re-draw swaps the anchor's node for a new one, found again by this. */
-  item: HTMLElement | null;
 }
 
 let active: Open | null = null;
@@ -79,7 +74,7 @@ export function feedMenuOpen(): boolean {
   return active !== null;
 }
 
-export function closeFeedMenu(opts: { focus?: boolean; picked?: FeedMenuId } = {}): void {
+export function closeFeedMenu(opts: { focus?: boolean } = {}): void {
   const open = active;
   if (!open) return;
   active = null;
@@ -91,18 +86,6 @@ export function closeFeedMenu(opts: { focus?: boolean; picked?: FeedMenuId } = {
   open.menu.addEventListener("transitionend", gone, { once: true });
   window.setTimeout(gone, CLOSE_MS + 80);
   if (opts.focus) open.restore()?.focus({ preventScroll: true });
-  open.afterClose(opts.picked);
-}
-
-/** A re-draw of the card replaces the tray's More the menu hangs from; the menu follows it to its new node, so the
- *  press that toggles it still lands on its anchor. */
-export function rebindFeedMenuAnchor(item: HTMLElement): void {
-  const open = active;
-  if (!open || !open.inTray || open.anchor.isConnected || open.item !== item) return;
-  const next = item.querySelector<HTMLElement>(".fd-tray [data-act='fd-more']");
-  if (!next) return;
-  open.anchor = next;
-  next.setAttribute("aria-expanded", "true");
 }
 
 export interface FeedMenuOpts {
@@ -115,7 +98,6 @@ export interface FeedMenuOpts {
   at?: { x: number; y: number };
   /** The element focus returns to on Escape or a pick that leaves the card standing. */
   restore?: () => HTMLElement | null;
-  afterClose?: (picked?: FeedMenuId) => void;
 }
 
 /** Opens the menu under `anchor`. One at a time: a second open closes the first. */
@@ -129,7 +111,7 @@ export function openFeedMenu(o: FeedMenuOpts): HTMLElement {
   menu.innerHTML = feedMenuHtml(o.items);
   document.body.appendChild(menu);
   if (o.anchor.matches("button")) o.anchor.setAttribute("aria-expanded", "true");
-  active = { menu, anchor: o.anchor, inTray: !!o.anchor.closest(".fd-tray"), item: o.anchor.closest<HTMLElement>(".fd-item"), restore: o.restore ?? (() => o.anchor), afterClose: o.afterClose ?? (() => {}) };
+  active = { menu, anchor: o.anchor, restore: o.restore ?? (() => o.anchor) };
   if (o.at) {
     // A zero-size box at the pointer: the menu's top-left corner lands there and flips or shifts to stay on screen.
     const spot = { getBoundingClientRect: () => new DOMRect(o.at!.x, o.at!.y, 0, 0) } as HTMLElement;
@@ -143,7 +125,7 @@ export function openFeedMenu(o: FeedMenuOpts): HTMLElement {
     if (!item) return;
     e.stopPropagation();
     const id = item.dataset.id as FeedMenuId;
-    closeFeedMenu({ picked: id });
+    closeFeedMenu();
     o.pick(id);
   });
   (o.fromKeyboard ? menu.querySelector<HTMLElement>(".fd-menu-item") : menu)?.focus({ preventScroll: true });

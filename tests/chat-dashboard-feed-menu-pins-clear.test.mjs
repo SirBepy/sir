@@ -16,9 +16,9 @@ const { setAnswersApi } = await import("../src/views/sessions/chat-dashboard/ans
 const { setFeedApi } = await import("../src/views/sessions/chat-dashboard/feed-api.ts");
 const { emptyStore } = await import("../src/shared/chat/dashboard/answers-model.ts");
 const { setChatMenuOpener } = await import("../src/shared/chat/chat-menu-target.ts");
-const { feedMenuItems, closeFeedMenu, rebindFeedMenuAnchor } = await import("../src/views/sessions/chat-dashboard/feed-menu.ts");
+const { feedMenuItems, closeFeedMenu } =await import("../src/views/sessions/chat-dashboard/feed-menu.ts");
 const { clearableCards, clearedText, newBatchId } = await import("../src/views/sessions/chat-dashboard/feed-clear-all.ts");
-const { restOf, rubberBand } = await import("../src/views/sessions/chat-dashboard/feed-swipe.ts");
+const { restOf, rubberBand, trayHtml } =await import("../src/views/sessions/chat-dashboard/feed-swipe.ts");
 const { daysShown } = await import("../src/views/sessions/chat-dashboard/feed-pins.ts");
 
 Element.prototype.scrollIntoView ??= () => {};
@@ -236,23 +236,22 @@ describe("the card menu", () => {
     expect(openMenu()).not.toBeNull();
   });
 
-  it("follows the swipe tray's More to its new node when the card is re-drawn under an open menu", async () => {
+  it("draws one action under each side of a card's swipe, never two on a side, and no More button", async () => {
+    const pane = await threeCards();
+    const tray = card(pane, "a1").parentElement.querySelector(":scope > .fd-tray");
+    expect(tray.querySelectorAll(".fd-side.is-start > .fd-tray-b")).toHaveLength(1);
+    expect(tray.querySelectorAll(".fd-side.is-end > .fd-tray-b")).toHaveLength(1);
+    expect(tray.querySelectorAll(".fd-tray-b")).toHaveLength(2);
+    expect(tray.querySelector("[data-act='fd-more']")).toBeNull();
+    expect(tray.querySelector(".is-start > [data-act='fd-pin']").textContent).toBe("Pin");
+    expect(tray.querySelector(".is-end > [data-act='fd-x']").textContent).toBe("Dismiss");
+  });
+
+  it("the tray's Pin pins the card and the card's tray then offers Unpin", async () => {
     const pane = await threeCards();
     const item = card(pane, "a1").parentElement;
-    const old = item.querySelector(".fd-tray [data-act='fd-more']");
-    old.click();
-    expect(openMenu()).not.toBeNull();
-    // A re-draw swaps the tray's button for a new node.
-    const fresh = old.cloneNode(true);
-    fresh.setAttribute("aria-expanded", "false");
-    old.replaceWith(fresh);
-    rebindFeedMenuAnchor(item);
-    expect(fresh.getAttribute("aria-expanded")).toBe("true");
-    // A press on the new More is the toggle that closes the menu, and the click after it does not reopen it.
-    fresh.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    expect(openMenu()).toBeNull();
-    fresh.click();
-    expect(openMenu()).toBeNull();
+    item.querySelector(".fd-tray [data-act='fd-pin']").click();
+    await vi.waitFor(() => expect(card(pane, "a1").parentElement.querySelector(".fd-tray [data-act='fd-pin']").textContent).toBe("Unpin"));
   });
 
   it("closes on a scroll that moves its card, not on one elsewhere in the page, and on Tab with focus on the card", async () => {
@@ -384,20 +383,47 @@ describe("Clear all", () => {
 });
 
 describe("the swipe", () => {
-  it("rests open past half the tray, dismisses past the far edge or with speed, and snaps shut otherwise", () => {
-    expect(restOf(-20, 0, 132, 400, true)).toBe("closed");
-    expect(restOf(-80, 0, 132, 400, true)).toBe("open");
-    expect(restOf(-250, 0, 132, 400, true)).toBe("dismiss");
-    // A flick: the release's speed carries it past the edge.
-    expect(restOf(-120, -1.5, 132, 400, true)).toBe("dismiss");
-    // A card that cannot be dismissed only opens the tray.
-    expect(restOf(-300, -2, 132, 400, false)).toBe("open");
+  const both = { start: 76, end: 76 };
+
+  it("each side opens its own action past half its button, does it past the far edge or with speed, and snaps shut otherwise", () => {
+    expect(restOf(-20, 0, both, 400)).toBe("closed");
+    expect(restOf(-50, 0, both, 400)).toBe("open-end");
+    expect(restOf(-250, 0, both, 400)).toBe("commit-end");
+    expect(restOf(20, 0, both, 400)).toBe("closed");
+    expect(restOf(50, 0, both, 400)).toBe("open-start");
+    expect(restOf(250, 0, both, 400)).toBe("commit-start");
+    // A flick: the release's speed carries it past the edge, whichever way it goes.
+    expect(restOf(-120, -1.5, both, 400)).toBe("commit-end");
+    expect(restOf(120, 1.5, both, 400)).toBe("commit-start");
   });
 
-  it("resists a drag to the right and gives way slowly past the tray", () => {
-    expect(rubberBand(50, 132, 400)).toBeLessThan(50);
-    expect(rubberBand(-60, 132, 400)).toBe(-60);
-    expect(rubberBand(-232, 132, 400)).toBeGreaterThan(-232);
-    expect(rubberBand(-232, 132, 400)).toBeLessThan(-132);
+  it("a side with no action closes however far or fast the card was dragged", () => {
+    // A card still being checked has no Dismiss.
+    expect(restOf(-300, -2, { start: 76, end: 0 }, 400)).toBe("closed");
+    expect(restOf(300, 2, { start: 0, end: 76 }, 400)).toBe("closed");
+  });
+
+  it("gives way slowly past an action, follows the finger inside it, and only resists a side with none", () => {
+    expect(rubberBand(60, both, 400)).toBe(60);
+    expect(rubberBand(-60, both, 400)).toBe(-60);
+    expect(rubberBand(232, both, 400)).toBeGreaterThan(76);
+    expect(rubberBand(232, both, 400)).toBeLessThan(232);
+    expect(rubberBand(-232, both, 400)).toBeLessThan(-76);
+    expect(rubberBand(-232, both, 400)).toBeGreaterThan(-232);
+    // Never further than the card's own width.
+    expect(rubberBand(-5000, both, 400)).toBe(-400);
+    expect(rubberBand(-50, { start: 76, end: 0 }, 400)).toBeGreaterThan(-50);
+    expect(rubberBand(-50, { start: 76, end: 0 }, 400)).toBeLessThan(0);
+  });
+
+  it("the tray holds at most one button per side, and none for a side the card cannot use", () => {
+    const html = (row) => { const d = document.createElement("div"); d.innerHTML = trayHtml(row); return d; };
+    const full = html({ live: false, pinned: false, reason: null });
+    expect(full.querySelectorAll(".fd-side.is-start .fd-tray-b")).toHaveLength(1);
+    expect(full.querySelectorAll(".fd-side.is-end .fd-tray-b")).toHaveLength(1);
+    expect(html({ live: false, pinned: true, reason: null }).querySelector(".is-start").textContent).toBe("Unpin");
+    // Still being checked: no Dismiss. A folded legacy card: no Pin.
+    expect(html({ live: true, pinned: false, reason: null }).querySelector(".is-end")).toBeNull();
+    expect(html({ live: false, pinned: false, reason: null, sources: [] }).querySelector(".is-start")).toBeNull();
   });
 });
