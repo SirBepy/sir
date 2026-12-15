@@ -124,6 +124,72 @@ describe("History lines", () => {
     expect(host.querySelector('.fd-item:not(.is-leaving) [data-act="hl-more"]')).toBeNull();
   });
 
+  it("draws ten lines first and loads ten more as a scroll brings the end of the list into reach, until none are left", () => {
+    expect(HISTORY_PAGE).toBe(10);
+    vi.useFakeTimers();
+    // Where the "Show more" row stands in the window; the column is the window here (no scrolling ancestor).
+    let buttonTop = 5000;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function () {
+      const top = this.dataset?.act === "hl-more" ? buttonTop : 0;
+      return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON() {} };
+    });
+    try {
+      const many = Array.from({ length: 25 }, (_, i) => row(`k${i}`, { at: NOW - i * 1000, order: i }));
+      history.update(many, true, NOW);
+      expect(lines()).toHaveLength(10);
+      // A scroll while the row is far below changes nothing.
+      document.dispatchEvent(new Event("scroll"));
+      expect(lines()).toHaveLength(10);
+      const first = lines()[0];
+      // The row is already in reach when drawn (a tall column): no page loads on its own, the button is the way.
+      buttonTop = window.innerHeight;
+      expect(lines()).toHaveLength(10);
+      expect(host.querySelector('[data-act="hl-more"]').textContent).toBe("Show 10 more");
+      document.dispatchEvent(new Event("scroll"));
+      expect(lines()).toHaveLength(20);
+      expect(lines()[0]).toBe(first);
+      // While the new lines grow in, their height says nothing about where the end is: scrolls wait.
+      document.dispatchEvent(new Event("scroll"));
+      expect(lines()).toHaveLength(20);
+      // Once settled, a button still in reach loads the next page by itself, and the end is a quiet line.
+      vi.advanceTimersByTime(400);
+      expect(lines()).toHaveLength(25);
+      expect(host.querySelector('.fd-item:not(.is-leaving) [data-act="hl-more"]')).toBeNull();
+      expect(host.querySelector(".fd-hl-hint")).not.toBeNull();
+      // No listener is left once nothing more is to load.
+      document.dispatchEvent(new Event("scroll"));
+      vi.advanceTimersByTime(400);
+      expect(lines()).toHaveLength(25);
+    } finally {
+      rect.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops listening to the scroll once it is disposed", () => {
+    vi.useFakeTimers();
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function () {
+      const top = this.dataset?.act === "hl-more" ? 0 : 0;
+      return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON() {} };
+    });
+    try {
+      history.update(Array.from({ length: 25 }, (_, i) => row(`k${i}`, { at: NOW - i * 1000, order: i })), true, NOW);
+      history.dispose();
+      document.dispatchEvent(new Event("scroll"));
+      expect(lines()).toHaveLength(10);
+    } finally {
+      rect.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the button as a way on whatever the column does", () => {
+    const many = Array.from({ length: 12 }, (_, i) => row(`k${i}`, { at: NOW - i * 1000, order: i }));
+    history.update(many, true, NOW);
+    expect(lines()).toHaveLength(10);
+    expect(host.querySelector('[data-act="hl-more"]').textContent).toBe("Show 2 more");
+  });
+
   it("groups lines under day dividers only when they span days, and says so when empty", () => {
     history.update([], true, NOW);
     expect(host.textContent).toContain("Nothing cleared yet.");

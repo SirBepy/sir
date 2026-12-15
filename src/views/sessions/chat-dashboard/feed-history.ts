@@ -19,8 +19,15 @@ import { kindIcon, kindWord } from "./feed-card-anatomy";
 import { applyFilter, type HistoryFilter } from "../../../shared/chat/dashboard/history-filter";
 import { HistoryFilterBar } from "./feed-history-filter";
 import { enterItem, exitItem } from "./feed-motion";
+import { scrollerOf } from "./feed-tabs";
 import { linkDetails, plainOf, replyPictureHtml, rowBody, rowVerdict } from "./feed-html";
 import "./feed-history.css";
+
+/** How far short of the column's bottom edge the "Show more" row may stand and still load the next page. */
+const HISTORY_REACH_PX = 120;
+/** The entrance of new lines (feed-motion.ts ENTER_LAG_MS + ENTER_MS) plus a frame: until then their height is still
+ *  growing, so the button's place says nothing yet. */
+const HISTORY_SETTLE_MS = 330;
 
 export interface HistoryDeps {
   /** Puts a topic back in the Feed (the `restored` marks of every message it holds). */
@@ -122,6 +129,10 @@ export class FeedHistory {
     this.draw();
   });
 
+  /** True while the scroll listener that loads the next page is on the document. */
+  private watching = false;
+  private settleTimer = 0;
+
   constructor(readonly el: HTMLElement, private readonly deps: HistoryDeps) {
     el.prepend(this.bar.el);
     el.addEventListener("click", this.onClick);
@@ -131,6 +142,7 @@ export class FeedHistory {
   dispose(): void {
     this.el.removeEventListener("click", this.onClick);
     this.el.removeEventListener("keydown", this.onKey);
+    this.unwatch();
   }
 
   /** Another chat: nothing of the last one's lines, open state or pages may carry over. */
@@ -142,6 +154,7 @@ export class FeedHistory {
     this.pages = 1;
     this.drawnOnce = false;
     this.bar.reset();
+    this.unwatch();
     this.el.replaceChildren(this.bar.el);
   }
 
@@ -187,6 +200,57 @@ export class FeedHistory {
     for (const k of [...this.htmls.keys()]) if (!keep.has(k)) this.htmls.delete(k);
     for (const el of entering) enterItem(el, "above");
     this.drawnOnce = true;
+    this.watchMore();
+  }
+
+  /** Listens to every scroll in the page (scroll does not bubble, so in the capture phase) while a "Show more" row
+   *  stands: whichever ancestor of the Feed scrolls, reaching the row's end loads the next page. A page already short
+   *  of the column's edge when drawn is not loaded on its own (the first paint stays ten lines); the button is the way
+   *  on there, and a scroll is the other. */
+  private watchMore(): void {
+    this.unwatch();
+    if (!this.visible || !this.moreButton()) return;
+    document.addEventListener("scroll", this.onScroll, { capture: true, passive: true });
+    this.watching = true;
+  }
+
+  private unwatch(): void {
+    if (this.watching) document.removeEventListener("scroll", this.onScroll, { capture: true });
+    this.watching = false;
+    if (this.settleTimer) window.clearTimeout(this.settleTimer);
+    this.settleTimer = 0;
+  }
+
+  private moreButton(): HTMLElement | null {
+    return this.item("hist-more")?.querySelector<HTMLElement>('[data-act="hl-more"]') ?? null;
+  }
+
+  private readonly onScroll = (e: Event): void => {
+    if (this.settleTimer) return;
+    const t = e.target;
+    // A scroll that is not the Feed's own column (a code block, another pane) says nothing about this list's end.
+    if (t instanceof Element && !t.contains(this.el)) return;
+    this.loadIfReached(t instanceof Element ? t.getBoundingClientRect().bottom : window.innerHeight);
+  };
+
+  /** One page, when the button stands within reach of the column's bottom edge. The next check waits out the entrance
+   *  of the new lines (their height grows in), so a half-open page never reads as short and loads the one after it. */
+  private loadIfReached(edge: number): void {
+    const btn = this.moreButton();
+    if (!btn || btn.getBoundingClientRect().top > edge + HISTORY_REACH_PX) return;
+    this.pages++;
+    this.draw();
+    // draw() re-armed the listener, which clears the timer: set it after.
+    this.settleTimer = window.setTimeout(() => {
+      this.settleTimer = 0;
+      this.loadIfReached(this.edgeOf());
+    }, HISTORY_SETTLE_MS);
+  }
+
+  /** The bottom edge of the column the lines scroll in: the nearest scrolling ancestor, else the window. */
+  private edgeOf(): number {
+    const s = scrollerOf(this.el);
+    return s ? s.getBoundingClientRect().bottom : window.innerHeight;
   }
 
   /** The exit: the line fades and closes up where it stands, then leaves the DOM. A hidden tab drops it at once. */

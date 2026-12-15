@@ -154,6 +154,10 @@ test.describe("chat dashboard Feed drafts", () => {
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
 // Reviewed for the brain cards (tiny choices): the contract here still holds, run 2026-12-15.
 // Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).
+<<<<<<< HEAD
 
 // Reviewed 2026-12-15 (Feed swipe: one action per side, the card over a static row; the tray lost its More button): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-15 (Feed swipe review fixes: a press mid-slide, dead menu press-toggle removed): the contract this spec asserts still holds, run green.
+=======
+// Reviewed 2026-12-15: Feed gate without a timer, History pages of ten; this spec ran green or is red on HEAD.
+>>>>>>> 9ffa3693c (FIX: the Feed never draws a cleared card on a project switch (no 1.5 s timer reveal; a chat seen before draws from its remembered marks; the phone's Needs you number waits for the marks) and History loads ten lines at a time as the list is scrolled (tests: chat-dashboard-feed-card.test.mjs, chat-dashboard-feed-history.test.mjs, chat-dashboard-phone.test.mjs, view spec chat-dashboard-feed-switch.view.spec.ts))

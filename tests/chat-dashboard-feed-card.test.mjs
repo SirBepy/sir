@@ -384,13 +384,45 @@ describe("Feed card", () => {
       expect(rows(pane).map((el) => el.closest(".fd-item").style.getPropertyValue("--fd-i"))).toEqual(["0", "1"]);
     });
 
-    it("draws the rows after the wait when the read never answers", async () => {
-      db.feedApi.load = () => new Promise(() => {});
+    it("draws no cleared row however slow the read is, then only the rest (a slow daemon used to show every cleared row after 1.5 s)", async () => {
+      db.dismissed = { b1: 1 };
+      db.feedApi.load = async () => {
+        await new Promise((res) => setTimeout(res, 1800));
+        return { dismissed: { ...db.dismissed }, restored: {} };
+      };
       const { pane, r } = mountPane();
+      const seen = watchRows(pane);
       threeRows(r);
-      await new Promise((res) => setTimeout(res, 300));
+      await new Promise((res) => setTimeout(res, 1700));
+      expect(seen.size).toBe(0);
+      expect(pane.querySelectorAll(".fd-list .fd-item")).toHaveLength(0);
+      expect(pane.querySelector(".cdash-feed").classList.contains("is-loading")).toBe(true);
+      await drawn(pane, 2);
+      expect([...seen].sort()).toEqual(["a1", "d1"]);
+    });
+
+    it("draws a chat it knew from the marks it knew at once, with the read still out, and a cleared row never shows in any frame", async () => {
+      db.dismissed = { b1: 1 };
+      const { pane, r } = mountPane("chat-1");
+      threeRows(r);
+      await drawn(pane, 2);
+      // Another project in between: its read is slow, so its Feed waits.
+      const g = gate();
+      db.feedApi.load = async (sid) => { await g.p; return sid === "chat-1" ? { dismissed: { ...db.dismissed }, restored: {} } : { dismissed: {}, restored: {} }; };
+      r.sessionId = "chat-2";
+      feed(r, [toolUseEvent("Bash", { command: "ls" }, "t1")]);
+      await vi.waitFor(() => expect(pane.querySelector(".cdash-feed").classList.contains("is-loading")).toBe(true), { timeout: 3000 });
       expect(rows(pane)).toHaveLength(0);
-      await drawn(pane, 3);
+      // Back to the first one: from here on every node that ever enters the Feed is recorded.
+      const seen = watchRows(pane);
+      r.sessionId = "chat-1";
+      feed(r, [toolUseEvent("Bash", { command: "pwd" }, "t2")]);
+      await drawn(pane, 2);
+      expect(pane.querySelector(".cdash-feed").classList.contains("is-loading")).toBe(false);
+      g.open();
+      await new Promise((res) => setTimeout(res, 80));
+      expect([...seen].sort()).toEqual(["a1", "d1"]);
+      expect(rows(pane)).toHaveLength(2);
     });
 
     it("draws the rows at once when the read fails", async () => {

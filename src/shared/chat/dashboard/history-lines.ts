@@ -5,8 +5,9 @@
 
 import type { FeedRow } from "./feed-model";
 
-/** Lines the tab draws first, and each "Show more" adds. */
-export const HISTORY_PAGE = 30;
+/** Lines the tab draws first, and each later page adds when the end of the list nears (or "Show more" is pressed). A chat
+ *  keeps up to HISTORY_MAX cleared topics, so drawing them all at once on every derive was most of the tab's cost. */
+export const HISTORY_PAGE = 10;
 
 /** How many cleared topics the Feed keeps for the tab: a way back, not an archive. */
 export const HISTORY_MAX = 200;

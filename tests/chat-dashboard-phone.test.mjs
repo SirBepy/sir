@@ -207,4 +207,14 @@ describe("the Needs you number", () => {
     const asking = { ...input, openCard: { id: "q1", questions: ["Which one?"] } };
     expect(waitsOnJoe(deriveDashboard(asking), asking)).toBe(2);
   });
+
+  it("counts no Feed row while the chat's dismissed state is still being read, so a cleared card never shows as a number", () => {
+    const messages = rows([userEvent("three"), ...send({ kind: "do_this", verdict: "Log in", text: "open the page" })]);
+    const input = { messages, plans: [], busy: false };
+    expect(waitsOnJoe(deriveDashboard(input), input, false)).toBe(0);
+    expect(waitsOnJoe(deriveDashboard(input), input, true)).toBe(1);
+    // An open question is not a Feed row: it counts at once.
+    const asking = { ...input, openCard: { id: "q1", questions: ["Which one?"] } };
+    expect(waitsOnJoe(deriveDashboard(asking), asking, false)).toBe(1);
+  });
 });

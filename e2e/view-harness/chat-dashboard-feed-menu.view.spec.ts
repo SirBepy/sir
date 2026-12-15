@@ -454,3 +454,4 @@ test.describe("Feed round 7 on a phone", () => {
 // Reviewed 2026-12-14 (round 13 reminders): the contract still holds; run green with the reminder card added.
 // Reviewed for the brain cards (tiny choices): the contract here still holds, run 2026-12-15.
 // Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).
+// Reviewed 2026-12-15: Feed gate without a timer, History pages of ten; this spec ran green or is red on HEAD.

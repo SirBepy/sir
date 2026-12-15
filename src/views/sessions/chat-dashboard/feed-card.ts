@@ -154,6 +154,11 @@ export class FeedCard {
     return this.store.marksObj;
   }
 
+  /** True once the chat's dismissed state is known: until then no Feed row is drawn, so none may be counted either. */
+  marksKnown(): boolean {
+    return this.store.ready();
+  }
+
   /** Also called before each derive: a legacy card can be the only thing a chat's Feed holds. */
   ensureLoaded(): void {
     this.store.ensureLoaded();

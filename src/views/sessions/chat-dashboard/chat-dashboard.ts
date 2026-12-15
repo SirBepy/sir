@@ -512,7 +512,7 @@ export class ChatDashboard {
     this.placeIdle(derived, busy || sheet);
     this.syncStatusIcon(sheet, derived);
     this.syncSubRows(sheet, subItems);
-    this.phone?.setCounts(waitsOnJoe(derived, input), this.subsWorking);
+    this.phone?.setCounts(waitsOnJoe(derived, input, this.feed.marksKnown()), this.subsWorking);
     this.phone?.drawn();
     const planEl = this.zoneEls.get("plan")?.el;
     if (planEl) syncPlanListFade(planEl);

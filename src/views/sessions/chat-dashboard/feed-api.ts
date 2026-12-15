@@ -144,4 +144,23 @@ export function feedApi(): FeedApi {
 /** Test seam: null puts the daemon calls back. */
 export function setFeedApi(api: FeedApi | null): void {
   active = api ?? daemonApi;
+  known.clear();
+}
+
+/** The last marks the daemon answered per chat, in memory only: a chat Joe comes back to draws its Feed from what it
+ *  last knew at once, instead of holding the first paint for a round trip. The daemon stays the truth (the card
+ *  reads again right after) and a write's reply replaces the copy. A chat never read in this window has none, and
+ *  its Feed waits for the read. */
+const known = new Map<string, FeedMarkMaps>();
+/** Chats kept: a visit costs its marks (cleared cards carry their text), so the oldest visit goes first. */
+const KNOWN_MAX = 24;
+
+export function knownMarks(sessionId: string): FeedMarkMaps | undefined {
+  return known.get(sessionId);
+}
+
+export function rememberMarks(sessionId: string, maps: FeedMarkMaps): void {
+  known.delete(sessionId);
+  known.set(sessionId, maps);
+  if (known.size > KNOWN_MAX) known.delete(known.keys().next().value as string);
 }

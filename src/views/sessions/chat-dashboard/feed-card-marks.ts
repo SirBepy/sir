@@ -6,13 +6,11 @@ import { showToast } from "../../../shared/toast";
 import type { FeedLegacyCard, FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import type { TopicMarks } from "../../../shared/chat/dashboard/topic-model";
 import { cachedSide, rememberSide } from "./answers-api";
-import { feedApi, type FeedGone, type FeedMarkMaps } from "./feed-api";
+import { feedApi, knownMarks, rememberMarks, type FeedGone, type FeedMarkMaps } from "./feed-api";
 import { needsSeenMark } from "./feed-seen";
 
 /** After a failed read of the marks, how long before the next draw tries again. */
 const RETRY_MS = 20_000;
-/** How long the Feed waits for the dismissed rows before it draws the rows anyway (a slow or stuck daemon must not hide the Feed). */
-export const MARKS_WAIT_MS = 1500;
 
 /** What the marks need from the card that draws the rows. */
 export interface MarksHost {
@@ -51,9 +49,8 @@ export class FeedMarks {
   private loadingFor: string | null = null;
   /** Counts resets: a read that began before one belongs to a chat view that is gone, even when Joe came back to the same chat. */
   private epoch = 0;
-  /** The one flag the draw waits on: the chat whose dismissed state is known (read, failed or timed out). No row of a chat is drawn before this names it, so a dismissed row never flashes. */
+  /** The one flag the draw waits on: the chat whose dismissed state is known (remembered from an earlier visit, read, or failed to read). No row of a chat is drawn before this names it, however slow the daemon is, so a dismissed row never flashes. */
   marksReadyFor: string | null = null;
-  private readyTimer: number | null = null;
   /** The chat whose rows are drawn. */
   private shownFor: string | null = null;
   /** Counts Joe's marks: a read that began before one must not overwrite it. */
@@ -69,7 +66,6 @@ export class FeedMarks {
 
   dispose(): void {
     this.disposed = true;
-    this.clearReadyTimer();
   }
 
   /** The dashboard now shows another chat: nothing of the last one's marks may carry over. */
@@ -77,7 +73,6 @@ export class FeedMarks {
     this.setMarks({ dismissed: {}, restored: {} });
     this.loadedFor = null;
     this.marksReadyFor = null;
-    this.clearReadyTimer();
     this.retryAt = 0;
     this.loadingFor = null;
     this.epoch++;
@@ -96,8 +91,15 @@ export class FeedMarks {
     this.loadingFor = sid;
     const gen = this.gen;
     const epoch = this.epoch;
-    this.startReadyTimer(sid);
-    feedApi().load(sid)
+    // A chat seen before in this window draws from what it knew, and the read below only corrects it. A first visit
+    // draws nothing until the read answers (or fails), however long that takes: a timer that drew the rows anyway
+    // showed every cleared card for a moment and then took them away.
+    const remembered = knownMarks(sid);
+    if (remembered && this.marksReadyFor !== sid) {
+      this.setMarks(remembered, sid, this.host.legacy(sid).keys);
+      this.markReady(sid);
+    }
+    feedApi().load(sid, remembered ? { background: true } : undefined)
       .then((maps) => {
         if (this.disposed || this.host.sessionId() !== sid || epoch !== this.epoch) return;
         // Joe acted while the read was out: a reply to his mark carries the whole state, so this older one is dropped.
@@ -144,26 +146,10 @@ export class FeedMarks {
     }
   }
 
-  private startReadyTimer(sid: string): void {
-    this.clearReadyTimer();
-    this.readyTimer = window.setTimeout(() => {
-      this.readyTimer = null;
-      if (this.disposed || this.marksReadyFor === sid || this.host.sessionId() !== sid) return;
-      this.markReady(sid);
-      this.host.draw();
-    }, MARKS_WAIT_MS);
-  }
-
-  private clearReadyTimer(): void {
-    if (this.readyTimer !== null) window.clearTimeout(this.readyTimer);
-    this.readyTimer = null;
-  }
-
   private markReady(sid: string): void {
     if (this.marksReadyFor === sid) return;
     this.marksReadyFor = sid;
     this.host.becameReady();
-    this.clearReadyTimer();
   }
 
   /** No chat to ask about counts as ready: there is nothing to wait for. */
@@ -203,6 +189,7 @@ export class FeedMarks {
 
   /** `pending`: the old Waiting removals not uploaded yet. They count as dismissed from the first draw, or the rows they hid would show until the upload is answered. */
   private setMarks(maps: FeedMarkMaps, sid?: string, pending: readonly string[] = []): void {
+    if (sid) rememberMarks(sid, maps);
     this.dismissed = new Set(Object.keys(maps.dismissed));
     for (const k of pending) if (!(k in maps.restored)) this.dismissed.add(k);
     this.restored = new Set(Object.keys(maps.restored));
