@@ -501,10 +501,10 @@ async fn apply(rec: AnswerRecord, verbs: Arc<dyn BrainVerbs>) -> bool {
     let Some(rec) = pending_get(&rec.id) else { return true };
     let Some(choice) = rec.choice() else { return false };
     let (id, cwd) = (rec.id.clone(), PathBuf::from(&rec.cwd));
-    let reply = {
-        let _running = Running::start(&rec.id);
-        tokio::task::spawn_blocking(move || verbs.answer(&cwd, &id, &choice)).await.ok().flatten()
-    };
+    // Held to the end of the function, past the `pending_drop` below: a gap between the run's end and the click leaving
+    // `PENDING` would let the brain's recovery apply a click that was just applied.
+    let _running = Running::start(&rec.id);
+    let reply = tokio::task::spawn_blocking(move || verbs.answer(&cwd, &id, &choice)).await.ok().flatten();
     match reply {
         Some(r) if spent(&r) => {
             pending_drop(&rec.id);

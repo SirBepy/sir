@@ -464,6 +464,18 @@ async fn recover_is_refused_while_the_daemons_own_run_is_going() {
     settle(ID.into(), PathBuf::from("."), "Keep it".into(), vec!["Keep it".into(), "Drop it".into()], false, probe.clone()).await;
     assert_eq!(*probe.0.lock().unwrap(), vec![false], "owed to the daemon, but its run is going");
     assert!(!in_flight(ID), "the mark ends with the run");
+    assert!(!click_owed(ID, Some("Keep it"), None), "applied: nothing owed after the run either");
+}
+
+/// A run that did not finish leaves the click owed, and recovery may take it once the run is over.
+#[tokio::test]
+async fn a_click_stays_recoverable_after_a_run_that_did_not_finish() {
+    let _data = TempDataDir::new();
+    let brain = FakeBrain::with(vec![]);
+    *brain.reply.lock().unwrap() = None;
+    settle(ID.into(), PathBuf::from("."), "Keep it".into(), vec!["Keep it".into(), "Drop it".into()], false, brain).await;
+    assert!(!in_flight(ID));
+    assert!(click_owed(ID, Some("Keep it"), None));
 }
 
 /// The scope grant has to reach the child next to the one-use grant, or every rule change the run makes is refused.
