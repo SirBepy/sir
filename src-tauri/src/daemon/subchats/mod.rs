@@ -36,6 +36,7 @@ pub mod decisions;
 pub mod done_history;
 pub mod facts;
 pub mod family;
+pub mod feed_baseline;
 pub mod finish;
 pub mod followup;
 pub(crate) mod git;
