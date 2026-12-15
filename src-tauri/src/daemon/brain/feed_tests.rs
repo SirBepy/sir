@@ -353,9 +353,8 @@ async fn on_finished_spawns_a_task_that_feeds_the_brain() {
     on_finished_with(&world(false), "sub", brain.clone(), Arc::new(FakeVerbs::default()));
     crate::daemon::subchats::store_visiting_brief("sub", "main-on-home", "home-pc");
     on_finished_with(&world(true), "sub", brain.clone(), Arc::new(FakeVerbs::default()));
-    for _ in 0..10 {
-        tokio::task::yield_now().await;
-    }
+    // A real wait, as long as the positive half gives a task to start: a broken guard would have spawned one by now.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(brain.calls.lock().unwrap().is_empty(), "off, and a visitor: nothing is asked");
 
     crate::sessions::chat_config::set_subchat("sub", None);
