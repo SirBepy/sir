@@ -1,0 +1,347 @@
+//! Temp repos only: a work repo with a bare remote beside it. Nothing here touches the real vault.
+
+use super::*;
+use crate::daemon::session::new_session_map;
+use crate::daemon::settings_cache::SettingsCache;
+use crate::types::Settings;
+use serde_json::json;
+use std::fs;
+use tempfile::TempDir;
+
+const NOW: Duration = Duration::ZERO;
+
+fn plain(dir: &Path, args: &[&str]) -> String {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).args(args);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    let out = cmd.output().expect("git runs");
+    assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+fn identify(dir: &Path) {
+    plain(dir, &["config", "user.name", "Test"]);
+    plain(dir, &["config", "user.email", "test@example.invalid"]);
+    plain(dir, &["config", "commit.gpgsign", "false"]);
+    plain(dir, &["config", "core.autocrlf", "false"]);
+}
+
+struct Rig {
+    remote: TempDir,
+    work: TempDir,
+    state: Arc<DaemonState>,
+}
+
+impl Rig {
+    fn path(&self) -> &Path {
+        self.work.path()
+    }
+    fn write(&self, rel: &str, text: &str) {
+        let p = self.path().join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+    /// A commit a chat made: another subject, not ours.
+    fn chat_commit(&self, file: &str) {
+        self.write(file, "chat work");
+        plain(self.path(), &["add", "--", file]);
+        plain(self.path(), &["commit", "-m", "FEAT: chat work", "--", file]);
+    }
+    fn key(&self) -> String {
+        format!("git:{}", crate::daemon::subchats::git::path_key(&plain(self.path(), &["rev-parse", "--absolute-git-dir"])))
+    }
+    fn sync(&self, quiet: Duration) -> Outcome {
+        sync(self.path(), self.state.as_ref(), &self.key(), quiet)
+    }
+    fn remote_log(&self) -> String {
+        plain(self.remote.path(), &["log", "main", "--format=%s"])
+    }
+    /// Another machine pushes a commit the work repo has not seen.
+    fn push_from_elsewhere(&self) {
+        let other = tempfile::tempdir().unwrap();
+        plain(other.path(), &["clone", "-b", "main", self.remote.path().to_str().unwrap(), "."]);
+        identify(other.path());
+        fs::write(other.path().join("elsewhere.txt"), "x").unwrap();
+        plain(other.path(), &["add", "elsewhere.txt"]);
+        plain(other.path(), &["commit", "-m", "FEAT: from the other PC"]);
+        plain(other.path(), &["push"]);
+    }
+}
+
+fn state() -> Arc<DaemonState> {
+    DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()))
+}
+
+fn rig() -> Rig {
+    let remote = tempfile::tempdir().unwrap();
+    plain(remote.path(), &["init", "--bare", "-b", "main"]);
+    let work = tempfile::tempdir().unwrap();
+    plain(work.path(), &["init", "-b", "main"]);
+    identify(work.path());
+    let rig = Rig { remote, work, state: state() };
+    rig.write("README.md", "readme");
+    rig.write("Brain/first.md", "first");
+    plain(rig.path(), &["add", "."]);
+    plain(rig.path(), &["commit", "-m", "init"]);
+    plain(rig.path(), &["remote", "add", "origin", rig.remote.path().to_str().unwrap()]);
+    plain(rig.path(), &["push", "-u", "origin", "main"]);
+    rig
+}
+
+#[tokio::test]
+async fn only_brain_is_committed_and_what_a_chat_staged_stays_staged() {
+    let rig = rig();
+    rig.write("staged.txt", "a chat staged this");
+    plain(rig.path(), &["add", "staged.txt"]);
+    rig.write("README.md", "a chat is editing this");
+    rig.write("Brain/a/new.md", "a note");
+    rig.write("Brain/first.md", "first, edited");
+
+    assert_eq!(rig.sync(NOW), Outcome::Done { committed: true, pushed: true });
+
+    let committed = plain(rig.path(), &["show", "--name-only", "--format=", "HEAD"]);
+    let mut files: Vec<&str> = committed.lines().collect();
+    files.sort_unstable();
+    assert_eq!(files, vec!["Brain/a/new.md", "Brain/first.md"], "nothing but Brain/ is in the commit");
+    assert_eq!(plain(rig.path(), &["log", "-1", "--format=%s"]), SUBJECT);
+    assert_eq!(plain(rig.path(), &["diff", "--cached", "--name-only"]), "staged.txt", "the chat's staged file stays staged");
+    // `plain` trims the output, which eats the status column's leading space.
+    assert!(plain(rig.path(), &["status", "--porcelain"]).contains("M README.md"), "a tracked edit elsewhere stays modified");
+}
+
+#[tokio::test]
+async fn the_lock_key_is_the_one_a_chats_own_commit_takes() {
+    let rig = rig();
+    let from_vault = crate::daemon::hooks_server::commit_lock::git_dir_key(rig.path().to_path_buf()).await.unwrap();
+    let dir = rig.path().to_str().unwrap();
+    let from_chat = crate::daemon::hooks_server::commit_lock::lock_key("some-project", Some(dir), "git commit -m x").await;
+    let from_chat_dash_c = crate::daemon::hooks_server::commit_lock::lock_key("some-project", None, &format!("git -C {dir} commit -m x")).await;
+    assert_eq!(from_vault, from_chat);
+    assert_eq!(from_vault, from_chat_dash_c);
+    assert_eq!(from_vault, rig.key(), "the key the other tests lock under is the same");
+}
+
+#[tokio::test]
+async fn a_chat_holding_the_lock_makes_the_commit_wait_and_the_lock_is_freed_after() {
+    let rig = rig();
+    rig.write("Brain/new.md", "a note");
+    let key = crate::daemon::hooks_server::commit_lock::git_dir_key(rig.path().to_path_buf()).await.unwrap();
+    assert!(rig.state.try_acquire_commit_lock(&key, "sess-chat"));
+    let head = plain(rig.path(), &["rev-parse", "HEAD"]);
+
+    assert_eq!(sync(rig.path(), rig.state.as_ref(), &key, NOW), Outcome::Busy);
+    assert_eq!(plain(rig.path(), &["rev-parse", "HEAD"]), head, "nothing was committed behind the chat");
+    assert!(plain(rig.path(), &["status", "--porcelain"]).contains("Brain/new.md"));
+
+    rig.state.release_commit_lock(&key, "sess-chat");
+    assert_eq!(sync(rig.path(), rig.state.as_ref(), &key, NOW), Outcome::Done { committed: true, pushed: true });
+    assert!(rig.state.try_acquire_commit_lock(&key, "sess-chat"), "the daemon gave the lock back");
+}
+
+#[tokio::test]
+async fn a_refused_commit_leaves_the_notes_alone_and_frees_the_lock() {
+    let rig = rig();
+    // A pre-commit hook that refuses: the commit runs hooks (never --no-verify) and a failure is a failure.
+    let hook = rig.path().join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    rig.write("Brain/new.md", "a note");
+
+    let out = rig.sync(NOW);
+    assert!(matches!(out, Outcome::Failed { committed: false, why: Fail::Commit(_) }), "{out:?}");
+    assert!(plain(rig.path(), &["status", "--porcelain", "--untracked-files=all"]).contains("Brain/new.md"));
+    assert!(rig.state.try_acquire_commit_lock(&rig.key(), "sess-chat"), "an early return still frees the lock");
+}
+
+#[tokio::test]
+async fn a_dirty_tree_after_a_rejected_push_is_not_rebased() {
+    let rig = rig();
+    rig.push_from_elsewhere();
+    rig.write("Brain/new.md", "a note");
+    rig.write("README.md", "a chat is editing this");
+    let before = plain(rig.path(), &["rev-parse", "HEAD"]);
+
+    let out = rig.sync(NOW);
+    assert!(matches!(out, Outcome::Failed { committed: true, why: Fail::RejectedDirty }), "{out:?}");
+
+    let after = plain(rig.path(), &["rev-parse", "HEAD"]);
+    assert_eq!(plain(rig.path(), &["rev-parse", "HEAD~1"]), before, "our commit sits on the old base: no rebase");
+    assert_ne!(after, before);
+    assert!(plain(rig.path(), &["status", "--porcelain"]).contains("M README.md"), "the chat's edit is still there");
+    assert!(!rig.path().join(".git/rebase-merge").exists() && !rig.path().join(".git/rebase-apply").exists());
+    assert!(!rig.remote_log().contains(SUBJECT), "nothing reached the remote");
+    assert!(rig.state.try_acquire_commit_lock(&rig.key(), "sess-chat"), "the lock is free");
+}
+
+#[tokio::test]
+async fn a_staged_file_also_counts_as_a_dirty_tree() {
+    let rig = rig();
+    rig.push_from_elsewhere();
+    rig.write("staged.txt", "half way through a commit");
+    plain(rig.path(), &["add", "staged.txt"]);
+    rig.write("Brain/new.md", "a note");
+
+    let out = rig.sync(NOW);
+    assert!(matches!(out, Outcome::Failed { committed: true, why: Fail::RejectedDirty }), "{out:?}");
+    assert_eq!(plain(rig.path(), &["diff", "--cached", "--name-only"]), "staged.txt");
+}
+
+#[tokio::test]
+async fn a_rejected_push_of_a_clean_tree_is_rebased_and_pushed() {
+    let rig = rig();
+    rig.push_from_elsewhere();
+    rig.write("Brain/new.md", "a note");
+
+    assert_eq!(rig.sync(NOW), Outcome::Done { committed: true, pushed: true });
+    let log = rig.remote_log();
+    assert!(log.contains(SUBJECT) && log.contains("FEAT: from the other PC"), "{log}");
+    assert_eq!(plain(rig.path(), &["rev-parse", "HEAD"]), plain(rig.remote.path(), &["rev-parse", "main"]));
+}
+
+#[tokio::test]
+async fn a_conflicting_rebase_is_aborted_and_nothing_is_lost() {
+    let rig = rig();
+    // The other PC and this one edit the same note.
+    let other = tempfile::tempdir().unwrap();
+    plain(other.path(), &["clone", "-b", "main", rig.remote.path().to_str().unwrap(), "."]);
+    identify(other.path());
+    fs::write(other.path().join("Brain/first.md"), "theirs").unwrap();
+    plain(other.path(), &["commit", "-am", "FEAT: theirs"]);
+    plain(other.path(), &["push"]);
+    rig.write("Brain/first.md", "ours");
+
+    let out = rig.sync(NOW);
+    assert!(matches!(out, Outcome::Failed { committed: true, why: Fail::RejectedNoRebase(_) }), "{out:?}");
+    assert!(!rig.path().join(".git/rebase-merge").exists() && !rig.path().join(".git/rebase-apply").exists(), "aborted");
+    assert_eq!(fs::read_to_string(rig.path().join("Brain/first.md")).unwrap(), "ours");
+    assert_eq!(plain(rig.path(), &["log", "-1", "--format=%s"]), SUBJECT);
+}
+
+#[tokio::test]
+async fn a_push_that_moves_the_chats_commits_too_is_what_joe_decided() {
+    let rig = rig();
+    rig.chat_commit("chat.txt");
+    rig.write("Brain/new.md", "a note");
+
+    assert_eq!(rig.sync(NOW), Outcome::Done { committed: true, pushed: true });
+    let log = rig.remote_log();
+    assert!(log.contains("FEAT: chat work") && log.contains(SUBJECT), "{log}");
+}
+
+#[tokio::test]
+async fn the_chats_commits_alone_are_never_pushed() {
+    let rig = rig();
+    rig.chat_commit("chat.txt");
+    let remote_before = plain(rig.remote.path(), &["rev-parse", "main"]);
+
+    assert_eq!(rig.sync(NOW), Outcome::Idle);
+    assert_eq!(plain(rig.remote.path(), &["rev-parse", "main"]), remote_before);
+}
+
+#[tokio::test]
+async fn an_unpushed_commit_of_ours_from_an_earlier_run_is_pushed_with_a_clean_tree() {
+    let rig = rig();
+    rig.write("Brain/new.md", "a note");
+    plain(rig.path(), &["add", "--", "Brain/"]);
+    plain(rig.path(), &["commit", "-m", SUBJECT, "--", "Brain/"]);
+
+    assert_eq!(rig.sync(NOW), Outcome::Done { committed: false, pushed: true });
+    assert!(rig.remote_log().contains(SUBJECT));
+}
+
+#[tokio::test]
+async fn notes_written_a_moment_ago_wait() {
+    let rig = rig();
+    rig.write("Brain/new.md", "a note");
+    let head = plain(rig.path(), &["rev-parse", "HEAD"]);
+
+    assert_eq!(rig.sync(Duration::from_secs(3600)), Outcome::Waiting);
+    assert_eq!(plain(rig.path(), &["rev-parse", "HEAD"]), head);
+}
+
+#[tokio::test]
+async fn with_no_upstream_it_commits_and_does_not_push() {
+    let rig = rig();
+    plain(rig.path(), &["remote", "remove", "origin"]);
+    rig.write("Brain/new.md", "a note");
+
+    assert_eq!(rig.sync(NOW), Outcome::Done { committed: true, pushed: false });
+}
+
+#[tokio::test]
+async fn a_vault_that_is_not_its_own_repo_is_left_alone() {
+    let rig = rig();
+    // A Brain folder inside a parent repo's subfolder: git would happily commit it into the parent.
+    rig.write("sub/Brain/new.md", "a note");
+    let head = plain(rig.path(), &["rev-parse", "HEAD"]);
+    let out = sync(&rig.path().join("sub"), rig.state.as_ref(), "k", NOW);
+    assert!(matches!(out, Outcome::Skipped(_)), "{out:?}");
+    assert_eq!(plain(rig.path(), &["rev-parse", "HEAD"]), head);
+
+    let bare = tempfile::tempdir().unwrap();
+    fs::create_dir_all(bare.path().join("Brain")).unwrap();
+    assert!(matches!(sync(bare.path(), rig.state.as_ref(), "k", NOW), Outcome::Skipped(_)));
+}
+
+#[tokio::test]
+async fn a_merge_or_a_detached_head_is_not_committed_into() {
+    let rig = rig();
+    rig.write("Brain/new.md", "a note");
+    fs::write(rig.path().join(".git/MERGE_HEAD"), plain(rig.path(), &["rev-parse", "HEAD"])).unwrap();
+    assert!(matches!(rig.sync(NOW), Outcome::Skipped(_)));
+    fs::remove_file(rig.path().join(".git/MERGE_HEAD")).unwrap();
+
+    plain(rig.path(), &["checkout", "--detach"]);
+    assert!(matches!(rig.sync(NOW), Outcome::Skipped(_)));
+    assert!(plain(rig.path(), &["status", "--porcelain", "--untracked-files=all"]).contains("Brain/new.md"), "left as it was");
+}
+
+#[test]
+fn every_git_call_is_made_without_a_prompt() {
+    let cmd = git_command(Path::new("."), &["push"]);
+    let envs: Vec<(String, Option<String>)> =
+        cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();
+    let has = |k: &str, v: &str| envs.iter().any(|(ek, ev)| ek == k && ev.as_deref() == Some(v));
+    assert!(has("GIT_TERMINAL_PROMPT", "0"), "{envs:?}");
+    assert!(has("GCM_INTERACTIVE", "never"), "{envs:?}");
+    let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    assert!(args.windows(2).any(|w| w == ["-c", "credential.interactive=never"]), "{args:?}");
+}
+
+#[test]
+fn it_is_off_until_both_switches_are_on() {
+    let mut s = Settings::default();
+    assert!(!wanted(&s));
+    s.extra.insert(crate::daemon::brain::SETTING_KEY.into(), json!(true));
+    assert!(!wanted(&s), "the brain alone does not push the vault");
+    s.extra.insert(SETTING_KEY.into(), json!(true));
+    assert!(wanted(&s));
+    s.extra.remove(crate::daemon::brain::SETTING_KEY);
+    assert!(!wanted(&s), "the sync alone, with the brain off, does nothing");
+}
+
+#[test]
+fn a_failing_push_backs_off_and_is_capped() {
+    assert_eq!(backoff_for(1), Duration::from_secs(120));
+    assert_eq!(backoff_for(3), Duration::from_secs(480));
+    assert_eq!(backoff_for(40), Duration::from_secs(30 * 60));
+}
+
+#[test]
+fn a_rename_entry_in_the_status_lists_one_path() {
+    // `git status -z` prints a rename as "R  new\0old\0"; the source is not a second changed note.
+    let rig = tempfile::tempdir().unwrap();
+    plain(rig.path(), &["init", "-b", "main"]);
+    identify(rig.path());
+    fs::create_dir_all(rig.path().join("Brain")).unwrap();
+    fs::write(rig.path().join("Brain/old.md"), "a note long enough to be seen as a rename").unwrap();
+    plain(rig.path(), &["add", "."]);
+    plain(rig.path(), &["commit", "-m", "init"]);
+    plain(rig.path(), &["mv", "Brain/old.md", "Brain/new.md"]);
+    assert_eq!(brain_dirty(rig.path()), Some(vec!["Brain/new.md".to_string()]));
+}

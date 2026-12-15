@@ -81,7 +81,7 @@ fn is_git_commit(command: &str) -> bool {
 /// absolute git dir of the tree being committed in. `git rev-parse` is asked
 /// because only git knows which index a worktree owns. Anything it cannot answer
 /// (no cwd, not a repo, git missing) keys on the project, today's behaviour.
-async fn lock_key(project_id: &str, cwd: Option<&str>, command: &str) -> String {
+pub(crate) async fn lock_key(project_id: &str, cwd: Option<&str>, command: &str) -> String {
     let dir = match (commit_target(command).flatten(), cwd) {
         (Some(c), Some(base)) if std::path::Path::new(&c).is_relative() => {
             Some(std::path::Path::new(base).join(c))
@@ -91,6 +91,13 @@ async fn lock_key(project_id: &str, cwd: Option<&str>, command: &str) -> String 
         (None, None) => None,
     };
     let Some(dir) = dir else { return project_id.to_string() };
+    git_dir_key(dir).await.unwrap_or_else(|| project_id.to_string())
+}
+
+/// The lock key of the tree at `dir` (`git:<absolute git dir>`), or None when git cannot say. The
+/// daemon's own commits (`brain::vault_commit`) take the same key, because a lock under any other
+/// string guards nothing against a chat's `git commit`.
+pub(crate) async fn git_dir_key(dir: std::path::PathBuf) -> Option<String> {
     let git_dir = tokio::task::spawn_blocking(move || {
         let mut cmd = std::process::Command::new("git");
         cmd.arg("-C").arg(&dir).args(["rev-parse", "--absolute-git-dir"]);
@@ -101,11 +108,8 @@ async fn lock_key(project_id: &str, cwd: Option<&str>, command: &str) -> String 
     })
     .await
     .ok()
-    .flatten();
-    match git_dir {
-        Some(g) => format!("git:{}", crate::daemon::subchats::git::path_key(&g)),
-        None => project_id.to_string(),
-    }
+    .flatten()?;
+    Some(format!("git:{}", crate::daemon::subchats::git::path_key(&git_dir)))
 }
 
 /// Drops every commit lock `session_id` still holds. Called when the session

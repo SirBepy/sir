@@ -44,7 +44,10 @@ export const AUTO_HIDE_KEY = "autoHideIdleChats";
 /** Settings key of the brain switch; the daemon reads the same key (`daemon::brain::SETTING_KEY`). Off until set. */
 export const BRAIN_KEY = "brainEnabled";
 
-function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, detail: ChatDetailView, brain: boolean) {
+/** Settings key of the vault sync switch; the daemon reads the same key (`daemon::brain::vault_commit::SETTING_KEY`). Off until set. */
+export const BRAIN_VAULT_SYNC_KEY = "brainVaultSync";
+
+function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, detail: ChatDetailView, brain: boolean, brainSync: boolean) {
   return html`
     <div class="view view-settings-chat-defaults">
       ${settingsHeader("Chat defaults")}
@@ -123,6 +126,14 @@ function template(models: string[], def: { model: string; effort: string }, chip
                 checked: brain,
                 tooltip: "In a chat where the brain plugin is on, Claude's own Auto Memory is switched off, so the brain is the only place a chat saves what you decide. A chat without the brain keeps Auto Memory as before. Takes effect when a chat next starts. Off until you turn it on.",
               })}
+          ${isRemote()
+            ? ""
+            : toggleRow({
+                label: "Brain saves its notes to your vault's git",
+                inputId: "chatDefaultsBrainVaultSync",
+                checked: brainSync,
+                tooltip: "Obsidian never runs, so Conductor commits the brain's notes (the Brain folder in your vault) and pushes the vault on its own, once the notes have been quiet for two minutes. Only the Brain folder is committed. The push sends every commit of the vault that is not pushed yet, including the ones chats made, and it skips the checks a chat runs before it pushes. It never forces, and it waits while a chat is committing or a merge is open. Needs the brain switch above. Off until you turn it on.",
+              })}
           ${toggleRow({
             label: "Quick reply chips",
             inputId: "chatDefaultsNextChips",
@@ -170,7 +181,7 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
   if (!models.includes(def.model)) models = [...models, def.model];
 
   // Default on: an absent key resolves to true.
-  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readChatDetail(getSettings()), getSettings()[BRAIN_KEY] === true), root);
+  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readChatDetail(getSettings()), getSettings()[BRAIN_KEY] === true, getSettings()[BRAIN_VAULT_SYNC_KEY] === true), root);
 
   for (const id of Object.keys(SECTION_DEFAULTS)) {
     root.querySelector<HTMLInputElement>(`#chatDefaultsSection-${id}`)?.addEventListener("change", (e) => {
@@ -227,6 +238,12 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
     const checked = (e.currentTarget as HTMLInputElement).checked;
     void updateSettings((fresh) => ({ ...fresh, [BRAIN_KEY]: checked }))
       .catch((err) => console.error("[chat-defaults] saving the brain switch failed", err));
+  });
+
+  root.querySelector<HTMLInputElement>("#chatDefaultsBrainVaultSync")?.addEventListener("change", (e) => {
+    const checked = (e.currentTarget as HTMLInputElement).checked;
+    void updateSettings((fresh) => ({ ...fresh, [BRAIN_VAULT_SYNC_KEY]: checked }))
+      .catch((err) => console.error("[chat-defaults] saving the vault sync switch failed", err));
   });
 
   root.querySelector<HTMLInputElement>("#chatDefaultsOpenPreview")?.addEventListener("change", (e) => {

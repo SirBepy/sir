@@ -27,7 +27,7 @@ mod broker_rig;
 mod broker_scope_regression_tests;
 mod browser;
 mod channel;
-mod commit_lock;
+pub(crate) mod commit_lock;
 mod context;
 pub(crate) mod context_cap;
 mod create_project;

@@ -4,6 +4,7 @@
 
 pub mod cards;
 pub mod feed;
+pub mod vault_commit;
 
 use serde_json::{Map, Value};
 

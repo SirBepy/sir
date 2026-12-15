@@ -1,0 +1,417 @@
+//! The daemon commits and pushes the vault's `Brain/` notes, because Obsidian never runs and nothing else would.
+//! The brain writes its notes from Python hooks, so the daemon cannot hear a write: the 60 s sweep asks git.
+//!
+//! **Off by default** (`Settings` switch `brainVaultSync`, and the brain itself must be on). It moves data out of Joe's
+//! vault, so it ships dark. Joe decided (2026-12-15) that a push may carry every unpushed vault commit, the chats' own
+//! included: they skip the chats' push gate this way, and that is accepted.
+//!
+//! Hard rules, each held by a test in `vault_commit_tests.rs`:
+//! - **Only `Brain/` is committed** (`git add -- Brain/`, `git commit -- Brain/`): a file a chat staged stays staged and
+//!   a tracked change elsewhere stays modified. Never `-A`, never `--no-verify`, never `--force`.
+//! - **The chats' lock.** The commit takes the commit lock under the key a chat's own `git commit` takes
+//!   (`commit_lock::git_dir_key`), never waits for it, and always frees it, also on an early return. A lock under any
+//!   other key would guard nothing.
+//! - **The push runs after the lock is released**, with no prompt of any kind (`GIT_TERMINAL_PROMPT=0`,
+//!   `GCM_INTERACTIVE=never`), a timeout and no console window.
+//! - **A rejected push rebases only a clean tracked tree.** A chat's staged or modified file is never stashed, rebased
+//!   over or reset: the push waits, and a conflicting rebase is aborted.
+//! - **A push is made only when a `DATA: brain notes` commit is unpushed.** The daemon never pushes the vault for the
+//!   chats' commits alone.
+
+use crate::daemon::state::DaemonState;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+/// Joe's switch in Settings, in `Settings.extra` (the frontend writes the same key). Off when absent.
+pub const SETTING_KEY: &str = "brainVaultSync";
+
+/// The holder name on the commit lock.
+pub(crate) const HOLDER: &str = "daemon:brain-commit";
+/// The subject of every commit this module makes; it is also how an unpushed one of ours is recognised.
+pub(crate) const SUBJECT: &str = "DATA: brain notes";
+const BRAIN_DIR: &str = "Brain";
+/// A note written this recently may still be mid-write (the brain makes several per review), so it waits.
+const QUIET: Duration = Duration::from_secs(2 * 60);
+const QUICK: Duration = Duration::from_secs(30);
+const NET: Duration = Duration::from_secs(90);
+/// How often a commit retries a git index another process holds, before it gives up until the next tick.
+const INDEX_TRIES: u32 = 4;
+const INDEX_PAUSE: Duration = Duration::from_millis(500);
+const MAX_OUTPUT: u64 = 1 << 20;
+
+/// Whether the sweep does anything: the brain is on and Joe turned the vault sync on.
+pub(crate) fn wanted(settings: &crate::types::Settings) -> bool {
+    settings.brain_enabled() && settings.brain_vault_sync()
+}
+
+// ---- git ----------------------------------------------------------------------------------------------------------
+
+pub(crate) struct GitOut {
+    pub ok: bool,
+    pub out: String,
+    pub err: String,
+}
+
+/// A git command in `vault` that can never ask anybody anything: no terminal prompt, no credential manager window, no
+/// editor. English output, because a rejected push is recognised by its words. `GIT_OPTIONAL_LOCKS=0` keeps a status
+/// from taking the index lock a chat's commit may want.
+pub(crate) fn git_command(vault: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(vault).args(["-c", "credential.interactive=never"]).args(args);
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_EDITOR", "true")
+        .env("LC_ALL", "C");
+    crate::util::process::hide_console(&mut cmd);
+    cmd
+}
+
+/// Runs `cmd` with no stdin, killing it at `timeout`. None when it did not start or timed out.
+fn run(mut cmd: Command, timeout: Duration) -> Option<GitOut> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            if let Some(p) = pipe {
+                let _ = p.take(MAX_OUTPUT).read_to_end(&mut out);
+            }
+            out
+        })
+    }
+    let (so, se) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break Some(s),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    // Killed or not, the pipes close with the child, so these joins cannot hang.
+    let (out, err) = (so.join().ok()?, se.join().ok()?);
+    let status = status?;
+    Some(GitOut { ok: status.success(), out: String::from_utf8_lossy(&out).into_owned(), err: String::from_utf8_lossy(&err).into_owned() })
+}
+
+fn git(vault: &Path, args: &[&str], timeout: Duration) -> Option<GitOut> {
+    run(git_command(vault, args), timeout)
+}
+
+/// `git(...)` again while another process holds the index (a chat's commit, an editor's refresh).
+fn git_retrying_index(vault: &Path, args: &[&str]) -> Option<GitOut> {
+    for attempt in 0..INDEX_TRIES {
+        let out = git(vault, args, QUICK)?;
+        if out.ok || !out.err.contains("index.lock") || attempt + 1 == INDEX_TRIES {
+            return Some(out);
+        }
+        std::thread::sleep(INDEX_PAUSE);
+    }
+    None
+}
+
+// ---- the lock -----------------------------------------------------------------------------------------------------
+
+/// The chats' commit lock, as far as this module needs it.
+pub(crate) trait Locks {
+    /// No waiting: false while a chat (or an earlier tick) holds `key`.
+    fn acquire(&self, key: &str) -> bool;
+    fn release(&self);
+}
+
+impl Locks for DaemonState {
+    fn acquire(&self, key: &str) -> bool {
+        self.try_acquire_commit_lock(key, HOLDER)
+    }
+    fn release(&self) {
+        self.release_commit_locks_held_by(HOLDER);
+    }
+}
+
+/// Frees the lock when dropped, whichever way a step returns.
+struct Held<'a>(&'a dyn Locks);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.release();
+    }
+}
+
+fn hold<'a>(locks: &'a dyn Locks, key: &str) -> Option<Held<'a>> {
+    locks.acquire(key).then_some(Held(locks))
+}
+
+// ---- one sync -----------------------------------------------------------------------------------------------------
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Fail {
+    /// `git status`, `add` or `commit` failed.
+    Commit(String),
+    /// The push was refused and the tracked tree has changes, so nothing was rebased.
+    RejectedDirty,
+    /// The push was refused and the rebase could not be done (a conflict, a merge commit); it was aborted.
+    RejectedNoRebase(String),
+    /// Any other push or fetch failure (offline, no access, timeout).
+    Push(String),
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Outcome {
+    /// Nothing to commit and nothing of ours to push.
+    Idle,
+    /// Notes were written a moment ago.
+    Waiting,
+    /// A chat holds the commit lock, or another process holds the index.
+    Busy,
+    Skipped(&'static str),
+    Done { committed: bool, pushed: bool },
+    Failed { committed: bool, why: Fail },
+}
+
+/// A merge, rebase, cherry-pick or revert in progress: committing into one would finish it with our message.
+fn mid_operation(git_dir: &Path) -> bool {
+    ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].iter().any(|n| git_dir.join(n).exists())
+}
+
+/// The paths under `Brain/` git sees as changed, one per entry; None when git failed.
+fn brain_dirty(vault: &Path) -> Option<Vec<String>> {
+    let out = git(vault, &["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "Brain/"], QUICK)?;
+    if !out.ok {
+        return None;
+    }
+    let mut paths = Vec::new();
+    let mut tokens = out.out.split('\0').filter(|t| !t.is_empty());
+    while let Some(entry) = tokens.next() {
+        let (xy, path) = entry.split_at(entry.len().min(3));
+        paths.push(path.to_string());
+        // A rename or copy carries its source as the next entry.
+        if xy.starts_with(['R', 'C']) {
+            tokens.next();
+        }
+    }
+    Some(paths)
+}
+
+fn is_quiet(vault: &Path, paths: &[String], quiet: Duration) -> bool {
+    let newest = paths.iter().filter_map(|p| std::fs::metadata(vault.join(p)).ok()?.modified().ok()).max();
+    newest.is_none_or(|t| SystemTime::now().duration_since(t).unwrap_or_default() >= quiet)
+}
+
+enum Step {
+    Nothing,
+    Committed,
+    Busy,
+    Failed(String),
+}
+
+/// Stages and commits `Brain/` alone, under the lock.
+fn commit_brain(vault: &Path, locks: &dyn Locks, key: &str) -> Step {
+    let Some(_held) = hold(locks, key) else { return Step::Busy };
+    match git_retrying_index(vault, &["add", "--", "Brain/"]) {
+        Some(o) if o.ok => {}
+        Some(o) if o.err.contains("index.lock") => return Step::Busy,
+        Some(o) => return Step::Failed(o.err),
+        None => return Step::Failed("git add did not finish".into()),
+    }
+    // Nothing staged under Brain/ (a note that went back to its committed text) is not a failure.
+    if git(vault, &["diff", "--cached", "--quiet", "--", "Brain/"], QUICK).is_some_and(|o| o.ok) {
+        return Step::Nothing;
+    }
+    // A pathspec makes this `--only`: what another chat staged elsewhere is left staged.
+    match git_retrying_index(vault, &["commit", "-m", SUBJECT, "--", "Brain/"]) {
+        Some(o) if o.ok => Step::Committed,
+        Some(o) if o.err.contains("index.lock") => Step::Busy,
+        Some(o) => Step::Failed(format!("{}{}", o.err, o.out)),
+        None => Step::Failed("git commit did not finish".into()),
+    }
+}
+
+fn has_upstream(vault: &Path) -> bool {
+    git(vault, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], QUICK).is_some_and(|o| o.ok)
+}
+
+/// Whether a commit of ours is waiting to be pushed.
+fn ours_unpushed(vault: &Path) -> bool {
+    git(vault, &["log", "@{u}..HEAD", "--format=%s"], QUICK).is_some_and(|o| o.ok && o.out.lines().any(|l| l == SUBJECT))
+}
+
+fn rejected(err: &str) -> bool {
+    ["[rejected]", "non-fast-forward", "fetch first", "Updates were rejected"].iter().any(|w| err.contains(w))
+}
+
+fn tail(text: &str) -> String {
+    let t = text.trim();
+    t.chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect()
+}
+
+/// A push git refused because the remote moved: bring the remote's commits under ours, only when that cannot touch
+/// anybody's uncommitted work, and push once more.
+fn recover_rejected(vault: &Path, locks: &dyn Locks, key: &str, committed: bool) -> Outcome {
+    let failed = |why| Outcome::Failed { committed, why };
+    {
+        let Some(_held) = hold(locks, key) else { return Outcome::Busy };
+        // Staged and modified tracked files both count: a chat may be half way through staging.
+        match git(vault, &["status", "--porcelain=v1", "--untracked-files=no"], QUICK) {
+            Some(o) if o.ok && o.out.trim().is_empty() => {}
+            Some(o) if o.ok => return failed(Fail::RejectedDirty),
+            _ => return failed(Fail::Push("git status failed".into())),
+        }
+        match git(vault, &["fetch"], NET) {
+            Some(o) if o.ok => {}
+            Some(o) => return failed(Fail::Push(tail(&o.err))),
+            None => return failed(Fail::Push("git fetch did not finish".into())),
+        }
+        // A rebase would flatten a merge commit.
+        match git(vault, &["rev-list", "--merges", "@{u}..HEAD"], QUICK) {
+            Some(o) if o.ok && o.out.trim().is_empty() => {}
+            _ => return failed(Fail::RejectedNoRebase("local merge commits".into())),
+        }
+        match git(vault, &["-c", "rebase.autoStash=false", "rebase", "@{u}"], NET) {
+            Some(o) if o.ok => {}
+            other => {
+                let _ = git(vault, &["rebase", "--abort"], QUICK);
+                return failed(Fail::RejectedNoRebase(other.map(|o| tail(&o.err)).unwrap_or_else(|| "timed out".into())));
+            }
+        }
+    }
+    // The lock is free again before the network is used.
+    match git(vault, &["push"], NET) {
+        Some(o) if o.ok => Outcome::Done { committed, pushed: true },
+        Some(o) => failed(Fail::Push(tail(&o.err))),
+        None => failed(Fail::Push("git push did not finish".into())),
+    }
+}
+
+/// One pass over the vault: commit `Brain/` when it changed and has been quiet for `quiet`, then push when a commit of
+/// ours is waiting. `key` is the chats' lock key for the vault's git dir.
+pub(crate) fn sync(vault: &Path, locks: &dyn Locks, key: &str, quiet: Duration) -> Outcome {
+    // `.git` in the vault itself: git run inside a vault that is only a folder of some parent repo would commit there.
+    if !vault.join(".git").exists() || !vault.join(BRAIN_DIR).is_dir() {
+        return Outcome::Skipped("the vault is not a git repo with a Brain folder");
+    }
+    let Some(git_dir) = git(vault, &["rev-parse", "--absolute-git-dir"], QUICK).filter(|o| o.ok).map(|o| PathBuf::from(o.out.trim())) else {
+        return Outcome::Skipped("git cannot say where the vault's git dir is");
+    };
+    if mid_operation(&git_dir) {
+        return Outcome::Skipped("the vault is in the middle of a merge or rebase");
+    }
+    if !git(vault, &["symbolic-ref", "-q", "HEAD"], QUICK).is_some_and(|o| o.ok) {
+        return Outcome::Skipped("the vault has no branch checked out");
+    }
+    let mut committed = false;
+    let Some(dirty) = brain_dirty(vault) else {
+        return Outcome::Failed { committed, why: Fail::Commit("git status failed".into()) };
+    };
+    if !dirty.is_empty() {
+        if !is_quiet(vault, &dirty, quiet) {
+            return Outcome::Waiting;
+        }
+        match commit_brain(vault, locks, key) {
+            Step::Committed => committed = true,
+            Step::Nothing => {}
+            Step::Busy => return Outcome::Busy,
+            Step::Failed(why) => return Outcome::Failed { committed, why: Fail::Commit(tail(&why)) },
+        }
+    }
+    if !has_upstream(vault) {
+        return if committed { Outcome::Done { committed, pushed: false } } else { Outcome::Idle };
+    }
+    if !ours_unpushed(vault) {
+        return if committed { Outcome::Done { committed, pushed: false } } else { Outcome::Idle };
+    }
+    match git(vault, &["push"], NET) {
+        Some(o) if o.ok => Outcome::Done { committed, pushed: true },
+        Some(o) if rejected(&o.err) => recover_rejected(vault, locks, key, committed),
+        Some(o) => Outcome::Failed { committed, why: Fail::Push(tail(&o.err)) },
+        None => Outcome::Failed { committed, why: Fail::Push("git push did not finish".into()) },
+    }
+}
+
+// ---- the sweep ----------------------------------------------------------------------------------------------------
+
+/// Consecutive failures and when the next try may start: a push that keeps failing (offline, no access) is not retried
+/// every minute.
+static BACKOFF: Mutex<(u32, Option<Instant>)> = Mutex::new((0, None));
+static RUNNING: AtomicBool = AtomicBool::new(false);
+const FAILS_BEFORE_WARNING: u32 = 3;
+
+fn backoff_for(fails: u32) -> Duration {
+    Duration::from_secs(60u64.saturating_mul(1 << fails.min(5))).min(Duration::from_secs(30 * 60))
+}
+
+fn note(outcome: &Outcome) {
+    let mut b = BACKOFF.lock().unwrap_or_else(|e| e.into_inner());
+    match outcome {
+        Outcome::Failed { why, .. } => {
+            b.0 += 1;
+            b.1 = Some(Instant::now() + backoff_for(b.0));
+            // The release report groups WARN lines, so a vault that cannot be pushed shows up there.
+            if b.0 == FAILS_BEFORE_WARNING {
+                log::warn!("brain vault sync: failed {} times in a row, latest: {why:?}", b.0);
+            } else {
+                log::info!("brain vault sync: failed: {why:?}");
+            }
+        }
+        Outcome::Done { committed, pushed } => {
+            *b = (0, None);
+            log::info!("brain vault sync: committed={committed} pushed={pushed}");
+        }
+        Outcome::Idle => *b = (0, None),
+        Outcome::Waiting | Outcome::Busy | Outcome::Skipped(_) => {}
+    }
+}
+
+fn backing_off() -> bool {
+    BACKOFF.lock().unwrap_or_else(|e| e.into_inner()).1.is_some_and(|t| Instant::now() < t)
+}
+
+/// [`sync`] for the vault at `vault`, off the runtime's threads.
+pub(crate) async fn run_once(state: &Arc<DaemonState>, vault: PathBuf, quiet: Duration) -> Outcome {
+    let Some(key) = crate::daemon::hooks_server::commit_lock::git_dir_key(vault.clone()).await else {
+        return Outcome::Skipped("git cannot say where the vault's git dir is");
+    };
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || sync(&vault, state.as_ref(), &key, quiet))
+        .await
+        .unwrap_or(Outcome::Failed { committed: false, why: Fail::Commit("the sync task panicked".into()) })
+}
+
+/// The 60 s watchdog tick's hook. Returns at once: the git work runs in a task, one at a time.
+pub async fn sweep(state: &Arc<DaemonState>) {
+    if !wanted(&state.settings.snapshot()) {
+        return;
+    }
+    let Some(vault) = crate::people::vault_dir() else { return };
+    sweep_in(state, vault);
+}
+
+pub(crate) fn sweep_in(state: &Arc<DaemonState>, vault: PathBuf) {
+    if backing_off() || RUNNING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        // The flag is freed even if the task is dropped.
+        struct Running;
+        impl Drop for Running {
+            fn drop(&mut self) {
+                RUNNING.store(false, Ordering::Release);
+            }
+        }
+        let _running = Running;
+        let outcome = run_once(&state, vault, QUIET).await;
+        note(&outcome);
+    });
+}
+
+#[cfg(test)]
+#[path = "vault_commit_tests.rs"]
+mod tests;

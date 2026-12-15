@@ -19,6 +19,27 @@ test("the brain switch reads the saved key", async ({ page }) => {
   await expect(page.locator("#chatDefaultsBrain")).toBeChecked();
 });
 
+test("the vault sync switch is off by default, reads its key and saves it", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void" }, save_settings: null } });
+  await page.locator(".view-settings-chat-defaults").waitFor();
+  await expect(page.locator("#chatDefaultsBrainVaultSync")).not.toBeChecked();
+  await page.locator(".kit-row", { has: page.locator("#chatDefaultsBrainVaultSync") }).locator(".kit-toggle-track").click();
+  await expect
+    .poll(async () => {
+      const saved = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings").at(-1)?.args as { updated?: Record<string, unknown> } | undefined;
+      return saved?.updated?.["brainVaultSync"];
+    })
+    .toBe(true);
+});
+
+test("the vault sync switch reads the saved key", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void", brainVaultSync: true }, save_settings: null } });
+  await page.locator(".view-settings-chat-defaults").waitFor();
+  await expect(page.locator("#chatDefaultsBrainVaultSync")).toBeChecked();
+});
+
 test("turning the brain switch on saves brainEnabled", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 900 });
   await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void" }, save_settings: null } });

@@ -245,6 +245,9 @@ pub async fn idle_sweep(state: &Arc<DaemonState>) {
     // The same tick freezes chats that stayed quiet; it runs after the compaction start
     // above, which sets `busy` and so keeps a chat that is being compacted awake.
     super::idle_freeze::sweep(state).await;
+    // Also on this tick: the brain's notes are written by Python hooks the daemon cannot hear, so git is asked (off
+    // until Joe turns the vault sync on; the call returns at once and the git work runs in a task).
+    crate::daemon::brain::vault_commit::sweep(state).await;
 }
 
 async fn run(state: &Arc<DaemonState>, session_id: &str, trigger: Trigger) -> Result<(), Skip> {

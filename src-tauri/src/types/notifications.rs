@@ -329,6 +329,10 @@ impl Settings {
     /// runs, so nothing changes until Joe asks for it.
     pub fn brain_enabled(&self) -> bool { self.bool_extra(crate::daemon::brain::SETTING_KEY) }
 
+    /// Whether the daemon commits and pushes the vault's `Brain/` notes (`daemon::brain::vault_commit`). Off when
+    /// absent: it moves data out of the vault, so it only runs once Joe turns it on.
+    pub fn brain_vault_sync(&self) -> bool { self.bool_extra(crate::daemon::brain::vault_commit::SETTING_KEY) }
+
     fn bool_extra(&self, key: &str) -> bool {
         self.extra.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
     }
