@@ -303,8 +303,15 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
   // The PC's draft lands after the card is up. A question already answered on this device
   // since mount keeps that answer (the tap is newer than what the PC held); every other
   // question takes the PC's, and the merge's own change notice pushes both back together.
-  const answerKey = (v: unknown): string => JSON.stringify(v instanceof Set ? Array.from(v) : v ?? null);
+  // An unset answer, an empty text and an empty multi-select all read as "nothing answered".
+  const answerKey = (v: unknown): string => {
+    const plain = v instanceof Set ? Array.from(v) : v;
+    return JSON.stringify(plain === "" || (Array.isArray(plain) && plain.length === 0) ? null : plain ?? null);
+  };
+  const notesKey = (): string => JSON.stringify(Array.from(notes, ([qi, m]) => [qi, Array.from(m)]));
   const mountedAnswers = new Map<number, string>();
+  const mountedMessage = state.additionalMessage;
+  const mountedNotes = notesKey();
   if (opts.lateDraft) {
     selections.forEach((v, i) => mountedAnswers.set(i, answerKey(v)));
     freeText.forEach((v, i) => mountedAnswers.set(-1 - i, answerKey(v)));
@@ -318,6 +325,8 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
     for (const i of Array.from(untapped.freeText.keys())) {
       if (answerKey(freeText.get(i)) !== (mountedAnswers.get(-1 - i) ?? answerKey(undefined))) untapped.freeText.delete(i);
     }
+    if (state.additionalMessage !== mountedMessage) untapped.additionalMessage = state.additionalMessage;
+    if (notesKey() !== mountedNotes) untapped.notes = new Map(Array.from(notes, ([qi, m]) => [qi, new Map(m)]));
     mergeFreshDraft(untapped);
   });
 

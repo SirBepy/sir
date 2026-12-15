@@ -75,6 +75,31 @@ describe("the PC's draft landing after a tap on the phone's copy", () => {
     expect(pushed.selections.get(1)).toBe("A");
   });
 
+  it("keeps an extra message typed on the phone before the PC's draft landed", async () => {
+    let land;
+    const onDraftChange = vi.fn();
+    renderQuestionUI({
+      id: "card-extra", questions: [q("First"), q("Second")], cancelLabel: "Skip", submitLabel: "Submit", submitIcon: "ph-check",
+      supportsExtras: true, onCancel: vi.fn(), onSubmit: vi.fn(), onDraftChange,
+      lateDraft: () => new Promise((r) => { land = r; }),
+    });
+    // The extra field lives on the review step: answer both questions, then page forward.
+    document.querySelector('.prompt-panel[data-panel="0"] input[data-label="B"]').click();
+    document.querySelector('.prompt-panel[data-panel="1"] input[data-label="B"]').click();
+    for (let n = 0; n < 3 && !document.querySelector(".prompt-extra-input"); n++) document.querySelector('[data-act="primary"]').click();
+    const extra = document.querySelector(".prompt-extra-input");
+    extra.value = "typed on the phone";
+    extra.dispatchEvent(new Event("input", { bubbles: true }));
+    extra.blur();
+    onDraftChange.mockClear();
+
+    land(draft([[0, "A"]]));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onDraftChange.mock.calls.at(-1)[0].additionalMessage).toBe("typed on the phone");
+  });
+
   it("does not take the PC's answer over a question the tap already answered", async () => {
     let land;
     const onDraftChange = vi.fn();
