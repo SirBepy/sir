@@ -714,6 +714,9 @@ export class ChatDashboard {
           // A line's trail icons carry the chat menu's id; the hover card hangs on them. The slot
           // outlives its redraws, so it is wired once per slot.
           if (z.id === "plan") attachSubHover(el, this.features.hoverOf, { selector: ".pf-host .pf-ti[data-chat-menu-id]", idOf: (n) => n.dataset.chatMenuId });
+          // A Feed card of a sub: its kind mark and its "From <sub>" link name the sub the same way.
+          // A card of the chat's own, or of a sub with no Plan row, resolves to nothing and draws none.
+          if (z.id === "feed") attachSubHover(el, this.features.hoverOf, { selector: ".fd-row[data-chat-menu-id] .fd-kind, .fd-from[data-chat-menu-id]", idOf: (n) => n.closest<HTMLElement>("[data-chat-menu-id]")?.dataset.chatMenuId });
         }
         if (entry.html !== html) {
           // Lift the status line out first: replacing the Plan card's HTML would

@@ -8,6 +8,8 @@ import type { RingTone } from "./sidebar-ring";
 import type { SubKind } from "./main-chat";
 import { localTime } from "../../shared/formatters";
 import { formatActionAge, formatRunTime, type SubHover } from "../../shared/chat/dashboard/subs-model";
+import { CHAT_KIND_INFO, type ChatKind } from "../../shared/chat/chat-kinds";
+import { modelEffortTextHtml } from "./sidebar-row-visuals";
 
 /** What the hover card needs from one row. Plain data so the builder is a
  *  pure string function (tests/sidebar-hover-card.test.mjs). */
@@ -129,7 +131,13 @@ const SUB_DOT_TONE: Record<SubKind, string> = {
  *  plain data, so this stays a pure string function (tests/sub-hover-card.test.mjs). */
 export interface SubHoverInput {
   name: string;
+  /** Model and effort in words; only read while `model` is absent. */
   tier: string;
+  /** The sub's model and effort, drawn through modelEffortTextHtml (the one way a mark names them). */
+  model?: string;
+  effort?: string;
+  /** What the sub is for (build, fix, review ...); a line of its own when known. */
+  jobKind?: ChatKind;
   kind: SubKind;
   hover: SubHover;
   /** ISO start of the sub's row, for the time running. */
@@ -175,8 +183,10 @@ export function buildSubHoverCardHtml(i: SubHoverInput): string {
   const ctx = i.contextPct === null
     ? ""
     : `<div class="hc-meta"><span class="hc-ctx" title="${escapeHtml(STATIC_CHIPS.context_pct.tooltip)}"><i class="ph ${STATIC_CHIPS.context_pct.icon}"></i>${Math.round(i.contextPct)}%</span></div>`;
+  const tierHtml = i.model !== undefined ? modelEffortTextHtml(i.model, i.effort ?? "") : escapeHtml(i.tier);
+  const job = i.jobKind ? `<div class="hc-job"><i class="ph ph-${CHAT_KIND_INFO[i.jobKind].icon}"></i>${escapeHtml(CHAT_KIND_INFO[i.jobKind].label)}</div>` : "";
   return `<div class="hc-title">${escapeHtml(i.name)}</div>
-<div class="hc-sub">${escapeHtml([i.tier, i.machine ?? ""].filter(Boolean).join(" \u00b7 "))}</div>
+<div class="hc-sub">${[tierHtml, i.machine ? escapeHtml(i.machine) : ""].filter(Boolean).join(" \u00b7 ")}</div>${job}
 <div class="hc-state"><span class="hc-dot" style="background:${SUB_DOT_TONE[i.kind]}"></span>${escapeHtml(h.stateWord)}${running}</div>
 ${lines.join("")}${step}${action}${ctx}`;
 }

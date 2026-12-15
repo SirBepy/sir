@@ -139,3 +139,5 @@ for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a pho
 
 // Reviewed 2026-12-15 (draft card Ask again: a bar button and a menu item): the contract this spec asserts still holds; run green, except the swipe and rodge-hold specs, which are red on pristine HEAD too.
 // Feed card now has Reply and Close buttons and day-header Clear (2026-12-15): this spec's contract still holds, run green.
+
+// Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.

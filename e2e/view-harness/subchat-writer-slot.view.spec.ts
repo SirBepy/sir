@@ -189,3 +189,5 @@ test.describe("view-harness / queued sub (desktop hover)", () => {
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
 // Re-run green 2026-12-15 after the project rail's account, tracker, browser and payment group selects became cc-select; contract unchanged.
+
+// Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.

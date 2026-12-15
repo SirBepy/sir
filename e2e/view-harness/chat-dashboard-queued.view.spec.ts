@@ -152,3 +152,5 @@ test.describe("chat dashboard / the Plan card's Queued section", () => {
     await expect(plan(page).locator(".pf-card .pf-in")).toContainText("Waits for Sub message lost");
   });
 });
+
+// Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.

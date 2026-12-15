@@ -116,7 +116,7 @@ export class FeaturesCard {
   readonly hoverOf: SubHoverResolver = (id) => {
     const c = this.chatOf(id);
     if (!c?.item.hover) return null;
-    return { name: c.name, tier: tierLabel(c.item.model, c.item.effort), kind: c.item.kind, hover: c.item.hover, startedAt: c.item.startedAt };
+    return { name: c.name, tier: tierLabel(c.item.model, c.item.effort), model: c.item.model, effort: c.item.effort, jobKind: c.kind, kind: c.item.kind, hover: c.item.hover, startedAt: c.item.startedAt };
   };
 
   private chatOf(id: string): FeatureChat | null {

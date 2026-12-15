@@ -1,0 +1,93 @@
+// asserts: src/views/sessions/chat-dashboard/sub-hover.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/sidebar-hover-card-html.ts, src/views/sessions/sidebar-hover-card.css
+import { test, expect, type Page } from "@playwright/test";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// Hovering a sub's icon (a Plan line's trail icon, a Feed card's kind mark or its "From" link) draws
+// the sub's hover card: name, model and effort in words, state, and what the sub is for. Desktop only:
+// a finger cannot hover, and the phone's long-press on a Feed card already opens the card menu.
+
+const CWD = "C:/Projects/conductor";
+const MIN = 60_000;
+const NOW = Date.now();
+const MAIN = sessionInstance({ session_id: "main", name: "App polish batch", pid: 101, cwd: CWD });
+const SUB = sessionInstance({
+  session_id: "sub-q", name: "why-slow", pid: 104, cwd: CWD, subchat_of: "main", subchat_finished: true, awaiting: "done", busy: false,
+  started_at: new Date(NOW - 40 * MIN).toISOString(), model: "claude-sonnet-5-5", effort: "high",
+});
+const CARD = {
+  id: "f-q", ts: NOW - 5 * MIN, parent_id: "main", kind: "finish", sub_id: "sub-q", sub_name: "why-slow", round: 1, model: "sonnet", effort: "high",
+  verdict: "The history read is not it", tone: "good", text: "Chat open spends its time in the bulk load.", points: [], done: ["Root cause found"],
+  not_done: [], waiting_on: [], your_move: [], facts: null, sum: null, set_key: null, question: "Why is chat open slow?",
+};
+const HISTORY = [
+  { type: "user_message", content: [{ type: "text", text: "why is chat open slow" }], timestamp: NOW - 30 * MIN, remote_echo: false, is_meta: false, author_session_id: null },
+];
+
+async function open(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 900 });
+  await mountView(page, {
+    view: "sessions",
+    chatView: "dashboard",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE,
+      list_instances: [MAIN, SUB],
+      get_active_sessions: [MAIN, SUB],
+      list_subchats_on: ["main"],
+      load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: 1, has_more: false },
+      list_subchat_cards: [CARD],
+      list_session_images: { images: [] },
+      get_sub_brief: { brief: { task: "Find why chat open is slow", kind: "research" } },
+      list_previews: [],
+    },
+  });
+  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+}
+
+/** The painted card sits whole inside the window and no line of it is cut off. */
+async function expectWhole(page: Page): Promise<void> {
+  const box = await page.locator(".sx-hover-card").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const cut = [...el.querySelectorAll<HTMLElement>("*")].filter((c) => c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).display !== "inline").length;
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: innerWidth, h: innerHeight, cut };
+  });
+  expect(box.left).toBeGreaterThanOrEqual(0);
+  expect(box.top).toBeGreaterThanOrEqual(0);
+  expect(box.right).toBeLessThanOrEqual(box.w);
+  expect(box.bottom).toBeLessThanOrEqual(box.h);
+  expect(box.cut).toBe(0);
+}
+
+async function expectWords(page: Page): Promise<void> {
+  const card = page.locator('.sx-hover-card[data-sub="sub-q"]');
+  await expect(card).toBeVisible();
+  await expect(card.locator(".hc-title")).toHaveText("why-slow");
+  // Model and effort go through modelEffortTextHtml.
+  await expect(card.locator(".hc-sub .session-model-text")).toHaveText("Sonnet high");
+  await expect(card.locator(".hc-job")).toHaveText("Research");
+  await expect(card.locator(".hc-state")).toContainText("Finished");
+}
+
+test.describe("chat dashboard / sub icon hover", () => {
+  test("a Feed card's kind mark names the sub, its model and effort, its state and its job type", async ({ page }) => {
+    await open(page, 1280);
+    await page.locator(".cdash-feed .fd-row[data-kind='answer'] .fd-kind").hover();
+    await expectWords(page);
+    await expectWhole(page);
+    await capture(page.locator('.sx-hover-card[data-sub="sub-q"]'), "sub-hover-feed-desktop");
+  });
+
+  test("the card stays inside the window at the narrowest desktop width", async ({ page }) => {
+    await open(page, 700);
+    await page.locator(".cdash-feed .fd-row[data-kind='answer'] .fd-kind").hover();
+    await expectWords(page);
+    await expectWhole(page);
+  });
+
+  test("a Plan line's trail icon says the same", async ({ page }) => {
+    await open(page, 1280);
+    await page.locator(".cdash-plan .pf-tab[data-tab='done']").click();
+    await page.locator(".cdash-plan .pf-ti[data-chat='sub-q']").first().hover();
+    await expectWords(page);
+    await expectWhole(page);
+  });
+});

@@ -119,3 +119,5 @@ test("no mic head without the app's bridge or on an older bridge", async ({ page
 // Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
 
 // Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.
+
+// Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
