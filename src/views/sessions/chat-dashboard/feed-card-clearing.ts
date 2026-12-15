@@ -10,7 +10,7 @@ import { markKeysOf } from "../../../shared/chat/dashboard/topic-feed";
 import { CLEAR_WORDS, completesWith, type ClearWhy } from "../../../shared/chat/dashboard/topic-clearing";
 import { feedApi } from "./feed-api";
 import { LAST_TICK_MS } from "./feed-checklist";
-import { batchOf, clearableCards, showClearedToast, type ClearBatch } from "./feed-clear-all";
+import { batchOf, clearableByDay, clearableCards, showClearedToast, type ClearBatch } from "./feed-clear-all";
 import type { FeedMarks } from "./feed-card-marks";
 import type { FeedDeps } from "./feed-card-deps";
 import { staggerMs } from "./feed-motion";
@@ -241,8 +241,16 @@ export class FeedClearing {
   /** Clear all: every card that is not pinned and not being checked goes at once, as one batch. The `gone` mark keeps a card away
    *  until something on it needs Joe again; the `dismissed` marks beside it are what the chat heads' counts read. */
   clearAll(): void {
+    this.clearCards(clearableCards(this.host.shown()));
+  }
+
+  /** A day header's Clear: the same batch and undo as Clear all, for the cards under that header only. */
+  clearDay(label: string): void {
+    this.clearCards(clearableByDay(this.host.shown(), Date.now()).get(label) ?? []);
+  }
+
+  private clearCards(cards: FeedRow[]): void {
     const sid = this.host.deps.sessionId();
-    const cards = clearableCards(this.host.shown());
     if (!sid || cards.length === 0) return;
     const batch = batchOf(cards);
     cards.forEach((r, i) => this.host.leave(this.host.item(r.key), "swipe", staggerMs(i)));

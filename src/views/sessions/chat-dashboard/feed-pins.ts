@@ -17,9 +17,12 @@ export function pinnedHeaderHtml(): string {
   return `<div class="fd-item" data-fd-item="${PINNED_KEY}" role="presentation"><div class="fd-day fd-day-pin"><i class="ph-fill ph-push-pin" aria-hidden="true"></i>Pinned</div></div>`;
 }
 
-/** The list item of a day divider. */
-export function dayHeaderHtml(label: string): string {
-  return `<div class="fd-item" data-fd-item="day:${escapeHtml(label)}" role="presentation"><div class="fd-day">${escapeHtml(label)}</div></div>`;
+/** The list item of a day divider. Its quiet Clear takes the day's cards (a day with none to clear draws no button). */
+export function dayHeaderHtml(label: string, canClear = false): string {
+  const clear = canClear
+    ? `<button type="button" class="fd-day-clear" data-act="fd-day" data-day="${escapeHtml(label)}" title="Clear every card of this day that is not pinned (Ctrl+Z brings them back)" aria-label="Clear ${escapeHtml(label)}">Clear</button>`
+    : "";
+  return `<div class="fd-item" data-fd-item="day:${escapeHtml(label)}" role="presentation"><div class="fd-day"><span class="fd-day-t">${escapeHtml(label)}</span>${clear}</div></div>`;
 }
 
 /** Whether the unpinned cards get day dividers. Pinned cards have their own header, so a day header must

@@ -31,6 +31,11 @@ export function focusNeighbour(list: HTMLElement | null, row: HTMLElement, up = 
   (up ? above ?? below : below ?? above)?.focus({ preventScroll: true });
 }
 
+/** R with no modifier: the card's Reply. */
+export function isReplyKey(e: KeyboardEvent): boolean {
+  return e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey;
+}
+
 export function handleRowKey(e: KeyboardEvent, h: KeyHost): void {
   const t = e.target as HTMLElement;
   const row = t.closest<HTMLElement>("[data-fd-key]");
@@ -73,8 +78,9 @@ export function handleRowKey(e: KeyboardEvent, h: KeyHost): void {
     if (row.classList.contains("is-live")) return;
     focusNeighbour(h.list(), row);
     h.dismiss([key]);
-  } else if (onRow && e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    // Not typed into the composer by its stray-input relay: the key is the row's.
+  } else if (isReplyKey(e) && !t.closest("input, textarea, select, [contenteditable], .fd-dcard")) {
+    // Focus anywhere in the card (its own buttons too) replies; a field inside it keeps its letters. Not typed into the
+    // composer by its stray-input relay: the key is the row's.
     e.preventDefault();
     e.stopPropagation();
     h.replyTo(key);

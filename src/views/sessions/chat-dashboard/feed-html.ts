@@ -24,6 +24,7 @@ import { visualFoldHtml, visualSlotHtml } from "./feed-visual-slot";
 import { checklistHtml } from "./feed-checklist";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
 import { draftBodyHtml, draftSentMetaHtml } from "./feed-draft-html";
+import { clearableByDay } from "./feed-clear-all";
 import { dayHeaderHtml, pinMarksHtml, pinnedHeaderHtml, PINNED_KEY } from "./feed-pins";
 import { trayHtml } from "./feed-swipe";
 import { tabsHtml, type FeedTab } from "./feed-tabs";
@@ -292,8 +293,11 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const plain = plainOf(body);
   const chat = row.writer.id ?? h.sessionId;
   const time = timeOf(row.at);
-  const act = row.live ? "" : `<button type="button" class="fd-act fd-x" data-act="fd-x" title="Dismiss" aria-label="Dismiss"><i class="ph ph-x"></i></button>`;
-  // One quiet button, the x. The card's menu opens on a right click or a long press (feed-menu.ts), and a phone swipes (feed-swipe.ts).
+  // Two quiet buttons, Reply and Close (x), and no others: Pin and Mute stay in the card's menu, which opens on a right click or a long press
+  // (feed-menu.ts), and a phone swipes (feed-swipe.ts). A card still being checked has no Close.
+  const reply = `<button type="button" class="fd-act fd-reply" data-act="fd-reply" title="Reply (R)" aria-label="Reply"><i class="ph ph-arrow-bend-up-left"></i></button>`;
+  const close = row.live ? "" : `<button type="button" class="fd-act fd-x" data-act="fd-x" title="Close" aria-label="Close"><i class="ph ph-x"></i></button>`;
+  const act = reply + close;
   const spin = row.live ? `<i class="ph ph-circle-notch fd-spin" title="Checking" aria-label="Checking"></i>` : "";
   const earlier = row.earlier > 0 ? `<div class="fd-earlier">+${row.earlier} earlier from this turn</div>` : "";
   // A draft card draws its own body (feed-draft-html.ts): who it is for, the wording and its buttons, or the editor's place.
@@ -326,6 +330,7 @@ export interface FeedListItem {
 
 export function listItems(rows: readonly FeedRow[], h: FeedHtmlCtx, spans: boolean): FeedListItem[] {
   const out: FeedListItem[] = [];
+  const clearable = clearableByDay(rows, h.now);
   let day = "";
   let pinned = false;
   for (const row of rows) {
@@ -339,7 +344,7 @@ export function listItems(rows: readonly FeedRow[], h: FeedHtmlCtx, spans: boole
       const label = dayLabel(row.at, h.now);
       if (label !== day) {
         day = label;
-        out.push({ key: `day:${label}`, html: dayHeaderHtml(label) });
+        out.push({ key: `day:${label}`, html: dayHeaderHtml(label, clearable.has(label)) });
       }
     }
     out.push({ key: row.key, html: rowHtml(row, h) });

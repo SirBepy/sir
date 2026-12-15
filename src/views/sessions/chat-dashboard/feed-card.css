@@ -88,6 +88,42 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+/* The day's Clear: the header's own quiet text button, dimmer than the label until the pointer is near it. */
+.fd-day-clear {
+  margin: -3px -6px -3px 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease),
+    background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+.fd-day:hover .fd-day-clear,
+.fd-day-clear:focus-visible {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .fd-day-clear:hover {
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  }
+}
+.fd-day-clear:active {
+  transform: scale(0.97);
+}
+.fd-day-clear:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
 }
 
 /* ---- Row ---- */
@@ -602,6 +638,17 @@
   .fd-ctx-t {
     opacity: 1;
     pointer-events: auto;
+  }
+  /* A finger needs more than 20px: the glyph stays, the button grows around it into the row's own padding. */
+  .fd-act {
+    width: 32px;
+    height: 32px;
+    margin: -6px 0;
+    font-size: 15px;
+  }
+  .fd-day-clear {
+    padding: 8px;
+    margin: -8px -8px -8px 0;
   }
 }
 

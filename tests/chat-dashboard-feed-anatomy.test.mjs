@@ -78,14 +78,15 @@ describe("Feed card anatomy", () => {
     expect(c.textContent).not.toMatch(/\b(New|Unread|Waiting|Pending)\b/);
   });
 
-  it("keeps one quiet button on the row, Dismiss: the menu (which holds Reply) opens on a right click", async () => {
+  it("keeps exactly two quiet buttons on the row, Reply and Close: Pin and Mute stay in the menu that opens on a right click", async () => {
     const { pane, r } = mountPane();
     feed(r, [userEvent("go"), ...send({ kind: "answer", verdict: "Yes", text: "It does." }, "a1")]);
     await drawn(pane, 1);
     const c = card(pane, "own:answer");
     expect(c.querySelector(".fd-acts .fd-more")).toBeNull();
-    expect(c.querySelector(".fd-acts .fd-x")).not.toBeNull();
-    expect(c.querySelectorAll(".fd-acts button").length).toBe(1);
+    expect(Array.from(c.querySelectorAll(".fd-acts button")).map((b) => b.getAttribute("aria-label"))).toEqual(["Reply", "Close"]);
+    expect(c.querySelector(".fd-acts .fd-reply").dataset.act).toBe("fd-reply");
+    expect(c.querySelector(".fd-acts .fd-x").dataset.act).toBe("fd-x");
   });
 
   it("folds a topic's other messages under one 'N updates' line that opens and closes", async () => {

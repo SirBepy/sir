@@ -36,14 +36,18 @@ import { FeedRing } from "./feed-card-ring";
 import type { FeedDeps } from "./feed-card-deps";
 import { scrollerOf, swapIn, syncTabs, TabScroll, type FeedTab } from "./feed-tabs";
 import { FeedFolds, growFrom } from "./feed-card-folds";
-import { focusNeighbour, handleRowKey, type KeyHost } from "./feed-card-keys";
+import { focusNeighbour, handleRowKey, isReplyKey, type KeyHost } from "./feed-card-keys";
 import { clearableCards } from "./feed-clear-all";
-import { closeFeedMenu, contextMenuFromKey, feedMenuItems, openFeedMenu, type FeedMenuId } from "./feed-menu";
+import { isAnyModalOpen } from "../../../shared/modal-input-lock";
+import { closeFeedMenu, contextMenuFromKey, feedMenuOpen, feedMenuItems, openFeedMenu, type FeedMenuId } from "./feed-menu";
 import { captureTops, daysShown, pinSignature, playFlip } from "./feed-pins";
 import { FeedSwipe } from "./feed-swipe";
 import "./feed-card.css";
 import "./feed-visual-slot.css";
 import "./feed-menu.css";
+
+/** How long after the pointer moved over a card an R still means "reply to it" while the (empty) message box holds focus. */
+const HOVER_REPLY_MS = 4000;
 
 const INTERACTIVE = "button, a, input, textarea, select, details, summary, .file-ref, .attachment-chip, .copyable-block, [data-act], .fd-dr-ed, .fd-dr-rodge, .fd-yn, .fd-rem, .fd-visf";
 
@@ -123,7 +127,14 @@ export class FeedCard {
     replyTo: (key) => this.replyTo(key), toggleOpen: (key) => { this.store.markSeen(key); this.toggleOpen(key); }, toggleDetail: (key, id, kb) => this.toggleDetail(key, id, kb),
   };
 
+  /** The card the pointer is over, for R (a hover is what shows the Reply button, so the key follows it). */
+  private hovered: HTMLElement | null = null;
+  /** When the pointer last moved over the Feed: an empty message box lets R through to a card only for a moment after that. */
+  private movedAt = 0;
+
   private readonly onDocKey = (e: KeyboardEvent): void => this.docKey(e);
+  // Capture phase: the composer's stray-input relay (a bubbling document listener) would type the R into the message box first.
+  private readonly onDocKeyCapture = (e: KeyboardEvent): void => this.hoverReply(e);
   private readonly onWindowFocus = (): void => void this.store.reread();
 
   constructor(private readonly deps: FeedDeps) {
@@ -136,7 +147,10 @@ export class FeedCard {
       deps, rows: this.rows, returning: this.returning, item: (key) => this.nodes.item(key), leave: (el, how, delay) => this.nodes.leave(el, how, delay),
       shown: () => this.shown(),
     }, this.store);
-    if (typeof document !== "undefined") document.addEventListener("keydown", this.onDocKey);
+    if (typeof document !== "undefined") {
+      document.addEventListener("keydown", this.onDocKey);
+      document.addEventListener("keydown", this.onDocKeyCapture, true);
+    }
     if (typeof window !== "undefined") window.addEventListener("focus", this.onWindowFocus);
   }
 
@@ -204,6 +218,7 @@ export class FeedCard {
       this.host.removeEventListener("focusout", this.onFocusOut);
       this.host.removeEventListener("contextmenu", this.ring.onContext, true);
       this.host.removeEventListener("pointerover", this.onOver);
+      this.host.removeEventListener("pointermove", this.onMove);
       this.host.removeEventListener("submit", this.onReplySubmit);
       this.host.removeEventListener("input", syncReplyButton);
     }
@@ -231,7 +246,10 @@ export class FeedCard {
     this.ring.clear();
     this.store.dispose();
     this.detach();
-    if (typeof document !== "undefined") document.removeEventListener("keydown", this.onDocKey);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("keydown", this.onDocKey);
+      document.removeEventListener("keydown", this.onDocKeyCapture, true);
+    }
     if (typeof window !== "undefined") window.removeEventListener("focus", this.onWindowFocus);
   }
 
@@ -327,6 +345,7 @@ export class FeedCard {
     host.addEventListener("focusout", this.onFocusOut);
     host.addEventListener("contextmenu", this.ring.onContext, true);
     host.addEventListener("pointerover", this.onOver);
+    host.addEventListener("pointermove", this.onMove);
     host.addEventListener("submit", this.onReplySubmit);
     host.addEventListener("input", syncReplyButton);
     this.rail.attach(host, this.listEl!);
@@ -585,6 +604,7 @@ export class FeedCard {
   private readonly onEnter = (): void => { this.pointerIn = true; };
   private readonly onLeave = (): void => {
     this.pointerIn = false;
+    this.hovered = null;
     this.rail.highlight(null);
     this.draw();
   };
@@ -662,6 +682,7 @@ export class FeedCard {
       case "fd-tick": this.clearing.tick(key, el.dataset.step ?? "", el); break;
       case "fd-reply": this.replyTo(key); break;
       case "fd-all": this.clearing.clearAll(); break;
+      case "fd-day": this.clearing.clearDay(el.dataset.day ?? ""); break;
       case "fd-tab": this.setTab(el.dataset.tab === "history" ? "history" : "feed"); break;
       case "fd-ctx": this.folds.toggleCtx(key); break;
       case "fd-upd": this.folds.toggleUpdates(key); break;
@@ -697,14 +718,37 @@ export class FeedCard {
     this.deps.reply(row, () => this.clearing.clearAs([key], "answered"));
   }
 
+  /** R replies to the card under the pointer when focus is not in the Feed (a focused card handles its own R, feed-card-keys.ts).
+   *  The message box has focus in nearly every open chat, so an EMPTY one lets R through, but only just after the pointer moved
+   *  over the card: a message that starts with r ("run the tests") must stay typeable with the pointer resting on the Feed.
+   *  Never in any other field, under a modal or with the card's menu open. */
+  private hoverReply(e: KeyboardEvent): void {
+    if (this.disposed || e.defaultPrevented || !isReplyKey(e) || !this.visible()) return;
+    const t = e.target as HTMLElement | null;
+    const row = this.hovered;
+    if (!row?.isConnected || !t || this.host?.contains(t) || isAnyModalOpen() || feedMenuOpen()) return;
+    if (t.closest(".fd-menu")) return;
+    const field = t.closest<HTMLElement>("input, textarea, select, [contenteditable]");
+    if (field) {
+      const emptyBox = field instanceof HTMLTextAreaElement && field.classList.contains("composer-textarea") && field.value === "" && !!this.host?.closest(".session-pane")?.contains(field);
+      if (!emptyBox || performance.now() - this.movedAt > HOVER_REPLY_MS) return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    this.replyTo(itemKeyOf(row));
+  }
+
+  /** Whether this Feed is the one on screen (it stays mounted while its chat shows Messages or another chat is in front). */
+  private visible(): boolean {
+    if (!this.host?.isConnected || this.host.closest("[hidden]")) return false;
+    const pane = this.host.closest(".session-pane");
+    return !pane || pane.getAttribute("data-chat-view") === "dashboard";
+  }
+
   /** Ctrl+Z restores the last dismiss, never while Joe types something in a text field. */
   private docKey(e: KeyboardEvent): void {
-    if (this.disposed || !this.host?.isConnected || e.defaultPrevented) return;
-    // The Feed stays mounted while its chat shows Messages or another chat is in front: only the visible dashboard owns Ctrl+Z.
-    // (The attribute is chat-dashboard.ts's DASH_ATTR; importing it would loop back to this file.)
-    if (this.host.closest("[hidden]")) return;
-    const pane = this.host.closest(".session-pane");
-    if (pane && pane.getAttribute("data-chat-view") !== "dashboard") return;
+    if (this.disposed || e.defaultPrevented || !this.visible()) return;
+    // Only the visible dashboard owns Ctrl+Z. (The attribute is chat-dashboard.ts's DASH_ATTR; importing it would loop back to this file.)
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
     const t = e.target as HTMLElement | null;
     const field = t?.closest<HTMLInputElement | HTMLTextAreaElement | HTMLElement>("input, textarea, [contenteditable]");
@@ -754,5 +798,11 @@ export class FeedCard {
     if (row && this.htmls.has(key)) this.htmls.set(key, rowHtml(row, this.hctx()));
   }
 
-  private readonly onOver = (e: PointerEvent): void => this.rail.highlightFrom(e.target as HTMLElement);
+  private readonly onMove = (): void => { this.movedAt = performance.now(); };
+
+  private readonly onOver = (e: PointerEvent): void => {
+    this.movedAt = performance.now();
+    this.hovered = (e.target as HTMLElement).closest<HTMLElement>(".fd-list .fd-item:not(.is-leaving) > .fd-row[data-fd-key]");
+    this.rail.highlightFrom(e.target as HTMLElement);
+  };
 }

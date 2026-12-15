@@ -74,8 +74,8 @@ test.describe("Feed round 7 on a desktop", () => {
     await openDesktop(page);
     const card = byVerdict(page, "Yes, per project");
     await card.hover();
-    // One quiet button on a hover: the x. The menu has no button of its own.
-    await expect(card.locator(".fd-acts button")).toHaveCount(1);
+    // Two quiet buttons on a hover: Reply and the x. The menu has no button of its own.
+    await expect(card.locator(".fd-acts button")).toHaveCount(2);
     await openMenuOn(card);
     await expect(menu(page)).toBeVisible();
     await expect(menu(page).locator(".fd-menu-item span")).toContainText(["Reply", "Pin to top", "Mute this topic", "Dismiss"]);

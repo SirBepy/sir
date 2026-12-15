@@ -3,7 +3,7 @@
 // daemon keeps the batch id with each cleared topic (`gone`, reason `cleared_all`), so Ctrl+Z and the
 // toast bring back exactly those cards and no other. Pure helpers; feed-card.ts owns the marks.
 
-import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
+import { dayLabel, type FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { markKeysOf } from "../../../shared/chat/dashboard/topic-feed";
 import { showToast } from "../../../shared/toast";
 
@@ -11,6 +11,20 @@ import { showToast } from "../../../shared/toast";
  *  not a History line. */
 export function clearableCards(rows: readonly FeedRow[]): FeedRow[] {
   return rows.filter((r) => !r.live && !r.pinned && !r.reason);
+}
+
+/** The cards a day's Clear takes, by the day header they sit under. It walks the rows the way the list draws its headers
+ *  (feed-html.ts `listItems`): a pinned card is under the PINNED header, and a card with no time stays under the day above it. */
+export function clearableByDay(rows: readonly FeedRow[], now: number): Map<string, FeedRow[]> {
+  const days = new Map<string, FeedRow[]>();
+  let day = "";
+  for (const r of rows) {
+    if (r.pinned) continue;
+    if (r.at > 0) day = dayLabel(r.at, now);
+    if (!day || !clearableCards([r]).length) continue;
+    days.set(day, [...(days.get(day) ?? []), r]);
+  }
+  return days;
 }
 
 /** What one Clear all wrote: the cards it took and the batch that undoes them. */
