@@ -142,7 +142,9 @@
 }
 .cs-now .thinking-row {
   min-height: 32px;
-  padding: 0 6px 0 8px;
+  /* The status badge sits on the box's top edge, right under this line's left end (status-icon.css):
+     10px in, 24px wide, plus 6px of air. */
+  padding: 0 6px 0 40px;
   gap: 7px;
 }
 .cs-now .thinking-main {

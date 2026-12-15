@@ -20,41 +20,52 @@
   display: none;
 }
 
-/* Room for the icon inside the field: both text layers keep clear of it, or the caret drifts. */
-.session-pane[data-chat-sheet] .composer-shell .composer-input-wrap :is(.composer-textarea, .composer-highlight) {
-  padding-left: calc(var(--composer-pad-x) + 28px);
+/* The icon is a badge on the box's top-left edge, half over the border, so it costs the box no width:
+   the text keeps the field's own padding and the box is full width whether or not an icon is drawn.
+   --cs-row-top (the message row's top edge, measured from the shell's foot by chat-sheet.ts) keeps
+   it on the edge as the box grows; --cs-edge is the box's inset from the shell's side. Above the open
+   sheet's dock (z 41), so it stays whole where the sheet meets the box. */
+.session-pane[data-chat-sheet] .composer-shell {
+  --cs-edge: 6px;
+  --cs-badge: 24px;
 }
 
 .cs-lead {
   position: absolute;
-  left: 9px;
-  /* Centred on a one-line field: the composer's 6px padding, then half of what the field has over 30px. */
-  bottom: calc(6px + (var(--control-h) - 30px) / 2);
-  z-index: 3;
+  left: calc(var(--cs-edge) + 10px);
+  /* Centred on the border: half of the badge above the row's top edge, half below. */
+  bottom: calc(var(--cs-row-top, 6px + var(--control-h)) - var(--cs-badge) / 2);
+  z-index: 42;
+}
+
+/* An open question card covers the box, and a badge above the sheet's z-index would hang over it. */
+.session-pane:has(#prompt-card-host .prompt-card) .cs-lead {
+  visibility: hidden;
 }
 
 .cs-ib {
   position: relative;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: var(--cs-badge);
+  height: var(--cs-badge);
   padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface-alt);
   color: var(--color-text-muted);
   cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
 }
 @media (hover: hover) {
   .cs-ib:hover {
-    background: var(--color-surface-alt);
+    background: var(--color-surface);
+    border-color: color-mix(in srgb, var(--color-primary) 60%, var(--color-border));
   }
 }
-/* Working: the icon sits in a soft tile, as drawn. */
+/* Working: the rim takes the accent. */
 .cs-ib[data-state="busy"] {
-  background: var(--color-surface-alt);
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
 }
 .cs-ib:active {
   background: var(--color-border);
@@ -69,7 +80,7 @@
 .cs-face {
   grid-area: 1 / 1;
   position: relative;
-  font-size: 17px;
+  font-size: 14px;
   transition: opacity var(--motion-fast) var(--motion-ease), rotate var(--motion-base) var(--motion-ease);
 }
 .cs-ib[data-state="idle"] .cs-face-work,
@@ -112,7 +123,7 @@
 .cs-tip {
   position: absolute;
   left: 0;
-  bottom: calc(100% + (var(--control-h) - 30px) / 2 + 6px + 8px);
+  bottom: calc(100% + 6px);
   white-space: nowrap;
   max-width: min(560px, calc(100vw - 48px));
   overflow: hidden;

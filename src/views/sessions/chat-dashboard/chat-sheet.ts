@@ -292,6 +292,12 @@ export class ChatSheet {
     if (s.getPropertyValue("--cs-join") !== px(h.bottom - r.top)) s.setProperty("--cs-join", px(h.bottom - r.top));
     // The sub pane's frame runs down to the row's foot.
     if (s.getPropertyValue("--cs-row-h") !== px(r.height)) s.setProperty("--cs-row-h", px(r.height));
+    // The status icon's badge sits on the row's top edge, which moves as the box grows.
+    const shell = row.closest<HTMLElement>(".composer-shell");
+    if (shell) {
+      const top = px(shell.getBoundingClientRect().bottom - r.top);
+      if (shell.style.getPropertyValue("--cs-row-top") !== top) shell.style.setProperty("--cs-row-top", top);
+    }
   }
 
   dispose(): void {

@@ -1,5 +1,5 @@
 // The chat sheet's status icon (docs/architecture/chat-dashboard.md "Chat sheet"):
-// one 30px icon at the left inside the message box. Idle shows the chat icon;
+// one 24px badge on the message box's top-left edge, taking no room inside it. Idle shows the chat icon;
 // while a turn runs it shows the running call's own icon with a spot of light
 // circling it. Hovering shows the one status line the thinking bar would say.
 //

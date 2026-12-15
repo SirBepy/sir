@@ -48,13 +48,12 @@ test.describe("chat sheet / status icon", () => {
     const ib = icon(page).locator(".cs-ib");
     await expect(ib).toHaveAttribute("data-state", "idle");
     const box = (await ib.boundingBox())!;
-    expect([box.width, box.height]).toEqual([30, 30]);
+    expect([box.width, box.height]).toEqual([24, 24]);
     const wrap = (await field(page).boundingBox())!;
-    // Inside the field, at its left end.
+    // A badge on the field's top edge at its left end, centred on the border: it reserves no room inside.
     expect(box.x).toBeGreaterThanOrEqual(wrap.x);
     expect(box.x + box.width).toBeLessThan(wrap.x + 60);
-    expect(box.y).toBeGreaterThanOrEqual(wrap.y);
-    expect(box.y + box.height).toBeLessThanOrEqual(wrap.y + wrap.height);
+    expect(Math.abs(box.y + box.height / 2 - wrap.y)).toBeLessThanOrEqual(0.5);
     await expect(icon(page).locator(".cs-face-idle")).toHaveClass(/ph-chats-teardrop/);
     // Nothing is left of the status line above the box.
     await expect(page.locator("#session-pane .composer-shell > .session-thinking .thinking-row")).toBeHidden();
