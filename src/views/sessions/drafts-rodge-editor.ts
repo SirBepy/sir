@@ -37,11 +37,14 @@ export class RodgeDraftEditor {
   private discarded = false;
   /** The text box is showing; false is the preview, where a draft opens. Kept across a re-render after a save. */
   private editing = false;
+  /** To and Cc fold into one quiet line until it is pressed, as a mail client does. */
+  private recipsOpen = false;
 
   constructor(private root: HTMLElement, private pointer: RodgeDraftPointer, private deps: RodgeEditorDeps) {
     this.root.addEventListener("click", this.onClick);
     this.root.addEventListener("input", this.onInput);
     this.root.addEventListener("keydown", this.onKeydown);
+    this.root.addEventListener("focusout", this.onFocusOut);
     this.render();
     void this.load();
   }
@@ -54,6 +57,7 @@ export class RodgeDraftEditor {
     this.root.removeEventListener("click", this.onClick);
     this.root.removeEventListener("input", this.onInput);
     this.root.removeEventListener("keydown", this.onKeydown);
+    this.root.removeEventListener("focusout", this.onFocusOut);
   }
 
   private async load(): Promise<void> {
@@ -103,22 +107,31 @@ export class RodgeDraftEditor {
       list.length ? `<div class="dr-rodge-line"><span class="dr-rodge-k">${label}</span><span class="dr-rodge-v">${escapeHtml(list.join(", "))}</span></div>` : "";
     // A read-only draft has nothing to edit, so it is only ever previewed.
     const editing = this.editing && !d.lossy;
+    // The first address, then how many more; Cc is only counted until the line is opened.
+    const first = d.to[0] ?? d.cc[0] ?? "";
+    const more = d.to.length + d.cc.length - (first ? 1 : 0);
+    const recips =
+      d.to.length || d.cc.length
+        ? `<button type="button" class="dr-rodge-recips" data-dr-recips aria-expanded="${this.recipsOpen}">` +
+          `<span class="dr-rodge-k">${d.to.length ? "To" : "Cc"}</span>` +
+          `<span class="dr-rodge-recips-v">${escapeHtml(first)}${more > 0 ? ` +${more}` : ""}</span>` +
+          `<i class="ph ph-caret-${this.recipsOpen ? "up" : "down"}" aria-hidden="true"></i></button>` +
+          `<div class="dr-rodge-fields dr-rodge-quiet" data-dr-recip-lines${this.recipsOpen ? "" : " hidden"}>${people("To", d.to)}${people("Cc", d.cc)}</div>`
+        : "";
     this.root.innerHTML =
       head +
       `<div class="dr-meta">` +
         `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"} from ${escapeHtml(d.inbox)}</span>` +
         `<span class="dr-grow"></span>` +
-        (d.lossy
-          ? ""
-          : `<button type="button" class="dr-learn" data-dr-mode><i class="ph ${editing ? "ph-eye" : "ph-pencil-simple"}"></i>${editing ? "Preview" : "Edit"}</button>`) +
         `<button type="button" class="dr-learn" data-save disabled${editing ? "" : " hidden"}><i class="ph ph-floppy-disk"></i>Save</button>` +
         `<button type="button" class="dr-learn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
       `</div>` +
-      `<div class="dr-rodge-fields dr-rodge-quiet">${people("To", d.to)}${people("Cc", d.cc)}</div>` +
+      recips +
       (d.lossy
         ? `<p class="dr-none dr-rodge-note">This draft has formatting only Gmail can keep, so it is read-only here.</p>`
         : "") +
-      `<div class="dr-rodge-preview" data-preview aria-label="The mail as it will look"${editing ? " hidden" : ""}></div>` +
+      // Pressing the mail edits it; a read-only draft is only ever looked at, so it is no button.
+      `<div class="dr-rodge-preview${d.lossy ? "" : " is-editable"}" data-preview${d.lossy ? ` aria-label="The mail as it will look"` : ` role="button" tabindex="0" aria-label="The mail as it will look. Press to edit."`}${editing ? " hidden" : ""}></div>` +
       `<textarea class="dr-rodge-text" spellcheck="true" aria-label="Draft text"${d.lossy ? " readonly" : ""}${editing ? "" : " hidden"}></textarea>` +
       // Files ride along with the mail whichever mode shows; only their names are shown, as text.
       (d.attachments.length
@@ -147,14 +160,16 @@ export class RodgeDraftEditor {
     this.editing = on;
     const box = this.textEl();
     const view = this.root.querySelector<HTMLElement>("[data-preview]");
-    const mode = this.root.querySelector<HTMLElement>("[data-dr-mode]");
-    if (!box || !view || !mode) return;
+    if (!box || !view) return;
+    // Focus leaving the box now is this method's doing, not a click outside the card.
+    const hadFocus = document.activeElement === box;
     if (!on) this.drawPreview();
     box.hidden = !on;
     view.hidden = on;
-    mode.innerHTML = on ? `<i class="ph ph-eye"></i>Preview` : `<i class="ph ph-pencil-simple"></i>Edit`;
     this.syncSave();
     if (on) box.focus();
+    // Keyboard users land back on the mail they just left, so the next Enter edits again.
+    else if (hadFocus) view.focus({ preventScroll: true });
   }
 
   private syncSave(): void {
@@ -266,7 +281,28 @@ export class RodgeDraftEditor {
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
       ev.preventDefault();
       void this.save();
+      return;
     }
+    const el = ev.target as HTMLElement;
+    // Escape leaves the text box for the preview; the unsaved words stay (Back and Send still save them). The card's
+    // own Escape (close) only gets the key when nothing is being edited.
+    if (ev.key === "Escape" && this.editing && !ev.isComposing) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.setEditing(false);
+      return;
+    }
+    if ((ev.key === "Enter" || ev.key === " ") && el.matches("[data-preview].is-editable") && !ev.ctrlKey && !ev.metaKey) {
+      ev.preventDefault();
+      this.setEditing(true);
+    }
+  };
+
+  /** Focus going to something outside the card ends the edit; going to Save, Send or nowhere (the window lost focus) does not. */
+  private onFocusOut = (ev: FocusEvent): void => {
+    const to = ev.relatedTarget as Node | null;
+    if (!this.editing || !to || this.root.contains(to) || !(ev.target as HTMLElement).matches(".dr-rodge-text")) return;
+    this.setEditing(false);
   };
 
   private onClick = (ev: MouseEvent): void => {
@@ -293,13 +329,25 @@ export class RodgeDraftEditor {
       })();
       return;
     }
-    // The attribute is `data-dr-mode`: a bare `data-mode` sits on ancestors in the page, and closest() would find those.
-    if (el.closest("[data-dr-mode]")) {
-      this.setEditing(!this.editing);
+    // The attributes are `data-dr-*`: a bare `data-mode` sits on ancestors in the page, and closest() would find those.
+    if (el.closest("[data-dr-recips]")) {
+      this.recipsOpen = !this.recipsOpen;
+      this.root.querySelector<HTMLElement>("[data-dr-recip-lines]")?.toggleAttribute("hidden", !this.recipsOpen);
+      const btn = this.root.querySelector<HTMLElement>("[data-dr-recips]");
+      btn?.setAttribute("aria-expanded", String(this.recipsOpen));
+      btn?.querySelector("i")?.setAttribute("class", `ph ph-caret-${this.recipsOpen ? "up" : "down"}`);
+      return;
+    }
+    // A link in the mail opens as a link, and a drag across words selects them: neither is a wish to edit.
+    if (el.closest("[data-preview].is-editable") && !el.closest("a") && !window.getSelection()?.toString()) {
+      this.setEditing(true);
       return;
     }
     if (el.closest("[data-save]")) {
-      void this.save();
+      // Saved words are the end of the edit: the card goes back to the mail as it now stands.
+      void this.save().then((ok) => {
+        if (ok && !this.destroyed && !this.dirty()) this.setEditing(false);
+      });
       return;
     }
     if (el.closest("[data-send]")) {

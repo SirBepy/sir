@@ -151,7 +151,7 @@ test("an edit goes through update_draft on Save and the text is read back", asyn
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
-  await c.locator("[data-dr-mode]").click();
+  await c.locator("[data-preview]").click();
   const text = c.locator(".dr-rodge-text");
   const save = c.locator("[data-save]");
   await expect(text).toBeVisible();
@@ -168,7 +168,7 @@ test("Back saves an unsaved edit and closes the card in the Feed", async ({ page
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
-  await c.locator("[data-dr-mode]").click();
+  await c.locator("[data-preview]").click();
   await c.locator(".dr-rodge-text").fill("Kratko.");
   await c.locator("[data-back]").click();
   await expect(feed(page).locator(".dr-rodge-text")).toHaveCount(0);
@@ -180,7 +180,7 @@ test("a Back whose save fails keeps the card, a second Back leaves it", async ({
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
-  await c.locator("[data-dr-mode]").click();
+  await c.locator("[data-preview]").click();
   await c.locator(".dr-rodge-text").fill("Nesto.");
   await page.evaluate(() => {
     const tauri = (window as any).__TAURI__;
@@ -205,7 +205,7 @@ test("clicking the card's header while words are unsaved does not fold them away
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
-  await c.locator("[data-dr-mode]").click();
+  await c.locator("[data-preview]").click();
   await c.locator(".dr-rodge-text").fill("Jos nesnimljeno.");
   await c.locator(".fd-verdict").click();
   await expect(c.locator(".dr-rodge-text")).toHaveValue("Jos nesnimljeno.");
@@ -217,7 +217,7 @@ test("an open card with unsaved typing survives a list refresh that fails, and a
   await page.clock.install();
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
-  await c.locator("[data-dr-mode]").click();
+  await c.locator("[data-preview]").click();
   await c.locator(".dr-rodge-text").fill("Jos nesnimljeno.");
   await page.evaluate(() => {
     (window as any).__rodge.down = true;
@@ -353,7 +353,7 @@ test("a hold that wakes long after its end (the PC slept) is cancelled, not sent
 
 test("unsaved typing is saved first, so the review and the send are the saved mail", async ({ page }) => {
   const c = await openForSend(page);
-  await c.locator("[data-dr-mode]").click();
+  await c.locator("[data-preview]").click();
   await c.locator(".dr-rodge-text").fill("Potvrdjujem cijenu.");
   await c.locator("[data-send]").click();
   await expect(c.locator("[data-sf-text]")).toHaveText("Potvrdjujem cijenu.");
@@ -423,14 +423,16 @@ test("a draft with formatting only Gmail keeps has a Send button that is off", a
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
   await expect(c.locator("[data-send]")).toBeDisabled();
-  // Read-only: the preview is all there is, with no Edit to a box that would not take a word.
-  await expect(c.locator("[data-dr-mode]")).toHaveCount(0);
+  // Read-only: the preview is all there is, and pressing it opens no box that would not take a word.
   await expect(c.locator("[data-preview]")).toBeVisible();
+  await expect(c.locator("[data-preview].is-editable")).toHaveCount(0);
+  await c.locator("[data-preview]").click();
+  await expect(c.locator(".dr-rodge-text")).toBeHidden();
 });
 
 // The formatted preview: a draft opens as the mail will look, and Edit is the text box.
 
-test("an opened draft shows the mail with its link, a quote and a signature, and the box is behind Edit", async ({ page }) => {
+test("an opened draft shows the mail with its link, a quote and a signature, and the box waits until the mail is pressed", async ({ page }) => {
   await openChat(page);
   await page.evaluate(() => {
     (window as any).__rodge.text = "Pozdrav Marta,\n\nponuda je ovdje: https://example.com/ponuda-4471.\n\n> Cijena?\n\nLijep pozdrav,\nJoe\n-- \nJoe Horvat\njoe@example.com";
@@ -449,13 +451,36 @@ test("an opened draft shows the mail with its link, a quote and a signature, and
   await expect(c.locator(".dr-ver-only")).toHaveText("Reply from joe@example.com");
   // The attached file is named under the mail, in both modes.
   await expect(c.locator(".dr-rodge-file")).toHaveText("ponuda.pdf");
-  await c.locator("[data-dr-mode]").click();
+  await view.click();
   await expect(c.locator(".dr-rodge-file")).toHaveText("ponuda.pdf");
-  await c.locator("[data-dr-mode]").click();
-  // To and Cc are quieter than the mail's own words.
+  await c.locator(".dr-rodge-text").press("Escape");
+  // To and Cc are one quiet line, quieter than the mail's own words.
   const colour = (sel: string) => c.locator(sel).first().evaluate((n) => getComputedStyle(n).color);
-  expect(await colour(".dr-rodge-quiet .dr-rodge-v")).not.toBe(await colour(".mt-p"));
+  expect(await colour(".dr-rodge-recips-v")).not.toBe(await colour(".mt-p"));
+  // The picture is of the card at rest, not of the focus ring Escape left on the mail.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await capture(c, "feed-r16-rodge-preview");
+});
+
+test("To and Cc fold into one line until it is pressed, and nothing shows an Edit button", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  const line = c.locator("[data-dr-recips]");
+  await expect(line.locator(".dr-rodge-k")).toHaveText("To");
+  await expect(line.locator(".dr-rodge-recips-v")).toHaveText("marta.horvat@example.com +1");
+  await expect(line).toHaveAttribute("aria-expanded", "false");
+  await expect(c.locator("[data-dr-recip-lines]")).toBeHidden();
+  await expect(c.locator("[data-dr-mode]")).toHaveCount(0);
+  await line.click();
+  await expect(line).toHaveAttribute("aria-expanded", "true");
+  await expect(c.locator("[data-dr-recip-lines] .dr-rodge-line")).toHaveCount(2);
+  await expect(c.locator("[data-dr-recip-lines]")).toContainText("tomo@example.com");
+  await capture(c, "feed-r16-rodge-recips-open");
+  await line.click();
+  await expect(c.locator("[data-dr-recip-lines]")).toBeHidden();
+  // Folding it does not start an edit.
+  await expect(c.locator(".dr-rodge-text")).toBeHidden();
 });
 
 test("a draft with no files draws no attachment row, and a file name is text, not markup", async ({ page }) => {
@@ -479,7 +504,7 @@ test("a draft with no files draws no attachment row, and a file name is text, no
   await expect(cards(page).nth(1).locator(".dr-rodge-files")).toHaveCount(0);
 });
 
-test("the preview sits exactly where the box does, and Edit and Send are one height on one line", async ({ page }) => {
+test("the preview sits exactly where the box does, and the box starts at the To column", async ({ page }) => {
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
@@ -493,18 +518,13 @@ test("the preview sits exactly where the box does, and Edit and Send are one hei
     }, sel);
   await page.waitForTimeout(500);
   const preview = await rectsOf("[data-preview]");
-  const edit = await rectsOf("[data-dr-mode]");
-  const send = await rectsOf("[data-send]");
   const to = await rectsOf(".dr-rodge-k");
-  await c.locator("[data-dr-mode]").click();
+  await c.locator("[data-preview]").click();
   const box = await rectsOf(".dr-rodge-text");
-  // Same left edge, top and width, so Edit does not make the words jump.
+  // Same left edge, top and width, so pressing the mail to edit it does not make the words jump.
   expect(Math.abs(preview.x - box.x)).toBeLessThan(0.5);
   expect(Math.abs(preview.y - box.y)).toBeLessThan(0.5);
   expect(Math.abs(preview.w - box.w)).toBeLessThan(0.5);
-  // The two buttons are the same size and sit on one line.
-  expect(Math.abs(edit.h - send.h)).toBeLessThan(0.5);
-  expect(Math.abs(edit.y - send.y)).toBeLessThan(0.5);
   // The box starts at the To label's column.
   expect(Math.abs(preview.x - to.x)).toBeLessThanOrEqual(2);
 });
@@ -520,19 +540,22 @@ test("hostile text in the preview becomes words: no element, no handler", async 
   expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
 });
 
-test("Edit swaps in the box, Preview swaps back and shows the unsaved words, Save appears for them", async ({ page }) => {
+test("pressing the mail edits it, Escape goes back to the mail with the unsaved words, Save is still there for them", async ({ page }) => {
   await openChat(page);
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
-  const mode = c.locator("[data-dr-mode]");
-  await expect(mode).toHaveText("Edit");
-  await mode.click();
-  await expect(mode).toHaveText("Preview");
+  const view = c.locator("[data-preview]");
+  await expect(c.locator("[data-save]")).toBeHidden();
+  await view.click();
   await expect(c.locator(".dr-rodge-text")).toBeFocused();
+  await expect(view).toBeHidden();
+  await expect(c.locator("[data-save]")).toBeVisible();
   await capture(c, "feed-r16-rodge-edit");
   await c.locator(".dr-rodge-text").fill("Novo.\n\nvidi https://example.org");
-  await mode.click();
-  const view = c.locator("[data-preview]");
+  await page.keyboard.press("Escape");
+  // Escape ends the edit only: the card stays in the Feed.
+  await expect(view).toBeVisible();
+  await expect(cards(page)).toHaveCount(2);
   await expect(view).toContainText("Novo.");
   await expect(view.locator("a")).toHaveAttribute("href", "https://example.org");
   // Words rodge does not hold yet can still be saved from the preview.
@@ -543,6 +566,71 @@ test("Edit swaps in the box, Preview swaps back and shows the unsaved words, Sav
   // Saved: the preview stays, and the button goes again.
   await expect(view).toBeVisible();
   await expect(c.locator("[data-save]")).toBeHidden();
+});
+
+test("Save from the box ends the edit, a click outside the card does too, and the other buttons do not", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  const view = c.locator("[data-preview]");
+  const box = c.locator(".dr-rodge-text");
+  await view.click();
+  await box.fill("Jedan.");
+  await c.locator("[data-save]").click();
+  await expect.poll(() => updates(page)).toEqual([{ id: REPLY_ID, text: "Jedan." }]);
+  await expect(view).toBeVisible();
+  await expect(box).toBeHidden();
+  // Open the To/Cc line while editing: it is inside the card, so the edit goes on.
+  await view.click();
+  await expect(box).toBeFocused();
+  await c.locator("[data-dr-recips]").click();
+  await expect(box).toBeVisible();
+  // Focus moving to a control outside the card ends it, and the words stay in the mail.
+  await box.fill("Dva.");
+  await page.evaluate(() => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+  });
+  await expect(view).toBeVisible();
+  await expect(view).toContainText("Dva.");
+});
+
+test("a link in the mail opens as a link and a selection of words starts no edit", async ({ page }) => {
+  await openChat(page);
+  await page.evaluate(() => {
+    (window as any).__rodge.text = "Pozdrav Marta,\n\nvidi https://example.org/ponuda i javi se.";
+  });
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  const view = c.locator("[data-preview]");
+  await view.locator("a").click({ trial: true });
+  await view.locator("a").evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
+  await view.locator("a").click();
+  await expect(c.locator(".dr-rodge-text")).toBeHidden();
+  // Selecting the words, then letting go, is reading, not editing.
+  await view.locator(".mt-p").first().evaluate((p) => {
+    const r = document.createRange();
+    r.selectNodeContents(p);
+    const s = window.getSelection()!;
+    s.removeAllRanges();
+    s.addRange(r);
+  });
+  await view.locator(".mt-p").first().click({ position: { x: 4, y: 4 } });
+  await expect(c.locator(".dr-rodge-text")).toBeHidden();
+  // With nothing selected a plain press edits.
+  await page.evaluate(() => window.getSelection()!.removeAllRanges());
+  await view.locator(".mt-p").first().click({ position: { x: 4, y: 4 } });
+  await expect(c.locator(".dr-rodge-text")).toBeVisible();
+});
+
+test("Enter on the focused mail edits it", async ({ page }) => {
+  await openChat(page);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await c.locator("[data-preview]").focus();
+  await page.keyboard.press("Enter");
+  await expect(c.locator(".dr-rodge-text")).toBeFocused();
 });
 
 test("on a phone the opened card fits the screen", async ({ page }) => {

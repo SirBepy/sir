@@ -55,6 +55,30 @@
 /* To and Cc are the mail's header, not its words: quiet, so the text below is what the eye lands on. */
 .fd-dr-rodge .dr-rodge-quiet .dr-rodge-line { font-size: 11.5px; color: var(--color-text-muted); }
 .fd-dr-rodge .dr-rodge-quiet .dr-rodge-k { opacity: 0.7; }
+/* To and Cc fold into this one line (first address, then "+N"); pressing it opens the full lines below. */
+.fd-dr-rodge .dr-rodge-recips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 6px 12px 0;
+  padding: 0;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+.fd-dr-rodge .dr-rodge-recips .dr-rodge-k { opacity: 0.7; }
+.fd-dr-rodge .dr-rodge-recips-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-dr-rodge .dr-rodge-recips i { flex: 0 0 auto; font-size: 10px; }
+@media (hover: hover) {
+  .fd-dr-rodge .dr-rodge-recips:hover { color: var(--color-text); }
+}
+.fd-dr-rodge .dr-rodge-recips:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 3px; }
 .fd-dr-rodge .dr-rodge-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; margin-top: -4px; }
 .fd-dr-rodge .dr-rodge-file {
   display: inline-flex;
@@ -152,6 +176,13 @@
   border-radius: 9px;
   overflow-wrap: anywhere;
 }
+/* Pressing the mail edits it, so it answers the pointer like the text box it becomes. */
+.fd-dr-rodge .dr-rodge-preview.is-editable { cursor: text; transition: border-color var(--motion-fast) var(--motion-ease); }
+@media (hover: hover) {
+  .fd-dr-rodge .dr-rodge-preview.is-editable:hover { border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border)); }
+}
+.fd-dr-rodge .dr-rodge-preview.is-editable:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.fd-dr-rodge .dr-rodge-preview.is-editable a { cursor: pointer; }
 .fd-dr-rodge .mt-p { margin: 0 0 0.8em; white-space: pre-wrap; }
 .fd-dr-rodge .mt-mail > :last-child { margin-bottom: 0; }
 .fd-dr-rodge .mt-sig { color: var(--color-text-muted); }
@@ -231,5 +262,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fd-dr-rodge .dr-learn { transition: none; }
+  .fd-dr-rodge .dr-learn, .fd-dr-rodge .dr-rodge-recips, .fd-dr-rodge .dr-rodge-preview { transition: none; }
 }
