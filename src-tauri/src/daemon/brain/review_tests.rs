@@ -391,6 +391,8 @@ enum Plan {
     SwitchedOff,
     /// Reports, then runs out of time.
     ReportThenTimedOut(Value),
+    /// Reports, then Joe turns the review off.
+    ReportThenSwitchedOff(Value),
 }
 
 struct FakeHost {
@@ -438,6 +440,11 @@ impl ReviewHost for FakeHost {
                     let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_report", "arguments": args}});
                     assert!(ctl.handle(body.to_string().as_bytes()).is_some());
                     End::TimedOut
+                }
+                Plan::ReportThenSwitchedOff(args) => {
+                    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_report", "arguments": args}});
+                    assert!(ctl.handle(body.to_string().as_bytes()).is_some());
+                    End::Stopped
                 }
                 Plan::SwitchedOff => End::Stopped,
                 Plan::Silent => End::Exited { success: true },
@@ -1062,6 +1069,18 @@ async fn a_report_survives_a_timeout_after_it() {
     let mark = r.stored().chats["chat-a"].clone();
     assert_eq!((mark.cursor.as_str(), mark.fails), ("chat-a-a1", 0));
     assert_eq!(r.stored().count, 1, "one slot, not two");
+}
+
+/// A switch-off after the report is still Joe's choice: nothing more is written for the chat, and the stretch waits.
+#[tokio::test]
+async fn a_switch_off_after_the_report_writes_nothing_more() {
+    let _data = TempDataDir::new();
+    let Plan::Report(args) = report_one() else { unreachable!() };
+    let r = rig(&["chat-a"], Plan::ReportThenSwitchedOff(args), true, None, joe());
+    assert_eq!(r.sweep().await, Some(Outcome::Failed("the switch went off")));
+    let s = r.stored();
+    let mark = &s.chats["chat-a"];
+    assert_eq!((mark.fails, mark.cursor.as_str(), s.global_fails), (0, "", 0));
 }
 
 /// Minor of the Phase 3 review: Joe turning the review off mid-run counted as a failure, and three in a row paused
