@@ -81,13 +81,12 @@ pub(crate) fn frame(messages: &[String]) -> String {
 /// The preamble paragraph has no embedded blank line (the plural/singular
 /// wording differs but neither variant contains "\n\n"), so the first
 /// `"\n\n"` split lands exactly on the preamble/body boundary; everything
-/// after is `body`, which is itself `messages.join("\n\n")` after each item
+/// after is `body`, which is the items joined with `MESSAGE_BOUNDARY` lines after each item
 /// was passed through `slash::mentions::augment` - `strip_block` removes any
 /// appended `<conductor-slash-context>` blocks (which themselves contain
-/// blank lines) before the body is split back on the same separator, so the
-/// recovered list matches the original per-item strings. Ambiguous only if
-/// an original message itself contained a literal blank line, which `frame`
-/// has no way to escape either.
+/// blank lines) before the body is split back on the boundary, so the
+/// recovered list matches the original per-item strings. A frame stored
+/// before the boundary existed is split on blank lines instead.
 ///
 /// Returns `None` if `text` isn't (or no longer looks like) a `frame()`
 /// output - callers should skip the entry rather than fabricate a message.

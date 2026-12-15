@@ -188,7 +188,7 @@ async fn call_with_bundle(state: &Arc<DaemonState>, rec: &RemoteSub, method: &st
 
 /// The job a remote sub was briefed with, for the dashboard: asked of its
 /// host, which holds the brief. `None` when `sub_id` is not a remote sub of this machine's.
-/// A host that does not answer, or has no brief, is an `Err`, never an empty brief: the
+/// A host that does not answer is an `Err` (a host with no brief answers `Ok(null)`): the
 /// chat-kind glyph retries only a failed read, so a success with no kind would leave the
 /// sub's glyph on the name's guess for good. The host's words are data, so each is cut to size.
 pub async fn brief(state: &Arc<DaemonState>, sub_id: &str) -> Option<Result<Value, String>> {
@@ -197,8 +197,10 @@ pub async fn brief(state: &Arc<DaemonState>, sub_id: &str) -> Option<Result<Valu
         Ok(reply) => reply,
         Err(e) => return Some(Err(e)),
     };
+    // A host that answers with no brief is a settled answer, like a local sub with none: not
+    // an error, or the glyph would ask again forever.
     let Some(b) = reply.get("brief").filter(|b| b.is_object()) else {
-        return Some(Err(format!("{} has no brief for this sub", name_of(&rec))));
+        return Some(Ok(Value::Null));
     };
     Some(Ok(brief_value(&name_of(&rec), b)))
 }
