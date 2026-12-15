@@ -303,6 +303,17 @@ describe("reconnect strip with a phone-link session", () => {
     resetSockets();
     freshAt = Date.now();
     expect(await everShown(14_000)).toBe(false);
+    // The tunnel stays up and attached (a PC whose daemon is dead answers nothing): past the
+    // quiet window the ordinary rules apply, and requests that keep failing show the strip.
+    expect(await everShown(30_000)).toBe(true);
+    expect(note).toHaveBeenCalledWith("strip_show", expect.stringContaining("cause=stream+requests"));
+  });
+
+  it("a PC whose tunnel goes down right after a fresh start shows the strip", async () => {
+    await vi.advanceTimersByTimeAsync(3_000);
+    resetSockets();
+    freshAt = Date.now();
+    expect(await everShown(2_000)).toBe(false);
     noSession(false);
     expect(await everShown(8_000)).toBe(true);
     expect(note).toHaveBeenCalledWith("strip_show", expect.stringContaining("cause=tunnel"));
@@ -316,7 +327,10 @@ describe("reconnect strip with a phone-link session", () => {
     await vi.advanceTimersByTimeAsync(1_500);
     expect(conn.linkSnapshot().kind).toBe("ok");
     await vi.advanceTimersByTimeAsync(15_000);
+    // 25.5 s after the request began, 16.5 s minus the poll delay after the fresh start:
+    // without the restart the age would be the whole 25.5 s.
     const snap = conn.linkSnapshot();
-    expect(snap.kind === "slow" ? snap.elapsedMs : 0).toBeLessThan(16_000);
+    expect(snap.kind).toBe("slow");
+    expect(snap.elapsedMs).toBeLessThan(20_000);
   });
 });
