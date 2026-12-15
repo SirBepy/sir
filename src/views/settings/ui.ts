@@ -4,6 +4,8 @@
 import { html, type TemplateResult } from "lit-html";
 import { escapeHtml } from "../../shared/escape-html";
 import { menuLead } from "../../shared/menu-lead";
+// Defines <cc-select>, which selectHtml emits.
+import "../../shared/cc-select/cc-select";
 
 export { escapeHtml };
 
@@ -143,7 +145,11 @@ export interface SelectHtmlOpts {
   selected?: string;
 }
 
-/** Builds a `<select>` element as a plain HTML string for innerHTML injection. */
+/**
+ * Builds the app's dropdown (`<cc-select>`, src/shared/cc-select) as a plain HTML string for
+ * innerHTML injection. It reads the same `<option>` children as a native select and offers
+ * `.value` and a bubbling `change`, so callers keep their listeners.
+ */
 export function selectHtml(opts: SelectHtmlOpts): string {
   const idAttr = opts.id ? ` id="${escapeHtml(opts.id)}"` : "";
   const classAttr = opts.className ? ` class="${escapeHtml(opts.className)}"` : "";
@@ -158,5 +164,5 @@ export function selectHtml(opts: SelectHtmlOpts): string {
       return `<option value="${escapeHtml(o.value)}"${sel}>${escapeHtml(o.label)}</option>`;
     })
     .join("");
-  return `<select${idAttr}${classAttr}${datasetAttrs}>${optionsHtml}</select>`;
+  return `<cc-select${idAttr}${classAttr}${datasetAttrs}>${optionsHtml}</cc-select>`;
 }

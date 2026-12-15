@@ -81,7 +81,7 @@ export function sheetBodyHtml(kindId: string, rule: RouteRule, ctx: SheetCtx, ot
     const efforts = rangeEfforts(account);
     const r = rule.range ?? {};
     const sel = (id: string, opts: SelectOption[], v: string | undefined): string =>
-      selectHtml({ id, className: "kit-select mp-kit-sel", options: opts, selected: v ?? opts[0]?.value });
+      selectHtml({ id, className: "mp-kit-sel", options: opts, selected: v ?? opts[0]?.value });
     const mOpts = models.map((m) => ({ value: m, label: modelLabel(account, m) }));
     const eOpts = efforts.map((e) => ({ value: e, label: cap(e) }));
     flex = `
@@ -99,16 +99,16 @@ export function sheetBodyHtml(kindId: string, rule: RouteRule, ctx: SheetCtx, ot
   return `
     <div class="mp-summary" id="sh-sum">${summaryHtml(rule, ctx, kindId)}</div>
     <div class="kit-section"><div class="kit-section-title">Runs on</div>
-      ${row("Account", selectHtml({ id: "sh-acc", className: "kit-select mp-kit-sel", options: accountOpts, selected: rule.account_id && account ? rule.account_id : "" }))}
-      ${row("Model", selectHtml({ id: "sh-model", className: "kit-select mp-kit-sel", options: modelOptions(account, ctx), selected: modelSelected }))}
+      ${row("Account", selectHtml({ id: "sh-acc", className: "mp-kit-sel", options: accountOpts, selected: rule.account_id && account ? rule.account_id : "" }))}
+      ${row("Model", selectHtml({ id: "sh-model", className: "mp-kit-sel", options: modelOptions(account, ctx), selected: modelSelected }))}
       <div class="mp-fold${showOther ? " on" : ""}" id="sh-other-fold"><div>
         ${row("Model id", `<input type="text" id="sh-model-other" class="kit-select mp-kit-sel" autocomplete="off" spellcheck="false" placeholder="the provider's model id" value="${escapeHtml(otherValue)}">`)}
         <p class="hint mp-field-error" id="sh-model-error" hidden></p>
       </div></div>
-      ${row("Effort", selectHtml({ id: "sh-eff", className: "kit-select mp-kit-sel", options: effortOptions(account, true), selected: rule.effort ?? "" }))}
+      ${row("Effort", selectHtml({ id: "sh-eff", className: "mp-kit-sel", options: effortOptions(account, true), selected: rule.effort ?? "" }))}
     </div>
     <div class="kit-section"><div class="kit-section-title">When the account hits its limit</div>
-      ${row("Then", selectHtml({ id: "sh-then", className: "kit-select mp-kit-sel", options: thenOpts, selected: fallbackValue(rule.fallback) }))}
+      ${row("Then", selectHtml({ id: "sh-then", className: "mp-kit-sel", options: thenOpts, selected: fallbackValue(rule.fallback) }))}
       <p class="hint">Checked when a chat starts: if the account is at its 5h or weekly limit, the chat moves to the fallback account, or starts blocked until the reset on Wait. A figure ${APP_NAME} does not have never counts as a limit.</p>
     </div>
     ${flex}`;

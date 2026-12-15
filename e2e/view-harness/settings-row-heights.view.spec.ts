@@ -76,7 +76,7 @@ for (const view of SUBPAGES) {
     // Fields, dropdowns and text buttons; color swatches (28px), sliders and
     // icon-only buttons have their own sizes.
     const controls = await page
-      .locator(".kit-row select, .kit-row input[type=text], .kit-row input[type=number], .kit-row input[type=time], .kit-row .btn-danger, .btn-secondary, .ra-token-field")
+      .locator(".kit-row select, .kit-row .ccs-trigger, .kit-row input[type=text], .kit-row input[type=number], .kit-row input[type=time], .kit-row .btn-danger, .btn-secondary, .ra-token-field")
       .evaluateAll((els) =>
         els
           .filter((el) => el.getBoundingClientRect().height > 0)

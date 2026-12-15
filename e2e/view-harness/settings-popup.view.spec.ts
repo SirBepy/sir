@@ -553,3 +553,4 @@ test("outside the Chats window Settings stays the full-screen view", async ({ pa
   await expect(page.locator("#app .view-settings-appearance")).toHaveCount(1);
   await expect(popup(page)).toHaveCount(0);
 });
+// Checked 2026-12-15 (selectHtml now emits cc-select): nothing this spec asserts changed.

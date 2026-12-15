@@ -239,3 +239,4 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
 });
 
 // Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
+// Checked 2026-12-15 (selectHtml now emits cc-select): nothing this spec asserts changed.

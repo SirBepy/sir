@@ -2,6 +2,7 @@
 // Reviewed 2026-12-01 (project groups, step 7: project settings rows gained from-group tags and a Broker services row): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-25 (a Who does what row shows its Claude model's level and its limit and flexible chips, and a rule left on Default names what it runs): the project rail's Payment group block and role sheet assert none of that, and this spec passes.
 import { test, expect, type Page } from "@playwright/test";
+import { pickCc, ccValue } from "./cc-select-pick";
 import { capture, invokeCalls, mountView } from "./harness";
 
 // asserts: src/views/sessions/project-dashboard/project-config/payment-group-row.ts, src/views/sessions/project-dashboard/project-config/override-rows.ts, src/views/sessions/project-dashboard/project-config/role-override-sheet.ts, src/views/sessions/project-dashboard/project-config/project-settings.ts, src/views/sessions/project-dashboard/project-config/project-settings.css, src/views/settings/subviews/models-providers/sheet-controller.ts, src/views/settings/subviews/models-providers/keyed-list.ts, src/views/settings/subviews/models-providers/models-providers.css, src/shared/routing-rules.ts
@@ -103,7 +104,7 @@ test.describe("view-harness / project payment group", () => {
     const sheet = page.locator(".mp-pop");
     await sheet.waitFor();
     // Seeded from the group's rule, so the sheet opens showing what the project gets today.
-    await expect(sheet.locator("#sh-model")).toHaveValue("opus");
+    await expect.poll(() => ccValue(sheet.locator("#sh-model"))).toBe("opus");
     await expect(sheet).toContainText("Only for demo. Other projects keep using the personal payment group.");
     await page.locator(".mp-pop-done").click();
     await expect(sheet).toHaveCount(0);
@@ -114,8 +115,8 @@ test.describe("view-harness / project payment group", () => {
   test("setting a model in the sheet adds an override row and leaves the menu without that kind", async ({ page }) => {
     await mount(page);
     await pickKind(page, "Build");
-    await page.locator("#sh-acc").selectOption("acct-ds");
-    await page.locator("#sh-model").selectOption("deepseek-flash");
+    await pickCc(page.locator("#sh-acc"), "acct-ds");
+    await pickCc(page.locator("#sh-model"), "deepseek-flash");
     await expect.poll(() => lastPatch(page, "routing_overrides")).toEqual({
       routing_overrides: { build: { account_id: "acct-ds", model: "deepseek-flash", effort: "high" } },
     });
@@ -140,7 +141,7 @@ test.describe("view-harness / project payment group", () => {
     await mount(page, { routing_overrides: { build: { account_id: "acct-ds", model: "deepseek-v4-pro" } } });
     await expect(rows(page)).toHaveCount(1);
     await rows(page).first().click();
-    await expect(page.locator(".mp-pop #sh-model")).toHaveValue("deepseek-v4-pro");
+    await expect.poll(() => ccValue(page.locator(".mp-pop #sh-model"))).toBe("deepseek-v4-pro");
     await page.locator(".mp-pop-reset").click();
     await expect(page.locator(".mp-pop")).toHaveCount(0);
     await expect.poll(() => lastPatch(page, "routing_overrides")).toEqual({ routing_overrides: {} });

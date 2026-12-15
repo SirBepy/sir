@@ -1,5 +1,6 @@
 // Reviewed 2026-11-25: rewritten for the merged Accounts & models page (route settings-accounts, Accounts and Who does what tabs, one section per company with its own Add, the Endpoint rows' provider figures and counted tokens); the old Models & providers page it asserted is gone.
 import { test, expect, type Page } from "@playwright/test";
+import { pickCc, ccValue } from "./cc-select-pick";
 import { capture, fireEvent, invokeCalls, mountView } from "./harness";
 
 // asserts: src/views/settings/subviews/models-providers/models-providers.ts, src/views/settings/subviews/models-providers/provider-modals.ts, src/views/settings/subviews/models-providers/role-sheet.ts, src/views/settings/subviews/models-providers/role-cards.ts, src/views/settings/subviews/models-providers/account-rows.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts, src/views/settings/subviews/models-providers/who-does-what.ts, src/views/settings/subviews/models-providers/models-providers.css, src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/company-sections.ts, src/shared/provider-usage-format.ts, src/shared/provider-usage-watch.ts
@@ -173,11 +174,11 @@ test.describe("view-harness / Accounts & models", () => {
     const sheet = page.locator("#mp-sheet");
     await expect(sheet).toHaveClass(/\bopen\b/);
     await expect(page.locator("#mp-sh-title")).toHaveText("Build");
-    await expect(page.locator("#sh-acc")).toHaveValue("acct-ds");
-    await expect(page.locator("#sh-model")).toHaveValue("deepseek-v4-pro");
-    await page.locator("#sh-model").selectOption("deepseek-flash");
+    await expect.poll(() => ccValue(page.locator("#sh-acc"))).toBe("acct-ds");
+    await expect.poll(() => ccValue(page.locator("#sh-model"))).toBe("deepseek-v4-pro");
+    await pickCc(page.locator("#sh-model"), "deepseek-flash");
     await expect.poll(() => savedRule(page, "build")).toMatchObject({ account_id: "acct-ds", model: "deepseek-flash", effort: "high", fallback: { kind: "wait" } });
-    await page.locator("#sh-eff").selectOption("low");
+    await pickCc(page.locator("#sh-eff"), "low");
     await expect.poll(() => savedRule(page, "build")).toMatchObject({ model: "deepseek-flash", effort: "low" });
     await page.waitForTimeout(450);
     await capture(page, "mp-sheet-build");
@@ -198,9 +199,9 @@ test.describe("view-harness / Accounts & models", () => {
     await mountWho(page);
     await card(page, "plan").click();
     await expect(page.locator("#sh-model option")).toHaveText(["Default model", "Haiku (level 1 of 4)", "Sonnet (level 2 of 4)", "Opus (level 3 of 4)", "Fable (level 4 of 4)"]);
-    await page.locator("#sh-acc").selectOption("acct-kimi");
+    await pickCc(page.locator("#sh-acc"), "acct-kimi");
     await expect(page.locator("#sh-model option")).toHaveText(["Default model", "k3.1-pro", "kimi-for-coding", "Other model id..."]);
-    await expect(page.locator("#sh-model")).toHaveValue("");
+    await expect.poll(() => ccValue(page.locator("#sh-model"))).toBe("");
     await expect.poll(() => savedRule(page, "plan")).toMatchObject({ account_id: "acct-kimi" });
     const saved = await savedRule(page, "plan");
     expect(saved).not.toHaveProperty("model");
@@ -210,7 +211,7 @@ test.describe("view-harness / Accounts & models", () => {
   test("Other model id on an Endpoint account saves the typed id and refuses a bad one", async ({ page }) => {
     await mountWho(page);
     await card(page, "build").click();
-    await page.locator("#sh-model").selectOption("__other__");
+    await pickCc(page.locator("#sh-model"), "__other__");
     await expect(page.locator("#sh-other-fold")).toHaveClass(/\bon\b/);
     await page.locator("#sh-model-other").fill("-bad");
     await page.locator("#sh-model-other").blur();
@@ -231,7 +232,7 @@ test.describe("view-harness / Accounts & models", () => {
     await page.locator("#sh-flex").evaluate((el: HTMLInputElement) => { el.click(); });
     await expect(page.locator("#sh-fold")).toHaveClass(/\bon\b/);
     await expect.poll(() => savedRule(page, "review")).toMatchObject({ range: { min_model: "haiku", max_model: "fable", min_effort: "low", max_effort: "max" } });
-    await page.locator("#sh-mnM").selectOption("sonnet");
+    await pickCc(page.locator("#sh-mnM"), "sonnet");
     await expect.poll(() => savedRule(page, "review")).toMatchObject({ range: { min_model: "sonnet", max_model: "fable" } });
   });
 
@@ -472,7 +473,7 @@ test.describe("view-harness / Accounts & models clip", () => {
     await page.waitForTimeout(900);
     await card(page, "build").click();
     await page.waitForTimeout(1000);
-    await page.locator("#sh-model").selectOption("deepseek-flash");
+    await pickCc(page.locator("#sh-model"), "deepseek-flash");
     await page.waitForTimeout(800);
     await page.locator("#mp-sh-done").click();
     await page.waitForTimeout(1000);

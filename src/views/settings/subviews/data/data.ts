@@ -7,6 +7,7 @@ import { showToast } from "../../../../shared/toast";
 import { setTokenHistory } from "../../../../shared/state";
 import { TOKEN_TRACKER_HIDDEN } from "../../../../shared/token-tracker";
 import { settingsHeader, selectHtml, escapeHtml } from "../../ui";
+import type { CcSelect } from "../../../../shared/cc-select/cc-select";
 import "./data.css";
 
 const RETENTION_OPTIONS: { value: RetentionPolicy; label: string }[] = [
@@ -99,7 +100,7 @@ async function refreshDataSection(): Promise<void> {
   if (!dataWired) {
     dataWired = true;
     cards.addEventListener("change", (e) => {
-      const sel = (e.target as HTMLElement)?.closest<HTMLSelectElement>("select.data-retention");
+      const sel = (e.target as HTMLElement)?.closest<CcSelect>("cc-select.data-retention");
       if (!sel) return;
       const dataset = sel.dataset.dataset as DatasetId | undefined;
       if (!dataset) return;
