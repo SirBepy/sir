@@ -264,7 +264,14 @@ async fn spawn_session_inner(
         };
         endpoint_trim::skill_settings(endpoint, scoped, &lean_entries)
     };
-    let hook_settings_path = write_hook_settings(&turn_id, &session_id, skills, role.is_sub(), role.answer_only);
+    // Where the brain is on it keeps what is worth keeping, so Auto Memory stands down. The
+    // user's plugin map is only read when Joe's switch is on, and only matters when the chat's
+    // own map does not name the brain.
+    let auto_memory_off = settings.brain_enabled() && {
+        let user_plugins = tokio::task::spawn_blocking(crate::slash::scope::user_enabled_plugins).await.unwrap_or_default();
+        crate::daemon::brain::is_on(&settings, &skills, &user_plugins)
+    };
+    let hook_settings_path = write_hook_settings(&turn_id, &session_id, skills, role.is_sub(), role.answer_only, auto_memory_off);
 
     let claude = crate::util::claude_bin::resolve()
         .map_err(|e| LifecycleError::ClaudeNotFound(e.to_string()))?;

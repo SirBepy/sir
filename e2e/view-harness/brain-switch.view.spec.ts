@@ -1,0 +1,33 @@
+// asserts: src/views/settings/subviews/chat-defaults/chat-defaults.ts
+import { test, expect } from "@playwright/test";
+import { invokeCalls, mountView } from "./harness";
+
+// The brain switch in Settings > Chat defaults: off until set, and it saves the key the
+// daemon reads (`daemon::brain::SETTING_KEY`). The Rust tests cover what the key does.
+
+test("the brain switch is off by default", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void" }, save_settings: null } });
+  await page.locator(".view-settings-chat-defaults").waitFor();
+  await expect(page.locator("#chatDefaultsBrain")).not.toBeChecked();
+});
+
+test("the brain switch reads the saved key", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void", brainEnabled: true }, save_settings: null } });
+  await page.locator(".view-settings-chat-defaults").waitFor();
+  await expect(page.locator("#chatDefaultsBrain")).toBeChecked();
+});
+
+test("turning the brain switch on saves brainEnabled", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void" }, save_settings: null } });
+  await page.locator(".view-settings-chat-defaults").waitFor();
+  await page.locator(".kit-row", { has: page.locator("#chatDefaultsBrain") }).locator(".kit-toggle-track").click();
+  await expect
+    .poll(async () => {
+      const saved = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings").at(-1)?.args as { updated?: Record<string, unknown> } | undefined;
+      return saved?.updated?.["brainEnabled"];
+    })
+    .toBe(true);
+});

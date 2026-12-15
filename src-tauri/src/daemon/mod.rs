@@ -6,6 +6,7 @@ pub mod api_credit;
 pub mod provider_usage;
 pub mod auto_hide;
 pub mod broadcast;
+pub mod brain;
 pub mod broker;
 pub mod browser;
 pub mod busy_watchdog;

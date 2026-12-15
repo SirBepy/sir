@@ -41,7 +41,10 @@ export const OFFLOAD_KEY = "offloadReadOnlySubs";
 /** Settings key of the idle-hide switch; the daemon reads the same key (`Settings::auto_hide_idle_chats`). On until turned off. */
 export const AUTO_HIDE_KEY = "autoHideIdleChats";
 
-function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, detail: ChatDetailView) {
+/** Settings key of the brain switch; the daemon reads the same key (`daemon::brain::SETTING_KEY`). Off until set. */
+export const BRAIN_KEY = "brainEnabled";
+
+function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, detail: ChatDetailView, brain: boolean) {
   return html`
     <div class="view view-settings-chat-defaults">
       ${settingsHeader("Chat defaults")}
@@ -112,6 +115,14 @@ function template(models: string[], def: { model: string; effort: string }, chip
             checked: openPreview,
             tooltip: "When a question card comes from a chat that has a preview, the preview panel opens on that page by itself, once per card, and the keyboard stays on the card. Off by default: the card's Preview button opens the same page whenever you want it. Skipped while the preview is popped out into its own window.",
           })}
+          ${isRemote()
+            ? ""
+            : toggleRow({
+                label: "Brain replaces Auto Memory",
+                inputId: "chatDefaultsBrain",
+                checked: brain,
+                tooltip: "In a chat where the brain plugin is on, Claude's own Auto Memory is switched off, so the brain is the only place a chat saves what you decide. A chat without the brain keeps Auto Memory as before. Takes effect when a chat next starts. Off until you turn it on.",
+              })}
           ${toggleRow({
             label: "Quick reply chips",
             inputId: "chatDefaultsNextChips",
@@ -159,7 +170,7 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
   if (!models.includes(def.model)) models = [...models, def.model];
 
   // Default on: an absent key resolves to true.
-  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readChatDetail(getSettings())), root);
+  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readChatDetail(getSettings()), getSettings()[BRAIN_KEY] === true), root);
 
   for (const id of Object.keys(SECTION_DEFAULTS)) {
     root.querySelector<HTMLInputElement>(`#chatDefaultsSection-${id}`)?.addEventListener("change", (e) => {
@@ -210,6 +221,12 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
     const checked = (e.currentTarget as HTMLInputElement).checked;
     void updateSettings((fresh) => ({ ...fresh, [AUTO_HIDE_KEY]: checked }))
       .catch((err) => console.error("[chat-defaults] saving the idle-hide switch failed", err));
+  });
+
+  root.querySelector<HTMLInputElement>("#chatDefaultsBrain")?.addEventListener("change", (e) => {
+    const checked = (e.currentTarget as HTMLInputElement).checked;
+    void updateSettings((fresh) => ({ ...fresh, [BRAIN_KEY]: checked }))
+      .catch((err) => console.error("[chat-defaults] saving the brain switch failed", err));
   });
 
   root.querySelector<HTMLInputElement>("#chatDefaultsOpenPreview")?.addEventListener("change", (e) => {

@@ -324,6 +324,11 @@ impl Settings {
     /// Playwright node process, outside the page sandbox, with file access.
     pub fn claude_browser_script_tool(&self) -> bool { self.bool_extra("claudeBrowserScriptTool") }
 
+    /// Whether the brain plugin (`daemon::brain`) is switched on in Conductor. Off when
+    /// absent: turning it on makes Auto Memory stand down in the chats where the brain
+    /// runs, so nothing changes until Joe asks for it.
+    pub fn brain_enabled(&self) -> bool { self.bool_extra(crate::daemon::brain::SETTING_KEY) }
+
     fn bool_extra(&self, key: &str) -> bool {
         self.extra.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
     }

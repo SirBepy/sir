@@ -21,6 +21,7 @@
 // Reviewed 2026-11-12 (the /close quick-reply chip and the close-failed state are removed from the sessions list, hover card and chat chrome): nothing this spec asserts changed. It passes.
 // asserts: src/views/sessions/chat-menu-items.ts, src/views/command-palette/sources.ts, src/views/settings/subviews/chat-defaults/chat-defaults.ts, src/views/sessions/project-dashboard/project-config/rows.ts, src/views/sessions/project-dashboard/project-config/project-settings.ts, src/shared/auto-compact.ts
 // Rechecked with the project Browser setting (2026-12-08): this contract is unchanged.
+// Reviewed 2026-12-15 (Chat defaults gained a Brain replaces Auto Memory switch): nothing this spec asserts changed, and it passes.
 import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg } from "./harness";
 

@@ -54,13 +54,17 @@ pub(crate) const BASH_OUTPUT_CAP_CHARS: u64 = 12_000;
 /// `skills` holds this chat's per-project `skillOverrides` / `enabledPlugins`
 /// (`slash::scope::chat_settings`), merged in beside `hooks`. `answer_only` is a
 /// sub woken to answer a sibling: its guard then sees every tool, not only the
-/// writing ones.
+/// writing ones. `auto_memory_off` is a chat where the brain is on
+/// (`daemon::brain::is_on`): the brain keeps what is worth keeping, so the CLI's
+/// own Auto Memory stands down there. It only ever writes `false`; a chat
+/// without the brain gets no key and keeps whatever the user's own settings say.
 pub(crate) fn write_hook_settings(
     turn_id: &str,
     tracking_id: &str,
     skills: serde_json::Map<String, serde_json::Value>,
     sub: bool,
     answer_only: bool,
+    auto_memory_off: bool,
 ) -> Option<PathBuf> {
     let dir = crate::settings::paths::mcp_temp_dir().ok()?;
     // Both --max-time AND the hook's `timeout` field MUST out-wait the daemon's
@@ -185,6 +189,10 @@ pub(crate) fn write_hook_settings(
     }
     if let Some(obj) = config.as_object_mut() {
         obj.insert("bashOutputMaxChars".into(), serde_json::json!(BASH_OUTPUT_CAP_CHARS));
+        if auto_memory_off {
+            // Proved to work through `--settings` (flag scope) in the brain's phase 0 checks.
+            obj.insert("autoMemoryEnabled".into(), serde_json::json!(false));
+        }
         obj.extend(skills);
     }
     let path = dir.join(format!("{turn_id}.settings.json"));
@@ -217,7 +225,7 @@ mod tests {
         let _data = crate::daemon::subchats::TempDataDir::new();
         for sub in [false, true] {
             let turn = format!("hook-settings-cap-test-{}-{sub}", std::process::id());
-            let path = write_hook_settings(&turn, "tracking", serde_json::Map::new(), sub, false).expect("settings file written");
+            let path = write_hook_settings(&turn, "tracking", serde_json::Map::new(), sub, false, false).expect("settings file written");
             let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let _ = std::fs::remove_file(&path);
             assert_eq!(v["bashOutputMaxChars"], 12_000, "sub={sub}");
@@ -234,11 +242,73 @@ mod tests {
         let mut skills = serde_json::Map::new();
         skills.insert("skillOverrides".into(), serde_json::json!({ "figma-tiles": "off" }));
         let turn = format!("hook-settings-test-{}", std::process::id());
-        let path = write_hook_settings(&turn, "tracking", skills, false, false).expect("settings file written");
+        let path = write_hook_settings(&turn, "tracking", skills, false, false, false).expect("settings file written");
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(v["skillOverrides"]["figma-tiles"], "off");
         assert!(v["hooks"]["UserPromptSubmit"].is_array());
+    }
+
+    /// What `spawn_session` does: the brain question decides the key, nothing else does.
+    fn written_for(brain_switch: bool, chat_skills: serde_json::Map<String, serde_json::Value>, user_plugins: serde_json::Value) -> serde_json::Value {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let mut settings = crate::types::Settings::default();
+        settings.extra.insert(crate::daemon::brain::SETTING_KEY.into(), serde_json::json!(brain_switch));
+        let brain_on = crate::daemon::brain::is_on(&settings, &chat_skills, user_plugins.as_object().unwrap());
+        let turn = format!("hook-settings-memory-{}-{}", std::process::id(), CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+        let path = write_hook_settings(&turn, "tracking", chat_skills, false, false, brain_on).expect("settings file written");
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path);
+        v
+    }
+
+    #[test]
+    fn auto_memory_is_switched_off_where_the_brain_is_on() {
+        let v = written_for(true, serde_json::Map::new(), serde_json::json!({}));
+        assert_eq!(v["autoMemoryEnabled"], false);
+        // Everything else in the file is as it was.
+        assert_eq!(v["bashOutputMaxChars"], 12_000);
+        assert!(v["hooks"]["UserPromptSubmit"].is_array());
+    }
+
+    #[test]
+    fn auto_memory_is_left_alone_where_the_brain_is_off() {
+        // Never written as `true` either: that would override the user's own choice.
+        let v = written_for(false, serde_json::Map::new(), serde_json::json!({}));
+        assert!(v.get("autoMemoryEnabled").is_none());
+    }
+
+    #[test]
+    fn a_brain_disabled_in_the_user_settings_leaves_auto_memory_on() {
+        let v = written_for(true, serde_json::Map::new(), serde_json::json!({ "brain@brain-local": false }));
+        assert!(v.get("autoMemoryEnabled").is_none());
+        // ...and a chat that scopes the plugin off does too.
+        let mut chat = serde_json::Map::new();
+        chat.insert("enabledPlugins".into(), serde_json::json!({ "brain@brain-local": false }));
+        let v = written_for(true, chat, serde_json::json!({ "brain@brain-local": true }));
+        assert!(v.get("autoMemoryEnabled").is_none());
+    }
+
+    // An Endpoint chat gets the lean listing; a hooks-and-MCP plugin has no skill entry in it,
+    // so the brain is not named there and stays on (its hooks call no model).
+    #[test]
+    fn an_endpoint_chat_keeps_the_brain_and_so_loses_auto_memory() {
+        use crate::slash::{SlashEntry, SlashSource};
+        let other_plugin_skill = SlashEntry {
+            name: "design".into(),
+            args: None,
+            description: String::new(),
+            source: SlashSource::PluginSkill { plugin: "figma".into() },
+            path: None,
+            menu_hidden: false,
+            scope_key: Some("figma@claude-plugins-official".into()),
+            off_here: false,
+        };
+        let lean = crate::daemon::claude_config::endpoint_trim::skill_settings(true, serde_json::Map::new(), &[other_plugin_skill]);
+        assert_eq!(lean["enabledPlugins"]["figma@claude-plugins-official"], false, "the lean listing is really in force");
+        let v = written_for(true, lean, serde_json::json!({}));
+        assert_eq!(v["autoMemoryEnabled"], false);
     }
 
     fn pre_tool_matchers(sub: bool) -> Vec<String> {
@@ -253,7 +323,7 @@ mod tests {
         // file another was about to read.
         static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let turn = format!("hook-settings-sub-{sub}-{}-{}", std::process::id(), CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
-        let path = write_hook_settings(&turn, "tracking", serde_json::Map::new(), sub, answer_only).expect("settings file written");
+        let path = write_hook_settings(&turn, "tracking", serde_json::Map::new(), sub, answer_only, false).expect("settings file written");
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
         v["hooks"]["PreToolUse"].as_array().unwrap().iter().map(|e| e["matcher"].as_str().unwrap_or("").to_string()).collect()
