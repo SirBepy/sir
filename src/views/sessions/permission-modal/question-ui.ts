@@ -300,8 +300,25 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
     }, LIVE_DRAFT_POLL_MS);
   }
 
+  // The PC's draft lands after the card is up. A question already answered on this device
+  // since mount keeps that answer (the tap is newer than what the PC held); every other
+  // question takes the PC's, and the merge's own change notice pushes both back together.
+  const answerKey = (v: unknown): string => JSON.stringify(v instanceof Set ? Array.from(v) : v ?? null);
+  const mountedAnswers = new Map<number, string>();
+  if (opts.lateDraft) {
+    selections.forEach((v, i) => mountedAnswers.set(i, answerKey(v)));
+    freeText.forEach((v, i) => mountedAnswers.set(-1 - i, answerKey(v)));
+  }
   void opts.lateDraft?.().then((fresh) => {
-    if (fresh && !tornDown) mergeFreshDraft(fresh);
+    if (!fresh || tornDown) return;
+    const untapped: QuestionDraft = { ...fresh, selections: new Map(fresh.selections), freeText: new Map(fresh.freeText) };
+    for (const i of Array.from(untapped.selections.keys())) {
+      if (answerKey(selections.get(i)) !== (mountedAnswers.get(i) ?? answerKey(undefined))) untapped.selections.delete(i);
+    }
+    for (const i of Array.from(untapped.freeText.keys())) {
+      if (answerKey(freeText.get(i)) !== (mountedAnswers.get(-1 - i) ?? answerKey(undefined))) untapped.freeText.delete(i);
+    }
+    mergeFreshDraft(untapped);
   });
 
   // Set once the renderer exists (bottom of this function).

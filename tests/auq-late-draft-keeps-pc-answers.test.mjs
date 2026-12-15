@@ -74,4 +74,24 @@ describe("the PC's draft landing after a tap on the phone's copy", () => {
     expect(pushed.selections.get(0)).toBe("B");
     expect(pushed.selections.get(1)).toBe("A");
   });
+
+  it("does not take the PC's answer over a question the tap already answered", async () => {
+    let land;
+    const onDraftChange = vi.fn();
+    renderQuestionUI({
+      id: "card-same", questions: [q("First"), q("Second")], cancelLabel: "Skip", submitLabel: "Submit", submitIcon: "ph-check",
+      supportsExtras: true, onCancel: vi.fn(), onSubmit: vi.fn(), onDraftChange,
+      lateDraft: () => new Promise((r) => { land = r; }),
+    });
+    document.querySelector('.prompt-panel.is-active .prompt-opt > input[data-label="B"]').click();
+    onDraftChange.mockClear();
+
+    land(draft([[0, "A"], [1, "A"]]));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const pushed = onDraftChange.mock.calls.at(-1)[0];
+    expect(pushed.selections.get(0)).toBe("B");
+    expect(pushed.selections.get(1)).toBe("A");
+  });
 });
