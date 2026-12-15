@@ -84,3 +84,4 @@ if (TARGET) {
     });
   }
 }
+// Reviewed 2026-12-15 (visual-review fixes: press class, edge fade on a swiped card, phone pane clip): the contract this spec asserts still holds.

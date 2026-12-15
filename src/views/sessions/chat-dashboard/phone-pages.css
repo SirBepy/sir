@@ -201,6 +201,12 @@
 }
 
 /* ---- the chat sheet on the phone: chat-sheet.css's own values, sized for a finger ---- */
+/* The closed sub-chat pane (.cs-sub) waits to the right of the dock, past the phone's width. The pane's `overflow:
+   hidden` is still a scroll container, which a focus or a scrollIntoView (a tap on the History tab, a line opening)
+   moves sideways toward it; `clip` cannot be scrolled at all. */
+.session-pane[data-chat-view="pages"] {
+  overflow: clip;
+}
 /* Under the header, over the tabs and pages; the strip of scrim above it is a tap target that closes it. */
 .session-pane[data-chat-view="pages"] .cs-dock {
   top: 8px;

@@ -1,0 +1,97 @@
+// asserts: src/views/sessions/chat-dashboard/feed-swipe.ts, src/views/sessions/chat-dashboard/feed-menu.css, src/views/sessions/chat-dashboard/feed-card.css, e2e/view-harness/visual-review-scenes.ts
+import { test, expect, type Page } from "@playwright/test";
+import { sceneFor } from "./visual-review-scenes";
+
+// What the visual review of the Feed (2026-12-15) found in the pictures, as numbers: the moved card stays inside the
+// panel on both sides, leaves no lone sliver of a glyph at the edge that cuts it, and a finger resting on a card
+// shows a press. The pictures come from the same scene states `pnpm run visual-review` uses (real touch events through
+// CDP on mountViewPhone, never scrollLeft), so what is asserted is what the reviewer looked at.
+
+test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+const feedState = (name: string) => sceneFor("feed").states[name]!;
+
+/** The pixels of a screen strip as [r,g,b] triples, read back through a canvas (a screenshot is the only view of what is
+ *  painted: a clip or a mask changes no layout number). */
+async function strip(page: Page, x: number, y: number, width: number, height: number): Promise<number[][]> {
+  const b64 = (await page.screenshot({ clip: { x, y, width, height } })).toString("base64");
+  return page.evaluate(async (d) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${d}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    const out: number[][] = [];
+    for (let i = 0; i < px.length; i += 4) out.push([px[i]!, px[i + 1]!, px[i + 2]!]);
+    return out;
+  }, b64);
+}
+
+const differs = (a: number[], b: number[]) => Math.abs(a[0]! - b[0]!) + Math.abs(a[1]! - b[1]!) + Math.abs(a[2]! - b[2]!) > 12;
+
+/** How many pixels of a strip differ from `bg`. */
+function inkIn(pixels: number[][], bg: number[]): number {
+  return pixels.filter((p) => differs(p, bg)).length;
+}
+
+async function cardBg(page: Page): Promise<number[]> {
+  const css = await page.evaluate(() => getComputedStyle(document.querySelector(".cdash-left .fd-row[data-fd-key]")!).backgroundColor);
+  return css.match(/\d+/g)!.slice(0, 3).map(Number);
+}
+
+for (const dir of ["left", "right"] as const) {
+  test(`a card held mid-swipe ${dir} stays inside the panel: the gutter and the panel border beside it are untouched`, async ({ page }) => {
+    const held = (await feedState(`swipe-${dir}`).run(page, "phone"))!;
+    await page.waitForTimeout(200);
+    const item = page.locator(".fd-item.is-swipe-on");
+    const box = (await item.boundingBox())!;
+    const y = Math.round(box.y + 12);
+    // The panel's own pixels beside the swiped card, taken from the gap above it where nothing moves.
+    const gap = Math.round(box.y - 5);
+    const side = dir === "left" ? { x: 8, w: Math.round(box.x) - 8 } : { x: Math.round(box.x + box.width), w: 378 - Math.round(box.x + box.width) + 8 };
+    const beside = await strip(page, side.x, y, side.w, 4);
+    const reference = await strip(page, side.x, gap, side.w, 4);
+    // The panel border and the page behind it run the full height, so the strip above the card is the same pixel for pixel.
+    const changed = beside.filter((p, i) => differs(p, reference[i]!)).length;
+    expect(changed, "pixels beside the card that the panel does not own").toBe(0);
+    await held.release!();
+  });
+}
+
+test("a swipe right leaves no sliver of the time at the edge that cuts the card", async ({ page }) => {
+  await feedState("swipe-right-released").run(page, "phone");
+  const item = page.locator(".fd-item.is-swipe-on");
+  const box = (await item.boundingBox())!;
+  const bg = await cardBg(page);
+  // The last 8 px of the card's visible width, between the 10px corner radii: the card's own colour only.
+  const ink = await strip(page, Math.round(box.x + box.width) - 8, Math.round(box.y) + 11, 8, Math.round(box.height) - 22);
+  expect(inkIn(ink, bg), "glyph pixels in the card's last 8px").toBe(0);
+});
+
+test("a swipe left leaves no sliver of the title at the edge that cuts the card", async ({ page }) => {
+  await feedState("swipe-left-released").run(page, "phone");
+  const item = page.locator(".fd-item.is-swipe-on");
+  const box = (await item.boundingBox())!;
+  const bg = await cardBg(page);
+  const ink = await strip(page, Math.round(box.x), Math.round(box.y) + 11, 8, Math.round(box.height) - 22);
+  expect(inkIn(ink, bg), "glyph pixels in the card's first 8px").toBe(0);
+});
+
+test("a finger resting on a card darkens it a little and lets go when it lifts", async ({ page }) => {
+  const pressed = (await feedState("pressed").run(page, "phone"))!;
+  const bgOf = (text: string) => page.evaluate((t) => {
+    const row = [...document.querySelectorAll<HTMLElement>(".cdash-left .fd-row")].find((e) => e.textContent?.includes(t))!;
+    return getComputedStyle(row).backgroundColor;
+  }, text);
+  await page.waitForTimeout(300);
+  const held = await bgOf("Trello is in");
+  const other = await bgOf("Add the Trello key");
+  expect(held, "the pressed card differs from its untouched sibling").not.toBe(other);
+  await pressed.release!();
+  await page.waitForTimeout(400);
+  expect(await bgOf("Trello is in"), "the card is back to its own colour once the finger lifts").toBe(other);
+});

@@ -127,6 +127,28 @@
 .fd-item.is-swipe-on > .fd-row[data-fd-key] {
   opacity: 1;
 }
+/* The item's edge cuts the moved card, and whatever sits there (a time, a title) would show as a lone sliver of a
+   glyph. A strip in the card's own colour, as wide as the card has moved up to 28px, fades the content out into
+   that edge: the right edge while the card moves right (Pin), the left edge while it moves left (Dismiss). */
+.fd-item.is-swipe-on::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 0;
+  pointer-events: none;
+}
+.fd-item.is-swipe-on[data-fd-side="start"]::after {
+  right: 0;
+  width: clamp(0px, var(--fd-sx, 0px), 28px);
+  background: linear-gradient(to left, var(--color-surface-alt) 8px, transparent);
+}
+.fd-item.is-swipe-on[data-fd-side="end"]::after {
+  left: 0;
+  width: clamp(0px, calc(0px - var(--fd-sx, 0px)), 28px);
+  background: linear-gradient(to right, var(--color-surface-alt) 8px, transparent);
+}
 .fd-tray {
   --fd-zone: 76px;
   position: absolute;

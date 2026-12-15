@@ -178,6 +178,9 @@ export class FeedSwipe {
       id: e.pointerId, item, key, x0: e.clientX, y0: e.clientY,
       reach: this.reachOf(item, key), locked: false, base: 0, x: 0, samples: [{ t: e.timeStamp, x: e.clientX }],
     };
+    // The row's own `:active` never shows on a finger (a touch sets none until a gesture tap-down, and not at all
+    // under a CDP-driven touch), so the press is a class: it lasts until the finger turns it into a swipe or a scroll, or lifts.
+    item.classList.add("is-pressed");
   }
 
   private move(e: PointerEvent): void {
@@ -188,11 +191,13 @@ export class FeedSwipe {
     if (!d.locked) {
       // A mostly vertical drag is the column scrolling: not ours.
       if (Math.abs(dy) > LOCK_PX && Math.abs(dy) > Math.abs(dx)) {
+        d.item.classList.remove("is-pressed");
         this.drag = null;
         return;
       }
       if (Math.abs(dx) < LOCK_PX || Math.abs(dx) < Math.abs(dy)) return;
       d.locked = true;
+      d.item.classList.remove("is-pressed");
       // The rendered offset, not --fd-sx: mid-slide the variable already holds the target.
       d.base = parseFloat(getComputedStyle(d.item.firstElementChild as Element).translate) || 0;
       d.item.classList.remove("is-settling");
@@ -211,6 +216,7 @@ export class FeedSwipe {
     const d = this.drag;
     if (!d || e.pointerId !== d.id) return;
     this.drag = null;
+    d.item.classList.remove("is-pressed");
     if (!d.locked) return;
     d.item.classList.remove("is-swiping");
     this.guardUntil = performance.now() + CLICK_GUARD_MS;

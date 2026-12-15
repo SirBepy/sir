@@ -29,6 +29,26 @@ const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed
 const tab = (page: Page, id: "feed" | "history") => feed(page).locator(`.fd-tab[data-tab="${id}"]`);
 const lines = (page: Page) => feed(page).locator(".fd-hl");
 
+/** The chat pane is not a sideways scroller: the closed sub-chat pane waits to the right of the visible width, and a
+ *  pane that CAN scroll (overflow hidden is scrollable by a focus or a scrollIntoView) shows History about 20px
+ *  sideways, its left border and the composer cut and an empty strip on the right (visual review, 2026-12-15). */
+async function paneStaysPut(page: Page): Promise<void> {
+  const geo = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>("#session-pane")!;
+    const left = document.querySelector<HTMLElement>("#session-pane .cdash-left")!.getBoundingClientRect().left;
+    const scroller = document.querySelector<HTMLElement>("#session-pane .cdp-scroller")!.scrollLeft;
+    const at = pane.scrollLeft;
+    pane.scrollLeft = 40; // what a focus or scrollIntoView toward the waiting sub pane does
+    const moved = pane.scrollLeft;
+    pane.scrollLeft = 0;
+    return { at, moved, left, scroller };
+  });
+  expect(geo.left, "the Feed page's left edge sits at the screen edge").toBe(0);
+  expect(geo.scroller, "the page scroller stays on the Needs you page").toBe(0);
+  expect(geo.at, "the pane is not scrolled sideways").toBe(0);
+  expect(geo.moved, "the pane cannot be scrolled sideways").toBe(0);
+}
+
 test.describe("Feed History tab, desktop", () => {
   const SESSION = sessionInstance();
 
@@ -198,7 +218,10 @@ test.describe("Feed History tab, phone", () => {
     await expect(back).toBeVisible();
     expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(32);
     await fits(".fd-hl");
+    await paneStaysPut(page);
     await capture(page.locator("#session-pane"), "feed-history-phone");
+    // The picture itself (an element screenshot scrolls what it can) must not have moved the pane either.
+    await paneStaysPut(page);
     await back.tap();
     await expect(lines(page)).toHaveCount(1);
   });
@@ -226,7 +249,9 @@ test.describe("Feed History tab, phone", () => {
       expect(g.right).toBeLessThanOrEqual(390);
       expect(g.h).toBeGreaterThanOrEqual(32);
     }
+    await paneStaysPut(page);
     await capture(page.locator("#session-pane"), "feed-history-phone-filter");
+    await paneStaysPut(page);
     await feed(page).locator('.fd-hf-opt[data-opt="kind:answer"]').tap();
     await expect(lines(page)).toHaveCount(1);
   });

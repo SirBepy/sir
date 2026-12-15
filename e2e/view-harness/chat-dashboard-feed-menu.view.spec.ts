@@ -455,3 +455,4 @@ test.describe("Feed round 7 on a phone", () => {
 // Reviewed for the brain cards (tiny choices): the contract here still holds, run 2026-12-15.
 // Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).
 // Reviewed 2026-12-15: Feed gate without a timer, History pages of ten; this spec ran green or is red on HEAD.
+// Reviewed 2026-12-15 (visual-review fixes: press class, edge fade on a swiped card, phone pane clip): the contract this spec asserts still holds.
