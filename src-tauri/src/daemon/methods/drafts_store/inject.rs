@@ -72,9 +72,9 @@ pub(crate) fn render_for_injection_at(root: Option<&Path>, state: &Arc<DaemonSta
 
     let mut out = String::from(
         "[drafts] Message drafts YOU wrote in THIS chat for the user to send somewhere else. Each \
-         one lives in this project's Drafts panel and renders inline in this transcript, where he \
+         one is a card in the Feed and renders inline in this transcript, where he \
          can read, edit and copy it. Drafts from the project's other chats are deliberately not \
-         listed here - the panel holds them. Never paste a draft message into your chat text - \
+         listed here - their own Feed cards hold them. Never paste a draft message into your chat text - \
          write it with the `write_draft` tool (add|revise|variant|drop|sent) and refer to it by its \
          handle.\n",
     );

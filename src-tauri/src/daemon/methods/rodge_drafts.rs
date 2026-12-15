@@ -1,4 +1,4 @@
-//! The Drafts panel's door to rodge's drafts: a list of pointer rows, one draft's
+//! The Feed draft card's door to rodge's drafts: a list of pointer rows, one draft's
 //! text read live, and an edit that goes through rodge's `update_draft`. Drafts
 //! live in rodge and their text in the person's Gmail Drafts; nothing here is
 //! cached or written to a file. Same address pinning and sign-in as the triage

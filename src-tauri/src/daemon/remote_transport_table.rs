@@ -613,9 +613,9 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // phone composer dictates too, so its "clean on finalize" hook needs the
     // same stateless `claude -p` round trip as desktop.
     ("voice_clean_transcript", P),
-    // Drafts panel: same fab-dial reachability as Todos above (todo 1007).
+    // Message drafts (Feed cards): same fab-dial reachability as Todos above.
     // A DIFFERENT command namespace than get_session_drafts/set_composer_draft
-    // (composer/AUQ draft sync, PM above) - this is the Drafts panel's own
+    // (composer/AUQ draft sync, PM above) - this is the message-draft
     // list/edit store (methods/drafts_store/routes.rs).
     ("list_message_drafts", P),
     ("set_draft_body", P),
@@ -623,7 +623,7 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     ("set_draft_state", P),
     // Peer-message chip's inline panel (todo 893): a read-only, non-consuming
     // backlog fetch for the caller's own project, same shared-SPA
-    // reachability as the Drafts panel above - it renders identically on the
+    // reachability as the message drafts above - it renders identically on the
     // phone PWA and the desktop webview. Registered by
     // `methods::channel::register_channel_rpc`.
     ("list_channel_messages", P),

@@ -1,4 +1,4 @@
-//! Send one saved rodge draft from the Drafts panel. The panel holds the mail 30 seconds after Joe's confirm
+//! Send one saved rodge draft from its Feed draft card. The card holds the mail 30 seconds after Joe's confirm
 //! (so an Undo is possible), then calls `rodge_draft_send`, which POSTs `/send/drafts/:id` to rodge with the
 //! SEND KEY and the digest of the mail Joe was shown. The key is rodge's own credential for this one act: it
 //! is made in rodge's settings, pasted here once and kept in `<data_dir>/rodge-send-key.json`. It is never

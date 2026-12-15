@@ -117,7 +117,7 @@ pub async fn list_triage(url: &str, token: &str, since: &str, cursor: Option<&st
 }
 
 /// One MCP `tools/call` to rodge's loopback server, answered as the tool's own JSON. Shared by the
-/// triage poll, the dives (`dive::brief`) and the Drafts panel (`rodge_drafts`), so the address pinning
+/// triage poll, the dives (`dive::brief`) and the Feed draft cards (`rodge_drafts`), so the address pinning
 /// below is the one door. The caller checks the answer field by field: rodge is another program.
 pub async fn call_tool(url: &str, token: &str, name: &str, arguments: Value) -> Result<Value, FetchError> {
     let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}});

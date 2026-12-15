@@ -1,4 +1,4 @@
-//! What the Drafts panel shows of rodge's drafts. A pointer row carries what rodge
+//! What a Feed draft card shows of rodge's drafts. A pointer row carries what rodge
 //! itself keeps; the text, recipients and subject of an opened draft are read live
 //! from the person's Gmail Drafts through rodge and are never written to a file
 //! here. See the last section of docs/architecture/triage-link.md.
