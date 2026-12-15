@@ -8,9 +8,14 @@
 //! already say) written as a bold headline, then up to `MAX_POINTS` points, then
 //! a picture when there is one. A length floor was tried on paper and dropped: it
 //! cut a good short reply and let long empty ones through, so the rule reads
-//! content, not size. It applies to a short plain reply (the one the card draws
-//! above question 1) exactly as to a long one: a one-sentence status is not a
-//! finding and belongs at the top of the first question's text.
+//! content, not size.
+//!
+//! The shape holds only for a reply that is a slide of its own. A reply the card
+//! draws above question 1 anyway (`fits_inline`: a sentence or two, no picture) is
+//! accepted as it is (Joe, 2026-12-15: "I never meant for us to completely remove
+//! it ... if the first slide is just 1 line or smth, then merge it with the actual
+//! question"). Holding it to the finding rule too, as 5e27b79cf did, left the card
+//! nothing to merge and taught chats to stop passing `reply` at all.
 //!
 //! The finding test leans towards accepting, like `preview_kind`: it passes on
 //! one new number or one cause/result word, so what it refuses is a reply that
@@ -41,6 +46,31 @@ static RESULT_WORD: Lazy<Regex> = Lazy::new(|| {
     )
     .unwrap()
 });
+
+/// A short plain reply is at most this many non-empty lines.
+pub const INLINE_MAX_LINES: usize = 3;
+/// ...and at most this many characters. Both budgets mirror
+/// `permission-modal/reply-inline.ts`, which decides what the card draws above
+/// question 1; a test pins the two together.
+pub const INLINE_MAX_CHARS: usize = 240;
+
+static BLOCK_LINE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\s*(```|~~~|\||#{1,6}\s)").unwrap());
+
+/// True when the card draws this reply above question 1 instead of as a slide
+/// (same test as `replyFitsInline` in `reply-inline.ts`): no picture, at most
+/// three lines and 240 characters, and no fence, table row or heading.
+pub fn fits_inline(text: &str, has_preview: bool) -> bool {
+    if has_preview {
+        return false;
+    }
+    let text = text.trim();
+    // JS counts UTF-16 units, and the card's budget is in those.
+    if text.is_empty() || text.encode_utf16().count() > INLINE_MAX_CHARS {
+        return false;
+    }
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines.len() <= INLINE_MAX_LINES && !lines.iter().any(|l| BLOCK_LINE.is_match(l))
+}
 
 /// What the questions already say: their text, headers and option wording.
 fn questions_text(questions: &Value) -> String {
@@ -116,8 +146,12 @@ fn has_finding(lines: &[&str], questions: &str) -> bool {
 }
 
 /// Every way `text` falls short of the reply shape, worded as the fix. Empty
-/// when it is a finding in a bold headline with at most `MAX_POINTS` points.
-pub fn problems(text: &str, questions: &Value) -> Vec<String> {
+/// when it is a finding in a bold headline with at most `MAX_POINTS` points, or
+/// short and plain enough to sit above question 1 (`fits_inline`).
+pub fn problems(text: &str, questions: &Value, has_preview: bool) -> Vec<String> {
+    if fits_inline(text, has_preview) {
+        return Vec::new();
+    }
     let text = text.trim();
     let lines = prose_lines(text);
     let mut out = Vec::new();
@@ -152,6 +186,58 @@ mod tests {
 
     fn q(text: &str) -> Value {
         json!([{"question": text, "options": [{"label": "Yes"}, {"label": "No"}]}])
+    }
+
+    /// The shape rules apply to a reply that is a slide, and a picture makes a
+    /// reply one at any length, so these cases are read as pictured.
+    fn problems(text: &str, questions: &Value) -> Vec<String> {
+        super::problems(text, questions, true)
+    }
+
+    #[test]
+    fn a_sentence_or_two_without_a_picture_needs_no_finding_and_is_never_refused() {
+        for short in [
+            "Started the fix; it rebuilds after testing.",
+            "Marked the main release message and the **Not in yet** reply as sent.",
+            "**Done.** Two files changed.",
+            "One line.\nTwo lines.\nThree lines.",
+        ] {
+            assert!(fits_inline(short, false), "{short}");
+            assert!(super::problems(short, &q("Ship it?"), false).is_empty(), "{short}");
+        }
+    }
+
+    #[test]
+    fn what_the_card_would_make_a_slide_is_held_to_the_shape() {
+        let wordy = "Started the fix and it rebuilds after testing, then the second part runs and the third part waits on the first, and nothing is checked yet until the build finishes on the slow machine in the corner of the office, which is why it takes so long and why nobody has looked at the second part yet today.";
+        let four_lines = "a\nb\nc\nd";
+        for (text, preview) in [
+            ("Started the fix; it rebuilds after testing.", true),
+            (wordy, false),
+            (four_lines, false),
+            ("## Heading\nsaid so", false),
+            ("```\ncode\n```", false),
+            ("| a | b |", false),
+            ("", false),
+        ] {
+            assert!(!fits_inline(text, preview), "{text}");
+        }
+        for (text, preview) in [("Started the fix; it rebuilds after testing.", true), (wordy, false), (four_lines, false)] {
+            let all = super::problems(text, &q("Ship it?"), preview).join(" | ");
+            assert!(all.contains("does not start with a bold headline"), "{text}: {all}");
+        }
+    }
+
+    /// `reply-inline.ts` decides what the card draws above question 1; this is the
+    /// same boundary, so a reply this tool accepts as short is drawn as short.
+    #[test]
+    fn the_inline_budget_is_the_cards_budget() {
+        let ts = include_str!("../../../../src/views/sessions/permission-modal/reply-inline.ts");
+        assert!(ts.contains(&format!("INLINE_REPLY_MAX_LINES = {INLINE_MAX_LINES};")));
+        assert!(ts.contains(&format!("INLINE_REPLY_MAX_CHARS = {INLINE_MAX_CHARS};")));
+        let edge = "x".repeat(INLINE_MAX_CHARS);
+        assert!(fits_inline(&edge, false));
+        assert!(!fits_inline(&format!("{edge}y"), false));
     }
 
     #[test]

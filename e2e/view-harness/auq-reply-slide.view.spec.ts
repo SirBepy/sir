@@ -254,6 +254,38 @@ test.describe("view-harness / AUQ reply slide on the phone", () => {
   });
 });
 
+// Joe, 2026-12-15: a finding is its own first slide on the phone too, through the real phone
+// page (mountViewPhone), and Next / a swipe goes on to question 1.
+test.describe("view-harness / AUQ finding slide on the phone page", () => {
+  test.use({ hasTouch: true, viewport: PHONE });
+
+  test("phone page: the finding is slide one, question 1 follows", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [SESSION],
+        get_active_sessions: [SESSION],
+        load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
+      },
+    });
+    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await waitForPaneSettled(page);
+    await openCard(page);
+    await expectReplyThenQuestion(page, PHONE);
+    await expect(page.locator(".prompt-reply--inline")).toHaveCount(0);
+    await page.waitForTimeout(700);
+    await capture(page, "reply-slide-phone-page");
+    await page.locator('.prompt-card__footer [data-act="primary"]').click();
+    await expect(active(page)).toHaveAttribute("data-panel", "0");
+    await expect(active(page).locator(".prompt-q__text")).toContainText("How should the clash be settled?");
+    await expect(page.locator(".prompt-reply--inline")).toHaveCount(0);
+    await page.waitForTimeout(700);
+    await capture(page, "reply-slide-phone-page-question");
+  });
+});
+
 // Reviewed 2026-12-11 (a Feed row is one topic card with a kind mark, an empty visual slot and an N updates fold, drawn from the topic model): what this spec asserts is unchanged, run after it and passing.
 
 // Topic cards round 4: the ten kinds (topic-kind.ts) changed the kind mark; this spec's contract still holds.

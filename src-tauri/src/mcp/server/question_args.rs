@@ -236,7 +236,10 @@ pub fn normalize_reply(reply: &Value, questions: &Value) -> Result<Option<Value>
         Some(t) if t.len() > MAX_REPLY_BYTES => {
             problems.push(format!("reply: text is {} bytes, over the {MAX_REPLY_BYTES}-byte cap", t.len()));
         }
-        Some(t) if !t.trim().is_empty() => problems.extend(super::reply_shape::problems(t, questions)),
+        Some(t) if !t.trim().is_empty() => {
+            let has_preview = preview.and_then(Value::as_str).is_some_and(|p| !p.trim().is_empty());
+            problems.extend(super::reply_shape::problems(t, questions, has_preview));
+        }
         _ => problems.push("reply: needs a non-empty `text` (markdown), or leave `reply` out".to_string()),
     }
     let rule = PreviewRule {
@@ -248,7 +251,7 @@ pub fn normalize_reply(reply: &Value, questions: &Value) -> Result<Option<Value>
     if !problems.is_empty() {
         return Err(format!(
             "{}. Nothing was shown to the user - `reply` is {{\"text\": markdown, \"preview\": optional HTML}}, and its text is a bold headline stating the finding, \
-then up to 3 points, then (in `preview`) a picture if there is one. With no finding, leave `reply` out and put the words at the top of the first question. \
+then up to 3 points, then (in `preview`) a picture if there is one. A reply of a sentence or two with no picture needs none of that: the card draws it above question 1. With no reply, leave `reply` out. \
 Fix the value(s) and call ask_user_question again.",
             problems.join("; ")
         ));
@@ -597,20 +600,32 @@ mod tests {
         );
     }
 
-    /// Joe, 2026-12-10: a reply with no finding is not worth a slide, and a short
-    /// one is held to the same rule as a long one.
+    /// Joe, 2026-12-15: a reply of a sentence or two is merged above question 1
+    /// by the card, so the tool takes it as it is. Refusing it (5e27b79cf) left
+    /// the card nothing to merge.
+    #[test]
+    fn a_sentence_or_two_is_accepted_and_kept_as_written() {
+        let asked = json!([{"question": "Which fix should go first?", "options": [{"label": "A"}, {"label": "B"}]}]);
+        for short in ["Started the fix; it rebuilds after testing.", "**Done.** Two files changed."] {
+            assert_eq!(normalize_reply(&json!(short), &asked).unwrap(), Some(json!({"text": short})), "{short}");
+            assert_eq!(normalize_reply(&json!({"text": short}), &asked).unwrap(), Some(json!({"text": short})), "{short}");
+        }
+    }
+
+    /// Joe, 2026-12-10: a reply with no finding is not worth a slide. It holds for
+    /// a reply that is one (a picture, or past the short budget).
     #[test]
     fn a_reply_with_no_finding_or_off_shape_is_refused_with_the_fix_named() {
         let asked = json!([{"question": "Which fix should go first?", "options": [{"label": "A"}, {"label": "B"}]}]);
         let refused = |reply: Value| normalize_reply(&reply, &asked).unwrap_err();
 
-        let status = refused(json!("Started the fix; it rebuilds after testing."));
+        let status = refused(json!({"text": "Started the fix; it rebuilds after testing.", "preview": "<div>shot</div>"}));
         assert!(status.contains("does not start with a bold headline"), "{status}");
         assert!(status.contains("states no finding"), "{status}");
-        assert!(status.contains("leave `reply` out and put the words at the top of the first question"), "{status}");
+        assert!(status.contains("the card draws it above question 1"), "{status}");
         assert!(status.contains("Nothing was shown to the user"), "{status}");
 
-        let long_status = "**Added the section above Tests.** Check that it says what you would say. It reads well in your voice.\n\nThe header is smaller now.";
+        let long_status = "**Added the section above Tests.** Check that it says what you would say. It reads well in your voice.\n\nThe header is smaller now.\n\nThe footer is untouched.\n\nThe sidebar is untouched.";
         assert!(refused(json!({"text": long_status})).contains("states no finding"));
 
         let many = refused(json!({"text": "**7 files changed.**\n\n- a\n- b\n- c\n- d"}));

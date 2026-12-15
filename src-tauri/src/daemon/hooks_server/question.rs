@@ -817,6 +817,29 @@ mod tests {
         serde_json::from_slice(&bytes).unwrap()
     }
 
+    /// Joe, 2026-12-15: a card's reply comes in two sizes and the daemon stores both as
+    /// written. A one-line reply is drawn above question 1 and a finding is its own slide;
+    /// which one is the card's call (`reply-inline.ts`), never the daemon's, so neither is
+    /// dropped or reshaped on the way to the pending prompt.
+    #[tokio::test(start_paused = true)]
+    async fn a_one_line_reply_and_a_finding_reply_are_both_stored_on_the_pending_card() {
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let ctx = Arc::new(HookCtx { state: state.clone() });
+        register(&state, "s1");
+        let one_line = json!({"text": "Marked the release message as sent."});
+        let finding = json!({"text": "**The merge stopped on one file**\n\n- one\n- two", "preview": "<div>shot</div>"});
+        for (id, reply) in [("r1", &one_line), ("r2", &finding)] {
+            let mut body = tiny_body(id, "s1");
+            body.kind = None;
+            body.reply = Some(reply.clone());
+            ask(&ctx, body).await;
+        }
+        let prompts = state.list_prompts().await;
+        let reply_of = |id: &str| prompts.iter().find(|p| p["id"] == id).map(|p| p["payload"]["reply"].clone());
+        assert_eq!(reply_of("r1"), Some(one_line));
+        assert_eq!(reply_of("r2"), Some(finding));
+    }
+
     /// The tiny yes/no is stored like any card (durable, awaiting set) but raises no floating
     /// card: no `question_request` frame, no wait for a render confirmation that nobody sends, so
     /// it acks at once instead of timing out as "not delivered". The clock is paused: a wait on
