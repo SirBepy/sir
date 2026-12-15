@@ -451,6 +451,30 @@ describe("Feed card", () => {
       }, { timeout: 3000 });
     });
 
+    it("remembers a mark whose reply lands after Joe switched chats, so coming back never draws the row he just cleared", async () => {
+      const { pane, r } = mountPane("chat-1");
+      threeRows(r);
+      await drawn(pane, 3);
+      // The dismiss is out when Joe goes to another chat; its reply arrives there.
+      const g = gate();
+      const mark = db.feedApi.mark;
+      db.feedApi.mark = async (...a) => { await g.p; return mark(...a); };
+      row(pane, "b1").querySelector(".fd-x").click();
+      db.feedApi.load = () => new Promise(() => {});
+      r.sessionId = "chat-2";
+      feed(r, [toolUseEvent("Bash", { command: "ls" }, "t1")]);
+      await vi.waitFor(() => expect(rows(pane)).toHaveLength(0), { timeout: 3000 });
+      g.open();
+      await new Promise((res) => setTimeout(res, 60));
+      // Back in chat-1 with a read that never answers: only the remembered marks can draw, and b1 is among them.
+      db.feedApi.load = () => new Promise(() => {});
+      const seen = watchRows(pane);
+      r.sessionId = "chat-1";
+      feed(r, [toolUseEvent("Bash", { command: "pwd" }, "t2")]);
+      await drawn(pane, 2);
+      expect([...seen].sort()).toEqual(["a1", "d1"]);
+    });
+
     it("never draws a row the old Waiting removals hid, even while their upload is unanswered", async () => {
       localStorage.setItem("cc.dashWaitingDismissed", JSON.stringify({ "chat-1": { at: 1, keys: ["b1"] } }));
       const g = gate();

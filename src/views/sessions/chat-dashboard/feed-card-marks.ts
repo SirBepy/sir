@@ -110,12 +110,14 @@ export class FeedMarks {
         this.host.schedule();
       })
       .catch((err) => {
-        // No schedule here: a derive per failure would read again at once, forever. The next draw after the pause tries again.
         if (!this.disposed && this.host.sessionId() === sid && epoch === this.epoch) {
           this.retryAt = Date.now() + RETRY_MS;
-          // The rows show rather than never: the next successful read hides the dismissed ones again.
+          // A first visit shows its rows rather than never (the next successful read hides the dismissed ones again); a
+          // chat drawn from remembered marks keeps them. The derive after the pause below carries the count along and
+          // cannot read again before the pause ends.
           this.markReady(sid);
           this.host.draw();
+          this.host.schedule();
         }
         console.warn("[feed] reading the dismissed rows failed; they show again until it works", err);
       })
@@ -173,7 +175,10 @@ export class FeedMarks {
     this.inflight++;
     try {
       const maps = await write();
-      if (this.disposed || this.host.sessionId() !== sid) return true;
+      if (this.disposed) return true;
+      // The reply belongs to this chat even when Joe has moved on: the copy a return to it draws from must not predate his mark.
+      if (seq === this.sent) rememberMarks(sid, maps);
+      if (this.host.sessionId() !== sid) return true;
       if (seq === this.sent) {
         this.setMarks(maps, sid);
         this.host.schedule();

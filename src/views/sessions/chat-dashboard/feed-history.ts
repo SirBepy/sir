@@ -142,7 +142,7 @@ export class FeedHistory {
   dispose(): void {
     this.el.removeEventListener("click", this.onClick);
     this.el.removeEventListener("keydown", this.onKey);
-    this.unwatch();
+    this.stopPaging();
   }
 
   /** Another chat: nothing of the last one's lines, open state or pages may carry over. */
@@ -154,7 +154,7 @@ export class FeedHistory {
     this.pages = 1;
     this.drawnOnce = false;
     this.bar.reset();
-    this.unwatch();
+    this.stopPaging();
     this.el.replaceChildren(this.bar.el);
   }
 
@@ -217,6 +217,12 @@ export class FeedHistory {
   private unwatch(): void {
     if (this.watching) document.removeEventListener("scroll", this.onScroll, { capture: true });
     this.watching = false;
+  }
+
+  /** Nothing of the paging outlives the list: no listener and no pending recheck. A redraw only re-arms the listener, since
+   *  the settle wait that follows a load must survive the derive that comes with it. */
+  private stopPaging(): void {
+    this.unwatch();
     if (this.settleTimer) window.clearTimeout(this.settleTimer);
     this.settleTimer = 0;
   }
@@ -237,10 +243,10 @@ export class FeedHistory {
    *  of the new lines (their height grows in), so a half-open page never reads as short and loads the one after it. */
   private loadIfReached(edge: number): void {
     const btn = this.moreButton();
-    if (!btn || btn.getBoundingClientRect().top > edge + HISTORY_REACH_PX) return;
+    // A hidden tab has no geometry: every button would read as in reach.
+    if (!this.visible || !btn || btn.getBoundingClientRect().top > edge + HISTORY_REACH_PX) return;
     this.pages++;
     this.draw();
-    // draw() re-armed the listener, which clears the timer: set it after.
     this.settleTimer = window.setTimeout(() => {
       this.settleTimer = 0;
       this.loadIfReached(this.edgeOf());

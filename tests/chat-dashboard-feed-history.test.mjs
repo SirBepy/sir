@@ -148,7 +148,11 @@ describe("History lines", () => {
       document.dispatchEvent(new Event("scroll"));
       expect(lines()).toHaveLength(20);
       expect(lines()[0]).toBe(first);
-      // While the new lines grow in, their height says nothing about where the end is: scrolls wait.
+      // While the new lines grow in, their height says nothing about where the end is: scrolls wait, even through
+      // the derive a load brings with it.
+      document.dispatchEvent(new Event("scroll"));
+      expect(lines()).toHaveLength(20);
+      history.update(many, true, NOW);
       document.dispatchEvent(new Event("scroll"));
       expect(lines()).toHaveLength(20);
       // Once settled, a button still in reach loads the next page by itself, and the end is a quiet line.
