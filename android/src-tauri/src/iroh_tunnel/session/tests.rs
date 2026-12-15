@@ -1113,6 +1113,33 @@ async fn resume_refused_starts_new_session() {
     assert!(!json.contains("no_session"), "a forgotten session is not a PC without /1: {json}");
 }
 
+/// A refused resume is a quiet fresh start, not an outage: the state the page reads says
+/// so with `fresh_ms`, which a plain redial that resumed never sets.
+#[tokio::test]
+async fn a_refused_resume_is_reported_as_a_fresh_start() {
+    fn fresh_ms(phone: &Phone) -> serde_json::Value {
+        let json: serde_json::Value = serde_json::from_str(&phone.tunnel.link_state_json()).expect("json");
+        json["fresh_ms"].clone()
+    }
+
+    let pc = Pc::both().await;
+    let phone = phone(pc.addr.clone(), |_| {}).await;
+    phone.call_ok().await;
+    assert!(fresh_ms(&phone).is_null(), "no refused resume yet: {}", phone.tunnel.link_state_json());
+
+    let body = big_body();
+    let call = call_held_mid_body(&pc, &phone, &body).await;
+    pc.forget_sessions();
+    let _ = tokio::time::timeout(WAIT, call).await.expect("the call hung").expect("join");
+    pc.http.paused.send_replace(false);
+    phone.call_ok().await;
+
+    let state = phone.tunnel.link_state_json();
+    let age = fresh_ms(&phone).as_u64().unwrap_or_else(|| panic!("fresh_ms is a number after a refused resume: {state}"));
+    assert!(age < 60_000, "{state}");
+    assert!(state.contains("\"session\":\"attached\""), "the fresh session carries the page: {state}");
+}
+
 #[tokio::test]
 async fn deaf_zero_connection_does_not_drop_healthy_session_connection() {
     let pc = Pc::both().await;

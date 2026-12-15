@@ -789,6 +789,7 @@ impl Link {
         if self.resuming {
             // The PC forgot the session and its streams; the next dial starts a new one.
             self.tunnel.session_score.resume_refused();
+            self.tunnel.session_fresh_start();
             self.tunnel.note_session("resume_refused", &format!("reason={reason:?}"));
             self.dial_after = Instant::now();
         } else {

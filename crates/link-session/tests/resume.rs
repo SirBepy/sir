@@ -725,11 +725,12 @@ fn refused_after_grace() {
     h.tear();
     rig.settle();
 
-    rig.advance(119_000);
+    let grace_ms = u64::from(link_session::DETACHED_GRACE_S) * 1000;
+    rig.advance(grace_ms - 1_000);
     assert_eq!(rig.server.session_count(), 1, "kept through the grace");
     assert!(!pc.is_closed());
     rig.advance(1_000);
-    assert_eq!(rig.server.session_count(), 0, "gone at 120 s");
+    assert_eq!(rig.server.session_count(), 0, "gone at the end of the grace");
     assert!(pc.is_closed(), "its TCP socket closed with it");
 
     rig.client.drain_events();

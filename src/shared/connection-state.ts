@@ -66,6 +66,15 @@ export const TUNNEL_STATE_TTL_MS = 3_000;
  *  it is up. A redial plus a replay finishes well inside this. */
 export const TUNNEL_UP_TRUST_MS = 30_000;
 
+/** How long after a refused resume (the app hid longer than the PC keeps a session,
+ *  or the PC restarted) the page starts over without a word: its sockets were reset,
+ *  so streams reopen and reads run again, and the strip stays out of it. Past this
+ *  the ordinary rules apply, so a PC that really is unreachable still shows. */
+export const QUIET_FRESH_MS = 15_000;
+
+/** Two readings of one fresh start differ by the poll delay; a later start is a new one. */
+const FRESH_SAME_START_MS = 2_000;
+
 /** What the Android shell's tunnel last said about the path to the PC. */
 export interface TunnelState {
   /** A connection to the PC is open and working. */
@@ -77,6 +86,9 @@ export interface TunnelState {
   session?: "attached" | "detached" | "none";
   /** How long the session has been detached, when `session` is `detached`. */
   detachedMs?: number;
+  /** How long ago the PC refused a resume and a new session took the old one's
+   *  place; absent when none did lately. */
+  freshMs?: number;
 }
 
 export type LinkSnapshot =
@@ -90,6 +102,8 @@ let failing = false;
 let downSince: number | null = null;
 let tunnelState: (TunnelState & { at: number }) | null = null;
 let wasDetached = false;
+/** The page-clock moment of the fresh start already handled, so each one restarts the clocks once. */
+let handledFreshAt: number | null = null;
 /** When the page last became visible again; 0 if it was never hidden. */
 let visibleSince = 0;
 const inFlight = new Set<{ method: string; tracker: LoadTracker; startedAt: number }>();
@@ -165,6 +179,23 @@ export function reportTunnelState(state: TunnelState | null, now = Date.now()): 
   // away was not the PC being slow to answer them.
   if (wasDetached && state.session === "attached") restartClocks(now);
   wasDetached = state.session === "detached";
+  // A refused resume resets every socket at once, and the redial can finish between
+  // two readings, so `wasDetached` never saw it: the tunnel says so itself.
+  if (state.freshMs !== undefined) {
+    const freshAt = now - state.freshMs;
+    if (handledFreshAt === null || Math.abs(freshAt - handledFreshAt) > FRESH_SAME_START_MS) {
+      handledFreshAt = freshAt;
+      restartClocks(now);
+    }
+  }
+}
+
+/** True while the tunnel reports a fresh start newer than `QUIET_FRESH_MS` on a session
+ *  that is attached again: the page is starting over, which is nothing to announce. */
+function quietFreshStart(now: number): boolean {
+  const tunnel = freshTunnelState(now);
+  if (!tunnel || tunnel.freshMs === undefined || tunnel.session !== "attached" || !tunnel.up) return false;
+  return tunnel.freshMs + (now - tunnel.at) < QUIET_FRESH_MS;
 }
 
 function freshTunnelState(now: number): (TunnelState & { at: number }) | null {
@@ -213,6 +244,7 @@ export function linkSnapshot(now = Date.now()): LinkSnapshot {
       ? { kind: "reconnecting", elapsedMs: detach.elapsedMs, cause: "session" }
       : { kind: "ok" };
   }
+  if (quietFreshStart(now)) return { kind: "ok" };
   const tunnel = freshTunnelState(now);
   // "Reconnecting" means no path works. The tunnel knows that first-hand; a
   // stream that is reopening or one request that failed does not say it.
@@ -243,6 +275,7 @@ export function resetConnectionState(): void {
   downSince = null;
   tunnelState = null;
   wasDetached = false;
+  handledFreshAt = null;
   visibleSince = 0;
   inFlight.clear();
 }

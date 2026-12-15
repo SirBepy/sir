@@ -219,4 +219,11 @@ describe("the strip in the shell", () => {
     shell = false;
     expect(await readTunnelState()).toBeNull();
   });
+
+  it("reads the age of a refused resume's fresh start, and null or a missing field as none", async () => {
+    fetchMock.mockResolvedValueOnce(ok({ v: 1, up: true, down_ms: 0, session: "attached", detached_ms: 0, fresh_ms: 420 }));
+    expect(await readTunnelState()).toEqual({ up: true, downMs: 0, session: "attached", detachedMs: 0, freshMs: 420 });
+    fetchMock.mockResolvedValueOnce(ok({ v: 1, up: true, down_ms: 0, session: "attached", detached_ms: 0, fresh_ms: null }));
+    expect(await readTunnelState()).toEqual({ up: true, downMs: 0, session: "attached", detachedMs: 0 });
+  });
 });

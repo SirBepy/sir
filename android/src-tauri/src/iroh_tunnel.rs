@@ -84,6 +84,10 @@ const STOP_TICK: Duration = Duration::from_millis(250);
 /// Wall-clock distance between two consecutive `STOP_TICK`s that means the
 /// process was stopped. Far above scheduler jitter, far below what a user waits.
 const STOP_GAP: Duration = Duration::from_secs(5);
+/// How long `/__tunnel/state` reports a refused resume's fresh start (`fresh_ms`). The page
+/// restarts its clocks once per start and ignores the field past its own quiet window,
+/// so this only has to outlast one state poll even on a slow link.
+const FRESH_REPORT_MS: u64 = 60_000;
 
 /// A dial that sleeps restarts on a fresh endpoint; this bounds the restarts per
 /// call so a wall clock that keeps jumping cannot loop forever.
@@ -292,6 +296,10 @@ pub(crate) struct Tunnel {
     /// Wall-clock milliseconds since a `/1` session that had served was lost, or
     /// 0 while it is attached or there is none (`link_state_json`'s `detached`).
     session_detached_since: AtomicU64,
+    /// Wall-clock milliseconds when the PC refused a resume and a new session took
+    /// the place of the old one (0 when none did); `link_state_json` reports its
+    /// age for `FRESH_REPORT_MS` so the page can start over without a strip.
+    session_fresh_at: AtomicU64,
     /// Written by the watchdog tick alone; a std mutex held for one step, never across an await.
     quiet: std::sync::Mutex<QuietWatch>,
     /// How long a forwarded request may wait for its first answer byte before
@@ -451,6 +459,7 @@ impl Tunnel {
             plain_claims: std::sync::atomic::AtomicUsize::new(0),
             session_serving: std::sync::atomic::AtomicBool::new(false),
             session_detached_since: AtomicU64::new(0),
+            session_fresh_at: AtomicU64::new(0),
             quiet: std::sync::Mutex::new(QuietWatch::default()),
             slow_stream_after: SLOW_STREAM,
             attempt_timeouts: (ATTEMPT_TIMEOUT, RETRY_ATTEMPT_TIMEOUT),
@@ -512,6 +521,13 @@ impl Tunnel {
         let _ = self.session_detached_since.compare_exchange(0, now, Ordering::SeqCst, Ordering::SeqCst);
     }
 
+    /// The PC refused to resume the session (it was kept for its grace and is gone,
+    /// or the PC restarted): a new one starts in its place and the page's sockets
+    /// were reset. Not an outage, so the page is told to start over quietly.
+    fn session_fresh_start(&self) {
+        self.session_fresh_at.store(ms_of((self.clock)()).max(1), Ordering::SeqCst);
+    }
+
     /// Nothing is detached: the session is back, or the page is no longer on one.
     fn session_over(&self) {
         self.session_detached_since.store(0, Ordering::SeqCst);
@@ -544,8 +560,10 @@ impl Tunnel {
     }
 
     /// The link as the page's strip needs it:
-    /// `{"v":1,"up":bool,"down_ms":n,"session":s,"detached_ms":n}`, where `s` is
-    /// `attached`, `detached` (for `detached_ms`) or `none`.
+    /// `{"v":1,"up":bool,"down_ms":n,"session":s,"detached_ms":n,"fresh_ms":n|null}`,
+    /// where `s` is `attached`, `detached` (for `detached_ms`) or `none`, and
+    /// `fresh_ms` is the age of the last refused resume's fresh start while it is
+    /// under `FRESH_REPORT_MS`, else null.
     /// A connection that closed by itself (idle timeout, the PC's close) and has
     /// not been asked for since counts as down here too, without waiting for the
     /// next request to find out. Never waits on the connection lock.
@@ -567,7 +585,12 @@ impl Tunnel {
         } else {
             ("none", 0)
         };
-        format!("{{\"v\":1,\"up\":{},\"down_ms\":{down_ms},\"session\":\"{session}\",\"detached_ms\":{detached_ms}}}", since == 0)
+        let fresh_at = self.session_fresh_at.load(Ordering::SeqCst);
+        let fresh_ms = match ms_of((self.clock)()).saturating_sub(fresh_at) {
+            age if fresh_at != 0 && age <= FRESH_REPORT_MS => age.to_string(),
+            _ => "null".to_string(),
+        };
+        format!("{{\"v\":1,\"up\":{},\"down_ms\":{down_ms},\"session\":\"{session}\",\"detached_ms\":{detached_ms},\"fresh_ms\":{fresh_ms}}}", since == 0)
     }
 
     fn path_stage(&self) -> Stage {

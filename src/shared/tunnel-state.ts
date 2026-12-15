@@ -27,7 +27,7 @@ export async function readTunnelState(): Promise<TunnelState | null> {
   try {
     const res = await fetch(`${base}__tunnel/state`, { cache: "no-store", signal: abort.signal });
     if (!res.ok) return null;
-    const body = (await res.json()) as { v?: unknown; up?: unknown; down_ms?: unknown; session?: unknown; detached_ms?: unknown };
+    const body = (await res.json()) as { v?: unknown; up?: unknown; down_ms?: unknown; session?: unknown; detached_ms?: unknown; fresh_ms?: unknown };
     if (body?.v !== 1 || typeof body.up !== "boolean") return null;
     const state: TunnelState = { up: body.up, downMs: millis(body.down_ms) };
     const session = body.session;
@@ -35,6 +35,8 @@ export async function readTunnelState(): Promise<TunnelState | null> {
       state.session = session;
       state.detachedMs = millis(body.detached_ms);
     }
+    // null (no refused resume lately) and a shell older than the field both mean none.
+    if (typeof body.fresh_ms === "number" && body.fresh_ms >= 0) state.freshMs = body.fresh_ms;
     return state;
   } catch {
     return null;

@@ -14,7 +14,10 @@ use crate::wire::{
     encode_frame, AttachHeader, AttachOk, Control, FrameReader, RefuseReason, ResetReason,
     RingSizes, Token, ATTACH_HEADER_LEN, PROTOCOL_VERSION,
 };
-use crate::{MAX_LOGICAL_STREAMS, MAX_SESSIONS, SESSION_RING_BUDGET, STREAM_RING_CAP};
+use crate::{
+    DETACHED_GRACE_S, DETACHED_RING_BUDGET, MAX_LOGICAL_STREAMS, MAX_SESSIONS,
+    SESSION_RING_BUDGET, STREAM_RING_CAP,
+};
 use std::collections::BTreeMap;
 
 /// Handle of one connection inside a [`Server`].
@@ -42,12 +45,15 @@ pub struct ServerConfig {
     /// is evicted, and a `Hello` is refused with `limit` only when all are attached
     /// (design 3.4).
     pub max_sessions: usize,
+    /// Ring bytes every detached session may hold together; past it the session that
+    /// has been detached longest is dropped, so a long `grace_s` cannot pile memory up.
+    pub detached_ring_budget: u64,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
         ServerConfig {
-            grace_s: 120,
+            grace_s: DETACHED_GRACE_S,
             empty_grace_ms: 10_000,
             prev_token_ms: 10_000,
             attach_hold_ms: 3_000,
@@ -57,6 +63,7 @@ impl Default for ServerConfig {
             session_ring: SESSION_RING_BUDGET as u64,
             max_streams: MAX_LOGICAL_STREAMS,
             max_sessions: MAX_SESSIONS,
+            detached_ring_budget: DETACHED_RING_BUDGET,
         }
     }
 }
@@ -243,6 +250,7 @@ impl<C: Carrier, U: Upstream, E: Entropy> Server<C, U, E> {
             progress |= self.poll_session(sid, now);
         }
         progress |= self.expire(now);
+        progress |= self.enforce_detached_budget();
         progress
     }
 
@@ -727,6 +735,42 @@ impl<C: Carrier, U: Upstream, E: Entropy> Server<C, U, E> {
         let used_now: usize = s.streams.values().map(|p| p.tx.len()).sum();
         stats.observe_ring(used_now);
         progress
+    }
+
+    /// Keeps what detached sessions hold in their rings under `detached_ring_budget`,
+    /// dropping the session detached longest first (a phone that comes back to it gets
+    /// `Refused { unknown }` and starts a fresh session).
+    fn enforce_detached_budget(&mut self) -> bool {
+        let mut dropped = false;
+        loop {
+            let held = |s: &Session<U::Sock>| -> u64 {
+                s.streams.values().map(|p| p.tx.len() as u64).sum()
+            };
+            let total: u64 = self
+                .sessions
+                .values()
+                .filter(|s| s.conn.is_none())
+                .map(held)
+                .sum();
+            if total <= self.cfg.detached_ring_budget {
+                return dropped;
+            }
+            let victim = self
+                .sessions
+                .values()
+                .filter(|s| s.conn.is_none() && held(s) > 0)
+                .min_by_key(|s| s.detached_since.unwrap_or(0))
+                .map(|s| s.id.clone());
+            let Some(victim) = victim else {
+                return dropped;
+            };
+            if let Some(mut s) = self.sessions.remove(&victim) {
+                for pipe in s.streams.values_mut() {
+                    pipe.sock.close();
+                }
+            }
+            dropped = true;
+        }
     }
 
     /// Ends sessions that stayed detached past their grace.

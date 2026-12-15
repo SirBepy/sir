@@ -127,6 +127,8 @@ describe("reconnect strip with a phone-link session", () => {
   let unmount = () => {};
   let link;
   let asked;
+  // When the PC last refused a resume (pc-1867): the tunnel reports its age as `fresh_ms`.
+  let freshAt;
   const strip = () => document.querySelector(".reconnect-strip");
   const attached = () => { link = { session: "attached" }; };
   const detach = () => { link = { session: "detached", since: Date.now() }; };
@@ -140,6 +142,7 @@ describe("reconnect strip with a phone-link session", () => {
       down_ms: up ? 0 : gone,
       session: link.session,
       detached_ms: link.session === "detached" ? gone : 0,
+      fresh_ms: freshAt === undefined ? null : Date.now() - freshAt,
     };
   };
   const pendingLoad = () =>
@@ -162,6 +165,7 @@ describe("reconnect strip with a phone-link session", () => {
     vi.useFakeTimers();
     shell = true;
     asked = 0;
+    freshAt = undefined;
     attached();
     globalThis.fetch = vi.fn(async () => {
       asked++;
@@ -263,5 +267,56 @@ describe("reconnect strip with a phone-link session", () => {
     expect(stalled()).toBe(false);
     await vi.advanceTimersByTimeAsync(2_500);
     expect(stalled()).toBe(false);
+  });
+
+  // A refused resume (the app hid longer than the PC keeps a session) resets every socket:
+  // the global stream drops, requests fail, a load is parked. The new session is up within a
+  // second and the page starts over; the user is told nothing.
+  const resetSockets = () => {
+    conn.markLiveDown();
+    conn.reportRequestFailure();
+  };
+
+  it("refused_resume_is_a_quiet_fresh_start", async () => {
+    const done = pendingLoad();
+    await vi.advanceTimersByTimeAsync(3_000);
+    resetSockets();
+    freshAt = Date.now();
+    expect(await everShown(14_000)).toBe(false);
+    expect(note).not.toHaveBeenCalledWith("strip_show", expect.anything());
+    expect(conn.linkSnapshot().kind).toBe("ok");
+    conn.markLiveUp();
+    conn.reportRequestSuccess();
+    done();
+    expect(await everShown(4_000)).toBe(false);
+  });
+
+  it("the same reset without a refused resume does show the strip", async () => {
+    pendingLoad();
+    await vi.advanceTimersByTimeAsync(3_000);
+    resetSockets();
+    expect(await everShown(14_000)).toBe(true);
+  });
+
+  it("a PC that stays unreachable shows the strip once the quiet window is over", async () => {
+    await vi.advanceTimersByTimeAsync(3_000);
+    resetSockets();
+    freshAt = Date.now();
+    expect(await everShown(14_000)).toBe(false);
+    noSession(false);
+    expect(await everShown(8_000)).toBe(true);
+    expect(note).toHaveBeenCalledWith("strip_show", expect.stringContaining("cause=tunnel"));
+  });
+
+  it("a fresh start restarts the clocks of a request that was already waiting", async () => {
+    pendingLoad();
+    await vi.advanceTimersByTimeAsync(9_000);
+    freshAt = Date.now();
+    // Read once while the quiet window is open, then past it with the request re-sent.
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(conn.linkSnapshot().kind).toBe("ok");
+    await vi.advanceTimersByTimeAsync(15_000);
+    const snap = conn.linkSnapshot();
+    expect(snap.kind === "slow" ? snap.elapsedMs : 0).toBeLessThan(16_000);
   });
 });
