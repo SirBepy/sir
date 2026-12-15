@@ -77,8 +77,9 @@ pub(crate) fn wanted(settings: &crate::types::Settings) -> bool {
     settings.brain_enabled() && settings.brain_review()
 }
 
-/// True while `CC_BRAIN_REVIEW` is set in this process's environment: the daemon is running inside a review's child, or
-/// something started one by hand. No review starts then.
+/// True while `CC_BRAIN_REVIEW` is set in this process's environment: something started a daemon (or a test) inside a
+/// review's child, or by hand. No review starts then. A belt only: the child gets no tool that could start one, and it is
+/// no registry chat, which is what actually keeps a review from reviewing itself.
 pub(crate) fn guarded() -> bool {
     std::env::var_os(review_run::GUARD_ENV).is_some_and(|v| !v.is_empty())
 }
@@ -365,7 +366,27 @@ fn records(jsonl: &str, joes: &[String]) -> Vec<Rec> {
 /// Message text with the speaker tags made harmless: Claude's and the program's text is not Joe's, and a line in it that
 /// starts `[JOE]` must not read as a turn of his.
 fn defang(text: &str) -> String {
-    text.replace("[JOE]", "(JOE)").replace("[CLAUDE]", "(CLAUDE)").replace("[PROGRAM]", "(PROGRAM)")
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        // `[Joe]`, `[ JOE ]` and fullwidth brackets read as a tag to the model as well as the exact `[JOE]` does.
+        if matches!(chars[i], '[' | '\u{FF3B}') {
+            if let Some(len) = chars[i + 1..].iter().take(12).position(|c| matches!(c, ']' | '\u{FF3D}')) {
+                let inner: String = chars[i + 1..i + 1 + len].iter().collect();
+                if ["joe", "claude", "program"].contains(&inner.trim().to_lowercase().as_str()) {
+                    out.push('(');
+                    out.push_str(inner.trim());
+                    out.push(')');
+                    i += len + 2;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 fn render(r: &Rec) -> String {

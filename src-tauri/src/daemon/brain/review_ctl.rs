@@ -116,7 +116,7 @@ pub fn parse_report(args: Option<&Value>) -> Result<Report, &'static str> {
     if let Some(list) = obj.get("breaks") {
         let list = list.as_array().ok_or("breaks must be a list.")?;
         if list.len() > MAX_BREAKS {
-            return Err("at most 5 breaks.");
+            return Err("at most 3 breaks.");
         }
         for item in list {
             let o = item.as_object().ok_or("each break is an object with a statement and a why.")?;
