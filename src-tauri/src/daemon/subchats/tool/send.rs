@@ -219,14 +219,20 @@ where
         // Joe's message to one named sub unlocks that sub's turn. A broadcast does
         // not, and neither does passing it on to a second sub, or one sentence
         // would start siblings from each.
+        let mut passed_announcement = None;
         if let Some(j) = joe_for_this_sub.filter(|j| !all && joe_message::claim_unlock(caller, &sub.session_id, j)) {
             super::super::joe_unlock::expect_passed(caller, &sub.session_id, &text, j);
             // Only the first sub gets the pass (`claim_unlock`), as for the unlock: one
             // sentence of Joe's is one passed message, not one per sub.
-            crate::daemon::provenance::announce_passed(caller, &sub.session_id, &text, j);
+            passed_announcement = Some(crate::daemon::provenance::announce_passed(caller, &sub.session_id, &text, j));
         }
         match deliver(state, sub, &text, &resume, has_transcript).await {
             Ok(d) => {
+                // Delivered or held for later: either way the text is written as announced.
+                // A failed delivery drops the guard, which withdraws the announcement.
+                if let Some(a) = passed_announcement.as_mut() {
+                    a.keep();
+                }
                 if let Some(j) = joe_for_this_sub {
                     joe_message::mark_passed(caller, &sub.session_id, j);
                     joe_log::record(&sub.session_id, j, joe_log::SOURCE_PASSED);

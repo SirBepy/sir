@@ -130,7 +130,9 @@ pub async fn send_typed_messages(session: &Arc<Session>, texts: &[String]) -> Re
     let joined = texts.join("\n\n");
     crate::daemon::subchats::joe_unlock::on_joined(&session.session_id, texts, &joined);
     // Each piece's announcement rides into the joined text, or Joe's words would read as program text.
-    crate::daemon::provenance::on_joined(&session.session_id, texts, &joined);
+    // Held until the write consumes it: a send that fails first leaves no announcement of
+    // the joined text waiting.
+    let _joined_announcement = crate::daemon::provenance::on_joined(&session.session_id, texts, &joined);
     send_message_inner_echo(session, &joined, false, None, false).await?;
     for text in texts {
         echo_user_message(session, text, false, None);

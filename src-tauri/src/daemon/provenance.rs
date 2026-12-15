@@ -357,13 +357,18 @@ pub(crate) fn announce_source(chat: &str, written: &str, source: Source) {
 /// message `main` received. His part is read from `main`'s own entry for it, so the
 /// main chat's words around his never count, and a text no entry vouches for passes on
 /// with no typed part.
-pub(crate) fn announce_passed(main: &str, sub: &str, written: &str, joes: &str) {
+///
+/// Withdrawn when the guard drops, so a delivery that fails leaves nothing behind:
+/// `keep()` once the text is delivered or held.
+pub(crate) fn announce_passed(main: &str, sub: &str, written: &str, joes: &str) -> Announcement {
     let mut b = book();
     let typed = joes_words_of(b.chats.get(main), joes);
     let ch = b.chats.entry(sub.to_string()).or_default();
     let typed = without_not_joes(ch, &typed);
     // No typed part still announces the pass: it is then a `passed` entry with nothing in it.
-    ch.push_announced(Announced::new(written, Source::Passed, typed));
+    let mut a = Announced::new(written, Source::Passed, typed);
+    a.scoped = true;
+    Announcement { chat: sub.to_string(), id: ch.push_announced(a) }
 }
 
 /// What of `text`, a message that reached `main`, Joe typed: its entry's typed part
@@ -423,20 +428,26 @@ pub(crate) fn disown(sub: &str, text: &str) {
     // No count cap: evicting a mark would hand text that is still queued to Joe.
     ch.not_joes.retain(|t| t != text);
     ch.not_joes.push_back(text.into());
+    // Joe's words of the same text that are already announced were announced before the
+    // mark existed: they must not be spent on the main chat's item (a mid-turn delivery).
+    ch.announced.retain(|a| !(a.source.is_joes() && a.written == text));
 }
 
 /// Held messages about to be written as the one turn `joined`: the announcements of
-/// each piece carry into the joined text.
-pub(crate) fn on_joined(chat: &str, texts: &[String], joined: &str) {
+/// each piece carry into the joined text. Withdrawn when the guard drops, so a write that
+/// never happens leaves no announcement of the joined text waiting.
+pub(crate) fn on_joined(chat: &str, texts: &[String], joined: &str) -> Announcement {
     let mut b = book();
-    let Some(ch) = b.chats.get_mut(chat) else { return };
+    let Some(ch) = b.chats.get_mut(chat) else { return Announcement { chat: chat.to_string(), id: None } };
     let taken: Vec<Announced> = texts.iter().filter_map(|t| ch.take_announced(t, true)).collect();
     if taken.is_empty() {
-        return;
+        return Announcement { chat: chat.to_string(), id: None };
     }
     let source = if taken.iter().any(|a| a.source == Source::Card) { Source::Card } else { Source::Typed };
     let typed = taken.iter().map(|a| a.typed.as_str()).collect::<Vec<_>>().join("\n\n");
-    ch.push_announced(Announced::new(joined, source, typed));
+    let mut a = Announced::new(joined, source, typed);
+    a.scoped = true;
+    Announcement { chat: chat.to_string(), id: ch.push_announced(a) }
 }
 
 /// Held messages the mid-turn hook delivered into a running turn. They reach the model
@@ -513,8 +524,13 @@ impl Drop for Stamped {
             // Not over an equal announcement made while the write was in flight, and
             // never past the cap.
             let joes = a.source.is_joes();
-            let again = ch.announced.iter().any(|o| o.written == a.written && o.source.is_joes() == joes);
-            if !again && ch.announced.len() < ANNOUNCED_MAX {
+            if let Some(o) = ch.announced.iter_mut().find(|o| o.written == a.written && o.source.is_joes() == joes) {
+                // As `push_announced` does: a held item's announcement is never left to a send's guard.
+                if o.scoped && !a.scoped {
+                    o.scoped = false;
+                    o.id = a.id;
+                }
+            } else if ch.announced.len() < ANNOUNCED_MAX {
                 ch.announced.push_front(a);
             }
         }
