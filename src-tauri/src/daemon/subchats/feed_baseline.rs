@@ -33,11 +33,11 @@ fn is_note_row(c: &CardEntry) -> bool {
 /// The row keys (a card's id) of `cards` that Joe had seen: written at or before the later of the
 /// main chat's viewed mark and its own sub's, the rule `finishedUnseen` used. Each is paired with
 /// the mark that proves it.
-fn seen_rows(cards: &[CardEntry], viewed: &BTreeMap<String, i64>, parent: &str) -> Vec<(String, i64)> {
+fn seen_rows(cards: &[CardEntry], viewed: &BTreeMap<String, i64>, parent: &str, cutoff: i64) -> Vec<(String, i64)> {
     let main = viewed.get(parent).copied().unwrap_or(0);
     cards
         .iter()
-        .filter(|c| is_note_row(c))
+        .filter(|c| is_note_row(c) && c.ts <= cutoff)
         .filter_map(|c| {
             let sub = c.sub_id.as_deref().and_then(|s| viewed.get(s)).copied().unwrap_or(0);
             let mark = main.max(sub);
@@ -46,16 +46,32 @@ fn seen_rows(cards: &[CardEntry], viewed: &BTreeMap<String, i64>, parent: &str) 
         .collect()
 }
 
-/// Judges every card log under `root`. `state_of` names a chat's answers file. Returns how many rows
-/// it dismissed. A row Joe restored keeps his verdict, and one he already dismissed keeps its time.
-/// Nothing is written, not even the done mark, when the chat config is missing or a save failed, so
-/// the next boot tries again.
-pub fn run_in(root: &Path, config: &Path, state_of: impl Fn(&str) -> Option<PathBuf>) -> usize {
+/// The first boot's time, kept in `<data>/subchats/`: only a card written before it is judged, on that
+/// boot and on any retry. A retry can come long after, when windows have advanced the viewed marks, and
+/// a card the Feed drew under its own rules since then was never part of the old data.
+const CUTOFF_FILE: &str = "feed-baseline.cutoff";
+
+/// Judges every card log under `root` written before the first attempt (`now` on that boot). `state_of`
+/// names a chat's answers file. Returns how many rows it dismissed. A row Joe restored keeps his verdict,
+/// and one he already dismissed keeps its time. No done mark is written when the chat config is missing
+/// or a log, a file or a save failed, so the next boot tries again with the same cutoff.
+pub fn run_in(root: &Path, config: &Path, now: i64, state_of: impl Fn(&str) -> Option<PathBuf>) -> usize {
     let dir = root.join("subchats");
     let done = dir.join(DONE_FILE);
-    if done.exists() {
+    if done.exists() || std::fs::create_dir_all(&dir).is_err() {
         return 0;
     }
+    let cutoff_path = dir.join(CUTOFF_FILE);
+    let cutoff = match std::fs::read_to_string(&cutoff_path).ok().and_then(|s| s.trim().parse::<i64>().ok()) {
+        Some(at) => at,
+        None => {
+            if let Err(e) = std::fs::write(&cutoff_path, now.to_string()) {
+                log::warn!("feed baseline: could not write the cutoff: {e}");
+                return 0;
+            }
+            now
+        }
+    };
     // `chat_config` reads an unparseable file as an empty map, which would judge every chat never
     // viewed and then end the pass for good, so only a file that parses the way it does counts.
     let config_ok = std::fs::read_to_string(config)
@@ -79,7 +95,7 @@ pub fn run_in(root: &Path, config: &Path, state_of: impl Fn(&str) -> Option<Path
         let mut ids = vec![parent.to_string()];
         ids.extend(cards.iter().filter_map(|c| c.sub_id.clone()));
         let viewed = crate::sessions::chat_config::viewed_marks_at(config, &ids);
-        let rows = seen_rows(&cards, &viewed, parent);
+        let rows = seen_rows(&cards, &viewed, parent, cutoff);
         if rows.is_empty() {
             continue;
         }
@@ -105,7 +121,9 @@ pub fn run_in(root: &Path, config: &Path, state_of: impl Fn(&str) -> Option<Path
         }
     }
     if clean {
-        let _ = std::fs::write(&done, b"");
+        if let Err(e) = std::fs::write(&done, b"") {
+            log::warn!("feed baseline: could not write the done mark: {e}");
+        }
     }
     dismissed
 }
@@ -113,7 +131,7 @@ pub fn run_in(root: &Path, config: &Path, state_of: impl Fn(&str) -> Option<Path
 /// The boot pass on the live data directory.
 pub fn run() {
     let (Ok(root), Some(config)) = (crate::settings::paths::data_dir(), crate::sessions::chat_config::config_path()) else { return };
-    let n = run_in(&root, &config, |id| answer_state::file_for(id).ok());
+    let n = run_in(&root, &config, crate::types::now_epoch_ms(), |id| answer_state::file_for(id).ok());
     if n > 0 {
         log::info!("feed baseline: {n} sub card(s) Joe had already seen went to History");
     }
@@ -152,9 +170,13 @@ mod tests {
         fn state(&self) -> PathBuf {
             self.dir.path().join("main.answers.json")
         }
-        fn run(&self) -> usize {
+        /// A boot at `now`; the first one fixes the cutoff.
+        fn run_at(&self, now: i64) -> usize {
             let state = self.state();
-            run_in(self.dir.path(), &self.config(), |_| Some(state.clone()))
+            run_in(self.dir.path(), &self.config(), now, |_| Some(state.clone()))
+        }
+        fn run(&self) -> usize {
+            self.run_at(1000)
         }
     }
 
@@ -233,8 +255,32 @@ mod tests {
     #[test]
     fn a_chat_whose_marks_cannot_be_saved_keeps_the_pass_for_the_next_boot() {
         let rig = Rig::new(&old_cards(), 500);
-        assert_eq!(run_in(rig.dir.path(), &rig.config(), |_| None), 0);
+        assert_eq!(run_in(rig.dir.path(), &rig.config(), 1000, |_| None), 0);
         assert!(!rig.dir.path().join("subchats").join(DONE_FILE).exists());
         assert_eq!(rig.run(), 3, "the next boot dismisses them");
+    }
+
+    #[test]
+    fn a_retry_long_after_the_first_boot_judges_only_cards_older_than_that_boot() {
+        let mut lines = old_cards();
+        // Written after the first boot, under the Feed's own rules, then seen.
+        lines.push(line("new-move", 2000, "finish", "sub-a", r#","your_move":["Later"]"#));
+        let rig = Rig::new(&lines, 500);
+        std::fs::remove_file(rig.config()).unwrap();
+        assert_eq!(rig.run_at(1000), 0, "first boot: no config, the cutoff is fixed at 1000");
+        std::fs::write(rig.config(), r#"{"main":{"viewed_at_ms":9000}}"#).unwrap();
+        assert_eq!(rig.run_at(9000), 4, "a retry judges what the first boot would have");
+        let s = answer_state::load_from(&rig.state());
+        assert!(s.dismissed.contains_key("unseen-move") && !s.dismissed.contains_key("new-move"));
+    }
+
+    #[test]
+    fn a_data_dir_with_no_cards_yet_still_fixes_the_cutoff() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("chat_config.json");
+        std::fs::write(&config, "{}").unwrap();
+        assert_eq!(run_in(dir.path(), &config, 777, |_| None), 0);
+        assert!(dir.path().join("subchats").join(DONE_FILE).exists(), "nothing to judge ends the pass");
+        assert_eq!(std::fs::read_to_string(dir.path().join("subchats").join(CUTOFF_FILE)).unwrap(), "777");
     }
 }
