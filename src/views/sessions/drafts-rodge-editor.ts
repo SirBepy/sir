@@ -103,20 +103,11 @@ export class RodgeDraftEditor {
       this.root.innerHTML = head + `<div class="dr-rodge-body">${body}</div>`;
       return;
     }
-    const people = (label: string, list: string[]) =>
-      list.length ? `<div class="dr-rodge-line"><span class="dr-rodge-k">${label}</span><span class="dr-rodge-v">${escapeHtml(list.join(", "))}</span></div>` : "";
     // A read-only draft has nothing to edit, so it is only ever previewed.
     const editing = this.editing && !d.lossy;
-    // The first address, then how many more; Cc is only counted until the line is opened.
-    const first = d.to[0] ?? d.cc[0] ?? "";
-    const more = d.to.length + d.cc.length - (first ? 1 : 0);
     const recips =
       d.to.length || d.cc.length
-        ? `<button type="button" class="dr-rodge-recips" data-dr-recips aria-expanded="${this.recipsOpen}">` +
-          `<span class="dr-rodge-k">${d.to.length ? "To" : "Cc"}</span>` +
-          `<span class="dr-rodge-recips-v">${escapeHtml(first)}${more > 0 ? ` +${more}` : ""}</span>` +
-          `<i class="ph ph-caret-${this.recipsOpen ? "up" : "down"}" aria-hidden="true"></i></button>` +
-          `<div class="dr-rodge-fields dr-rodge-quiet" data-dr-recip-lines${this.recipsOpen ? "" : " hidden"}>${people("To", d.to)}${people("Cc", d.cc)}</div>`
+        ? `<button type="button" class="dr-rodge-recips" data-dr-recips aria-expanded="${this.recipsOpen}">${this.recipsInner(d)}</button>`
         : "";
     this.root.innerHTML =
       head +
@@ -145,6 +136,20 @@ export class RodgeDraftEditor {
     // The box's own reading of the text (it folds CRLF to LF) is the baseline, so an untouched draft is never dirty.
     this.base = box.value;
     this.drawPreview();
+  }
+
+  /** The one recipients line: closed it is the first address and a count, open it is the whole To and Cc lines in
+   *  its place, so no address is ever drawn twice. */
+  private recipsInner(d: RodgeDraftDetail): string {
+    const caret = `<i class="ph ph-caret-${this.recipsOpen ? "up" : "down"}" aria-hidden="true"></i>`;
+    if (this.recipsOpen) {
+      const line = (label: string, list: string[]) =>
+        list.length ? `<span class="dr-rodge-line"><span class="dr-rodge-k">${label}</span><span class="dr-rodge-v">${escapeHtml(list.join(", "))}</span></span>` : "";
+      return `<span class="dr-rodge-recips-lines dr-rodge-quiet">${line("To", d.to)}${line("Cc", d.cc)}</span>${caret}`;
+    }
+    const first = d.to[0] ?? d.cc[0] ?? "";
+    const more = d.to.length + d.cc.length - 1;
+    return `<span class="dr-rodge-k">${d.to.length ? "To" : "Cc"}</span><span class="dr-rodge-recips-v">${escapeHtml(first)}${more > 0 ? ` +${more}` : ""}</span>${caret}`;
   }
 
   /** The preview shows the box's words, typed or not, so leaving Edit never shows an older mail than the one Back would save. */
@@ -332,10 +337,11 @@ export class RodgeDraftEditor {
     // The attributes are `data-dr-*`: a bare `data-mode` sits on ancestors in the page, and closest() would find those.
     if (el.closest("[data-dr-recips]")) {
       this.recipsOpen = !this.recipsOpen;
-      this.root.querySelector<HTMLElement>("[data-dr-recip-lines]")?.toggleAttribute("hidden", !this.recipsOpen);
       const btn = this.root.querySelector<HTMLElement>("[data-dr-recips]");
-      btn?.setAttribute("aria-expanded", String(this.recipsOpen));
-      btn?.querySelector("i")?.setAttribute("class", `ph ph-caret-${this.recipsOpen ? "up" : "down"}`);
+      if (btn && this.draft) {
+        btn.setAttribute("aria-expanded", String(this.recipsOpen));
+        btn.innerHTML = this.recipsInner(this.draft);
+      }
       return;
     }
     // A link in the mail opens as a link, and a drag across words selects them: neither is a wish to edit.

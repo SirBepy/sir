@@ -130,7 +130,7 @@ test("Open fetches the text live and draws it as text, never as HTML", async ({ 
   await expect(c.locator(".dr-rodge-text")).toHaveValue(HOSTILE);
   expect(await page.evaluate(() => (window as any).__rodge.reads)).toBe(1);
   await expect(c.locator(".dr-title")).toHaveText("Re: Ponuda 4471");
-  await expect(c.locator(".dr-rodge-line").first()).toContainText("marta.horvat@example.com");
+  await expect(c.locator(".dr-rodge-recips-v")).toContainText("marta.horvat@example.com");
   // No element came out of the hostile text, and its handler never ran.
   await expect(c.locator("img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
@@ -470,15 +470,19 @@ test("To and Cc fold into one line until it is pressed, and nothing shows an Edi
   await expect(line.locator(".dr-rodge-k")).toHaveText("To");
   await expect(line.locator(".dr-rodge-recips-v")).toHaveText("marta.horvat@example.com +1");
   await expect(line).toHaveAttribute("aria-expanded", "false");
-  await expect(c.locator("[data-dr-recip-lines]")).toBeHidden();
   await expect(c.locator("[data-dr-mode]")).toHaveCount(0);
   await line.click();
   await expect(line).toHaveAttribute("aria-expanded", "true");
-  await expect(c.locator("[data-dr-recip-lines] .dr-rodge-line")).toHaveCount(2);
-  await expect(c.locator("[data-dr-recip-lines]")).toContainText("tomo@example.com");
+  // Open, the full lines take the folded line's place: no address and no "To" is drawn twice.
+  await expect(line.locator(".dr-rodge-line")).toHaveCount(2);
+  await expect(line.locator(".dr-rodge-k")).toHaveText(["To", "Cc"]);
+  await expect(line).toContainText("tomo@example.com");
+  await expect(c.locator(".dr-rodge-recips-v")).toHaveCount(0);
+  expect(await c.locator(".dr-rodge-k").count()).toBe(2);
+  expect((await c.locator(".fd-dr-rodge").innerText()).split("marta.horvat@example.com").length - 1).toBe(1);
   await capture(c, "feed-r16-rodge-recips-open");
   await line.click();
-  await expect(c.locator("[data-dr-recip-lines]")).toBeHidden();
+  await expect(c.locator(".dr-rodge-recips-v")).toHaveText("marta.horvat@example.com +1");
   // Folding it does not start an edit.
   await expect(c.locator(".dr-rodge-text")).toBeHidden();
 });

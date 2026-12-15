@@ -75,6 +75,10 @@
 .fd-dr-rodge .dr-rodge-recips .dr-rodge-k { opacity: 0.7; }
 .fd-dr-rodge .dr-rodge-recips-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-dr-rodge .dr-rodge-recips i { flex: 0 0 auto; font-size: 10px; }
+/* Open, the full lines take the folded line's place (no address twice) and the caret stays at the first row. */
+.fd-dr-rodge .dr-rodge-recips[aria-expanded="true"] { align-items: flex-start; text-align: left; }
+.fd-dr-rodge .dr-rodge-recips-lines { display: flex; flex-direction: column; min-width: 0; }
+.fd-dr-rodge .dr-rodge-recips[aria-expanded="true"] i { margin-top: 5px; }
 @media (hover: hover) {
   .fd-dr-rodge .dr-rodge-recips:hover { color: var(--color-text); }
 }
