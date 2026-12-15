@@ -237,6 +237,34 @@ async fn an_open_card_taken_down_with_its_ended_sub_wakes_the_refused_asker() {
     assert_eq!(queued_for(&rig, "sub-b").len(), 1);
 }
 
+/// The sweep for an ended chat removes its cards without going through `settle_prompt`.
+#[tokio::test(start_paused = true)]
+async fn an_open_card_dropped_with_its_ended_chat_wakes_the_refused_asker() {
+    let rig = rig();
+    ask(&rig, body("card-a", "sub-a", OLD)).await;
+    ask(&rig, body("card-b", "sub-b", REWORDED)).await;
+
+    assert_eq!(rig.state.drop_prompts_for_ended_session("sub-a").await, 1);
+
+    assert_eq!(queued_for(&rig, "sub-b").len(), 1);
+}
+
+/// Joe settles the card between the gate's look at it and the registration: the late entry
+/// would otherwise wait for a settle that already happened.
+#[tokio::test(start_paused = true)]
+async fn a_refused_asker_registered_after_the_card_was_already_settled_is_woken_at_once() {
+    let rig = rig();
+    super::super::ask_dedupe_wake::register(&rig.state, "card-gone", "sub-b").await;
+    assert_eq!(queued_for(&rig, "sub-b").len(), 1);
+    assert!(super::super::ask_dedupe_wake::waiting_on("card-gone").is_empty());
+
+    // A card that is still open keeps its waiter.
+    ask(&rig, body("card-open", "sub-a", OLD)).await;
+    super::super::ask_dedupe_wake::register(&rig.state, "card-open", "sub-b").await;
+    assert_eq!(queued_for(&rig, "sub-b").len(), 1, "no second wake while the card is open");
+    assert_eq!(super::super::ask_dedupe_wake::waiting_on("card-open"), vec!["sub-b".to_string()]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn nobody_is_woken_for_a_card_that_refused_no_one_or_a_refusal_that_named_an_answer() {
     let rig = rig();

@@ -69,7 +69,7 @@ pub(super) async fn check(
             record("hit", asker, card_id, &hit, question, meta.get(&hit.id));
             // The open card's answer goes to its own asker, so this one is woken when it settles.
             if hit.answer.is_none() {
-                super::ask_dedupe_wake::register(&hit.id, asker);
+                super::ask_dedupe_wake::register(state, &hit.id, asker).await;
             }
             return Some(refusal(&hit, &pool, meta.get(&hit.id)));
         }

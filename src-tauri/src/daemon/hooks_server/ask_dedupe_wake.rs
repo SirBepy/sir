@@ -31,11 +31,20 @@ If Joe answered it, his answer is in the main chat's decisions log (subchat tool
 If it was skipped or taken down, ask your question again with differs_from naming that card.";
 
 /// Remembers that `asker` was refused as a repeat of the open card `card_id`.
-pub(super) fn register(card_id: &str, asker: &str) {
-    let mut guard = WAITERS.lock().unwrap_or_else(|p| p.into_inner());
-    let askers = guard.get_or_insert_with(HashMap::new).entry(card_id.to_string()).or_default();
-    if askers.len() < MAX_WAITERS_PER_CARD && !askers.iter().any(|a| a == asker) {
-        askers.push(asker.to_string());
+///
+/// The gate saw the card open a moment ago; Joe may have settled it since, before this
+/// entry existed to be woken. Registering first and looking again second closes that gap:
+/// a settle after the entry wakes it, and one before it is caught by the second look.
+pub(super) async fn register(state: &Arc<DaemonState>, card_id: &str, asker: &str) {
+    {
+        let mut guard = WAITERS.lock().unwrap_or_else(|p| p.into_inner());
+        let askers = guard.get_or_insert_with(HashMap::new).entry(card_id.to_string()).or_default();
+        if askers.len() < MAX_WAITERS_PER_CARD && !askers.iter().any(|a| a == asker) {
+            askers.push(asker.to_string());
+        }
+    }
+    if state.prompt_session_id(card_id).await.is_none() {
+        on_settled(state, card_id);
     }
 }
 

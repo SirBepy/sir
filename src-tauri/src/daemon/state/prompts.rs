@@ -201,7 +201,7 @@ impl DaemonState {
         // on purpose when the card posts, so this EOF is normal, not a crash -
         // cleared only by an explicit answer/skip. Non-durable (blocking
         // permission/MCP-question) prompts still expire.
-        self.sweep_prompts(session_id, false).await
+        self.sweep_prompts(session_id, false).await.len()
     }
 
     /// A chat that ended (closed, finished sub, process gone) can never answer
@@ -209,15 +209,20 @@ impl DaemonState {
     /// included. Without this a card Joe could no longer answer stayed in
     /// `list_pending_prompts`, in the persisted card file and on the chat's
     /// `awaiting` until the next daemon start's `reconcile_pending_questions`.
-    pub async fn drop_prompts_for_ended_session(&self, session_id: &str) -> usize {
+    pub async fn drop_prompts_for_ended_session(self: &Arc<Self>, session_id: &str) -> usize {
         let dropped = self.sweep_prompts(session_id, true).await;
-        if dropped > 0 {
+        if !dropped.is_empty() {
             let _ = self.clear_question_awaiting_if_no_others_pending(session_id).await;
         }
-        dropped
+        // An asker the repeat check refused for one of these cards is woken: nobody can answer it now.
+        for id in &dropped {
+            crate::daemon::hooks_server::ask_dedupe_wake::on_settled(self, id);
+        }
+        dropped.len()
     }
 
-    async fn sweep_prompts(&self, session_id: &str, include_durable: bool) -> usize {
+    /// Removes the session's prompts and returns the ids it removed.
+    async fn sweep_prompts(&self, session_id: &str, include_durable: bool) -> Vec<String> {
         let (expired, none_left, had_durable) = {
             let mut prompts = self.pending_prompts.lock().await;
             let mut had_durable = false;
@@ -238,7 +243,7 @@ impl DaemonState {
             (ids, !any_prompt_for(&prompts, session_id), had_durable)
         };
         if expired.is_empty() {
-            return 0;
+            return Vec::new();
         }
         if had_durable {
             self.persist_pending_questions().await;
@@ -258,7 +263,7 @@ impl DaemonState {
                 );
             }
         }
-        expired.len()
+        expired.into_iter().map(|(id, ..)| id).collect()
     }
 }
 
