@@ -19,11 +19,14 @@ const page = (text) => ({
   continues_from: null,
 });
 
+const releases = [];
+const hold = () => { const r = holdPrefetch(); releases.push(r); return r; };
+
 beforeEach(() => {
+  releases.splice(0).forEach((r) => r());
   delete window.__TAURI__;
   localStorage.clear();
   invoke.mockReset();
-  holdPrefetch(false);
 });
 
 describe("pickPrefetchTargets", () => {
@@ -52,7 +55,7 @@ describe("prefetchRecentChats", () => {
   });
 
   it("does nothing while a chat open holds the tunnel", async () => {
-    holdPrefetch(true);
+    hold();
     await prefetchRecentChats([row("p2")]);
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -82,6 +85,25 @@ describe("prefetchRecentChats", () => {
   }, 20000);
 });
 
+describe("overlapping chat opens", () => {
+  it("a superseded open settling does not release the newer open's hold", async () => {
+    const { afterChatOpen } = await import("../src/shared/chat/history-prefetch.ts");
+    const older = hold();
+    const newer = hold();
+    older();
+    older();
+    let ran = false;
+    const waiting = afterChatOpen().then(() => { ran = true; });
+    await Promise.resolve();
+    expect(ran).toBe(false);
+    await prefetchRecentChats([row("p9")]);
+    expect(invoke).not.toHaveBeenCalled();
+    newer();
+    await waiting;
+    expect(ran).toBe(true);
+  });
+});
+
 describe("afterChatOpen", () => {
   it("resolves at once when no chat open is in flight", async () => {
     const { afterChatOpen } = await import("../src/shared/chat/history-prefetch.ts");
@@ -90,12 +112,12 @@ describe("afterChatOpen", () => {
 
   it("holds the statusbar's reads until the open settles, then lets them through", async () => {
     const { afterChatOpen } = await import("../src/shared/chat/history-prefetch.ts");
-    holdPrefetch(true);
+    const release = hold();
     let ran = false;
     const waiting = afterChatOpen().then(() => { ran = true; });
     await Promise.resolve();
     expect(ran).toBe(false);
-    holdPrefetch(false);
+    release();
     await waiting;
     expect(ran).toBe(true);
   });
@@ -103,8 +125,7 @@ describe("afterChatOpen", () => {
   it("never waits on the desktop", async () => {
     const { afterChatOpen } = await import("../src/shared/chat/history-prefetch.ts");
     window.__TAURI__ = {};
-    holdPrefetch(true);
+    hold();
     await afterChatOpen();
-    holdPrefetch(false);
   });
 });

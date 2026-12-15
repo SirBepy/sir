@@ -33,17 +33,25 @@ let running = false;
 /** Tried this page load, so a chat that keeps failing is not retried on every list change. */
 const attempted = new Set<string>();
 
-let held = false;
+/** Chat opens in flight. A count, not a flag: a superseded open settling must not release the
+ *  hold of the open that replaced it. */
+let holds = 0;
 let waiters: Array<() => void> = [];
 /** A chat open is in flight: a pass stops after its current request, and the statusbar's own
- *  reads wait (`afterChatOpen`), so the transcript request has the tunnel to itself. */
-export function holdPrefetch(on: boolean): void {
-  held = on;
-  if (!on) {
+ *  reads wait (`afterChatOpen`), so the transcript request has the tunnel to itself. Returns the
+ *  open's own release, which frees its one hold once however often it is called. */
+export function holdPrefetch(): () => void {
+  holds++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds--;
+    if (holds > 0) return;
     const ready = waiters;
     waiters = [];
     for (const go of ready) go();
-  }
+  };
 }
 
 /** Longest a deferred read waits on a chat open that never settles. */
@@ -53,7 +61,7 @@ const AFTER_OPEN_MAX_MS = 10_000;
  *  settles (or after `AFTER_OPEN_MAX_MS`). The phone's link queues past 6 concurrent requests,
  *  so reads the first paint does not need go behind the transcript instead of beside it. */
 export function afterChatOpen(): Promise<void> {
-  if (!held || !isRemote()) return Promise.resolve();
+  if (holds === 0 || !isRemote()) return Promise.resolve();
   return new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, AFTER_OPEN_MAX_MS);
     waiters.push(() => { clearTimeout(timer); resolve(); });
@@ -72,7 +80,7 @@ export async function prefetchRecentChats(list: readonly Instance[]): Promise<vo
     if (budget <= 0) return;
     const targets = pickPrefetchTargets(list, (id) => attempted.has(id) || loadCachedPage(id) !== null, budget);
     for (const t of targets) {
-      if (held || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
+      if (holds > 0 || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
       attempted.add(t.session_id);
       try {
         const args: Record<string, unknown> = { sessionId: t.session_id, messageLimit: initialPageSize() };

@@ -46,6 +46,8 @@ export class CardTranscript {
   /** When the last read came back; null until the first one has. */
   private loadedAt: number | null = null;
   private loading = false;
+  /** The last read threw (attach or load): a draw tries it again after RETRY_MS, empty or not. */
+  private loadFailed = false;
   private dead = false;
   private following = false;
   private fits = true;
@@ -88,7 +90,7 @@ export class CardTranscript {
   refresh(): void {
     if (this.loadedAt !== null) this.follow();
     const due = !this.loading && this.loadedAt !== null && Date.now() - this.loadedAt >= RETRY_MS;
-    if (due && this.empty() && sessionEvents.historyLoadFailed(this.chatId)) void this.load();
+    if (due && (this.loadFailed || (this.empty() && sessionEvents.historyLoadFailed(this.chatId)))) void this.load();
     else this.syncNote();
   }
 
@@ -105,17 +107,23 @@ export class CardTranscript {
     const sess = this.following ? undefined : this.deps.instance();
     if (!sess) return;
     this.following = true;
-    holdTranscript(this, sess);
+    // A refused watch or attach is tried again by a later draw, RETRY_MS on, never in a loop.
+    void holdTranscript(this, sess).then((ok) => {
+      if (ok || this.dead) return;
+      setTimeout(() => { this.following = false; }, RETRY_MS);
+    });
   }
 
   /** A retry leaves the note up while it reads, so an unreadable chat does not blink. */
   private async load(): Promise<void> {
     this.loading = true;
+    this.loadFailed = false;
     try {
       await this.renderer.attach(this.chatId);
       if (this.dead) return this.renderer.detach();
       await this.renderer.loadFromStore(this.deps.cwd, { resumeLiveTicking: this.deps.busy });
     } catch (e) {
+      this.loadFailed = true;
       console.warn("[chat-card] loading the transcript failed:", e);
     }
     if (this.dead) return;

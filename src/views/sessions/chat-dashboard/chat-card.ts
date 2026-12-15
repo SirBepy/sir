@@ -95,6 +95,9 @@ export class ChatCard {
   private readonly askRetries = new Map<string, number>();
   /** When each read that has nothing to show last failed. */
   private readonly failedAt = new Map<string, number>();
+  /** When each re-read of what is already shown last failed: not a "nothing to show" failure, so the
+   *  card does not say so, but the same read is not asked again at once. */
+  private readonly reFailedAt = new Map<string, number>();
   private readonly urls = new Map<string, string>();
   /** Ids whose bytes could not be read: tried once, never in a loop. */
   private readonly unreadable = new Set<string>();
@@ -164,17 +167,18 @@ export class ChatCard {
     const stale = (have: Read<unknown> | undefined): boolean => !have || have.sig !== sig || (chat.state === "working" && Date.now() - have.at > FRESH_MS);
     const run = <T>(tag: string, load: () => Promise<T>, keep: (value: T) => void, hasOld: boolean): void => {
       const busy = `${tag}:${chat.id}`;
-      if (this.reading.has(busy) || Date.now() - (this.failedAt.get(busy) ?? 0) < RETRY_MS) return;
+      if (this.reading.has(busy) || Date.now() - Math.max(this.failedAt.get(busy) ?? 0, this.reFailedAt.get(busy) ?? 0) < RETRY_MS) return;
       this.reading.add(busy);
       void load()
         .then((value) => {
           this.failedAt.delete(busy);
+          this.reFailedAt.delete(busy);
           keep(value);
         })
         .catch((e) => {
           console.warn(`[chat-card] reading ${tag} failed:`, e);
           // What is already shown stays; with nothing to show, the card says so.
-          if (!hasOld) this.failedAt.set(busy, Date.now());
+          (hasOld ? this.reFailedAt : this.failedAt).set(busy, Date.now());
         })
         .finally(() => {
           this.reading.delete(busy);
@@ -189,9 +193,9 @@ export class ChatCard {
     const into = <T>(map: Map<string, Read<T[]>>, tag: string, load: (opts?: CallOptions) => Promise<T[]>, after?: (value: T[]) => void): void => {
       const have = map.get(chat.id);
       if (!stale(have)) return;
-      // A re-read of what is already shown is nobody's wait; a failed one counts as a read of
-      // what is shown, so it is not asked again at once.
-      const again = have ? () => load({ background: true }).catch((e) => (console.warn(`[chat-card] re-reading ${tag} failed:`, e), have.value)) : () => load();
+      // A re-read of what is already shown is nobody's wait. A failed one throws, so what is shown
+      // stays under its own signature and is read again after RETRY_MS, never stored as current.
+      const again = have ? () => load({ background: true }) : () => load();
       run(tag, again, (value) => {
         map.set(chat.id, { at: Date.now(), sig, value });
         after?.(value);
@@ -210,7 +214,9 @@ export class ChatCard {
   private expectOpenQuestion(chat: FeatureChat, sig: string, value: ChatQuestion[]): void {
     const key = `${chat.id}|${sig}`;
     if (chat.state !== "asking" || value.some((q) => q.state === "open")) {
-      this.askRetries.delete(key);
+      // A later question on the same step reads under the same signature: the count starts over
+      // whenever the chat is seen outside "asking" or with a question open, not only on this key.
+      for (const k of [...this.askRetries.keys()]) if (k.startsWith(`${chat.id}|`)) this.askRetries.delete(k);
       return;
     }
     const tried = this.askRetries.get(key) ?? 0;

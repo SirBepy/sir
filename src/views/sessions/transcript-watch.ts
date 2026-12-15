@@ -24,8 +24,9 @@ export function needsRelayAttach(sess: Instance, remote: boolean): boolean {
   return isMirrored(sess) && !remote;
 }
 
-/** Starts `sess`'s feed for `owner`. Asking again restarts it, which is harmless. */
-export function holdTranscript(owner: unknown, sess: Instance): void {
+/** Starts `sess`'s feed for `owner`. Asking again restarts it, which is harmless. Resolves false when
+ *  the daemon refused to start it, so a holder that wants the feed can ask again later. */
+export function holdTranscript(owner: unknown, sess: Instance): Promise<boolean> {
   const sessionId = sess.session_id;
   const held = holders.get(sessionId) ?? new Set<unknown>();
   holders.set(sessionId, held.add(owner));
@@ -35,14 +36,15 @@ export function holdTranscript(owner: unknown, sess: Instance): void {
     // peer-hosted session instead, so chat:<id> events start flowing. The
     // phone already reaches a mirrored session's live stream a different
     // way (its own WS attach), so this branch never applies there.
-    void invoke<void>("ensure_session_attached", { sessionId })
-      .catch((err) => console.warn("[sessions] ensure_session_attached failed:", err));
-    return;
+    return invoke<void>("ensure_session_attached", { sessionId })
+      .then(() => true)
+      .catch((err) => (console.warn("[sessions] ensure_session_attached failed:", err), false));
   }
-  void invoke<void>("watch_session_transcript", { sessionId, cwd: sess.cwd ?? null })
+  return invoke<void>("watch_session_transcript", { sessionId, cwd: sess.cwd ?? null })
     // Everyone may have let go while the watcher was starting.
     .then(() => (holders.has(sessionId) ? sessionEvents.ensureWatchListener(sessionId) : undefined))
-    .catch((err) => console.warn("[sessions] watch_session_transcript failed:", err));
+    .then(() => true)
+    .catch((err) => (console.warn("[sessions] watch_session_transcript failed:", err), false));
 }
 
 export function releaseTranscript(owner: unknown, sessionId: string): void {

@@ -277,7 +277,7 @@ export async function mountRenderer(
   // skip marks, channel backlog, bulk-load) log their own lines.
   const doneOpen = perfPhase("chat-open total", () => `session=${sessionId}`);
   // The open gets the tunnel to itself: the phone's background page prefetch stops until it settles.
-  holdPrefetch(true);
+  const releasePrefetch = holdPrefetch();
   // Held so teardown can stop the dial's paint loop, not just drop its DOM.
   let ringOverlay: ChatLoadingOverlay | null = null;
   const dropRing = (): void => {
@@ -328,7 +328,7 @@ export async function mountRenderer(
     showStallBanner();
   }, 500);
   const settleLoad = () => {
-    holdPrefetch(false);
+    releasePrefetch();
     doneOpen();
     loadSettled = true;
     window.clearTimeout(ringTimer);
@@ -343,8 +343,8 @@ export async function mountRenderer(
 
   const renderer = new ChatRenderer(messagesEl);
   // Activity feed routes to the thinking bar.
-  wireRenderer(pane, sess, header, renderer);
   try {
+    wireRenderer(pane, sess, header, renderer);
     await renderer.attach(sessionId);
   } catch (err) {
     // Nothing later settles this load, so the stall timer and supersede watch
