@@ -273,7 +273,15 @@ impl Model {
             }
             let chat = &*chat;
             return match (method, child) {
-                (m, _) if reaches_other_targets(m) => Route::Fail(ONLY_OWN_TABS.into()),
+                (m, _) if m.starts_with("Target.") => match m {
+                    // Page and worker sessions send this to find their iframes and workers.
+                    "Target.setAutoAttach" => Self::forward(chat, ext, tab, child),
+                    // Discovery would have Chrome announce every tab of Joe's browser to this one's debugger.
+                    "Target.setDiscoverTargets" => Route::Reply(json!({})),
+                    "Target.getTargetInfo" if params["targetId"].as_str().is_none_or(|id| chat.tabs.values().any(|t| t.target_info["targetId"].as_str() == Some(id))) => Self::forward(chat, ext, tab, child),
+                    // Tabs are opened, closed and raised through the root session, which checks who owns them.
+                    _ => Route::Fail(ONLY_OWN_TABS.into()),
+                },
                 ("Page.bringToFront", None) => Route::Activate { ext, tab },
                 // `page.close()` reaches the browser as this command, and Joe's tab is only ever let go of.
                 ("Page.close", None) if chat.tabs.get(&tab).is_some_and(|t| t.adopted) => Route::ReleaseTab { ext, tab },
@@ -668,6 +676,21 @@ mod tests {
             let (r, _) = route(&mut m, "a", method, json!({}), None);
             assert!(matches!(&r, Route::Fail(e) if e.contains("only the tabs")), "{method} on the root session: {r:?}");
         }
+        // Every other Target.* command on a tab session would be answered from all of Joe's tabs, or act on one.
+        m.route_event(1, &json!({ "tabId": 5 }), "Target.attachedToTarget", &json!({ "sessionId": "CHILD" }));
+        for session in [own.as_str(), "CHILD"] {
+            for method in ["Target.closeTarget", "Target.activateTarget", "Target.createTarget", "Target.createBrowserContext"] {
+                let (r, _) = route(&mut m, "a", method, json!({ "targetId": "JOES-GMAIL", "url": "about:blank" }), Some(session));
+                assert!(matches!(&r, Route::Fail(e) if e.contains("only the tabs")), "{method} on {session}: {r:?}");
+            }
+            let (r, _) = route(&mut m, "a", "Target.getTargetInfo", json!({ "targetId": "JOES-GMAIL" }), Some(session));
+            assert!(matches!(&r, Route::Fail(e) if e.contains("only the tabs")), "foreign getTargetInfo on {session}: {r:?}");
+            assert_eq!(route(&mut m, "a", "Target.setDiscoverTargets", json!({ "discover": true }), Some(session)).0, Route::Reply(json!({})), "no discovery of Joe's tabs on {session}");
+        }
+        // What Playwright's page sessions send keeps working.
+        assert!(matches!(route(&mut m, "a", "Target.setAutoAttach", json!({ "autoAttach": true, "flatten": true }), Some(&own)).0, Route::Forward { .. }));
+        assert!(matches!(route(&mut m, "a", "Target.getTargetInfo", json!({}), Some(&own)).0, Route::Forward { .. }));
+        assert!(matches!(route(&mut m, "a", "Target.getTargetInfo", json!({ "targetId": "T5" }), Some(&own)).0, Route::Forward { .. }));
         // The chat's own tab still attaches, under the session it already has.
         let (r, _) = route(&mut m, "a", "Target.attachToTarget", json!({ "targetId": "T5", "flatten": true }), None);
         assert_eq!(r, Route::Reply(json!({ "sessionId": own })));
