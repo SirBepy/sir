@@ -448,7 +448,9 @@ test("an opened draft shows the mail with its link, a quote and a signature, and
   await expect(view.locator(".mt-sig")).toContainText("Joe");
   await expect(c.locator("[data-save]")).toBeHidden();
   // The header says plainly what it is, without Gmail's word for where drafts live.
-  await expect(c.locator(".dr-ver-only")).toHaveText("Reply from joe@example.com");
+  await expect(c.locator(".dr-ver-only")).toHaveText("Reply");
+  // The sender is part of the folded To and Cc line, not of the label.
+  await expect(c.locator(".dr-rodge-recips-v")).toContainText("From joe@example.com");
   // The attached file is named under the mail, in both modes.
   await expect(c.locator(".dr-rodge-file")).toHaveText("ponuda.pdf");
   await view.click();
@@ -467,22 +469,25 @@ test("To and Cc fold into one line until it is pressed, and nothing shows an Edi
   const c = cards(page).first();
   await c.locator("[data-act='fd-dr-open']").click();
   const line = c.locator("[data-dr-recips]");
-  await expect(line.locator(".dr-rodge-k")).toHaveText("To");
-  await expect(line.locator(".dr-rodge-recips-v")).toHaveText("marta.horvat@example.com +1");
+  await expect(line.locator(".dr-rodge-k")).toHaveText(["From", "To"]);
+  await expect(line.locator(".dr-rodge-recips-v")).toHaveText("From joe@example.com To marta.horvat@example.com +1");
   await expect(line).toHaveAttribute("aria-expanded", "false");
   await expect(c.locator("[data-dr-mode]")).toHaveCount(0);
   await line.click();
   await expect(line).toHaveAttribute("aria-expanded", "true");
   // Open, the full lines take the folded line's place: no address and no "To" is drawn twice.
-  await expect(line.locator(".dr-rodge-line")).toHaveCount(2);
-  await expect(line.locator(".dr-rodge-k")).toHaveText(["To", "Cc"]);
+  await expect(line.locator(".dr-rodge-line")).toHaveCount(3);
+  await expect(line.locator(".dr-rodge-k")).toHaveText(["From", "To", "Cc"]);
   await expect(line).toContainText("tomo@example.com");
   await expect(c.locator(".dr-rodge-recips-v")).toHaveCount(0);
-  expect(await c.locator(".dr-rodge-k").count()).toBe(2);
-  expect((await c.locator(".fd-dr-rodge").innerText()).split("marta.horvat@example.com").length - 1).toBe(1);
+  expect(await c.locator(".dr-rodge-k").count()).toBe(3);
+  const shown = await c.locator(".fd-dr-rodge").innerText();
+  for (const addr of ["joe@example.com", "marta.horvat@example.com", "tomo@example.com"]) {
+    expect(shown.split(addr).length - 1, addr).toBe(1);
+  }
   await capture(c, "feed-r16-rodge-recips-open");
   await line.click();
-  await expect(c.locator(".dr-rodge-recips-v")).toHaveText("marta.horvat@example.com +1");
+  await expect(c.locator(".dr-rodge-recips-v")).toHaveText("From joe@example.com To marta.horvat@example.com +1");
   // Folding it does not start an edit.
   await expect(c.locator(".dr-rodge-text")).toBeHidden();
 });

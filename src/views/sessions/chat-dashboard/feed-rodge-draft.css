@@ -78,6 +78,10 @@
 /* Open, the full lines take the folded line's place (no address twice) and the caret stays at the first row. */
 .fd-dr-rodge .dr-rodge-recips[aria-expanded="true"] { align-items: flex-start; text-align: left; }
 .fd-dr-rodge .dr-rodge-recips-lines { display: flex; flex-direction: column; min-width: 0; }
+.fd-dr-rodge .dr-rodge-recips-lines .dr-rodge-k { width: 34px; }
+/* Folded: "From a@x To b@y +1" on one line; the labels are inline here, so they take no column width. */
+.fd-dr-rodge .dr-rodge-recips-v .dr-rodge-k { width: auto; margin-right: 2px; }
+.fd-dr-rodge .dr-rodge-recips-v .dr-rodge-k ~ .dr-rodge-k { margin-left: 8px; }
 .fd-dr-rodge .dr-rodge-recips[aria-expanded="true"] i { margin-top: 5px; }
 @media (hover: hover) {
   .fd-dr-rodge .dr-rodge-recips:hover { color: var(--color-text); }

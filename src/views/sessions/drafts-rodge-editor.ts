@@ -105,14 +105,12 @@ export class RodgeDraftEditor {
     }
     // A read-only draft has nothing to edit, so it is only ever previewed.
     const editing = this.editing && !d.lossy;
-    const recips =
-      d.to.length || d.cc.length
-        ? `<button type="button" class="dr-rodge-recips" data-dr-recips aria-expanded="${this.recipsOpen}">${this.recipsInner(d)}</button>`
-        : "";
+    // From is always known (the inbox the mail leaves from), so the line is always there.
+    const recips = `<button type="button" class="dr-rodge-recips" data-dr-recips aria-expanded="${this.recipsOpen}">${this.recipsInner(d)}</button>`;
     this.root.innerHTML =
       head +
       `<div class="dr-meta">` +
-        `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"} from ${escapeHtml(d.inbox)}</span>` +
+        `<span class="dr-ver-only">${d.kind === "reply" ? "Reply" : "New mail"}</span>` +
         `<span class="dr-grow"></span>` +
         `<button type="button" class="dr-learn" data-save disabled${editing ? "" : " hidden"}><i class="ph ph-floppy-disk"></i>Save</button>` +
         `<button type="button" class="dr-learn" data-send${d.lossy ? ' disabled title="This draft has formatting only rodge can send"' : ""}><i class="ph ph-paper-plane-tilt"></i>Send</button>` +
@@ -138,18 +136,19 @@ export class RodgeDraftEditor {
     this.drawPreview();
   }
 
-  /** The one recipients line: closed it is the first address and a count, open it is the whole To and Cc lines in
-   *  its place, so no address is ever drawn twice. */
+  /** The one header line: closed it is the sender and the first recipient with a count, open it is the whole From,
+   *  To and Cc lines in its place, so no address is ever drawn twice. */
   private recipsInner(d: RodgeDraftDetail): string {
     const caret = `<i class="ph ph-caret-${this.recipsOpen ? "up" : "down"}" aria-hidden="true"></i>`;
     if (this.recipsOpen) {
       const line = (label: string, list: string[]) =>
         list.length ? `<span class="dr-rodge-line"><span class="dr-rodge-k">${label}</span><span class="dr-rodge-v">${escapeHtml(list.join(", "))}</span></span>` : "";
-      return `<span class="dr-rodge-recips-lines dr-rodge-quiet">${line("To", d.to)}${line("Cc", d.cc)}</span>${caret}`;
+      return `<span class="dr-rodge-recips-lines dr-rodge-quiet">${line("From", [d.inbox])}${line("To", d.to)}${line("Cc", d.cc)}</span>${caret}`;
     }
     const first = d.to[0] ?? d.cc[0] ?? "";
-    const more = d.to.length + d.cc.length - 1;
-    return `<span class="dr-rodge-k">${d.to.length ? "To" : "Cc"}</span><span class="dr-rodge-recips-v">${escapeHtml(first)}${more > 0 ? ` +${more}` : ""}</span>${caret}`;
+    const more = d.to.length + d.cc.length - (first ? 1 : 0);
+    const who = first ? ` <span class="dr-rodge-k">${d.to.length ? "To" : "Cc"}</span> ${escapeHtml(first)}${more > 0 ? ` +${more}` : ""}` : "";
+    return `<span class="dr-rodge-recips-v"><span class="dr-rodge-k">From</span> ${escapeHtml(d.inbox)}${who}</span>${caret}`;
   }
 
   /** The preview shows the box's words, typed or not, so leaving Edit never shows an older mail than the one Back would save. */
