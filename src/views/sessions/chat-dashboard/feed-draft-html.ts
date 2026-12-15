@@ -92,15 +92,20 @@ const MARKS = [
   { cmd: "insertOrderedList", icon: "ph-list-numbers", title: "Numbered" },
 ] as const;
 
+/** One id per draft variant: several cards can be open at once, and `aria-controls` must name this card's own box. */
+function askBoxId(card: DraftCard): string {
+  return `fd-dr-ask-${card.draft.id}-${card.variant.recipient}`.replace(/[^A-Za-z0-9_-]/g, "_");
+}
+
 /** The ask-again button beside the version chip: Claude looks into the draft again. `askOpen` is its note box's state. */
-function askButtonHtml(askOpen: boolean): string {
-  return `<button type="button" class="fd-dr-askbtn${askOpen ? " open" : ""}" data-dr-ask aria-expanded="${askOpen}" aria-controls="fd-dr-ask-box" `
+function askButtonHtml(card: DraftCard, askOpen: boolean): string {
+  return `<button type="button" class="fd-dr-askbtn${askOpen ? " open" : ""}" data-dr-ask aria-expanded="${askOpen}" aria-controls="${askBoxId(card)}" `
     + `title="Ask Claude to look into it again" aria-label="Ask Claude to look into it again"><i class="ph ph-arrows-clockwise"></i><span class="fd-dr-asklbl">Ask again</span></button>`;
 }
 
 /** The one-line note box under the bar. It is always in the markup and closed by `inert`, so its open and close are a transition. */
-export function draftAskHtml(): string {
-  return `<div class="fd-dr-ask" id="fd-dr-ask-box" inert><div class="fd-dr-ask-in"><div class="fd-dr-ask-row">`
+export function draftAskHtml(card: DraftCard): string {
+  return `<div class="fd-dr-ask" id="${askBoxId(card)}" inert><div class="fd-dr-ask-in"><div class="fd-dr-ask-row">`
     + `<input type="text" class="fd-dr-ask-field" data-dr-ask-field maxlength="300" autocomplete="off" spellcheck="true" `
     + `placeholder="Anything to change? e.g. make it shorter" aria-label="What Claude should change">`
     + `<button type="button" class="fd-dr-ico fd-dr-ask-go" data-dr-ask-send title="Send to Claude" aria-label="Send to Claude"><i class="ph ph-paper-plane-right"></i></button>`
@@ -109,7 +114,7 @@ export function draftAskHtml(): string {
 
 /** The bar over the opened card's wording: the version, Ask again, Copy, Mark sent and Archive. `ask` is null where the host cannot send one. */
 export function draftBarHtml(card: DraftCard, listOpen: boolean, ask: { open: boolean } | null = null): string {
-  return `<div class="fd-dr-bar"><span class="fd-dr-vwrap">${versionPickerHtml(card, listOpen)}</span>${ask ? askButtonHtml(ask.open) : ""}<span class="fd-dr-grow"></span>`
+  return `<div class="fd-dr-bar"><span class="fd-dr-vwrap">${versionPickerHtml(card, listOpen)}</span>${ask ? askButtonHtml(card, ask.open) : ""}<span class="fd-dr-grow"></span>`
     + `${btn("fd-dr-copy", "ph-copy", "Copy", "Copy it and mark it sent")}${btn("fd-dr-sent", "ph-paper-plane-tilt", "Mark sent", "Mark it sent without copying")}`
     + `<button type="button" class="fd-dr-ico" data-act="fd-dr-archive" title="Archive: put it away without sending" aria-label="Archive"><i class="ph ph-archive"></i></button></div>`;
 }

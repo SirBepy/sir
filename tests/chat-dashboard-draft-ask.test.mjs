@@ -40,7 +40,7 @@ describe("draft ask model", () => {
     expect(askRoute("w", "here", [chat("w"), chat("here")])).toEqual({ to: "w", hint: "", gone: false, busy: false });
   });
 
-  it("says so, quietly, when the writer is mid-turn: the ask is held there", () => {
+  it("says so, quietly, when the writer is mid-turn, without promising how it is held", () => {
     const r = askRoute("w", "here", [chat("w", { busy: true }), chat("here")]);
     expect(r).toMatchObject({ to: "w", gone: false, busy: true });
     expect(r.hint).toMatch(/mid-turn/);
@@ -171,6 +171,47 @@ describe("the opened card's ask-again note box", () => {
     expect(field.value).toBe("again");
     expect(q(".fd-dr-ask").classList.contains("open")).toBe(true);
     expect(q("[data-dr-ask-send]").disabled).toBe(false);
+  });
+
+  it("a send that throws gives the button back, keeps the note and the box open", async () => {
+    send = vi.fn(() => Promise.reject(new Error("boom")));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    q("[data-dr-ask]").click();
+    const field = q("[data-dr-ask-field]");
+    field.value = "again";
+    q("[data-dr-ask-send]").click();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(q("[data-dr-ask-send]").disabled).toBe(false));
+    expect(field.value).toBe("again");
+    expect(q(".fd-dr-ask").classList.contains("open")).toBe(true);
+  });
+
+  it("after a send the focus goes to the Ask again button, not the page", async () => {
+    q("[data-dr-ask]").click();
+    q("[data-dr-ask-field]").focus();
+    q("[data-dr-ask-send]").click();
+    await vi.waitFor(() => expect(q(".fd-dr-ask").classList.contains("open")).toBe(false));
+    expect(document.activeElement).toBe(q(".fd-dr-askbtn"));
+  });
+
+  it("each card's note box has its own id and its button points at it", () => {
+    const id = q(".fd-dr-ask").id;
+    expect(id).toMatch(/^fd-dr-ask-d1-Lenar$/);
+    expect(q(".fd-dr-askbtn").getAttribute("aria-controls")).toBe(id);
+  });
+
+  it("an ask for a row the store has no card for is not kept for a later open", () => {
+    document.body.innerHTML = "";
+    list = document.createElement("div");
+    list.innerHTML = `<div class="fd-item" data-fd-item="draft:d1|Lenar"><div class="fd-row"></div></div>`;
+    document.body.append(list);
+    let known = false;
+    drafts = new FeedDrafts({ sessionId: () => "here", card: () => (known ? card() : null), changed: () => {}, ask: { hint: () => "", send: () => Promise.resolve(true) } });
+    drafts.askAgain("draft:d1|Lenar");
+    known = true;
+    list.querySelector(".fd-row").innerHTML = `<div class="fd-dr-ed"></div>`;
+    drafts.sync(list);
+    expect(q(".fd-dr-ask").classList.contains("open")).toBe(false);
   });
 
   it("Escape closes only the box and does not reach the document", () => {

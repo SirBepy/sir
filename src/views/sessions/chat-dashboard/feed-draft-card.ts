@@ -72,7 +72,7 @@ class DraftEditor {
   }
 
   private draw(): void {
-    this.el.innerHTML = `<div class="fd-dr-box">${draftBarHtml(this.card, this.versionsOpen, this.askArg())}${this.host.ask ? draftAskHtml() : ""}`
+    this.el.innerHTML = `<div class="fd-dr-box">${draftBarHtml(this.card, this.versionsOpen, this.askArg())}${this.host.ask ? draftAskHtml(this.card) : ""}`
       // `breaks`: a single newline is a line break in a message, as in Slack.
       + `<div class="fd-dr-body" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="The message to send">${renderMarkdown(this.card.body, true)}</div>`
       + `${draftFormatHtml()}</div>`;
@@ -195,13 +195,23 @@ class DraftEditor {
     if (go) go.disabled = true;
     // The ask carries the wording as it is on screen; the store gets it too, so the new version builds on it.
     void this.flush();
-    const sent = await ask.send(this.card, field.value, this.markdown());
+    let sent = false;
+    try {
+      sent = await ask.send(this.card, field.value, this.markdown());
+    } catch (err) {
+      console.error("[feed-draft-card] ask send failed", err);
+      showToast("Could not send that to Claude.");
+    } finally {
+      if (!this.destroyed && go) go.disabled = false;
+    }
     if (this.destroyed) return;
-    if (go) go.disabled = false;
     // A failed send keeps the note in the field: the host has already said why.
     if (!sent) return;
     field.value = "";
+    // Closing the box makes it inert: focus must not fall to the page with it.
+    const had = this.askBox()?.contains(document.activeElement) ?? false;
     this.setAskOpen(false);
+    if (had) this.el.querySelector<HTMLElement>(".fd-dr-askbtn")?.focus({ preventScroll: true });
     // The ask's reply lands in the writing chat, not here: the button's icon is the one sign it went out.
     const icon = this.el.querySelector(".fd-dr-askbtn i");
     if (icon) {
@@ -340,7 +350,8 @@ export class FeedDrafts {
   askAgain(itemKey: string): void {
     const ed = this.editorOf(itemKey);
     if (ed) ed.setAskOpen(true);
-    else this.askWanted.add(itemKey);
+    // A row the store has no card for never mounts an editor: its key would wait and open the box at some later open.
+    else if (this.host.card(itemKey)) this.askWanted.add(itemKey);
   }
 
   /** A reload or a hidden window must not rely on the focus-out of a caret still in the text. */
@@ -390,6 +401,7 @@ export class FeedDrafts {
   dispose(): void {
     for (const ed of this.editors.values()) ed.destroy();
     this.editors.clear();
+    this.askWanted.clear();
     if (this.armed) {
       this.armed = false;
       window.removeEventListener("pagehide", this.onPageHide);

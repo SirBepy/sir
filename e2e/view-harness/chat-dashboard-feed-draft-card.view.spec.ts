@@ -453,3 +453,4 @@ test.describe("Feed draft card ask again on a phone", () => {
 // Reviewed 2026-12-15 (Feed swipe: one action per side, the card over a static row; the tray lost its More button): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-15 (Feed swipe review fixes: a press mid-slide, dead menu press-toggle removed): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-15: Feed gate without a timer, History pages of ten; this spec ran green or is red on HEAD.
+// Reviewed 2026-12-15 (ask-again review fixes: per-card box id, send errors, focus after send): the contract this spec asserts still holds.

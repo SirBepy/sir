@@ -31,7 +31,8 @@ export interface AskRoute {
   hint: string;
   /** The writing chat is gone, so the ask lands in the chat that shows the card. */
   gone: boolean;
-  /** The target is mid-turn: the ask waits in the held list and goes out when its turn ends. */
+  /** The target is mid-turn. Whether the ask is held (the chat on screen: `sendOrStage`) or handed to the daemon at once
+   *  (any other chat) is `sendRevision`'s call, so the hint promises neither. */
   busy: boolean;
 }
 
@@ -43,5 +44,5 @@ export function askRoute(originId: string, here: string, chats: readonly AskChat
     const hereBusy = chats.find((c) => c.session_id === here)?.busy === true;
     return { to: here, gone: true, busy: hereBusy, hint: "The chat that wrote it is closed, so this goes to this chat." };
   }
-  return { to: origin.session_id, gone: false, busy: origin.busy, hint: origin.busy ? "That chat is mid-turn. It goes out when it finishes." : "" };
+  return { to: origin.session_id, gone: false, busy: origin.busy, hint: origin.busy ? "That chat is mid-turn, so it may take a moment to get to this." : "" };
 }
