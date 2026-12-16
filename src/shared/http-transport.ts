@@ -423,10 +423,11 @@ export class HttpTransport implements Transport {
           n: args.n,
         });
       case "set_draft_state":
+        // The daemon's set_draft_state reads `state` (drafts_store/routes.rs); the Tauri command's argument is `next`.
         return this.rpc<T>("set_draft_state", {
           session_id: args.sessionId ?? args.session_id,
           id: args.id,
-          next: args.next,
+          state: args.next ?? args.state,
         });
       case "start_session": {
         // Daemon expects snake_case; tolerate camelCase from callers (matches

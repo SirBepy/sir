@@ -608,7 +608,7 @@ describe("HttpTransport.call mapping", () => {
     await new HttpTransport().call("set_draft_state", { sessionId: "s1", id: "d1", next: "archived" });
     expect(body(1)).toEqual({
       method: "set_draft_state",
-      params: { session_id: "s1", id: "d1", next: "archived" },
+      params: { session_id: "s1", id: "d1", state: "archived" },
     });
   });
 

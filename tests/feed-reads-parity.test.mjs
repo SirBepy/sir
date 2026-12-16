@@ -141,6 +141,8 @@ describe("a Feed write carries the chat's id so the call can reach the host", ()
       const sent = await sentBy(cmd, args);
       expect(sent[0]?.params?.session_id, cmd).toBe("chat-1");
     }
+    // The daemon's set_draft_state reads `state`, so the page's `next` must arrive under that name.
+    expect((await sentBy("set_draft_state", { sessionId: "chat-1", id: "d1", next: "archived" }))[0].params.state).toBe("archived");
   });
 
   it("the desktop's calls name the chat: every set_draft_* invoke and the reminder calls", () => {
