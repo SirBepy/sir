@@ -1,10 +1,10 @@
-// asserts: src/shared/chat/status-line.ts, src/views/sessions/chat-dashboard/chat-sheet-gate.ts, src/views/sessions/chat-dashboard/status-icon.ts
+// asserts: src/shared/chat/status-line.ts, src/views/sessions/chat-dashboard/chat-sheet-gate.ts, src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/status-tip.ts
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 
 const { statusLine } = await import("../src/shared/chat/status-line.ts");
 const { chatSheetOn, readChatSheet } = await import("../src/views/sessions/chat-dashboard/chat-sheet-gate.ts");
-const { tipText } = await import("../src/views/sessions/chat-dashboard/status-icon.ts");
+const { tipRows, tipLabel, midTruncate } = await import("../src/views/sessions/chat-dashboard/status-tip.ts");
 
 const base = {
   busy: true, frozen: false, idleOnBackground: false, silent: false, dash: true,
@@ -48,13 +48,51 @@ describe("chatSheetOn", () => {
   });
 });
 
-describe("status icon tip", () => {
-  it("repeats the status line with the elapsed time and the open hint", () => {
-    const tip = tipText({ busy: true, text: "Reading a.ts", startedAt: 1000 }, null, 43_000);
-    expect(tip).toBe("Reading a.ts · 0:42 · click to open the chat");
+describe("status icon tip rows", () => {
+  const busy = { busy: true, startedAt: 1000, activity: null, activityIdle: false, detail: null, silent: false, background: false };
+  const PATH = "C:/Users/tecno/Desktop/Projects/claude_conductor/src/views/sessions/chat-dashboard/status-icon.ts";
+  it("a running call is the action, the clock and the full target apart", () => {
+    const r = tipRows({ ...busy, activity: "Reading status-icon.ts", detail: { tool: "Read", text: PATH } }, null, 43_000);
+    expect(r).toMatchObject({ kind: "tool", action: "Reading a file", time: "0:42", full: PATH, note: "" });
+    expect(r.target.length).toBeLessThanOrEqual(40);
+    expect(r.target.endsWith("status-icon.ts")).toBe(true);
+    expect(r.target).toContain("…");
   });
-  it("rests on Idle since the time", () => {
-    expect(tipText({ busy: false, text: "", startedAt: 0 }, null, 0)).toBe("Idle · click to open the chat");
-    expect(tipText({ busy: false, text: "", startedAt: 0 }, Date.now(), 0)).toMatch(/^Idle since .+ · click to open the chat$/);
+  it("a command names itself as one", () => {
+    const r = tipRows({ ...busy, activity: "Running: rg", detail: { tool: "PowerShell", text: "rg -n prompt-card src" } }, null, 43_000);
+    expect(r).toMatchObject({ kind: "tool", action: "Running a command", target: "rg -n prompt-card src", time: "0:42" });
+  });
+  it("thinking only says so plainly, with no target", () => {
+    const r = tipRows(busy, null, 43_000);
+    expect(r).toMatchObject({ kind: "thinking", action: "Thinking", target: "", time: "0:42", note: "No file or command, Claude is only thinking" });
+  });
+  it("between calls it is thinking about the call that returned", () => {
+    const r = tipRows({ ...busy, activity: "Reading a.ts", activityIdle: true, detail: { tool: "Read", text: "a.ts" } }, null, 43_000);
+    expect(r).toMatchObject({ kind: "thinking", target: "", note: "Finished with the file, now thinking it over" });
+  });
+  it("a sentence of its own stays the action, a silent session says it is not responding, a background wait is not work", () => {
+    expect(tipRows({ ...busy, activity: "Waiting for your answer…" }, null, 2000)).toMatchObject({ kind: "label", action: "Waiting for your answer…", target: "", note: "Nothing to open for this step" });
+    expect(tipRows({ ...busy, silent: true }, null, 2000)).toMatchObject({ kind: "silent", action: "Not responding" });
+    expect(tipRows({ ...busy, background: true }, null, 2000)).toMatchObject({ kind: "background", action: "Waiting" });
+  });
+  it("a call with no argument says so instead of leaving the row empty", () => {
+    const r = tipRows({ ...busy, activity: "Cc Conductor…", detail: { tool: "Cc Conductor", text: null } }, null, 2000);
+    expect(r).toMatchObject({ kind: "tool", action: "Cc Conductor", target: "", note: "No file or command for this call" });
+  });
+  it("rests on Idle with no clock", () => {
+    const idle = { busy: false, startedAt: 0, activity: null, activityIdle: false, detail: null, silent: false, background: false };
+    expect(tipRows(idle, null, 0)).toMatchObject({ kind: "idle", action: "Idle", time: "", note: "Nothing is running" });
+    expect(tipRows(idle, Date.now(), 0).note).toMatch(/^Since /);
+  });
+  it("never says click to open, and the screen reader line is the rows in order", () => {
+    const r = tipRows({ ...busy, activity: "x", detail: { tool: "Read", text: "a.ts" } }, null, 43_000);
+    expect(tipLabel(r)).toBe("Reading a file, 0:42, a.ts");
+    expect(JSON.stringify(r)).not.toMatch(/click/i);
+  });
+  it("cuts the middle and keeps the end", () => {
+    expect(midTruncate("short.ts")).toBe("short.ts");
+    const cut = midTruncate("a".repeat(30) + "/" + "b".repeat(30) + "/name.ts", 40);
+    expect(cut).toHaveLength(40);
+    expect(cut.endsWith("/name.ts")).toBe(true);
   });
 });

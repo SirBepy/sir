@@ -98,13 +98,27 @@
   scale: calc(1.1 - 0.25 * var(--cs-lifted));
   transition: opacity var(--motion-base) var(--motion-ease), scale var(--motion-base) var(--motion-ease), background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
 }
+/* Hover answers like the "+" and Send (composer.css): a thin edge in the focused field's colour, a faint tint
+   and the glyph in that colour. The circle is drawn even where it rests invisible (a bare glyph in an empty
+   box), at the size of the button, so the effect is the same in both seats. */
 @media (hover: hover) {
-  .cs-ib:hover {
+  .cs-lead:not([data-open]) .cs-ib:hover {
+    color: var(--color-primary);
+  }
+  /* Outranks the working rim and the press fill below, so the hover edge shows while busy; the sheet's open chevron
+     keeps the plain glyph. */
+  .cs-lead:not([data-open]) .cs-ib[data-state]:hover::after {
+    opacity: 1;
+    scale: calc(1 - 0.15 * var(--cs-lifted));
+    background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-alt));
+    border-color: color-mix(in srgb, var(--color-primary) 75%, transparent);
+  }
+  .cs-lead[data-open] .cs-ib:hover {
     color: var(--color-text);
   }
-  .cs-ib:hover::after {
-    background: var(--color-surface);
-    border-color: color-mix(in srgb, var(--color-primary) 60%, var(--color-border));
+  /* A press deepens the hover tint: same selector weight as the hover rule, so it can win while the pointer is down. */
+  .cs-lead:not([data-open]) .cs-ib[data-state]:hover:active::after {
+    background: color-mix(in srgb, var(--color-primary) 20%, var(--color-surface-alt));
   }
 }
 /* Working: the circle's rim takes the accent. */
@@ -165,16 +179,19 @@
   }
 }
 
-/* The hover line: today's one status line, above the box, left aligned to the icon. */
+/* The hover tip, above the box and left aligned to the icon, in two fixed rows that never change place:
+   the action's name with its clock at the right, then the file, command or one plain sentence. No "click to
+   open": the pointer and the hover effect say it. A fixed width keeps the clock from nudging the rows. */
 .cs-tip {
   position: absolute;
   left: 0;
   bottom: calc(100% + 6px + var(--cs-dy));
-  white-space: nowrap;
-  max-width: min(560px, calc(100vw - 48px));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 3px 8px;
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100vw - 48px);
+  display: grid;
+  row-gap: 5px;
+  padding: 7px 10px 8px;
   border-radius: 6px;
   background: var(--color-surface-alt);
   border: 1px solid var(--color-border);
@@ -185,10 +202,65 @@
   translate: 0 3px;
   transition: opacity var(--motion-fast) var(--motion-ease), translate var(--motion-fast) var(--motion-ease);
 }
+/* A strip as wide as the icon over the gap to it keeps the tip up while the pointer crosses to the tip, so the full
+   path in the second row's title can be reached; it takes no click while the tip is hidden. */
+.cs-tip::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  width: 32px;
+  top: 100%;
+  height: calc(7px + var(--cs-dy));
+}
+.cs-tip-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: baseline;
+}
+.cs-tip-action {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+}
+/* Thinking with nothing to open is its own state: the name takes the accent so it is not read as a call. */
+.cs-tip[data-kind="thinking"] .cs-tip-action {
+  color: var(--color-primary);
+}
+.cs-tip-time {
+  min-width: 4ch;
+  text-align: right;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cs-tip-body {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-top: 5px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+.cs-tip-body:empty {
+  display: none;
+}
+.cs-tip-body.is-target {
+  color: var(--color-text);
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-size: 11px;
+}
 .cs-lead:not([data-open]):hover .cs-tip,
 .cs-lead:not([data-open]):focus-within .cs-tip {
   opacity: 1;
   translate: 0 0;
+}
+/* Only a pointer on the icon makes the tip reachable; a keyboard focus must not leave it covering the chat above. */
+.cs-lead:not([data-open]):hover .cs-tip {
+  pointer-events: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

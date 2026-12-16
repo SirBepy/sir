@@ -2,28 +2,17 @@
 // a bare glyph inside the empty message box at its left, which becomes a smaller circled badge on the
 // box's top-left edge once something is typed (status-icon.css), so it never takes width from the text. Idle shows the chat icon;
 // while a turn runs it shows the running call's own icon with a spot of light
-// circling it. Hovering shows the one status line the thinking bar would say.
+// circling it. Hovering lights the circle like the "+" and Send, and shows a tip of two fixed rows (status-tip.ts).
 //
 // A sibling of `.session-composer` inside `.composer-shell`, never a child of the
 // composer's row: Composer rewrites its own innerHTML on render and would wipe it.
 
-import { formatElapsed } from "../../../shared/time";
-import { localTime } from "../../../shared/formatters";
 import { visibleInterval } from "../../../shared/visible-interval";
 import { onThinkingChange, thinkingSnapshot } from "../session-thinking-bar";
+import { tipLabel, tipRows } from "./status-tip";
 import "./status-icon.css";
 
 export const IDLE_ICON = "ph-chats-teardrop";
-const OPEN_HINT = "click to open the chat";
-
-/** The tip's text for a chat that is working (`text` is the status line) or resting. */
-export function tipText(snap: { busy: boolean; text: string; startedAt: number }, idleAt: number | null, now: number): string {
-  if (snap.busy) {
-    const elapsed = snap.startedAt ? ` · ${formatElapsed(now - snap.startedAt)}` : "";
-    return `${snap.text}${elapsed} · ${OPEN_HINT}`;
-  }
-  return `${idleAt ? `Idle since ${localTime(new Date(idleAt))}` : "Idle"} · ${OPEN_HINT}`;
-}
 
 /** The glyph a Phosphor class draws, read once per class: the light is a second
  *  copy of the glyph (`data-g`) masked to a moving spot, so it must be the same character. */
@@ -60,7 +49,9 @@ export class StatusIcon {
       `<i class="ph ${IDLE_ICON} cs-face cs-face-idle"></i>` +
       `<i class="ph ph-sparkle cs-face cs-face-work"></i>` +
       `<i class="ph ph-caret-down cs-face cs-face-open"></i></button>` +
-      `<div class="cs-tip" role="tooltip"></div>`;
+      `<div class="cs-tip" role="tooltip">` +
+      `<div class="cs-tip-head"><span class="cs-tip-action"></span><span class="cs-tip-time"></span></div>` +
+      `<div class="cs-tip-body"></div></div>`;
     this.button = this.el.querySelector<HTMLButtonElement>(".cs-ib")!;
     this.button.addEventListener("click", () => this.onToggle());
     // A press must not take focus from the draft Joe is typing: the box keeps its caret.
@@ -108,11 +99,21 @@ export class StatusIcon {
   }
 
   private paintTip(): void {
-    const text = tipText(thinkingSnapshot(), this.idleAt, Date.now());
-    if (text === this.lastTip) return;
-    this.lastTip = text;
-    this.tip.textContent = text;
-    this.button.setAttribute("aria-label", text);
+    const r = tipRows(thinkingSnapshot(), this.idleAt, Date.now());
+    const key = JSON.stringify(r);
+    if (key === this.lastTip) return;
+    this.lastTip = key;
+    // The rows are patched in place, never rebuilt: the clock ticks every second under a resting pointer.
+    this.tip.dataset.kind = r.kind;
+    this.tip.querySelector(".cs-tip-action")!.textContent = r.action;
+    this.tip.querySelector(".cs-tip-time")!.textContent = r.time;
+    const body = this.tip.querySelector<HTMLElement>(".cs-tip-body")!;
+    body.textContent = r.target || r.note;
+    body.classList.toggle("is-target", !!r.target);
+    // Only read where the pointer can rest on the tip (status-icon.css makes it reachable while shown).
+    if (r.full) body.title = r.full;
+    else body.removeAttribute("title");
+    this.button.setAttribute("aria-label", tipLabel(r));
   }
 
   dispose(): void {

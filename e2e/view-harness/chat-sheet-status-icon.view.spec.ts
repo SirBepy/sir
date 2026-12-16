@@ -64,7 +64,9 @@ test.describe("chat sheet / status icon", () => {
     await expect(tip).toHaveCSS("opacity", "0");
     await ib.hover();
     await expect(tip).toHaveCSS("opacity", "1");
-    await expect(tip).toHaveText(/^Idle( since .+)? · click to open the chat$/);
+    await expect(tip.locator(".cs-tip-action")).toHaveText("Idle");
+    await expect(tip.locator(".cs-tip-body")).toHaveText(/^(Since .+|Nothing is running)$/);
+    await expect(tip).not.toContainText(/click to open/i);
     // The tip sits above the box and is left aligned with the icon.
     const t = (await tip.boundingBox())!;
     expect(t.y + t.height).toBeLessThan(wrap.y);
@@ -87,7 +89,10 @@ test.describe("chat sheet / status icon", () => {
     const rest = (await field(page).boundingBox())!;
     await ib.hover();
     const tip = icon(page).locator(".cs-tip");
-    await expect(tip).toHaveText(new RegExp(`^Running: ${COMMAND.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")} · \\d+:\\d{2} · click to open the chat$`));
+    await expect(tip.locator(".cs-tip-action")).toHaveText("Running a command");
+    await expect(tip.locator(".cs-tip-time")).toHaveText(/^\d+:\d{2}$/);
+    await expect(tip.locator(".cs-tip-body")).toHaveText(COMMAND);
+    await expect(tip).not.toContainText(/click to open/i);
     expect(await field(page).boundingBox()).toEqual(rest);
     await capture(page.locator("#session-pane"), "chat-sheet-icon-working");
   });
@@ -158,3 +163,5 @@ test.describe("chat sheet / status icon", () => {
 // Reviewed 2026-12-15 (draft card Ask again: a bar button and a menu item): the contract this spec asserts still holds; run green, except the swipe and rodge-hold specs, which are red on pristine HEAD too.
 
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
+
+// Reviewed 2026-12-16 (status icon tip is two fixed rows, hover lights the circle): idle and working assertions updated for the rows; the rest unchanged and passing.

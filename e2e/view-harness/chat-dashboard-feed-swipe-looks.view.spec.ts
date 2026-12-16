@@ -96,3 +96,5 @@ test("a finger resting on a card darkens it a little and lets go when it lifts",
   expect(await bgOf("Trello is in"), "the card is back to its own colour once the finger lifts").toBe(other);
 });
 // Reviewed 2026-12-16 (History: smaller type per line, the filter moved to the Feed header's right end): the contract this spec asserts still holds, run green.
+
+// Reviewed 2026-12-16 (visual-review-scenes.ts gained a status-icon scene): this spec drives the feed scene only, its contract is unchanged.

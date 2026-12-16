@@ -665,7 +665,62 @@ function viewScene(view: string): Scene {
   };
 }
 
-export const SCENES: Record<string, Scene> = { feed: FEED, "feed-jobs": FEED_JOBS };
+// ---- the composer's activity icon and its tip ------------------------------------------------------------------
+
+const ICON_PATH = "C:/Users/tecno/Desktop/Projects/claude_conductor/src/views/sessions/chat-dashboard/status-icon-hover-tip.ts";
+const iconUser = user("Check the modal.", NOW - 83_000);
+const iconCall = (tool_name: string, input: Record<string, unknown>, done = false) => [
+  { type: "tool_use", tool_name, input, id: "ic1", timestamp: NOW - 80_000, parent_tool_use_id: null },
+  ...(done ? [{ type: "tool_result", tool_use_id: "ic1", output: { type: "text", text: "ok" }, is_error: false, timestamp: NOW - 70_000 }] : []),
+];
+
+/** The chat's composer with its status icon: `events` is what the chat has said, `busy` whether a turn runs, `hover`
+ *  rests the pointer on the icon (desktop only: a finger has no hover, so the phone shows the icon as it is). */
+function iconState(description: string, events: unknown[], busy: boolean, hover: boolean, viewports: Viewport[] = ["desktop"]): SceneState {
+  return {
+    description,
+    viewports,
+    async run(page, viewport) {
+      const sess = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc", busy, awaiting: null });
+      const invoke: InvokeMap = {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [sess], get_active_sessions: [sess], list_subchats_on: ["main"],
+        list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        load_history_page: pageOf(events),
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      };
+      await page.setViewportSize(VIEWPORTS[viewport]);
+      if (viewport === "phone") {
+        await mountViewPhone(page, { view: "sessions", invoke });
+        await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+      } else {
+        await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
+        await page.locator("#sessions-list li[data-session-id]").first().click();
+      }
+      await page.locator("#session-pane .session-composer").first().waitFor();
+      await page.waitForTimeout(600);
+      const icon = page.locator("#session-pane .composer-shell .cs-ib");
+      if (hover) { await icon.hover(); await page.waitForTimeout(450); }
+      return { crop: page.locator("#session-pane .composer-shell") };
+    },
+  };
+}
+
+const STATUS_ICON: Scene = {
+  name: "status-icon",
+  description: "The activity icon at the composer's bottom left: its rest and hover, and the tip's rows for each thing Claude can be doing",
+  states: {
+    rest: iconState("Claude is running a command, the pointer is away: the working glyph bare in the empty box", [iconUser, ...iconCall("PowerShell", { command: "rg -n prompt-card src" })], true, false, ["desktop", "phone"]),
+    "hover-idle": iconState("Nothing is running, the pointer on the icon: the circle lights, the tip says Idle", [iconUser], false, true),
+    "hover-thinking": iconState("Only thinking (no file, no command): the tip says so plainly, with its clock", [iconUser], true, true),
+    "hover-reading": iconState("Reading a file with a long path: the path is cut in the middle, its end kept", [iconUser, ...iconCall("Read", { file_path: ICON_PATH })], true, true),
+    "hover-command": iconState("Running a long command: cut in the middle in the second row", [iconUser, ...iconCall("PowerShell", { command: "pnpm vitest run --poolOptions.threads.maxThreads=5 --poolOptions.threads.minThreads=1 tests/status-line.test.mjs" })], true, true),
+    "hover-between": iconState("A call just returned and nothing new started: the tip says Claude is thinking it over", [iconUser, ...iconCall("Read", { file_path: ICON_PATH }, true)], true, true),
+  },
+};
+
+export const SCENES: Record<string, Scene> = { feed: FEED, "feed-jobs": FEED_JOBS, "status-icon": STATUS_ICON };
 
 export function sceneFor(target: string): Scene {
   return SCENES[target] ?? viewScene(target);

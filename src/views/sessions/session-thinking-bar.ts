@@ -240,6 +240,16 @@ export interface ThinkingSnapshot {
   icon: string;
   /** When the busy stretch began (ms), 0 while idle. */
   startedAt: number;
+  /** The call's own words for the icon's tip rows (status-tip.ts): the line above is one string, the tip
+   *  needs the tool and its target apart. All empty while idle. */
+  activity: string | null;
+  /** The call `activity` describes has returned: Claude is thinking between calls. */
+  activityIdle: boolean;
+  detail: ActivityDetail | null;
+  /** The bare "Thinking…" ran past the silence budget with no event. */
+  silent: boolean;
+  /** The turn ended and only a background task or subagent still runs. */
+  background: boolean;
 }
 
 const _listeners = new Set<() => void>();
@@ -258,8 +268,18 @@ function startedAtMs(): number {
 
 export function thinkingSnapshot(): ThinkingSnapshot {
   const busy = _pane ? isCurrentSessionBusy() : false;
-  if (!busy) return { busy: false, text: "", icon: "ph-sparkle", startedAt: 0 };
-  return { busy, text: currentStatusLine(true, false, true), icon: activityIcon(), startedAt: startedAtMs() };
+  if (!busy) return { busy: false, text: "", icon: "ph-sparkle", startedAt: 0, activity: null, activityIdle: false, detail: null, silent: false, background: false };
+  return {
+    busy,
+    text: currentStatusLine(true, false, true),
+    icon: activityIcon(),
+    startedAt: startedAtMs(),
+    activity: _activity,
+    activityIdle: _activityIdle,
+    detail: _src?.lastActivityDetail ?? null,
+    silent: Date.now() - _lastEventAt > NOT_RESPONDING_MS,
+    background: isIdleOnBackgroundWork(),
+  };
 }
 
 function publishStatus(pane: HTMLElement, busy: boolean): void {
