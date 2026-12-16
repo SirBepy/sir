@@ -14,7 +14,7 @@ import { cardQuestionTexts } from "../../../shared/chat/question-texts";
 import { AUQ_SKIPPED_TEXT } from "../../../shared/chat/chat-event-to-message";
 import { flushRenderNow } from "../../../shared/chat/flush-scheduler";
 import { feedKindsOf } from "../../../shared/chat/dashboard/feed-contract";
-import { attachTabOf,deriveDashboard, deriveStrip, isOpenQuestion, sectionOn, type DashboardInput, type DashboardState, type ZoneId } from "../../../shared/chat/dashboard/dashboard-model";
+import { attachTabOf, deriveDashboard, deriveStrip, isOpenQuestion, sectionOn, type DashboardInput, type DashboardState, type ZoneId } from "../../../shared/chat/dashboard/dashboard-model";
 import { HistoryPrefixSource } from "./history-prefix-source";
 import { chatSheetOn } from "./chat-sheet-gate";
 import { StatusIcon } from "./status-icon";
