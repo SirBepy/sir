@@ -88,7 +88,9 @@ export function plainOf(text: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^#+\s*/gm, "")
     .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
-    .replace(/[*_`>]/g, "")
+    .replace(/[*`>]/g, "")
+    // An underscore between two word characters is part of a name (TRELLO_API_KEY), not emphasis.
+    .replace(/(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }

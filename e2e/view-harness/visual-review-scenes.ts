@@ -433,6 +433,20 @@ const CLUSTER = {
   ],
 };
 
+/** The answer topic twice, a turn apart: one card carrying "1 update" (the chat's own answers fold by kind). */
+const FOLDED = {
+  history: [
+    user("is the board id stored per project?", NOW - 40 * MIN),
+    ...tool(SEND, { kind: "answer", verdict: "Yes, per project", text: "Each project keeps its own board id." }, NOW - 39 * MIN, "fo1"),
+    ...tool(STATUS, { status: "done" }, NOW - 39 * MIN + 1000, "fo1s"),
+    user("and the tunnel?", NOW - 20 * MIN),
+    ...tool(SEND, { kind: "answer", verdict: "The tunnel is a separate row", text: "It has its own key." }, NOW - 19 * MIN, "fo2"),
+    ...tool(STATUS, { status: "done" }, NOW - 19 * MIN + 1000, "fo2s"),
+    ...tool(SEND, { kind: "blocker", verdict: "Stuck on auth", tone: "bad", text: "No token for the board." }, NOW - 2 * MIN, "fo3"),
+    ...tool(STATUS, { status: "done" }, NOW - 2 * MIN + 1000, "fo3s"),
+  ],
+};
+
 /** Copied from this chat's own ten finishes: three Feed-card subs, two phone-link subs and the rest alone. */
 const TEN = {
   history: [user("do the batch", NOW - 120 * MIN)],
@@ -455,33 +469,56 @@ const TEN = {
   ],
 };
 
+interface MainOpts {
+  history: unknown[];
+  subs?: ReturnType<typeof jobSub>[];
+  cards?: unknown[];
+  /** Extra rpc answers on top of the main chat's own (reminders, pending prompts, drafts ...). */
+  invoke?: InvokeMap;
+  dismissed?: Record<string, number>;
+  seen?: Record<string, number>;
+  gone?: Record<string, { reason: string; at: number; batch: string | null }>;
+  /** False when the Feed may draw no card at all (a card that moved to History). */
+  rows?: boolean;
+}
+
+/** The project's main chat, opened on its Feed (desktop dashboard, or the phone's first swipe page): the one opener the
+ *  per-kind, job, reopened and day-change scenes share. */
+async function openMain(page: Page, viewport: Viewport, o: MainOpts): Promise<void> {
+  const rows = [MAIN, ...(o.subs ?? [])];
+  const invoke: InvokeMap = {
+    ...FEED_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+    list_subchat_cards: o.cards ?? [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
+    load_history_page: pageOf(o.history), ...(o.invoke ?? {}),
+  };
+  await page.setViewportSize(VIEWPORTS[viewport]);
+  if (viewport === "desktop") {
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
+    await installFeedMarks(page, { dismissed: o.dismissed ?? {}, seen: o.seen, gone: o.gone });
+    await page.locator('#sessions-list li[data-session-id="main"]').click();
+  } else {
+    const marks = { read: {}, threads: {}, questions: [], dismissed: o.dismissed ?? {}, restored: {}, seen: o.seen ?? {}, pinned: {}, muted: {}, ticked: {}, gone: o.gone ?? {}, recaps: [] };
+    await mountViewPhone(page, { view: "sessions", invoke: { ...invoke, answers_state: marks, feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false } } });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+  }
+  if (o.rows === false) { await page.locator("#session-pane .cdash").first().waitFor(); await page.waitForTimeout(800); return; }
+  await page.locator(viewport === "phone" ? "#session-pane .cdash-left .fd-row[data-fd-key]" : "#session-pane .cdash .cdash-feed .fd-row[data-fd-key]").first().waitFor();
+  await page.waitForTimeout(600);
+}
+
 function jobsState(job: typeof CLUSTER, description: string): SceneState {
   return {
     description,
     viewports: ["phone", "desktop"],
     async run(page, viewport) {
-      const rows = [MAIN, ...job.subs];
-      const invoke: InvokeMap = {
-        ...FEED_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
-        list_subchat_cards: job.cards, list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
-        load_history_page: pageOf(job.history),
-      };
-      if (viewport === "desktop") {
-        await page.setViewportSize(VIEWPORTS.desktop);
-        await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
-        await installFeedMarks(page, { dismissed: {} });
-        await page.locator('#sessions-list li[data-session-id="main"]').click();
-      } else {
-        await page.setViewportSize(VIEWPORTS.phone);
-        await mountViewPhone(page, { view: "sessions", invoke: { ...invoke, answers_state: phoneMarks({}), feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false } } });
-        await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
-      }
-      await page.locator(viewport === "phone" ? "#session-pane .cdash-left .fd-row[data-fd-key]" : "#session-pane .cdash .cdash-feed .fd-row[data-fd-key]").first().waitFor();
-      await page.waitForTimeout(600);
+      await openMain(page, viewport, job);
       return { crop: feedOf(page, viewport) };
     },
   };
 }
+
+/** Taps on the phone, clicks on the desktop. */
+const press = (viewport: Viewport, l: Locator) => (viewport === "phone" ? l.tap() : l.click());
 
 const FEED_JOBS: Scene = {
   name: "feed-jobs",
@@ -489,6 +526,41 @@ const FEED_JOBS: Scene = {
   states: {
     cluster: jobsState(CLUSTER, "The sc-57021 / sc-57057 cluster: sub finishes and the chat's own reports of the same tickets"),
     ten: jobsState(TEN as typeof CLUSTER, "Ten sub finishes of one main chat, several of them about the same job"),
+    "updates-open": {
+      description: "The folded card's \"N updates\" opened: every member listed under the card, nothing clipped",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await openMain(page, viewport, FOLDED);
+        const f = feedOf(page, viewport);
+        const card = f.locator(".fd-row", { has: page.locator(".fd-upd-t") }).first();
+        await press(viewport, card.locator(".fd-upd-t"));
+        await page.waitForTimeout(500);
+        return { crop: card };
+      },
+    },
+    "sub-icon-hover": {
+      description: "Pointer on a sub's icon in the Plan card (desktop): the tip with the sub's name, model and effort, state and job type, inside the window",
+      viewports: ["desktop"],
+      async run(page, viewport) {
+        await openMain(page, viewport, CLUSTER);
+        await page.locator(".pf-host .pf-ti[data-chat-menu-id]").first().hover();
+        await page.locator(".sx-hover-card").first().waitFor();
+        await page.waitForTimeout(400);
+      },
+    },
+    "closed-card": {
+      description: "A card after Close: it leaves the Feed and the rest closes up with no hole",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await openMain(page, viewport, FOLDED);
+        const f = feedOf(page, viewport);
+        const card = f.locator(".fd-row", { has: page.locator(".fd-upd-t") }).first();
+        if (viewport === "desktop") await card.hover();
+        await press(viewport, card.locator('[data-act="fd-x"]'));
+        await page.waitForTimeout(900);
+        return { crop: f };
+      },
+    },
   },
 };
 
@@ -720,7 +792,184 @@ const STATUS_ICON: Scene = {
   },
 };
 
-export const SCENES: Record<string, Scene> = { feed: FEED, "feed-jobs": FEED_JOBS, "status-icon": STATUS_ICON };
+// ---- one state per Feed contract kind ------------------------------------------------------------------------------
+
+const KIND_T = NOW - 3 * MIN;
+const MAIN_ID = MAIN.session_id;
+/** One fixture per kind the Feed can draw today. release_failed, app_problem, self_fixed and voice_filed have no source in
+ *  the page yet (only `feedKind` on a candidate names them and nothing sets it but release_shipped), so they have no state. */
+const KIND_FIXTURES: Record<string, { description: string; open: MainOpts; history?: boolean }> = {
+  question: {
+    description: "question: a tiny yes/no waiting for Joe, with Yes, No and a reply box",
+    open: { history: [], invoke: { list_pending_prompts: [{ id: "tiny-1", event: "question-requested", ts: 0, payload: { session_id: MAIN_ID, tiny: true, kind: "yes_no", questions: [{ question: "Ship the migration tonight?" }] } }], respond_tiny_question: { ok: true, delivered: true } } },
+  },
+  answer: {
+    description: "answer: the chat's answer to what Joe asked",
+    open: { history: [user("is the board id stored per project?", KIND_T - 60_000), ...tool(SEND, { kind: "answer", verdict: "Yes, per project", text: "Each project keeps its own **board id**." }, KIND_T, "k-a1"), ...tool(STATUS, { status: "done" }, KIND_T + 1000, "k-a1s")] },
+  },
+  do_this: {
+    description: "do_this: a thing only Joe can do, with a copyable step",
+    open: { history: [user("set up Trello", KIND_T - 60_000), ...tool(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal.\n\n- Open Settings\n- Paste the key" }, KIND_T, "k-d1"), ...tool(STATUS, { status: "done" }, KIND_T + 1000, "k-d1s")] },
+  },
+  draft: {
+    description: "draft: a message draft waiting to be sent, closed",
+    open: { history: DRAFT_HISTORY, invoke: { list_message_drafts: { drafts: [{ ...LENAR, origin_session_id: MAIN_ID }] }, ask_list_threads: [], list_previews: [], send_message: null } },
+  },
+  reminder: {
+    description: "reminder: a fired reminder with Done and Snooze",
+    open: { history: [], invoke: { reminders_list: { ok: true, reminders: [{ id: "rem-1", text: "Send Bruno the estimate", topic: "the Stripe invoice", due_ms: NOW - 60_000, fired_ms: NOW - 30_000, state: "fired" }] }, reminder_done: { ok: true }, reminder_snooze: { ok: true }, reminder_undo: { ok: true } } },
+  },
+  problem: {
+    description: "problem: a blocker, red edge",
+    open: { history: [user("ship it", KIND_T - 60_000), ...tool(SEND, { kind: "blocker", verdict: "Stuck on the hook", tone: "bad", text: "A hook blocks every flutter command." }, KIND_T, "k-p1"), ...tool(STATUS, { status: "done" }, KIND_T + 1000, "k-p1s")] },
+  },
+  release_shipped: {
+    description: "release_shipped: the gate sub's published finish, quiet green card",
+    open: { history: [user("ship the release", KIND_T - 60_000)], subs: [jobSub("sub-gate", "release-gate", 600)], cards: [{
+      id: "finish-gate", ts: KIND_T, parent_id: "main", kind: "finish", sub_id: "sub-gate", sub_name: "release-gate", round: 1, tone: "good",
+      verdict: "Published 0.2.172", text: "The Windows and macOS builds are out.", points: [], done: [], not_done: [], waiting_on: [], your_move: [],
+      facts: { pushed: true, merged: true, uncommitted: 0 }, sum: null, set_key: null,
+    }] },
+  },
+  update: {
+    description: "update: the chat's own report that asks nothing of Joe",
+    open: { history: [user("add Trello", KIND_T - 60_000), ...tool(SEND, { kind: "report", verdict: "Trello is in", tone: "good", text: "Trello works next to Shortcut and Linear.", done: ["Board id per project"] }, KIND_T, "k-u1"), ...tool(STATUS, { status: "done" }, KIND_T + 1000, "k-u1s")] },
+  },
+  page: {
+    description: "page: a page the chat shows, with its Open button",
+    open: { history: [user("show me header options", KIND_T - 60_000), ...tool(SEND, { kind: "artifact", verdict: "Header options", text: "Three header variants to compare.", preview: "header-variants" }, KIND_T, "k-g1"), ...tool(STATUS, { status: "done" }, KIND_T + 1000, "k-g1s")],
+      invoke: { list_previews: [{ id: "pv1", slug: "header-variants", title: "Header options", source: "chat", session_id: MAIN_ID, version: 1, created_at: new Date(KIND_T).toISOString() }], ask_list_threads: [] } },
+  },
+  sub_clean: {
+    description: "sub_clean: a clean finish is never a Feed card, it sits in the History tab",
+    history: true,
+    open: { history: [user("do the batch", NOW - 120 * MIN)], subs: [jobSub("s1", "Footer fix", 701)], cards: [jobFinish("s1", "Footer fix", 30, "Footer fixed and merged", CLEAN)], rows: false },
+  },
+};
+
+const KIND_STATES: Record<string, SceneState> = Object.fromEntries(Object.entries(KIND_FIXTURES).map(([name, k]) => [name.replace(/_/g, "-"), {
+  description: k.description,
+  viewports: ["phone", "desktop"] as Viewport[],
+  async run(page: Page, viewport: Viewport): Promise<StateResult> {
+    await openMain(page, viewport, k.open);
+    const f = feedOf(page, viewport);
+    if (k.history) {
+      await press(viewport, f.locator('.fd-tab[data-tab="history"]'));
+      await page.waitForTimeout(500);
+    }
+    return { crop: f };
+  },
+}]));
+
+const FEED_KINDS_SCENE: Scene = {
+  name: "feed-kinds",
+  description: "One Feed card per contract kind (10 of 14: four kinds have no source in the page yet), plus a reopened card and a next-day move",
+  states: {
+    ...KIND_STATES,
+    "release-shipped-open": {
+      description: "The shipped release card clicked open: that version's What's new lines in place of the sentence",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await openMain(page, viewport, KIND_FIXTURES.release_shipped!.open);
+        const card = feedOf(page, viewport).locator(".fd-row").first();
+        await press(viewport, card.locator(".fd-body"));
+        await page.waitForTimeout(600);
+        return { crop: card };
+      },
+    },
+    reopened: {
+      description: "A report Joe closed, then a newer report that lists work left undone: the card is back with one update",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        const at = (min: number) => NOW - min * MIN;
+        await openMain(page, viewport, {
+          history: [
+            user("add Trello", at(40)),
+            ...own("Trello is in", "Trello works next to Shortcut and Linear.", 30, "ro1"),
+            ...tool(SEND, { kind: "report", verdict: "Tests failed after the merge", tone: "bad", text: "Two specs went red.", not_done: ["Fix the two red specs"] }, at(5), "ro2"),
+            ...tool(STATUS, { status: "done" }, at(5) + 1000, "ro2s"),
+          ],
+          gone: { "own:report": { reason: "dismissed", at: at(20), batch: null } },
+        });
+        return { crop: feedOf(page, viewport) };
+      },
+    },
+    "day-change-feed": {
+      description: "Next day: a card seen yesterday has left the Feed, a card from today and a seen do_this stay",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        const y = new Date(NOW); const yesterday = new Date(y.getFullYear(), y.getMonth(), y.getDate() - 1, 12).getTime();
+        await openMain(page, viewport, {
+          history: [
+            user("check both", yesterday - 60_000),
+            ...tool(SEND, { kind: "report", verdict: "Trello is in", tone: "good", text: "Trello works next to Shortcut and Linear." }, yesterday, "dc1"),
+            ...tool(STATUS, { status: "done" }, yesterday + 1000, "dc1s"),
+            ...tool(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal." }, yesterday + 60_000, "dc2"),
+            ...tool(STATUS, { status: "done" }, yesterday + 61_000, "dc2s"),
+            ...tool(SEND, { kind: "answer", verdict: "Nothing else", text: "That is all for today." }, NOW - 9 * MIN, "dc3"),
+            ...tool(STATUS, { status: "done" }, NOW - 9 * MIN + 1000, "dc3s"),
+          ],
+          // Seen marks are keyed by topic (own:<kind>), the same keys the Feed writes.
+          seen: { "own:report": yesterday + 300_000, "own:do_this": yesterday + 300_000 },
+        });
+        return { crop: feedOf(page, viewport) };
+      },
+    },
+    "day-change-history": {
+      description: "Next day: the card that left the Feed is a History line with the reason Seen",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        const y = new Date(NOW); const yesterday = new Date(y.getFullYear(), y.getMonth(), y.getDate() - 1, 12).getTime();
+        await openMain(page, viewport, {
+          history: [
+            user("check", yesterday - 60_000),
+            ...tool(SEND, { kind: "report", verdict: "Trello is in", tone: "good", text: "Trello works next to Shortcut and Linear." }, yesterday, "dc1"),
+            ...tool(STATUS, { status: "done" }, yesterday + 1000, "dc1s"),
+          ],
+          seen: { "own:report": yesterday + 300_000 }, rows: false,
+        });
+        const f = feedOf(page, viewport);
+        await press(viewport, f.locator('.fd-tab[data-tab="history"]'));
+        await f.locator(".fd-hl").first().waitFor();
+        await page.waitForTimeout(400);
+        return { crop: f };
+      },
+    },
+  },
+};
+
+// ---- Settings > Feed -----------------------------------------------------------------------------------------------
+
+function settingsFeedState(description: string, feedKinds: Record<string, string>, openKind?: string): SceneState {
+  return {
+    description,
+    viewports: ["phone", "desktop"],
+    async run(page, viewport) {
+      const invoke: InvokeMap = { get_settings: { theme: "void", poll_interval_secs: 900, feed_kinds: feedKinds }, save_settings: null, set_feed_kind: { ok: true } };
+      await page.setViewportSize(VIEWPORTS[viewport]);
+      await (viewport === "phone" ? mountViewPhone(page, { view: "settings-feed", invoke }) : mountView(page, { view: "settings-feed", invoke }));
+      await page.locator(".view-settings-feed .ccs-trigger").first().waitFor();
+      if (openKind) {
+        await press(viewport, page.locator(`.kit-row[data-kind="${openKind}"] .ccs-trigger`));
+        await page.locator(".ccs-pop:not(.is-leaving), .ccs-row").first().waitFor();
+      }
+      await page.waitForTimeout(500);
+      return { crop: page.locator(".view-settings-feed") };
+    },
+  };
+}
+
+const SETTINGS_FEED: Scene = {
+  name: "settings-feed",
+  description: "Settings > Feed: the eight locked kinds with a lock, then one dropdown per quiet kind",
+  states: {
+    defaults: settingsFeedState("The page with nothing chosen: every quiet kind on its default", {}),
+    chosen: settingsFeedState("Some quiet kinds moved to History and Hidden", { release_shipped: "history", update: "hidden", page: "history" }),
+    "dropdown-open": settingsFeedState("A dropdown opened on a quiet kind: its three places, the current one marked", {}, "update"),
+  },
+};
+
+export const SCENES: Record<string, Scene> = { feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
 
 export function sceneFor(target: string): Scene {
   return SCENES[target] ?? viewScene(target);

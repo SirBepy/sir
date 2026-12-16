@@ -223,7 +223,7 @@ export async function delayInvokes(page: Page, cmds: string[], delayMs: number):
  *  the first time it draws. */
 export async function installFeedMarks(
   page: Page,
-  opts: { dismissed?: Record<string, number>; context?: unknown; recaps?: unknown[] } = {},
+  opts: { dismissed?: Record<string, number>; seen?: Record<string, number>; gone?: Record<string, { reason: string; at: number; batch: string | null }>; context?: unknown; recaps?: unknown[] } = {},
 ): Promise<void> {
   await page.evaluate((o) => {
     const w = window as unknown as {
@@ -233,8 +233,8 @@ export async function installFeedMarks(
     const orig = core.invoke;
     type Gone = { reason: string; at: number; batch: string | null };
     const marks = {
-      dismissed: { ...(o.dismissed ?? {}) } as Record<string, number>, restored: {} as Record<string, number>, seen: {} as Record<string, number>,
-      pinned: {} as Record<string, number>, muted: {} as Record<string, number>, ticked: {} as Record<string, number>, gone: {} as Record<string, Gone>,
+      dismissed: { ...(o.dismissed ?? {}) } as Record<string, number>, restored: {} as Record<string, number>, seen: { ...(o.seen ?? {}) } as Record<string, number>,
+      pinned: {} as Record<string, number>, muted: {} as Record<string, number>, ticked: {} as Record<string, number>, gone: { ...(o.gone ?? {}) } as Record<string, Gone>,
     };
     // LEGACY cards the daemon still stores under `recaps`; the spec seeds them, nothing here writes one.
     const recaps = [...(o.recaps ?? [])];
