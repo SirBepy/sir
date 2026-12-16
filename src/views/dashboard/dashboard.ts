@@ -41,6 +41,7 @@ import type { WidgetLayoutHandle } from "./widget-layout";
 import { failedWidgetIds } from "./widgets/load-failed";
 import { APP_NAME } from "../../shared/app-name";
 import { loadView } from "../../shared/view-cache";
+import { DASH_DATA_KEY, readDashboard, type DashReads } from "./dashboard-reads";
 import { isViewHidden, onViewVisibility } from "../../shared/view-visibility";
 
 let refreshBusy = false;
@@ -763,18 +764,6 @@ function fullRefresh(container: HTMLElement): Promise<void> {
   return entry.done;
 }
 
-/** What the dashboard reads from the daemon on every refresh, held by the view cache so a mount can draw it at once. */
-interface DashReads {
-  accounts: Account[];
-  usageMap: Record<string, UsageRecord>;
-  authStateMap: Record<string, AuthState>;
-}
-const DASH_DATA_KEY = "dashboard:reads";
-
-function readDashboard(): Promise<DashReads> {
-  return Promise.all([api.listAccounts(), api.getUsageMap(), api.getAuthStateMap()])
-    .then(([accounts, usageMap, authStateMap]) => ({ accounts, usageMap, authStateMap }));
-}
 
 function applyReads(reads: DashReads): void {
   setCachedAccounts(reads.accounts);
@@ -792,7 +781,7 @@ function adoptSettings(): void {
 async function runFullRefresh(container: HTMLElement): Promise<void> {
   adoptSettings();
   // Nothing drawn here yet and a read held: draw it now, then revalidate (stale-while-revalidate).
-  const loaded = loadView(DASH_DATA_KEY, readDashboard);
+  const loaded = loadView(DASH_DATA_KEY, () => readDashboard());
   if (loaded.value && lastShell?.container !== container && getHistory()) {
     applyReads(loaded.value);
     drawFromState(container);

@@ -6,7 +6,7 @@
 // callbacks) are kept as stubs so callers don't crash.
 
 import { invoke } from "./ipc";
-import { getTransport, isTauri } from "./transport";
+import { getTransport, isTauri, type CallOptions } from "./transport";
 import { showToast } from "./toast";
 import {
   loadUsageHistory,
@@ -273,9 +273,9 @@ export const api = {
   pollNow: (): Promise<unknown> => invoke("poll_now"),
 
   // --- Per-account usage (multi-account milestone 03/05) ---
-  getUsageMap: async (): Promise<Record<string, UsageRecord>> => {
+  getUsageMap: async (opts?: CallOptions): Promise<Record<string, UsageRecord>> => {
     try {
-      const raw = (await invoke<Record<string, UsageSnapshot>>("get_usage_map")) || {};
+      const raw = (await invoke<Record<string, UsageSnapshot>>("get_usage_map", undefined, opts)) || {};
       return usageSnapshotMapToRecordMap(raw);
     } catch (e) { console.error("get_usage_map failed", e); return {}; }
   },
@@ -300,8 +300,8 @@ export const api = {
     });
     return usageSnapshotMapToRecordMap(raw || {});
   },
-  getAuthStateMap: async (): Promise<Record<string, AuthState>> => {
-    try { return (await invoke<Record<string, AuthState>>("get_auth_state_map")) || {}; }
+  getAuthStateMap: async (opts?: CallOptions): Promise<Record<string, AuthState>> => {
+    try { return (await invoke<Record<string, AuthState>>("get_auth_state_map", undefined, opts)) || {}; }
     catch (e) { console.error("get_auth_state_map failed", e); return {}; }
   },
 
@@ -708,8 +708,8 @@ export const api = {
     resetUsageHistoryCache();
     return account;
   },
-  listAccounts: async (): Promise<Account[]> => {
-    try { return (await invoke<Account[]>("list_accounts")) || []; }
+  listAccounts: async (opts?: CallOptions): Promise<Account[]> => {
+    try { return (await invoke<Account[]>("list_accounts", undefined, opts)) || []; }
     catch (e) { console.error("list_accounts failed", e); return []; }
   },
   removeAccount: (accountId: string): Promise<void> =>

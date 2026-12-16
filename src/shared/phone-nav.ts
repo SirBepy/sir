@@ -13,6 +13,7 @@ import "./phone-nav.css";
 import { getActiveView, showView } from "./navigation";
 import { openJarvisSafely } from "./open-jarvis-safely";
 import { isRemote } from "./transport";
+import { noteRecorderOpened } from "./screen-prefetch";
 import { openVoiceRecorder, voiceEntryAvailable, voiceRecording, watchVoiceChanges } from "./mobile/voice-entry";
 
 /** What the Chats screen tells the bar about its heads stack; null where there is no stack yet. */
@@ -80,7 +81,7 @@ function create(): HTMLElement {
 }
 
 function press(key: string): void {
-  if (key === "voice") { openVoiceRecorder(); return; }
+  if (key === "voice") { if (openVoiceRecorder()) noteRecorderOpened(); return; }
   if (key === "jarvis") { void openJarvisSafely(); return; }
   if (key === "chats") {
     // On Chats the stack stands over the page, so Chats puts it away, back onto the open chat.

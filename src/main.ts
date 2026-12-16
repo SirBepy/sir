@@ -52,6 +52,7 @@ import { detachedSessionFromHash, previewSessionFromHash, codeSessionFromHash, f
 import { installChatsWindowMessaging } from "./boot/chats-window-messaging";
 import { mountAppRail } from "./shared/app-rail";
 import { mountPhoneNav } from "./shared/phone-nav";
+import { installScreenPrefetch } from "./shared/screen-prefetch";
 import { setupUpdateToast } from "./shared/update-toast";
 import "./missed-panel.css";
 
@@ -101,6 +102,15 @@ type ViewRenderFn = (root: HTMLElement) => void | Promise<void> | (() => void) |
 function lazyView(loader: () => Promise<Record<string, unknown>>, fnName: string): (root: HTMLElement) => Promise<void> | Promise<() => void> {
   return (root) => loader().then((m) => (m[fnName] as ViewRenderFn)(root)) as unknown as Promise<void> | Promise<() => void>;
 }
+
+// The chunks the phone preloads when idle: the screens one tap from the bar. Same import() specifiers
+// as the registrations below, so the preload and the later visit share one module.
+const SIBLING_CHUNKS: ReadonlyArray<{ id: string; load: () => Promise<unknown> }> = [
+  { id: "sessions", load: () => import("./views/sessions/sessions") },
+  { id: "dashboard", load: () => import("./views/dashboard/dashboard") },
+  { id: "settings", load: () => import("./views/settings/settings") },
+  { id: "history", load: () => import("./views/history/history") },
+];
 
 registerView("dashboard", lazyView(() => import("./views/dashboard/dashboard"), "renderDashboard"));
 registerView("sessions", lazyView(() => import("./views/sessions/sessions"), "renderSessionsView"));
@@ -307,6 +317,8 @@ if (detachedSessionId) {
     document.getElementById("sidemenuBackdrop")?.remove();
     mountPhoneNav();
     initBackButton();
+    // Sibling screens' code (and the dashboard's data) loads while the app idles or the recorder is open.
+    installScreenPrefetch(SIBLING_CHUNKS);
     // After the token gate above: registering the push handle is an authed RPC.
     void import("./shared/native-push").then((m) => m.installNativePush());
     registerOverlayBack(() => {
