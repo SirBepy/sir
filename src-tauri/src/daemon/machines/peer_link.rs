@@ -629,6 +629,118 @@ mod tests {
         a_serve.kill();
     }
 
+    /// A hidden sub's card follows its host over a real link: it shows on the viewer in the main
+    /// chat's window while open on the host, and leaves the viewer once the host settles it,
+    /// whether the host's own Joe answered or the viewer forwarded the answer, with the sub's
+    /// row still filed under its main chat on the viewer. Pins the healthy path of Joe's
+    /// 2026-12-16 report (a Mac card for a PC sub that the PC no longer showed).
+    #[tokio::test]
+    async fn a_hosted_subs_card_follows_the_host_to_the_viewer_and_back() {
+        use crate::daemon::device_registry::DeviceRegistry;
+        use crate::daemon::rpc::Router;
+        use crate::daemon::session::new_session_map;
+        use crate::daemon::settings_cache::SettingsCache;
+        use crate::types::Settings;
+        use serde_json::json;
+        use tempfile::tempdir;
+
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let a_dir = tempdir().unwrap();
+        let b_dir = tempdir().unwrap();
+        let a_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let b_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let mut b_router = Router::new();
+        crate::daemon::methods::register_responders(&mut b_router, b_state.clone());
+        let (_a_stt, _a_port, a_serve) =
+            crate::daemon::remote_server::spawn_on(a_state.clone(), a_dir.path().to_path_buf(), Router::new(), 0);
+        let (_b_stt, b_port, b_serve) =
+            crate::daemon::remote_server::spawn_on(b_state.clone(), b_dir.path().to_path_buf(), b_router, 0);
+        let a_id = a_state.machines.get().unwrap().self_machine().unwrap().machine_id;
+        let b_id = b_state.machines.get().unwrap().self_machine().unwrap().machine_id;
+
+        let now = "2026-12-16T00:00:00Z";
+        let repo = std::path::Path::new("C:/b-repo");
+        b_state.registry.upsert_interactive("hs-main", repo, "proj", now);
+        b_state.registry.upsert_interactive("hs-sub", repo, "proj", now);
+        b_state.registry.set_subchat_of("hs-sub", Some("hs-main".into()));
+        let raise = |id: &'static str, seq: u64| {
+            let b_state = b_state.clone();
+            async move {
+                b_state.registry.set_awaiting("hs-sub", Some("question".into()));
+                b_state
+                    .add_prompt(id, "question-requested", json!({"id": id, "session_id": "hs-sub", "seq": seq, "questions": [{"question": format!("{id}?")}]}), true)
+                    .await;
+                publish_instances_changed(&b_state);
+            }
+        };
+        raise("hq1", 1).await;
+
+        let (token_for_a, _) = DeviceRegistry::add_machine_device("A", &a_id, b_dir.path()).unwrap();
+        a_state.machines.get().unwrap().upsert_peer(PeerMachine {
+            machine_id: b_id.clone(),
+            label: "B".into(),
+            os: "test".into(),
+            iroh_id: None,
+            direct_url: Some(format!("http://127.0.0.1:{b_port}")),
+            token: token_for_a,
+            reverse_device_id: None,
+            added_at: 0,
+            icon: None,
+        });
+        crate::daemon::machines::MachineHub::sync_links(&a_state);
+
+        async fn until(what: &str, mut ok: impl FnMut() -> bool) {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+            while !ok() {
+                assert!(tokio::time::Instant::now() < deadline, "never happened within 8s: {what}");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+        let shown = |a: &Arc<DaemonState>| -> Vec<serde_json::Value> { crate::daemon::machines::mirrored_prompts(a) };
+        let ids = |a: &Arc<DaemonState>| -> Vec<String> { shown(a).iter().filter_map(|p| p["id"].as_str().map(str::to_string)).collect() };
+
+        let asking = |a: &Arc<DaemonState>| -> bool {
+            crate::daemon::machines::all_instances(a).iter().find(|i| i.session_id == "hs-sub").is_some_and(|i| i.awaiting.as_deref() == Some("question"))
+        };
+        until("the card reaches the viewer", || ids(&a_state) == ["hq1"]).await;
+        until("the viewer's row shows the sub asking", || asking(&a_state)).await;
+        let card = shown(&a_state).remove(0);
+        assert_eq!(card["payload"]["session_id"], "hs-sub", "the asker stays the answer target: {card}");
+        assert_eq!(card["payload"]["display_session_id"], "hs-main", "it draws in the main chat's window: {card}");
+        let all = crate::daemon::machines::all_instances(&a_state);
+        let sub = all.iter().find(|i| i.session_id == "hs-sub").expect("the sub row is mirrored");
+        assert_eq!(sub.subchat_of.as_deref(), Some("hs-main"), "the sub stays filed under its main chat: {sub:?}");
+        assert!(all.iter().any(|i| i.session_id == "hs-main"), "the main chat is mirrored too");
+
+        // The host settles it itself (Joe answered on the PC).
+        crate::daemon::methods::permission::settle_prompt(&b_state, "hq1", true).await;
+        until("the host's own answer clears the viewer's card", || ids(&a_state).is_empty()).await;
+        until("and the viewer's row stops asking", || {
+            crate::daemon::machines::all_instances(&a_state).iter().find(|i| i.session_id == "hs-sub").is_some_and(|i| i.awaiting.is_none())
+        })
+        .await;
+
+        // The sub asks again; this time the viewer answers it.
+        raise("hq2", 2).await;
+        until("the second card reaches the viewer", || ids(&a_state) == ["hq2"]).await;
+        until("the viewer's row shows the sub asking again", || asking(&a_state)).await;
+        let sent = crate::daemon::machines::forward::forward_one(
+            &a_state,
+            "respond_question",
+            Some(json!({"request_id": "hq2", "session_id": "hs-sub", "answers": {"hq2?": "yes"}, "skipped": false})),
+            &crate::daemon::rpc::Transport::Local,
+        )
+        .await;
+        assert!(matches!(sent, Some(Ok(_))), "the answer reaches the host: {sent:?}");
+        assert!(b_state.list_prompts().await.is_empty(), "the host no longer holds the card");
+        assert!(ids(&a_state).is_empty(), "the viewer no longer shows it");
+        // The host marks the sub `working` while the answer reaches it, so only "asking" must go.
+        until("the viewer's row stops asking", || !asking(&a_state)).await;
+
+        a_serve.kill();
+        b_serve.kill();
+    }
+
     /// A profile change reaches the other daemon both ways: B changed its
     /// profile while A had not heard (A pulls it from `/api/health` when the link
     /// connects), then A edits its own profile and pushes it to B
