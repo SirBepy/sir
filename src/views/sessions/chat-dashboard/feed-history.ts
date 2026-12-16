@@ -133,13 +133,31 @@ export class FeedHistory {
   private watching = false;
   private settleTimer = 0;
 
-  constructor(readonly el: HTMLElement, private readonly deps: HistoryDeps) {
+  /** `head` is the Feed header: the filter's button row sits at its right end while History is the tab shown
+   *  (`setFilterAway`); without one the row stays above the lines. */
+  constructor(readonly el: HTMLElement, private readonly deps: HistoryDeps, head?: HTMLElement | null) {
     el.prepend(this.bar.el);
+    if (head) {
+      this.bar.row.classList.add("is-away");
+      head.append(this.bar.row);
+    }
     el.addEventListener("click", this.onClick);
     el.addEventListener("keydown", this.onKey);
   }
 
+  /** The filter belongs to History: on the Feed tab its button fades out in place, so the tabs never move. */
+  setFilterAway(away: boolean): void {
+    const row = this.bar.row;
+    row.classList.toggle("is-away", away);
+    for (const b of row.querySelectorAll<HTMLElement>("button")) {
+      if (away) b.setAttribute("tabindex", "-1");
+      else b.removeAttribute("tabindex");
+    }
+  }
+
   dispose(): void {
+    this.bar.dispose();
+    this.bar.row.remove();
     this.el.removeEventListener("click", this.onClick);
     this.el.removeEventListener("keydown", this.onKey);
     this.stopPaging();

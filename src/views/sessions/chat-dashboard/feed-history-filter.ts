@@ -45,7 +45,11 @@ export function filterBarHtml(): string {
 }
 
 export class HistoryFilterBar {
+  /** The options panel's host; it also holds the button row until the owner moves `row` elsewhere. */
   readonly el: HTMLElement;
+  /** The Filter button and Clear filter: the Feed header carries it on History. */
+  readonly row: HTMLElement;
+  private readonly panel: HTMLElement;
   private filter: HistoryFilter = NO_FILTER;
   private open = false;
 
@@ -54,14 +58,21 @@ export class HistoryFilterBar {
     this.el.className = "fd-hf";
     this.el.setAttribute("role", "presentation");
     this.el.innerHTML = filterBarHtml();
-    this.el.addEventListener("click", this.onClick);
-    this.el.addEventListener("keydown", this.onKey);
+    this.row = this.el.querySelector<HTMLElement>(".fd-hf-row")!;
+    this.panel = this.el.querySelector<HTMLElement>(".fd-hf-panel")!;
+    // The row may be moved out of `el` (into the Feed header), so each part listens for itself.
+    for (const part of [this.row, this.panel]) {
+      part.addEventListener("click", this.onClick);
+      part.addEventListener("keydown", this.onKey);
+    }
     this.sync();
   }
 
   dispose(): void {
-    this.el.removeEventListener("click", this.onClick);
-    this.el.removeEventListener("keydown", this.onKey);
+    for (const part of [this.row, this.panel]) {
+      part.removeEventListener("click", this.onClick);
+      part.removeEventListener("keydown", this.onKey);
+    }
   }
 
   get value(): HistoryFilter {
@@ -84,13 +95,13 @@ export class HistoryFilterBar {
   /** Patches the pressed states in place. */
   private sync(): void {
     this.el.classList.toggle("is-open", this.open);
-    const btn = this.el.querySelector<HTMLElement>(".fd-hf-btn")!;
+    const btn = this.row.querySelector<HTMLElement>(".fd-hf-btn")!;
     btn.setAttribute("aria-expanded", String(this.open));
     const n = this.filter.size;
-    const count = this.el.querySelector<HTMLElement>(".fd-hf-n")!;
+    const count = this.row.querySelector<HTMLElement>(".fd-hf-n")!;
     count.hidden = n === 0;
     count.textContent = String(n);
-    this.el.querySelector<HTMLElement>(".fd-hf-clear")!.hidden = n === 0;
+    this.row.querySelector<HTMLElement>(".fd-hf-clear")!.hidden = n === 0;
     for (const o of this.el.querySelectorAll<HTMLElement>(".fd-hf-opt")) o.setAttribute("aria-checked", String(this.filter.has(o.dataset.opt ?? "")));
   }
 
@@ -115,6 +126,6 @@ export class HistoryFilterBar {
     e.stopPropagation();
     this.open = false;
     this.sync();
-    this.el.querySelector<HTMLElement>(".fd-hf-btn")?.focus();
+    this.row.querySelector<HTMLElement>(".fd-hf-btn")?.focus();
   };
 }

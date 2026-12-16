@@ -313,3 +313,4 @@ test.describe("view-harness / AUQ finding slide on the phone page", () => {
 
 // Feed card now has Reply and Close buttons and day-header Clear (2026-12-15): this spec's contract still holds, run green.
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-16 (History: smaller type per line, the filter moved to the Feed header's right end): the contract this spec asserts still holds, run green.

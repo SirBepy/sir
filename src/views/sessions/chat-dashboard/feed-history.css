@@ -21,6 +21,26 @@
   visibility: hidden;
   pointer-events: none;
   transition-delay: 0s, var(--motion-fast), 0s, 0s, 0s;
+  /* Out of the flow: on History the filter takes the header's right end. */
+  position: absolute;
+  right: 0;
+}
+.fd-head {
+  position: relative;
+}
+/* The filter's buttons sit where Clear all sits, and belong to the History tab: on the Feed they fade out in place. */
+.fd-head > .fd-hf-row {
+  margin-left: auto;
+  flex: none;
+  transition: opacity var(--motion-fast) var(--motion-ease), visibility 0s linear 0s;
+}
+.fd-head > .fd-hf-row.is-away {
+  position: absolute;
+  right: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s, var(--motion-fast);
 }
 
 /* ---- The two panes. The inactive one is `hidden`; the one that arrives fades in (the Doing | Done swap). */
@@ -101,9 +121,9 @@
 .fd-hl-top {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
-  min-height: 31px;
+  min-height: 28px;
 }
 /* The kind's icon: grey, except an answered line (teal) and a pinned one (pink). */
 .fd-hl-mark {
@@ -111,7 +131,7 @@
   flex: none;
   place-items: center;
   color: var(--color-text-muted);
-  font-size: 15px;
+  font-size: 14px;
   transition: color var(--motion-base) var(--motion-ease);
 }
 .fd-hl[data-mark="answered"] .fd-hl-mark {
@@ -124,6 +144,7 @@
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  font-size: 12px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -139,7 +160,7 @@
   justify-content: flex-end;
   min-width: 24px;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 .fd-hl-at {
@@ -203,8 +224,8 @@
 .fd-hl-in {
   min-height: 0;
   overflow: hidden;
-  padding: 0 0 0 24px;
-  font-size: 12.5px;
+  padding: 0 0 0 22px;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--color-text);
   opacity: 0;
@@ -276,14 +297,14 @@
 .fd-hl-morebtn {
   display: block;
   width: 100%;
-  min-height: 31px;
+  min-height: 28px;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   text-align: left;
   cursor: pointer;
   transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
@@ -303,18 +324,18 @@
 .fd-hl-hint {
   margin: 6px 8px 0;
   color: var(--color-text-muted);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 /* ---- The filter row (feed-history-filter.ts): a quiet button that opens its options in place. -------- */
 .fd-hf {
-  margin: 0 0 4px;
+  margin: 0;
 }
 .fd-hf-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: 24px;
 }
 .fd-hf-btn,
 .fd-hf-clear {
@@ -444,5 +465,22 @@
   .fd-hf-clear,
   .fd-hf-opt {
     min-height: 32px;
+  }
+}
+/* A line stays a full thumb-height row on the phone even with the smaller type; at 320 to 360px the header's buttons
+   tighten so the tabs, Clear filter and Filter keep one line. */
+@media (max-width: 768px) {
+  .fd-hl-top,
+  .fd-hl-morebtn {
+    min-height: 31px;
+  }
+}
+@media (max-width: 360px) {
+  .fd-head > .fd-hf-row {
+    gap: 0;
+  }
+  .fd-head .fd-hf-btn,
+  .fd-head .fd-hf-clear {
+    padding: 0 6px;
   }
 }

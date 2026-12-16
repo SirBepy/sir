@@ -345,7 +345,7 @@ export class FeedCard {
       restore: (key) => this.restore([key]),
       decorate: (root) => this.deps.decorate(root),
       sessionId: () => this.deps.sessionId(),
-    });
+    }, this.headEl);
     this.applyTab(false);
     host.addEventListener("click", this.onClick);
     host.addEventListener("contextmenu", this.onCardMenu);
@@ -559,6 +559,7 @@ export class FeedCard {
     const fresh = document.createElement("div");
     fresh.innerHTML = html;
     syncTabs(head, this.tab);
+    this.history?.setFilterAway(this.tab !== "history");
     const all = head.querySelector<HTMLButtonElement>(".fd-all");
     const next = fresh.querySelector<HTMLButtonElement>(".fd-all");
     if (!all || !next) return;

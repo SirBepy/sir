@@ -456,3 +456,4 @@ test.describe("Feed draft card ask again on a phone", () => {
 // Reviewed 2026-12-15 (ask-again review fixes: per-card box id, send errors, focus after send): the contract this spec asserts still holds.
 
 // Feed card now has Reply and Close buttons and day-header Clear (2026-12-15): this spec's contract still holds, run green.
+// Reviewed 2026-12-16 (History: smaller type per line, the filter moved to the Feed header's right end): the contract this spec asserts still holds, run green.

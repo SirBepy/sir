@@ -600,6 +600,32 @@ const FEED: Scene = {
     "history-first-page": historyState(0, "History tab with 25 cleared topics: the first page, ten lines and the quiet \"Show 10 more\""),
     "history-after-scroll": historyState(1, "History after one scroll to the end of the list: twenty lines"),
     "history-end": historyState(2, "History scrolled to its very end: all 25 lines and the end hint"),
+    "history-filter-open": {
+      description: "History with the Filter button at the header's right end opened: its options show under the header, the lines move down, nothing clipped",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await openHistory(page, viewport);
+        const f = feedOf(page, viewport);
+        const btn = f.locator(".fd-hf-btn");
+        await (viewport === "phone" ? btn.tap() : btn.click());
+        await f.locator(".fd-hf-opt").first().waitFor();
+        await page.waitForTimeout(350);
+      },
+    },
+    "history-filter-active": {
+      description: "History narrowed by one filter: the count beside Filter and Clear filter, both at the header's right end, no wrap",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await openHistory(page, viewport);
+        const f = feedOf(page, viewport);
+        const btn = f.locator(".fd-hf-btn");
+        await (viewport === "phone" ? btn.tap() : btn.click());
+        const opt = f.locator(".fd-hf-opt").first();
+        await opt.waitFor();
+        await (viewport === "phone" ? opt.tap() : opt.click());
+        await page.waitForTimeout(350);
+      },
+    },
     "project-switch": switchState(),
     "long-title": {
       description: "A card with a very long title, a long unbroken link in its text and a next card beside it",

@@ -159,8 +159,28 @@ test.describe("Feed History tab, desktop", () => {
     await expect(lines(page)).toHaveCount(2);
     const btn = f.locator(".fd-hf-btn");
     await expect(f.locator(".fd-hf-opt").first()).toBeHidden();
+    // The filter sits at the header's right end where Clear all sits on the Feed, beside the tabs and above the lines.
+    const hb = await btn.boundingBox();
+    const hd = await f.locator(".fd-head").boundingBox();
+    const tb = await f.locator(".fd-tabs").boundingBox();
+    expect(hb!.x + hb!.width, "right end of the header").toBeGreaterThan(hd!.x + hd!.width - 14);
+    expect(hb!.y, "on the tabs' row").toBeLessThan(tb!.y + tb!.height);
+    expect(Math.abs((hb!.y + hb!.height / 2) - (tb!.y + tb!.height / 2)), "centred with the tabs").toBeLessThanOrEqual(2);
+    // On the Feed tab the filter is gone and Clear all is back.
+    await tab(page, "feed").click();
+    await expect(btn).toBeHidden();
+    await expect(f.locator(".fd-all")).toBeVisible();
+    await tab(page, "history").click();
+    await expect(btn).toBeVisible();
+    // Smaller type per line than the Feed's body text.
+    expect(await lines(page).first().locator(".fd-hl-t").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeLessThanOrEqual(12);
     await btn.click();
     await expect(btn).toHaveAttribute("aria-expanded", "true");
+    // Escape folds the panel and hands focus back to the button.
+    await page.keyboard.press("Escape");
+    await expect(btn).toHaveAttribute("aria-expanded", "false");
+    await expect(btn).toBeFocused();
+    await btn.click();
     await expect(f.locator(".fd-hf-opt").first()).toBeVisible();
     await capture(f, "feed-history-4-filter-open");
     const kept = lines(page).first();
@@ -226,6 +246,47 @@ test.describe("Feed History tab, phone", () => {
     await expect(lines(page)).toHaveCount(1);
   });
 
+  for (const width of [360, 320]) {
+    test(`the header holds tabs and the filter on one line at ${width}px, also with a filter on`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await mountViewPhone(page, {
+        view: "sessions",
+        invoke: {
+          ...SESSIONS_BASE_INVOKE,
+          list_instances: [MAIN], get_active_sessions: [MAIN],
+          list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+          answers_state: { read: {}, threads: {}, questions: [], dismissed: DISMISSED, restored: {} },
+          feed_mark: { dismissed: { e2: DISMISSED.e2 }, restored: { e1: NOW } },
+          load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+        },
+      });
+      await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+      await page.locator("#session-pane .session-composer").waitFor();
+      await tab(page, "history").tap();
+      await expect(lines(page)).toHaveCount(2);
+      const head = async () => feed(page).locator(".fd-head").evaluate((h) => {
+        const hr = h.getBoundingClientRect();
+        const box = (sel: string) => { const r = h.querySelector(sel)!.getBoundingClientRect(); return { l: r.left, r2: r.right, t: r.top, b: r.bottom }; };
+        return { hr: { l: hr.left, r: hr.right, h: hr.height }, tabs: box(".fd-tabs"), row: box(".fd-hf-row"), over: h.scrollWidth - h.clientWidth };
+      });
+      const check = async () => {
+        const g = await head();
+        expect(g.over).toBeLessThanOrEqual(1);
+        expect(g.row.r2, "the filter ends at the header's right edge").toBeGreaterThan(g.hr.r - 12);
+        expect(g.row.r2).toBeLessThanOrEqual(g.hr.r + 1);
+        expect(g.row.l, "no overlap with the tabs").toBeGreaterThanOrEqual(g.tabs.r2);
+        expect(g.hr.h, "one line, not wrapped").toBeLessThan(48);
+        expect(Math.abs((g.row.t + g.row.b) / 2 - (g.tabs.t + g.tabs.b) / 2), "vertically centred with the tabs").toBeLessThanOrEqual(2);
+      };
+      await check();
+      await feed(page).locator(".fd-hf-btn").tap();
+      await feed(page).locator('.fd-hf-opt[data-opt="kind:answer"]').tap();
+      await expect(feed(page).locator(".fd-hf-clear")).toBeVisible();
+      await check();
+      await paneStaysPut(page);
+    });
+  }
+
   test("the filter row and its options fit 390px and are touch-sized (round 5b)", async ({ page }) => {
     await mountViewPhone(page, {
       view: "sessions",
@@ -244,6 +305,8 @@ test.describe("Feed History tab, phone", () => {
     await expect(lines(page)).toHaveCount(2);
     await feed(page).locator(".fd-hf-btn").tap();
     await expect(feed(page).locator(".fd-hf-opt").first()).toBeVisible();
+    // The panel opens over a height transition: measure once it has settled, not mid-way.
+    await page.waitForTimeout(450);
     const geo = await feed(page).locator(".fd-hf-opt").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { right: r.right, h: r.height }; }));
     for (const g of geo) {
       expect(g.right).toBeLessThanOrEqual(390);
