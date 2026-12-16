@@ -57,6 +57,41 @@ class VoiceEntryPolicyTest {
   }
 
   @Test
+  fun theAppRecorderOpensOnlyWhileTheAppIsWhatTheWebViewShows() {
+    // The daemon-served app, over the tunnel or a plain https URL.
+    assertEquals(VoiceEntryPolicy.Face.APP, VoiceEntryPolicy.recorderFace("http://127.0.0.1:27184/#sessions"))
+    assertEquals(VoiceEntryPolicy.Face.APP, VoiceEntryPolicy.recorderFace("https://pc.example.ts.net/"))
+  }
+
+  @Test
+  fun theShellRecorderIsTheOfflineFaceForEveryOtherPage() {
+    // Cold start, no PC, a dropped tunnel: the bundled shell is what is loaded.
+    assertEquals(VoiceEntryPolicy.Face.SHELL, VoiceEntryPolicy.recorderFace("http://tauri.localhost/"))
+    assertEquals(VoiceEntryPolicy.Face.SHELL, VoiceEntryPolicy.recorderFace("http://tauri.localhost/#voice=home"))
+    assertEquals(VoiceEntryPolicy.Face.SHELL, VoiceEntryPolicy.recorderFace(null))
+    assertEquals(VoiceEntryPolicy.Face.SHELL, VoiceEntryPolicy.recorderFace("about:blank"))
+    assertEquals(VoiceEntryPolicy.Face.SHELL, VoiceEntryPolicy.recorderFace("file:///android_asset/index.html"))
+  }
+
+  @Test
+  fun theAppScriptNamesOnlyTheTwoRecorderScreensAndChecksTheyExist() {
+    val recorder = VoiceEntryPolicy.appOpenJs("recorder")
+    assertTrue(recorder.contains("window.navigateTo(\"voice\")"))
+    assertTrue(recorder.contains("isMigratedView(\"voice\")"))
+    assertTrue(VoiceEntryPolicy.appOpenJs("home").contains("navigateTo(\"voice\")"))
+    assertTrue(VoiceEntryPolicy.appOpenJs("list").contains("navigateTo(\"voice-list\")"))
+    // A name from a page is never put into the script.
+    assertFalse(VoiceEntryPolicy.appOpenJs("x\");evil()").contains("evil"))
+  }
+
+  @Test
+  fun anAppThatCannotShowTheRecorderFallsBackToTheShellAfterAFewTries() {
+    assertFalse(VoiceEntryPolicy.appOpenGiveUp(1))
+    assertFalse(VoiceEntryPolicy.appOpenGiveUp(VoiceEntryPolicy.APP_MAX_TRIES - 1))
+    assertTrue(VoiceEntryPolicy.appOpenGiveUp(VoiceEntryPolicy.APP_MAX_TRIES))
+  }
+
+  @Test
   fun openExtraIsHeldWhileLocked() {
     assertEquals(VoiceEntryPolicy.OpenAction.NONE, VoiceEntryPolicy.openAction(null, false))
     assertEquals(VoiceEntryPolicy.OpenAction.HOLD, VoiceEntryPolicy.openAction("record", true))

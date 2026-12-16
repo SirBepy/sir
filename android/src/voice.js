@@ -348,7 +348,7 @@
     const go = pendingHandoff;
     if (go) {
       pendingHandoff = null;
-      go();
+      go(window.HandoffView.viewForTab(key) || undefined);
     } else {
       toast(pc.status === "unpaired" ? "Connect a PC to open Sir." : "Your PC is not reachable yet. Recording works without it.");
     }

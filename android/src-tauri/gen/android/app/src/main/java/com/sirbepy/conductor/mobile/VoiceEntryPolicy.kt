@@ -59,4 +59,35 @@ object VoiceEntryPolicy {
 
   fun openNow(url: String?, progress: Int, attempt: Int): Boolean =
     attempt >= OPEN_MAX_TRIES || (url != null && url != "about:blank" && progress >= 100)
+
+  // Which recorder a native entry (tile, Record notification) opens. The app's own
+  // recorder screen (src/views/voice) is the face while the WebView already shows the
+  // daemon-served app, which is exactly when the PC was reachable: Joe lands in the app
+  // without a page reload and the bar and the other screens stay in reach. Any other
+  // page (cold start, no PC, tunnel down: the shell) gets the bundled shell recorder,
+  // which records, lists and uploads later with no PC at all.
+  enum class Face { APP, SHELL }
+
+  fun recorderFace(currentUrl: String?): Face = if (isAppPage(currentUrl)) Face.APP else Face.SHELL
+
+  // The daemon-served app is any http(s) page that is neither the bundled shell nor blank.
+  private fun isAppPage(url: String?): Boolean {
+    if (url == null || url.startsWith(SHELL_ORIGIN.trimEnd('/'))) return false
+    return url.startsWith("http://") || url.startsWith("https://")
+  }
+
+  // Runs in the app page and answers true once the app has switched to its recorder
+  // screen. `isMigratedView` is false on an older daemon whose app has no recorder screen
+  // yet, so that case falls back to the shell recorder instead of a blank view.
+  fun appOpenJs(view: String?): String {
+    val name = if (view == "list") "voice-list" else "voice"
+    return "(function(){if(window.navigateTo&&window.isMigratedView&&window.isMigratedView(\"$name\")){" +
+      "window.navigateTo(\"$name\");return true}return false})()"
+  }
+
+  // The app may not have mounted its router yet right after a load, so a miss is retried
+  // briefly; past this the shell recorder opens instead, so the request is never lost.
+  const val APP_MAX_TRIES = 8
+
+  fun appOpenGiveUp(attempt: Int): Boolean = attempt >= APP_MAX_TRIES
 }

@@ -158,7 +158,32 @@ class MainActivity : TauriActivity() {
     pendingVoiceOpen = null
     // A recreated activity re-reads its intent; a spent request must not reopen the recorder.
     intent?.removeExtra(VoiceEntryPolicy.EXTRA_VOICE_OPEN)
-    view.loadUrl(VoiceEntryPolicy.shellUrl(if (extra == "home") "home" else "recorder"))
+    val screen = if (extra == "home") "home" else "recorder"
+    when (VoiceEntryPolicy.recorderFace(view.url)) {
+      VoiceEntryPolicy.Face.APP -> openRecorderInApp(view, screen, extra, 0)
+      VoiceEntryPolicy.Face.SHELL -> openRecorderInShell(view, screen, extra)
+    }
+  }
+
+  private fun openRecorderInShell(view: WebView, screen: String, extra: String?) {
+    view.loadUrl(VoiceEntryPolicy.shellUrl(screen))
+    askMicrophoneForRecord(extra)
+  }
+
+  // The PC was reachable (the app is what the WebView shows), so the entry opens the app's
+  // own recorder screen. If the app cannot show it (not mounted yet, older daemon) the
+  // shell recorder opens after a few tries.
+  private fun openRecorderInApp(view: WebView, screen: String, extra: String?, attempt: Int) {
+    view.evaluateJavascript(VoiceEntryPolicy.appOpenJs(screen)) { result ->
+      when {
+        result == "true" -> askMicrophoneForRecord(extra)
+        VoiceEntryPolicy.appOpenGiveUp(attempt + 1) -> openRecorderInShell(view, screen, extra)
+        else -> view.postDelayed({ openRecorderInApp(view, screen, extra, attempt + 1) }, VoiceEntryPolicy.OPEN_RETRY_MS)
+      }
+    }
+  }
+
+  private fun askMicrophoneForRecord(extra: String?) {
     if (extra == "record" && RecorderState.status == RecorderState.Status.IDLE &&
       checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
     ) {

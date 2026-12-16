@@ -148,11 +148,11 @@
   // set before the version lookup so no retry loop fires while it resolves.
   async function handoff(url) {
     navigating = true;
-    const target = new URL(url);
     const version = await shellVersionPromise;
-    if (version) target.searchParams.set("shellv", version);
-    const go = () => {
-      window.location.href = target.toString();
+    // `view` is the tab Joe tapped on the voice screen's bar (undefined for an automatic
+    // handoff, which lands on the app's default screen).
+    const go = (view) => {
+      window.location.href = HandoffView.handoffUrl(url, version, view);
     };
     // Never yank Joe off a voice screen he is using (or a running recording):
     // the PC is reachable, so Home offers "Open Conductor" and waits for the tap.
