@@ -144,3 +144,4 @@ test.describe("Feed card kinds, phone", () => {
 // Feed card now has Reply and Close buttons and day-header Clear (2026-12-15): this spec's contract still holds, run green.
 
 // Reviewed 2026-12-15 (one card per job: a Close also writes the topic's gone mark, the Feed's rows fold by job and the phone count counts topics): the contract this spec asserts still holds, run green.
+// Reviewed 2026-12-16 (a stopped sub gets an idle-since stamp, a finish that lists not_done rows and a closed topic that needs Joe stay in the Feed): the contract this spec asserts still holds, run green.

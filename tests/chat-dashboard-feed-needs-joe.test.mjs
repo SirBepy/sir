@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+// asserts: src/shared/chat/dashboard/dashboard-feed.ts
+// asserts: src/shared/chat/dashboard/topic-model.ts
+// asserts: src/views/sessions/chat-dashboard/subs-source.ts
+
+// An item that needs Joe is never invisible (Joe, 2026-12-16: "this is an actually important thing that I actually wish I did
+// see ... it was already in the history, but I never even saw it in the feed"). Causes pinned here:
+//   1. `subNoteRow` sent every finish with clean facts to History, including one that lists work it did not do.
+//   2. A sub whose turn died (an API error) draws nothing at all: no finish card, no blocker.
+//   3. A topic Joe closed came back only for a blocker, do_this or draft, never for a finish or report that names trouble.
+//   4. A blocker whose `waiting_on` names Joe read as the quiet waiting kind.
+
+import { describe, it, expect, beforeEach } from "vitest";
+import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
+
+const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
+const { resetTransportForTests } = await import("../src/shared/transport.ts");
+const { deriveDashboard } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
+const { subCardEvent } = await import("../src/shared/chat/subchat-cards.ts");
+const { finishNeedsJoe, FINISH_CLEAN, STOPPED_SETTLE_MS, STOPPED_WINDOW_MS } = await import("../src/shared/chat/dashboard/dashboard-feed.ts");
+const { drawnState } = await import("../src/shared/chat/dashboard/topic-feed.ts");
+const { collectSubItems } = await import("../src/views/sessions/chat-dashboard/subs-source.ts");
+
+beforeEach(() => {
+  document.body.innerHTML = "";
+  globalThis.window.__TAURI__ = undefined;
+  resetTransportForTests();
+});
+
+const NOW = 1796040697134 + 3_600_000;
+const card = (id, over = {}) => ({
+  id, ts: 1796040697134, parent_id: "main", kind: "finish", sub_id: `sub-${id}`, sub_name: `job-${id}`, round: 1,
+  model: "opus", effort: "high", verdict: "Built, not pushed", tone: "good", text: "Done.",
+  points: [], done: ["a"], not_done: [], waiting_on: [], your_move: [], ...over,
+});
+const sub = (id, over = {}) => ({
+  id, name: `job-${id}`, kind: "stopped", closing: false, model: "opus", effort: "high", progress: "stopped without finishing",
+  startedAt: null, finishedAt: null, idleSince: NOW - 10 * 60_000, ...over,
+});
+
+function feedWith({ cards = [], subs, marks, reports = [] }) {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const r = new ChatRenderer(container);
+  r.handleEvent(userEvent("go"));
+  for (const c of cards) r.handleEvent(subCardEvent(c));
+  for (const rep of reports) {
+    const ok = (id) => ({ type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: 0 });
+    r.handleEvent(toolUseEvent("mcp__cc_conductor__send_message", { kind: "report", ...rep }, rep.id, 1796040697134));
+    r.handleEvent(ok(rep.id));
+    r.handleEvent(toolUseEvent("mcp__cc_conductor__report_turn_status", { status: "done" }, `st-${rep.id}`, 1796040697135));
+    r.handleEvent(ok(`st-${rep.id}`));
+  }
+  const zones = deriveDashboard({ messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, feed: marks, subs, now: NOW });
+  const zone = [...zones.left, ...zones.right].find((z) => z.id === "feed");
+  return zone ? drawnState(zone.state) : null;
+}
+const liveCards = (f) => (f ? f.live : []);
+const liveKeys = (f) => liveCards(f).flatMap((x) => x.memberKeys ?? [x.key]);
+const histOf = (f, id) => (f ? f.hidden.find((x) => (x.memberKeys ?? [x.key]).includes(id)) : undefined);
+const marks = (o = {}) => ({ dismissed: new Set(o.dismissed ?? []), restored: new Set(), gone: o.gone ?? {} });
+
+describe("a finish that lists work left undone", () => {
+  it("is a live row even with clean facts, and a History line only when it names nothing undone", () => {
+    const left = card("left", { not_done: ["Push to develop"], facts: { merged: true, uncommitted: 0 } });
+    const move = card("move", { your_move: ["Open the app and look"], facts: { merged: true, uncommitted: 0 } });
+    const f = feedWith({ cards: [left, move] });
+    expect(liveKeys(f)).toEqual(["left"]);
+    expect(histOf(f, "move")?.reason).toBe(FINISH_CLEAN);
+    expect(finishNeedsJoe(left)).toBe(true);
+    expect(finishNeedsJoe(move)).toBe(false);
+  });
+
+  it("reads the old stored shape with no facts and a not_done row as live too", () => {
+    const old = card("old", { not_done: ["The phone check"] });
+    expect("facts" in old).toBe(false);
+    expect(liveKeys(feedWith({ cards: [old] }))).toEqual(["old"]);
+    expect(liveKeys(feedWith({ cards: [card("nul", { not_done: ["x"], facts: null })] }))).toEqual(["nul"]);
+  });
+
+  it("is a live row for a refused merge, a red run or uncommitted files even when the sub listed nothing", () => {
+    for (const facts of [{ merged: false }, { test: { state: "failed" } }, { uncommitted: 2 }]) {
+      expect(liveKeys(feedWith({ cards: [card("t", { facts })] }))).toEqual(["t"]);
+    }
+    expect(liveKeys(feedWith({ cards: [card("ok", { facts: { merged: true, uncommitted: 0, test: { state: "passed" } } })] }))).toEqual([]);
+  });
+
+  it("stays quiet when a newer finish of the same sub replaced it, and when Joe dismissed it", () => {
+    const first = card("a1", { sub_id: "same", not_done: ["Push"] });
+    const second = card("a2", { sub_id: "same", ts: 1796040697134 + 1000 });
+    const f = feedWith({ cards: [first, second] });
+    expect(liveKeys(f)).toEqual([]);
+    expect(histOf(f, "a1")).toBeDefined();
+    expect(liveKeys(feedWith({ cards: [card("d", { not_done: ["x"] })], marks: marks({ dismissed: ["d"] }) }))).toEqual([]);
+  });
+});
+
+describe("a sub that died or sits idle without finishing", () => {
+  it("raises a Feed card that waits on Joe, not a History line", () => {
+    const f = feedWith({ subs: [sub("gate")] });
+    expect(liveCards(f)).toHaveLength(1);
+    const row = liveCards(f)[0];
+    expect(row.kind).toBe("blocker");
+    expect(row.tone).toBe("danger");
+    expect(row.topicKind).toBe("stuck");
+    expect(row.writer.id).toBe("gate");
+    expect(f.hidden).toHaveLength(0);
+  });
+
+  it("waits for the stop to settle and ignores one that is old business or undated", () => {
+    const at = (ms) => feedWith({ subs: [sub("s", { idleSince: NOW - ms })] });
+    expect(liveCards(at(STOPPED_SETTLE_MS - 1000))).toHaveLength(0);
+    expect(liveCards(at(STOPPED_SETTLE_MS + 1000))).toHaveLength(1);
+    expect(liveCards(at(STOPPED_WINDOW_MS + 1000))).toHaveLength(0);
+    expect(liveCards(feedWith({ subs: [sub("s", { idleSince: null })] }))).toHaveLength(0);
+    expect(liveCards(feedWith({ subs: [sub("s", { idleSince: undefined })] }))).toHaveLength(0);
+  });
+
+  it("draws nothing for a sub that runs, waits, is paused, is finished or is closing", () => {
+    for (const over of [{ kind: "working" }, { kind: "waiting" }, { kind: "paused" }, { kind: "finished" }, { kind: "limited" }, { closing: true }]) {
+      expect(liveCards(feedWith({ subs: [sub("s", over)] }))).toHaveLength(0);
+    }
+  });
+
+  it("is not doubled by the sub's own blocker or answer sent as it stopped", () => {
+    const blocker = card("b", { kind: "blocker", sub_id: "s", tone: "bad", verdict: "Stuck", ts: NOW - 10 * 60_000 + 5000 });
+    const f = feedWith({ cards: [blocker], subs: [sub("s")] });
+    expect(liveKeys(f)).toEqual(["b"]);
+  });
+
+  it("lets Joe dismiss it, and a second stop of the same sub is a new card", () => {
+    const s1 = sub("g");
+    const key = `stopped:g@${s1.idleSince}`;
+    expect(liveCards(feedWith({ subs: [s1], marks: marks({ dismissed: [key] }) }))).toHaveLength(0);
+    const again = sub("g", { idleSince: NOW - 5 * 60_000 });
+    expect(liveCards(feedWith({ subs: [again], marks: marks({ dismissed: [key] }) }))).toHaveLength(1);
+  });
+
+  it("reads the stop's time off the instance row (collectSubItems)", () => {
+    const iso = new Date(NOW - 10 * 60_000).toISOString();
+    const base = { session_id: "main", subchat_of: null, busy: false };
+    const inst = { session_id: "gate", subchat_of: "main", busy: false, subchat_finished: false, model: "opus", effort: "high", progress: { state_since: iso } };
+    const items = collectSubItems("main", [base, inst], new Map());
+    expect(items[0].kind).toBe("stopped");
+    expect(items[0].idleSince).toBe(Date.parse(iso));
+  });
+});
+
+describe("a topic Joe closed", () => {
+  // Close writes the per-message dismissed marks and the topic's gone mark; job sub names carry the ticket id.
+  const gone = { "ticket:sc-57021": { reason: "dismissed", at: 1796040697134 - 1000 } };
+  const old = card("old", { sub_id: "w1", sub_name: "sc-57021 build", ts: 1796040697134 - 5000, your_move: ["look"] });
+  const newer = (id, over) => card(id, { sub_id: "w1", sub_name: "sc-57021 build", ts: 1796040697134, ...over });
+
+  it("reopens for a finish that lists work left undone, a refused merge, a red run or uncommitted files", () => {
+    for (const over of [{ not_done: ["Push"] }, { facts: { merged: false } }, { facts: { test: { state: "failed" } } }, { facts: { uncommitted: 3 } }]) {
+      const f = feedWith({ cards: [old, newer("n", over)], marks: marks({ dismissed: ["old"], gone }) });
+      expect(liveKeys(f)).toContain("n");
+    }
+  });
+
+  it("reopens for a sub that stopped, a blocker and a do_this", () => {
+    expect(liveCards(feedWith({ subs: [sub("w1", { name: "sc-57021 build" })], marks: marks({ gone: { "ticket:sc-57021": { reason: "dismissed", at: 1 } } }) }))).toHaveLength(1);
+    for (const kind of ["blocker", "do_this"]) {
+      const f = feedWith({ cards: [newer("n", { kind, tone: "bad" })], marks: marks({ gone }) });
+      expect(liveKeys(f)).toContain("n");
+    }
+  });
+
+  it("stays closed for a clean finish, even one that names a move of Joe's", () => {
+    for (const over of [{}, { your_move: ["Look"] }, { facts: { merged: true, uncommitted: 0 } }]) {
+      const f = feedWith({ cards: [old, newer("n", over)], marks: marks({ dismissed: ["old"], gone }) });
+      expect(liveKeys(f)).toEqual([]);
+    }
+  });
+
+  it("reopens for the chat's own report that lists a move or work left, and stays closed for a plain one", () => {
+    const goneOwn = { "own:report": { reason: "dismissed", at: 1 } };
+    const withMove = { id: "r1", text: "x", verdict: "Built", done: ["a"], your_move: ["Merge it"] };
+    const withLeft = { id: "r2", text: "x", verdict: "Built", not_done: ["Tests"] };
+    const plain = { id: "r3", text: "x", verdict: "Built", done: ["a"] };
+    expect(liveKeys(feedWith({ reports: [withMove], marks: marks({ gone: goneOwn }) }))).toContain("r1");
+    expect(liveKeys(feedWith({ reports: [withLeft], marks: marks({ gone: goneOwn }) }))).toContain("r2");
+    expect(liveKeys(feedWith({ reports: [plain], marks: marks({ gone: goneOwn }) }))).not.toContain("r3");
+  });
+
+  it("never fades a card that needs him once he has seen it", () => {
+    const left = card("left", { not_done: ["Push"] });
+    const f = feedWith({ cards: [left], marks: { ...marks(), seen: { "sub:sub-left": NOW } } });
+    expect(liveCards(f)[0].faded).toBeFalsy();
+  });
+});
+
+describe("a blocker whose waiting_on names Joe", () => {
+  it("is his to read (stuck, danger), while a wait on a sub stays the quiet waiting kind", () => {
+    const joe = card("j", { kind: "blocker", tone: "bad", verdict: "Needs approval", waiting_on: ["Joe's approval"] });
+    const you = card("y", { kind: "blocker", tone: "bad", verdict: "Needs you", waiting_on: ["a sub", "you to merge"] });
+    const subWait = card("s", { kind: "blocker", tone: "bad", verdict: "Waiting", waiting_on: ["header"] });
+    const f = feedWith({ cards: [joe, you, subWait] });
+    const by = (id) => liveCards(f).find((x) => (x.memberKeys ?? [x.key]).includes(id));
+    expect(by("j").topicKind).toBe("stuck");
+    expect(by("y").topicKind).toBe("stuck");
+    expect(by("s").topicKind).toBe("waiting");
+  });
+});
+
+describe("an item that arrives after the baseline pass", () => {
+  it("is live: marks are by id, so only a card with a mark is read", () => {
+    const seen = card("seen", { not_done: ["x"] });
+    const fresh = card("fresh", { not_done: ["y"], ts: 1796040697134 + 500 });
+    const f = feedWith({ cards: [seen, fresh], marks: marks({ dismissed: ["seen"] }) });
+    expect(liveKeys(f)).toEqual(["fresh"]);
+    expect(histOf(f, "seen")?.reason).toBe("Dismissed");
+  });
+});

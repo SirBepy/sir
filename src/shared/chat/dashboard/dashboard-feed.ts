@@ -43,6 +43,9 @@ function poolAnswerRows(input: DashboardInput): RenderedMessage[] {
     .flatMap((e) => poolRow(e) ?? []);
 }
 
+/** A `waiting_on` row that names Joe himself. */
+const WAITS_ON_JOE_RE = /\b(joe|you|your|yours|user|human)\b/i;
+
 /** What a blocker waits on when that is not Joe, or [] when it waits on him
  *  (the default: an unmarked blocker is for him to read). Only structured data
  *  counts, never the prose: a send_message blocker's `waiting_on` rows, a sub's
@@ -50,7 +53,9 @@ function poolAnswerRows(input: DashboardInput): RenderedMessage[] {
  *  row's `waiting_for`, which is its progress words). */
 function blockerTargets(m: RenderedMessage, subs: readonly SubCardItem[] | undefined): string[] {
   const rows = m.subCard ? m.subCard.waiting_on : m.card?.waitingOn;
-  if (rows?.length) return [...rows];
+  // A row that names Joe ("Joe's approval", "you to merge") is a wait on him, whatever else it lists: the card is his to read,
+  // never the quiet waiting kind that no one is asked to look at.
+  if (rows?.length) return rows.some((r) => WAITS_ON_JOE_RE.test(r)) ? [] : [...rows];
   const behind = m.subCard?.sub_id ? subs?.find((s) => s.id === m.subCard!.sub_id && (s.kind === "queued" || s.kind === "waiting")) : undefined;
   // Its progress words are "waiting for <sub>" or "waiting for the writer before it"; the
   // label already says "Waiting on", so keep only what it waits on.
@@ -168,23 +173,32 @@ function finishRowsText(card: SubCardEntry): string {
 /** The daemon's word for a test run that went red (facts/judge.rs). */
 const TEST_RED = "failed";
 
-/** A finish whose facts show trouble: a merge that did not land, uncommitted files or a red test run.
- *  Any other finish is the sub saying it is done; the main chat tells Joe what matters. */
-export function finishNeedsJoe(card: SubCardEntry): boolean {
+/** A finish whose facts show trouble: a merge that did not land, uncommitted files or a red test run. */
+function finishFactsTrouble(card: SubCardEntry): boolean {
   const run = card.facts?.test;
   return card.facts?.merged === false || (card.facts?.uncommitted ?? 0) > 0 || (!!run && run.state === TEST_RED);
 }
+
+/** A finish that needs Joe: its facts show trouble, or it lists work it did not do. A sub that says part of the job is
+ *  undone is not done, whatever its facts say (the release gate that left its push undone was a clean line in History).
+ *  Any other finish is the sub saying it is done; the main chat tells Joe what matters. */
+export function finishNeedsJoe(card: SubCardEntry): boolean {
+  return finishFactsTrouble(card) || !!card.not_done?.length;
+}
+
+/** A finish whose only trouble is in its facts (it listed nothing) is a row for this long after it was written. */
+const FACTS_ONLY_WINDOW_MS = 3 * 24 * 3_600_000;
 
 /** The reason a clean finish's row sits in History. */
 export const FINISH_CLEAN = "Finished";
 
 /** A sub's card the Feed has no row for yet, as that row: its `do_this` (something only Joe can do) and
  *  `correction` stand until Joe dismisses them. A finish that names a move of Joe's or work left undone is
- *  a Feed row only when its facts show trouble (`finishNeedsJoe`), and then also stands until he dismisses it
- *  (except a "not done" list that a newer finish of the same sub replaced); a clean one is a row of History
+ *  a Feed row when its facts show trouble or it lists work left undone (`finishNeedsJoe`), and then also stands until he
+ *  dismisses it (except a list that a newer finish of the same sub replaced); one that only names a move of his, with clean facts, is a row of History
  *  (`FINISH_CLEAN`), read from the start, so the cards an older build stored with no mark are not unread.
  *  A finish that answers a question is the answer row instead (answers-model.ts). Null for any other card. */
-function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[]): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared" | "steps"> | null {
+function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[], now: number): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared" | "steps" | "needsJoe"> | null {
   const card = m.subCard;
   if (!card || m.kind !== "message" || m.failed || m.retracted) return null;
   const verdict = card.verdict;
@@ -192,15 +206,46 @@ function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessag
   if (card.kind === "correction") return { kind: "other", tone: "border", verdict, text: card.text, cleared: null };
   if (card.kind !== "finish" || card.question?.trim()) return null;
   const move = !!card.your_move?.length;
-  if (!move && !card.not_done?.length) return null;
   const clean = !finishNeedsJoe(card);
+  // A finish with trouble in its facts is a row even when the sub listed nothing: a merge that did not land, a red run and
+  // uncommitted files are Joe's whatever the sub's words say.
+  // The window keeps every old card of a log (hundreds, each with facts) from coming up unread the day this rule lands.
+  if (!move && (clean || (!card.not_done?.length && now - card.ts > FACTS_ONLY_WINDOW_MS))) return null;
   // A newer finish of the same sub speaks for its state, so the older one never stays a card beside it (a red finish that
   // a later clean one answered sat in the Feed for good). Its checklist of Joe's moves goes with it.
   const replaced = msgs.some((n, j) => j > i && n.kind === "message" && !n.retracted && n.subCard?.kind === "finish" && n.subCard.sub_id === card.sub_id);
   // A clean finish is History's: its own words stay readable there, but nothing waits on Joe.
   if (clean) return { kind: "other", tone: "border", verdict, text: finishRowsText(card), cleared: FINISH_CLEAN };
   // Two or more things named for Joe to do are a checklist; one is the card's own business.
-  return { kind: move ? "do_this" : "other", tone: move ? "warning" : "border", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null, ...(move ? stepsField("", card.your_move) : {}) };
+  return { kind: move ? "do_this" : "other", tone: move ? "warning" : "border", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null, needsJoe: true, ...(move ? stepsField("", card.your_move) : {}) };
+}
+
+/** A stop settles this long before it is a card: a turn that ends and a next one that starts reads `stopped` for a moment. */
+export const STOPPED_SETTLE_MS = 60_000;
+/** A sub idle longer than this without a finish is old business, not news: the instance list keeps such rows for good. */
+export const STOPPED_WINDOW_MS = 24 * 3_600_000;
+
+/** A sub whose turn ended with no finish and no word (an API or network error kills a first turn that way, and the
+ *  release gate sat like that unseen): nothing else puts it in the Feed, and it never reaches the Plan card's Done tab.
+ *  It is a blocker on Joe until the sub runs again, finishes or he dismisses it. One that spoke after it stopped (its own
+ *  blocker, answer, do_this or correction) already has a row, and one the list cannot date is left alone. */
+function stoppedSubRows(input: DashboardInput): FeedCandidate[] {
+  const now = input.now ?? Date.now();
+  const cards = [...(input.subCards ?? []), ...input.messages.flatMap((m) => (m.subCard ? [m.subCard] : []))];
+  const out: FeedCandidate[] = [];
+  for (const s of input.subs ?? []) {
+    const since = s.idleSince;
+    if (s.kind !== "stopped" || s.closing || !since || now - since < STOPPED_SETTLE_MS || now - since > STOPPED_WINDOW_MS) continue;
+    const spoke = cards.some((c) => c.sub_id === s.id && !c.retracted && c.kind !== "finish" && c.kind !== "all_finished" && c.ts >= since - SUB_MOVED_ON_MS);
+    if (spoke) continue;
+    out.push({
+      key: `stopped:${s.id}@${since}`, kind: "blocker", tone: "danger", verdict: "Stopped without finishing",
+      text: `${s.name} ended its turn with no finish and no word. A network or API error does this. Open it and ask it to carry on, or close it.`,
+      at: since, order: input.messages.length, turn: null, writer: { id: s.id, name: s.name, own: false }, live: false, contextKey: null,
+      cleared: null,
+    });
+  }
+  return out;
 }
 
 /** The checklist fields of a message that names steps for Joe (topic-clearing.ts), nothing when it names fewer than two. */
@@ -387,7 +432,12 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
         cands.push({ ...base(m, i, key), kind: "preview", tone: "primary", verdict, text, previewSlug: previewSlugOf(m)!, cleared: i < newestPreview ? "Replaced" : null });
       } else if (FEED_REPORT_KINDS.has(k) && reportClosed(msgs, i)) {
         const cleared = i < touch ? "You replied" : i < newestReport ? "Replaced" : restatesPlan(m, input) ? FINISH_CLEAN : null;
-        cands.push({ ...base(m, i, key), kind: k === "report" ? "report" : "other", tone: k === "report" ? "success" : "border", verdict, text, cleared });
+        // A report that lists a move of Joe's or work left undone brings back a topic he closed; a plain one is news.
+        const open = m.card ? openCounts(m.card) : null;
+        cands.push({
+          ...base(m, i, key), kind: k === "report" ? "report" : "other", tone: k === "report" ? "success" : "border", verdict, text, cleared,
+          ...(open && open.yours + open.notDone > 0 ? { needsJoe: true } : {}),
+        });
       }
     } else if (m.subCard?.kind === "blocker" && m.kind === "message" && !m.failed && !m.retracted && !isGoodNews(m.subCard)) {
       const elsewhere = blockerTargets(m, input.subs).length > 0;
@@ -404,7 +454,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
         cleared: subBlockerLive(input, i) ? null : "Resolved", staysCleared: !m.subCard.waiting_on?.length,
       });
     } else {
-      const note = subNoteRow(m, i, msgs);
+      const note = subNoteRow(m, i, msgs, input.now ?? Date.now());
       if (note) {
         cands.push({
           ...base(m, i, key), ...note, turn: null,
@@ -414,6 +464,8 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
       }
     }
   });
+
+  cands.push(...stoppedSubRows(input));
 
   const drafts = draftRows(input);
   if (drafts) {

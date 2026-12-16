@@ -119,7 +119,7 @@ describe("a sub's newer finish replaces its older one", () => {
     const c = chat();
     c.sub(finishCard("red", "sub-a", "job-a", { your_move: ["Resolve the conflict"], facts: { merged: false } }));
     expect(c.cands().find((x) => x.key === "red").cleared).toBeNull();
-    c.sub(finishCard("clean", "sub-a", "job-a", { verdict: "Landed", facts: { merged: true, uncommitted: 0 }, not_done: ["x"] }));
+    c.sub(finishCard("clean", "sub-a", "job-a", { verdict: "Landed", facts: { merged: true, uncommitted: 0 }, your_move: ["x"] }));
     expect(c.cands().find((x) => x.key === "red").cleared).toBe("Replaced");
     const { feed, history } = c.topics(NO_MARKS);
     expect(feed.flatMap((x) => x.members.map((m) => m.key))).not.toContain("red");

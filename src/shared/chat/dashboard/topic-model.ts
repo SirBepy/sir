@@ -104,8 +104,8 @@ const ASKING_KINDS: ReadonlySet<FeedKind> = new Set(["blocker", "do_this", "draf
 const isWaiting = (c: Pick<TopicCandidate, "kind" | "tone">): boolean => c.kind === "blocker" && c.tone === "border";
 
 /** A row that waits for Joe: it brings a gone topic back and fades never. */
-export function asksJoe(c: Pick<TopicCandidate, "kind" | "tone" | "asks">): boolean {
-  return c.asks === true || (ASKING_KINDS.has(c.kind) && !isWaiting(c));
+export function asksJoe(c: Pick<TopicCandidate, "kind" | "tone" | "asks" | "needsJoe">): boolean {
+  return c.asks === true || c.needsJoe === true || (ASKING_KINDS.has(c.kind) && !isWaiting(c));
 }
 
 /** A row a muted topic still shows: a question or a blocker (Joe, 2026-12-11). An only-you-can-do

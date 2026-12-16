@@ -55,6 +55,9 @@ export interface SubCardItem {
   pausedByYou?: boolean;
   /** The ids of the subs a queued or waiting sub waits for. Absent when it waits for no sub. */
   waitsOn?: string[];
+  /** Epoch ms the sub went idle without finishing (`stopped` only; its row's state clock), null when nothing dates it. The
+   *  Feed lets a stop settle for a minute before it is a card, so a turn that ends and starts again never flashes one. */
+  idleSince?: number | null;
   /** Every step of the sub's own plan, whatever its state, so a finished chat on the Plan card can
    *  still open its steps. */
   steps?: { text: string; status: string }[] | null;

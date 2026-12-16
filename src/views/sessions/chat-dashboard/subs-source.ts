@@ -33,6 +33,7 @@ export function collectSubItems(
       startedAt: sub.startedAt,
       finishedAt: sub.kind === "finished" ? finished : null,
       hover: sub.hover,
+      ...(sub.kind === "stopped" ? { idleSince: Number.isNaN(flip) ? null : flip } : {}),
       steps: inst?.progress?.plan?.map((st) => ({ text: st.text, status: st.status })) ?? null,
       ...(inst?.frozen && !inst.auto_frozen ? { pausedByYou: true } : {}),
       ...(sub.waitsOn ? { waitsOn: sub.waitsOn } : {}),

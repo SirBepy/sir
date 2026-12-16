@@ -43,22 +43,22 @@ const liveKeys = (f) => (f ? drawnState(f).live.flatMap((x) => x.memberKeys ?? [
 const historyOf = (f, id) => (f ? drawnState(f).hidden.find((x) => (x.memberKeys ?? [x.key]).includes(id)) : undefined);
 
 describe("a sub's clean finish in the Feed", () => {
-  it("is no unread row when it names a move of Joe's or work left undone, only a History line", () => {
+  it("is no unread row when it only names a move of Joe's, a History line; work left undone is a live row (chat-dashboard-feed-needs-joe.test.mjs)", () => {
     const moves = card("f1", { your_move: ["Open the app and look"] });
-    const undone = card("f2", { not_done: ["The phone check"] });
-    const f = feedWith([moves, undone]);
+    const f = feedWith([moves]);
     expect(liveKeys(f)).toEqual([]);
-    for (const c of [moves, undone]) expect(historyOf(f, c.id)?.reason).toBe(FINISH_CLEAN);
+    expect(historyOf(f, moves.id)?.reason).toBe(FINISH_CLEAN);
+    expect(liveKeys(feedWith([card("f2", { not_done: ["The phone check"] })]))).toEqual(["f2"]);
   });
 
-  it("reads the stored shape from before facts existed as clean, so an old card never comes up unread", () => {
-    const old = card("old", { your_move: ["Say who gets it"], not_done: ["Tests"] });
+  it("reads the stored shape from before facts existed as clean, so an old move-only card never comes up unread", () => {
+    const old = card("old", { your_move: ["Say who gets it"] });
     expect("facts" in old).toBe(false);
     const f = feedWith([old]);
     expect(liveKeys(f)).toEqual([]);
     expect(historyOf(f, "old")?.reason).toBe(FINISH_CLEAN);
     // A card the daemon stored with its facts null (a sub on another machine, no git) is the same.
-    expect(liveKeys(feedWith([card("nul", { not_done: ["x"], facts: null })]))).toEqual([]);
+    expect(liveKeys(feedWith([card("nul", { your_move: ["x"], facts: null })]))).toEqual([]);
   });
 
   it("stays a live row when its merge did not land or files were left uncommitted", () => {
@@ -68,12 +68,13 @@ describe("a sub's clean finish in the Feed", () => {
     expect(liveKeys(f).sort()).toEqual(["m", "u"]);
     expect(finishNeedsJoe(refused)).toBe(true);
     expect(finishNeedsJoe(card("ok", { facts: { merged: true, uncommitted: 0 } }))).toBe(false);
+    expect(finishNeedsJoe(card("left", { not_done: ["Push"], facts: { merged: true, uncommitted: 0 } }))).toBe(true);
   });
 
   it("stays a live row when its test run was red, and clean when it passed", () => {
     // The daemon's words for a test run (facts/judge.rs).
     const red = card("t", { not_done: ["Fix the tests"], facts: { test: { state: "failed" } } });
-    const green = card("p", { not_done: ["Look"], facts: { test: { state: "passed" } } });
+    const green = card("p", { your_move: ["Look"], facts: { test: { state: "passed" } } });
     expect(liveKeys(feedWith([red, green]))).toEqual(["t"]);
   });
 

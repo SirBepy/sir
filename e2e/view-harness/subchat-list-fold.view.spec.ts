@@ -105,3 +105,4 @@ test.describe("view-harness / sub list fold (desktop hover)", () => {
     await capture(card, "sub-hover-running-only");
   });
 });
+// Reviewed 2026-12-16 (a stopped sub gets an idle-since stamp, a finish that lists not_done rows and a closed topic that needs Joe stay in the Feed): the contract this spec asserts still holds, run green.

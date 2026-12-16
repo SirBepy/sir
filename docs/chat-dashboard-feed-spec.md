@@ -51,9 +51,10 @@ Content:
 | a sub's blocker waiting on Joe | red, then grey, dimmed below a dismissed row until pointed at or opened, and labelled "Resolved" | never: `subBlockerLive` only turns it grey, Joe dismisses it (2026-12-04) |
 | do_this | amber | Joe writes to the chat |
 | a sub's do_this or correction | amber, or grey for a correction | Joe dismisses it, and only he: a sub's word never leaves unseen |
-| a sub's finish with a your_move row, but only when its facts show trouble (`finishNeedsJoe`: merge not landed, red test run, uncommitted files) | amber | Joe dismisses it, and only he |
-| a sub's finish with only not_done rows, same condition | grey | Joe dismisses it, or a newer finish of the same sub replaces it |
-| a sub's clean finish (no trouble in its facts, or no facts: a card stored by an older build) | History only, reason "Finished", never a Feed row (2026-12-15, Joe after the overnight run: a card per finished sub) | nothing waits on Joe: the main chat reports what matters in one message |
+| a sub's finish with a your_move row, when it also lists not_done rows or its facts show trouble (`finishNeedsJoe`: any not_done row, merge not landed, red test run, uncommitted files) | amber | Joe dismisses it, and only he |
+| a sub's finish with only not_done rows, or trouble in its facts and no rows (2026-12-16: a finish that said what was left undone went to History and Joe never saw it) | grey, never fades (`needsJoe`), reopens a topic Joe closed | Joe dismisses it, or a newer finish of the same sub replaces it |
+| a sub that sits idle with no finish for a minute (`stoppedSubRows`: an API or network error ended its turn), up to a day old | red "Stopped without finishing", key `stopped:<sub>@<since>` | Joe dismisses it, the sub finishes or posts a blocker, or it starts again |
+| a sub's clean finish (no not_done row, no trouble in its facts, or no facts: a card stored by an older build) | History only, reason "Finished", never a Feed row (2026-12-15, Joe after the overnight run: a card per finished sub) | nothing waits on Joe: the main chat reports what matters in one message |
 | write_draft | blue, Open to edit | the draft is copied, posted, dropped, archived or deleted |
 | artifact with a preview slug | blue, miniature | Joe opens it, or a newer preview row lands |
 | report, call, discovery, correction, other artifacts, once their turn closed | green for a report, otherwise grey | Joe writes after it, or a newer one lands |

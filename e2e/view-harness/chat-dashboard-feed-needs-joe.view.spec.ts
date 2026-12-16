@@ -1,0 +1,76 @@
+// asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-model.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// Joe, 2026-12-16: an important item "was already in the history, but I never even saw it in the feed". A finish that lists
+// work left undone and a sub that died without finishing (an API error ended its first turn) are Feed cards that wait on him;
+// a finish that only names a move of his, with clean facts, stays a History line.
+
+const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+const T = Date.parse("2026-12-16T09:00:00Z");
+
+const card = (id: string, ts: number, kind: string, over: Record<string, unknown>) => ({
+  id, ts, parent_id: "main", kind, sub_id: `sub-${id}`, sub_name: `Job ${id}`, round: 1, tone: null, points: [],
+  done: [], not_done: [], waiting_on: [], your_move: [], facts: null, sum: null, set_key: null, ...over,
+});
+const HISTORY = [{ type: "user_message", content: [{ type: "text", text: "run the release gate" }], timestamp: T / 1000 }];
+
+function fixtures() {
+  const idleSince = new Date(Date.now() - 10 * 60_000).toISOString();
+  const dead = sessionInstance({
+    session_id: "gate", name: "release-gate-dec16b", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc", subchat_of: "main",
+    busy: false, progress: { plan: null, state_since: idleSince },
+  });
+  const cards = [
+    card("left", T + 1000, "finish", {
+      verdict: "Gate passed, push left", text: "All checks are green.", not_done: ["Push to origin: the network was down"], facts: { merged: true, uncommitted: 0 },
+    }),
+    card("look", T + 2000, "finish", { verdict: "Split done, committed", text: "Done.", your_move: ["Look at it"], facts: { merged: true, uncommitted: 0 } }),
+  ];
+  return { dead, cards };
+}
+
+const invokeFor = (dead: ReturnType<typeof sessionInstance>, cards: unknown[]) => ({
+  ...SESSIONS_BASE_INVOKE,
+  list_instances: [MAIN, dead], get_active_sessions: [MAIN, dead], list_subchats_on: ["main"],
+  list_subchat_cards: cards,
+  load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+  load_dashboard_digest: { events: [], continues_from: null },
+});
+
+const verdicts = (page: Page) => page.locator("#session-pane .cdash-feed .fd-list .fd-row .fd-verdict");
+
+test.describe("Feed shows what needs Joe", () => {
+  test("a finish with work left and a dead sub are cards, a move-only clean finish is History", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const { dead, cards } = fixtures();
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invokeFor(dead, cards) });
+    await installFeedMarks(page);
+    await page.locator('#sessions-list li[data-session-id="main"]').first().click();
+    await expect(verdicts(page)).toHaveCount(2);
+    expect((await verdicts(page).allTextContents()).sort()).toEqual(["Gate passed, push left", "Stopped without finishing"]);
+    const rows = page.locator("#session-pane .cdash-feed .fd-list .fd-row");
+    const deadRow = rows.filter({ hasText: "Stopped without finishing" });
+    await expect(deadRow).toHaveAttribute("data-tone", "danger");
+    await expect(deadRow).toHaveAttribute("data-topic-kind", "stuck");
+    await expect(rows.filter({ hasText: "Gate passed, push left" })).toContainText("Push to origin");
+    await capture(page.locator("#session-pane .cdash-feed"), "feed-needs-joe-desktop");
+    await page.locator('#session-pane .cdash-feed .fd-tab[data-tab="history"]').click();
+    await expect(page.locator("#session-pane .cdash-feed .fd-hl")).toHaveCount(1);
+    await expect(page.locator("#session-pane .cdash-feed .fd-hl")).toContainText("Split done");
+  });
+});
+
+test.describe("Feed shows what needs Joe on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("the same two cards stand on the Needs you page", async ({ page }) => {
+    const { dead, cards } = fixtures();
+    await mountViewPhone(page, { view: "sessions", invoke: { ...invokeFor(dead, cards), answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {} } } });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await expect(verdicts(page)).toHaveCount(2);
+    expect((await verdicts(page).allTextContents()).sort()).toEqual(["Gate passed, push left", "Stopped without finishing"]);
+    await capture(page.locator("#session-pane"), "feed-needs-joe-phone");
+  });
+});

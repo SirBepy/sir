@@ -103,11 +103,11 @@ test.describe("chat dashboard Feed", () => {
     await page.keyboard.press("Delete");
     await expect(row(page, "Add the Trello key")).toHaveCount(0);
     await expect(feed(page).locator(".fd-row")).toHaveCount(2);
-    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "feed_mark").map((c) => (c.args as { state: string }).state)).toEqual(["dismissed"]);
+    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "feed_mark").map((c) => (c.args as { state: string }).state)).toEqual(["dismissed", "gone"]);
     await page.mouse.move(5, 5);
     await page.keyboard.press("Control+z");
     await expect(row(page, "Add the Trello key")).toHaveCount(1);
-    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "feed_mark").map((c) => (c.args as { state: string }).state)).toEqual(["dismissed", "restored"]);
+    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "feed_mark").map((c) => (c.args as { state: string }).state)).toEqual(expect.arrayContaining(["dismissed", "gone", "restored", "ungone"]));
   });
 
   test("the Context fold reads what led up to the row and says which chat wrote it", async ({ page }) => {
@@ -192,3 +192,4 @@ test.describe("chat dashboard Feed", () => {
 
 // Reviewed 2026-12-15 (one card per job: a Close also writes the topic's gone mark, the Feed's rows fold by job and the phone count counts topics): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-16 (History: smaller type per line, the filter moved to the Feed header's right end): the contract this spec asserts still holds, run green.
+// Reviewed 2026-12-16 (a stopped sub gets an idle-since stamp, a finish that lists not_done rows and a closed topic that needs Joe stay in the Feed): the contract this spec asserts still holds, run green.

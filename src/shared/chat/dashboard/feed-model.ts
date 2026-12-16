@@ -73,6 +73,9 @@ export interface FeedCandidate {
   topicKind?: TopicKind;
   /** Only a reminder (reminder-model.ts): the daemon's id for it, which Done and Snooze take. The card draws those two buttons. */
   reminder?: ReminderRef;
+  /** The row names work left undone, a refused merge, a red run or a move of Joe's, though its kind is not one that asks him (a
+   *  finish, a report): it brings a topic Joe closed back, and its card never fades. Every other row is told from its kind. */
+  needsJoe?: boolean;
 }
 
 /** The daemon's reminder a card stands for (`remind_me`, daemon/reminders/). */

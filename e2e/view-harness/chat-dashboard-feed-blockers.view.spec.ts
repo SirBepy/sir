@@ -301,8 +301,8 @@ test.describe("chat dashboard Feed blockers", () => {
     const cards = [
       real,
       card("clean", T + 2000, "finish", { verdict: "Built, committed", text: "Nothing left over." }),
-      // Names work left, but nothing is wrong: History's, never a Feed row.
-      card("tidy", T + 2500, "finish", { verdict: "Split done, committed", text: "Done.", not_done: ["The phone check"], your_move: ["Look at it"] }),
+      // Names only a move of Joe's, and nothing is wrong: History's, never a Feed row (a "not done" list is a Feed row, chat-dashboard-feed-needs-joe.view.spec.ts).
+      card("tidy", T + 2500, "finish", { verdict: "Split done, committed", text: "Done.", your_move: ["Look at it"] }),
       card("later", T + 3000, "do_this", { verdict: "Set the BIOS wake time", text: "Set the RTC alarm to 12:00.", copy: "12:00:00" }),
       card("fix", T + 4000, "correction", { verdict: "The ticket was not filed", text: "pc-1951 was NOT filed.", was: "pc-1951 is filed" }),
     ];
