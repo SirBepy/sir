@@ -2145,6 +2145,15 @@ const V171 = "0.2.171";
     await page.waitForTimeout(600);
     await shoot(page, page.locator("#session-pane .cdash-feed"), V171, "feed-history-filter", 24);
   });
+
+  test("0.2.172 a Feed card has Reply and Close", async ({ page }) => {
+    await feedShots(page);
+    const row = page.locator('#session-pane .cdash-feed .fd-row[data-kind="report"]');
+    await row.hover();
+    await page.waitForTimeout(500);
+    await expect(row.locator(".fd-acts")).toBeVisible();
+    await shoot(page, page.locator("#session-pane .cdash-feed .fd-list"), "0.2.172", "feed-reply-close", 40);
+  });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 

@@ -13,6 +13,7 @@
 // not a commit: group related changes into one card and list them in `details`
 // (one plain sentence each), which is what opens when the card is clicked.
 
+import feedReplyClose from "./img/0.2.172/feed-reply-close.png";
 import feedCards from "./img/0.2.171/feed-cards.png";
 import feedChart from "./img/0.2.171/feed-chart.png";
 import feedMenu from "./img/0.2.171/feed-menu.png";
@@ -132,6 +133,128 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.172",
+    date: "2026-12-16",
+    items: [
+      {
+        icon: "ph-cards",
+        title: "One Feed card per job",
+        caption: "Updates fold into the card of their job, and a Close stays closed.",
+        details: [
+          {
+            text: "Sub finishes and the chat's report for one ticket now fold into a single card.",
+            more: "A newer finish replaces an older one, so a ticket that went through three subs is one card instead of three.",
+          },
+          "Close on a card stays closed: it does not come back on the next load or when you switch project.",
+          "A report that only repeats what the Plan card already says goes straight to History.",
+          "A sub's clean finish is a History line, never an unread card. Only a finish that needs you stays in the Feed.",
+          "Hover a sub's icon on the Plan card or a Feed card to see its name, model, state and what kind of job it is.",
+          "A Plan line that gaming mode paused shows a pause mark where its age was, so it no longer reads like a queued line.",
+        ],
+      },
+      {
+        icon: "ph-arrow-bend-up-left",
+        title: "Reply, Close and Clear in the Feed",
+        caption: "Reply and Close are back on the card, R replies, and a day clears in one press.",
+        details: [
+          {
+            text: "Every Feed card has Reply and Close buttons again.",
+            more: "On a PC they appear where the time was when you point at the card. On the phone they are always there.",
+            image: feedReplyClose,
+            alt: "A Feed card pointed at, with a reply arrow and a close cross where its time was",
+          },
+          "Press R over a card, or with it focused, to reply to it.",
+          "Each day header has a Clear that takes only the cards drawn under it, even when the header was left over from yesterday.",
+          "Swiping a card holds one action per side: Pin from the left edge, Dismiss from the right.",
+          "A press on a card that is still sliding back picks it up where it is, instead of jumping to your finger.",
+          "On the phone, tapping or focusing a card can no longer scroll History out of place.",
+        ],
+      },
+      {
+        icon: "ph-envelope-simple",
+        title: "Drafts: Ask again and the mail preview",
+        caption: "Ask Claude to rewrite a draft, and see a rodge mail as it will look.",
+        details: [
+          {
+            text: "A draft card has an Ask again button, also in its right-click menu, that opens a one-line note for Claude.",
+            more: "Write what to change, send it, and the draft is rewritten as a new version on the same card.",
+          },
+          "An opened rodge draft shows the mail as it will read: paragraphs, clickable links and addresses, quoted lines and the signature.",
+          "Pressing the mail edits it as plain text, and Escape or Save goes back to the preview.",
+          "From, To and Cc fold into one quiet line that opens to three rows, and the attached file names sit under the mail.",
+          "Save and Send sit bottom right under the mail, and Send looks and behaves like the Open button on the other cards.",
+          "Both Feeds, on a PC and on a paired machine, now show the same draft cards for a chat they share.",
+        ],
+      },
+      {
+        icon: "ph-clock-counter-clockwise",
+        title: "History is calmer",
+        caption: "Pages of ten, and no flash of old cards when you change project.",
+        details: [
+          "History shows ten lines at a time and loads the next ten as you scroll.",
+          "Switching project no longer flashes cleared cards for a moment before they disappear.",
+          "A reply that lands after you switched chat is still remembered for the chat it belonged to.",
+          "Cards you had already seen when the new Feed came in start in History, so the Feed opens with only what is new.",
+        ],
+      },
+      {
+        icon: "ph-chat-circle-dots",
+        title: "Questions and cards",
+        caption: "The first slide is back, and a question can no longer show raw HTML.",
+        details: [
+          "A question card's first slide with the general reply is back, and a one or two line reply is merged above question 1.",
+          "A question whose text carries a raw image or HTML tag is refused with the right place to put a picture, instead of showing the tag as words.",
+          "A message that is only a local image line is drawn as the picture.",
+          "A held message keeps its place and a reply strip survives a cancelled edit.",
+        ],
+      },
+      {
+        icon: "ph-caret-circle-down",
+        title: "One dropdown everywhere",
+        caption: "Settings, the project rail and the pickers share the app's own dropdown.",
+        details: [
+          {
+            text: "A boxed trigger with a list that checks and bolds the picked row. On the phone it is a bottom sheet.",
+            more: "Escape closes only the list. The list is exactly as wide as its trigger, hangs under it, and flips above only when there is no room below.",
+          },
+          "Settings, the project rail, the schedule picker's Repeat and the Turn into main chat project now use it instead of the browser's select.",
+          "What's new has a quiet version picker and opens a card's changes in a side pane beside the cards.",
+        ],
+      },
+      {
+        icon: "ph-sparkle",
+        title: "Small polish",
+        caption: "Message box motion, centred icons and a steadier dictation bar.",
+        details: [
+          "Removing an attached file narrows its chip away in its old slot, and the message box grows and shrinks smoothly with its text.",
+          "The chat sheet's status icon sits bare inside an empty message box and gets its circle when it lifts onto the box's edge.",
+          "The red Stop square on the chat sheet lines up with the elapsed time.",
+        ],
+      },
+      {
+        icon: "ph-device-mobile",
+        title: "Phone link keeps your place",
+        caption: "A session survives half an hour, and a lost one starts fresh quietly.",
+        details: [
+          "The phone link keeps a session for 30 minutes after the phone goes away, so a long hide no longer breaks the resume.",
+          "When a resume is refused the page starts fresh with no error banner and no Waiting for your PC strip.",
+          "Turning the phone link session off closes the connections already attached at once.",
+        ],
+      },
+      {
+        icon: "ph-desktop-tower",
+        title: "More than one machine",
+        caption: "No project on every platform, and chats can see an idle Mac.",
+        details: [
+          "Every install has a built-in No project row, on Windows, macOS and Linux, not only the PC that had the notes folder.",
+          "A chat can list every paired machine even when it has no chat running, and an idle online Mac shows up.",
+          "A chat can start a chat on a paired machine, and one aimed at an offline machine says it is offline.",
+          "A chat can end a chat it started on another machine.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.171",
     date: "2026-12-14",
