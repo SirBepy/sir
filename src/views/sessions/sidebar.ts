@@ -371,8 +371,26 @@ function unreadOf(s: Instance, now: number): number | undefined {
 let viewedOpen: string[] = [];
 let viewedListening = false;
 let viewedHidden = false;
+/** The router has the Chats screen hidden behind another one (the phone keeps it mounted). */
+let sessionsCovered = false;
+
+/** Chats went behind another screen, or came back. Behind one, no chat is being read: leaving marks
+ *  the chat that was open (what arrived while Joe was in it was seen), and nothing marks or beats
+ *  until Chats shows again, which then re-marks the chat on screen like a window showing again. */
+export function setSessionsCovered(covered: boolean): void {
+  if (covered === sessionsCovered) return;
+  sessionsCovered = covered;
+  if (covered) {
+    if (document.visibilityState !== "hidden" && !viewedHidden) for (const id of viewedOpen) markViewed(id, Date.now(), true);
+    stopViewedHeartbeat();
+    return;
+  }
+  viewedHidden = true;
+  if (sidebarListEl?.isConnected) noteViewedChat();
+}
 
 function noteViewedChat(): void {
+  if (sessionsCovered) return;
   if (!viewedListening) {
     viewedListening = true;
     // A mark that arrived from another device (or the daemon's own clock) redraws the heads.

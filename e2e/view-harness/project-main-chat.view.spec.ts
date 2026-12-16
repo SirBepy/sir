@@ -204,3 +204,4 @@ test.describe("view-harness / the stack lists one main head per project", () => 
 // Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.
 
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
+// pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.

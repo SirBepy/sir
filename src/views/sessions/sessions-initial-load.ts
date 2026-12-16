@@ -91,40 +91,52 @@ export async function initialLoadAndRestore(pane: HTMLElement, listEl: HTMLEleme
   // exception here would leave the sidebar frozen on this first snapshot.
   // Restore is best-effort.
   try {
-    // If a new chat was queued (e.g. project-detail "+"), launch it now. Takes
-    // precedence over history-resume / last-selected restore.
-    const pendingNew = consumePendingNewChat();
-    // A queued new chat already shows its project's dashboard in the draft, so
-    // the dashboard request is dropped rather than winning and swallowing the
-    // launch (it is still consumed so it cannot resurface on a later mount).
-    const queuedDashboard = consumePendingDashboard();
-    const pendingDashboard = pendingNew ? null : queuedDashboard;
-    if (pendingDashboard) {
-      await openDashboardPage(pendingDashboard.cwd, pendingDashboard.projectId);
-    } else if (pendingNew) {
-      const { project, config } = pendingNew;
-      await launchNewSession(pane, project, config);
-      updateThinkingBar();
-    } else {
-      const sid = consumePendingHistoryResume();
-      if (sid && state.sessions.find(s => s.session_id === sid)) {
-        await selectSession(sid, pane);
+    // A queued open owns the pane; the last-viewed restore is for a plain mount.
+    if (!(await openQueued(pane)) && !state.pendingNewSession && !state.selectedId && !isRemote()) {
+      // Restore the last-viewed session across reloads. Skipped when a pending
+      // draft was just restored (it owns the active pane) or when history-resume
+      // already picked one above. Desktop-only: on the remote/phone client a
+      // refresh must land on the chat list, not jump back into the last-open
+      // chat's detail pane (mobile is single-pane; this restore exists for
+      // desktop's split-pane layout).
+      const lastId = loadLastSelectedSession();
+      if (lastId && state.sessions.find(s => s.session_id === lastId)) {
+        await selectSession(lastId, pane);
         updateThinkingBar();
-      } else if (!state.pendingNewSession && !state.selectedId && !isRemote()) {
-        // Restore the last-viewed session across reloads. Skipped when a pending
-        // draft was just restored (it owns the active pane) or when history-resume
-        // already picked one above. Desktop-only: on the remote/phone client a
-        // refresh must land on the chat list, not jump back into the last-open
-        // chat's detail pane (mobile is single-pane; this restore exists for
-        // desktop's split-pane layout).
-        const lastId = loadLastSelectedSession();
-        if (lastId && state.sessions.find(s => s.session_id === lastId)) {
-          await selectSession(lastId, pane);
-          updateThinkingBar();
-        }
       }
     }
   } catch (err) {
     console.error("[sessions] restore-selection failed; continuing mount", err);
   }
+}
+
+/** Opens what another screen queued for Chats (a new chat, a project dashboard, a chat to resume).
+ *  A mount runs it after its first load; a kept Chats screen runs it when it is shown again, since
+ *  no mount happens then. True when a queued open took the pane. */
+export async function openQueued(pane: HTMLElement): Promise<boolean> {
+  // If a new chat was queued (e.g. project-detail "+"), launch it now. Takes
+  // precedence over history-resume / last-selected restore.
+  const pendingNew = consumePendingNewChat();
+  // A queued new chat already shows its project's dashboard in the draft, so
+  // the dashboard request is dropped rather than winning and swallowing the
+  // launch (it is still consumed so it cannot resurface on a later mount).
+  const queuedDashboard = consumePendingDashboard();
+  const pendingDashboard = pendingNew ? null : queuedDashboard;
+  if (pendingDashboard) {
+    await openDashboardPage(pendingDashboard.cwd, pendingDashboard.projectId);
+    return true;
+  }
+  if (pendingNew) {
+    const { project, config } = pendingNew;
+    await launchNewSession(pane, project, config);
+    updateThinkingBar();
+    return true;
+  }
+  const sid = consumePendingHistoryResume();
+  if (sid && state.sessions.find(s => s.session_id === sid)) {
+    await selectSession(sid, pane);
+    updateThinkingBar();
+    return true;
+  }
+  return false;
 }

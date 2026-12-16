@@ -64,7 +64,10 @@ import {
   wireStaticListeners,
   wireDocumentListeners,
 } from "./sessions-dom-wiring";
-import { armSetupStallTimer, disarmSetupStallTimer, initialLoadAndRestore } from "./sessions-initial-load";
+import { armSetupStallTimer, disarmSetupStallTimer, initialLoadAndRestore, openQueued } from "./sessions-initial-load";
+import { onViewVisibility } from "../../shared/view-visibility";
+import { setSessionsCovered } from "./sidebar";
+import { noteListMounted } from "./sidebar-anim";
 import { setInstancesPollTimer, setChatHeartbeatDispose, teardownState } from "./sessions-teardown";
 import { leaveDashboardPage } from "./project-dashboard/dashboard-page";
 import { startChromeWatchdog } from "./chrome-watchdog";
@@ -110,6 +113,7 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   // task, so nothing paints in between.
   render(nothing, root);
   render(template(), root);
+  noteListMounted();
 
   const view = root.querySelector<HTMLElement>(".view-sessions");
   const listEl = root.querySelector<HTMLElement>("#sessions-list");
@@ -122,6 +126,15 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   }
 
   setPaneRef(pane);
+  // On the phone this screen stays mounted when Joe goes to another one, so a later visit is no
+  // mount: it hears the router hide and show it. Hidden, no chat is being read; shown again, what
+  // another screen queued for Chats (a chat to open, a new chat) opens now. Before the first load
+  // has finished only the "covered" flag follows, because that load consumes the queue itself.
+  let mountDone = false;
+  const disposeVisibility = onViewVisibility(root, (visible) => {
+    setSessionsCovered(!visible);
+    if (visible && mountDone) void openQueued(pane).catch((err) => console.error("[sessions] queued open failed", err));
+  });
   let previewController = wirePreviewPanel(root, pane);
   initThinkingBar(pane);
   const teardownMobileKeyboard = initMobileKeyboard(view);
@@ -249,8 +262,11 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
 
   const teardownDocumentListeners = wireDocumentListeners(pane, listEl, myMount);
   const teardownChromeWatchdog = startChromeWatchdog(view, pane);
+  mountDone = true;
 
   return () => {
+    disposeVisibility();
+    setSessionsCovered(false);
     teardownChromeWatchdog();
     leaveDashboardPage(false);
     teardownDocumentListeners();

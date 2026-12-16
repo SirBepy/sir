@@ -60,3 +60,4 @@ test("a failed list_instances on the phone keeps the cached list instead of blan
   await expect(page.locator('#sessions-list li[data-session-id="s-cached"]')).toBeVisible();
 });
 // Re-run 2026-12-15 after the pc-1987 Feed fixes (rail close, marks revert, head signature, picks clamp): passes.
+// pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.

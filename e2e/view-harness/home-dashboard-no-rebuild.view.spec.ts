@@ -303,3 +303,4 @@ test("a widget redrawn for a changed column width has its new body watched by th
   expect(unwatched.unwatched).toBe(0);
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
+// pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.

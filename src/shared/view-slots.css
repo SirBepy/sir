@@ -1,0 +1,27 @@
+/* The router mounts every screen into its own slot (router.ts). A shown slot has no box of its
+   own, so the screen lays out in #app exactly as it did when it was #app's direct child. */
+.view-slot {
+  display: contents;
+}
+
+/* A kept screen that is not on show, and a new one still waiting for its first paint. It keeps
+   a full-size box (not display:none) so its scroll positions, sizes and observers stay as they
+   were, and it is out of flow so it takes no room beside the screen on show. */
+.view-slot[data-hidden] {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* A screen nobody sees has no animation to run: skeleton shimmers, head pulses and ring
+   sweeps would keep the compositor busy for nothing. */
+.view-slot[data-hidden],
+.view-slot[data-hidden] *,
+.view-slot[data-hidden] *::before,
+.view-slot[data-hidden] *::after {
+  animation-play-state: paused !important;
+}

@@ -241,3 +241,4 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
 // Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
 // Checked 2026-12-15 (selectHtml now emits cc-select): nothing this spec asserts changed.
 // Rechecked 2026-12-15 (settings selects became cc-select): this contract is unchanged, and it passes.
+// pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.

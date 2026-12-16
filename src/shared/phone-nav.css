@@ -79,10 +79,10 @@ body[data-phone-nav="on"] .sessions-layout:has(> .chat-heads > .chat-heads-list:
   padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 /* Dashboard and Settings scroll above the bar instead of under it. */
-#app > .view:not(.view-sessions) {
+#app > .view-slot > .view:not(.view-sessions) {
   transition: padding-bottom 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-body[data-phone-nav="on"] #app > .view:not(.view-sessions) {
+body[data-phone-nav="on"] #app > .view-slot > .view:not(.view-sessions) {
   padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -92,5 +92,5 @@ body[data-phone-nav="on"] #app > .view:not(.view-sessions) {
   .heads-bar-btn { transition: none; }
   .heads-bar-btn:active { transform: none; }
   .heads-bar-btn.is-recording i { animation: none; }
-  #app > .view:not(.view-sessions) { transition: none; }
+  #app > .view-slot > .view:not(.view-sessions) { transition: none; }
 }

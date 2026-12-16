@@ -40,6 +40,8 @@ import { observeWidgetLayout, rebalanceWidgets, widgetsGridHtml } from "./widget
 import type { WidgetLayoutHandle } from "./widget-layout";
 import { failedWidgetIds } from "./widgets/load-failed";
 import { APP_NAME } from "../../shared/app-name";
+import { loadView } from "../../shared/view-cache";
+import { isViewHidden, onViewVisibility } from "../../shared/view-visibility";
 
 let refreshBusy = false;
 let lastAutoPollMs = 0;
@@ -131,6 +133,8 @@ async function maybeAutoPoll(reason: "crossover" | "focus"): Promise<void> {
 }
 
 let mountedContainer: HTMLElement | null = null;
+/** The mount's other first reads; a draw waits for them. Never rejects. */
+let startupGate: Promise<unknown> = Promise.resolve();
 
 export async function renderDashboard(root: HTMLElement): Promise<() => void> {
   render(template(), root);
@@ -138,28 +142,36 @@ export async function renderDashboard(root: HTMLElement): Promise<() => void> {
   mountedContainer = content;
   disposeDashMoreMenu = wireDashMoreMenu(root, dashMenuDeps());
 
-  try {
-    const promptState = await api.getAccountsSetupPromptState();
-    showSetupBanner = promptState.shouldShow;
-  } catch (e) {
-    console.error("[dashboard] accounts setup prompt state fetch failed", e);
-  }
-
-  if (!getHistory()) {
-    try {
-      setUsageHistory(await api.getUsageHistory());
-    } catch (e) {
-      console.error("[dashboard] initial history fetch failed", e);
+  // Shown again after another screen (the phone keeps this screen mounted): catch up in place. The
+  // first show comes with the mount, which refreshes itself below.
+  let mounted = false;
+  const disposeVisibility = onViewVisibility(root, (visible) => {
+    if (!visible || !mounted) return;
+    if (mountedContainer) {
+      tickAccountCardCountdowns(mountedContainer);
+      void fullRefresh(mountedContainer);
     }
-  }
-  // Boot skips this on the phone (it lands on Chats), so this is where it
-  // first loads there. A no-op once the window is in memory.
-  try {
-    await loadTokenHistory();
-  } catch (e) {
-    console.error("[dashboard] token history fetch failed", e);
-  }
+    void maybeAutoPoll("focus");
+  });
+
+  // Everything the first draw needs is read at once: the setup prompt, the usage history and the
+  // token history beside the accounts, usage and sign-in reads of fullRefresh. Boot skips the token
+  // history on the phone (it lands on Chats), so this is where it first loads there; a no-op once
+  // the window is in memory.
+  const startup = Promise.all([
+    api.getAccountsSetupPromptState()
+      .then((promptState) => { showSetupBanner = promptState.shouldShow; })
+      .catch((e) => console.error("[dashboard] accounts setup prompt state fetch failed", e)),
+    getHistory()
+      ? Promise.resolve()
+      : api.getUsageHistory().then(setUsageHistory).catch((e) => console.error("[dashboard] initial history fetch failed", e)),
+    loadTokenHistory().catch((e) => console.error("[dashboard] token history fetch failed", e)),
+  ]);
+  // The draws wait for these (runFullRefresh), the account reads do not: they run beside them.
+  startupGate = startup;
   if (content) await fullRefresh(content);
+  await startup;
+  mounted = true;
 
   const unlisten = api.onHistoryUpdated((h) => {
     setUsageHistory(h);
@@ -187,7 +199,8 @@ export async function renderDashboard(root: HTMLElement): Promise<() => void> {
   // Live per-second ring countdown tick (targeted DOM update, not a re-render
   // - renderShell/mountWidgets aren't torn-down-safe on a 1s timer).
   const disposeRingTick = visibleInterval(() => {
-    if (mountedContainer) tickAccountCardCountdowns(mountedContainer);
+    // A screen kept mounted behind another one has no ring anyone can see.
+    if (mountedContainer && !isViewHidden(root)) tickAccountCardCountdowns(mountedContainer);
   }, 1000);
 
   // Start AI-running poll if any instances are live right now.
@@ -198,6 +211,7 @@ export async function renderDashboard(root: HTMLElement): Promise<() => void> {
   });
 
   return () => {
+    disposeVisibility();
     try { unlisten(); } catch { /* ignore */ }
     try { unlistenInstances(); } catch { /* ignore */ }
     window.removeEventListener("refresh-dashboard-home", onRefreshEvent);
@@ -749,28 +763,59 @@ function fullRefresh(container: HTMLElement): Promise<void> {
   return entry.done;
 }
 
-async function runFullRefresh(container: HTMLElement): Promise<void> {
+/** What the dashboard reads from the daemon on every refresh, held by the view cache so a mount can draw it at once. */
+interface DashReads {
+  accounts: Account[];
+  usageMap: Record<string, UsageRecord>;
+  authStateMap: Record<string, AuthState>;
+}
+const DASH_DATA_KEY = "dashboard:reads";
+
+function readDashboard(): Promise<DashReads> {
+  return Promise.all([api.listAccounts(), api.getUsageMap(), api.getAuthStateMap()])
+    .then(([accounts, usageMap, authStateMap]) => ({ accounts, usageMap, authStateMap }));
+}
+
+function applyReads(reads: DashReads): void {
+  setCachedAccounts(reads.accounts);
+  usageMapCache = reads.usageMap;
+  authStateMapCache = reads.authStateMap;
+}
+
+function adoptSettings(): void {
   const settings = getSettings();
   const hadPersistedLayout = Array.isArray(settings.dashboardWidgets);
   dashboardWidgets = resolveDashboardWidgets(settings);
   if (!hadPersistedLayout) persistDashboardWidgets();
+}
 
-  try {
-    const [accounts, usageMap, authStateMap] = await Promise.all([
-      api.listAccounts(), api.getUsageMap(), api.getAuthStateMap(),
-    ]);
-    setCachedAccounts(accounts);
-    usageMapCache = usageMap;
-    authStateMapCache = authStateMap;
+async function runFullRefresh(container: HTMLElement): Promise<void> {
+  adoptSettings();
+  // Nothing drawn here yet and a read held: draw it now, then revalidate (stale-while-revalidate).
+  const loaded = loadView(DASH_DATA_KEY, readDashboard);
+  if (loaded.value && lastShell?.container !== container && getHistory()) {
+    applyReads(loaded.value);
+    drawFromState(container);
+  }
+  const done = await loaded.settled;
+  // The first draw waits for the reads of the mount that are not account reads (setup prompt,
+  // usage and token history), so it does not draw empty widgets and again.
+  await startupGate;
+  if (done.ok && done.value) {
+    if (done.fetched) applyReads(done.value);
     lastRefreshOk = true;
     lastSuccessfulRefreshAt = new Date().toISOString();
     refreshErrorDismissed = false;
-  } catch (e) {
-    console.error("[dashboard] account/usage fetch failed", e);
+  } else {
+    console.error("[dashboard] account/usage fetch failed", done.error);
     lastRefreshOk = false;
     refreshErrorDismissed = false;
   }
+  drawFromState(container);
+}
 
+/** Everything after the reads: credit watch, the selected account, then a rebuild only if the data changed. */
+function drawFromState(container: HTMLElement): void {
   ensureCreditWatch();
 
   const defaultAccountId = (getSettings()["default_account_id"] as string | null | undefined) ?? null;

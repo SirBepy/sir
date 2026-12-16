@@ -1,4 +1,5 @@
-import { html, render } from "lit-html";
+import "./shared/view-slots.css";
+import { VIEW_VISIBILITY_EVENT } from "./shared/view-visibility";
 import { setActiveView, showView } from "./shared/navigation";
 import { opensInGlobalPanel } from "./shared/global-panel";
 import { closeSettingsPopup, opensInSettingsPopup, showInSettingsPopup } from "./shared/settings-popup";
@@ -24,7 +25,89 @@ export function isMigrated(name: string): boolean {
 }
 
 let currentRoot: HTMLElement | null = null;
-let currentTeardown: (() => void) | null = null;
+
+// Every screen mounts into its own slot inside the root, so a screen can stay mounted while
+// another one shows. Bar screens (the phone's bottom bar: Chats and Dashboard) stay mounted but
+// hidden when left, so returning is an unhide: no teardown, no remount, no loading skeleton and
+// no fade-in. Phone only: the desktop's Chats window is too heavy to keep a second screen's
+// listeners and timers alive beside it, and has no bar to switch between.
+const KEEP_ALIVE = new Set(["sessions", "dashboard"]);
+
+interface Slot {
+  el: HTMLElement;
+  name: string;
+  /** Null until the view's render settles, and for a view that returns none. */
+  teardown: (() => void) | null;
+  /** The teardown already ran (a screen left while it was still mounting). */
+  torn: boolean;
+}
+
+/** The screen on show. */
+let activeSlot: Slot | null = null;
+/** Kept screens, shown or hidden. */
+const keptSlots = new Map<string, Slot>();
+
+function keepsAlive(name: string): boolean {
+  return KEEP_ALIVE.has(name) && isRemote();
+}
+
+function createSlot(name: string, root: HTMLElement): Slot {
+  const el = document.createElement("div");
+  el.className = "view-slot";
+  el.dataset.slot = name;
+  // Out of sight until it paints, so the screen being left stays up meanwhile.
+  el.dataset.hidden = "";
+  root.appendChild(el);
+  return { el, name, teardown: null, torn: false };
+}
+
+function announce(slot: Slot, visible: boolean): void {
+  slot.el.dispatchEvent(new CustomEvent(VIEW_VISIBILITY_EVENT, { detail: { visible } }));
+}
+
+function showSlot(slot: Slot): void {
+  slot.el.removeAttribute("data-hidden");
+  slot.el.inert = false;
+  if (keptSlots.get(slot.name) === slot) announce(slot, true);
+}
+
+function runTeardown(slot: Slot): void {
+  if (slot.torn) return;
+  slot.torn = true;
+  const td = slot.teardown;
+  slot.teardown = null;
+  try { td?.(); } catch (e) { console.error("router: teardown failed", e); }
+}
+
+/** A screen left: a kept one hides, any other is torn down and removed. */
+function retire(slot: Slot): void {
+  if (keptSlots.get(slot.name) === slot) {
+    cancelEnter((slot.el.firstElementChild as HTMLElement | null) ?? slot.el);
+    slot.el.dataset.hidden = "";
+    slot.el.inert = true;
+    announce(slot, false);
+    return;
+  }
+  runTeardown(slot);
+  slot.el.remove();
+}
+
+/** Calls `swap` once, when `slot` first holds an element (the view's first synchronous render) or
+ *  when `settled` runs, whichever comes first: the screen being left stays up until the new one has
+ *  something to show, which is the blank-gap rule the old in-place render kept. */
+function whenPainted(slot: Slot, swap: () => void): { settled: () => void } {
+  let done = false;
+  const once = (): void => {
+    if (done) return;
+    done = true;
+    observer.disconnect();
+    swap();
+  };
+  const observer = new MutationObserver(() => { if (slot.el.firstElementChild) once(); });
+  observer.observe(slot.el, { childList: true });
+  if (slot.el.firstElementChild) once();
+  return { settled: once };
+}
 
 export function mountRouter(root: HTMLElement): void {
   currentRoot = root;
@@ -58,9 +141,27 @@ function showLegacyView(name: string): void {
 // then re-adding a running CSS animation's class is a no-op without a reflow
 // in between to flush the "removed" state to the render tree first.
 function retriggerEnter(el: HTMLElement): void {
-  el.classList.remove("v-enter");
+  cancelEnter(el);
   void el.offsetWidth;
   el.classList.add("v-enter");
+  // The class is dropped once the fade has played: a kept screen is re-laid out each time it is
+  // unhidden, and a class still on it would start the fade again on every return.
+  const done = (e: AnimationEvent): void => {
+    if (e.target === el && e.animationName === "v-enter") cancelEnter(el);
+  };
+  enterDone.set(el, done);
+  el.addEventListener("animationend", done);
+}
+
+const enterDone = new WeakMap<HTMLElement, (e: AnimationEvent) => void>();
+
+/** Ends the fade (and its listener) where it stands: a screen that is hidden mid-fade comes back
+ *  fully drawn instead of finishing the fade on return. */
+function cancelEnter(el: HTMLElement): void {
+  el.classList.remove("v-enter");
+  const done = enterDone.get(el);
+  if (done) el.removeEventListener("animationend", done);
+  enterDone.delete(el);
 }
 
 // One navigation at a time. A view renders async and only hands back its
@@ -140,25 +241,56 @@ async function navigateNow(name: string): Promise<void> {
   // Feed the back-button view stack so the phone's hardware back can step back
   // through screens (no-op recording on desktop).
   noteNavigation(name);
-  currentTeardown?.();
-  currentTeardown = null;
+  const leaving = activeSlot;
+  // A screen that is not kept is torn down before the next one mounts: both own module state
+  // (a second Chats mount would have the first one's teardown clear it). Its DOM stays up until
+  // the next screen paints. A kept screen hides at that moment instead.
+  if (leaving && keptSlots.get(leaving.name) !== leaving) runTeardown(leaving);
   const view = views.get(name);
   if (view) {
     hideAllLegacyViews();
     currentRoot.style.display = "";
-    // Don't clear currentRoot before the async render: the blank gap between
-    // the clear and the first lit paint is the white-screen window. The view's
-    // own render() call reconciles the DOM in place once it resolves.
-    captureControlsBaseline();
-    const result = await view(currentRoot);
-    if (gen !== navGen) {
-      if (typeof result === "function") result();
-      return;
+    const again = keepsAlive(name) ? keptSlots.get(name) : undefined;
+    if (again) {
+      // Back to a kept screen: unhide it. It repaints from what it already holds and revalidates itself
+      // when it hears it is shown (VIEW_VISIBILITY_EVENT).
+      if (leaving && leaving !== again) retire(leaving);
+      activeSlot = again;
+      showSlot(again);
+    } else {
+      const slot = createSlot(name, currentRoot);
+      if (keepsAlive(name)) keptSlots.set(name, slot);
+      let swapped = false;
+      const swap = (): void => {
+        if (swapped || gen !== navGen) return;
+        swapped = true;
+        const old = activeSlot;
+        activeSlot = slot;
+        showSlot(slot);
+        if (old && old !== slot) retire(old);
+        retriggerEnter(slot.el.firstElementChild as HTMLElement | null ?? slot.el);
+      };
+      const painted = whenPainted(slot, swap);
+      // Don't clear the screen being left before the async render: the blank gap between
+      // the clear and the first lit paint is the white-screen window. The view's own
+      // render() call fills its slot, and the swap happens on that first paint.
+      captureControlsBaseline();
+      const result = await view(slot.el);
+      if (typeof result === "function") slot.teardown = result;
+      if (gen !== navGen) {
+        // A newer navigation took over while this one rendered. A kept screen stays mounted but
+        // hidden for its next visit; any other is torn down.
+        if (!swapped) {
+          if (keptSlots.get(name) === slot) { slot.el.dataset.hidden = ""; slot.el.inert = true; }
+          else { runTeardown(slot); slot.el.remove(); }
+        }
+        return;
+      }
+      painted.settled();
     }
-    if (typeof result === "function") currentTeardown = result;
-    retriggerEnter(currentRoot);
   } else {
-    render(html``, currentRoot);
+    if (leaving) retire(leaving);
+    activeSlot = null;
     currentRoot.style.display = "none";
     hideAllLegacyViews();
     showLegacyView(name);

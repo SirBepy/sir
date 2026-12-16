@@ -142,3 +142,4 @@ test("a render that settles after it timed out neither takes over the teardown s
 // pc-1931: teardownState also detaches the chat dashboard now; this spec still passes.
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
+// pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.

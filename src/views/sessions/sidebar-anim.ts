@@ -24,6 +24,18 @@ const FLIP_SOFT_MS = 320;
 let skipFlipUntil = 0;
 export function holdFlipOnce(): void { skipFlipUntil = performance.now() + 200; }
 
+// The heads' entrance (a fade and scale in, row-entering) plays when the list first arrives in an app
+// run. A later mount of the Chats screen (the desktop tears it down on every leave) draws the same
+// heads again, which are not new: replaying it on every return made the list look like it reloaded.
+let listMountedBefore = false;
+let skipMountEntrance = false;
+
+/** The Chats screen mounted: its first rows draw in place unless this is the app run's first mount. */
+export function noteListMounted(): void {
+  skipMountEntrance = listMountedBefore;
+  listMountedBefore = true;
+}
+
 export function loadAnimEnabled(): boolean {
   try { return localStorage.getItem(LS_ANIM) !== "off"; } catch { return true; }
 }
@@ -517,8 +529,10 @@ export function reconcileList(
   // The anchor entering with the rest means the list itself is arriving (the view just
   // mounted, or the first chats came in beside the lone + head): it appears in place.
   const arriving = !!anchorNode && entering.includes(anchorNode);
+  const remounted = skipMountEntrance && entering.length > 0;
+  if (remounted) skipMountEntrance = false;
   entering.forEach((node, i) => {
-    if (arriving) return;
+    if (arriving || remounted) return;
     if (stagger) {
       node.style.setProperty("--stagger-delay", `${Math.round(moving.indexOf(node) * enterStep)}ms`);
       const geo = enterGeo[i];
