@@ -61,7 +61,8 @@ const CLASSES = {
 function feedSources() {
   const files = [];
   for (const dir of ["src/views/sessions/chat-dashboard", "src/shared/chat/dashboard"]) {
-    for (const f of readdirSync(join(root, dir))) if (f.endsWith(".ts")) files.push(`${dir}/${f}`);
+    // Recursive: a Feed call made from a subfolder is as much a Feed call as one beside the view.
+    for (const f of readdirSync(join(root, dir), { recursive: true })) if (String(f).endsWith(".ts")) files.push(`${dir}/${String(f).replaceAll("\\", "/")}`);
   }
   files.push("src/shared/chat/chat-draft-card.ts");
   return files;
