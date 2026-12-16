@@ -11,6 +11,7 @@ describe("plainOf", () => {
   it("keeps an underscore inside a word", () => {
     expect(plainOf("Paste TRELLO_API_KEY in the key modal.")).toBe("Paste TRELLO_API_KEY in the key modal.");
     expect(plainOf("Set `claude_conductor_home` and snake_case_name")).toBe("Set claude_conductor_home and snake_case_name");
+    expect(plainOf("a__b and TRELLO_API_KEY")).toBe("a__b and TRELLO_API_KEY");
   });
 
   it("still drops emphasis marks, links and list bullets", () => {
