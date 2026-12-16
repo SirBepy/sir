@@ -5,6 +5,7 @@
 //! most one open card per cause. When Joe's own "Nudge again" fails too, the
 //! card he gets says so ([`raise_nudge_failed`]) rather than asking again.
 
+use super::card_log::{self, Alert, AlertText};
 use super::cards::{self, CardAnswer, CardOption, RaisedCard, END_IT, NUDGE_AGAIN, OPEN_IT};
 use super::resume;
 use crate::daemon::state::DaemonState;
@@ -22,6 +23,14 @@ impl Stall {
         match self {
             Stall::Unfinished => "subchat_unfinished",
             Stall::Stuck => "subchat_stuck",
+        }
+    }
+
+    /// The alert a stall of this cause is, unless the raising site knows more (it died, it has no process).
+    fn alert(self) -> Alert {
+        match self {
+            Stall::Unfinished => Alert::Stalled,
+            Stall::Stuck => Alert::Stuck,
         }
     }
 
@@ -109,16 +118,22 @@ pub async fn raise(state: &Arc<DaemonState>, sub_id: &str, stall: Stall) -> Opti
 /// [`raise`] with a sentence of what is known, for a stall whose cause the
 /// daemon saw itself (a process that died, with its last error).
 pub async fn raise_noted(state: &Arc<DaemonState>, sub_id: &str, stall: Stall, note: Option<&str>) -> Option<String> {
-    raise_with(state, sub_id, stall, note, false).await
+    raise_with(state, sub_id, stall, note, false, stall.alert()).await
+}
+
+/// [`raise_noted`] for a stall the raising site can name more exactly than its cause: a process
+/// that died mid-turn, a sub with no process at all. `quiet` as for [`raise_noted_quietly`].
+pub async fn raise_as(state: &Arc<DaemonState>, sub_id: &str, stall: Stall, note: Option<&str>, quiet: bool, alert: Alert) -> Option<String> {
+    raise_with(state, sub_id, stall, note, quiet, alert).await
 }
 
 /// [`raise_noted`] as a quiet card (see `cards::raise_quiet_card`): for a stall
 /// Joe was already told about, asked again only because a restart lost the card.
 pub async fn raise_noted_quietly(state: &Arc<DaemonState>, sub_id: &str, stall: Stall, note: Option<&str>) -> Option<String> {
-    raise_with(state, sub_id, stall, note, true).await
+    raise_with(state, sub_id, stall, note, true, stall.alert()).await
 }
 
-async fn raise_with(state: &Arc<DaemonState>, sub_id: &str, stall: Stall, note: Option<&str>, quiet: bool) -> Option<String> {
+async fn raise_with(state: &Arc<DaemonState>, sub_id: &str, stall: Stall, note: Option<&str>, quiet: bool, alert: Alert) -> Option<String> {
     let mut question = stall.question(&label(state, sub_id), note);
     if let Some(blocker) = known_blocker(state, sub_id) {
         question = question.replacen("\n\nWhat should happen to it?", &format!("\n\n{blocker}\n\nWhat should happen to it?"), 1);
@@ -128,7 +143,7 @@ async fn raise_with(state: &Arc<DaemonState>, sub_id: &str, stall: Stall, note: 
         CardOption::new(NUDGE_AGAIN, "Remind it how to finish"),
         CardOption::new(END_IT, "Stop it for good"),
     ];
-    put_up(state, sub_id, stall, stall.header(), question, options, quiet).await
+    put_up(state, sub_id, stall, alert, stall.header(), question, options, quiet).await
 }
 
 /// The card for a sub that ended its turn unfinished again right after Joe's own
@@ -153,7 +168,7 @@ pub async fn raise_nudge_failed(state: &Arc<DaemonState>, sub_id: &str, note: Op
         CardOption::new(OPEN_IT, "Read it and reply to it yourself"),
         CardOption::new(END_IT, "Stop it for good"),
     ];
-    put_up(state, sub_id, Stall::Unfinished, "Nudge did not help", question, options, false).await
+    put_up(state, sub_id, Stall::Unfinished, Alert::Stalled, "Nudge did not help", question, options, false).await
 }
 
 /// Takes down this sub's open card for `stall`, if one is up. For a sub found to
@@ -163,6 +178,14 @@ pub async fn withdraw(state: &Arc<DaemonState>, sub_id: &str, stall: Stall) {
     if let Some(id) = cards::open_card_for(state, stall.card_kind(), sub_id).await {
         cards::withdraw_card(state, &id).await;
     }
+    // The Feed's row can outlive the card (the daemon restarted since), so it is taken down by its own key.
+    if let Some(parent) = state.registry.get(sub_id).and_then(|i| i.subchat_of) {
+        let alerts: &[Alert] = match stall {
+            Stall::Unfinished => &[Alert::Stalled, Alert::Died, Alert::Childless],
+            Stall::Stuck => &[Alert::Stuck],
+        };
+        card_log::settle_alerts(state, &parent, Some(sub_id), alerts);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -170,6 +193,7 @@ async fn put_up(
     state: &Arc<DaemonState>,
     sub_id: &str,
     stall: Stall,
+    alert: Alert,
     header: &str,
     question: String,
     options: Vec<CardOption>,
@@ -179,6 +203,10 @@ async fn put_up(
     if cards::open_card_for(state, stall.card_kind(), sub_id).await.is_some() {
         return None;
     }
+    // The Feed's row for it, drawn before the card: a card with no window to show in (the main
+    // chat is closed, the daemon restarts) must not leave the stall unsaid.
+    let text = question.strip_suffix("\n\nWhat should happen to it?").unwrap_or(&question).to_string();
+    card_log::raise_alert(state, &parent, Some(sub_id), alert, AlertText { verdict: header.to_string(), text, points: Vec::new() });
     let card = RaisedCard {
         kind: stall.card_kind(),
         display_session_id: parent.clone(),

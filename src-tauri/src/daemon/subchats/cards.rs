@@ -100,14 +100,22 @@ pub fn parse_answer(resolved: &Value) -> CardAnswer {
 pub struct CardHandle {
     pub card_id: String,
     rx: oneshot::Receiver<Value>,
+    /// The state and prompt payload of a card that stands for a daemon alert
+    /// (`card_log::alerts_for_card_kind`): its Feed entry is retracted when the card ends.
+    settle: Option<(Arc<DaemonState>, Value)>,
 }
 
 impl CardHandle {
     pub async fn answer(self) -> CardAnswer {
-        match self.rx.await {
+        let answer = match self.rx.await {
             Ok(resolved) => parse_answer(&resolved),
             Err(_) => CardAnswer::Withdrawn,
+        };
+        // Joe answered it, or code took it down: the Feed entry behind the alert goes with it.
+        if let Some((state, payload)) = &self.settle {
+            super::card_log::settle_for_prompt(state, payload);
         }
+        answer
     }
 
     /// Runs `act` with the answer on a detached task. The card is already on
@@ -269,6 +277,7 @@ async fn raise(state: &Arc<DaemonState>, card: RaisedCard, loudness: Loudness, e
         state.registry.set_awaiting(&asker, Some("question".into()));
         crate::daemon::machines::publish_instances_changed(state);
     }
+    let alert_payload = payload.clone();
     if !tiny {
         state.notifier.publish("question_request", payload);
     }
@@ -286,7 +295,8 @@ async fn raise(state: &Arc<DaemonState>, card: RaisedCard, loudness: Loudness, e
         card.kind,
         card.sub_id
     );
-    Ok(CardHandle { card_id, rx })
+    let settle = (!super::card_log::alerts_for_card_kind(card.kind).is_empty()).then(|| (state.clone(), alert_payload));
+    Ok(CardHandle { card_id, rx, settle })
 }
 
 /// Takes a still-open raised card down without an answer (the stall resolved on
@@ -294,6 +304,9 @@ async fn raise(state: &Arc<DaemonState>, card: RaisedCard, loudness: Loudness, e
 /// the card was open.
 pub async fn withdraw_card(state: &Arc<DaemonState>, card_id: &str) -> bool {
     let Some(session_id) = state.prompt_session_id(card_id).await else { return false };
+    if let Some(payload) = state.prompt_payload(card_id).await {
+        super::card_log::settle_for_prompt(state, &payload);
+    }
     // Dropping the sender is what resolves the handle.
     state.pending.lock().await.remove(card_id);
     state.remove_prompt(card_id).await;
@@ -312,6 +325,8 @@ pub async fn withdraw_card(state: &Arc<DaemonState>, card_id: &str) -> bool {
 /// answer them to, and an answer would be sent to a chat that is gone. Returns
 /// how many came down.
 pub async fn drop_prompts_of_sub(state: &Arc<DaemonState>, sub_id: &str) -> usize {
+    // The Feed's rows about an ended sub go too, also those whose card a restart already dropped.
+    super::card_log::settle_sub_alerts(state, sub_id);
     drop_matching(state, |payload| {
         payload["session_id"].as_str() == Some(sub_id)
             || (payload["daemon_card"].as_bool() == Some(true) && payload["sub_id"].as_str() == Some(sub_id))
@@ -365,6 +380,7 @@ async fn drop_matching(state: &Arc<DaemonState>, matches: impl Fn(&Value) -> boo
         state.remove_prompt(card_id).await;
         crate::daemon::hooks_server::ask_dedupe_wake::on_settled(state, card_id);
         crate::daemon::subchats::card_log::release_reply(state, card_id, payload);
+        crate::daemon::subchats::card_log::settle_for_prompt(state, payload);
         state.clear_question_awaiting_if_no_others_pending(session_id).await;
         state
             .notifier

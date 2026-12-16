@@ -216,6 +216,9 @@ pub fn on_finished(state: &Arc<DaemonState>, sub_id: &str) {
 
 /// Everything that follows a sub finishing, once its work has landed.
 fn finished_rest(state: &Arc<DaemonState>, sub_id: &str) {
+    // A sub that finished is no longer stalled, stuck, dead or cut off from the API. A held or refused
+    // merge is not settled here: it lands (or stays held) on its own.
+    card_log::settle_sub_stalls(state, sub_id);
     // The decisions log.
     decisions::on_finished(state, sub_id);
     card_log::on_finished(state, sub_id);

@@ -33,7 +33,7 @@
 //! someone else's uncommitted bytes are never touched.
 
 use super::brief::{SubchatBrief, WorktreeInfo};
-use super::card_log::{self, BlockerCard};
+use super::card_log;
 use super::git::{self, path_key};
 use super::{build_base, build_target, worktree_safety};
 use crate::daemon::state::DaemonState;

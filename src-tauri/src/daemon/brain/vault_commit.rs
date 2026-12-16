@@ -532,16 +532,31 @@ fn outage_text(why: &Fail) -> String {
     )
 }
 
-/// Puts the outage in front of Joe in the main chat he used last. With no such chat it stays in the log, which is where
-/// the release report reads it. True when the card was shown.
+/// Puts the outage in front of Joe. The Feed gets its row in a main chat's card log, and the live one he used last also
+/// gets the question card. With no live main chat the row goes to the newest main chat there is, even a closed one, since
+/// the Feed reads a chat's card log when it opens; with no main chat at all it stays in the log, which is where the
+/// release report reads it, and the next failed tick tries again. True when Joe has a row or a card for it.
 async fn tell_joe(state: &Arc<DaemonState>, text: String) -> bool {
+    use crate::daemon::subchats::card_log::{self, Alert, AlertText};
     use crate::daemon::subchats::cards::{raise_card, CardOption, RaisedCard};
-    let Some(display) = newest_main_chat(state) else {
+    let live = newest_main_chat(state);
+    let Some(target) = live.clone().or_else(|| newest_main_chat_any(state)) else {
         // Once per outage: a stall retries every tick until a chat opens, and one WARN a minute would drown the report.
         if !NO_CHAT_WARNED.swap(true, Ordering::AcqRel) {
-            log::warn!("brain vault sync: no open chat to tell about the outage");
+            log::warn!("brain vault sync: no main chat to tell about the outage");
         }
         return false;
+    };
+    // Already open (a restart, a second tick of the outage) is fine: it is the row Joe has.
+    card_log::raise_alert(state, &target, None, Alert::Vault, AlertText { verdict: "Vault not syncing".into(), text: text.clone(), points: Vec::new() });
+    // The row moves with the newest chat: the one it was in before no longer has a handle, so it comes down now.
+    let earlier = OUTAGE_ROW.lock().unwrap_or_else(|e| e.into_inner()).replace(target.clone());
+    if let Some(earlier) = earlier.filter(|e| *e != target) {
+        card_log::settle_alerts(state, &earlier, None, &[Alert::Vault]);
+    }
+    let Some(display) = live else {
+        // The row is all there is to show: no window is open to put a card in.
+        return true;
     };
     let card = RaisedCard {
         kind: "brain_vault_sync",
@@ -553,12 +568,50 @@ async fn tell_joe(state: &Arc<DaemonState>, text: String) -> bool {
         domain: Some("tooling"),
     };
     match raise_card(state, card).await {
-        Ok(_) => true,
+        Ok(handle) => {
+            // Answered, the card takes its Feed row with it (`CardHandle::answer`).
+            handle.on_answer(|_| async {});
+            true
+        }
         Err(e) => {
             log::warn!("brain vault sync: the outage card could not be shown: {e}");
-            false
+            true
         }
     }
+}
+
+/// The chat whose card log holds the open vault row, so the sync that ends the outage can take it down.
+static OUTAGE_ROW: Mutex<Option<String>> = Mutex::new(None);
+
+/// Takes the vault row down once a pass syncs again.
+fn settle_outage(state: &Arc<DaemonState>) {
+    use crate::daemon::subchats::card_log::{self, Alert};
+    if let Some(parent) = OUTAGE_ROW.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        card_log::settle_alerts(state, &parent, None, &[Alert::Vault]);
+    }
+    // The first sync of a run also looks in every chat's log: a row left by an outage the last run never saw end
+    // (the slot above is memory only) would stay open for good.
+    if !BOOT_SWEPT.swap(true, Ordering::AcqRel) {
+        card_log::settle_alerts_everywhere(state, &[Alert::Vault]);
+    }
+}
+
+/// Set once the first successful sync of this run has looked for rows an earlier run left.
+static BOOT_SWEPT: AtomicBool = AtomicBool::new(false);
+
+/// The newest main chat in any state: the last place a vault row can go when none is live.
+fn newest_main_chat_any(state: &DaemonState) -> Option<String> {
+    let mode_on: std::collections::HashSet<String> = crate::sessions::chat_config::list_subchats_on().into_iter().collect();
+    state
+        .registry
+        .list()
+        .into_iter()
+        .filter(|i| i.subchat_of.is_none() && i.worker_of.is_none() && mode_on.contains(&i.session_id))
+        .max_by(|a, b| {
+            let key = |i: &crate::types::Instance| i.last_event_at.clone().unwrap_or_else(|| i.started_at.clone());
+            key(a).cmp(&key(b))
+        })
+        .map(|i| i.session_id)
 }
 
 /// The open main chat with the latest event: the window Joe is most likely reading.
@@ -674,7 +727,12 @@ fn start(state: &Arc<DaemonState>, vault: PathBuf, quiet: Duration, push_allowed
         let outcome = run_once(&state, vault, quiet, push_allowed).await;
         // A pass that never tried the network says nothing about the push: it must not end an outage or count as one
         // more failure of it. Only a commit that failed is booked.
-        let alert = if push_allowed || matches!(outcome, Outcome::Failed { why: Fail::Commit(_), .. }) { note(&outcome) } else { None };
+        let booked = push_allowed || matches!(outcome, Outcome::Failed { why: Fail::Commit(_), .. });
+        let alert = if booked { note(&outcome) } else { None };
+        // The outage is over exactly when `note` clears its once-per-outage flag.
+        if booked && matches!(outcome, Outcome::Done { .. } | Outcome::Idle) {
+            settle_outage(&state);
+        }
         if let Some(text) = alert {
             // A card nobody saw leaves the outage unsaid: the next failure tries again.
             if !tell_joe(&state, text).await {

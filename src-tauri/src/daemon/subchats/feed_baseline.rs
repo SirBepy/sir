@@ -20,15 +20,25 @@ use std::path::{Path, PathBuf};
 /// Written in `<data>/subchats/` once every chat has been judged.
 const DONE_FILE: &str = "feed-baseline.done";
 
-/// Whether the Feed draws this card as a row of its own (the mirror of `subNoteRow`).
+/// A finish that needs Joe: it lists work left undone or its facts show trouble (a merge that did
+/// not land, uncommitted files, a red test run). The mirror of `finishNeedsJoe` in
+/// `dashboard-feed.ts`; such a finish stays a live Feed card, so this pass never pre-marks it read.
+fn finish_needs_joe(c: &CardEntry) -> bool {
+    let trouble = c.facts.as_ref().is_some_and(|f| f.merged == Some(false) || f.uncommitted.unwrap_or(0) > 0 || f.test.state == "failed");
+    trouble || !c.not_done.is_empty()
+}
+
+/// Whether the pass may pre-mark this card read: a row the Feed draws that nothing waits on (the
+/// mirror of `subNoteRow`, minus the finishes `finishNeedsJoe` keeps live).
 fn is_note_row(c: &CardEntry) -> bool {
     if c.retracted || c.id.trim().is_empty() {
         return false;
     }
     match c.kind.as_str() {
         KIND_DO_THIS | KIND_CORRECTION => true,
-        // A finish that carries the question is an answer row, which has its own read mark.
-        KIND_FINISH => c.question.as_deref().map_or(true, |q| q.trim().is_empty()) && (!c.your_move.is_empty() || !c.not_done.is_empty()),
+        // A finish that carries the question is an answer row, which has its own read mark. A finish that
+        // only names a move of Joe's is History's row from the start; one that needs Joe stays live.
+        KIND_FINISH => c.question.as_deref().map_or(true, |q| q.trim().is_empty()) && !c.your_move.is_empty() && !finish_needs_joe(c),
         _ => false,
     }
 }
@@ -197,11 +207,12 @@ mod tests {
     #[test]
     fn a_viewed_old_card_goes_to_history_and_an_unseen_one_stays_unread() {
         let rig = Rig::new(&old_cards(), 500);
-        assert_eq!(rig.run(), 3);
+        assert_eq!(rig.run(), 2);
         let s = answer_state::load_from(&rig.state());
-        for key in ["seen-move", "seen-left", "seen-do-this"] {
+        for key in ["seen-move", "seen-do-this"] {
             assert!(s.dismissed.contains_key(key), "{key} was seen, so it is dismissed");
         }
+        assert!(!s.dismissed.contains_key("seen-left"), "a finish that lists work left undone is a live Feed card, never pre-marked read");
         assert!(!s.dismissed.contains_key("seen-plain"), "a finish with no row for Joe is no Feed row");
         assert!(!s.dismissed.contains_key("unseen-move"), "a card written after the last view stays unread");
     }
@@ -232,7 +243,7 @@ mod tests {
     fn a_sub_viewed_on_its_own_counts_like_the_main_chat() {
         let rig = Rig::new(&old_cards(), 0);
         std::fs::write(rig.config(), r#"{"sub-a":{"viewed_at_ms":1000}}"#).unwrap();
-        assert_eq!(rig.run(), 4);
+        assert_eq!(rig.run(), 3);
     }
 
     #[test]
@@ -253,7 +264,7 @@ mod tests {
         assert_eq!(rig.run(), 0, "a file the chat config would read as empty is no better");
         assert!(!rig.dir.path().join("subchats").join(DONE_FILE).exists());
         std::fs::write(rig.config(), r#"{"main":{"viewed_at_ms":500}}"#).unwrap();
-        assert_eq!(rig.run(), 3);
+        assert_eq!(rig.run(), 2);
     }
 
     #[test]
@@ -261,7 +272,7 @@ mod tests {
         let rig = Rig::new(&old_cards(), 500);
         assert_eq!(run_in(rig.dir.path(), &rig.config(), 1000, |_| None), 0);
         assert!(!rig.dir.path().join("subchats").join(DONE_FILE).exists());
-        assert_eq!(rig.run(), 3, "the next boot dismisses them");
+        assert_eq!(rig.run(), 2, "the next boot dismisses them");
     }
 
     #[test]
@@ -273,9 +284,28 @@ mod tests {
         std::fs::remove_file(rig.config()).unwrap();
         assert_eq!(rig.run_at(1000), 0, "first boot: no config, the cutoff is fixed at 1000");
         std::fs::write(rig.config(), r#"{"main":{"viewed_at_ms":9000}}"#).unwrap();
-        assert_eq!(rig.run_at(9000), 4, "a retry judges what the first boot would have");
+        assert_eq!(rig.run_at(9000), 3, "a retry judges what the first boot would have");
         let s = answer_state::load_from(&rig.state());
         assert!(s.dismissed.contains_key("unseen-move") && !s.dismissed.contains_key("new-move"));
+    }
+
+    #[test]
+    fn a_finish_that_needs_joe_is_never_pre_marked_but_a_clean_move_still_is() {
+        let lines = vec![
+            line("left", 100, "finish", "sub-a", r#","not_done":["Push"]"#),
+            line("left-and-move", 101, "finish", "sub-a", r#","not_done":["Push"],"your_move":["Check"]"#),
+            line("unmerged", 102, "finish", "sub-a", r#","your_move":["Check"],"facts":{"merged":false}"#),
+            line("dirty", 103, "finish", "sub-a", r#","your_move":["Check"],"facts":{"uncommitted":2}"#),
+            line("red", 104, "finish", "sub-a", r#","your_move":["Check"],"facts":{"test":{"state":"failed"}}"#),
+            line("clean-move", 105, "finish", "sub-a", r#","your_move":["Check"],"facts":{"merged":true,"uncommitted":0,"test":{"state":"passed"}}"#),
+        ];
+        let rig = Rig::new(&lines, 500);
+        assert_eq!(rig.run(), 1);
+        let s = answer_state::load_from(&rig.state());
+        assert!(s.dismissed.contains_key("clean-move"), "a your_move-only clean finish is History's row, pre-marked");
+        for key in ["left", "left-and-move", "unmerged", "dirty", "red"] {
+            assert!(!s.dismissed.contains_key(key), "{key} needs Joe, so it stays a live card");
+        }
     }
 
     #[test]
@@ -285,7 +315,7 @@ mod tests {
         for bad in ["", "x", "0", "-5"] {
             std::fs::remove_file(rig.dir.path().join("subchats").join(DONE_FILE)).ok();
             std::fs::write(&cutoff, bad).unwrap();
-            assert_eq!(rig.run_at(1000), 3, "a cutoff of {bad:?} would judge nothing");
+            assert_eq!(rig.run_at(1000), 2, "a cutoff of {bad:?} would judge nothing");
             std::fs::remove_file(rig.state()).ok();
         }
     }

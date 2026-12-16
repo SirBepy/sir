@@ -9,6 +9,7 @@
 //! gone (the main chat cleared the files first), and dropped on a restart like every
 //! daemon card (see `cards.rs`): the next tick raises it again.
 
+use super::card_log::{self, Alert, AlertText};
 use super::cards::{self, CardAnswer, CardOption, RaisedCard};
 use super::{merge_followup, pending_merges, wake, worktree};
 use crate::daemon::state::DaemonState;
@@ -129,6 +130,8 @@ pub async fn raise(state: &Arc<DaemonState>, sub_id: &str, parent: &str) {
     let Some(p) = pending_merges::get(sub_id).filter(|p| p.cause == pending_merges::Cause::DirtyFiles) else { return };
     let name = super::decisions::sub_name(state, sub_id);
     let name = if name.trim().is_empty() { "A sub".to_string() } else { name };
+    // The Feed's row for the wait, so it is not only a card a restart drops.
+    card_log::raise_alert(state, parent, Some(sub_id), Alert::HeldMerge, AlertText { verdict: "Merge blocked".into(), text: question(&name, &p.files), points: Vec::new() });
     let card = RaisedCard {
         kind: CARD_KIND,
         display_session_id: parent.to_string(),

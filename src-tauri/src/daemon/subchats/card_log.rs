@@ -147,6 +147,10 @@ pub struct CardEntry {
     /// A `correction` card's earlier claim, drawn struck through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
+    /// On an app-drawn `blocker` that stands for a daemon alert (`alerts::Alert::slug`): the Feed
+    /// always has a row for it, retracted when the problem is over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alert: Option<String>,
 }
 
 /// One click-to-open detail of an answer card, as `send_message` carried it.
@@ -371,14 +375,20 @@ pub(crate) mod seam {
     }
 }
 
+mod alerts;
 mod answers;
 mod blockers;
 mod notes;
 mod remote_cards;
 mod reports;
 #[cfg(test)]
+mod alerts_tests;
+#[cfg(test)]
+mod card_sources_tests;
+#[cfg(test)]
 mod tests;
 
+pub use alerts::*;
 pub use answers::*;
 pub use blockers::*;
 pub use notes::*;

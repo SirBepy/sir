@@ -7,6 +7,7 @@
 //! minute mark the flag is already gone; "a turn is open" is therefore read from
 //! the turn gen instead (see [`super::runtime::Runtime::last_ended_gen`]).
 
+use super::card_log;
 use super::finish::has_background_work;
 use super::runtime::runtime;
 use super::stall::{self, Stall};
@@ -176,11 +177,8 @@ pub async fn sweep_dead(state: &Arc<DaemonState>, env: &Env<'_>) -> Vec<String> 
         }
         // A death Joe was already told about (in this run or before a restart)
         // is asked again quietly: the card was lost, not his knowledge of it.
-        let raised = if super::announced::was_announced(&id) {
-            stall::raise_noted_quietly(state, &id, Stall::Unfinished, Some(NO_PROCESS_NOTE)).await
-        } else {
-            stall::raise_noted(state, &id, Stall::Unfinished, Some(NO_PROCESS_NOTE)).await
-        };
+        let quiet = super::announced::was_announced(&id);
+        let raised = stall::raise_as(state, &id, Stall::Unfinished, Some(NO_PROCESS_NOTE), quiet, card_log::Alert::Childless).await;
         if raised.is_some() {
             rt.mark_death_carded(&id);
             carded.push(id);
@@ -215,6 +213,10 @@ pub async fn sweep_now(state: &Arc<DaemonState>, now: DateTime<Utc>, resumed_at:
     if super::pause::sync_parked(state) {
         crate::daemon::machines::publish_instances_changed(state);
     }
+    // The Feed's rows behind daemon alerts: one whose problem ended while no card end saw it goes, and a
+    // refused merge held for want of a main chat is drawn once one is open (see `card_log::alerts`).
+    card_log::reconcile_alerts(state);
+    card_log::flush_held_alerts(state);
     // Last, after every pass that could have started it: a sub still waiting
     // with nothing in its way is told to its main chat.
     super::queue_watch::tick(state, now);

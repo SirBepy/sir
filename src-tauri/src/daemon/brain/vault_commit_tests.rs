@@ -514,6 +514,63 @@ async fn an_outage_card_with_no_chat_to_show_it_in_reports_that_it_was_not_shown
     assert!(tell_joe(&st, outage_text(&Fail::Push("x".into()))).await);
 }
 
+/// Feed contract R3: an outage with no live main chat still leaves a Feed row (in the newest main chat there
+/// is, even a closed one), and the first pass that syncs again takes it down.
+#[tokio::test]
+async fn alert_sources_leave_a_card_vault_with_no_live_main_chat() {
+    use crate::daemon::subchats::card_log::{self, Alert};
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let st = state();
+    let open = |chat: &str| -> Vec<card_log::CardEntry> {
+        card_log::read(chat).into_iter().filter(|e| e.alert.as_deref() == Some(Alert::Vault.slug()) && !e.retracted).collect()
+    };
+    // No main chat at all: nothing to write the row in, so the caller is told and tries again.
+    assert!(!tell_joe(&st, outage_text(&Fail::Push("x".into()))).await);
+    // A main chat that is closed: the row is written there and no card is raised (no window to show it in).
+    st.registry.upsert_interactive("closed-main", Path::new("."), "proj", "2026-12-15T01:00:00Z");
+    crate::sessions::chat_config::set_subchats_on("closed-main", true);
+    st.registry.mark_ended("closed-main", crate::types::EndReason::Moved, "2026-12-15T02:00:00Z");
+    assert!(tell_joe(&st, outage_text(&Fail::Push("x".into()))).await, "a row is something to show");
+    let rows = open("closed-main");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].by_app && rows[0].kind == card_log::KIND_BLOCKER && rows[0].sub_id.is_none());
+    assert!(rows[0].text.contains("could not be pushed"), "{}", rows[0].text);
+    assert!(st.list_prompts().await.is_empty(), "no live window, so no card");
+    // The next tick of the same outage adds nothing.
+    tell_joe(&st, outage_text(&Fail::Push("x".into()))).await;
+    assert_eq!(open("closed-main").len(), 1);
+    // The vault syncs again: the row is retracted.
+    settle_outage(&st);
+    assert!(open("closed-main").is_empty());
+    assert!(card_log::read("closed-main").iter().any(|e| e.alert.as_deref() == Some("vault") && e.retracted));
+    reset_outage();
+}
+
+/// A row an earlier run left (its in-memory handle is gone) is found by the first successful sync of this run, and
+/// the row moves with the newest chat instead of being left in an older one.
+#[tokio::test]
+async fn alert_sources_leave_a_card_vault_row_of_an_earlier_run_is_taken_down() {
+    use crate::daemon::subchats::card_log::{self, Alert};
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let st = state();
+    let open = |chat: &str| card_log::read(chat).into_iter().filter(|e| e.alert.as_deref() == Some(Alert::Vault.slug()) && !e.retracted).count();
+    st.registry.upsert_interactive("old-main", Path::new("."), "proj", "2026-12-15T01:00:00Z");
+    crate::sessions::chat_config::set_subchats_on("old-main", true);
+    assert!(tell_joe(&st, outage_text(&Fail::Push("x".into()))).await);
+    assert_eq!(open("old-main"), 1);
+    // A newer chat opens and the outage goes on: the row follows it, one row only.
+    st.registry.upsert_interactive("new-main", Path::new("."), "proj", "2026-12-15T05:00:00Z");
+    crate::sessions::chat_config::set_subchats_on("new-main", true);
+    tell_joe(&st, outage_text(&Fail::Push("x".into()))).await;
+    assert_eq!((open("old-main"), open("new-main")), (0, 1));
+    // The daemon restarts: the slot is empty and the boot sweep has not run yet.
+    *OUTAGE_ROW.lock().unwrap() = None;
+    BOOT_SWEPT.store(false, Ordering::Release);
+    settle_outage(&st);
+    assert_eq!(open("new-main"), 0, "the first sync of a run finds the row an earlier run left");
+    reset_outage();
+}
+
 /// The push backs off for up to half an hour, but a note that is written meanwhile is still committed.
 #[tokio::test]
 async fn a_push_that_is_backing_off_still_commits() {

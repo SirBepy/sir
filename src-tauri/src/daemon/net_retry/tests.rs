@@ -363,6 +363,40 @@ async fn when_the_tries_run_out_exactly_one_card_is_raised_and_the_main_chat_is_
     assert_eq!(f.st.list_prompts().await.len(), 1);
 }
 
+/// Feed contract R3: the outage is a row in the main chat's card log as well as a card, and the row goes
+/// when the card does (the other sources are in `subchats/card_log/alerts_tests.rs`).
+#[tokio::test(start_paused = true)]
+async fn alert_sources_leave_a_card_retries_ran_out() {
+    use crate::daemon::subchats::card_log::{self, Alert};
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let f = fixture("nr-row");
+    give_up(&f.st, &f.sub, ENOTFOUND);
+    for _ in 0..30 {
+        tokio::task::yield_now().await;
+    }
+    let open = || -> Vec<card_log::CardEntry> {
+        card_log::read(&f.main).into_iter().filter(|e| e.alert.as_deref() == Some(Alert::RetriesRanOut.slug()) && !e.retracted).collect()
+    };
+    let rows = open();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].by_app && rows[0].kind == card_log::KIND_BLOCKER && rows[0].sub_id.as_deref() == Some(f.sub.as_str()));
+    assert!(rows[0].text.contains("ENOTFOUND"), "{}", rows[0].text);
+    // The same failure seen again adds no second row.
+    give_up(&f.st, &f.sub, ENOTFOUND);
+    for _ in 0..30 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(open().len(), 1);
+    // Joe drops it (the card ends): the row is retracted with it.
+    card::apply_answer(&f.st, &f.sub, crate::daemon::subchats::cards::CardAnswer::Picked(card::DROP_IT.into()), f.sender.clone());
+    let card_id = crate::daemon::subchats::cards::open_card_for(&f.st, card::KIND, &f.sub).await;
+    if let Some(id) = card_id {
+        crate::daemon::subchats::cards::withdraw_card(&f.st, &id).await;
+    }
+    assert!(open().is_empty(), "the row is gone once the card is");
+    assert!(card_log::read(&f.main).iter().any(|e| e.alert.as_deref() == Some("retries_ran_out") && e.retracted));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_chat_with_no_card_is_not_parked_as_given_up() {
     // The row is gone, so no card can be raised: nobody decides, so the sweep must stay free to retry.

@@ -5,6 +5,7 @@
 
 use super::{Sender, MAX_ATTEMPTS};
 use crate::daemon::state::DaemonState;
+use crate::daemon::subchats::card_log::{self, Alert, AlertText};
 use crate::daemon::subchats::cards::{self, CardAnswer, CardOption, RaisedCard};
 use crate::daemon::subchats::plumbing::{self, Problem};
 use std::sync::Arc;
@@ -34,6 +35,14 @@ pub(super) async fn raise(state: &Arc<DaemonState>, session_id: &str, error: &st
     }
     let question = format!(
         "**{who}** could not reach the API after {MAX_ATTEMPTS} tries over about half an hour, so it stopped.\n\nLast error: {error}\n\nWhat should happen to it?"
+    );
+    // The Feed's row, drawn before the card so a chat with no window open does not leave the outage unsaid.
+    card_log::raise_alert(
+        state,
+        &display,
+        is_sub.then_some(session_id),
+        Alert::RetriesRanOut,
+        AlertText { verdict: "Cannot reach the API".into(), text: question.strip_suffix("\n\nWhat should happen to it?").unwrap_or(&question).to_string(), points: Vec::new() },
     );
     let card = RaisedCard {
         kind: KIND,

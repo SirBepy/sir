@@ -203,7 +203,7 @@ pub fn on_process_died(state: &Arc<DaemonState>, session: &Arc<Session>, was_bus
     // Detached for the same reason as the nudge above: the card's answers can
     // respawn this very child.
     tokio::spawn(async move {
-        super::stall::raise_noted(&state, &sub, super::stall::Stall::Unfinished, Some(&note)).await;
+        super::stall::raise_as(&state, &sub, super::stall::Stall::Unfinished, Some(&note), false, super::card_log::Alert::Died).await;
     });
 }
 

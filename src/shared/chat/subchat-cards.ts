@@ -97,6 +97,8 @@ export interface SubCardEntry {
   preview?: string | null;
   /** Set while that card holds the reply (its prompt id), so the Feed keeps this copy dismissed. */
   in_card?: string | null;
+  /** The daemon alert this app-drawn blocker row stands for (`stalled`, `held_merge`, `vault`, ...); see subchats/card_log/alerts.rs. */
+  alert?: string | null;
   /** A do_this card's paste-ready payload. */
   copy?: string | null;
   /** A correction card's earlier claim. */

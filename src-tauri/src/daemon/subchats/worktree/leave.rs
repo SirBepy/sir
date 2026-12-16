@@ -93,7 +93,8 @@ pub async fn on_moved(state: &Arc<DaemonState>, sub_id: &str, info: WorktreeInfo
             return;
         }
     };
-    let Some(parent) = parent else { return };
-    let card = BlockerCard { text: blocker.text, verdict: blocker.verdict.to_string(), tone: Some("bad".into()), points: blocker.points };
-    card_log::on_app_blocker_for(state, &parent, sub_id, card);
+    // The chat it had, else the project's own main chat. With none open either, the alert waits in
+    // `held-alerts.json` and is drawn once a main chat launches (`card_log::flush_held_alerts`).
+    let draft = card_log::AlertText { verdict: blocker.verdict.to_string(), text: blocker.text, points: blocker.points };
+    card_log::raise_or_hold(state, parent.as_deref(), sub_id, card_log::Alert::RefusedMerge, draft);
 }
