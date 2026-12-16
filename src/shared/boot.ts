@@ -277,9 +277,11 @@ export function initBoot(): void {
   // on a first launch. The real fetch below revalidates in the background.
   const snapshot = remote ? loadSettingsSnapshot() : null;
   const bootProgress = mountBootProgress();
-  let painted: SettingsShape | null = null;
+  // Raw copy taken before coerceSettings mutates the snapshot in place, so the
+  // revalidate compares like with like (the saved copy is the raw answer).
+  const painted: SettingsShape | null = snapshot ? structuredClone(snapshot) : null;
   if (snapshot) {
-    painted = applySettingsToDocument(snapshot);
+    applySettingsToDocument(snapshot);
     bootProgress.done();
   }
   // Phone-only: lives for the whole app lifetime, so the disposer is dropped.
