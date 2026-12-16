@@ -104,11 +104,12 @@ export function asksJoe(c: FeedClassSource): boolean {
   return needsJoeKind(classify(c));
 }
 
-/** A row a muted topic still shows: a question or a problem (Joe, 2026-12-11). An only-you-can-do
- *  and a draft are news the mute hides. */
+/** A row a muted topic still shows: a question or a problem (Joe, 2026-12-11), and so a failed release or an app problem,
+ *  which are problems of their own kind: a mute must never hide what the contract says needs him. An only-you-can-do and a
+ *  draft are news the mute hides. */
 export function breaksMute(c: FeedClassSource): boolean {
   const k = classify(c);
-  return k === "question" || k === "problem";
+  return k === "question" || k === "problem" || k === "release_failed" || k === "app_problem";
 }
 
 const newest = (a: FeedCandidate, b: FeedCandidate): number => (b.at - a.at) || (b.order - a.order);

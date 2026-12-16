@@ -5,7 +5,7 @@
 // Principle: the Feed is what needs Joe's eyes or hands now, plus the quiet kinds he leaves on Feed. A needs-Joe kind
 // can never be placed below Feed, whatever is stored for it.
 
-import type { FeedTone } from "./feed-model";
+import type { FeedCandidate, FeedTone } from "./feed-model";
 
 export type FeedKind =
   | "question" | "answer" | "do_this" | "draft" | "reminder" | "problem" | "release_failed" | "app_problem"
@@ -50,6 +50,9 @@ export function placement(kind: FeedKind, feedKinds?: FeedKindSettings): FeedPla
 /** The reason a clean finish's row sits in History. */
 export const FINISH_CLEAN = "Finished";
 
+/** The reason a row sits in History because Joe's Feed settings put its kind there. */
+export const PLACED_HISTORY = "Set to History";
+
 /** What a kind is told from. A candidate, a row or a card all fit. */
 export interface FeedClassSource {
   /** The message kind of feed-model.ts (answer, blocker, do_this, draft, preview, report, other). */
@@ -79,6 +82,17 @@ export function classify(s: FeedClassSource): FeedKind {
       if (s.needsJoe === true) return "problem";
       return s.cleared === FINISH_CLEAN ? "sub_clean" : "update";
   }
+}
+
+/** The Feed's candidates with Joe's per-kind placement applied: a row whose kind he set to Hidden is dropped (no Feed, no
+ *  History), one set to History is cleared with `PLACED_HISTORY`. A locked kind is never touched (`placement`), and a row a rule
+ *  already cleared keeps its own reason. Pure, so the Feed draws from cached data with no flash. */
+export function applyPlacement<C extends FeedCandidate & { asks?: boolean }>(cands: readonly C[], feedKinds?: FeedKindSettings): C[] {
+  return cands.flatMap((c) => {
+    const where = placement(classify(c), feedKinds);
+    if (where === "hidden") return [];
+    return where === "history" && c.cleared === null ? [{ ...c, cleared: PLACED_HISTORY }] : [c];
+  });
 }
 
 /** Locked kinds that wait for an act of Joe's: a row of one brings a closed topic back and its card never fades. An answer and a

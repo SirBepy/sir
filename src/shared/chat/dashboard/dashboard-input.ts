@@ -5,6 +5,7 @@ import type { DashboardPlan } from "./plan-record";
 import type { PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 import type { AnswerSide } from "./answers-model";
 import type { FeedMarks } from "./feed-model";
+import type { FeedKindSettings } from "./feed-contract";
 import type { SubCardItem } from "./subs-model";
 import type { DoneSubRecord } from "./features-model";
 import type { ChatKind } from "../chat-kinds";
@@ -31,6 +32,8 @@ export interface DashboardInput {
   /** This chat's subs, read from the instance list (subs-source.ts); absent
    *  while that list does not hold this chat yet. */
   subs?: SubCardItem[];
+  /** Joe's per-kind Feed placement (`Settings.feed_kinds`, feed-contract.ts `placement`); any key or value may be wrong. */
+  feedKinds?: FeedKindSettings;
   /** Clock for the derive; tests pass their own. */
   now?: number;
   /** The family's previews (list_previews scoped to the main chat: it and its

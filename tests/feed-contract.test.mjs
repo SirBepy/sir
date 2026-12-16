@@ -78,6 +78,11 @@ describe("the fourteen kinds", () => {
     expect(breaksMute(row("draft", "primary"))).toBe(false);
     expect(breaksMute(row("blocker", "border"))).toBe(false);
   });
+
+  it("break a mute for a failed release and an app problem too (found by the invariant test: a muted topic hid them)", () => {
+    expect(breaksMute(row("other", "danger", { feedKind: "release_failed" }))).toBe(true);
+    expect(breaksMute(row("other", "danger", { feedKind: "app_problem" }))).toBe(true);
+  });
 });
 
 // ---- the two bugs -------------------------------------------------------------------------------------------------------

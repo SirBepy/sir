@@ -23,7 +23,7 @@ import { cardContextKey, joeStampOf } from "./sub-joe-stamp";
 import { isGoodNews } from "./blocker-notice";
 import { lastIndexWhere, poolRow, reportClosed, rowMs, turnStatusOf } from "./dashboard-rows";
 import type { DashboardInput, DeriveCtx } from "./dashboard-input";
-import { FINISH_CLEAN } from "./feed-contract";
+import { applyPlacement, FINISH_CLEAN } from "./feed-contract";
 
 /** Every answer to one of Joe's questions, oldest first (answers-model.ts isAnswerRow): a request's
  *  plan or report never lands here. The Feed turns them into its blue rows. */
@@ -476,5 +476,5 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   cands.push(...rodgeCandidates(input.rodgeDrafts));
   cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
   cands.push(...reminderCandidates(input.reminders, input.sessionId ?? null));
-  return cands;
+  return applyPlacement(cands, input.feedKinds);
 }
