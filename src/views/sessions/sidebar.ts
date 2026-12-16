@@ -350,8 +350,8 @@ function unreadOf(s: Instance, now: number): number | undefined {
     if (memo?.sig === sig) return memo.n;
     // Joe has this chat on screen: a new row landing in it is seen as it lands. Only a changed row
     // marks: a changed viewed mark alone must not mark again, or each mark would draw the next.
-    // A row that lands while the window is hidden is not seen; `noteViewedChat` marks it when the window shows again.
-    if (memo?.rows !== rows && sid === windowIdOf(state.selectedId) && document.visibilityState !== "hidden") markViewed(sid, now);
+    // A row that lands while the window is hidden, or while another screen covers Chats, is not seen; `noteViewedChat` marks it when it shows again.
+    if (memo?.rows !== rows && sid === windowIdOf(state.selectedId) && document.visibilityState !== "hidden" && !sessionsCovered) markViewed(sid, now);
     const n = unreadAnswerCount(renderer.messages, side, now, viewedAt);
     unreadMemo.set(sid, { sig, n, settleAt: 0, rows });
     return n;

@@ -275,14 +275,27 @@ async function navigateNow(name: string): Promise<void> {
       // the clear and the first lit paint is the white-screen window. The view's own
       // render() call fills its slot, and the swap happens on that first paint.
       captureControlsBaseline();
-      const result = await view(slot.el);
-      if (typeof result === "function") slot.teardown = result;
+      let result: Awaited<ReturnType<typeof view>>;
+      try {
+        result = await view(slot.el);
+      } catch (err) {
+        // A render that threw leaves half a screen: a kept slot must not be reused on the next visit.
+        if (keptSlots.get(name) === slot) keptSlots.delete(name);
+        if (activeSlot !== slot) { runTeardown(slot); slot.el.remove(); }
+        throw err;
+      }
+      if (typeof result === "function") {
+        slot.teardown = result;
+        // A newer navigation already ran this slot's teardown while it was still null: run it now.
+        if (slot.torn) { slot.torn = false; runTeardown(slot); }
+      }
       if (gen !== navGen) {
         // A newer navigation took over while this one rendered. A kept screen stays mounted but
-        // hidden for its next visit; any other is torn down.
+        // hidden for its next visit (unless a visit already put it on show); any other is torn down.
         if (!swapped) {
-          if (keptSlots.get(name) === slot) { slot.el.dataset.hidden = ""; slot.el.inert = true; }
-          else { runTeardown(slot); slot.el.remove(); }
+          if (keptSlots.get(name) === slot) {
+            if (activeSlot !== slot) { slot.el.dataset.hidden = ""; slot.el.inert = true; }
+          } else { runTeardown(slot); slot.el.remove(); }
         }
         return;
       }

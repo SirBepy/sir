@@ -1,6 +1,6 @@
 // asserts: src/router.ts, src/shared/view-slots.css, src/shared/view-visibility.ts, src/shared/view-cache.ts, src/views/dashboard/dashboard.ts, src/views/sessions/sessions.ts, src/views/sessions/sessions-initial-load.ts, src/views/sessions/sidebar.ts, src/views/sessions/sidebar-anim.ts, src/shared/phone-nav.css
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { assistantMsg, capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // pc-2007 round 2: the phone keeps its bar screens (Chats, Dashboard) mounted but hidden, so a
 // switch between them is an unhide: no loading skeleton, no remount, no entrance animation, and
@@ -260,5 +260,34 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
     expect(marks.length).toBe(before);
     await page.evaluate(() => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("sessions"));
     await expect.poll(() => marks.length).toBeGreaterThan(before);
+  });
+
+  test("a reply that lands in the open chat while another screen covers Chats is not marked as read", async ({ page }) => {
+    const marks: string[] = [];
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    await page.route("**/api/rpc", async (route) => {
+      const method = (route.request().postDataJSON() as { method: string }).method;
+      if (method === "chat_seen_mark") marks.push(String(Date.now()));
+      await route.fallback();
+    });
+    await page.locator('#sessions-list li[data-session-id="plain"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await expect.poll(() => marks.length).toBeGreaterThan(0);
+    await page.evaluate(() => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("dashboard"));
+    await expect(page.locator(".view-dashboard .dash-acard")).toHaveCount(1);
+    await page.waitForTimeout(400);
+    const before = marks.length;
+    // The reply reaches the open chat's transcript, then the chat list redraws (its tag is counted again).
+    await page.evaluate(async (reply) => {
+      const store = await import(/* @vite-ignore */ "/shared/chat/event-store.ts");
+      const sb = await import(/* @vite-ignore */ "/views/sessions/sidebar.ts");
+      store.sessionEvents.pushSynthetic("plain", reply as never);
+      await new Promise((r) => setTimeout(r, 400));
+      const list = document.querySelector<HTMLElement>(".view-sessions #sessions-list");
+      if (list) sb.renderSidebar(list);
+    }, assistantMsg("a reply nobody has seen"));
+    // Past the mark gap, so a mark that was merely held back would have gone out by now.
+    await page.waitForTimeout(2800);
+    expect(marks.length).toBe(before);
   });
 });
