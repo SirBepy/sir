@@ -657,11 +657,11 @@ export class HttpTransport implements Transport {
       case "reminders_list":
         return this.rpc<T>("reminders_list", { session_id: args.sessionId ?? args.session_id }, opts);
       case "reminder_done":
-        return this.rpc<T>("reminder_done", { id: args.id });
+        return this.rpc<T>("reminder_done", { id: args.id, session_id: args.sessionId ?? args.session_id ?? null });
       case "reminder_snooze":
-        return this.rpc<T>("reminder_snooze", { id: args.id, minutes: args.minutes ?? null });
+        return this.rpc<T>("reminder_snooze", { id: args.id, minutes: args.minutes ?? null, session_id: args.sessionId ?? args.session_id ?? null });
       case "reminder_undo":
-        return this.rpc<T>("reminder_undo", { id: args.id });
+        return this.rpc<T>("reminder_undo", { id: args.id, session_id: args.sessionId ?? args.session_id ?? null });
       case "load_dashboard_digest":
         return this.rpc<T>("load_dashboard_digest", {
           session_id: args.sessionId ?? args.session_id,

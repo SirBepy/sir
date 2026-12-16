@@ -93,7 +93,7 @@ test.describe("Feed reminder card on a desktop", () => {
     await c.locator("[data-act='fd-rem-done']").click();
     await expect(c).toHaveCount(0);
     await expect(page.locator(".toast .toast-msg").filter({ hasText: "Done. Click to undo." })).toHaveCount(1);
-    expect(await calls(page, "reminder_done")).toEqual([{ id: "rem-1" }]);
+    expect(await calls(page, "reminder_done")).toEqual([{ id: "rem-1", sessionId: SESSION.session_id }]);
     await page.keyboard.press("Control+z");
     await expect(c).toHaveCount(1);
     await expect(c.locator("[data-act='fd-rem-done']")).toBeVisible();
@@ -109,7 +109,7 @@ test.describe("Feed reminder card on a desktop", () => {
     await c.locator("[data-act='fd-rem-snooze']").click();
     await expect(c).toHaveCount(0);
     await expect(page.locator(".toast .toast-msg").filter({ hasText: "Snoozed for an hour. Click to undo." })).toHaveCount(1);
-    expect(await calls(page, "reminder_snooze")).toEqual([{ id: "rem-1" }]);
+    expect(await calls(page, "reminder_snooze")).toEqual([{ id: "rem-1", sessionId: SESSION.session_id }]);
     // The daemon holds it pending, so a re-read does not draw it again.
     await reread(page);
     await page.waitForTimeout(300);

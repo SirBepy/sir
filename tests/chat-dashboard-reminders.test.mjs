@@ -141,7 +141,7 @@ describe("ReminderSource", () => {
     src.act("done", "rem-1", "reminder:rem-1:1000500");
     expect(src.side().items[0].state).toBe("done");
     await settle();
-    expect(calls("reminder_done")).toEqual([["reminder_done", { id: "rem-1" }]]);
+    expect(calls("reminder_done")).toEqual([["reminder_done", { id: "rem-1", sessionId: "chat-a" }]]);
     src.dispose();
   });
 
@@ -151,11 +151,11 @@ describe("ReminderSource", () => {
     const held = src.act("snooze", "rem-1", "reminder:rem-1:1000500");
     expect(src.side().items).toEqual([]);
     await settle();
-    expect(calls("reminder_snooze")).toEqual([["reminder_snooze", { id: "rem-1" }]]);
+    expect(calls("reminder_snooze")).toEqual([["reminder_snooze", { id: "rem-1", sessionId: "chat-a" }]]);
     expect(held.undo()).toBe(true);
     expect(src.side().items.map((r) => [r.id, r.state])).toEqual([["rem-1", "fired"]]);
     await settle();
-    expect(calls("reminder_undo")).toEqual([["reminder_undo", { id: "rem-1" }]]);
+    expect(calls("reminder_undo")).toEqual([["reminder_undo", { id: "rem-1", sessionId: "chat-a" }]]);
     src.dispose();
   });
 

@@ -7,7 +7,8 @@ use super::book::Book;
 use super::timer::now_ms;
 use super::{store, Reminder};
 use crate::daemon::methods::schedule_mcp::when::resolve_fire_at;
-use crate::daemon::rpc::{RpcError, Router};
+use crate::daemon::machines::is_local_session;
+use crate::daemon::rpc::{Router, RpcError, Transport};
 use crate::daemon::state::DaemonState;
 use chrono::{DateTime, Local, TimeZone, Utc};
 use serde_json::{json, Value};
@@ -86,9 +87,15 @@ struct ListBody {
     session_id: String,
 }
 
+/// `session_id` is the chat the card shows in. A client sends it with a Done, Snooze or undo so the call can
+/// reach the host of a mirrored chat (`machines/forward.rs` routes by it). The reminder's own record decides what
+/// the call touches; for a paired machine the two must agree (`peer_may_not_act_on`), because the drive switch
+/// (`peer_scope`) judges the claimed chat.
 #[derive(serde::Deserialize)]
 struct IdBody {
     id: String,
+    #[serde(default)]
+    session_id: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -96,27 +103,59 @@ struct SnoozeBody {
     id: String,
     #[serde(default)]
     minutes: Option<i64>,
+    #[serde(default)]
+    session_id: Option<String>,
 }
 
 fn params<T: serde::de::DeserializeOwned>(p: Option<Value>) -> Result<T, RpcError> {
     serde_json::from_value(p.unwrap_or(Value::Null)).map_err(|e| RpcError::invalid_params(e.to_string()))
 }
 
+/// A paired machine reads and clears only the reminders of chats hosted here: the id it names may be a chat
+/// this daemon merely mirrors from it, or from a third machine.
+fn peer_names_a_foreign_chat(state: &DaemonState, transport: &Transport, session_id: &str) -> bool {
+    matches!(transport, Transport::PeerMachine(_)) && !is_local_session(state, session_id)
+}
+
+/// Refusal for a peer's Done, Snooze or undo unless the reminder shows in a chat hosted here AND in the very chat
+/// the peer named (the drive switch judged that one). An unknown id, a foreign chat and a mismatch read the same,
+/// so a peer learns nothing about which ids exist.
+fn peer_may_not_act_on(state: &DaemonState, transport: &Transport, id: &str, claimed: Option<&str>) -> Option<Value> {
+    if !matches!(transport, Transport::PeerMachine(_)) {
+        return None;
+    }
+    let shown_in = store::read().session_of(id).map(str::to_string);
+    match shown_in {
+        Some(sid) if is_local_session(state, &sid) && claimed == Some(sid.as_str()) => None,
+        _ => Some(refused(format!("no reminder has the id {id:?} on this machine"))),
+    }
+}
+
 pub(crate) fn register_reminders(router: &mut Router, state: Arc<DaemonState>) {
-    router.register("reminders_list", move |p, _ctx| async move {
-        let b: ListBody = params(p)?;
-        Ok(listing(&store::read(), &b.session_id))
+    let s = state.clone();
+    router.register("reminders_list", move |p, ctx| {
+        let state = s.clone();
+        async move {
+            let b: ListBody = params(p)?;
+            if peer_names_a_foreign_chat(&state, &ctx.transport, &b.session_id) {
+                return Ok(json!({ "ok": true, "reminders": [] }));
+            }
+            Ok(listing(&store::read(), &b.session_id))
+        }
     });
     let s = state.clone();
-    router.register("reminder_done", move |p, _ctx| {
+    router.register("reminder_done", move |p, ctx| {
         let state = s.clone();
         async move {
             let b: IdBody = params(p)?;
+            if let Some(no) = peer_may_not_act_on(&state, &ctx.transport, &b.id, b.session_id.as_deref()) {
+                return Ok(no);
+            }
             Ok(act(&state, |book| book.done(&b.id, now_ms())))
         }
     });
     let s = state.clone();
-    router.register("reminder_snooze", move |p, _ctx| {
+    router.register("reminder_snooze", move |p, ctx| {
         let state = s.clone();
         async move {
             let b: SnoozeBody = params(p)?;
@@ -124,14 +163,20 @@ pub(crate) fn register_reminders(router: &mut Router, state: Arc<DaemonState>) {
             if minutes < 1 {
                 return Ok(refused("snooze needs minutes of at least 1"));
             }
+            if let Some(no) = peer_may_not_act_on(&state, &ctx.transport, &b.id, b.session_id.as_deref()) {
+                return Ok(no);
+            }
             let now = now_ms();
             Ok(act(&state, |book| book.snooze(&b.id, now.saturating_add(minutes.saturating_mul(60_000)), now)))
         }
     });
-    router.register("reminder_undo", move |p, _ctx| {
+    router.register("reminder_undo", move |p, ctx| {
         let state = state.clone();
         async move {
             let b: IdBody = params(p)?;
+            if let Some(no) = peer_may_not_act_on(&state, &ctx.transport, &b.id, b.session_id.as_deref()) {
+                return Ok(no);
+            }
             Ok(act(&state, |book| book.undo(&b.id)))
         }
     });
@@ -203,6 +248,56 @@ mod tests {
         assert_eq!((back["reminder"]["state"].as_str(), back["reminder"]["due_ms"].as_i64()), (Some("fired"), Some(due_before)));
         assert_eq!(call(&router, "reminder_undo", json!({"id": id})).await["ok"], false, "one step back, not two");
         assert_eq!(st.sessions.len(), 0, "clearing a card starts nothing");
+    }
+
+    async fn call_as_peer(router: &Router, method: &str, params: Value) -> Value {
+        let (tx, _rx) = tokio::sync::mpsc::channel(16);
+        let mut ctx = ConnectionContext::new(tx);
+        ctx.transport = Transport::PeerMachine("mac".into());
+        let r = router.dispatch(Request { jsonrpc: "2.0".into(), id: json!(1), method: method.into(), params: Some(params) }, ctx).await;
+        assert!(r.error.is_none(), "{:?}", r.error);
+        r.result.unwrap()
+    }
+
+    /// A paired machine mirroring a chat hosted here reads and clears its reminders (the Feed of both
+    /// machines then shows the same cards), but never those of a chat this daemon only mirrors.
+    #[tokio::test]
+    async fn a_peer_reads_and_clears_reminders_of_a_chat_hosted_here_only() {
+        let _data = TempDataDir::new();
+        let st = world();
+        let mut router = Router::new();
+        register_reminders(&mut router, st.clone());
+        let made = create_from_tool(&st, "rr-main", "Send Bruno the estimate", "", Some(1), None);
+        let id = made["id"].as_str().unwrap().to_string();
+        // A reminder of a chat this daemon does not host (a copy mirrored from a third machine).
+        let now = now_ms();
+        let foreign = store::update(|book| (book.add("rem-foreign".into(), "not-hosted-here", "Not ours", "", now + 60_000, now), true))
+            .unwrap()
+            .unwrap();
+        crate::daemon::reminders::timer::tick(&st, now_ms() + 2 * 60_000);
+
+        let mine = call_as_peer(&router, "reminders_list", json!({"session_id": "rr-main"})).await;
+        assert_eq!((mine["reminders"].as_array().map(Vec::len), first(&mine)["id"].as_str()), (Some(1), Some(id.as_str())));
+        let theirs = call_as_peer(&router, "reminders_list", json!({"session_id": "not-hosted-here"})).await;
+        assert_eq!((theirs["ok"].clone(), theirs["reminders"].as_array().map(Vec::len)), (json!(true), Some(0)), "a chat not hosted here lists nothing for a peer");
+
+        let refused = call_as_peer(&router, "reminder_done", json!({"id": foreign.id, "session_id": "not-hosted-here"})).await;
+        assert_eq!(refused["ok"], false);
+        assert_eq!(store::read().reminders.iter().find(|r| r.id == "rem-foreign").map(|r| r.state), Some(ReminderState::Fired), "not cleared");
+        assert_eq!(call_as_peer(&router, "reminder_snooze", json!({"id": "rem-foreign", "minutes": 5, "session_id": "not-hosted-here"})).await["ok"], false);
+        assert_eq!(call_as_peer(&router, "reminder_undo", json!({"id": "rem-ghost", "session_id": "rr-main"})).await["ok"], false, "an unknown id reads the same");
+        // The drive switch judges the chat the peer names: a reminder of another chat here is not reachable through it.
+        let mismatch = call_as_peer(&router, "reminder_done", json!({"id": id, "session_id": "rr-sub"})).await;
+        assert_eq!(mismatch["ok"], false);
+        assert_eq!(call_as_peer(&router, "reminder_done", json!({"id": id})).await["ok"], false, "no chat named");
+        assert_eq!(store::read().reminders.iter().find(|r| r.id == id).map(|r| r.state), Some(ReminderState::Fired), "still showing");
+
+        let done = call_as_peer(&router, "reminder_done", json!({"id": id, "session_id": "rr-main"})).await;
+        assert_eq!((done["ok"].clone(), done["reminder"]["state"].as_str()), (json!(true), Some("done")));
+        let back = call_as_peer(&router, "reminder_undo", json!({"id": id, "session_id": "rr-main"})).await;
+        assert_eq!(back["reminder"]["state"], "fired");
+        let moved = call_as_peer(&router, "reminder_snooze", json!({"id": id, "minutes": 30, "session_id": "rr-main"})).await;
+        assert_eq!(moved["reminder"]["state"], "pending");
     }
 
     #[tokio::test]

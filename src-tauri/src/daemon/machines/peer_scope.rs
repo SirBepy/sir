@@ -29,6 +29,11 @@ const SEE_ONLY: &[&str] = &[
     "answers_state",
     "feed_context",
     "load_dashboard_digest",
+    // The Feed's draft cards and reminder cards of a mirrored chat: reads of its host's stores, so
+    // a view-only peer's Feed shows the same cards the host's does. Their edits (archive, Done,
+    // Snooze) write and are not listed.
+    "list_message_drafts",
+    "reminders_list",
     "load_history_page",
     "load_event_detail",
     "load_history",
@@ -402,8 +407,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = state_with_peer(dir.path(), true);
         let desktop = json!({"session_id": "desktop-chat"});
-        for method in ["answers_state", "feed_context", "load_dashboard_digest"] {
+        for method in ["answers_state", "feed_context", "load_dashboard_digest", "list_message_drafts", "reminders_list"] {
             assert_eq!(check(&state, method, &desktop, "mac").await, Ok(()), "{method}");
+        }
+        // The Feed's writes on a chat the peer did not start need the drive switch.
+        for method in ["set_draft_state", "set_draft_body", "set_draft_version", "reminder_done", "reminder_snooze", "reminder_undo"] {
+            assert!(check(&state, method, &desktop, "mac").await.is_err(), "{method}");
         }
         assert!(check(&state, "feed_mark", &desktop, "mac").await.is_err());
         assert_eq!(check(&state, "feed_mark", &json!({"session_id": MINE}), "mac").await, Ok(()));

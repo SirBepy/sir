@@ -128,6 +128,11 @@ impl Book {
         Ok(r.clone())
     }
 
+    /// The chat a reminder shows in, for a caller that must check the chat before acting on the id.
+    pub fn session_of(&self, id: &str) -> Option<&str> {
+        self.reminders.iter().find(|r| r.id == id).map(|r| r.session_id.as_str())
+    }
+
     /// What a chat's Feed reads: its cards (`Fired`) and its cleared ones (`Done`, for History). A pending
     /// reminder is not shown: it is not due.
     pub fn for_chat(&self, session_id: &str) -> Vec<Reminder> {

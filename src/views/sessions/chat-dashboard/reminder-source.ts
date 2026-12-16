@@ -159,7 +159,8 @@ export class ReminderSource {
   /** One of the three daemon calls; true when the daemon did it. A refusal or a failed link says so in a toast. */
   private async call(method: "reminder_done" | "reminder_snooze" | "reminder_undo", id: string): Promise<boolean> {
     try {
-      const reply = await invoke<ReminderReply>(method, { id });
+      // The chat id rides along so a mirrored chat's call is forwarded to the machine that holds the reminder.
+      const reply = await invoke<ReminderReply>(method, { id, sessionId: this.chat });
       if (reply?.ok === true) return true;
       showToast(`Not saved: ${reply?.error ?? "the daemon refused it"}`);
     } catch (err) {

@@ -75,13 +75,29 @@
         }
     }
 
-    /// The Reminder cards (daemon/reminders): the phone's Feed reads and clears them, a paired computer never
-    /// does (its mirrored chat's reminders live on its host).
+    /// The Reminder cards (daemon/reminders): the phone's Feed reads and clears them, and so does a paired
+    /// computer showing a mirrored chat (its reminders live on its host, which answers and acts for it).
+    /// Each is a PM row so `machines/forward.rs` forwards it on the mirrored `session_id`.
     #[test]
-    fn reminder_methods_are_phone_only() {
+    fn reminder_methods_reach_the_phone_and_a_peer_machine() {
         for m in ["reminders_list", "reminder_done", "reminder_snooze", "reminder_undo"] {
             assert!(allowed(m, &Transport::Phone), "{m}");
+            assert!(allowed(m, &Transport::PeerMachine("m".into())), "{m}");
+            let (_, mask) = TRANSPORT_TABLE.iter().find(|(n, _)| *n == m).expect("row exists");
+            assert!(mask.phone && mask.machine, "{m} must be a PM row");
+        }
+    }
+
+    /// rodge's Gmail drafts are read with THIS machine's own rodge sign-in and name no chat, so no machine
+    /// can forward them: no row, desktop pipe only. Both machines still draw the same list because rodge is
+    /// the one source.
+    #[test]
+    fn rodge_drafts_are_desktop_pipe_only_a_machine_reads_them_with_its_own_sign_in() {
+        for m in ["rodge_drafts_list", "rodge_draft_read", "rodge_draft_update"] {
+            assert!(!allowed(m, &Transport::Phone), "{m}");
             assert!(!allowed(m, &Transport::PeerMachine("m".into())), "{m}");
+            assert!(allowed(m, &Transport::Local), "{m}");
+            assert!(!TRANSPORT_TABLE.iter().any(|(n, _)| *n == m), "{m} must have no row");
         }
     }
 
@@ -327,16 +343,16 @@
     }
 
     /// A mirrored chat's draft cards live in its host's store, so a paired machine must be able
-    /// to read them (the Feed of both machines then shows the same cards). Only the read: the
-    /// three edits stay phone-only.
+    /// to read them (the Feed of both machines then shows the same cards) and to archive or edit
+    /// one it shows, or the Feed would offer a button that fails with ERR_NOT_FORWARDABLE.
     #[test]
-    fn listing_message_drafts_is_open_to_a_peer_machine_but_the_edits_are_not() {
+    fn message_drafts_are_open_to_a_peer_machine_for_the_read_and_the_three_edits() {
         let peer = Transport::PeerMachine("x".into());
-        assert!(allowed("list_message_drafts", &peer));
-        assert!(allowed("list_message_drafts", &Transport::Phone));
-        for m in ["set_draft_body", "set_draft_version", "set_draft_state"] {
+        for m in ["list_message_drafts", "set_draft_body", "set_draft_version", "set_draft_state"] {
             assert!(allowed(m, &Transport::Phone), "{m}");
-            assert!(!allowed(m, &peer), "{m} must not be callable by a peer machine");
+            assert!(allowed(m, &peer), "{m} must be callable by a peer machine mirroring the chat");
+            let (_, mask) = TRANSPORT_TABLE.iter().find(|(n, _)| *n == m).expect("row exists");
+            assert!(mask.phone && mask.machine, "{m} must be a PM row");
         }
     }
 

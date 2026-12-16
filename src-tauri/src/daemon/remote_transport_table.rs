@@ -626,11 +626,16 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // a peer gets nothing a phone token does not already get, and the reply's
     // `people` rows are the vault entries the listed drafts name, same as the phone's.
     ("list_message_drafts", PM),
-    // The three edits below stay P: a peer forwarding an archive or edit of a mirrored
-    // card is a separate decision (it writes the host's store).
-    ("set_draft_body", P),
-    ("set_draft_version", P),
-    ("set_draft_state", P),
+    // The three edits are PM too (round 7 of the Feed contract, 2026-12-16): a card the mirror shows
+    // must be archivable and editable from that machine, or the Feed would offer a button that fails
+    // `ERR_NOT_FORWARDABLE`. They write the host's drafts store, which a phone token already does through
+    // the same rows: each resolves its project from `session_id` in the HOST's own registry
+    // (`caller_project`, never an argument), so a peer can only touch the drafts of a chat hosted here,
+    // and an edit appends a version or flips a state, strictly weaker than the `send_message` a peer
+    // already carries. The clients send `session_id` with each call so `machines/forward.rs` routes it.
+    ("set_draft_body", PM),
+    ("set_draft_version", PM),
+    ("set_draft_state", PM),
     // Peer-message chip's inline panel (todo 893): a read-only, non-consuming
     // backlog fetch for the caller's own project, same shared-SPA
     // reachability as the message drafts above - it renders identically on the
@@ -899,17 +904,31 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     ("feed_context", PM),
     // The Reminder cards (round 13 of the topic cards; `daemon::reminders`). A reminder is a note the
     // daemon's own clock shows as a Feed card, so the phone's Feed reads and clears them like the desktop's.
-    // P, never M: the store is this machine's own file, and a chat mirrored from a paired peer keeps its
-    // reminders on its host. Read-only: one chat's fired and cleared reminders (text Joe asked a chat of
-    // this machine to remind him of; nothing `load_history_page` would not show).
-    ("reminders_list", P),
+    // PM (was P, 2026-12-16, Feed contract round 7): the store is the HOST machine's own file, so a machine
+    // mirroring a chat has to ask the host or its Feed shows no reminder cards for it (or a different set
+    // than the host's). Forwarded by `machines/forward.rs` on the mirrored `session_id`; the handler answers
+    // a peer only for a chat hosted here (an id this daemon merely mirrors lists nothing). Read-only: one
+    // chat's fired and cleared reminders (text Joe asked a chat of this machine to remind him of; nothing
+    // `load_history_page` would not show).
+    ("reminders_list", PM),
     // Writes: clear a showing card (Done), move it to a later time (Snooze, capped at a year), take the
     // last of those back. Each names one reminder id and acts only on a card that is showing (the book
     // refuses a pending or cleared one with the fix named); none starts a turn, sends a message or touches
-    // a chat, so they are strictly weaker than `send_message`.
-    ("reminder_done", P),
-    ("reminder_snooze", P),
-    ("reminder_undo", P),
+    // a chat, so they are strictly weaker than `send_message`. PM so a card the mirror shows can be cleared
+    // from that machine: the client sends the chat's `session_id` beside the id purely so the forwarder can
+    // route it (the reminder's own record decides what is touched), and for a peer the handler acts only on
+    // a reminder of a chat hosted here, refusing any other id in the same words as an unknown one.
+    ("reminder_done", PM),
+    ("reminder_snooze", PM),
+    ("reminder_undo", PM),
+    // rodge_drafts_list / rodge_draft_read / rodge_draft_update have NO row on purpose (desktop pipe only).
+    // They read Joe's Gmail drafts through rodge with THIS machine's own rodge sign-in (`mcp_oauth` store)
+    // and have no chat to route by, so the forwarder has nothing to forward on and a peer-served copy
+    // would answer from the wrong machine's credentials. Both machines still show the same list: rodge is
+    // the one source and each signed-in daemon reads it; a machine not signed in draws nothing, which is
+    // the intended per-machine difference, not a stale mirror.
+    // render_preview_doc likewise has no row: it renders html the page already holds (the page fetched it
+    // from the host with `get_preview`, PM above), so the Feed's preview tiles match on both machines.
     // Read-only: the events the dashboard's durable cards are built from, for the transcript
     // lines before the loaded page: nothing `load_history_page` would not give by paging
     // back. PM so a mirrored chat's digest comes from its host. Also in peer_scope SEE_ONLY.
