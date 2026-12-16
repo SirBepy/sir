@@ -244,3 +244,5 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
 // pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.
 
 // Reviewed 2026-12-16 (pc-2007 round 4: the recorder is a screen of the app, the voice change hook fans out to every listener): nothing this spec asserts changed, run after it and passing.
+
+// pc-2007 P6: re-checked against the bar-screen slide transition (router.ts, phone-nav.css); contract unchanged.

@@ -291,3 +291,5 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
     expect(marks.length).toBe(before);
   });
 });
+
+// pc-2007 P6: re-checked against the bar-screen slide transition (router.ts, phone-nav.css); contract unchanged.

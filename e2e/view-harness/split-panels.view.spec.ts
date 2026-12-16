@@ -563,3 +563,5 @@ test("the dashboard's account cards stack in the 400px panel, with no ring past 
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
 // pc-2007 round 2: reviewed and rerun after the router's render-failure and late-teardown fixes; this spec's contract holds.
+
+// pc-2007 P6: re-checked against the bar-screen slide transition (router.ts, phone-nav.css); contract unchanged.

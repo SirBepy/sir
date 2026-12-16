@@ -1,0 +1,87 @@
+// asserts: src/router.ts, src/shared/phone-nav.css, src/shared/phone-nav.ts
+import { test, expect, type Page } from "@playwright/test";
+import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// pc-2007 round 6: a switch between the phone's bar screens slides by bar order (Chats, Record,
+// Dashboard): further along the bar slides in from the right, back from the left. The bar keeps
+// still, and reduced motion swaps at once.
+
+const PLAIN = sessionInstance({ session_id: "plain", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+const INVOKE = {
+  ...SESSIONS_BASE_INVOKE,
+  list_instances: [PLAIN], get_active_sessions: [PLAIN],
+  list_subchats_on: [], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+  list_accounts: [], get_usage_map: {}, get_auth_state_map: {},
+};
+
+test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+interface Seen { name: string; duration: number; easing: string; pseudo: string; slide: string }
+
+/** Taps a bar button and collects every view-transition animation seen in the next frames. */
+async function tapAndWatch(page: Page, key: string): Promise<{ seen: Seen[]; barNamed: boolean }> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __seen: Seen[]; __rec: boolean };
+    w.__seen = [];
+    w.__rec = true;
+    const tick = (): void => {
+      if (!w.__rec) return;
+      for (const a of document.documentElement.getAnimations({ subtree: true })) {
+        const e = a.effect as KeyframeEffect | null;
+        const pseudo = e?.pseudoElement ?? "";
+        if (!pseudo.startsWith("::view-transition")) continue;
+        const name = (a as CSSAnimation).animationName ?? "";
+        const t = e!.getTiming();
+        w.__seen.push({ name, duration: Number(t.duration), easing: getComputedStyle(document.documentElement, pseudo).animationTimingFunction, pseudo, slide: document.documentElement.dataset.slide ?? "" });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.locator(`#phone-nav [data-bar="${key}"]`).tap();
+  await page.waitForTimeout(500);
+  return page.evaluate(() => {
+    const w = window as unknown as { __seen: Seen[]; __rec: boolean };
+    w.__rec = false;
+    return {
+      seen: w.__seen,
+      barNamed: getComputedStyle(document.querySelector("#phone-nav")!).getPropertyValue("view-transition-name") === "phone-bar",
+    };
+  });
+}
+
+const slide = (seen: Seen[], pseudo: string) => seen.find((s) => s.pseudo === pseudo && s.name.startsWith("phone-slide"));
+
+test.describe("view-harness / the phone's bar screens slide by bar order", () => {
+  test("Chats to Dashboard slides left, Dashboard to Chats slides right, 220 ms on the nav easing, the bar still", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+
+    // The first visit mounts Dashboard; the slide covers that swap too.
+    const fwd = await tapAndWatch(page, "dash");
+    expect(slide(fwd.seen, "::view-transition-old(root)")?.name).toBe("phone-slide-out-left");
+    expect(slide(fwd.seen, "::view-transition-new(root)")?.name).toBe("phone-slide-in-right");
+    expect(slide(fwd.seen, "::view-transition-new(root)")?.duration).toBe(220);
+    expect(slide(fwd.seen, "::view-transition-new(root)")?.easing).toBe("cubic-bezier(0.2, 0.8, 0.2, 1)");
+    expect(fwd.barNamed).toBe(true);
+    // Nothing animates the bar's own group.
+    expect(fwd.seen.filter((s) => s.pseudo.includes("phone-bar") && s.name.startsWith("phone-slide"))).toHaveLength(0);
+
+    const back = await tapAndWatch(page, "chats");
+    expect(slide(back.seen, "::view-transition-old(root)")?.name).toBe("phone-slide-out-right");
+    expect(slide(back.seen, "::view-transition-new(root)")?.name).toBe("phone-slide-in-left");
+
+    // The direction flag is gone once the slide ends.
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.slide ?? "")).toBe("");
+    await expect(page.locator("#app > .view-slot:not([data-hidden])")).toHaveCount(1);
+  });
+
+  test("with reduced motion the screens swap at once and nothing slides", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    const r = await tapAndWatch(page, "dash");
+    expect(r.seen.filter((s) => s.name.startsWith("phone-slide"))).toHaveLength(0);
+    await expect(page.locator('#app > .view-slot[data-slot="dashboard"]:not([data-hidden])')).toHaveCount(1);
+  });
+});

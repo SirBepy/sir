@@ -92,6 +92,35 @@ function retire(slot: Slot): void {
   slot.el.remove();
 }
 
+// The phone's bar order, left to right (shared/phone-nav.ts BUTTONS): moving to a screen further
+// along the bar slides the new one in from the right, back along it from the left.
+const BAR_ORDER = ["sessions", "voice", "dashboard"];
+
+type DocWithTransition = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+
+/** Runs a screen swap inside a view transition when both screens are bar screens on the phone: a
+ *  slide whose direction follows the bar order. The bar keeps still (its own transition name) and
+ *  reduced motion swaps at once, as does any browser without the API. */
+function swapWithSlide(from: string | undefined, to: string, apply: () => void): void {
+  const a = from === undefined ? -1 : BAR_ORDER.indexOf(from);
+  const b = BAR_ORDER.indexOf(to);
+  const doc = document as DocWithTransition;
+  if (!isRemote() || a < 0 || b < 0 || a === b || !doc.startViewTransition
+    || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    apply();
+    return;
+  }
+  const root = document.documentElement;
+  root.dataset.slide = b > a ? "forward" : "back";
+  const clear = (): void => { delete root.dataset.slide; };
+  try {
+    doc.startViewTransition(apply).finished.then(clear, clear);
+  } catch {
+    clear();
+    apply();
+  }
+}
+
 /** Calls `swap` once, when `slot` first holds an element (the view's first synchronous render) or
  *  when `settled` runs, whichever comes first: the screen being left stays up until the new one has
  *  something to show, which is the blank-gap rule the old in-place render kept. */
@@ -254,9 +283,11 @@ async function navigateNow(name: string): Promise<void> {
     if (again) {
       // Back to a kept screen: unhide it. It repaints from what it already holds and revalidates itself
       // when it hears it is shown (VIEW_VISIBILITY_EVENT).
-      if (leaving && leaving !== again) retire(leaving);
-      activeSlot = again;
-      showSlot(again);
+      swapWithSlide(leaving?.name, name, () => {
+        if (leaving && leaving !== again) retire(leaving);
+        activeSlot = again;
+        showSlot(again);
+      });
     } else {
       const slot = createSlot(name, currentRoot);
       if (keepsAlive(name)) keptSlots.set(name, slot);
@@ -265,10 +296,12 @@ async function navigateNow(name: string): Promise<void> {
         if (swapped || gen !== navGen) return;
         swapped = true;
         const old = activeSlot;
-        activeSlot = slot;
-        showSlot(slot);
-        if (old && old !== slot) retire(old);
-        retriggerEnter(slot.el.firstElementChild as HTMLElement | null ?? slot.el);
+        swapWithSlide(old?.name, name, () => {
+          activeSlot = slot;
+          showSlot(slot);
+          if (old && old !== slot) retire(old);
+          retriggerEnter(slot.el.firstElementChild as HTMLElement | null ?? slot.el);
+        });
       };
       const painted = whenPainted(slot, swap);
       // Don't clear the screen being left before the async render: the blank gap between
