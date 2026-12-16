@@ -487,6 +487,68 @@ mod tests {
         b_serve.kill();
     }
 
+    /// The whole path a Mac takes to read a PC chat's pages: the mirror's forwarder dials the
+    /// host, the host's real handlers answer a paired machine, and a page filed under a sub of
+    /// the chat comes with the main chat's own.
+    #[tokio::test]
+    async fn a_mirror_reads_the_hosts_real_previews_for_a_chat_and_its_subs() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let dir = tempdir().unwrap();
+        let peer_dir = tempdir().unwrap();
+
+        let b_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        for id in ["main-1", "sub-1"] {
+            b_state.registry.upsert_interactive(id, std::path::Path::new("C:/x"), "p", "2026-12-16T00:00:00Z");
+        }
+        b_state.registry.set_subchat_of("sub-1", Some("main-1".into()));
+        let main_page = crate::daemon::preview::push("Main page".into(), Some("main-page".into()), "<p>main</p>".into(), "chat_card".into(), Some("main-1".into())).unwrap();
+        let sub_page = crate::daemon::preview::push("Sub page".into(), Some("sub-page".into()), "<p>sub</p>".into(), "chat_card".into(), Some("sub-1".into())).unwrap();
+        let mut b_router = Router::new();
+        register_preview(&mut b_router, b_state.clone());
+        let (_stt, b_port, b_serve) = crate::daemon::remote_server::spawn_on(b_state, peer_dir.path().to_path_buf(), b_router, 0);
+
+        let a_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        a_state.init_machines(dir.path().to_path_buf());
+        a_state.machines.get().unwrap().ensure_self();
+        let (token, _id) = DeviceRegistry::add_machine_device("A", "mach-a", peer_dir.path()).unwrap();
+        a_state.machines.get().unwrap().upsert_peer(PeerMachine {
+            machine_id: "mach-b".into(),
+            label: "B".into(),
+            os: "test".into(),
+            iroh_id: None,
+            direct_url: Some(format!("http://127.0.0.1:{b_port}")),
+            token,
+            reverse_device_id: None,
+            added_at: 0,
+            icon: None,
+        });
+        a_state.registry.upsert_interactive("scratch", std::path::Path::new("C:/x"), "p", "2026-12-16T00:00:00Z");
+        let mut row = a_state.registry.get("scratch").unwrap();
+        row.session_id = "main-1".into();
+        a_state.mirror.set_instances("mach-b", "B", vec![row]);
+        a_state.mirror.set_online("mach-b", true);
+
+        let mut router = Router::new();
+        register_preview(&mut router, a_state.clone());
+        crate::daemon::machines::forward::install(a_state.clone(), &mut router);
+        let call = |method: &'static str, params: Value| {
+            let router = &router;
+            async move {
+                let (tx, _rx) = tokio::sync::mpsc::channel(16);
+                router.dispatch(Request { jsonrpc: "2.0".into(), id: json!(1), method: method.into(), params: Some(params) }, ConnectionContext::new(tx)).await
+            }
+        };
+
+        let listed = call("list_previews", json!({"session_id": "main-1"})).await;
+        let ids: Vec<String> = listed.result.clone().unwrap_or_default().as_array().unwrap_or(&Vec::new()).iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect();
+        assert!(ids.contains(&main_page) && ids.contains(&sub_page), "the mirror must list the main chat's page and its sub's: {listed:?}");
+        for id in [&main_page, &sub_page] {
+            let got = call("get_preview", json!({"id": id, "session_id": "main-1"})).await;
+            assert_eq!(got.result.as_ref().and_then(|s| s["id"].as_str()), Some(id.as_str()), "the mirror must open the page: {got:?}");
+        }
+        b_serve.kill();
+    }
+
     /// The host-side handler itself refuses a peer that names no chat, before
     /// anything is returned.
     #[tokio::test]

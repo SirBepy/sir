@@ -8,7 +8,7 @@ import { chatMenuAttr } from "../../shared/chat/chat-menu-target";
 import { formatRelativeMinutes } from "../../shared/formatters";
 import { PopoverShell } from "./statusbar-popover-shell";
 import type { PreviewMeta } from "../../types/ipc.generated";
-import { inFamily, ownerTag } from "./shared-mockup-scope";
+import { inFamily, onScopeHost, ownerTag } from "./shared-mockup-scope";
 
 export interface PvPickerDeps {
   /** This chat's previews, newest first. */
@@ -45,7 +45,9 @@ export function versionsOf(meta: PreviewMeta): PreviewMeta["versions"] {
  *  cannot route the read to the chat's host. Family-aware like the panel, so a
  *  main chat includes its subs' previews and a sub in view covers its family. */
 export function previewsOfSession(list: unknown, sessionId: string | null): PreviewMeta[] {
-  return (Array.isArray(list) ? (list as PreviewMeta[]) : []).filter((m) => inFamily(m.session_id, sessionId));
+  // A chat mirrored from a paired machine takes the host's own family scoping: a PC sub
+  // shows on the Mac with no `subchat_of`, so `inFamily` alone would drop its pages.
+  return (Array.isArray(list) ? (list as PreviewMeta[]) : []).filter((m) => inFamily(m.session_id, sessionId) || onScopeHost(m.session_id, sessionId));
 }
 
 type PickerKind = "previews" | "versions";

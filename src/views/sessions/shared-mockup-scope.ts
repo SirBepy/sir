@@ -26,6 +26,19 @@ export function inFamily(owner: string | null | undefined, scope: string | null)
   return owner === scope || owner === root || inst(owner)?.subchat_of === root;
 }
 
+/** Whether a page filed under `owner` may belong to the family of `scope` on the host
+ *  that owns `scope`, which is what a chat mirrored from a paired machine needs. The
+ *  Mac clears `subchat_of` on a PC sub (machines::confine_subchat_of) and may not list
+ *  the sub at all, so `inFamily` cannot see that the sub's page belongs to the main
+ *  chat. The host already scoped its answer to the family; this only keeps out a
+ *  local chat's page and another machine's. False for a chat that is not mirrored. */
+export function onScopeHost(owner: string | null | undefined, scope: string | null): boolean {
+  const host = inst(scopeRoot(scope))?.machine?.id;
+  if (!host || !owner) return false;
+  const row = inst(owner);
+  return row ? row.machine?.id === host : true;
+}
+
 export interface OwnerTag {
   /** The sub's session id, for its right-click chat menu. */
   id: string;

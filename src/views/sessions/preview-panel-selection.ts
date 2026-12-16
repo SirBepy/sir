@@ -11,7 +11,7 @@ import { invoke } from "../../shared/ipc";
 import type { PreviewMeta, PreviewSnapshot } from "../../types/ipc.generated";
 import { PREVIEW_SOURCE_CHAT_CARD } from "../../shared/chat/chat-preview-card";
 import { previewsOfSession, versionsOf } from "./preview-panel-history";
-import { inFamily, scopeRoot } from "./shared-mockup-scope";
+import { inFamily, onScopeHost, scopeRoot } from "./shared-mockup-scope";
 import type { RailTabDeps } from "./rail-panel";
 
 /** What the selection asks the tab to draw. */
@@ -48,6 +48,9 @@ export class PreviewSelection {
    *  don't-resurface-what-was-already-surfaced shape as main.ts's
    *  `seenMissedIds`. */
   private seenIds = new Set<string>();
+  /** Ids of pages the host listed for the active chat's family, for a mirrored chat
+   *  whose subs this window cannot place (see `onScopeHost`). Reset on a chat switch. */
+  private hostIds = new Set<string>();
 
   constructor(private deps: RailTabDeps, private view: SelectionView) {}
 
@@ -56,6 +59,7 @@ export class PreviewSelection {
   switchTo(sessionId: string | null): void {
     this.sessionId = sessionId;
     this.unseenIds.clear();
+    this.hostIds.clear();
   }
 
   /** Drops the stale cross-chat state so a later open() never flashes the
@@ -101,12 +105,12 @@ export class PreviewSelection {
       if (this.sessionId !== scope) return;
       const all = Array.isArray(list) ? list : [];
       this.snapshots = previewsOfSession(all, this.sessionId);
-      this.snapshots.forEach((s) => this.seenIds.add(s.id));
+      this.snapshots.forEach((s) => { this.seenIds.add(s.id); this.hostIds.add(s.id); });
       // The list now covers only this chat and its subs, so only their cached
       // snapshots can be judged gone; another chat's stay until it is revisited.
       const listed = new Map(all.map((m) => [m.id, m]));
       for (const [key, cached] of this.snapshotCache) {
-        if (!inFamily(cached.session_id, this.sessionId)) continue;
+        if (!inFamily(cached.session_id, this.sessionId) && !onScopeHost(cached.session_id, this.sessionId)) continue;
         const meta = listed.get(cached.id);
         const archived = meta && versionsOf(meta).some((v) => v.version === cached.version);
         if (!meta || (cached.version !== meta.version && !archived)) this.snapshotCache.delete(key);
@@ -191,6 +195,28 @@ export class PreviewSelection {
     }
   }
 
+  /** Asks the host whether a pushed page is in the active chat's family; it is
+   *  handled as a family push when the host's list carries it. */
+  private async confirmHostPush(meta: PreviewMeta): Promise<void> {
+    const scope = this.sessionId;
+    let all: unknown;
+    try {
+      all = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeRoot(scope) });
+    } catch (err) {
+      console.error("[preview-panel] list_previews failed", err);
+      // Same as an unplaceable owner before: the push still dots the chat it came from.
+      if (this.sessionId === scope && meta.session_id && meta.source !== PREVIEW_SOURCE_CHAT_CARD) this.deps.markOpenFor(meta.session_id);
+      return;
+    }
+    if (this.sessionId !== scope) return;
+    // Two confirms can land in the opposite order of their pushes: an older version never replaces a newer one.
+    const known = this.snapshots.find((s) => s.id === meta.id);
+    if (known && known.version > meta.version) return;
+    for (const m of previewsOfSession(all, scope)) this.hostIds.add(m.id);
+    if (this.hostIds.has(meta.id)) this.onLivePush(meta, true);
+    else if (meta.session_id && meta.source !== PREVIEW_SOURCE_CHAT_CARD) this.deps.markOpenFor(meta.session_id);
+  }
+
   /** `preview` notifier broadcast handler. A push for the active chat opens the
    * panel while it is closed (Joe, 2026-07-20: no opt-out on auto-refresh),
    * EXCEPT a `show_preview` push, which already rendered as a card in the
@@ -199,9 +225,15 @@ export class PreviewSelection {
    * another preview, or while an older version is in view, leaves the view
    * alone and dots the picker that would reach it. A background chat's push
    * never switches the view (Joe, 2026-08-03). */
-  onLivePush(meta: PreviewMeta | undefined): void {
+  onLivePush(meta: PreviewMeta | undefined, confirmed = false): void {
     if (!meta) return;
-    if (!inFamily(meta.session_id, this.sessionId)) {
+    if (!inFamily(meta.session_id, this.sessionId) && !this.hostIds.has(meta.id)) {
+      // A push from a sub of a chat mirrored from a paired machine names an owner this
+      // window cannot place in the family (see onScopeHost), so the host's own list decides.
+      if (!confirmed && onScopeHost(meta.session_id, this.sessionId)) {
+        void this.confirmHostPush(meta);
+        return;
+      }
       if (meta.session_id && meta.source !== PREVIEW_SOURCE_CHAT_CARD) this.deps.markOpenFor(meta.session_id);
       return;
     }
