@@ -28,6 +28,22 @@ export function cardPaddedScroller(host: HTMLElement): HTMLElement | null {
   return dash ?? pane?.querySelector<HTMLElement>(".session-messages") ?? document.querySelector<HTMLElement>(".session-messages");
 }
 
+/** The element's own layout height, fractional and untouched by transforms.
+ *  getBoundingClientRect() is not that: a card rising out of its bar
+ *  (`prompt-card--expanding`, scale(0.97) at its first frame) reports 97% of
+ *  its height, and the track viewport pinned to that clipped the last option
+ *  ~12px short for good (nothing resizes afterwards, so no observer corrects
+ *  it). offsetHeight is untransformed but rounds to a whole pixel, and at a
+ *  fractional DPI scale that can land under the real height, so the computed
+ *  value is read instead. */
+export function layoutHeight(el: HTMLElement): number {
+  const cs = getComputedStyle(el);
+  const content = parseFloat(cs.height);
+  if (!Number.isFinite(content)) return el.getBoundingClientRect().height;
+  if (cs.boxSizing === "border-box") return content;
+  return content + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+}
+
 export function createQuestionCardLayout(
   host: HTMLElement,
   state: QuestionRenderState,
@@ -147,11 +163,7 @@ export function createQuestionCardLayout(
       track.style.transform = at(state.activeTab);
     }
     const activePanel = track.querySelector<HTMLElement>(`.prompt-panel[data-panel="${state.activeTab}"]`);
-    // getBoundingClientRect(), not offsetHeight: offsetHeight rounds to the
-    // nearest integer pixel, and at a fractional DPI scale that rounding can
-    // land under the panel's real height, clipping the last option's
-    // bottom border against the viewport's overflow:clip.
-    if (activePanel) track.style.height = `${activePanel.getBoundingClientRect().height}px`;
+    if (activePanel) track.style.height = `${layoutHeight(activePanel)}px`;
 
     // .prompt-track-viewport clips rather than scrolls vertically (see its CSS
     // doc comment), so a height snapshot going stale after this tick (webfont
@@ -160,7 +172,7 @@ export function createQuestionCardLayout(
     state.panelResizeObs?.disconnect();
     if (activePanel && typeof ResizeObserver !== "undefined") {
       state.panelResizeObs = new ResizeObserver(() => {
-        track.style.height = `${activePanel.getBoundingClientRect().height}px`;
+        track.style.height = `${layoutHeight(activePanel)}px`;
       });
       state.panelResizeObs.observe(activePanel);
     }
