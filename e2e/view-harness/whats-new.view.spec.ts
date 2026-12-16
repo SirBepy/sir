@@ -218,8 +218,13 @@ test.describe("What's new on the empty session screen", () => {
     expect(shrunk[2]!.left).toBeGreaterThan(shrunk[1]!.left);
     expect(shrunk[3]!.top).toBeGreaterThan(shrunk[0]!.bottom - 1);
 
-    // A change that has more to say opens under its line, with its picture, and shuts again.
-    const row = pane.locator(".wn-d.is-expandable", { has: page.locator(".wn-d-shot") }).first();
+    // A change that has more to say opens under its line, with its picture, and shuts again. Not every
+    // card has a picture, so the next cards with changes are opened until one shows a picture.
+    const withMore = panel(page).locator(".wn-card", { has: page.locator(".wn-card-more") });
+    for (let i = 1; i < (await withMore.count()) && (await pane.locator(".wn-d-shot").count()) === 0; i++) {
+      await withMore.nth(i).click();
+    }
+    const row =pane.locator(".wn-d.is-expandable", { has: page.locator(".wn-d-shot") }).first();
     const body = row.locator(".wn-d-more");
     await expect(row.locator(".wn-d-head")).toHaveAttribute("aria-expanded", "false");
     expect((await body.boundingBox())?.height ?? 0).toBeLessThan(2);

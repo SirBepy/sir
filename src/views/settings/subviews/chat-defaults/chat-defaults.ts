@@ -62,13 +62,13 @@ function template(models: string[], def: { model: string; effort: string }, chip
               <div class="kit-section-title">New chats</div>
               <div class="kit-row">
                 <span class="kit-row-label">Default model</span>
-                <cc-select id="chatDefaultsModel" class="kit-select">
+                <cc-select id="chatDefaultsModel">
                   ${models.map((m) => html`<option value=${m} ?selected=${m === def.model}>${modelDisplayLabel(m)}</option>`)}
                 </cc-select>
               </div>
               <div class="kit-row">
                 <span class="kit-row-label">Default effort</span>
-                <cc-select id="chatDefaultsEffort" class="kit-select">
+                <cc-select id="chatDefaultsEffort">
                   ${EFFORTS.map((e) => html`<option value=${e} ?selected=${e === def.effort}>${e}</option>`)}
                 </cc-select>
               </div>
@@ -81,7 +81,7 @@ function template(models: string[], def: { model: string; effort: string }, chip
             ? ""
             : html`<div class="kit-row">
                 <span class="kit-row-label">Chat view</span>
-                <cc-select id="chatDefaultsChatView" class="kit-select">
+                <cc-select id="chatDefaultsChatView">
                   <option value="dashboard" ?selected=${view === "dashboard"}>Dashboard</option>
                   <option value="messages" ?selected=${view === "messages"}>Messages</option>
                 </cc-select>
@@ -89,7 +89,7 @@ function template(models: string[], def: { model: string; effort: string }, chip
               <p class="cd-hint">Dashboard shows a chat's feed and plan as cards. Messages shows the full transcript.</p>
               <div class="kit-row">
                 <span class="kit-row-label">Chat detail</span>
-                <cc-select id="chatDefaultsChatDetail" class="kit-select">
+                <cc-select id="chatDefaultsChatDetail">
                   <option value="detailed" ?selected=${detail === "detailed"}>Detailed</option>
                   <option value="normal" ?selected=${detail === "normal"}>Normal</option>
                 </cc-select>
