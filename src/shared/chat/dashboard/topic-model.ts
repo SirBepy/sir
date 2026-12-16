@@ -16,6 +16,7 @@
 //              through. Muting never touches sounds or push (Joe, 2026-12-11).
 //   pin        pinned cards sort first, in both lists.
 //   seen       Joe opened or tapped the card; it fades unless it still needs him.
+//   day        a seen card with no needs-Joe member moves to History at the next local day change (Joe, 2026-12-16).
 
 import type { FeedCandidate, FeedKind, FeedMarks, FeedRow, FeedTone, FeedWriter } from "./feed-model";
 import { NO_MARKS, splitFeed } from "./feed-model";
@@ -46,6 +47,9 @@ export interface TopicMarks extends FeedMarks {
   gone?: Readonly<Record<string, TopicGone>>;
   /** Checklist step key to when Joe ticked it (ms): a card whose every step is ticked is done (topic-clearing.ts). */
   ticked?: Readonly<Record<string, number>>;
+  /** When the current local day began (ms). A card Joe saw before it and that needs nothing of him has aged out: it is History's
+   *  (`seenDayAgo`). Absent means no day rule, so a reader that has no clock draws the cards as they stand. */
+  dayStart?: number;
 }
 
 export interface TopicCard {
@@ -171,7 +175,22 @@ function cardOf(
   };
 }
 
-function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: boolean, ticked: boolean): string {
+/** Why a card that aged out of the Feed sits in History. */
+export const SEEN_DAY_AGO = "Seen";
+
+/** A quiet card Joe saw (after its latest change) before today began: it leaves the Feed at the day change. A card with any
+ *  member that waits on him never ages out, and neither does a pinned card (Joe kept it), a live hand-off or an unseen card. */
+function seenDayAgo(key: string, members: readonly FeedRow[], rows: readonly FeedRow[], marks: TopicMarks): boolean {
+  if (marks.dayStart === undefined || members.length === 0) return false;
+  if (members.some((m) => asksJoe(m) || m.live)) return false;
+  const keys = [key, ...aliasKeys(key, rows)];
+  if (keys.some((k) => has(marks.pinned, k))) return false;
+  const seenAt = Math.max(...keys.map((k) => timeOf(marks.seen, k)));
+  // Seen means after the card's latest change, the same test `cardOf` draws the fade by.
+  return seenAt > 0 && seenAt >= members[0]!.at && seenAt < marks.dayStart;
+}
+
+function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: boolean, ticked: boolean, aged = false): string {
   if (gone) {
     const r = typeof gone.reason === "string" ? gone.reason : "dismissed";
     return r === "answered" || r === "opened" || r === "ticked" ? CLEAR_WORDS[r] : "Dismissed";
@@ -179,6 +198,7 @@ function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: 
   // Every step of its checklist is ticked: the card is done, whatever else Joe did to the topic.
   if (ticked) return CLEAR_WORDS.ticked;
   if (muted) return "Muted";
+  if (aged) return SEEN_DAY_AGO;
   return rows.find((r) => r.reason)?.reason ?? "Dismissed";
 }
 
@@ -239,8 +259,10 @@ export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks 
       members = kept;
     }
 
+    const aged = seenDayAgo(key, members, rows, marks);
+    if (aged) members = [];
     if (members.length > 0) feed.push(cardOf(key, members, rows, marks, null, null));
-    else history.push(cardOf(key, [], rows, marks, historyReason(rows, gone, muted && (standing.get(key)?.length ?? 0) > 0, tickedAway), gone));
+    else history.push(cardOf(key, [], rows, marks, historyReason(rows, gone, muted && (standing.get(key)?.length ?? 0) > 0, tickedAway, aged), gone));
   }
   feed.sort(byPinThenNewest);
   history.sort(byPinThenNewest);

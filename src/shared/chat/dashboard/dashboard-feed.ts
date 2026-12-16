@@ -24,6 +24,8 @@ import { isGoodNews } from "./blocker-notice";
 import { lastIndexWhere, poolRow, reportClosed, rowMs, turnStatusOf } from "./dashboard-rows";
 import type { DashboardInput, DeriveCtx } from "./dashboard-input";
 import { applyPlacement, FINISH_CLEAN } from "./feed-contract";
+import { releaseVersionOf, startOfDay } from "./feed-release";
+import { NO_MARKS } from "./feed-model";
 
 /** Every answer to one of Joe's questions, oldest first (answers-model.ts isAnswerRow): a request's
  *  plan or report never lands here. The Feed turns them into its blue rows. */
@@ -198,7 +200,7 @@ export { FINISH_CLEAN };
  *  dismisses it (except a list that a newer finish of the same sub replaced); one that only names a move of his, with clean facts, is a row of History
  *  (`FINISH_CLEAN`), read from the start, so the cards an older build stored with no mark are not unread.
  *  A finish that answers a question is the answer row instead (answers-model.ts). Null for any other card. */
-function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[], now: number): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared" | "steps" | "needsJoe"> | null {
+function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[], now: number): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared" | "steps" | "needsJoe" | "feedKind" | "releaseVersion"> | null {
   const card = m.subCard;
   if (!card || m.kind !== "message" || m.failed || m.retracted) return null;
   const verdict = card.verdict;
@@ -207,6 +209,9 @@ function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessag
   if (card.kind !== "finish" || card.question?.trim()) return null;
   const move = !!card.your_move?.length;
   const clean = !finishNeedsJoe(card);
+  // The gate sub that published a version is a quiet Feed card (default Feed, Joe's choice in Settings), whatever else it names.
+  const shipped = clean ? releaseVersionOf(card) : null;
+  if (shipped) return { kind: "other", tone: "success", verdict, text: finishRowsText(card), cleared: null, feedKind: "release_shipped", releaseVersion: shipped };
   // A finish with trouble in its facts is a row even when the sub listed nothing: a merge that did not land, a red run and
   // uncommitted files are Joe's whatever the sub's words say.
   // The window keeps every old card of a log (hundreds, each with facts) from coming up unread the day this rule lands.
@@ -331,7 +336,9 @@ function blockerContext(card: SubCardEntry): Pick<FeedCandidate, "contextKey" | 
 export function deriveFeed(ctx: DeriveCtx): FeedState | null {
   const cands = feedCandidates(ctx);
   if (cands.length === 0 && !ctx.input.feed) return null;
-  const state = feedStateOf(cands, ctx.input.feed);
+  // The day's start rides the marks so a seen quiet card leaves for History at the day change (topic-model.ts `seenDayAgo`).
+  const marks = { ...(ctx.input.feed ?? NO_MARKS), dayStart: startOfDay(ctx.input.now ?? Date.now()) };
+  const state = feedStateOf(cands, marks);
   return state.live.length === 0 && state.hidden.length === 0 ? null : state;
 }
 

@@ -1,0 +1,61 @@
+// asserts: src/shared/chat/dashboard/feed-release.ts, src/views/sessions/chat-dashboard/feed-release-lines.ts, src/shared/chat/dashboard/dashboard-feed.ts, src/views/sessions/chat-dashboard/feed-html.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// pc-2006 round 5: the gate sub's published finish is a quiet Feed card, and a click on it shows that version's What's new lines
+// (src/changelog/entries.ts, 0.2.172 here). It asks nothing of Joe, so it draws no status word and no warning edge.
+
+const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+const T = Date.now() - 120_000;
+const HISTORY = [{ type: "user_message", content: [{ type: "text", text: "ship the release" }], timestamp: T / 1000 }];
+const SHIPPED = {
+  id: "finish-gate", ts: T + 1000, parent_id: "main", kind: "finish", sub_id: "sub-gate", sub_name: "release-gate", round: 1, tone: "good",
+  verdict: "Published 0.2.172", text: "The Windows and macOS builds are out.", points: [], done: [], not_done: [], waiting_on: [], your_move: [],
+  facts: { pushed: true, merged: true, uncommitted: 0 }, sum: null, set_key: null,
+};
+const invoke = () => ({
+  ...SESSIONS_BASE_INVOKE,
+  list_instances: [MAIN], get_active_sessions: [MAIN], list_subchats_on: ["main"], list_subchat_cards: [SHIPPED],
+  load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+  load_dashboard_digest: { events: [], continues_from: null },
+});
+const feed = (page: Page) => page.locator("#session-pane .cdash-feed");
+
+test.describe("shipped release card, desktop", () => {
+  test("is a quiet card, and a click opens that version's What's new lines", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke() });
+    await installFeedMarks(page);
+    await page.locator('#sessions-list li[data-session-id="main"]').first().click();
+    const row = feed(page).locator(".fd-list .fd-row");
+    await expect(row).toHaveCount(1);
+    await expect(row.locator(".fd-verdict")).toHaveText("Published 0.2.172");
+    await expect(row).toHaveAttribute("data-tone", "success");
+    await expect(row).toContainText("builds are out");
+    await expect(row).not.toContainText("One Feed card per job");
+    await capture(feed(page), "feed-release-closed-desktop");
+    await row.locator(".fd-body").click();
+    await expect(row).toHaveClass(/is-open/);
+    await expect(row).toContainText("One Feed card per job");
+    await expect(row).not.toContainText("builds are out");
+    await capture(feed(page), "feed-release-open-desktop");
+  });
+});
+
+test.describe("shipped release card, phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+  test("a tap opens the What's new lines and nothing overflows 390px", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: { ...invoke(), list_session_characters: {}, get_project_icon: null, get_project_tech: null } });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    const row = page.locator("#session-pane .cdash-left .fd-row");
+    await expect(row).toHaveCount(1);
+    await row.locator(".fd-body").tap();
+    await expect(row).toContainText("One Feed card per job");
+    const geo = await row.evaluate((el) => ({ right: el.getBoundingClientRect().right, scroll: el.scrollWidth - el.clientWidth }));
+    expect(geo.right).toBeLessThanOrEqual(390);
+    expect(geo.scroll).toBeLessThanOrEqual(1);
+    await capture(page.locator("#session-pane"), "feed-release-open-phone");
+  });
+});

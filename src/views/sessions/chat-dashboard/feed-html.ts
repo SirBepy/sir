@@ -12,6 +12,7 @@ import { localTime } from "../../../shared/formatters";
 import { chatMenuAttr } from "../../../shared/chat/chat-menu-target";
 import { renderMarkdown, renderTextBlock } from "../../../shared/chat/chat-transforms";
 import type { ChatDetail } from "../../../shared/chat/chat-details";
+import { releaseLinesMd } from "./feed-release-lines";
 import { bodyOf, headlineOf } from "../../../shared/chat/chat-message-kinds";
 import { dayLabel, isUnseenCleared, type FeedRow, type FeedSource } from "../../../shared/chat/dashboard/feed-model";
 import { detailKey } from "../../../shared/chat/dashboard/feed-rail-model";
@@ -286,9 +287,11 @@ function updateEntriesHtml(row: FeedRow, h: FeedHtmlCtx): string {
 /** One row. The edge colour is the kind. A cleared topic is a History line (feed-history.ts), never a row. */
 export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const { verdict, body: said } = split(row);
-  // The checklist draws the steps, so the text does not say each of them a second time.
-  const body = row.checklist ? textWithoutSteps(said, row.steps) : said;
   const open = h.open.has(row.key);
+  // A shipped release opens onto that version's What's new lines; closed, or with no entry for it, it keeps the sub's words.
+  const shipped = open && row.releaseVersion ? releaseLinesMd(row.releaseVersion) : null;
+  // The checklist draws the steps, so the text does not say each of them a second time.
+  const body = shipped ?? (row.checklist ? textWithoutSteps(said, row.steps) : said);
   const ctxOpen = h.ctxOpen.has(row.key);
   const plain = plainOf(body);
   const chat = row.writer.id ?? h.sessionId;

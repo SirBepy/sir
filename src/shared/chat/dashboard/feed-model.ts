@@ -79,6 +79,8 @@ export interface FeedCandidate {
   needsJoe?: boolean;
   /** A source that knows the row's contract kind (feed-contract.ts) says it; every other row is told by `classify`. */
   feedKind?: FeedContractKind;
+  /** Only a shipped release (feed-release.ts): the version it published. The opened card reads that version's What's new lines. */
+  releaseVersion?: string;
 }
 
 /** The daemon's reminder a card stands for (`remind_me`, daemon/reminders/). */

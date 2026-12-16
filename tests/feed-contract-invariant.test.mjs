@@ -12,7 +12,8 @@
 //   I2 Accounted every event placed Feed or History is in the Feed or History; a Hidden one is in neither.
 //   I3 Quiet     a History-placed event never heads a live card unless its topic holds an uncovered needs-Joe member.
 //   I4 Sticky    after Close at t, a topic is live only if a needs-Joe member is newer than t.
-//   I5 Lifetime  a seen card with a needs-Joe member never fades; the day-change move of a quiet seen card is round 5 (todo below).
+//   I5 Lifetime  after a day change a seen card with no needs-Joe member is gone from the Feed (History holds it, I2); a seen card
+//                with a needs-Joe member never fades and never leaves by time.
 //
 // A failure prints its seed and the stream shrunk to a minimum, so it replays as one fixture.
 
@@ -156,6 +157,9 @@ function genStream(rnd) {
 
 const T0 = 1_700_000_000_000;
 
+let agedCards = 0; // History cards the day rule moved (reason "Seen"), across the run
+let heldWaiting = 0; // live needs-Joe cards seen before a day change that stayed
+
 /** Runs one stream through the Feed's pure layers and returns the first broken invariant as words, or null. */
 function violation(steps, settings) {
   const events = [];
@@ -164,6 +168,7 @@ function violation(steps, settings) {
   const closed = {}; // topic -> time of Joe's latest Close, answer or day Clear of it
   const muted = {};
   const seen = {};
+  let dayStart; // the latest day change: the local midnight the Feed was last drawn after
   const dismissed = new Set();
   steps.forEach((s, i) => {
     const at = T0 + i * 1000;
@@ -176,7 +181,7 @@ function violation(steps, settings) {
       return;
     }
     if (s.t === "type") { typed.push(at); return; }
-    if (s.t === "dayChange") return;
+    if (s.t === "dayChange") { dayStart = at; return; }
     if (topics.length === 0) return;
     const topic = topics[s.pick % topics.length];
     const hit = s.t === "dayClear" ? [topic, topics[(s.pick + 1) % topics.length]] : [topic];
@@ -192,6 +197,8 @@ function violation(steps, settings) {
   const covered = (e) => {
     if (e.own && TYPING_COVERS.has(e.kind) && typed.some((t) => t > e.at)) return true;
     if (closed[e.topic] !== undefined && (closed[e.topic] > e.at || INFORMS.has(e.kind))) return true;
+    // An answer or a reminder only informs: Joe saw its card, and the next day change put it in History (R5).
+    if (INFORMS.has(e.kind) && dayStart !== undefined && seen[e.topic] !== undefined && seen[e.topic] >= e.at && seen[e.topic] < dayStart) return true;
     return muted[e.topic] !== undefined && MUTE_HIDES.has(e.kind);
   };
   const byKey = new Map(events.map((e) => [e.key, e]));
@@ -209,10 +216,12 @@ function violation(steps, settings) {
   const marks = {
     dismissed, restored: new Set(),
     gone: Object.fromEntries(Object.entries(closed).map(([t, at]) => [t, { reason: "dismissed", at, batch: null }])),
-    muted, seen,
+    muted, seen, ...(dayStart === undefined ? {} : { dayStart }),
   };
   const state = buildTopics(applyPlacement(cands, settings), marks);
 
+  for (const h of state.history) if (h.reason === "Seen") agedCards++;
+  if (dayStart !== undefined) for (const c of state.feed) if (c.members.some((m) => NEEDS.has(byKey.get(m.key).kind)) && seen[c.key] !== undefined && seen[c.key] < dayStart) heldWaiting++;
   const liveKeys = new Set(state.feed.flatMap((c) => c.members.map((m) => m.key)));
   const anyKeys = new Set([...state.feed, ...state.history].flatMap((c) => c.rows.map((r) => r.key)));
   const where = (key) => expectedPlacement(byKey.get(key).kind, settings);
@@ -236,8 +245,13 @@ function violation(steps, settings) {
     if (tc !== undefined && !card.members.some((m) => byKey.get(m.key).at > tc && NEEDS.has(byKey.get(m.key).kind))) {
       return `I4 Sticky close: topic ${card.key} was closed at step ${(tc - T0) / 1000} and is live with no needs-Joe member newer than that`;
     }
-    // I5 (the half that exists today: seen never fades a card that waits on Joe)
+    // I5
+    const waits = card.members.some((m) => NEEDS.has(byKey.get(m.key).kind));
     if (card.members.some((m) => NEEDS.has(byKey.get(m.key).kind) && !covered(byKey.get(m.key))) && card.fade) return `I5 Lifetime: card ${card.key} waits on Joe and is drawn faded`;
+    const newestAt = Math.max(...card.members.map((m) => byKey.get(m.key).at));
+    if (!waits && dayStart !== undefined && seen[card.key] !== undefined && seen[card.key] >= newestAt && seen[card.key] < dayStart) {
+      return `I5 Lifetime: card ${card.key} was seen at step ${(seen[card.key] - T0) / 1000}, nothing on it needs Joe, and it is still live after the day change at step ${(dayStart - T0) / 1000}`;
+    }
   }
   return null;
 }
@@ -325,7 +339,9 @@ describe("the Feed contract property", () => {
     expect(small.why).toBe("I1 fake");
   });
 
-  // I5, the other half: a seen card with no needs-Joe member moves to History at the next local day change. Not built yet (R5 of
-  // pc-2006): today only a mark or a rule moves a card, so the day change is a step the generator emits and the model ignores.
-  it.skip("I5 Lifetime: after a day change a seen card with no needs-Joe member is gone from the Feed and in History (R5)", () => {});
+  it("I5 is exercised: streams of the run aged a seen quiet card into History, and held every needs-Joe card in the Feed", () => {
+    // The first test above ran the 3000 streams; `agedCards` counts the History cards the day rule moved there.
+    expect(agedCards).toBeGreaterThan(20);
+    expect(heldWaiting).toBeGreaterThan(20);
+  });
 });
