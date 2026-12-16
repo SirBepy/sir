@@ -247,7 +247,7 @@ export function wireStaticListeners(
     onLongPress: (li) => showTouchHoverCard(li, (head, sid) => openCtxMenu(sid, head)),
   });
   // The mic head's live dot follows the recorder, including a note started from the tile or the notification.
-  if (voiceEntryAvailable()) watchVoiceChanges(() => { if (listEl.isConnected) renderSidebar(listEl); });
+  if (voiceEntryAvailable()) watchVoiceChanges(() => { if (listEl.isConnected) renderSidebar(listEl); }, "chat-heads");
 
   // The stack's buttons: heads under it, or the phone's bottom bar beside the list.
   const pressControl = (target: EventTarget | null): boolean => {

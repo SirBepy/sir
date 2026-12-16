@@ -114,6 +114,24 @@ test("no mic head without the app's bridge or on an older bridge", async ({ page
   await expect(older.locator("#sessions-list li.chat-head-voice")).toHaveCount(0);
 });
 
+test("on a bridge that can run a recording the mic head opens the recorder screen inside the app", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__opened = 0;
+    w.ConductorVoice = {
+      state: () => JSON.stringify({ bridgeVersion: 2, supported: true, status: "idle", elapsedMs: 0 }),
+      start: () => '{"ok":true,"result":"started"}', stop: () => '{"ok":true}', list: () => "[]",
+      openRecorder: () => { (w.__opened as number)++; return '{"ok":true}'; },
+    };
+  });
+  await mountSessionsList(page, chats, { is_daemon_connected: true });
+  await page.locator("#sessions-list li.chat-head-voice").click();
+  // The native shell page is not loaded: the navigation call went to the router for the voice screen.
+  expect(await page.evaluate(() => (window as unknown as { __opened: number }).__opened)).toBe(0);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#voice");
+});
+
 // Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
 
 // Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
@@ -121,3 +139,5 @@ test("no mic head without the app's bridge or on an older bridge", async ({ page
 // Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.
 
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
+
+// Reviewed 2026-12-16 (pc-2007 round 4: a bridge that can run a recording opens the in-app recorder screen): the older-bridge cases here are unchanged and pass.

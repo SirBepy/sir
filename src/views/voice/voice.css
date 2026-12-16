@@ -1,0 +1,193 @@
+/* The phone's recorder screen and recordings list (voice.ts). Quiet chrome: no app name, the
+   list is an icon top right, the big button stays modest (Joe 2026-12-11). */
+.view-voice .vv-head { border-bottom-color: transparent; }
+.view-voice .vv-head-spacer { width: var(--control-h); flex: none; }
+.view-voice .vv-head .vv-list-btn { color: var(--color-text); font-size: 1.375rem; }
+
+.vv-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.vv-timer {
+  font-size: 3.25rem;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.vv-label {
+  margin-top: -8px;
+  font-size: var(--fs-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  transition: color var(--motion-base) ease;
+}
+.view-voice[data-rec="on"] .vv-label { color: var(--color-danger); }
+
+.vv-meter {
+  width: 100%;
+  max-width: 300px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.vv-meter b {
+  flex: 1;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-border);
+  transform: scaleY(0.08);
+  transition: transform 0.12s linear, background-color var(--motion-base) ease;
+}
+.vv-meter[data-live="1"] b { background: var(--color-primary); }
+
+.vv-btn {
+  width: 108px;
+  height: 108px;
+  flex: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  font-size: 2.5rem;
+  color: #fff;
+  background: var(--color-primary);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-primary) 16%, transparent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-base) ease,
+    box-shadow var(--motion-base) ease;
+}
+.vv-btn.is-recording {
+  color: #fff;
+  background: var(--color-danger);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-danger) 18%, transparent);
+}
+.vv-btn:active { transform: scale(0.97); }
+.vv-btn:disabled { opacity: 0.4; cursor: default; }
+.vv-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 4px; }
+@media (hover: hover) {
+  .vv-btn:not(:disabled):hover { filter: brightness(1.08); }
+}
+
+/* Held space even while empty, so the big button never moves when a note starts or stops. */
+.vv-safe {
+  width: 100%;
+  max-width: 320px;
+  min-height: 64px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  transition: opacity var(--motion-base) ease, border-color var(--motion-base) ease;
+}
+.vv-safe[data-empty] { opacity: 0; pointer-events: none; }
+.vv-safe p {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+.vv-safe[data-tone="ok"] { border-color: color-mix(in srgb, var(--color-success) 45%, transparent); }
+.vv-safe[data-tone="ok"] p { color: var(--color-text); }
+.vv-safe[data-tone="error"] { border-color: var(--color-danger); }
+.vv-safe[data-tone="error"] p { color: var(--color-danger); }
+
+.vv-dismiss {
+  margin-top: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  background: none;
+  color: var(--color-primary);
+  font-size: var(--fs-title);
+  cursor: pointer;
+}
+.vv-dismiss:active { opacity: 0.6; }
+.vv-dismiss:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+/* The recordings list */
+.vv-list-body { justify-content: flex-start; align-items: stretch; text-align: left; }
+.vv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+
+.vv-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+.vv-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vv-row-title { font-size: 0.9375rem; font-weight: 600; color: var(--color-text); }
+.vv-row-meta { font-size: var(--fs-micro); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+
+.vv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  background: color-mix(in srgb, var(--color-text-muted) 14%, transparent);
+}
+.vv-badge[data-tone="warn"] { color: var(--color-warning); background: color-mix(in srgb, var(--color-warning) 14%, transparent); }
+.vv-badge[data-tone="accent"] { color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 14%, transparent); }
+.vv-badge[data-tone="ok"] { color: var(--color-success); background: color-mix(in srgb, var(--color-success) 12%, transparent); }
+
+.vv-progress {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.vv-progress div {
+  height: 100%;
+  background: var(--color-primary);
+  transform-origin: left;
+  transition: transform var(--motion-base) ease;
+}
+
+.vv-row-error { grid-column: 1 / -1; margin: 0; font-size: var(--fs-micro); color: var(--color-danger); }
+
+.vv-retry {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: var(--fs-title);
+  color: var(--color-primary);
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) ease;
+}
+.vv-retry:active { transform: scale(0.97); background: color-mix(in srgb, var(--color-primary) 14%, transparent); }
+.vv-retry:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.vv-empty { margin: 32px auto 0; max-width: 280px; text-align: center; font-size: var(--fs-body); line-height: 1.45; color: var(--color-text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .vv-btn, .vv-retry { transition: background-color var(--motion-fast) ease; }
+  .vv-btn:active, .vv-retry:active { transform: none; }
+  .vv-meter b { transition: none; }
+}

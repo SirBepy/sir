@@ -34,14 +34,15 @@ export interface PhoneNavInput {
 /** Whether the bar stands on this screen. Top-level screens only; the one place the answer
  *  is not just the view is Chats, where an open chat hides it unless the stack is fanned. */
 export function phoneNavShown(i: PhoneNavInput): boolean {
-  if (i.view === "dashboard" || i.view === "settings") return true;
+  if (i.view === "dashboard" || i.view === "settings" || i.view === "voice") return true;
   if (i.view !== "sessions") return false;
   return i.heads ? i.heads.open : !i.chatOpen;
 }
 
-/** The bar button a screen lights up; Jarvis and the recorder leave the page, so they never do. */
-export function phoneNavOn(view: string): "chats" | "dash" | "settings" | null {
+/** The bar button a screen lights up; Jarvis leaves the page, so it never does. */
+export function phoneNavOn(view: string): "chats" | "voice" | "dash" | "settings" | null {
   if (view === "sessions") return "chats";
+  if (view === "voice") return "voice";
   if (view === "dashboard") return "dash";
   if (view === "settings") return "settings";
   return null;
@@ -81,7 +82,8 @@ function create(): HTMLElement {
 }
 
 function press(key: string): void {
-  if (key === "voice") { if (openVoiceRecorder()) noteRecorderOpened(); return; }
+  // The recorder is a screen of this app where the bridge can drive it (views/voice), else the shell page.
+  if (key === "voice") { if (getActiveView() !== "voice" && openVoiceRecorder()) noteRecorderOpened(); return; }
   if (key === "jarvis") { void openJarvisSafely(); return; }
   if (key === "chats") {
     // On Chats the stack stands over the page, so Chats puts it away, back onto the open chat.
@@ -128,7 +130,7 @@ export function mountPhoneNav(): void {
     paneObserver.observe(app, { attributes: true, attributeFilter: ["data-mobile-pane"], subtree: true });
   }
   // The recorder's live dot follows it, including a note started from the tile or the notification.
-  if (voiceEntryAvailable()) watchVoiceChanges(paint);
+  if (voiceEntryAvailable()) watchVoiceChanges(paint, "phone-nav");
   view = getActiveView();
   paint();
 }

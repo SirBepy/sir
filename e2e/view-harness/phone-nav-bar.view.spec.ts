@@ -242,3 +242,5 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
 // Checked 2026-12-15 (selectHtml now emits cc-select): nothing this spec asserts changed.
 // Rechecked 2026-12-15 (settings selects became cc-select): this contract is unchanged, and it passes.
 // pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.
+
+// Reviewed 2026-12-16 (pc-2007 round 4: the recorder is a screen of the app, the voice change hook fans out to every listener): nothing this spec asserts changed, run after it and passing.

@@ -114,6 +114,9 @@ const SIBLING_CHUNKS: ReadonlyArray<{ id: string; load: () => Promise<unknown> }
 
 registerView("dashboard", lazyView(() => import("./views/dashboard/dashboard"), "renderDashboard"));
 registerView("sessions", lazyView(() => import("./views/sessions/sessions"), "renderSessionsView"));
+// The phone's recorder (Android app, native ConductorVoice bridge) and its recordings list.
+registerView("voice", lazyView(() => import("./views/voice/voice"), "renderVoiceRecorder"));
+registerView("voice-list", lazyView(() => import("./views/voice/voice"), "renderVoiceList"));
 registerView("history", lazyView(() => import("./views/history/history"), "renderHistoryView"));
 registerView("schedule", lazyView(() => import("./views/schedule/schedule"), "renderScheduleView"));
 registerView("characters", lazyView(() => import("./views/characters/characters"), "renderCharactersView"));
