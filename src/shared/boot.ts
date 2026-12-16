@@ -39,6 +39,7 @@ import { wireDaemonStatusToasts, wireRamWarningToasts } from "./daemon-status-to
 import { wireWhenDoneCards } from "./when-done-cards";
 import { wireInitialFetches } from "./initial-render-gate";
 import { mountBootProgress } from "./boot-progress";
+import { loadSettingsSnapshot, saveSettingsSnapshot, settingsDiffer } from "./settings-snapshot";
 import { mountReconnectStrip } from "./reconnect-strip";
 import { mountLinkJournal } from "./link-journal";
 import { mountBuildCheck } from "./build-check";
@@ -271,7 +272,16 @@ export function initBoot(): void {
   // Phone-only cold-boot overlay. Torn down from onReady, which the gate fires
   // once all three fetches SETTLE, so a rejected fetch cannot strand it on
   // screen - the same guarantee that keeps the render gate itself from wedging.
+  const remote = isRemote();
+  // Phone: paint from the last saved settings so the Connecting dial shows only
+  // on a first launch. The real fetch below revalidates in the background.
+  const snapshot = remote ? loadSettingsSnapshot() : null;
   const bootProgress = mountBootProgress();
+  let painted: SettingsShape | null = null;
+  if (snapshot) {
+    painted = applySettingsToDocument(snapshot);
+    bootProgress.done();
+  }
   // Phone-only: lives for the whole app lifetime, so the disposer is dropped.
   mountReconnectStrip();
   // Phone-only too; also for the app's lifetime.
@@ -284,7 +294,6 @@ export function initBoot(): void {
   // Phone: the usage history is not what the first screen is waiting for, so
   // the gate takes a null at once and the real rows publish when they land.
   // It keeps the last 15 days on the device and downloads only what is newer.
-  const remote = isRemote();
   if (remote) enableUsageHistoryPersistence(indexedDbUsageHistoryStore());
   wireInitialFetches({
     fetchUsage: () => (remote ? publishUsageAfterBoot() : api.getUsageHistory()),
@@ -293,7 +302,10 @@ export function initBoot(): void {
     onUsage: (h) => setUsageHistory(h),
     onTokens: (t) => setTokenHistory(t),
     onSettings: (s) => {
-      if (s) applySettingsToDocument(s);
+      if (!s) return;
+      if (remote) saveSettingsSnapshot(s);
+      // Skip the repaint when the saved copy already matched.
+      if (settingsDiffer(painted, s)) applySettingsToDocument(s);
     },
     onReady: () => {
       bootProgress.done();
