@@ -178,6 +178,46 @@ describe("the recorder screen", () => {
     expect(shown).toEqual(["voice-list"]);
     off();
   });
+
+  it("a bridge that stops answering stops claiming a recording, after a few misses", () => {
+    const b = fakeBridge();
+    const root = document.createElement("div");
+    document.body.append(root);
+    const off = renderVoiceRecorder(root);
+    root.querySelector(".vv-btn").click();
+    expect(root.querySelector(".vv-btn").getAttribute("aria-label")).toBe("Stop recording");
+    b.state = () => { throw new Error("service gone"); };
+    // One bad read is a blip: the screen keeps its last state.
+    vi.advanceTimersByTime(1000);
+    expect(root.querySelector(".vv-btn").getAttribute("aria-label")).toBe("Stop recording");
+    vi.advanceTimersByTime(3000);
+    expect(root.querySelector(".vv-btn").getAttribute("aria-label")).toBe("Start recording");
+    off();
+  });
+
+  it("a micPermission change repaints the hint without waiting for a status change", () => {
+    const b = fakeBridge();
+    const origState = b.state;
+    b.state = function state() { return JSON.stringify({ ...JSON.parse(origState.call(this)), micPermission: this.mic }); };
+    b.mic = false;
+    const root = document.createElement("div");
+    document.body.append(root);
+    const off = renderVoiceRecorder(root);
+    expect(root.querySelector(".vv-safe p").textContent).toMatch(/allow the microphone/);
+    b.mic = true;
+    vi.advanceTimersByTime(1500);
+    expect(root.querySelector(".vv-safe p").textContent).toBe("");
+    off();
+  });
+
+  it("with no bridge at all (a desktop landing on #voice) Start is off and the screen says why", () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const off = renderVoiceRecorder(root);
+    expect(root.querySelector(".vv-btn").disabled).toBe(true);
+    expect(root.querySelector(".vv-safe p").textContent).toMatch(/cannot record/);
+    off();
+  });
 });
 
 describe("the recordings list", () => {

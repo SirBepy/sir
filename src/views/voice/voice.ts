@@ -6,7 +6,7 @@
 import { html, nothing, render, type TemplateResult } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { showView } from "../../shared/navigation";
-import { watchVoiceChanges } from "../../shared/mobile/voice-entry";
+import { voiceViewAvailable, watchVoiceChanges } from "../../shared/mobile/voice-entry";
 import {
   canRetry, dismissError, readLevel, readList, readState, retryUpload, startRecording, stopRecording,
   type RecorderState, type RecordingRow,
@@ -66,7 +66,8 @@ export function renderVoiceRecorder(root: HTMLElement): () => void {
   function view(): TemplateResult {
     const rec = recording();
     const paused = st?.status === "paused";
-    const unsupported = st?.supported === false;
+    // No bridge at all (a desktop or browser landing on #voice) reads as unsupported, so Start is off.
+    const unsupported = st?.supported === false || !voiceViewAvailable();
     const line = safeLine();
     return html`
       <div class="view view-voice" data-rec=${rec ? (paused ? "paused" : "on") : "off"}>
@@ -118,12 +119,22 @@ export function renderVoiceRecorder(root: HTMLElement): () => void {
     paintClock();
   }
 
-  function refresh(): void {
-    const next = readState();
+  // A read that fails keeps the last state for a few polls (one bad read is a blip), then drops it,
+  // so a dead service never leaves "Recording" and a running clock on screen.
+  const MAX_MISSES = 3;
+  let misses = 0;
+  function applyRead(next: RecorderState | null, now: number): void {
     if (next) {
+      misses = 0;
       st = next;
-      stateAt = performance.now();
+      stateAt = now;
+    } else if (++misses >= MAX_MISSES) {
+      st = null;
     }
+  }
+
+  function refresh(): void {
+    applyRead(readState(), performance.now());
     paint();
   }
 
@@ -133,13 +144,10 @@ export function renderVoiceRecorder(root: HTMLElement): () => void {
     // (the service stopped from its own notification, or died) so the button never lies.
     if (now - lastPoll >= STATE_POLL_MS) {
       lastPoll = now;
-      const before = st ? `${st.status}|${st.error}` : "";
-      const next = readState();
-      if (next) {
-        st = next;
-        stateAt = now;
-        if (`${next.status}|${next.error}` !== before) paint();
-      }
+      const key = (s: RecorderState | null): string => (s ? `${s.status}|${s.error}|${s.micPermission}` : "");
+      const before = key(st);
+      applyRead(readState(), now);
+      if (key(st) !== before) paint();
     }
     paintClock();
     paintMeter(now);
