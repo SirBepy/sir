@@ -14,6 +14,9 @@
 // (one plain sentence each), which is what opens when the card is clicked.
 
 import feedReplyClose from "./img/0.2.172/feed-reply-close.png";
+import historyCalmer from "./img/0.2.172/history-calmer.png";
+import dropdownShot from "./img/0.2.172/dropdown.png";
+import statusTip from "./img/0.2.172/status-tip.png";
 import feedCards from "./img/0.2.171/feed-cards.png";
 import feedChart from "./img/0.2.171/feed-chart.png";
 import feedMenu from "./img/0.2.171/feed-menu.png";
@@ -157,6 +160,8 @@ export const ENTRIES: ChangelogEntry[] = [
         icon: "ph-arrow-bend-up-left",
         title: "Reply, Close and Clear in the Feed",
         caption: "Reply and Close are back on the card, R replies, and a day clears in one press.",
+        image: feedReplyClose,
+        alt: "A Feed card pointed at, with a reply arrow and a close cross where its time was",
         details: [
           {
             text: "Every Feed card has Reply and Close buttons again.",
@@ -191,6 +196,8 @@ export const ENTRIES: ChangelogEntry[] = [
         icon: "ph-clock-counter-clockwise",
         title: "History is calmer",
         caption: "Pages of ten, and no flash of old cards when you change project.",
+        image: historyCalmer,
+        alt: "The Feed's History tab with three lines in small type and the filter at the right",
         details: [
           "History shows ten lines at a time and loads the next ten as you scroll.",
           "Switching project no longer flashes cleared cards for a moment before they disappear.",
@@ -215,6 +222,8 @@ export const ENTRIES: ChangelogEntry[] = [
         icon: "ph-caret-circle-down",
         title: "One dropdown everywhere",
         caption: "Settings, the project rail and the pickers share the app's own dropdown.",
+        image: dropdownShot,
+        alt: "A Settings row with its dropdown open, the picked model checked and bold",
         details: [
           {
             text: "A boxed trigger with a list that checks and bolds the picked row. On the phone it is a bottom sheet.",
@@ -228,6 +237,8 @@ export const ENTRIES: ChangelogEntry[] = [
         icon: "ph-sparkle",
         title: "Small polish",
         caption: "Message box motion, centred icons and a steadier dictation bar.",
+        image: statusTip,
+        alt: "The activity tip over the message box: Editing a file with its time, then the file path",
         details: [
           "Removing an attached file narrows its chip away in its old slot, and the message box grows and shrinks smoothly with its text.",
           "The chat sheet's status icon sits bare inside an empty message box and gets its circle when it lifts onto the box's edge.",

@@ -2154,6 +2154,62 @@ const V171 = "0.2.171";
     await expect(row.locator(".fd-acts")).toBeVisible();
     await shoot(page, page.locator("#session-pane .cdash-feed .fd-list"), "0.2.172", "feed-reply-close", 40);
   });
+
+  test("0.2.172 History is calmer", async ({ page }) => {
+    await feedShots(page);
+    // Every card put away, so History holds a few lines to read at its smaller type.
+    while (await page.locator("#session-pane .cdash-feed .fd-row").count() > 0) {
+      await page.locator("#session-pane .cdash-feed .fd-row").first().click({ button: "right" });
+      await page.locator('.fd-menu-item[data-id="dismiss"]').click();
+      await page.waitForTimeout(400);
+    }
+    await page.locator('#session-pane .cdash-feed .fd-tab[data-tab="history"]').click();
+    await page.waitForTimeout(600);
+    await shoot(page, page.locator("#session-pane .cdash-feed"), "0.2.172", "history-calmer", 24);
+  });
+
+  test("0.2.172 the activity icon and its two-row tip", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    const sess = sessionInstance({ busy: true, awaiting: null });
+    const events = [
+      { type: "user_message", content: [{ type: "text", text: "add the due date to each card" }], timestamp: Date.now() - 42_000 },
+      { type: "tool_use", tool_name: "Edit", input: { file_path: "C:/repo/src/cards/due-date.ts", old_string: "a", new_string: "b" }, id: "live", timestamp: Date.now() - 40_000, parent_tool_use_id: null },
+    ];
+    await mountView(page, {
+      view: "sessions",
+      chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [sess], get_active_sessions: [sess],
+        load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      },
+    });
+    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await page.locator("#session-pane .session-composer").first().waitFor();
+    await page.waitForTimeout(500);
+    await page.locator("#session-pane .cs-ib").hover();
+    await page.waitForTimeout(600);
+    await page.addStyleTag({ content: NO_BANNER });
+    // The tip and the icon it hangs over, in a 16:10 window at the bottom left.
+    await page.screenshot({ path: path.join(IMG, "0.2.172", "status-tip.png"), clip: { x: 0, y: 700 - 350, width: 560, height: 350 } });
+  });
+
+  test("0.2.172 the app's own dropdown", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void" }, save_settings: null } });
+    await page.locator(".view-settings-chat-defaults").waitFor();
+    const trigger = page.locator(".view-settings-chat-defaults .ccs-trigger").first();
+    await trigger.waitFor();
+    await trigger.click();
+    const pop = page.locator(".ccs-pop:not(.is-leaving)").first();
+    await pop.waitFor();
+    await page.waitForTimeout(500);
+    await page.addStyleTag({ content: NO_BANNER });
+    const rowBox = (await trigger.locator("xpath=ancestor::*[contains(@class,'kit-row')][1]").boundingBox())!;
+    await shootUnion(page, [rowBox, (await pop.boundingBox())!], "0.2.172", "dropdown", 24);
+  });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 

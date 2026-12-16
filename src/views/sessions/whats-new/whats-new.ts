@@ -126,6 +126,13 @@ function paneHtml(item: ChangelogItem): string {
 const PANEL_ID = "wn-panel";
 const PANE_ID = "wn-pane";
 
+/** Card positions, those with a picture first, each group in the entry's own order.
+ *  Positions (not items) so `data-wn-idx` and the side pane keep pointing at `entry.items`. */
+export function imageFirstOrder(items: ChangelogItem[]): number[] {
+  const at = items.map((_, i) => i);
+  return [...at.filter((i) => items[i]!.image), ...at.filter((i) => !items[i]!.image)];
+}
+
 function panelHtml(entry: ChangelogEntry, entries: ChangelogEntry[]): string {
   const newestYear = latestEntry(entries)?.date.slice(0, 4);
   // One quiet control: the version and its day. Picking another is the only way to look at an older release.
@@ -137,7 +144,7 @@ function panelHtml(entry: ChangelogEntry, entries: ChangelogEntry[]): string {
     : `<span class="wn-pick wn-pick-one">v${escapeHtml(entry.version)} \u00b7 ${escapeHtml(dateLabel(entry.date, false))}</span>`;
   const item = detailIdx !== null ? entry.items[detailIdx] : undefined;
   const pane = item && hasDetails(item) ? paneHtml(item) : "";
-  const inner = `<div class="wn-split${pane ? " has-pane" : ""}"><div class="wn-cards"><div class="wn-grid">${entry.items.map((it, i) => cardHtml(it, i)).join("")}</div></div>${pane}</div>`;
+  const inner = `<div class="wn-split${pane ? " has-pane" : ""}"><div class="wn-cards"><div class="wn-grid">${imageFirstOrder(entry.items).map((i) => cardHtml(entry.items[i]!, i)).join("")}</div></div>${pane}</div>`;
   return `<section class="wn-panel${opening ? " is-opening" : ""}" id="${PANEL_ID}" aria-label="What's new">
     <header class="wn-head">
       <div class="wn-title"><i class="ph ph-sparkle"></i><h2>What's new</h2></div>
