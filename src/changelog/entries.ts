@@ -196,6 +196,8 @@ export const ENTRIES: ChangelogEntry[] = [
           "Switching project no longer flashes cleared cards for a moment before they disappear.",
           "A reply that lands after you switched chat is still remembered for the chat it belonged to.",
           "Cards you had already seen when the new Feed came in start in History, so the Feed opens with only what is new.",
+          "History lines use a smaller type size, and the filter sits at the right end of the Feed and History header.",
+          "A finish that lists work left undone, or a chat that stopped on an error, stays a Feed card instead of going straight to History.",
         ],
       },
       {
@@ -230,6 +232,18 @@ export const ENTRIES: ChangelogEntry[] = [
           "Removing an attached file narrows its chip away in its old slot, and the message box grows and shrinks smoothly with its text.",
           "The chat sheet's status icon sits bare inside an empty message box and gets its circle when it lifts onto the box's edge.",
           "The red Stop square on the chat sheet lines up with the elapsed time.",
+          "The activity icon beside the message box lights its circle when you point at it, like the plus and Send buttons.",
+          "Its tip shows two fixed rows: the action with its time, then the file or command, or a plain note when Claude is only thinking.",
+        ],
+      },
+      {
+        icon: "ph-wifi-high",
+        title: "Network errors fix themselves",
+        caption: "A chat that hits a network or server error is resent automatically.",
+        details: [
+          "When a turn ends on a network or server error, the chat is resent after 5 seconds, 20 seconds, 1 minute, then every 5 minutes for about half an hour.",
+          "A quiet Reconnecting marker shows while it retries.",
+          "If the tries run out you get one card to start again or drop the chat.",
         ],
       },
       {
