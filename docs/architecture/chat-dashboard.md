@@ -49,6 +49,40 @@ Read before editing `src/shared/chat/dashboard/`, `src/views/sessions/chat-dashb
 - **What a phone and a paired machine may call (pc-1816).** The dashboard's calls are rows in `daemon/remote_transport_table.rs`, each with its reason there, plus a case in `src/shared/http-transport.ts`. `answers_state`, `feed_mark`, `feed_context` and `load_dashboard_digest` are `PM`: a mirrored chat's call is forwarded to its host, a peer reads and marks only chats hosted there, and a view-only peer may read but not mark. `picks_state`, `picks_review`, `chat_quick_view`, `start_queued_sub` and `drop_queued_sub` are `P`. `push_preview` and the Ask-thread methods stay off the table (the file row opens the old way on a phone). A new dashboard RPC needs both the row and the case, and a read nobody is waiting on passes `{ background: true }`. Tests: `tests/http-transport-dashboard.test.mjs`.
 - **Test progress card (pc-1684, pc-1802)** (`test-progress-card.ts`, `test-progress-model.ts`, daemon route `daemon/hooks_server/test_progress.rs`, wrapper `scripts/test-progress.mjs`). The daemon publishes `test_progress` `{ session_id, runs }`; the desktop webview gets it only because `daemon_link/mod.rs::handle_daemon_notification` re-emits it as `test-progress` (an unlisted method is logged and dropped). `remote_ws_pump.rs::peer_may_see_preview` never passes it to a paired machine (it carries failing test names of a chat that machine does not host). The phone gets it off its global stream (`GLOBAL_EVENT_MAP` in `src/shared/global-stream.ts`, as it does `autopilot_picks_changed`).
 
+## Feed contract (pc-2006, agreed with Joe 2026-12-16)
+
+**Principle:** the Feed is what needs Joe's eyes or hands now, plus the quiet kinds he leaves on Feed. A needs-Joe kind can never be set below Feed. A clean finish (built, committed, merged) is never a Feed card. Code: `src/shared/chat/dashboard/feed-contract.ts` (`FeedKind`, `LOCKED`, `classify`, `placement`); `topic-model.ts` `asksJoe` and `breaksMute` read it. Tests: `tests/feed-contract.test.mjs`.
+
+| Kind | Settings label | What | Default | Choices |
+|---|---|---|---|---|
+| question | Questions for you | missed question card, tiny yes/no, brain card, recorder "file these?" card, handed-off question still open | Feed | locked |
+| answer | Answers to your questions | own or sub answer, rating, question reply | Feed | locked |
+| do_this | Things only you can do | do_this, finish with your_move | Feed | locked |
+| draft | Drafts to send | message drafts, rodge mails | Feed | locked |
+| reminder | Reminders | fired reminder | Feed | locked |
+| problem | Problems | blocker, stopped without finishing, stalled, stuck, died mid-turn, retries ran out, refused or held merge, red tests, uncommitted, not_done rows | Feed | locked |
+| release_failed | Failed releases | gate sub failed | Feed | locked |
+| app_problem | App problems | vault not syncing, speech engine missing, transcription failed 3 times | Feed | locked |
+| sub_clean | Sub finished cleanly | merged, nothing undone | History | History, Hidden |
+| release_shipped | Release shipped | gate sub published; a click shows that version's What's new lines | Feed | Feed, History, Hidden |
+| update | Chat updates that need nothing | own report, call, discovery, correction | Feed | all 3 |
+| page | Pages to look at | preview, artifact | Feed | all 3 |
+| self_fixed | Problems that fixed themselves | retracted or good-news blocker, retry that worked | History | all 3 |
+| voice_filed | Voice notes filed | recorder triage done, nothing to confirm | History | all 3 |
+
+Fixed, not in Settings: a report that restates the Plan card goes to History; plan, handoff, progress, ack, plumbing the main chat fixed and retros go nowhere.
+
+**Rules**
+- Locked kinds split in code (`needsJoeKind`, what `asksJoe` reads): question, do_this, draft, problem, release_failed and app_problem wait on an act of Joe's, so a row of one reopens a closed card and its card never fades; answer and reminder are locked to the Feed but only inform him, so once read they fade and clear and a new one never reopens a closed card.
+- Placement = locked ? Feed : setting ?? default. A stored value for a locked kind, or one outside a kind's choices, is ignored. `placement` is a pure function of the stored map, so the Feed draws from cached data with no flash.
+- One card per job; a card needs Joe if any member is a locked kind no act of Joe covers.
+- Covered = Joe answered that card, typed after it in that chat, or pressed its own action (Copied, Done, Sent). Answering a different card covers nothing: a report's "You replied" comes only from Joe's typed message (`dashboard-feed.ts` `i < typed`, not `lastJoeTouch`), and a do_this is never dropped because an older question card is open.
+- Lifetime: a seen card with no needs-Joe member moves to History at the next local day change (R5); a needs-Joe card never leaves by time.
+- Close moves a card to History; a newer needs-Joe member reopens it.
+- Hidden = no Feed, no History, still in the transcript.
+- One global setting, `Settings.feed_kinds` (kind to feed, history or hidden, `#[serde(default)]`, unknown keys ignored), arrives in R4.
+- Built in R1: the module, `asksJoe`/`breaksMute` through it, and `FeedCandidate.feedKind` for sources that name their kind (release, app problem, filed voice note, self-fixed: later rounds). Blockers still read "Joe answered a card" as seen (`ownBlockerLive` gets `lastJoeTouch`); the contract's covered rule for them is open for R2's invariant test.
+
 ## Chat heads (the chat list, pc-1769)
 
 Read before editing `src/views/sessions/chat-heads*.ts`, `sidebar.ts`, `sidebar-ring.ts`, `src/shared/monogram.ts` `daemon/subchats/idle_freeze.rs` or `daemon/auto_hide.rs`. The left chat list (`.sessions-sidebar`, 260px) is gone. Chats are round **heads** stacked in the top-left corner of the chat view, under the app header. Joe's design is `docs/chat-heads-design.md`; this page is what a developer must know before editing the code. Todo: pc-1769.

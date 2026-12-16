@@ -21,8 +21,9 @@ import { buildDraftsState, type DraftsState } from "./drafts-model";
 import type { SubCardEntry } from "../subchat-cards";
 import { cardContextKey, joeStampOf } from "./sub-joe-stamp";
 import { isGoodNews } from "./blocker-notice";
-import { isOpenQuestion, lastIndexWhere, poolRow, reportClosed, rowMs, turnStatusOf } from "./dashboard-rows";
+import { lastIndexWhere, poolRow, reportClosed, rowMs, turnStatusOf } from "./dashboard-rows";
 import type { DashboardInput, DeriveCtx } from "./dashboard-input";
+import { FINISH_CLEAN } from "./feed-contract";
 
 /** Every answer to one of Joe's questions, oldest first (answers-model.ts isAnswerRow): a request's
  *  plan or report never lands here. The Feed turns them into its blue rows. */
@@ -189,8 +190,7 @@ export function finishNeedsJoe(card: SubCardEntry): boolean {
 /** A finish whose only trouble is in its facts (it listed nothing) is a row for this long after it was written. */
 const FACTS_ONLY_WINDOW_MS = 3 * 24 * 3_600_000;
 
-/** The reason a clean finish's row sits in History. */
-export const FINISH_CLEAN = "Finished";
+export { FINISH_CLEAN };
 
 /** A sub's card the Feed has no row for yet, as that row: its `do_this` (something only Joe can do) and
  *  `correction` stand until Joe dismisses them. A finish that names a move of Joe's or work left undone is
@@ -252,19 +252,6 @@ function stoppedSubRows(input: DashboardInput): FeedCandidate[] {
 function stepsField(text: string, rows?: readonly string[]): { steps?: string[] } {
   const steps = stepsOfMessage(text, rows);
   return steps.length > 0 ? { steps } : {};
-}
-
-/** A do_this sent while a question card (older than it) is still open adds a
- *  second entry for one decision: the card is the one signal (Joe, 2026-11-15).
- *  A do_this sent BEFORE the card was opened stands. */
-function pointsAtOpenCard(msgs: readonly RenderedMessage[], i: number): boolean {
-  return msgs.some((q, j) => j < i && isOpenQuestion(q));
-}
-
-/** A do_this with a copy payload or numbered/bulleted steps tells Joe something the card does not, so it is
- *  never "only pointing at" a card. */
-function hasRealContent(m: RenderedMessage): boolean {
-  return !!m.card?.copy?.trim() || /^\s*(\d+[.)]|[-*])\s+\S/m.test(m.text ?? "");
 }
 
 /** The own kinds that become a report-style Feed row once their turn closed. A `handoff` is not one: it only says
@@ -426,12 +413,14 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
         const cleared = !ownBlockerLive(input, i, touch) ? "Resolved" : elsewhere && targetsDone(targets, input.subs, rowMs(m)) ? CLEAR_WORDS.opened : null;
         cands.push({ ...base(m, i, key), kind: "blocker", tone: elsewhere ? "border" : "danger", verdict, text, cleared });
       } else if (k === "do_this") {
-        if (i > typed && pointsAtOpenCard(msgs, i) && !hasRealContent(m)) return;
+        // Never dropped, even while an older question card is open: a do_this is a locked contract kind (feed-contract.ts),
+        // and a dropped one is a thing only Joe can do that he never sees.
         cands.push({ ...base(m, i, key), kind: "do_this", tone: "warning", verdict, text, cleared: i > typed ? null : "You replied", ...stepsField(text) });
       } else if (k === "artifact" && previewSlugOf(m)) {
         cands.push({ ...base(m, i, key), kind: "preview", tone: "primary", verdict, text, previewSlug: previewSlugOf(m)!, cleared: i < newestPreview ? "Replaced" : null });
       } else if (FEED_REPORT_KINDS.has(k) && reportClosed(msgs, i)) {
-        const cleared = i < touch ? "You replied" : i < newestReport ? "Replaced" : restatesPlan(m, input) ? FINISH_CLEAN : null;
+        // "You replied" is Joe typing after it: answering some other question card covers nothing (feed contract).
+        const cleared = i < typed ? "You replied" : i < newestReport ? "Replaced" : restatesPlan(m, input) ? FINISH_CLEAN : null;
         // A report that lists a move of Joe's or work left undone brings back a topic he closed; a plain one is news.
         const open = m.card ? openCounts(m.card) : null;
         cands.push({

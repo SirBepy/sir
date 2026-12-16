@@ -114,9 +114,9 @@ describe("chat dashboard model", () => {
     expect(zone(c.dash(), "plan").questions.map((q) => q.title)).toEqual(["Tabs or spaces?"]);
   });
 
-  it("hides a do_this sent while a question card is open, but keeps one with no card or sent before it", () => {
+  it("keeps a do_this whatever the question cards are doing: sent while one is open, with no card, or sent before it (feed contract B4)", () => {
     const pointing = chat().joe("go").ask("Delete 187 GB?").send({ kind: "do_this", verdict: "Approve", text: "Answer Yes on the card" });
-    expect(onJoe(pointing)).toEqual([]);
+    expect(onJoe(pointing).map((r) => r.kind)).toEqual(["do_this"]);
     expect(zone(pointing.dash(), "plan").questions).toHaveLength(1);
     const alone = chat().joe("go").send({ kind: "do_this", verdict: "Log in", text: "Open the console" });
     expect(onJoe(alone).map((r) => r.kind)).toEqual(["do_this"]);

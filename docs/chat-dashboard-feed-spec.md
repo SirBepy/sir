@@ -65,6 +65,10 @@ A sub's message never leaves before Joe saw it (2026-12-04: a long-running liste
 
 Rules: replying to a row clears it. A row never leaves while the pointer or keyboard focus is on the Feed (it leaves once the pointer leaves). The Feed header shows no count.
 
+### 3a. The contract over these rows (2026-12-16)
+
+Every row has one of fourteen contract kinds (`feed-contract.ts` `classify`); eight need Joe and are locked to the Feed (question, answer, do_this, draft, reminder, problem, release_failed, app_problem), the rest are quiet and a setting places them (sub_clean defaults to History and never Feed; update, page and release_shipped to Feed; self_fixed and voice_filed to History). Full table and rules: docs/architecture/chat-dashboard.md "Feed contract". Two corrections to the table above: a report row is cleared "You replied" only by Joe typing after it, never by his answering some other question card; and a do_this stays a row while an older question card is open.
+
 ## 4. Dismiss, undo, eye, Recap & dismiss
 
 - Dismiss: hover x, or Delete on a focused row. The row animates out.

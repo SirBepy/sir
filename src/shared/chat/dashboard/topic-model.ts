@@ -19,6 +19,7 @@
 
 import type { FeedCandidate, FeedKind, FeedMarks, FeedRow, FeedTone, FeedWriter } from "./feed-model";
 import { NO_MARKS, splitFeed } from "./feed-model";
+import { classify, needsJoeKind, type FeedClassSource } from "./feed-contract";
 import { allTicked, CLEAR_WORDS, cardSteps, type CardStep } from "./topic-clearing";
 import { topicKindOf, type TopicKind } from "./topic-kind";
 import { legacyTopicKeyOf, legacyTopicKeyOfRowKey, topicKeyOf, type TopicCandidate } from "./topic-keys";
@@ -97,21 +98,17 @@ export interface TopicState {
 
 export const NO_TOPIC_MARKS: TopicMarks = NO_MARKS;
 
-/** Kinds whose row waits for Joe. A stuck blocker, a thing only he can do and a draft ready to send. */
-const ASKING_KINDS: ReadonlySet<FeedKind> = new Set(["blocker", "do_this", "draft"]);
-
-/** A blocker that waits on a sub or a ticket (tone "border") is the waiting kind: it is not Joe's to read, so it is news. */
-const isWaiting = (c: Pick<TopicCandidate, "kind" | "tone">): boolean => c.kind === "blocker" && c.tone === "border";
-
-/** A row that waits for Joe: it brings a gone topic back and fades never. */
-export function asksJoe(c: Pick<TopicCandidate, "kind" | "tone" | "asks" | "needsJoe">): boolean {
-  return c.asks === true || c.needsJoe === true || (ASKING_KINDS.has(c.kind) && !isWaiting(c));
+/** A row that waits for Joe: it brings a gone topic back and fades never. That is a row of a locked contract kind
+ *  (feed-contract.ts): a blocker that waits on a sub or a ticket (tone "border") is a chat update, not one. */
+export function asksJoe(c: FeedClassSource): boolean {
+  return needsJoeKind(classify(c));
 }
 
-/** A row a muted topic still shows: a question or a blocker (Joe, 2026-12-11). An only-you-can-do
+/** A row a muted topic still shows: a question or a problem (Joe, 2026-12-11). An only-you-can-do
  *  and a draft are news the mute hides. */
-export function breaksMute(c: Pick<TopicCandidate, "kind" | "tone" | "asks">): boolean {
-  return c.asks === true || (c.kind === "blocker" && !isWaiting(c));
+export function breaksMute(c: FeedClassSource): boolean {
+  const k = classify(c);
+  return k === "question" || k === "problem";
 }
 
 const newest = (a: FeedCandidate, b: FeedCandidate): number => (b.at - a.at) || (b.order - a.order);

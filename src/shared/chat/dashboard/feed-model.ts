@@ -9,6 +9,7 @@ import type { ChatDetail } from "../chat-details";
 import type { Visual } from "../message-visuals";
 import type { CardStep } from "./topic-clearing";
 import type { TopicKind } from "./topic-kind";
+import type { FeedKind as FeedContractKind } from "./feed-contract";
 
 /** The kind's edge colour, as a theme token name (feed-card.css maps each to `--color-*`). */
 export type FeedTone = "primary" | "danger" | "border" | "warning" | "success";
@@ -76,6 +77,8 @@ export interface FeedCandidate {
   /** The row names work left undone, a refused merge, a red run or a move of Joe's, though its kind is not one that asks him (a
    *  finish, a report): it brings a topic Joe closed back, and its card never fades. Every other row is told from its kind. */
   needsJoe?: boolean;
+  /** A source that knows the row's contract kind (feed-contract.ts) says it; every other row is told by `classify`. */
+  feedKind?: FeedContractKind;
 }
 
 /** The daemon's reminder a card stands for (`remind_me`, daemon/reminders/). */

@@ -1,0 +1,88 @@
+// The Feed contract (pc-2006, docs/architecture/chat-dashboard.md "Feed contract"): the fourteen kinds of thing that can
+// reach the Feed, which of them need Joe (locked to the Feed), and where each one is placed. Pure and free of values from
+// other dashboard files, so the derive, the topic model and later the Settings page all read one table.
+//
+// Principle: the Feed is what needs Joe's eyes or hands now, plus the quiet kinds he leaves on Feed. A needs-Joe kind
+// can never be placed below Feed, whatever is stored for it.
+
+import type { FeedTone } from "./feed-model";
+
+export type FeedKind =
+  | "question" | "answer" | "do_this" | "draft" | "reminder" | "problem" | "release_failed" | "app_problem"
+  | "sub_clean" | "release_shipped" | "update" | "page" | "self_fixed" | "voice_filed";
+
+export type FeedPlacement = "feed" | "history" | "hidden";
+
+/** Every kind, locked ones first. */
+export const FEED_KINDS: readonly FeedKind[] = [
+  "question", "answer", "do_this", "draft", "reminder", "problem", "release_failed", "app_problem",
+  "sub_clean", "release_shipped", "update", "page", "self_fixed", "voice_filed",
+];
+
+/** The kinds that need Joe's eyes or hands: always in the Feed, no setting moves them. */
+export const LOCKED: ReadonlySet<FeedKind> = new Set<FeedKind>([
+  "question", "answer", "do_this", "draft", "reminder", "problem", "release_failed", "app_problem",
+]);
+
+/** Where a quiet kind sits when Joe has chosen nothing. */
+export const DEFAULT_PLACEMENT: Readonly<Record<FeedKind, FeedPlacement>> = {
+  question: "feed", answer: "feed", do_this: "feed", draft: "feed", reminder: "feed", problem: "feed", release_failed: "feed", app_problem: "feed",
+  sub_clean: "history", release_shipped: "feed", update: "feed", page: "feed", self_fixed: "history", voice_filed: "history",
+};
+
+/** What Joe may choose for a kind: a locked kind has no choice, and a clean sub finish is never a Feed card (Joe, 2026-12-16). */
+export function choicesOf(kind: FeedKind): readonly FeedPlacement[] {
+  if (LOCKED.has(kind)) return ["feed"];
+  return kind === "sub_clean" ? ["history", "hidden"] : ["feed", "history", "hidden"];
+}
+
+/** The stored map (`Settings.feed_kinds`): kind to placement. Any key or value may be missing or wrong. */
+export type FeedKindSettings = Readonly<Record<string, unknown>> | null | undefined;
+
+/** Where a kind is placed: Feed for a locked kind (a stored value for it is ignored), else Joe's choice when it is one he
+ *  may make, else the default. A pure function of the stored map, so the Feed draws from cached data with no flash. */
+export function placement(kind: FeedKind, feedKinds?: FeedKindSettings): FeedPlacement {
+  if (LOCKED.has(kind)) return "feed";
+  const stored = feedKinds && Object.prototype.hasOwnProperty.call(feedKinds, kind) ? feedKinds[kind] : undefined;
+  return (choicesOf(kind) as readonly unknown[]).includes(stored) ? (stored as FeedPlacement) : DEFAULT_PLACEMENT[kind];
+}
+
+/** The reason a clean finish's row sits in History. */
+export const FINISH_CLEAN = "Finished";
+
+/** What a kind is told from. A candidate, a row or a card all fit. */
+export interface FeedClassSource {
+  /** The message kind of feed-model.ts (answer, blocker, do_this, draft, preview, report, other). */
+  kind: "answer" | "blocker" | "do_this" | "draft" | "preview" | "report" | "other";
+  tone: FeedTone;
+  asks?: boolean;
+  needsJoe?: boolean;
+  topicKind?: string;
+  cleared?: string | null;
+  /** A source that knows its contract kind says it (a failed release, an app problem, a filed voice note). Wins over everything. */
+  feedKind?: FeedKind;
+}
+
+/** The contract kind of a row. A blocker that waits on a sub or a ticket (tone "border") is a chat update, not a problem; a
+ *  finish or report that names work left undone, a refused merge or a red run (`needsJoe`) is a problem. */
+export function classify(s: FeedClassSource): FeedKind {
+  if (s.feedKind) return s.feedKind;
+  if (s.topicKind === "reminder") return "reminder";
+  if (s.topicKind === "yes_no" || s.asks === true) return "question";
+  switch (s.kind) {
+    case "answer": return "answer";
+    case "do_this": return "do_this";
+    case "draft": return "draft";
+    case "preview": return "page";
+    case "blocker": return s.tone === "border" ? "update" : "problem";
+    default:
+      if (s.needsJoe === true) return "problem";
+      return s.cleared === FINISH_CLEAN ? "sub_clean" : "update";
+  }
+}
+
+/** Locked kinds that wait for an act of Joe's: a row of one brings a closed topic back and its card never fades. An answer and a
+ *  reminder are locked to the Feed too (no setting hides them) but only inform him: once he has read one it fades and clears,
+ *  and a new one never reopens a card he closed (Joe, 2026-12-16: a card he cleared stays cleared unless the update needs him). */
+const WAITS_ON_JOE: ReadonlySet<FeedKind> = new Set<FeedKind>(["question", "do_this", "draft", "problem", "release_failed", "app_problem"]);
+export const needsJoeKind = (kind: FeedKind): boolean => WAITS_ON_JOE.has(kind);
