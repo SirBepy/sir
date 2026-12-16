@@ -95,8 +95,8 @@ pub(crate) async fn fire_due_nudge(state: &Arc<DaemonState>, sub_id: &str, text:
         log::info!("subchats: nudge for {sub_id} skipped, it waits for {what:?}");
         return false;
     }
-    // The reconnect resend is already on its way; a nudge would be a second prompt.
-    if crate::daemon::net_retry::is_retrying(sub_id) {
+    // The reconnect resend is on its way, or Joe holds its card; a nudge would be a second voice.
+    if crate::daemon::net_retry::holds_off_stall_checks(sub_id) {
         log::info!("subchats: nudge for {sub_id} skipped, it is reconnecting");
         return false;
     }

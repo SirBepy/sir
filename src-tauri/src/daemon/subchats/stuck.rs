@@ -54,8 +54,9 @@ pub async fn sweep(state: &Arc<DaemonState>, env: &Env<'_>) -> Vec<String> {
             || inst.ended_at.is_some()
             || inst.subchat_finished
             || super::pause::is_paused(&inst, env.now.timestamp())
-            // Reconnecting after a network error is waiting, not hung (`daemon::net_retry`).
-            || crate::daemon::net_retry::is_retrying(&id)
+            // Reconnecting after a network error is waiting, not hung, and once the tries
+            // ran out Joe holds that one card (`daemon::net_retry`).
+            || crate::daemon::net_retry::holds_off_stall_checks(&id)
         {
             continue;
         }
@@ -129,7 +130,7 @@ pub async fn sweep_dead(state: &Arc<DaemonState>, env: &Env<'_>) -> Vec<String> 
             super::announced::forget_unresumable(&id);
             continue;
         }
-        if super::pause::is_paused(&inst, env.now.timestamp()) || crate::daemon::net_retry::is_retrying(&id) {
+        if super::pause::is_paused(&inst, env.now.timestamp()) || crate::daemon::net_retry::holds_off_stall_checks(&id) {
             continue;
         }
         // A sub the daemon holds without a child (the `after` queue) has not

@@ -14,20 +14,23 @@ pub(crate) const START_AGAIN: &str = "Start again";
 pub(crate) const DROP_IT: &str = "Drop it";
 
 /// Raises the card in the window that shows this chat: a sub's main chat, or the chat itself.
-pub(super) async fn raise(state: &Arc<DaemonState>, session_id: &str, error: &str) {
-    let Some(inst) = state.registry.get(session_id) else { return };
+/// Returns whether a card is open for it now; `false` means Joe has nothing to answer, so
+/// the caller must not park the chat as given up.
+pub(super) async fn raise(state: &Arc<DaemonState>, session_id: &str, error: &str) -> bool {
+    let Some(inst) = state.registry.get(session_id) else { return false };
     let is_sub = crate::daemon::subchats::is_sub(&inst);
     let who = inst.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| if is_sub { "A sub".into() } else { "This chat".into() });
     let display = if is_sub {
         match inst.subchat_of.clone() {
             Some(parent) => parent,
-            None => return,
+            None => return false,
         }
     } else {
         session_id.to_string()
     };
     if is_sub && cards::open_card_for(state, KIND, session_id).await.is_some() {
-        return;
+        // The earlier card still stands and is the one Joe answers.
+        return true;
     }
     let question = format!(
         "**{who}** could not reach the API after {MAX_ATTEMPTS} tries over about half an hour, so it stopped.\n\nLast error: {error}\n\nWhat should happen to it?"
@@ -48,7 +51,7 @@ pub(super) async fn raise(state: &Arc<DaemonState>, session_id: &str, error: &st
         Ok(h) => h,
         Err(e) => {
             log::warn!("net_retry: could not raise the card for {session_id}: {e}");
-            return;
+            return false;
         }
     };
     if is_sub {
@@ -63,6 +66,7 @@ pub(super) async fn raise(state: &Arc<DaemonState>, session_id: &str, error: &st
     }
     let (state, id) = (state.clone(), session_id.to_string());
     handle.on_answer(move |answer| async move { apply_answer(&state, &id, answer, super::real_sender()) });
+    true
 }
 
 /// What each answer does. Skipped or withdrawn leaves the chat as it is.

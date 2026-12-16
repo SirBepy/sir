@@ -48,6 +48,9 @@ pub(crate) const RETRY_TEXT: &str = "Continue from where you left off.";
 /// Tries before the card: 5 s, 20 s, 60 s, then six waits of 5 minutes, 31 minutes in all.
 pub(crate) const MAX_ATTEMPTS: u32 = 9;
 
+/// Longest a resend (which may respawn the child) may take before it counts as a failed try.
+const SEND_TIMEOUT: Duration = Duration::from_secs(180);
+
 /// The wait before try number `attempt` (1-based); `None` past [`MAX_ATTEMPTS`].
 pub(crate) fn delay_for(attempt: u32) -> Option<Duration> {
     match attempt {
@@ -110,6 +113,12 @@ pub(crate) fn is_retrying(session_id: &str) -> bool {
 /// The tries ran out for this chat and Joe has not decided yet.
 pub(crate) fn has_given_up(session_id: &str) -> bool {
     with_book(|b| b.gave_up.contains(session_id))
+}
+
+/// The stall sweeps and the nudge leave this chat alone: it is reconnecting, or Joe holds
+/// the one card about it (a stuck card or a nudge beside it would be a second voice).
+pub(crate) fn holds_off_stall_checks(session_id: &str) -> bool {
+    with_book(|b| b.gave_up.contains(session_id) || b.retries.get(session_id).is_some_and(|e| e.waiting))
 }
 
 /// Whether the daemon may write into this chat on its own account.
@@ -209,7 +218,12 @@ async fn run_attempt(state: Arc<DaemonState>, id: String, error: String, token: 
     }
     // `waiting` stays set while the write is in flight (a respawn can be slow): the
     // sweeps and the nudge must not start a second run beside it.
-    match sender(state.clone(), id.clone()).await {
+    // Bounded, so a respawn that never returns cannot keep the chat "retrying" for good.
+    let sent = match tokio::time::timeout(SEND_TIMEOUT, sender(state.clone(), id.clone())).await {
+        Ok(r) => r,
+        Err(_) => Err("the resend did not finish in time".to_string()),
+    };
+    match sent {
         Ok(()) => {
             log::info!("net_retry: {id} resent after a transport error");
             // Only this try's own entry: the resent turn may already have failed again
@@ -240,7 +254,12 @@ fn give_up(state: &Arc<DaemonState>, session_id: &str, error: &str) {
     }
     log::warn!("net_retry: {session_id} still cannot reach the API after {MAX_ATTEMPTS} tries, raising the card: {error}");
     let (state, id, error) = (state.clone(), session_id.to_string(), error.to_string());
-    tokio::spawn(async move { card::raise(&state, &id, &error).await });
+    tokio::spawn(async move {
+        if !card::raise(&state, &id, &error).await {
+            // No card means nobody is deciding: the chat is not parked, so the sweep may try again.
+            with_book(|b| b.gave_up.remove(&id));
+        }
+    });
 }
 
 /// Joe's "Start again": a fresh run of tries, the first of them in 5 seconds.

@@ -341,6 +341,7 @@ async fn when_the_tries_run_out_exactly_one_card_is_raised_and_the_main_chat_is_
     }
     assert!(has_given_up(&f.sub));
     assert!(!is_retrying(&f.sub));
+    assert!(holds_off_stall_checks(&f.sub), "Joe holds the card: no stuck card or nudge beside it");
     assert_eq!(f.marker(), None, "the marker goes when the retrying stops");
     let cards = f.st.list_prompts().await;
     assert_eq!(cards.len(), 1, "{cards:?}");
@@ -360,6 +361,38 @@ async fn when_the_tries_run_out_exactly_one_card_is_raised_and_the_main_chat_is_
         tokio::task::yield_now().await;
     }
     assert_eq!(f.st.list_prompts().await.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chat_with_no_card_is_not_parked_as_given_up() {
+    // The row is gone, so no card can be raised: nobody decides, so the sweep must stay free to retry.
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let st = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+    give_up(&st, "nr-ghost", ENOTFOUND);
+    for _ in 0..30 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!has_given_up("nr-ghost"));
+    assert!(!holds_off_stall_checks("nr-ghost"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_resend_that_never_returns_counts_as_a_failed_try() {
+    let f = fixture("nr-hang");
+    let calls: Arc<Mutex<u32>> = Arc::default();
+    let counter = calls.clone();
+    let hanging: Sender = Arc::new(move |_st, _id| {
+        *counter.lock().unwrap() += 1;
+        Box::pin(std::future::pending())
+    });
+    on_failed(&f.st, &f.sub, ENOTFOUND, f.gen, hanging);
+    pass(Duration::from_secs(6)).await;
+    assert_eq!(*calls.lock().unwrap(), 1);
+    assert!(is_retrying(&f.sub), "in flight");
+    pass(SEND_TIMEOUT + Duration::from_secs(1)).await;
+    assert!(is_retrying(&f.sub), "the timeout counted as a failed try and the next one is scheduled");
+    pass(Duration::from_secs(21)).await;
+    assert_eq!(*calls.lock().unwrap(), 2, "the stuck write did not block the second try");
 }
 
 #[tokio::test(start_paused = true)]
