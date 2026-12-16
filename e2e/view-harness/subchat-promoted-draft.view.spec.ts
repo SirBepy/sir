@@ -171,3 +171,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
     });
   });
 }
+// Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.

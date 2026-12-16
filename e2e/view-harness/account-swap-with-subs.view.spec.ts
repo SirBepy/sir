@@ -61,3 +61,4 @@ test("the banner's Switch account opens the picker and moves the main chat and i
     { sessionId: "s-sub-b", targetAccountId: "acc-2" },
   ]);
 });
+// Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.

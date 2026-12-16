@@ -278,6 +278,7 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
       : readOnly ? `<div class="readonly-banner"><i class="ph ph-eye"></i> <span class="readonly-banner-text">Read-only session</span><button type="button" class="refresh-btn" title="Reload messages"><i class="ph ph-arrows-clockwise"></i></button>${offersTakeover(sess, isRemote()) ? `<button type="button" class="takeover-btn">Take Over</button>` : ""}</div>` : "",
     `<div class="session-messages"></div>`,
     `<div class="frozen-limit-slot"></div>`,
+    `<div class="reconnecting-slot"></div>`,
     `<div class="continue-plan-slot"></div>`,
     `<div class="scheduled-chip-slot"></div>`,
     `<div class="next-chip-slot"></div>`,

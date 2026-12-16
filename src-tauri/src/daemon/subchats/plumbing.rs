@@ -42,6 +42,9 @@ pub enum Problem {
     NotRebuilt,
     /// A sub's declared wait (`waits`) is over and the message saying so did not go.
     CouldNotWake,
+    /// The app retried a turn that ended on a network error for about half an hour and
+    /// it still failed (`daemon/net_retry`). Joe has a card; the main chat can decide too.
+    CouldNotReach,
 }
 
 impl Problem {
@@ -54,6 +57,7 @@ impl Problem {
             Problem::NotUpToDate => "not_up_to_date",
             Problem::NotRebuilt => "could_not_rebuild",
             Problem::CouldNotWake => "could_not_wake",
+            Problem::CouldNotReach => "could_not_reach",
         }
     }
 
@@ -65,6 +69,7 @@ impl Problem {
             Problem::NotUpToDate => "was continued, but its branch could not be brought up to date with the branch it merges into",
             Problem::NotRebuilt => "never started and its start instructions could not be rebuilt",
             Problem::CouldNotWake => "waited for another sub, and the app could not tell it that the wait is over",
+            Problem::CouldNotReach => "could not reach the API after the app retried its turn for about half an hour",
         }
     }
 
@@ -76,6 +81,7 @@ impl Problem {
             Problem::NotUpToDate => "tell it what to do with action send if it cannot sort it out by itself",
             Problem::NotRebuilt => "it cannot be started again, so end it with action drop and spawn the job again if it is still wanted",
             Problem::CouldNotWake => "fix the cause, then tell it to go on with action send; or end it with action drop if the job is no longer wanted",
+            Problem::CouldNotReach => "once the network is back, tell it to go on with action send; Joe also has a card that starts it again; action drop ends it if the job is no longer wanted",
         }
     }
 }

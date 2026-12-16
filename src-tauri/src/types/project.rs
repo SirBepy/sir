@@ -292,6 +292,11 @@ pub struct Instance {
     #[serde(default)]
     #[ts(optional)]
     pub idle_frozen: Option<bool>,
+    /// `Some(true)` while the daemon waits to resend a turn that ended on a transport
+    /// error (`daemon/net_retry`): the chat's one quiet "Reconnecting" marker.
+    #[serde(default)]
+    #[ts(optional)]
+    pub reconnecting: Option<bool>,
     /// True once the user froze this session (Chat menu toggle) - live child
     /// force-killed; only explicit unfreeze respawns it. Never implies `ended_at`.
     #[serde(default)]
@@ -735,6 +740,7 @@ mod tests {
             rate_limited_type: None,
             rate_limit_refused: None,
             idle_frozen: None,
+            reconnecting: None,
             frozen: false,
             frozen_needs_continue: false,
             auto_frozen: false,

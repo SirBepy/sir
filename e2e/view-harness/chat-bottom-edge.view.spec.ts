@@ -210,3 +210,4 @@ test.describe("the dashboard fades into the message box instead of a hard cut", 
     expect(pe).toBe("none");
   });
 });
+// Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.

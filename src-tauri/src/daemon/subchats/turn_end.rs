@@ -95,6 +95,11 @@ pub(crate) async fn fire_due_nudge(state: &Arc<DaemonState>, sub_id: &str, text:
         log::info!("subchats: nudge for {sub_id} skipped, it waits for {what:?}");
         return false;
     }
+    // The reconnect resend is already on its way; a nudge would be a second prompt.
+    if crate::daemon::net_retry::is_retrying(sub_id) {
+        log::info!("subchats: nudge for {sub_id} skipped, it is reconnecting");
+        return false;
+    }
     if let Err(e) = resume::send_stall_nudge(state, sub_id, text).await {
         log::warn!("subchats: nudge for {sub_id} failed: {e}");
     }

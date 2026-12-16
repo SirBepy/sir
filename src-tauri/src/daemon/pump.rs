@@ -192,6 +192,8 @@ pub(crate) async fn run_stdout_pump(
                             // The chat is working again, whoever started the turn (a
                             // send or a wake), so what it next waits on is news.
                             state_for_pump.notify_gate.turn_started(&pump_session.session_id);
+                            // Streaming again means the API answered: the "Reconnecting" marker goes.
+                            crate::daemon::net_retry::on_stream_started(&state_for_pump, &pump_session.session_id);
                             if dirty {
                                 crate::daemon::machines::publish_instances_changed(&state_for_pump);
                             }
@@ -470,6 +472,17 @@ pub(crate) async fn run_stdout_pump(
                                     crate::sessions::chat_state::set_busy(&pump_session.session_id, false);
                                 }
                                 if live_turn {
+                                    // A turn the CLI ended on a network error runs no Stop hook, so
+                                    // nothing else would ever notice it; a turn that ended well ends
+                                    // a run of failures. A rejected or interrupted turn is not this
+                                    // module's (`rate_limit`, `resume_interrupted`).
+                                    crate::daemon::net_retry::after_turn(
+                                        &state_for_pump,
+                                        &pump_session.session_id,
+                                        crate::daemon::net_retry::classify::transient_from_result_line(&line_buf).as_deref(),
+                                        turn_was_rejected || interrupted,
+                                        pump_turn_gen,
+                                    );
                                     crate::daemon::methods::spawn_chat::release_turn_slot(&pump_session.session_id);
                                     use crate::daemon::subchats::compaction;
                                     compaction::note_live_turn_end(&pump_session.session_id, pump_session.pid);

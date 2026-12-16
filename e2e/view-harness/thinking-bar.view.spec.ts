@@ -140,3 +140,4 @@ test.describe("view-harness / thinking bar (touch)", () => {
 
 // Reviewed 2026-12-11 (chat sheet round 3: the status line moves into the open sheet; assertions here unchanged)
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
+// Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.

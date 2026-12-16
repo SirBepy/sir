@@ -111,6 +111,19 @@ impl Registry {
         }
     }
 
+    /// Flip the "Reconnecting" marker (`Instance::reconnecting`); `daemon/net_retry` owns
+    /// every write. Returns whether the row changed, so the caller publishes only then.
+    pub fn set_reconnecting(&self, session_id: &str, on: bool) -> bool {
+        let mut guard = self.inner.lock().unwrap();
+        let Some(i) = guard.get_mut(session_id) else { return false };
+        let want = on.then_some(true);
+        if i.reconnecting == want {
+            return false;
+        }
+        i.reconnecting = want;
+        true
+    }
+
     /// Record whether the session had a turn/prompt in flight at freeze time
     /// - set at freeze, consumed once at unfreeze via `take_frozen_needs_continue`.
     /// No-op if session is unknown.

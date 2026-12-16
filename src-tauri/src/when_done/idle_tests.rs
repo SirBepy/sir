@@ -52,6 +52,7 @@ fn instance(session_id: &str, busy: bool, ended: bool) -> Instance {
         rate_limited_type: None,
         rate_limit_refused: None,
         idle_frozen: None,
+        reconnecting: None,
         frozen: false,
         frozen_needs_continue: false,
         auto_frozen: false,

@@ -19,6 +19,7 @@ import { getCachedAccount } from "../../shared/chat/rate-limit-banner";
 import { listCachedAccounts, setCachedAccounts } from "../../shared/accounts-cache";
 import { moveChatToAccount, movableSubs, planAccountMove } from "./account-move";
 import { needsFrozenLimitStrip, syncFrozenLimitStrip } from "./frozen-limit-strip";
+import { syncReconnectingMarker } from "./reconnecting-marker";
 import { loadDraft, moveComposerDraft } from "../../shared/chat/composer-persistence";
 import { setComposerDraft, clearComposerDraft } from "../../shared/chat/session-draft-sync";
 
@@ -88,9 +89,12 @@ export function refreshFrozenLimitStrip(
   sessionId: string,
   selectSession: (sessionId: string, pane: HTMLElement) => Promise<void>,
 ): void {
+  const sess = state.sessions.find((s) => s.session_id === sessionId);
+  // Same instances-change hook: the daemon's "Reconnecting" marker rides the same row updates.
+  const reconnectSlot = pane.querySelector<HTMLElement>(".reconnecting-slot");
+  if (reconnectSlot) syncReconnectingMarker(reconnectSlot, sess);
   const slot = pane.querySelector<HTMLElement>(".frozen-limit-slot");
   if (!slot) return;
-  const sess = state.sessions.find((s) => s.session_id === sessionId);
   const readOnly = sess?.kind === "external" || sess?.kind === "automated";
   syncFrozenLimitStrip(slot, sess, readOnly, listCachedAccounts(), state.sessions, {
     moveTo: (accountId, label) =>

@@ -54,6 +54,8 @@ pub async fn sweep(state: &Arc<DaemonState>, env: &Env<'_>) -> Vec<String> {
             || inst.ended_at.is_some()
             || inst.subchat_finished
             || super::pause::is_paused(&inst, env.now.timestamp())
+            // Reconnecting after a network error is waiting, not hung (`daemon::net_retry`).
+            || crate::daemon::net_retry::is_retrying(&id)
         {
             continue;
         }
@@ -127,7 +129,7 @@ pub async fn sweep_dead(state: &Arc<DaemonState>, env: &Env<'_>) -> Vec<String> 
             super::announced::forget_unresumable(&id);
             continue;
         }
-        if super::pause::is_paused(&inst, env.now.timestamp()) {
+        if super::pause::is_paused(&inst, env.now.timestamp()) || crate::daemon::net_retry::is_retrying(&id) {
             continue;
         }
         // A sub the daemon holds without a child (the `after` queue) has not
@@ -194,6 +196,8 @@ pub async fn sweep_now(state: &Arc<DaemonState>, now: DateTime<Utc>, resumed_at:
     // First, so a sub that never started and lost its hold is held again before
     // the dead sweep below would card it as a process that died.
     super::lost_hold::recover_lost(state);
+    // Before the stuck pass: an idle sub that ended on a network error is retried, not carded.
+    crate::daemon::net_retry::sweep(state, now).await;
     let carded = sweep(state, &env).await;
     for id in carded {
         log::warn!("subchats: sub {id} has been silent for over {}m, raised a card", STUCK_AFTER.num_minutes());

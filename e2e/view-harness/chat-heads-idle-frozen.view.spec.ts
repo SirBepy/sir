@@ -211,3 +211,4 @@ test.describe("view-harness / idle-frozen chat with an open question card", () =
 // Re-run unchanged after the Feed and dashboard model were split into sibling files (pc-1983).
 
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
+// Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.

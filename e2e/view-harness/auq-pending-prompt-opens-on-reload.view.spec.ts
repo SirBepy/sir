@@ -273,3 +273,4 @@ test.describe("view-harness / a daemon-pending question opens expanded", () => {
     await expect(page.locator(".prompt-collapsed")).toHaveCount(0);
   });
 });
+// Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.

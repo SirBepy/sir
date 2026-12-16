@@ -318,3 +318,4 @@ test.describe("quick reply chips on the phone", () => {
 // Reviewed 2026-12-11 (the chat sheet status icon, behind the off-by-default chatSheet setting; the status line text moved into shared/chat/status-line.ts): nothing this spec asserts changed, and it passes.
 
 // Reviewed 2026-12-11 (chat sheet round 3: the status line moves into the open sheet; assertions here unchanged)
+// Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
