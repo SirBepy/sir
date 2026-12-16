@@ -1,0 +1,13 @@
+/* Settings > Feed. Rows, sections and the dropdown come from the kit and cc-select; only the
+ * lock mark and the hint under a section are page-specific. */
+
+.view-settings-feed .fd-set-lock {
+  color: var(--sb-muted);
+  font-size: var(--fs-body);
+}
+
+.view-settings-feed .fd-set-hint {
+  font-size: var(--fs-body);
+  color: var(--sb-muted);
+  margin: 0 0 12px;
+}

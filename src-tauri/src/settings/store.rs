@@ -849,6 +849,30 @@ mod tests {
         assert_eq!(back["newsNotificationsEnabled"], serde_json::json!(false));
     }
 
+    /// `feed_kinds` arrived after files existed: a file without it, with a partial map or with an
+    /// odd entry loads clean, every other field intact (todo 785's rule for a new settings field).
+    #[test]
+    fn a_file_without_feed_kinds_or_with_a_partial_or_odd_one_loads_with_every_other_field() {
+        let old: Settings = serde_json::from_str(r#"{"poll_interval_secs":900,"defaultAutoAllow":true,"default_account_id":"acc"}"#).unwrap();
+        assert!(old.feed_kinds.is_empty());
+        assert_eq!((old.poll_interval_secs, old.default_account_id.as_deref()), (900, Some("acc")));
+
+        let partial: Settings = serde_json::from_str(r#"{"poll_interval_secs":900,"defaultAutoAllow":true,"feed_kinds":{"page":"history"}}"#).unwrap();
+        assert_eq!(partial.feed_kinds.get("page").map(String::as_str), Some("history"));
+        assert_eq!(partial.feed_kinds.len(), 1);
+        assert_eq!((partial.poll_interval_secs, partial.extra.get("defaultAutoAllow")), (900, Some(&serde_json::json!(true))));
+
+        let odd: Settings = serde_json::from_str(r#"{"poll_interval_secs":900,"feed_kinds":{"page":"history","update":7,"x":null}}"#).unwrap();
+        assert_eq!(odd.feed_kinds.len(), 1, "only a string entry is kept");
+        assert_eq!(odd.poll_interval_secs, 900);
+        let list: Settings = serde_json::from_str(r#"{"poll_interval_secs":900,"feed_kinds":["page"]}"#).unwrap();
+        assert!(list.feed_kinds.is_empty());
+        assert_eq!(list.poll_interval_secs, 900);
+
+        let back = serde_json::to_value(&partial).unwrap();
+        assert_eq!(back["feed_kinds"], serde_json::json!({"page":"history"}));
+    }
+
     #[test]
     fn a_clean_load_moves_nothing_aside_and_raises_no_notice() {
         let dir = tempdir().unwrap();

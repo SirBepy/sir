@@ -555,3 +555,5 @@ test("outside the Chats window Settings stays the full-screen view", async ({ pa
 });
 // Checked 2026-12-15 (selectHtml now emits cc-select): nothing this spec asserts changed.
 // Rechecked 2026-12-15 (settings selects became cc-select): this contract is unchanged, and it passes.
+
+// Reviewed 2026-12-16 (Settings Feed page: the dashboard reads feed_kinds with its settings, a new Feed settings row and a phone set_feed_kind method): nothing this spec asserts changed, run after it and passing.

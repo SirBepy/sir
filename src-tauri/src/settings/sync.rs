@@ -25,6 +25,7 @@ pub const PERSONAL_KEYS: &[&str] = &[
     "autoUpdate",
     "defaultCharacterWhitelist",
     "schedule_grace_secs",
+    "feed_kinds", // where Joe wants each kind of Feed card: his taste, not a machine's
     // `extra`: look and feel the dashboard saves.
     "colorApplyTo",
     "paceBand",

@@ -528,6 +528,15 @@
         assert!(!allowed("save_settings", &Transport::Phone));
     }
 
+    /// Settings > Feed on the phone is one narrow settings write, like the head order.
+    #[test]
+    fn set_feed_kind_is_phone_only_and_save_settings_stays_refused() {
+        assert!(allowed("set_feed_kind", &Transport::Phone));
+        assert!(allowed("set_feed_kind", &Transport::Local));
+        assert!(!allowed("set_feed_kind", &Transport::PeerMachine("x".into())));
+        assert!(!allowed("save_settings", &Transport::Phone));
+    }
+
     /// The viewed mark clears a head's badge on every device: the phone and a peer machine
     /// both send and read it, so a view on one device reaches the others. `save_settings`
     /// stays out of reach, and neither method is a broker or secret method.

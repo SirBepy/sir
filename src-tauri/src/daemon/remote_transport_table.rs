@@ -679,6 +679,12 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // orders heads: it names no path and opens nothing. P, never M: the order is this
     // daemon's own settings, a peer has no phone UI here.
     ("set_chat_heads_order", P),
+    // Write: sets one entry of `Settings.feed_kinds` (where a kind of Feed card sits) and
+    // nothing else, so the phone can use Settings > Feed without `save_settings`. The kind
+    // must be one of the six quiet kinds and the value one of the places that kind offers
+    // (a needs-Joe kind has none), never a free-form patch. P, never M: the placement is
+    // this daemon's own settings, a peer has no phone UI here.
+    ("set_feed_kind", P),
     // Write: stores one number (the daemon's own clock, never one from params) in the
     // chat's own `chat-config.json` entry: "Joe had this chat on screen now". It only
     // moves forward, names a session id the caller already knows and opens nothing, so

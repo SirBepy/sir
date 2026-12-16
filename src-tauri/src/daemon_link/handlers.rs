@@ -334,6 +334,27 @@ pub(super) fn handle_chat_heads_order_set(app: &tauri::AppHandle, params: serde_
     let _ = app.emit("settings-changed", snapshot);
 }
 
+/// The phone set where a kind of Feed card sits (`set_feed_kind`) and the daemon updated its
+/// own cache; merge the same entry here, persist, and tell the desktop windows so an open
+/// Feed redraws.
+pub(super) fn handle_feed_kind_set(app: &tauri::AppHandle, params: serde_json::Value) {
+    use tauri::{Emitter, Manager};
+    let (Some(kind), Some(value)) = (
+        params.get("kind").and_then(|v| v.as_str()),
+        params.get("value").and_then(|v| v.as_str()),
+    ) else {
+        return;
+    };
+    let state = app.state::<crate::state::AppState>();
+    let mut settings_guard = state.settings.lock().unwrap();
+    settings_guard.feed_kinds.insert(kind.to_string(), value.to_string());
+    settings_guard.bump_generation();
+    let snapshot = settings_guard.clone();
+    drop(settings_guard);
+    crate::settings::persist(app, &snapshot);
+    let _ = app.emit("settings-changed", snapshot);
+}
+
 /// A paired peer's personal-settings changes, handed over by the daemon
 /// (`settings_sync_incoming`). Merged under the live settings' lock and written
 /// with the stamps they arrived with (`settings::sync_store`), so the next save is

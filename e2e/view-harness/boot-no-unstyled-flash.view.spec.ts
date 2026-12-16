@@ -50,3 +50,5 @@ test.describe("view-harness / boot", () => {
   });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
+
+// Reviewed 2026-12-16 (Settings Feed page: the dashboard reads feed_kinds with its settings, a new Feed settings row and a phone set_feed_kind method): nothing this spec asserts changed, run after it and passing.

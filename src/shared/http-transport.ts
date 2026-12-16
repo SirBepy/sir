@@ -389,6 +389,9 @@ export class HttpTransport implements Transport {
       // The phone's one settings write (it is refused save_settings).
       case "set_push_show_chat_name":
         return this.rpc<T>("set_push_show_chat_name", { value: args.value });
+      // The phone's Settings > Feed pick: one kind's place, validated daemon side.
+      case "set_feed_kind":
+        return this.rpc<T>("set_feed_kind", { kind: args.kind, value: args.value });
       // The phone's durable chat-head drag: one settings key, validated daemon side.
       case "set_chat_heads_order":
         return this.rpc<T>("set_chat_heads_order", { order: args.order });

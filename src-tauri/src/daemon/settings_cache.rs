@@ -177,6 +177,13 @@ impl SettingsCache {
         self.set_extra_value(key, serde_json::Value::Bool(value));
     }
 
+    /// Sets one `Settings.feed_kinds` entry and nothing else (`methods::feed_kind` validates
+    /// it). The caller publishes `feed_kind_set` so the app process persists the same entry.
+    pub fn set_feed_kind(&self, kind: &str, value: &str) {
+        let mut g = self.inner.lock().unwrap();
+        g.feed_kinds.insert(kind.to_string(), value.to_string());
+    }
+
     /// Same as `set_extra_bool` for any JSON value; the caller validates it.
     pub fn set_extra_value(&self, key: &str, value: serde_json::Value) {
         let mut g = self.inner.lock().unwrap();

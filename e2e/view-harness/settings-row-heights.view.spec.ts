@@ -11,7 +11,7 @@ import { shotDir } from "./shot-dir";
 // keeps the kit's compact 36px nav rows.
 
 const SUBPAGES = [
-  "settings-appearance", "settings-notifications", "settings-chat-defaults",
+  "settings-appearance", "settings-notifications", "settings-chat-defaults", "settings-feed",
   "settings-characters", "settings-usage-meter", "settings-voice", "settings-browser",
   "settings-power", "settings-shortcuts", "settings-data", "settings-permissions",
   "settings-about", "settings-remote-access", "settings-accounts", "settings-api-keys", "settings-project-groups",

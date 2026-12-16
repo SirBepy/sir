@@ -29,6 +29,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { route: "settings-voice", title: "Voice & dictation", icon: "microphone", dir: "voice", keywords: ["mic", "speech"] },
   { route: "settings-characters", title: "Characters", icon: "smiley", dir: "characters", keywords: ["avatars"] },
   { route: "settings-chat-defaults", title: "Chat defaults", icon: "chats-circle", dir: "chat-defaults", keywords: ["model", "effort"] },
+  { route: "settings-feed", title: "Feed", icon: "stack", dir: "feed", keywords: ["cards", "history", "hide", "release", "pages"] },
   { route: "settings-permissions", title: "Permissions", icon: "shield-check", dir: "permissions", keywords: ["allow", "auto-accept"] },
   { route: "settings-browser", title: "Claude's browser", icon: "browser", dir: "browser", desktopOnly: true },
   { route: "settings-accounts", title: "Accounts & models", icon: "user-circle", dir: "accounts", keywords: ["claude", "login", "payment", "billing", "subscription", "api credit", "routing", "kimi", "deepseek", "openrouter", "endpoint", "provider", "who does what", "payment group"] },

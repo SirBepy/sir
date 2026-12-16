@@ -114,6 +114,7 @@ registerView("skills", lazyView(() => import("./views/skills/skills"), "renderSk
 registerView("settings-appearance", lazyView(() => import("./views/settings/subviews/appearance/appearance"), "renderAppearanceView"));
 registerView("settings-notifications", lazyView(() => import("./views/settings/subviews/notifications/notifications"), "renderNotificationsView"));
 registerView("settings-chat-defaults", lazyView(() => import("./views/settings/subviews/chat-defaults/chat-defaults"), "renderChatDefaultsView"));
+registerView("settings-feed", lazyView(() => import("./views/settings/subviews/feed/feed"), "renderFeedSettingsView"));
 registerView("settings-characters", lazyView(() => import("./views/settings/subviews/characters/characters"), "renderCharactersSettingsView"));
 registerView("settings-usage-meter", lazyView(() => import("./views/settings/subviews/usage-meter/usage-meter"), "renderUsageMeterView"));
 registerView("settings-voice", lazyView(() => import("./views/settings/subviews/voice/voice"), "renderVoiceView"));

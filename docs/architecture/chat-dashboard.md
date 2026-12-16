@@ -80,7 +80,7 @@ Fixed, not in Settings: a report that restates the Plan card goes to History; pl
 - Lifetime: a seen card with no needs-Joe member moves to History at the next local day change (R5); a needs-Joe card never leaves by time.
 - Close moves a card to History; a newer needs-Joe member reopens it.
 - Hidden = no Feed, no History, still in the transcript.
-- One global setting, `Settings.feed_kinds` (kind to feed, history or hidden, `#[serde(default)]`, unknown keys ignored), arrives in R4.
+- One global setting, `Settings.feed_kinds` (kind to feed, history or hidden, `#[serde(default)]`, unknown keys ignored), is built (R4): a lenient `BTreeMap` (a non-string entry is dropped, never the file), on the settings sync list as personal, read by the dashboard with the same cached settings as `sections` (`feedKindsOf` in `chat-dashboard.ts`) so the Feed's first draw has it. The page is Settings > Feed (`settings/subviews/feed/`): the eight locked kinds listed apart with a lock, then one `cc-select` per quiet kind; a pick redraws the open dashboard through `CHAT_VIEW_CHANGED`. The phone is refused `save_settings`, so its pick is `set_feed_kind` (`daemon/methods/feed_kind.rs`, a `P` row): one validated kind and place, the daemon publishes `feed_kind_set` and the app process persists it.
 - Built in R1: the module, `asksJoe`/`breaksMute` through it, and `FeedCandidate.feedKind` for sources that name their kind (release, app problem, filed voice note, self-fixed: later rounds). Blockers still read "Joe answered a card" as seen (`ownBlockerLive` gets `lastJoeTouch`); the contract's covered rule for them is open for R2's invariant test.
 
 ## Chat heads (the chat list, pc-1769)

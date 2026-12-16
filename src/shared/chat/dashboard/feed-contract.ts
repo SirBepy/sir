@@ -47,6 +47,30 @@ export function placement(kind: FeedKind, feedKinds?: FeedKindSettings): FeedPla
   return (choicesOf(kind) as readonly unknown[]).includes(stored) ? (stored as FeedPlacement) : DEFAULT_PLACEMENT[kind];
 }
 
+/** The stored map out of a settings object (`feed_kinds`), or null when it holds none. */
+export function feedKindsOf(settings: Readonly<Record<string, unknown>> | null | undefined): FeedKindSettings {
+  const v = settings?.feed_kinds;
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Readonly<Record<string, unknown>>) : null;
+}
+
+/** What the Settings page lists, in order: the kind's plain-words name for Joe. No setting key ever shows. */
+export const FEED_KIND_LABELS: Readonly<Record<FeedKind, string>> = {
+  question: "Questions waiting for you",
+  answer: "Answers to what you asked",
+  do_this: "Things only you can do",
+  draft: "Drafts to send",
+  reminder: "Reminders",
+  problem: "Problems and blockers",
+  release_failed: "A release that failed",
+  app_problem: "A problem in the app",
+  sub_clean: "A chat that finished cleanly",
+  release_shipped: "A release that shipped",
+  update: "Updates from a chat",
+  page: "Pages a chat shows you",
+  self_fixed: "Problems that fixed themselves",
+  voice_filed: "Voice notes filed",
+};
+
 /** The reason a clean finish's row sits in History. */
 export const FINISH_CLEAN = "Finished";
 

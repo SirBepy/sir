@@ -70,6 +70,12 @@ pub struct Settings {
     /// unreadable entry drops only itself, never the other groups or the file.
     #[serde(default, deserialize_with = "deserialize_lenient_repo_groups")]
     pub repo_groups: Vec<RepoGroup>,
+    /// Where Joe put each quiet kind of Feed card ("feed", "history" or "hidden"), by kind name
+    /// (docs/architecture/chat-dashboard.md "Feed contract"). The page reads it with `placement`,
+    /// which ignores a kind or value it does not know, so this only drops entries that are not
+    /// strings: one odd entry never fails the whole file.
+    #[serde(default, deserialize_with = "deserialize_lenient_feed_kinds")]
+    pub feed_kinds: std::collections::BTreeMap<String, String>,
     pub hooks_registered: bool,
     pub hook_registration_declined: bool,
     /// Bumped whenever the shape of the hook entry we write into
@@ -198,6 +204,21 @@ where
         .collect())
 }
 
+fn deserialize_lenient_feed_kinds<'de, D>(d: D) -> Result<std::collections::BTreeMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    // A non-object (null, a list) is "nothing chosen", like a missing key.
+    let raw = serde_json::Value::deserialize(d)?;
+    Ok(match raw {
+        serde_json::Value::Object(m) => m
+            .into_iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_string())))
+            .collect(),
+        _ => Default::default(),
+    })
+}
+
 fn default_character_whitelist() -> CharacterWhitelist {
     CharacterWhitelist::Custom {
         games: vec!["heroes-of-the-storm".to_string()],
@@ -214,6 +235,7 @@ impl Default for Settings {
             hook_port: None,
             projects: Vec::new(),
             repo_groups: Vec::new(),
+            feed_kinds: Default::default(),
             hooks_registered: false,
             hook_registration_declined: false,
             hook_install_version: 0,
