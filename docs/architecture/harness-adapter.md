@@ -1,6 +1,6 @@
 # Harness adapter (Gemini through agy over ACP, Codex through app-server)
 
-Read before editing anything under `src-tauri/src/harness/`, a `HarnessDriver`, `AccountKind::Harness`, or any code that spawns `agy` or `codex`. The plan and its rounds live in todo pc-2012 (G0 to G9, C1 to C4, R, O); this file holds only what was checked by hand, with the date and the CLI version. Nothing here is built yet: round G0 (2026-12-17) wrote it.
+Read before editing anything under src-tauri/src/harness (not created yet), a `HarnessDriver`, `AccountKind::Harness`, or any code that spawns `agy` or `codex`. The plan and its rounds live in todo pc-2012 (G0 to G9, C1 to C4, R, O); this file holds only what was checked by hand, with the date and the CLI version. Nothing here is built yet: round G0 (2026-12-17) wrote it.
 
 ## How the facts below were checked
 

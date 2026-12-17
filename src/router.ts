@@ -27,7 +27,7 @@ export function isMigrated(name: string): boolean {
 let currentRoot: HTMLElement | null = null;
 
 // Every screen mounts into its own slot inside the root, so a screen can stay mounted while
-// another one shows. Bar screens (the phone's bottom bar: Chats and Dashboard) stay mounted but
+// another one shows. Bar screens (the phone's bottom bar: Chats, Recorder and Dashboard) stay mounted but
 // hidden when left, so returning is an unhide: no teardown, no remount, no loading skeleton and
 // no fade-in. Phone only: the desktop's Chats window is too heavy to keep a second screen's
 // listeners and timers alive beside it, and has no bar to switch between.

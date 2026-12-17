@@ -67,6 +67,9 @@ describe("android shell handoff", () => {
     expect(assignments).toHaveLength(1);
     const handoff = src.slice(src.indexOf("async function handoff"));
     expect(handoff.indexOf("window.location.href")).toBeGreaterThan(0);
-    expect(handoff).toMatch(/searchParams\.set\("shellv"/);
+    // The URL is built by HandoffView.handoffUrl (handoff-view.js), which is where `shellv` is attached.
+    expect(handoff).toMatch(/HandoffView\.handoffUrl\(url, version/);
+    const view = readFileSync(join(here, "..", "android", "src", "handoff-view.js"), "utf8");
+    expect(view).toMatch(/searchParams\.set\("shellv"/);
   });
 });
