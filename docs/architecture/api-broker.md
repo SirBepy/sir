@@ -957,7 +957,7 @@ It is the one broker call that needs no policy row, because Joe's click is the a
   unsent. A click-approved request with a query string is refused.
 - **Once only.** A process-wide ledger keyed by the client message id holds a slot per press
   (posting, then done), and a per-wording busy lock stops two presses on one wording from posting
-  twice. A `posted` set, keyed by wording and version, remembers comments that landed without the
+  twice. A `posted` set, keyed by wording, version and words, remembers comments that landed without the
   store taking the sent mark (the mark failed, or the task died after the post) and refuses a press
   of that version again until the daemon restarts; a revised version is a new comment. A repeat of a finished press answers from the slot and posts
   nothing. A slot still posting is never evicted. The post, the sent mark and the release of the claim

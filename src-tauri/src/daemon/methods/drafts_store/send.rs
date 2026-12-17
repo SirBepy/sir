@@ -76,23 +76,28 @@ pub(super) struct Claim {
     msg: String,
     wording: String,
     answered: bool,
-    /// The version whose comment the ticket accepted: from then on a cut-off task still counts as posted.
-    landed: Option<u32>,
+    /// The posted wording's key (version and words) once the ticket accepted the comment: from then on a cut-off
+    /// task still counts as posted.
+    landed: Option<String>,
 }
 
-fn posted_key(wording: &str, version: u32) -> String {
-    format!("{wording}/v{version}")
+/// A wording is its version AND its words: a user edit amends the current version in place and keeps its number.
+fn posted_key(wording: &str, version: u32, body: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    body.hash(&mut h);
+    format!("{wording}/v{version}/{:016x}", h.finish())
 }
 
-/// True when this version of the wording is already on the ticket but was never marked sent.
-pub(super) fn was_posted(wording: &str, version: u32) -> bool {
-    with_ledger(|l| l.posted.contains(&posted_key(wording, version)))
+/// True when this wording (version and words) is already on the ticket but was never marked sent.
+pub(super) fn was_posted(wording: &str, version: u32, body: &str) -> bool {
+    with_ledger(|l| l.posted.contains(&posted_key(wording, version, body)))
 }
 
 impl Claim {
-    /// The ticket accepted the comment of `version`.
-    pub(super) fn landed(&mut self, version: u32) {
-        self.landed = Some(version);
+    /// The ticket accepted the comment of `version` with these `body` words.
+    pub(super) fn landed(&mut self, version: u32, body: &str) {
+        self.landed = Some(posted_key(&self.wording, version, body));
     }
 
     pub(super) fn finish(mut self, result: Result<Value, String>) -> Result<Value, String> {
@@ -110,9 +115,9 @@ impl Claim {
 
     /// The comment is on the ticket but the store would not take the sent mark.
     pub(super) fn note_unmarked(&self) {
-        if let Some(v) = self.landed {
+        if let Some(key) = &self.landed {
             with_ledger(|l| {
-                l.posted.insert(posted_key(&self.wording, v));
+                l.posted.insert(key.clone());
             });
         }
     }
@@ -273,12 +278,12 @@ pub(super) async fn send_message_draft_in(
     if variant.current != p.version {
         return claim.finish(Err("the draft changed after you opened it. Nothing was sent, look at it again.".to_string()));
     }
-    if was_posted(&wording, p.version) {
-        return claim.finish(Err("this wording is already on the ticket, only its sent mark is missing. Check the ticket and do not send it again.".to_string()));
-    }
     let Some(body) = variant.versions.iter().find(|v| v.n == p.version).map(|v| v.body.clone()).filter(|b| !b.trim().is_empty()) else {
         return claim.finish(Err("there is nothing to send. Nothing was sent.".to_string()));
     };
+    if was_posted(&wording, p.version, &body) {
+        return claim.finish(Err("this wording is already on the ticket, only its sent mark is missing. Check the ticket and do not send it again.".to_string()));
+    }
     let Some(target) = target_of(&draft, &variant) else {
         return claim.finish(Err("this draft has no ticket to post on. Nothing was sent: copy it instead.".to_string()));
     };
@@ -319,7 +324,7 @@ pub(super) async fn send_message_draft_in(
         }
         // Posted. From here a task that dies still counts as posted. A failure to mark it is said but never turned
         // into "not sent": the comment is on the ticket.
-        claim.landed(version);
+        claim.landed(version, &body);
         let marked = match &root {
             Some(r) => store::mark_variant_version_sent_at(&store::draft_path(r, &project_id), &draft.id, &variant.recipient, version, &body),
             None => store::mark_variant_version_sent(&project_id, &draft.id, &variant.recipient, version, &body),

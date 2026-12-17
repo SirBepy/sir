@@ -291,7 +291,7 @@ async fn a_comment_the_store_would_not_mark_is_said_and_never_posted_again() {
     post.assert_async().await;
     assert_eq!((v["sent"].clone(), v["marked"].clone()), (json!(true), json!(false)), "{v}");
     // The wording is remembered as posted, so a press of the same version (say, after the store is restored) is refused.
-    assert!(super::send::was_posted(&format!("{id}/lenar"), 1));
+    assert!(super::send::was_posted(&format!("{id}/lenar"), 1, "Retested **fine** on staging."));
 }
 
 #[test]
@@ -327,8 +327,8 @@ async fn a_revision_made_during_the_post_is_not_marked_sent() {
     assert_eq!(v["marked"], json!(false), "{v}");
     let d = &r.stored()[0];
     assert!(!d.variants[0].sent, "the newer wording was never posted");
-    assert!(super::send::was_posted(&format!("{id}/lenar"), 1));
-    assert!(!super::send::was_posted(&format!("{id}/lenar"), 2));
+    assert!(super::send::was_posted(&format!("{id}/lenar"), 1, "Retested **fine** on staging."));
+    assert!(!super::send::was_posted(&format!("{id}/lenar"), 2, "A newer wording."));
 }
 
 #[tokio::test]
@@ -355,18 +355,22 @@ async fn a_user_edit_rewriting_the_current_version_during_the_post_is_not_marked
     post.assert_async().await;
     assert_eq!(v["marked"], json!(false), "{v}");
     assert!(!r.stored()[0].variants[0].sent, "the second edit was never posted");
+    // The first edit is on the ticket and held back; the second edit keeps version 2 but is a new wording.
+    assert!(super::send::was_posted(&format!("{id}/lenar"), 2, "First edit."));
+    assert!(!super::send::was_posted(&format!("{id}/lenar"), 2, "Second edit."));
 }
 
 #[tokio::test]
 async fn a_task_cut_off_after_the_comment_landed_holds_that_version_back_but_not_a_revision() {
     use super::send::{claim, was_posted};
     let mut first = claim("cut-1", "d12/lenar").unwrap().ok().expect("claimed");
-    first.landed(1);
+    first.landed(1, "words");
     drop(first);
-    assert!(was_posted("d12/lenar", 1));
-    assert!(!was_posted("d12/lenar", 2), "a revised wording is a new comment");
+    assert!(was_posted("d12/lenar", 1, "words"));
+    assert!(!was_posted("d12/lenar", 2, "words"), "a revised wording is a new comment");
+    assert!(!was_posted("d12/lenar", 1, "other words"), "an edit that kept the version number is a new comment");
     drop(claim("cut-2", "d10/lenar").unwrap().ok().expect("claimed"));
-    assert!(!was_posted("d10/lenar", 1), "a press cut off before the comment landed may be pressed again");
+    assert!(!was_posted("d10/lenar", 1, "words"), "a press cut off before the comment landed may be pressed again");
 }
 
 #[tokio::test]
