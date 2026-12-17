@@ -29,7 +29,7 @@ pub fn locate_transcript(session_id: &str, cwd: Option<&str>) -> Result<std::pat
 /// dir explicitly. Split out so tests can point at a tempdir without
 /// monkey-patching `dirs::home_dir` (which on Windows reads the OS user
 /// profile, not `USERPROFILE` / `HOME` env vars).
-fn locate_transcript_in(
+pub(crate) fn locate_transcript_in(
     projects: &std::path::Path,
     session_id: &str,
     cwd: Option<&str>,

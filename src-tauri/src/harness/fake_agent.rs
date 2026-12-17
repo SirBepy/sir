@@ -25,6 +25,8 @@
 //! ]}
 //! ```
 //!
+//! A step may also list `expect_absent` keys that the request's `params` must not carry.
+//!
 //! Ops: `update` (a `session/update` notification, sessionId copied from the
 //! request), `permission` (a `session/request_permission` request with the
 //! given `id`, string or number, `tool_call` and `options`; waits for the
@@ -59,6 +61,9 @@ struct Scenario {
 struct Step {
     expect: String,
     expect_params: Option<Value>,
+    /// Top-level `params` keys the request must NOT carry (a step is skipped
+    /// when one is present), for "this resume sent no `_meta`" checks.
+    expect_absent: Vec<String>,
     ops: Vec<Op>,
     reply: Option<Value>,
     error: Option<Value>,
@@ -67,7 +72,7 @@ struct Step {
 
 impl Default for Step {
     fn default() -> Self {
-        Step { expect: String::new(), expect_params: None, ops: Vec::new(), reply: None, error: None, no_reply: false }
+        Step { expect: String::new(), expect_params: None, expect_absent: Vec::new(), ops: Vec::new(), reply: None, error: None, no_reply: false }
     }
 }
 
@@ -141,7 +146,10 @@ impl<R: BufRead> Agent<R> {
             let id = msg.get("id").cloned();
             let step = scenario.steps.get(next);
             let params = msg.get("params").cloned().unwrap_or(Value::Null);
-            let params_ok = step.map_or(false, |s| s.expect_params.as_ref().map_or(true, |e| subset(e, &params)));
+            let params_ok = step.map_or(false, |s| {
+                s.expect_params.as_ref().map_or(true, |e| subset(e, &params))
+                    && s.expect_absent.iter().all(|k| params.get(k).is_none())
+            });
             match step {
                 Some(s) if s.expect == method && params_ok => {
                     next += 1;

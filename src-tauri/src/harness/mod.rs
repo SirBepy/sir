@@ -4,3 +4,4 @@
 pub mod acp;
 pub mod entry;
 pub mod fake_agent;
+pub mod shim;
