@@ -81,6 +81,25 @@
   margin: 0 6px;
   padding-bottom: 6px;
 }
+/* The list scrolls inside the card past this height, so up to 20 Done lines never grow the card. */
+.pf-list { max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+/* A section line: its word, and the count sentence, which shows only while the line is hovered. */
+.pf-sec {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 8px 2px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.pf-sec-w { font-weight: 600; }
+.pf-sec-n { margin-left: auto; text-transform: none; letter-spacing: 0; opacity: 0; transition: opacity var(--motion-fast) ease; }
+.pf-sec-n b { font-weight: 600; color: var(--color-text); }
+@media (hover: hover) {
+  .pf-sec:hover .pf-sec-n { opacity: 1; }
+}
 .pf-list.is-swap { animation: pf-swap var(--motion-base) var(--motion-ease); }
 @keyframes pf-swap {
   from { opacity: 0; transform: translateY(3px); }
