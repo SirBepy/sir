@@ -8,9 +8,10 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // daemon, `daemon/claude_config/` builds the per-turn MCP server command from
     // `current_exe()`, so it resolves here. Checked before the runtime below
     // exists, because `run_stdio()` builds its own and nested runtimes panic.
-    if std::env::args().any(|a| a == "--mcp-permission") {
-        claude_conductor_lib::mcp::server::run_stdio();
-        return Ok(());
+    // The shared check also runs the fake ACP agent (`acp` plus
+    // CC_FAKE_ACP_SCENARIO) so both executables answer the same hidden modes.
+    if let Some(code) = claude_conductor_lib::harness::entry::run_hidden_mode_from_env() {
+        std::process::exit(code);
     }
     // Same as main.rs: a test browser registers this bin as the bridge's host.
     let args: Vec<String> = std::env::args().collect();

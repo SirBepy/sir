@@ -10,6 +10,7 @@ pub mod daemon_client;
 mod daemon_link;
 pub mod env_file;
 pub mod files;
+pub mod harness;
 pub mod chat;
 pub mod auth;
 pub mod hooks;
