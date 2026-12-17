@@ -332,6 +332,32 @@ async fn a_revision_made_during_the_post_is_not_marked_sent() {
 }
 
 #[tokio::test]
+async fn a_user_edit_rewriting_the_current_version_during_the_post_is_not_marked_sent() {
+    let mut r = rig(&[("SHORTCUT_API_TOKEN", SC)]).await;
+    let id = r.write(shortcut_draft());
+    let store_file = store::draft_path(r.root.path(), "proj-1");
+    // Joe's own edit is the current version (v2), so a second edit amends it in place and keeps the number.
+    store::set_body_at(&store_file, &id, "Lenar", "First edit.").unwrap();
+    let draft_id = id.clone();
+    let post = r
+        .server
+        .mock("POST", "/api/v3/stories/56117/comments")
+        .match_body(mockito::Matcher::Json(json!({"text": "First edit."})))
+        .with_status(201)
+        .with_body_from_request(move |_| {
+            store::set_body_at(&store_file, &draft_id, "Lenar", "Second edit.").unwrap();
+            b"{}".to_vec()
+        })
+        .expect(1)
+        .create_async()
+        .await;
+    let v = r.send(&id, "Lenar", 2, "ued-1").await.unwrap();
+    post.assert_async().await;
+    assert_eq!(v["marked"], json!(false), "{v}");
+    assert!(!r.stored()[0].variants[0].sent, "the second edit was never posted");
+}
+
+#[tokio::test]
 async fn a_task_cut_off_after_the_comment_landed_holds_that_version_back_but_not_a_revision() {
     use super::send::{claim, was_posted};
     let mut first = claim("cut-1", "d12/lenar").unwrap().ok().expect("claimed");

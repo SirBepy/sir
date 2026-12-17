@@ -320,12 +320,14 @@ pub(crate) fn mark_variant_sent_at(path: &Path, id: &str, recipient: &str) -> Re
     })
 }
 
-/// Like `mark_variant_sent_at`, but only while `version` is still the wording's current one: a revision that
-/// landed after the comment went out is a different wording that was never posted, and stays unsent.
-pub(crate) fn mark_variant_version_sent_at(path: &Path, id: &str, recipient: &str, version: u32) -> Result<MessageDraft, String> {
+/// Like `mark_variant_sent_at`, but only while `version` is still the wording's current one and still says
+/// `posted`: a revision, or a user edit that rewrote the current version in place, landed after the comment went
+/// out is a different wording that was never posted, and stays unsent.
+pub(crate) fn mark_variant_version_sent_at(path: &Path, id: &str, recipient: &str, version: u32, posted: &str) -> Result<MessageDraft, String> {
     mutate_at(path, id, |d, _| {
         let i = variant_index(d, recipient)?;
-        if d.variants[i].current != version {
+        let same = d.variants[i].current == version && d.variants[i].versions.iter().any(|v| v.n == version && v.body == posted);
+        if !same {
             return Err("a newer wording is open".to_string());
         }
         d.variants[i].sent = true;
@@ -337,9 +339,9 @@ pub(crate) fn mark_variant_version_sent_at(path: &Path, id: &str, recipient: &st
 }
 
 /// `mark_variant_version_sent_at` on the project's own store file.
-pub fn mark_variant_version_sent(project_id: &str, id: &str, recipient: &str, version: u32) -> Result<MessageDraft, String> {
+pub fn mark_variant_version_sent(project_id: &str, id: &str, recipient: &str, version: u32, posted: &str) -> Result<MessageDraft, String> {
     let path = store_path_for(project_id).ok_or_else(|| "no data dir".to_string())?;
-    mark_variant_version_sent_at(&path, id, recipient, version)
+    mark_variant_version_sent_at(&path, id, recipient, version, posted)
 }
 
 pub fn remove(project_id: &str, id: &str) -> Result<bool, String> {

@@ -321,8 +321,8 @@ pub(super) async fn send_message_draft_in(
         // into "not sent": the comment is on the ticket.
         claim.landed(version);
         let marked = match &root {
-            Some(r) => store::mark_variant_version_sent_at(&store::draft_path(r, &project_id), &draft.id, &variant.recipient, version),
-            None => store::mark_variant_version_sent(&project_id, &draft.id, &variant.recipient, version),
+            Some(r) => store::mark_variant_version_sent_at(&store::draft_path(r, &project_id), &draft.id, &variant.recipient, version, &body),
+            None => store::mark_variant_version_sent(&project_id, &draft.id, &variant.recipient, version, &body),
         };
         publish_changed(&state, &project_id);
         let answer = match marked {
