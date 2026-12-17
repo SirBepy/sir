@@ -734,7 +734,7 @@ fn start(state: &Arc<DaemonState>, vault: PathBuf, quiet: Duration, push_allowed
             settle_outage(&state);
         }
         if let Some(text) = alert {
-            // A card nobody saw leaves the outage unsaid: the next failure tries again.
+            // With no main chat at all nothing was drawn, so the outage is unsaid: the next failure tries again.
             if !tell_joe(&state, text).await {
                 CARDED.store(false, Ordering::Release);
             }

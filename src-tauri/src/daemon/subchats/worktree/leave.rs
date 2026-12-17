@@ -62,8 +62,8 @@ pub fn unmerged_subs(state: &DaemonState, parent: &str) -> Vec<(String, u32)> {
 /// once, the same merge a finish does, and always says in the main chat's window
 /// where the branch is: the chat keeps the worktree as its folder, so it cannot be
 /// removed under it. A refused merge is a `blocker` card naming the branch and
-/// path. `parent` is the chat the sub had; with no window left to show it, the
-/// app log carries the same words.
+/// path. `parent` is the chat the sub had; with none, the row is drawn in the
+/// project's own main chat, or held in held-alerts.json until one launches.
 pub async fn on_moved(state: &Arc<DaemonState>, sub_id: &str, info: WorktreeInfo, parent: Option<String>) {
     let (id, tree) = (sub_id.to_string(), info.clone());
     let outcome = tokio::task::spawn_blocking(move || {
