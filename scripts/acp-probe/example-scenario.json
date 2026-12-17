@@ -1,0 +1,10 @@
+{
+  "out": "acp-probe.out.jsonl",
+  "cwd": ".",
+  "steps": [
+    { "initialize": {} },
+    { "new": { "mcp": ["probe"], "meta": { "antigravity": { "systemPrompt": { "append": "End every reply with the word PINEAPPLE." } } } } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Call the probe_echo tool from the probe MCP server with text hello, then reply with one short sentence.", "permission": "allow", "timeoutMs": 120000 }
+  ]
+}
