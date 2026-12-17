@@ -16,6 +16,10 @@ export interface RailTabDeps {
   requestOpen(snapshotId?: string): void;
   /** Flags another chat's Preview open, so it reopens there next time. */
   markOpenFor(sessionId: string): void;
+  /** How many previews the chat in view has, told as soon as a fetch (or a push) settles it,
+   *  so a host can stop offering a Preview there is nothing to see in. Never told while a
+   *  fetch is pending or has failed: unknown is not zero. */
+  onCount?(count: number): void;
 }
 
 /** Mount contract for Preview's body, plus the popover teardown a chat

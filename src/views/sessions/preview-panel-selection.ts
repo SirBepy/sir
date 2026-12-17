@@ -75,7 +75,8 @@ export class PreviewSelection {
    *  Runs on window focus while closed, and with `allowOpen: false` on every
    *  scope change purely to baseline `seenIds` against pre-existing history. */
   async checkForUnseen(opts: { allowOpen: boolean } = { allowOpen: true }): Promise<void> {
-    if (!this.sessionId) return;
+    const scope = this.sessionId;
+    if (!scope) return;
     let all: PreviewMeta[];
     try {
       all = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeRoot(this.sessionId) });
@@ -84,6 +85,8 @@ export class PreviewSelection {
       return;
     }
     const scoped = previewsOfSession(all, this.sessionId);
+    // A reply that lands after a chat switch counts previews of the chat it was asked for.
+    if (this.sessionId === scope) this.deps.onCount?.(scoped.length);
     const unseen = scoped.filter((m) => !this.seenIds.has(m.id));
     scoped.forEach((m) => this.seenIds.add(m.id));
     // Same carve-out as onLivePush: a show_preview push is already on screen
@@ -106,6 +109,7 @@ export class PreviewSelection {
       const all = Array.isArray(list) ? list : [];
       this.snapshots = previewsOfSession(all, this.sessionId);
       this.snapshots.forEach((s) => { this.seenIds.add(s.id); this.hostIds.add(s.id); });
+      this.deps.onCount?.(this.snapshots.length);
       // The list now covers only this chat and its subs, so only their cached
       // snapshots can be judged gone; another chat's stay until it is revisited.
       const listed = new Map(all.map((m) => [m.id, m]));
@@ -243,6 +247,7 @@ export class PreviewSelection {
     const known = idx >= 0 ? this.snapshots[idx] : undefined;
     if (idx >= 0) this.snapshots[idx] = meta;
     else this.snapshots.unshift(meta);
+    this.deps.onCount?.(this.snapshots.length);
 
     // A publish re-broadcasts the same id + version with only `published`
     // changed: not a new page, so it neither moves the view nor earns a dot.

@@ -26,6 +26,7 @@ import {
 } from "../../../shared/global-panel";
 import { isChatsWindow } from "../../../shared/window-roles";
 import { onSettingsPopupChange } from "../../../shared/settings-popup";
+import { showToast } from "../../../shared/toast";
 import "./split.css";
 
 /** Top to bottom, as Joe picked it in the split mockup. */
@@ -36,6 +37,7 @@ const DIVIDER_W = 6;
  *  the chat instead. 420px of chat keeps a message line near 60 characters. */
 const MIN_PANEL = 320;
 const MIN_CHAT = 420;
+const NO_PREVIEWS = "No previews in this chat yet";
 
 export class SplitPanels implements PanelHost {
   private sessionId: string | null = null;
@@ -71,6 +73,10 @@ export class SplitPanels implements PanelHost {
   /** A push landed while another panel filled the split: Preview's icon
    *  carries a dot until it is shown, rather than yanking that panel away. */
   private previewUnseen = false;
+  /** How many previews the chat in view has, once a fetch has said; null until then. Zero takes
+   *  Preview's tab out of reach and its panel off the screen: with nothing to show, its
+   *  reply box has no page to answer and nowhere to go. */
+  private previewCount: number | null = null;
   private resizeObs: ResizeObserver | null = null;
   private storageHandler: ((e: StorageEvent) => void) | null = null;
   private unlistenDocked: (() => void) | null = null;
@@ -136,6 +142,7 @@ export class SplitPanels implements PanelHost {
       this.popped = !!sessionId && !!this.deps.mountPreview && loadPopped(sessionId);
       this.pendingSnapshot = undefined;
       this.previewUnseen = false;
+      this.previewCount = null;
       // Each chat lands the way he left it. Preview's open flag can also be
       // set from another chat (a push there, markOpenFor), so it is read too.
       const wantsPreview = !!sessionId && !this.popped && this.panels.includes("preview") && loadPreviewOpen(sessionId);
@@ -342,11 +349,14 @@ export class SplitPanels implements PanelHost {
     this.pane.style.paddingRight = `${inset}px`;
     // The FAB and the read-only prompt card ride the chat column's corner.
     this.pane.style.setProperty("--pw-dock-r", `${inset}px`);
+    // The panel covers the whole chat: split.css takes the chat's floating parts out from under it.
+    this.pane.toggleAttribute("data-split-overlay", overlay);
   }
 
   private clearPaneInset(): void {
     this.pane.style.paddingRight = "";
     this.pane.style.removeProperty("--pw-dock-r");
+    this.pane.removeAttribute("data-split-overlay");
   }
 
   private renderHead(): void {
@@ -387,6 +397,7 @@ export class SplitPanels implements PanelHost {
       .map((k) => {
         const on = k === this.active && this.global === null;
         const { label, icon } = PANEL_META[k];
+        const none = this.noPreviews() && k === "preview";
         // Quiet marks only (Joe's rule): a small number, a small dot.
         const mark =
           k === "backlog" && this.backlogCount > 0
@@ -395,8 +406,9 @@ export class SplitPanels implements PanelHost {
               ? `<span class="sp-dot" aria-label="New preview"></span>`
               : "";
         return (
-          `<button type="button" class="sp-tab${on ? " is-on" : ""}" data-sp-k="${k}" title="${label}" ` +
-          `aria-label="${label}" aria-pressed="${on}"><i class="ph ${icon}"></i>${mark}</button>`
+          `<button type="button" class="sp-tab${on ? " is-on" : ""}${none ? " is-empty" : ""}" data-sp-k="${k}" ` +
+          `title="${none ? `${label}: ${NO_PREVIEWS}` : label}" aria-label="${label}"${none ? ` aria-disabled="true"` : ""} ` +
+          `aria-pressed="${on}"><i class="ph ${icon}"></i>${mark}</button>`
         );
       })
       // The global rail group only exists in the Chats window; the phone and
@@ -414,6 +426,7 @@ export class SplitPanels implements PanelHost {
     if (!btn) return;
     const k = btn.dataset.spK as PanelKey;
     if (k === "preview" && this.popped) return this.popOut();
+    if (k === "preview" && this.noPreviews()) return void showToast(NO_PREVIEWS);
     // Under a global panel a chat tab is a swap, even for the panel it covers.
     if (this.active === k && this.global === null) this.close();
     else if (k === "preview") this.openPreview(undefined, true);
@@ -477,7 +490,26 @@ export class SplitPanels implements PanelHost {
       // A push: it may not take the split from a panel he is using.
       requestOpen: (id) => this.openPreview(id, false),
       markOpenFor: (sid) => savePreviewOpen(sid, true),
+      onCount: (n) => this.onPreviewCount(n),
     };
+  }
+
+  /** The chat is known to have no previews, and Preview is here (a popped-out one lives in its own window). */
+  private noPreviews(): boolean {
+    return this.previewCount === 0 && !this.popped;
+  }
+
+  /** Preview's fetch settled the count. Nothing to show closes the panel, so the chat is back
+   *  in front, and the tab stays dimmed until a push brings a page. */
+  private onPreviewCount(n: number): void {
+    if (n === this.previewCount) return;
+    this.previewCount = n;
+    if (n === 0 && this.active === "preview") {
+      this.active = null;
+      this.apply(false);
+      return;
+    }
+    this.renderStrip();
   }
 
   /** Popped still counts as open: the pop-out's restore needs to know to
@@ -491,6 +523,8 @@ export class SplitPanels implements PanelHost {
    *  and lands as a dot when another panel fills the split. */
   private openPreview(snapshotId: string | undefined, explicit: boolean): void {
     if (!this.panels.includes("preview")) return;
+    // A named page is proof there is one, whatever the count last said.
+    if (explicit && !snapshotId && !this.popped && this.noPreviews()) return void showToast(NO_PREVIEWS);
     if (this.popped) {
       if (!this.sessionId) return;
       savePreviewOpen(this.sessionId, true);

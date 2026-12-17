@@ -76,6 +76,17 @@
 }
 
 /* Quiet marks only: no filled pill, just a small number or dot in the corner. */
+/* Nothing to show: the tab is dimmed and says so on hover; a click only explains (split.ts). */
+.sp-tab.is-empty {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sp-tab.is-empty:hover {
+  background: none;
+  color: var(--color-text-muted);
+}
+
 .sp-count {
   position: absolute;
   top: 1px;
@@ -149,6 +160,16 @@
 .sp-panel[data-overlay] {
   border-left: 1px solid var(--color-border);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+}
+
+/* A panel that covers the chat also covers the parts that float above the chat's own layer: the
+   message box's status icon (z 42), the chat sheet's dock (z 40-41) and the chat heads (z 40) sit
+   above the FAB host that carries this panel (z 30), so they would show through it, the icon over
+   Preview's own reply box and the heads over its title. Hidden, they also leave the tab order, so
+   a key never reaches a box nobody can see. The question card keeps its own host. */
+.session-pane[data-split-overlay] > :not(.fab-dial-host, #prompt-card-host),
+.sessions-layout:has(> .session-pane[data-split-overlay]) .chat-heads {
+  visibility: hidden;
 }
 
 /* An iframe under the pointer would take the drag's moves. */
