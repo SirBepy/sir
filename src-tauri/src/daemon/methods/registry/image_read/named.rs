@@ -148,6 +148,19 @@ mod tests {
         assert_eq!(image_paths_in(html), ["C:/tmp/a b.png", r"D:\shots\c.png", "/home/me/g.png"]);
     }
 
+    /// A card can spell a network share as a file URL; the path it yields must be one the
+    /// read guard refuses before any filesystem call (a UNC name would leak an NTLM hash).
+    #[cfg(windows)]
+    #[test]
+    fn a_file_url_for_a_network_share_yields_a_path_the_guard_refuses() {
+        let html = r#"<img src="file:////evil.example/share/x.png"><img src="file:///%5C%5Cevil.example%5Cshare%5Cx.png">"#;
+        let paths = image_paths_in(html);
+        assert_eq!(paths.len(), 2, "{paths:?}");
+        for p in paths {
+            assert!(!super::super::is_plain_local_path(std::path::Path::new(&p)), "{p}");
+        }
+    }
+
     #[test]
     fn a_localhost_file_url_names_the_same_file_as_the_plain_one() {
         assert_eq!(image_paths_in(r#"<img src="file://localhost/C:/a.png"><img src="file://LOCALHOST/home/x.png">"#), ["C:/a.png", "/home/x.png"]);

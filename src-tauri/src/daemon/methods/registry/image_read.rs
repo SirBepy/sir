@@ -61,7 +61,9 @@ fn is_plain_local_path(p: &Path) -> bool {
 
 /// True when `named` (a path a card or page wrote) is the very file `target`
 /// (already canonical). A named path whose last component is a symlink never
-/// counts: whoever wrote the card chose the link's name, not what it points at.
+/// counts. This is link-name hygiene, not confinement: a card can name the
+/// real target directly, and that is served too, because the host shares
+/// whatever its own chat chose to show.
 /// A link in a directory component above it is followed, and the file could be
 /// swapped between this check and the open; the scratch folders this serves
 /// are the chat's own, so that window is accepted.
