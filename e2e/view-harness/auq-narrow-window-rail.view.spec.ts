@@ -140,6 +140,8 @@ test.describe("phone 360px: no rail, Send is visible and takes a real tap", () =
 
     const g = await geometry(page);
     expect(g.rail).toBeNull();
+    // No stale rail width on the phone's pane, else the fullscreen page would be inset by it.
+    expect(await page.evaluate(() => document.querySelector<HTMLElement>(".session-pane")!.style.getPropertyValue("--pw-dock-r"))).toBe("");
     expect(g.card.right).toBeLessThanOrEqual(g.vw);
     expect(g.send.right).toBeLessThanOrEqual(g.vw);
     expect(g.send.left).toBeGreaterThanOrEqual(0);
