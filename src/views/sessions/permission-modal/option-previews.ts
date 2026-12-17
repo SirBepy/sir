@@ -141,6 +141,8 @@ export interface OptionPreviewsDeps {
 export interface OptionPreviews {
   /** Re-points every stage at its current option. Call after each render. */
   sync: () => void;
+  /** Re-points every frame at the image cache, after pictures were read elsewhere. */
+  refresh: () => void;
 }
 
 export function attachOptionPreviews(deps: OptionPreviewsDeps): OptionPreviews {
@@ -325,5 +327,5 @@ export function attachOptionPreviews(deps: OptionPreviewsDeps): OptionPreviews {
     },
   });
 
-  return { sync };
+  return { sync, refresh: refreshFrames };
 }

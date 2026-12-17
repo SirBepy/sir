@@ -33,7 +33,9 @@ import { isTextEntryElement } from "../../../shared/text-entry";
 import { LIGHTBOX_OVERLAY_CLASS } from "../../../shared/chat/lightbox";
 import { setupImageZoomPan } from "../../../shared/chat/image-zoom-pan";
 import { previewDocument } from "./option-preview-doc";
-import { inlineLocalImages } from "./option-preview-images";
+import {
+  hasFailedLocalImage, inlineLocalImages, localImagePaths, prefetchLocalImages, refreshLocalImages,
+} from "./option-preview-images";
 import { hasQuestionPreview, previewedOptions } from "./option-previews";
 import type { Question, Selection } from "./types";
 import "../permission-modal-preview-fullscreen.css";
@@ -57,6 +59,13 @@ function writeTextPref(on: boolean): void {
 }
 
 const MAX_REFITS = 4;
+
+// A picture whose read was refused or failed shows the "Picture unavailable" tile. The file may
+// simply not be served yet (the host answers a paired machine only for what a chat named), so the
+// view asks again a few seconds later, a bounded number of times, before leaving it to the
+// Reload button.
+const RETRY_MS = 3000;
+const MAX_RETRIES = 2;
 
 /** How far right the page's top blocks reach. The document's own scrollWidth
  *  cannot say: the body clips its overflow, so it reports the frame's width. */
@@ -133,6 +142,8 @@ export interface PreviewFullscreenDeps {
   answerBox: boolean;
   /** The reply slide's picture, opened as question -1. */
   reply?: Question;
+  /** A read made on leaving the view landed: the card's own frames, built before it, repaint. */
+  onPicturesLanded?: () => void;
 }
 
 export interface PreviewFullscreen {
@@ -185,6 +196,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
       <div class="auq-fs__top">
         <button type="button" class="auq-fs__icon" data-fs="back" title="Previous question" aria-label="Previous question"><i class="ph ph-arrow-left"></i></button>
         <div class="auq-fs__title"><span class="auq-fs__qcount"></span><span class="auq-fs__qtext"></span></div>
+        <button type="button" class="auq-fs__icon auq-fs__reload" data-fs="reload" title="Reload pictures" aria-label="Reload pictures"><i class="ph ph-arrow-clockwise"></i></button>
         <button type="button" class="auq-fs__icon auq-fs__text-toggle" data-fs="text"><i class="ph ph-text-align-left"></i></button>
         <button type="button" class="auq-fs__icon" data-fs="close" title="Back to the card" aria-label="Close fullscreen"><i class="ph ph-x"></i></button>
       </div>
@@ -209,6 +221,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
       if (tick) { idx = Number(tick.dataset.fsTick); select(); return; }
       const act = (e.target as HTMLElement).closest<HTMLElement>("[data-fs]")?.dataset.fs;
       if (act === "text") { textOn = !textOn; writeTextPref(textOn); sync(); }
+      else if (act === "reload") loadPictures(true);
       else if (act === "back") back();
       else if (act === "close") close();
       else if (act === "prev") step(-1);
@@ -246,6 +259,80 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     view.addEventListener("pointercancel", end);
   }
 
+  const frameDocument = (html: string): string =>
+    previewDocument(inlineLocalImages(html, sessionId, promptId), { stretchable: true });
+  const thumbDocument = (html: string): string =>
+    previewDocument(inlineLocalImages(html, sessionId, promptId));
+
+  /** The preview HTML the main frame shows right now. */
+  function shownHtml(): string | undefined {
+    return plain ? pictured(qi)?.preview : options()[idx]?.preview;
+  }
+
+  /** Every preview the view can show for the current question: the frame and the strip. */
+  function shownFragments(): string[] {
+    if (plain) return [pictured(qi)?.preview].filter((h): h is string => Boolean(h));
+    return options().map((o) => o.preview!).filter(Boolean);
+  }
+
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
+  // A read that finishes after a newer one started, or after close, repaints nothing.
+  let loadGen = 0;
+
+  function syncReload(): void {
+    const btn = root?.querySelector<HTMLButtonElement>('[data-fs="reload"]');
+    // Dimmed, not hidden: the header keeps its size and place (a preview with no local picture has nothing to reload).
+    if (btn) btn.disabled = localImagePaths(shownFragments()).length === 0;
+  }
+
+  /** Re-points the open frame and strip at whatever the image cache holds now, in place:
+   *  a new canvas would drop the zoom and a rebuilt strip its scroll. */
+  function repaintPictures(): void {
+    if (!root) return;
+    const frame = root.querySelector<HTMLIFrameElement>(".auq-fs__frame");
+    const html = shownHtml();
+    if (frame && html) {
+      const doc = frameDocument(html);
+      if (frame.srcdoc !== doc) frame.srcdoc = doc;
+    }
+    if (plain) return;
+    const opts = options();
+    root.querySelectorAll<HTMLElement>("[data-fs-thumb]").forEach((t) => {
+      const thumbFrame = t.querySelector<HTMLIFrameElement>(".auq-fs__thumb-frame");
+      const opt = opts[Number(t.dataset.fsThumb)];
+      if (!thumbFrame || !opt) return;
+      const doc = thumbDocument(opt.preview!);
+      if (thumbFrame.srcdoc !== doc) thumbFrame.srcdoc = doc;
+    });
+  }
+
+  /** Reads the shown question's pictures: only the missing and failed ones, or all of them
+   *  when `force` (the Reload button). A failed one is asked for again after RETRY_MS, up to
+   *  MAX_RETRIES times; the count restarts with every open, question change or Reload. */
+  function loadPictures(force = false, resetRetries = true): void {
+    clearTimeout(retryTimer);
+    if (!root) return;
+    if (resetRetries) retries = 0;
+    syncReload();
+    const fragments = shownFragments();
+    const gen = ++loadGen;
+    const btn = root.querySelector<HTMLElement>('[data-fs="reload"]');
+    btn?.classList.remove("is-loading");
+    if (!localImagePaths(fragments).length) return;
+    btn?.classList.add("is-loading");
+    const read = force ? refreshLocalImages : prefetchLocalImages;
+    void read(fragments, sessionId, promptId).then(() => {
+      if (!root || gen !== loadGen) return;
+      btn?.classList.remove("is-loading");
+      repaintPictures();
+      if (hasFailedLocalImage(fragments, sessionId, promptId) && retries < MAX_RETRIES) {
+        retries++;
+        retryTimer = setTimeout(() => loadPictures(false, false), RETRY_MS);
+      }
+    });
+  }
+
   // A new canvas per option, so each one opens at fit zoom.
   function paintFrame(): void {
     if (!root) return;
@@ -272,7 +359,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
       // An image landing after load can grow the page.
       frame.contentDocument?.addEventListener("load", fit, true);
     });
-    frame.srcdoc = previewDocument(inlineLocalImages(html, sessionId, promptId), { stretchable: true });
+    frame.srcdoc = frameDocument(html);
     view.prepend(canvas);
     const resizeWatch = new ResizeObserver(fit);
     resizeWatch.observe(view);
@@ -288,7 +375,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     if (!root || stripFor === qi) return;
     stripFor = qi;
     root.querySelector<HTMLElement>(".auq-fs__strip")!.innerHTML = options().map((o, i) =>
-      `<div class="auq-fs__cell"><button type="button" class="auq-fs__thumb" data-fs-thumb="${i}" title="${escapeHtml(o.label)}" aria-label="${escapeHtml(o.label)}"><iframe class="auq-fs__thumb-frame" sandbox="" tabindex="-1" aria-hidden="true" srcdoc="${escapeHtml(previewDocument(inlineLocalImages(o.preview!, sessionId, promptId)))}"></iframe></button><button type="button" class="auq-fs__tick" data-fs-tick="${i}" title="Select ${escapeHtml(o.label)}" aria-label="Select ${escapeHtml(o.label)}" aria-pressed="false"><i class="ph ph-check"></i></button></div>`,
+      `<div class="auq-fs__cell"><button type="button" class="auq-fs__thumb" data-fs-thumb="${i}" title="${escapeHtml(o.label)}" aria-label="${escapeHtml(o.label)}"><iframe class="auq-fs__thumb-frame" sandbox="" tabindex="-1" aria-hidden="true" srcdoc="${escapeHtml(thumbDocument(o.preview!))}"></iframe></button><button type="button" class="auq-fs__tick" data-fs-tick="${i}" title="Select ${escapeHtml(o.label)}" aria-label="Select ${escapeHtml(o.label)}" aria-pressed="false"><i class="ph ph-check"></i></button></div>`,
     ).join("");
   }
 
@@ -296,6 +383,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     const q = pictured(qi);
     if (!root || !q || !hasQuestionPreview(q)) { close(); return; }
     paintFrame();
+    syncReload();
     const setText = (sel: string, value: string) => {
       const el = root!.querySelector<HTMLElement>(sel);
       if (el && el.textContent !== value) el.textContent = value;
@@ -314,6 +402,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     idx = Math.min(Math.max(idx, 0), opts.length - 1);
     paintFrame();
     paintStrip();
+    syncReload();
     const opt = opts[idx]!;
     const sel = selections.get(qi);
     const picked = isPicked(sel, opt.label);
@@ -375,6 +464,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     idx = Math.max(0, opts.findIndex((o) => o.label === want));
     shownKey = "";
     sync();
+    loadPictures();
   }
 
   /** Leaves question `qi` for `target`: here if it has previews, else the card. */
@@ -388,7 +478,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     const target = deps.activeTab();
     if (target === qi) return;
     const q = questions[target];
-    if (plain && hasQuestionPreview(q)) { qi = target; shownKey = ""; sync(); return; }
+    if (plain && hasQuestionPreview(q)) { qi = target; shownKey = ""; sync(); loadPictures(); return; }
     if (hasPreviews(q)) {
       const held = root.contains(document.activeElement);
       if (plain) setPlain(false);
@@ -483,12 +573,17 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     qi = target;
     goToTab(target);
     sync();
+    loadPictures();
     deps.onAnswerSlot();
     el.querySelector<HTMLButtonElement>('[data-fs="close"]')?.focus();
   }
 
   function close(): void {
     if (!root) return;
+    // Read on the way out too: whatever the card showed while this view was up may be stale.
+    const leaving = shownFragments();
+    clearTimeout(retryTimer);
+    loadGen++;
     disposeZoom?.();
     disposeZoom = null;
     window.removeEventListener("keydown", onKey, true);
@@ -500,6 +595,9 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     deps.onAnswerSlot();
     if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus();
     returnFocus = null;
+    if (localImagePaths(leaving).length) {
+      void prefetchLocalImages(leaving, sessionId, promptId).then((landed) => { if (landed) deps.onPicturesLanded?.(); });
+    }
   }
 
   return {

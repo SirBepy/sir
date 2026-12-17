@@ -68,6 +68,12 @@ body:has(> .auq-fs) .toast-stack {
 }
 .auq-fs__icon:hover:not(:disabled) { background: var(--color-background); }
 .auq-fs__icon:disabled { opacity: 0.3; cursor: default; }
+/* A read in flight: the arrows turn, quietly. */
+.auq-fs__reload.is-loading i { animation: auq-fs-reload-spin 0.9s linear infinite; }
+@keyframes auq-fs-reload-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .auq-fs__reload.is-loading i { animation: none; opacity: 0.5; }
+}
 .auq-fs__text-toggle.is-on {
   background: color-mix(in srgb, var(--color-primary) 22%, transparent);
   color: var(--color-primary);

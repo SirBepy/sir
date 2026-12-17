@@ -138,6 +138,24 @@ export async function prefetchLocalImages(fragments: string[], sessionId?: strin
   return (await Promise.all(pending)).some(Boolean);
 }
 
+/** Whether the last read of any local picture in `fragments` failed, so its frame shows the tile. */
+export function hasFailedLocalImage(fragments: string[], sessionId?: string, promptId?: string): boolean {
+  return localImagePaths(fragments).some((p) => failed.has(cacheKey(p, sessionId, promptId)));
+}
+
+/** Reads every local picture in `fragments` again, even one already loaded (the host's file may
+ *  have been re-shot). What a frame shows now stays until the new read settles: a picture that was
+ *  fine never flashes back to the dead file URL. A read already in flight is joined, not doubled.
+ *  Resolves true when any read landed or failed, so the caller repaints its frames. */
+export async function refreshLocalImages(fragments: string[], sessionId?: string, promptId?: string): Promise<boolean> {
+  const pending = localImagePaths(fragments).map(async (p) => {
+    const key = cacheKey(p, sessionId, promptId);
+    return (await (inflight.get(key) ?? startRead(p, key, sessionId, false, true))) === "landed";
+  });
+  if (!pending.length) return false;
+  return (await Promise.all(pending)).some(Boolean);
+}
+
 async function readForCard(p: string, key: string, sessionId?: string): Promise<boolean> {
   const first = await (inflight.get(key) ?? startRead(p, key, sessionId));
   if (first !== "link-lost") return first === "landed";
@@ -155,8 +173,9 @@ export async function preloadLocalImage(path: string, sessionId: string | undefi
   return (await (inflight.get(key) ?? startRead(path, key, sessionId, true))) !== "link-lost";
 }
 
-function startRead(p: string, key: string, sessionId?: string, background = false): Promise<ReadResult> {
-  cache.set(key, null);
+function startRead(p: string, key: string, sessionId?: string, background = false, keepShown = false): Promise<ReadResult> {
+  // A reload keeps the picture the frames already show until the new bytes (or the failure) land.
+  if (!(keepShown && cache.get(key))) cache.set(key, null);
   // `read` is set before any check below runs: `invoke` is async, so nothing past it is
   // reached in the same tick.
   let read: Promise<ReadResult> | undefined = undefined;

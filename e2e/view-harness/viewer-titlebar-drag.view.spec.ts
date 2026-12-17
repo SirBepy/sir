@@ -1,3 +1,4 @@
+// Reviewed 2026-12-17 (the fullscreen view re-reads its local pictures on open and exit, retries a refused read, and has a Reload button in the top bar): what this spec asserts is unchanged, run after it and passing.
 import { test, expect, type Page } from "@playwright/test";
 import { mountView } from "./harness";
 

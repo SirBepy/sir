@@ -149,6 +149,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     onAnswerSlot: () => { if (!disposed) { syncAnswerBar(); syncMessagesPadding(); } },
     answerBox: !opts.daemonCard,
     reply: replyAsQuestion(slideReply),
+    onPicturesLanded: () => { if (!disposed) previews.refresh(); },
   });
   // "Choose this" on a preview stage picks exactly like tapping the row.
   const previews = attachOptionPreviews({
