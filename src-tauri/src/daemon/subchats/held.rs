@@ -1101,10 +1101,11 @@ where
                     }
                     super::dropped_targets::Check::Quiet => {}
                     super::dropped_targets::Check::Announce => {
-                        if let Some(inst) = state.registry.get(&entry.sub_id) {
-                            if let Some(main_id) = inst.subchat_of.clone() {
-                                orphans.push(super::dropped_targets::Orphan { main_id, sub_id: entry.sub_id.clone(), name: inst.name.unwrap_or_default() });
-                            }
+                        // With no main chat to tell, Joe is the only one left to ask.
+                        let main = state.registry.get(&entry.sub_id).and_then(|i| i.subchat_of.clone().map(|m| (m, i.name.clone().unwrap_or_default())));
+                        match main {
+                            Some((main_id, name)) => orphans.push(super::dropped_targets::Orphan { main_id, sub_id: entry.sub_id.clone(), name }),
+                            None => raise_decision(state, &entry, Why::TargetBlocked { target: blocked_name, why }).await,
                         }
                     }
                 }

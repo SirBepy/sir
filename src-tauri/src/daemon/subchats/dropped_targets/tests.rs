@@ -165,6 +165,29 @@ fn a_mark_stored_by_an_older_build_with_missing_fields_still_reads() {
     assert_eq!(std::fs::read_to_string(kept).unwrap(), "{ not json", "and its text is kept");
 }
 
+#[tokio::test]
+async fn a_second_drop_after_the_line_gets_its_own_grace_and_a_due_waiter_stays_due_until_told() {
+    let _d = TempDataDir::new();
+    let st = state();
+    running_sub(&st, "rg-main", "rg-root");
+    queued_sub(&st, "rg-main", "rg-t1", "one", &["rg-root"]);
+    queued_sub(&st, "rg-main", "rg-t2", "two", &["rg-root"]);
+    queued_sub(&st, "rg-main", "rg-w", "waiter", &["rg-t1", "rg-t2"]);
+    note_drop_at("rg-t1", 100);
+    held::drop_held(&st, "rg-t1");
+    let entry = held::all().into_iter().find(|h| h.sub_id == "rg-w").unwrap();
+    assert_eq!(check_at(&st, &entry, 100 + ANNOUNCE_AFTER_SECS + 1), Check::Announce);
+    // Due, but not yet told: a pass that failed to deliver the line leaves it due.
+    assert!(!read_unlocked()["rg-w"].announced);
+    assert_eq!(check_at(&st, &entry, 100 + ANNOUNCE_AFTER_SECS + 2), Check::Announce);
+
+    mark_announced(&["rg-w"]);
+    assert_eq!(check_at(&st, &entry, 100 + ANNOUNCE_AFTER_SECS + 3), Check::Quiet);
+    note_drop_at("rg-t2", 5000);
+    let mark = read_unlocked()["rg-w"].clone();
+    assert!(!mark.announced && mark.since == 5000, "the new drop starts a new grace: {mark:?}");
+}
+
 // ── the card goes with its waiter ──────────────────────────────────────
 
 /// The "start it anyway, or drop it?" card of the queued sub `sub`, raised the way a pass raises it.

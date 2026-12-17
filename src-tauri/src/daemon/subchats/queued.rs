@@ -76,7 +76,12 @@ pub fn drop_now(state: &Arc<DaemonState>, sub_id: &str) -> Result<String, String
 pub fn drop_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<String, String> {
     check_queued(state, sub_id)?;
     super::dropped_targets::note_drop(sub_id);
-    drop_now(state, sub_id)
+    let dropped = drop_now(state, sub_id);
+    if dropped.is_err() {
+        // A drop that did not happen leaves the target alive: its waiters must not stay quiet if it later ends on its own.
+        super::dropped_targets::unmark_target(sub_id);
+    }
+    dropped
 }
 
 /// Starts a held sub's child at once, in its own worktree when it has one, without

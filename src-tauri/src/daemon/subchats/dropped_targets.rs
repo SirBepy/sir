@@ -89,10 +89,10 @@ fn note_drop_at(target_id: &str, now: i64) -> usize {
         if !mark.targets.iter().any(|t| t == target_id) {
             mark.targets.push(target_id.to_string());
         }
-        if mark.since == 0 {
+        // A new drop after an announcement is news again and gets its own grace.
+        if mark.since == 0 || mark.announced {
             mark.since = now;
         }
-        // A new drop is news again.
         mark.announced = false;
     }
     write_unlocked(&store);
@@ -161,9 +161,21 @@ fn check_at(state: &DaemonState, entry: &Held, now: i64) -> Check {
     if mark.announced || now - mark.since < ANNOUNCE_AFTER_SECS {
         return Check::Quiet;
     }
-    mark.announced = true;
-    write_unlocked(&store);
+    // Not marked announced here: [`announce`] does that once the line is queued, so a
+    // pass that cannot deliver it leaves the waiter due and it is named on the next pass.
     Check::Announce
+}
+
+/// Records that the main chat was told about `sub_ids`.
+fn mark_announced(sub_ids: &[&str]) {
+    let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut store = read_unlocked();
+    for id in sub_ids {
+        if let Some(mark) = store.get_mut(*id) {
+            mark.announced = true;
+        }
+    }
+    write_unlocked(&store);
 }
 
 /// One waiter the main chat is to be told about.
@@ -200,6 +212,8 @@ pub(crate) fn announce(state: &Arc<DaemonState>, orphans: Vec<Orphan>) {
     for main in mains {
         let mine: Vec<&Orphan> = orphans.iter().filter(|o| o.main_id == main).collect();
         super::wake::wake_main_chat(state, main, notice(&mine));
+        let ids: Vec<&str> = mine.iter().map(|o| o.sub_id.as_str()).collect();
+        mark_announced(&ids);
     }
 }
 
