@@ -197,3 +197,5 @@ test.describe("Feed reminder card on a phone", () => {
 // Reviewed 2026-12-17 (draft card Send, pc-2008 round 3): the contract this spec asserts still holds.
 
 // Reviewed 2026-12-17 (the tiny yes/no card lost its inline reply field, Reply plus the bottom box answers it; chat-dashboard.ts and feed-card.ts gained an answer callback): the contract this spec asserts still holds, run after it.
+
+// Reviewed 2026-12-17 (Plan card look round: one list, no tabs or header, queued lines keep their time column; the Plan card scene states in visual-review-scenes.ts): nothing this spec asserts changed, run after it and passing.

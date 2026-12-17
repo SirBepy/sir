@@ -1,13 +1,10 @@
 // Reviewed 2026-12-15 (pc-1946, a line parked by gaming mode shows the pause mark where its age was): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-05 (pc-1929, plain-chat look and the Detailed / Normal view): run in the full view-harness after the change and passes.
-// Reviewed 2026-12-05 (one Plan and Done line per named feature, features-model.ts): this spec names no feature, so nothing it asserts changed, and it passes.
-// Reviewed 2026-12-05 (the old Done card, its sub avatars, the Plan card's sub-count foot and their test switch were deleted): nothing this spec asserts changed, run after it and passing.
 // asserts: src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/features-waits.ts, src/views/sessions/chat-dashboard/features-html.ts, src/views/sessions/chat-dashboard/features-card.css, src/shared/chat/dashboard/features-model.ts, src/views/sessions/main-chat.ts, src/views/sessions/chat-dashboard/subs-source.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
 
-// The Plan card's Queued section: the lines that wait, folded under the running ones, and who waits
-// for whom shown by pointing at a line.
+// The Plan card's Queued lines: they sit in the one list under a Queued line, and who waits for whom is shown only
+// by pointing at the arrow in a line's time column (look numbers: chat-dashboard-plan-look.view.spec.ts).
 
 const CWD = "C:/Projects/cv-site";
 const MIN = 60_000;
@@ -39,119 +36,58 @@ async function openMain(page: Page): Promise<void> {
     },
   });
   await page.locator(`#sessions-list li[data-session-id="main"]`).click();
-  await page.locator("#session-pane .cdash-plan .pf-qhd").waitFor();
+  await page.locator("#session-pane .cdash-plan .pf-list .pf-sec").first().waitFor();
 }
 
 const plan = (page: Page) => page.locator("#session-pane .cdash-plan");
 const line = (page: Page, name: string) => plan(page).locator(".pf-feat").filter({ has: page.locator(".pf-title", { hasText: name }) });
 const settled = (page: Page) => expect.poll(() => plan(page).evaluate((e) => e.getAnimations({ subtree: true }).filter((a) => a.playState === "running").length)).toBe(0);
-const background = (page: Page, name: string) => line(page, name).locator(".pf-row").evaluate((e) => getComputedStyle(e).backgroundColor);
 
-test.describe("chat dashboard / the Plan card's Queued section", () => {
-  test("folded under the running lines, and a click unfolds it with motion", async ({ page }) => {
+test.describe("chat dashboard / the Plan card's Queued lines", () => {
+  test("the running lines, then a Queued line and the waiting ones, all in the one list", async ({ page }) => {
     await openMain(page);
-    await expect(plan(page).locator(".pf-list > .pf-feat .pf-title")).toHaveText(["Header rename", "Sub message lost"]);
-    await expect(plan(page).locator(".pf-qhd")).toHaveText("Queued3");
-    await expect(line(page, "Release gate dec4")).toBeHidden();
+    await expect(plan(page).locator(".pf-list .pf-sec .pf-sec-w")).toHaveText(["Running", "Queued"]);
+    await expect(plan(page).locator(".pf-list > .pf-feat .pf-title")).toHaveText(["Header rename", "Sub message lost", "Release gate dec4", "Mac build check", "Phone pages polish"]);
+    // Every waiting line keeps the time column, with the arrow where a running line's age is.
+    await expect(plan(page).locator(".pf-feat:has(.pf-wait)")).toHaveCount(3);
+    await expect(plan(page).locator(".pf-feat:has(.pf-wait) .pf-ago")).toHaveCount(0);
     await settled(page);
-    await capture(plan(page), "queued-folded");
-    const height = () => plan(page).locator(".pf-qwrap").evaluate((e) => e.getBoundingClientRect().height);
-    expect(await height()).toBe(0);
-    // The height travels: a frame between the click and the end is part way.
-    const midway = await plan(page).evaluate(async (e) => {
-      e.querySelector<HTMLElement>(".pf-qhd")!.click();
-      const wrap = e.querySelector<HTMLElement>(".pf-qwrap")!;
-      const run = wrap.getAnimations().find((a) => (a as CSSTransition).transitionProperty === "grid-template-rows")!;
-      run.pause();
-      run.currentTime = Number(run.effect!.getTiming().duration) / 3;
-      const h = wrap.getBoundingClientRect().height;
-      run.play();
-      return h;
-    });
-    await settled(page);
-    const full = await height();
-    expect(midway).toBeGreaterThan(0);
-    expect(midway).toBeLessThan(full);
-    await expect(plan(page).locator(".pf-queue .pf-title")).toHaveText(["Release gate dec4", "Mac build check", "Phone pages polish"]);
-    await expect(plan(page).locator(".pf-queue .pf-when")).toHaveCount(0);
+    await capture(plan(page), "queued-list");
   });
 
-  test("reduced motion fades the section in instead of sliding it", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+  test("pointing at a waiting line says nothing; pointing at its arrow names what it waits for and lights that line, tinted by nothing", async ({ page }) => {
     await openMain(page);
-    const moving = await plan(page).evaluate((e) => {
-      e.querySelector<HTMLElement>(".pf-qhd")!.click();
-      const wrap = e.querySelector<HTMLElement>(".pf-qwrap")!;
-      return { properties: wrap.getAnimations().map((a) => (a as CSSTransition).transitionProperty), height: wrap.getBoundingClientRect().height };
-    });
-    expect(moving.properties).toContain("opacity");
-    // Full height at once: nothing travels.
-    await settled(page);
-    expect(moving.height).toBe(await plan(page).locator(".pf-qwrap").evaluate((e) => e.getBoundingClientRect().height));
-  });
-
-  test("pointing at a waiting line lights what it waits for, with an amber tint and no edge or fading", async ({ page }) => {
-    await openMain(page);
-    await plan(page).locator(".pf-qhd").click();
-    await settled(page);
-    const rest = await background(page, "Sub message lost");
-    await line(page, "Release gate dec4").locator(".pf-title").hover();
+    const gate = line(page, "Release gate dec4");
+    await gate.locator(".pf-title").hover();
+    await expect(plan(page).locator(".pf-feat.is-lit")).toHaveCount(0);
+    await expect(gate.locator(".pf-row")).not.toHaveClass(/is-asked/);
+    await gate.locator(".pf-wait").hover();
+    await expect(gate.locator(".pf-say")).toHaveText("after Sub message lost");
     await expect(line(page, "Sub message lost")).toHaveClass(/is-lit/);
     await expect(plan(page).locator(".pf-feat.is-lit")).toHaveCount(1);
-    await expect.poll(() => background(page, "Sub message lost")).not.toBe(rest);
     await settled(page);
     const lit = line(page, "Sub message lost").locator(".pf-row");
     await expect(lit).toHaveCSS("box-shadow", "none");
     await expect(lit).toHaveCSS("border-left-width", "0px");
+    await expect(lit).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(line(page, "Header rename")).toHaveCSS("opacity", "1");
-    await capture(plan(page), "queued-hover-waiting");
+    await capture(plan(page), "queued-hover-arrow");
+    await page.mouse.move(1270, 600);
+    await expect(plan(page).locator(".pf-feat.is-lit")).toHaveCount(0);
   });
 
-  test("pointing at a running line shows who is queued up after it, on the folded row too", async ({ page }) => {
+  test("a wait outside the app is named in the same words, and a line waiting for nothing named says so", async ({ page }) => {
     await openMain(page);
-    await line(page, "Sub message lost").locator(".pf-title").hover();
-    await expect(plan(page).locator(".pf-qhd")).toHaveClass(/is-lit/);
-    await expect(plan(page).locator(".pf-qnext")).toHaveText("Next: Release gate dec4");
-    await settled(page);
-    await capture(plan(page), "queued-hover-folded");
-    await plan(page).locator(".pf-qhd").click();
-    await settled(page);
-    await line(page, "Sub message lost").locator(".pf-title").hover();
-    await expect(line(page, "Release gate dec4")).toHaveClass(/is-lit/);
-    await expect(plan(page).locator(".pf-qhd")).not.toHaveClass(/is-lit/);
-    await settled(page);
-    await capture(plan(page), "queued-hover-running");
-  });
-
-  test("a wait outside the app is named in a tip, and an opened waiting chat says it", async ({ page }) => {
-    await openMain(page);
-    await plan(page).locator(".pf-qhd").click();
-    await settled(page);
-    await line(page, "Mac build check").locator(".pf-title").hover();
-    const tip = plan(page).locator(".pf-wtip");
-    await expect(tip).toHaveText("Waits for the CI run on master");
-    await settled(page);
-    // Inside the card, above its line.
-    const [t, p, r] = [(await tip.boundingBox())!, (await plan(page).boundingBox())!, (await line(page, "Mac build check").boundingBox())!];
-    expect(t.x).toBeGreaterThanOrEqual(p.x);
-    expect(t.x + t.width).toBeLessThanOrEqual(p.x + p.width);
-    expect(t.y).toBeLessThan(r.y);
-    await capture(plan(page), "queued-tip");
-    // The chat's own hover card says the wait there, so the tip steps aside.
-    await line(page, "Mac build check").locator(".pf-ti").hover();
-    await expect(page.locator(".sx-hover-card")).toContainText("Waits for the CI run on master");
-    await expect(tip).toHaveCount(0);
-    await line(page, "Mac build check").locator(".pf-title").hover();
-    await expect(tip).toHaveCount(1);
-    await line(page, "Release gate dec4").locator(".pf-title").click();
-    await expect(tip).toHaveCount(0);
+    const mac = line(page, "Mac build check");
+    await expect(mac.locator(".pf-say")).toHaveText("after the CI run on master");
+    await mac.locator(".pf-wait").hover();
+    await expect.poll(() => mac.locator(".pf-say").evaluate((e) => getComputedStyle(e).opacity)).toBe("1");
+    await expect(plan(page).locator(".pf-feat.is-lit")).toHaveCount(0);
     // A chat with no steps opens on Chat; its Steps view says what it waits for.
+    await line(page, "Release gate dec4").locator(".pf-title").click();
     await expect(plan(page).locator(".pf-card .pf-dd-view")).toHaveText("Chat");
     await plan(page).locator(".pf-card .pf-dd-view").click();
     await page.locator(".pf-pop .pf-pop-n", { hasText: "Steps" }).click();
     await expect(plan(page).locator(".pf-card .pf-in")).toContainText("Waits for Sub message lost");
   });
 });
-
-// Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-16 (a stopped sub gets an idle-since stamp, a finish that lists not_done rows and a closed topic that needs Joe stay in the Feed): the contract this spec asserts still holds, run green.

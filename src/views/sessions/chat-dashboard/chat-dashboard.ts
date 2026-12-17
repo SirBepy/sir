@@ -366,7 +366,7 @@ export class ChatDashboard {
         e.preventDefault();
         e.stopPropagation();
         this.act(t.dataset.act ?? "pf-feat", t);
-      } else if (e.key === " " && t.matches(".cdash-links button, .cdash-plan .pf-top button, .cdash-plan .pf-host button")) {
+      } else if (e.key === " " && t.matches(".cdash-links button, .cdash-plan .pf-host button")) {
         // Space presses the focused feature line or Attachments tab and row; stopping it here keeps the composer's stray-input
         // relay (a document listener) from typing the space into the message box and cancelling the click.
         e.stopPropagation();
@@ -732,9 +732,9 @@ export class ChatDashboard {
           // keeps Joe's place in it instead of jumping back to the top.
           const list = entry.el.querySelector<HTMLElement>(".cdash-llist");
           const listAt = list ? { tab: list.dataset.tab, top: list.scrollTop } : null;
-          // The Doing | Done switch and the feature lines patch their own DOM inside fixed hosts, so a
-          // redraw of the Plan card carries those over: rebuilding them would drop an open line and a hover.
-          const hosts = z.id === "plan" ? [".pf-top", ".pf-host"].map((sel) => ({ sel, host: entry!.el.querySelector<HTMLElement>(sel) })) : [];
+          // The feature lines patch their own DOM inside a fixed host, so a redraw of the Plan card
+          // carries it over: rebuilding it would drop an open line and a hover.
+          const hosts = z.id === "plan" ? [".pf-host"].map((sel) => ({ sel, host: entry!.el.querySelector<HTMLElement>(sel) })) : [];
           const hostFocus = hosts.some((h) => h.host?.contains(active)) ? (active as HTMLElement) : null;
           // Moving a node out of the document resets the scroll offsets inside it.
           const hostScroll = hosts.flatMap((h) => [...(h.host?.querySelectorAll<HTMLElement>("*") ?? [])])

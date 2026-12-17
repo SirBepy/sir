@@ -1,6 +1,6 @@
 // The merged Plan card on a main chat: one ordered list (Running, Queued, Done by day), one line per
 // feature with a trail of one kind icon per chat, and the chat card joined under them (chat-card.ts).
-// Owns the DOM inside the Plan card's `.pf-top` and `.pf-host` (the dashboard carries both across a redraw of the card), so a
+// Owns the DOM inside the Plan card's `.pf-host` (the dashboard carries it across a redraw of the card), so a
 // plan redraw never shuts the open line or loses a half-written reply.
 
 import type { AnchoredPopoverHandle } from "../../../shared/chat/anchored-popover";
@@ -26,13 +26,14 @@ export interface FeaturesDeps extends ChatCardDeps {
 }
 
 export class FeaturesCard {
-  private top: HTMLElement | null = null;
   private host: HTMLElement | null = null;
   private state: FeaturesState = { rows: [] };
   /** The open line's key. In memory only: one click to get back after a reload. */
   private open: string | null = null;
   /** The chat Joe picked on each line; without a pick the line shows the one that needs him or works. */
   private readonly pick = new Map<string, string>();
+  /** The section line whose count a tap shows (a phone has no hover). In memory only. */
+  private tapSec: string | null = null;
   private html = { list: "" };
   private readonly card: ChatCard;
   private readonly lights = new WaitLights(() => this.listed());
@@ -51,14 +52,12 @@ export class FeaturesCard {
 
   /** Draws into the Plan card `section`. */
   update(section: HTMLElement, state: FeaturesState): void {
-    const top = section.querySelector<HTMLElement>(".pf-top");
     const host = section.querySelector<HTMLElement>(".pf-host");
-    if (!top || !host) return;
-    if (this.host !== host || this.top !== top) {
+    if (!host) return;
+    if (this.host !== host) {
       // The Plan card was rebuilt around new hosts: the old DOM went with them.
       this.html = { list: "" };
       this.card.clear();
-      this.top = top;
       this.host = host;
       host.innerHTML = CARD;
       // The fade is a class that leaves at animationend: the Plan card's redraw carries this host out of the
@@ -75,6 +74,8 @@ export class FeaturesCard {
       this.ro?.disconnect();
       const list = host.querySelector<HTMLElement>(".pf-list")!;
       this.lights.attach(list);
+      // The fade and the sticky lines' hairlines follow the scroll; the offset is read from the node itself.
+      list.addEventListener("scroll", () => this.sync(list), { passive: true });
       this.ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (trailSlots(list.clientWidth) !== this.slots) this.draw(); }) : null;
       this.ro?.observe(list);
     }
@@ -90,7 +91,6 @@ export class FeaturesCard {
     this.ro = null;
     this.endCollapse();
     this.card.clear();
-    this.top = null;
     this.host = null;
     this.state = { rows: [] };
     this.html = { list: "" };
@@ -140,8 +140,8 @@ export class FeaturesCard {
   // ---- Drawing ------------------------------------------------------------------------------
 
   private draw(measured = false): void {
-    const { top, host } = this;
-    if (!top || !host || this.disposed) return;
+    const { host } = this;
+    if (!host || this.disposed) return;
     const list = host.querySelector<HTMLElement>(".pf-list")!;
     if (this.open !== null && !this.openRow()) this.open = null;
 
@@ -166,12 +166,26 @@ export class FeaturesCard {
       fillShortAgo(list);
       held?.();
     } else this.mark(list);
+    this.sync(list);
     this.drawCard(host);
     this.reopenChats();
   }
 
+  /** What the list's scroll position says: a fade while more is below, a section line that rows slid under
+   *  (its hairline and the soft fade under it show only then), and Done titles at full strength once nothing
+   *  runs or waits. */
+  private sync(list: HTMLElement): void {
+    list.classList.toggle("is-over", list.scrollHeight > list.clientHeight + 1 && list.scrollTop + list.clientHeight < list.scrollHeight - 2);
+    list.classList.toggle("is-calm", this.state.rows.length === 0);
+    for (const line of list.querySelectorAll<HTMLElement>(".pf-sec")) {
+      const next = line.nextElementSibling;
+      line.classList.toggle("is-stuck", !!next && next.getBoundingClientRect().top < line.getBoundingClientRect().bottom - 1);
+    }
+  }
+
   /** Writes the open line and the shown chat's icon (or the +N that holds it) onto the drawn lines. */
   private mark(list: HTMLElement): void {
+    for (const sec of list.querySelectorAll<HTMLElement>(".pf-sec")) sec.classList.toggle("is-tap", sec.dataset.sec === this.tapSec);
     const open = this.openRow();
     const sel = open ? this.selOf(open).id : null;
     for (const feat of list.querySelectorAll<HTMLElement>(".pf-feat")) {
@@ -247,6 +261,17 @@ export class FeaturesCard {
         this.draw();
         return true;
       }
+      case "pf-sec": {
+        // A finger has no hover: a tap on a section line shows its count sentence, a second tap hides it.
+        const id = t.dataset.sec ?? null;
+        this.tapSec = this.tapSec === id ? null : id;
+        const list = this.host?.querySelector<HTMLElement>(".pf-list");
+        if (list) this.mark(list);
+        return true;
+      }
+      case "pf-wait":
+        this.lights.tap(t.dataset.wait ?? null);
+        return true;
       case "pf-chat":
         this.pick.set(t.dataset.feat ?? "", t.dataset.chat ?? "");
         this.open = t.dataset.feat ?? null;

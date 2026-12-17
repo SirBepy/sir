@@ -1029,7 +1029,161 @@ const NARROW: Scene = {
   },
 };
 
-export const SCENES: Record<string, Scene> = { narrow: NARROW, feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
+// ---- the Plan card ---------------------------------------------------------------------------------------------------
+// Drawn through the app's own derive (features-model.ts) from instances and the done history, so the lines are the ones
+// a real main chat gets. The agreed look is docs/design/plan-card-one-list.html; each state here is one of its states.
+
+const SUB_CWD = { cwd: "C:/Projects/conductor", project_id: "p-cc" };
+/** A sub of the main chat. `marker` names a numbered job ("Feed contract build sub 3 test"), so its siblings are one line. */
+const planSub = (id: string, name: string, pid: number, over: Record<string, unknown>) =>
+  sessionInstance({ session_id: id, name, pid, ...SUB_CWD, subchat_of: "main", busy: false, awaiting: null, ...over } as never);
+/** The clock a fixture is drawn against: set when a fixture is built (`planFixture`), not at load, because a run of many
+ *  scenes takes minutes and an age would drift past the one the agreed page shows. */
+let planNow = NOW;
+/** `minAgo` minutes before now, 20 s older so an age reads "12m" for the whole minute the scene runs in. */
+const startedAgo = (minAgo: number): string => new Date(planNow - minAgo * MIN - 20_000).toISOString();
+const finishedSub = (id: string, name: string, pid: number, minAgo: number) => planSub(id, name, pid, { subchat_finished: true, awaiting: "done", started_at: startedAgo(minAgo) });
+const workingSub = (id: string, name: string, pid: number, minAgo: number) => planSub(id, name, pid, { busy: true, started_at: startedAgo(minAgo) });
+const queuedSub = (id: string, name: string, pid: number, behind: string, waitsOn: string[]) =>
+  planSub(id, name, pid, { started_at: null, progress: { plan: null, state_since: null, waiting_for: behind, waits_on: waitsOn } });
+
+const feedJob = () => [
+  finishedSub("fc1", "Feed contract build sub 1 build", 801, 62),
+  finishedSub("fc2", "Feed contract build sub 2 test", 802, 55),
+  workingSub("fc3", "Feed contract build sub 3 build", 803, 40),
+  queuedSub("fc4", "Feed contract build sub 4 build", 804, "Feed contract build", []),
+  queuedSub("fc5", "Feed contract build sub 5 build", 805, "Feed contract build", []),
+  queuedSub("fc6", "Feed contract build sub 6 review", 806, "Feed contract build", []),
+  queuedSub("fc7", "Feed contract build sub 7 build", 807, "Feed contract build", []),
+];
+const planJob = () => [workingSub("pl1", "Plan card: no tabs sub 1 plan", 810, 0)];
+const phoneJob = () => [
+  finishedSub("ph1", "Phone app fluidity sub 1 plan", 820, 90),
+  ...["build", "build", "build", "build", "build", "build", "build", "test"].map((k, i) => queuedSub(`ph${i + 2}`, `Phone app fluidity sub ${i + 2} ${k}`, 821 + i, "Feed contract build", ["fc3"])),
+];
+
+/** A finish this many minutes ago, kept inside today however early the run is. */
+const todayAt = (min: number): number => {
+  const midnight = new Date(planNow).setHours(0, 0, 0, 0);
+  return planNow - 20_000 - Math.min(min * MIN, Math.max(MIN, 0.95 * (planNow - midnight) * (min / 540)));
+};
+/** One finished feature: a record per chat, the first kind the earliest to start and finish, as the trail reads them. */
+const doneRec = (name: string, kinds: string[], at: number, i: number) =>
+  kinds.map((k, j) => ({ sub_id: `d${i}-${j}`, name, feature: name, finished_at: at - (kinds.length - 1 - j) * 60_000, started_at: at - (kinds.length - j) * 600_000, verdict: "Done", tone: "good", kind: k }));
+const TODAY_FEATURES = [
+  ["Draft card buttons", ["plan"], 12], ["What's new pictures", ["build"], 60], ["Feed contract planning", ["plan", "plan"], 120], ["Release 0.2.172", ["gate", "release", "gate"], 180],
+  ["Composer activity icon", ["build"], 240], ["History look fixes", ["build"], 300], ["Important item kept in Feed", ["fix"], 300], ["Retry on network errors", ["build", "review"], 360],
+  ["Todo day plan", ["plan"], 420], ["Chats see the idle Mac", ["build"], 480], ["No project on every OS", ["build"], 540], ["Recorder auto-triage plan", ["plan"], 540],
+] as [string, string[], number][];
+/** The first `n` features of today, as done-history records. */
+const doneToday = (n = TODAY_FEATURES.length) => TODAY_FEATURES.slice(0, n).flatMap(([name, kinds, min], i) => doneRec(name, kinds, todayAt(min), i));
+const doneYesterday = () => ([["Feed one card per job", ["build", "review"]], ["Sub hover card", ["build"]], ["Feed History tab", ["build", "fix"]], ["Gaming pause mark", ["fix"]]] as [string, string[]][])
+  // Just after yesterday's midnight, so the age reads "1d" (a day or more) and the day line still reads Yesterday.
+  .flatMap(([n, k], i) => doneRec(n, k, new Date(planNow).setHours(0, 0, 0, 0) - 24 * 3_600_000 + (75 - 15 * i) * MIN, 50 + i));
+
+export interface PlanFixture { subs: ReturnType<typeof planSub>[]; done: unknown[] }
+/** The Plan card's fixtures by name, built against the clock of this call. */
+export function planFixture(name: string): PlanFixture {
+  planNow = Date.now();
+  switch (name) {
+    case "many": return { subs: [...feedJob(), ...planJob(), ...phoneJob()], done: [...doneToday(), ...doneYesterday()] };
+    case "running-only": return { subs: [...feedJob(), ...planJob()], done: [] };
+    case "running-done": return { subs: planJob(), done: [...doneToday(3), ...doneYesterday()] };
+    case "calm": return { subs: [], done: [...doneToday(), ...doneYesterday()] };
+    case "one-line": return { subs: planJob(), done: [] };
+    default: return { subs: [], done: [] };
+  }
+}
+
+/** The kind a sub's brief stores, by sub id: a name's first kind word would make every "Feed contract build" sub a build. */
+const PLAN_KINDS: Record<string, string> = { fc2: "test", fc6: "review", ph1: "plan", ph9: "test" };
+
+export async function openPlan(page: Page, viewport: Viewport, fixture: PlanFixture): Promise<Locator> {
+  // The desktop mock invoke answers one brief for every sub; this wraps it once the harness installs it, so each sub
+  // reads its own kind. The phone's rpc route takes a function per method instead (below).
+  await page.addInitScript((kinds) => {
+    type Tauri = { core: { invoke: (cmd: string, args?: Record<string, string>) => Promise<unknown> } };
+    let tauri: Tauri | undefined;
+    Object.defineProperty(window, "__TAURI__", {
+      configurable: true,
+      get: () => tauri,
+      set: (v: Tauri) => {
+        tauri = v;
+        const inner = v.core.invoke;
+        v.core.invoke = (cmd: string, args?: Record<string, string>) => {
+          if (cmd !== "get_sub_brief") return inner(cmd, args);
+          const kind = kinds[args?.session_id ?? args?.sessionId ?? ""] ?? null;
+          return Promise.resolve({ brief: kind ? { task: "", goal: "", done_when: "", kind } : null });
+        };
+      },
+    });
+  }, PLAN_KINDS);
+  await openMain(page, viewport, {
+    history: [], subs: fixture.subs, rows: false,
+    invoke: {
+      list_done_history: { subs: fixture.done, total: fixture.done.length + (fixture.done.length > 0 ? 3 : 0) },
+      get_sub_brief: (p?: Record<string, string>) => { const kind = PLAN_KINDS[p?.session_id ?? ""]; return { brief: kind ? { task: "", goal: "", done_when: "", kind } : null }; },
+    },
+  });
+  const card = page.locator("#session-pane .cdash-plan");
+  await card.locator(".pf-list").waitFor();
+  // Park the pointer on the empty corner so a picture shows the rest state, then let the fade-in end.
+  await page.mouse.move(1270, 600);
+  await page.waitForTimeout(600);
+  return card;
+}
+
+const planState = (fixture: string, description: string, viewports: Viewport[] = ["desktop", "phone"], more?: (page: Page, card: Locator, viewport: Viewport) => Promise<void>): SceneState => ({
+  description,
+  viewports,
+  async run(page, viewport) {
+    const card = await openPlan(page, viewport, planFixture(fixture));
+    if (more) await more(page, card, viewport);
+    return { crop: card };
+  },
+});
+
+const PLAN_CARD: Scene = {
+  name: "plan-card",
+  description: "The Plan card of a main chat against the agreed page (docs/design/plan-card-one-list.html): one scrolling list, RUNNING, QUEUED, then Done by day",
+  states: {
+    many: planState("many", "Two running jobs, one queued job, today and yesterday: nine lines high, scrolled to the top, the bottom fade on"),
+    "many-scrolled": planState("many", "Scrolled 120 px: the Queued line stuck at the top with its hairline and the fade under it", ["desktop"], async (page, card) => {
+      await card.locator(".pf-list").evaluate((e) => { e.scrollTop = 120; });
+      await page.waitForTimeout(400);
+    }),
+    "running-only": planState("running-only", "Only running lines: no Done, no Queued"),
+    "running-done": planState("running-done", "One running line and Done under it, nothing queued: Done titles sit back at .6"),
+    calm: planState("calm", "Nothing running or queued: Done titles at full strength"),
+    "one-line": planState("one-line", "A single line: the card keeps its nine-line height"),
+    empty: planState("empty", "Nothing at all: the dashed circle and No chats yet, same height"),
+    "hover-count": planState("many", "Pointer on the Running line: the count sentence at the far right after the 250 ms pause", ["desktop"], async (page, card) => {
+      await card.locator(".pf-sec").first().hover();
+      await page.waitForTimeout(700);
+    }),
+    "hover-wait": planState("many", "Pointer on the queued line's arrow: \"after <job>\" over its trail and that job's title lit", ["desktop"], async (page, card) => {
+      await card.locator(".pf-wait").first().hover();
+      await page.waitForTimeout(500);
+    }),
+    // The agreed page's "show the hover states" switch: every count sentence out and the queued arrow asked at once.
+    hover: planState("many", "Every section line's count sentence shown (the tap class stands for the pause) and the queued arrow pointed at", ["desktop"], async (page, card) => {
+      await card.locator(".pf-sec").evaluateAll((els) => els.forEach((e) => e.classList.add("is-tap")));
+      await card.locator(".pf-wait").first().hover();
+      await page.waitForTimeout(600);
+    }),
+    "hover-line": planState("many", "Pointer on the first running line: brighter text only, the icon tints kept", ["desktop"], async (page, card) => {
+      await card.locator(".pf-feat .pf-row").first().hover({ position: { x: 40, y: 16 } });
+      await page.waitForTimeout(400);
+    }),
+    tap: planState("many", "A finger taps the Running line (its count shows) and then the queued arrow (\"after <job>\"), real touch", ["phone"], async (page, card) => {
+      await card.locator(".pf-sec").first().tap();
+      await card.locator(".pf-wait").first().tap();
+      await page.waitForTimeout(600);
+    }),
+  },
+};
+
+export const SCENES: Record<string, Scene> = { "plan-card": PLAN_CARD, narrow: NARROW, feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
 
 export function sceneFor(target: string): Scene {
   return SCENES[target] ?? viewScene(target);

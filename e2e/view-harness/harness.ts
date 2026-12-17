@@ -166,9 +166,11 @@ export async function mountViewPhone(page: Page, opts: MountOptions = {}): Promi
   const invokeMap: InvokeMap = { ...BOOT_SEED[entry], ...(opts.invoke ?? {}) };
 
   await page.route("**/api/rpc", async (route) => {
-    const body = route.request().postDataJSON() as { method: string };
+    const body = route.request().postDataJSON() as { method: string; params?: Record<string, unknown> };
     if (Object.prototype.hasOwnProperty.call(invokeMap, body.method)) {
-      await route.fulfill({ json: invokeMap[body.method] ?? null });
+      // A function answers per call (a view that reads one brief per chat); every other value is the fixed reply.
+      const reply = invokeMap[body.method];
+      await route.fulfill({ json: (typeof reply === "function" ? (reply as (p?: Record<string, unknown>) => unknown)(body.params) : reply) ?? null });
     } else {
       await route.fulfill({
         status: 404,

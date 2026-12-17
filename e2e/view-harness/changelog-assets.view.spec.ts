@@ -1251,7 +1251,7 @@ test.describe("@changelog-assets", () => {
     });
     await page.locator(`#sessions-list li[data-session-id="main"]`).click();
     const plan = page.locator("#session-pane .cdash-plan");
-    await plan.locator(".pf-tabs").waitFor();
+    await plan.locator(".pf-list").waitFor();
     await expect(plan.locator(".pf-feat")).toHaveCount(3);
     await page.waitForTimeout(800);
     return plan;
@@ -1449,8 +1449,8 @@ test.describe("@changelog-assets", () => {
     });
     await page.locator('#sessions-list li[data-session-id="main"]').click();
     const plan = page.locator("#session-pane .cdash .cdash-plan");
-    await expect(plan.locator('.pf-tab[data-tab="done"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(plan.locator(".pf-dl .pf-feat")).toHaveCount(3);
+    await expect(plan.locator(".pf-sec .pf-sec-w")).toHaveText(["Today"]);
+    await expect(plan.locator(".pf-feat.is-done")).toHaveCount(3);
     await page.mouse.move(2, 2);
     await page.waitForTimeout(900);
     await only(page, "#session-pane .cdash-plan");
@@ -1729,9 +1729,7 @@ test.describe("@changelog-assets", () => {
     await dark(page);
     await page.locator('#sessions-list li[data-session-id="main"]').click();
     const plan = page.locator("#session-pane .cdash-plan");
-    await plan.locator(".pf-qhd").click();
-    await page.waitForTimeout(700);
-    await plan.locator(".pf-feat .pf-title", { hasText: "Order emails" }).hover();
+    await plan.locator(".pf-feat", { has: page.locator(".pf-title", { hasText: "Order emails" }) }).locator(".pf-wait").hover();
     await expect(plan.locator(".pf-feat.is-lit")).toHaveCount(1);
     await page.waitForTimeout(900);
     await only(page, "#session-pane .cdash-plan");

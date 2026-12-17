@@ -31,8 +31,7 @@ test("markdown opens rendered, the Source tab swaps to the raw text and back", a
 test("an error page shows its message and no switch", async ({ page }) => {
   await page.setContent(buildFilePreviewHtml({ kind: "error", path: "C:/proj/gone.md", message: "gone.md was not found." }));
   await expect(page.getByRole("alert")).toHaveText("gone.md was not found.");
-  await expect(page.locator(".pf-tab")).toHaveCount(0);
-});
+  await expect(page.locator(".pf-tab")).toHaveCount(0);});
 
 test("an image page draws the image", async ({ page }) => {
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";

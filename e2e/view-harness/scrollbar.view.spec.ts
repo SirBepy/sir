@@ -85,3 +85,5 @@ for (const theme of ["void:dark", "void:light", "ember:dark", "nord:light"]) {
     expect((await strip(box)).equals(faded)).toBe(false);
   });
 }
+
+// Reviewed 2026-12-17 (Plan card look round: one list, no tabs or header, queued lines keep their time column; the Plan card scene states in visual-review-scenes.ts): nothing this spec asserts changed, run after it and passing.

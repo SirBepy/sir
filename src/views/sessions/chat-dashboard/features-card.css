@@ -1,64 +1,16 @@
-/* The merged Plan card (features-card.ts, features-html.ts, chat-card.ts): a Doing | Done switch, one
-   line per feature, and the chat card joined under them. A line is [name]
+/* The merged Plan card (features-card.ts, features-html.ts, chat-card.ts): one scrolling list (Running,
+   Queued, Done by day), one line per feature, and the chat card joined under them. The look is the agreed page,
+   docs/design/plan-card-one-list.html. A line is [name]
    [trail of kind icons] | [time]: the name takes what the other two leave, and the time's column is a
    fixed width behind a divider, so every line's trail ends at the same x. */
 
 /* The time's and the +N's tooltips hang outside the card's edge. */
 .cdash-plan.is-features { overflow: visible; }
+/* No header: the first line starts 6px under the card's edge (the agreed page's `.cdash-card` padding). */
+.cdash-plan.is-features { padding-top: 6px; }
 
 /* A sub's brief is not read yet, so the lines cannot be grouped: nothing of the card is drawn, not even its frame. */
 .cdash-plan.is-pending { display: none; }
-
-/* ---- The switch ---------------------------------------------------------------------------- */
-
-.pf-tabs { display: flex; gap: 2px; }
-.pf-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px 3px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--color-text-muted);
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, opacity var(--motion-fast) ease, transform 100ms var(--motion-ease);
-}
-.pf-tab i { font-size: 13px; }
-/* Doing with no lines, while Done is shown. */
-.pf-tab.is-empty[aria-pressed="false"] { opacity: 0.55; }
-.pf-tab[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--color-text) 9%, transparent);
-  color: var(--color-text);
-}
-@media (hover: hover) {
-  .pf-tab:hover { color: var(--color-text); }
-  .pf-tab.is-empty[aria-pressed="false"]:hover { opacity: 0.85; }
-}
-.pf-tab:active { transform: scale(0.96); }
-.pf-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-/* Work running while Done is shown. */
-.pf-tdot {
-  position: absolute;
-  top: 2px;
-  right: 1px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-primary);
-  opacity: 0;
-  transform: scale(0.4);
-  pointer-events: none;
-  transition: opacity var(--motion-base) ease, transform var(--motion-base) var(--motion-ease);
-}
-.pf-tdot.is-on { opacity: 1; transform: none; pointer-events: auto; }
-@starting-style {
-  .pf-tdot.is-on { opacity: 0; transform: scale(0.4); }
-}
 
 /* ---- The lines ----------------------------------------------------------------------------- */
 
@@ -78,27 +30,87 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  margin: 0 6px;
-  padding-bottom: 6px;
+  margin: 0 6px 6px;
+  /* Always nine lines high (calc(9 * 32px + 8px)): the empty list keeps it, a long one scrolls inside it. The
+     scrollbar is hidden on purpose (Joe, 2026-12-17: it hides by itself; src/styles/scrollbar.css owns that);
+     the fade below is the only cue that more waits. */
+  height: calc(9 * 32px + 8px);
+  padding-top: 4px;
+  box-sizing: border-box;
+  overflow: hidden auto;
+  /* Only the vertical chain stops here: a sideways swipe that starts on the list still turns the phone's page. */
+  overscroll-behavior-x: auto;
+  overscroll-behavior-y: contain;
 }
-/* The list scrolls inside the card past this height, so up to 20 Done lines never grow the card. */
-.pf-list { max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
-/* A section line: its word, and the count sentence, which shows only while the line is hovered. */
+.pf-list.is-over { mask-image: linear-gradient(#000 calc(100% - 18px), transparent); }
+/* A section line: sticky under the card's top edge, its word 11px caps in the accent mix, a hairline UNDER the
+   word, and a 14px fade below the bar while rows slide under it (`is-stuck`, features-card.ts `sync`). The
+   first line has no hairline until it sticks. A 14px gap sits above every line but the first. */
 .pf-sec {
+  --w: color-mix(in srgb, var(--color-primary) 50%, var(--color-text-muted));
+  position: sticky;
+  top: -4px;
+  z-index: 2;
+  flex: none;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 8px 8px 2px;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
+  align-items: flex-end;
+  min-height: 32px;
+  padding: 0 8px 7px;
+  margin-top: 14px;
+  background: var(--color-surface);
+  box-sizing: border-box;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.pf-sec-w { font-weight: 600; }
-.pf-sec-n { margin-left: auto; text-transform: none; letter-spacing: 0; opacity: 0; transition: opacity var(--motion-fast) ease; }
-.pf-sec-n b { font-weight: 600; color: var(--color-text); }
+.pf-sec:first-child { margin-top: 0; }
+.pf-sec::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  border-top: 1px solid var(--color-border);
+  transition: opacity var(--motion-fast) ease;
+}
+.pf-sec:first-child:not(.is-stuck)::after { opacity: 0; }
+.pf-sec::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
+  background: linear-gradient(var(--color-surface), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) ease;
+}
+.pf-sec.is-stuck::before { opacity: 1; }
+.pf-sec-w {
+  margin-right: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--w);
+}
+/* The count sentence, far right: after a 250 ms pause on hover (so a pointer passing over does not flash it),
+   and a tap on a phone. Its numbers are weight 500 in the accent mix. */
+.pf-sec-n {
+  margin-left: auto;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--color-text-muted);
+  opacity: 0;
+  transition: max-width var(--motion-base) var(--motion-ease), opacity var(--motion-fast) ease;
+}
+.pf-sec-n b { font-weight: 500; color: var(--w); }
+.pf-sec.is-tap .pf-sec-n { max-width: 220px; opacity: 1; }
 @media (hover: hover) {
-  .pf-sec:hover .pf-sec-n { opacity: 1; }
+  .pf-sec:hover .pf-sec-n { max-width: 220px; opacity: 1; transition-delay: 250ms; }
 }
 .pf-list.is-swap { animation: pf-swap var(--motion-base) var(--motion-ease); }
 @keyframes pf-swap {
@@ -123,6 +135,7 @@
 .pq-ti { cursor: pointer; }
 
 .pf-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -130,16 +143,13 @@
   padding: 3px 6px 3px 8px;
   border-radius: 8px;
   cursor: pointer;
-  transition: background-color var(--motion-fast) ease;
+  box-sizing: border-box;
 }
 /* A long-press opens the line's menu (features-menu.ts); selectable text would be highlighted under it. */
 @media (pointer: coarse) {
   .pf-row { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 }
 .pf-feat.is-open > .pf-row { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
-@media (hover: hover) {
-  .pf-row:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
-}
 .pf-row:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
@@ -162,12 +172,18 @@
   font-size: 13px;
   line-height: 20px;
   color: var(--color-text-muted);
-  transition: color var(--motion-fast) ease;
+  transition: color var(--motion-fast) ease, opacity var(--motion-fast) ease;
 }
-.pf-row[aria-expanded="true"] .pf-title { color: var(--color-text); white-space: normal; }
+.pf-row[aria-expanded="true"] .pf-title { color: var(--color-text); opacity: 1; white-space: normal; }
+/* Hover brightens the text and nothing else: no background, and the trail's icon tints stay. */
 @media (hover: hover) {
-  .pf-row:hover .pf-title { color: var(--color-text); }
+  .pf-row:hover .pf-title { color: var(--color-text); opacity: 1; }
+  .pf-row:hover .pf-ago { color: var(--color-text); }
 }
+/* Done titles sit back at .6 while something runs or waits; with nothing running or queued they are full
+   strength. Their icons keep the full green. */
+.pf-feat.is-done .pf-title { opacity: 0.6; }
+.pf-list.is-calm .pf-feat.is-done .pf-title { opacity: 1; }
 
 /* The time column, behind a divider that runs the full height of every line. */
 .pf-when {
@@ -193,6 +209,7 @@
   color: var(--color-text-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  transition: color var(--motion-fast) ease;
 }
 .pf-nodate { font-size: 13px; line-height: 26px; color: var(--color-text-muted); }
 /* The full date sits in a tooltip, so opening a line never moves the icons. */
@@ -285,140 +302,53 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .pf-ti,
-  .pf-fold,
-  .pf-tab { transition-property: color, background-color, opacity; }
+  .pf-fold { transition-property: color, background-color, opacity; }
 }
 
-/* ---- Queued -------------------------------------------------------------------------------- */
+/* ---- Queued ---- */
 
-/* Under the running lines, behind a full-width hairline, folded until its row is clicked. */
-.pf-queue {
-  display: flex;
-  flex-direction: column;
-  margin: 4px -6px 0;
-  padding: 3px 6px 0;
-  border-top: 1px solid var(--color-border);
-}
-.pf-queue:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-.pf-qhd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--color-text-muted);
-  font: inherit;
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease;
-}
-.pf-qhd i { flex: none; font-size: 13px; }
-.pf-qn { letter-spacing: 0; }
-/* The lines behind a pointed-at line, while they are folded away. */
-.pf-qnext {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--color-text);
-  opacity: 0;
-  transition: opacity var(--motion-fast) ease;
-}
-.pf-qhd.is-lit .pf-qnext { opacity: 1; }
-.pf-qcar { transition: transform var(--motion-base) var(--motion-ease); }
-.pf-queue.is-open .pf-qcar { transform: rotate(90deg); }
-@media (hover: hover) {
-  .pf-qhd:hover {
-    background: color-mix(in srgb, var(--color-text) 6%, transparent);
-    color: var(--color-text);
-  }
-}
-.pf-qhd:active { background: color-mix(in srgb, var(--color-text) 10%, transparent); }
-.pf-qhd:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-.pf-qwrap {
+/* A Queued line keeps the time column and its divider; the column holds an arrow. Pointing at (or tapping) the
+   arrow swaps the trail for "after <job>" (`is-asked`) and brightens that job's title (`is-lit`);
+   features-waits.ts sets both, and nothing else about the line changes. */
+.pf-wait {
   display: grid;
-  grid-template-rows: 0fr;
-  visibility: hidden;
-  transition: grid-template-rows var(--motion-base) var(--motion-ease), visibility 0s linear var(--motion-base);
+  place-items: center;
+  width: 22px;
+  height: 26px;
+  margin-right: -4px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  cursor: default;
+  transition: color var(--motion-fast) ease;
 }
-.pf-queue.is-open .pf-qwrap {
-  grid-template-rows: 1fr;
-  visibility: visible;
-  transition-delay: 0s;
-}
-.pf-qin { min-height: 0; overflow: hidden; }
-/* Clipped only while it moves, so the +N's tooltip can hang outside the unfolded section. */
-.pf-queue.is-open .pf-qin {
-  overflow: visible;
-  transition: overflow 0s linear var(--motion-base);
-  transition-behavior: allow-discrete;
-}
-
-/* A line the pointed-at one waits for, or one queued up behind it (features-waits.ts). */
-.pf-feat.is-lit > .pf-row,
-.pf-qhd.is-lit { background: color-mix(in srgb, var(--st-working) 15%, transparent); }
-.pf-feat.is-lit > .pf-row .pf-title,
-.pf-qhd.is-lit { color: var(--color-text); }
-.pf-wtip {
+.pf-say {
   position: absolute;
-  right: 0;
-  z-index: 30;
+  right: 43px;
+  top: 3px;
+  height: 26px;
   display: flex;
   align-items: center;
   gap: 5px;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 3px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-surface);
-  box-shadow: 0 6px 16px rgb(0 0 0 / 0.35);
-  color: var(--color-text);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
   white-space: nowrap;
+  opacity: 0;
+  transform: translateX(4px);
   pointer-events: none;
-  transition: opacity var(--motion-fast) ease;
+  transition: opacity var(--motion-fast) ease, transform var(--motion-base) var(--motion-ease);
 }
-.pf-wtip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.pf-wtip.is-leaving { opacity: 0; }
-@starting-style {
-  .pf-wtip { opacity: 0; }
-}
-/* A fade where the section's height travelled: the height steps once the fade-out is over. */
+.pf-say b { font-weight: 500; color: var(--color-text); }
+.pf-trail { transition: opacity var(--motion-fast) ease; }
+.pf-row.is-asked .pf-trail { opacity: 0; }
+.pf-row.is-asked .pf-say { opacity: 1; transform: none; }
+.pf-row.is-asked .pf-wait { color: var(--color-text); }
+.pf-feat.is-lit .pf-title { color: var(--color-text); opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  .pf-qwrap {
-    opacity: 0;
-    transition: opacity var(--motion-base) ease, grid-template-rows 0s linear var(--motion-base), visibility 0s linear var(--motion-base);
-  }
-  .pf-queue.is-open .pf-qwrap { opacity: 1; }
-  .pf-qcar { transition: none; }
+  .pf-say { transform: none; }
 }
 
 /* ---- Done ---------------------------------------------------------------------------------- */
 
-.pf-dl {
-  max-height: 300px;
-  overflow: hidden auto;
-}
-/* The list clips, so the first line's tooltips hang under it. */
-.pf-dl > .pf-feat:first-child .pf-when[data-tip]::after,
-.pf-dl > .pf-feat:first-child .pf-fold[data-tip]::after {
-  bottom: auto;
-  top: calc(100% + 2px);
-}
 .pf-hist {
   display: flex;
   align-items: center;
@@ -438,18 +368,22 @@
 .pf-hist i { font-size: 15px; }
 .pf-hist .pf-hist-go { margin-left: auto; font-size: 13px; }
 @media (hover: hover) {
-  .pf-hist:hover {
-    background: color-mix(in srgb, var(--color-text) 6%, transparent);
-    color: var(--color-text);
-  }
+  .pf-hist:hover { color: var(--color-text); }
 }
-.pf-hist:active { background: color-mix(in srgb, var(--color-text) 10%, transparent); }
 .pf-hist:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .pf-none {
   padding: 6px 8px 8px;
   font-size: 12.5px;
   color: var(--color-text-muted);
 }
+/* Nothing at all: a dashed circle and "No chats yet" centred in the list, which keeps its height. */
+.pf-list > .pf-empty {
+  flex: 1;
+  gap: 6px;
+  padding: 0;
+  opacity: 0.8;
+}
+.pf-list > .pf-empty i { opacity: 0.7; }
 
 /* ---- The chat card ------------------------------------------------------------------------- */
 

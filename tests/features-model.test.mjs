@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from "vitest";
 
-const { buildFeatures, buildDoneFeatures, leadingPhrase, activeChatOf, foldTrail, trailSlots, shortAge, dayOf, waitsOf } = await import("../src/shared/chat/dashboard/features-model.ts");
+const { buildFeatures, buildDoneFeatures, leadingPhrase, activeChatOf, foldTrail, trailSlots, shortAge, dayOf } = await import("../src/shared/chat/dashboard/features-model.ts");
 const { listHtml, lineHtml, DONE_SHOWN } = await import("../src/views/sessions/chat-dashboard/features-html.ts");
 const { deriveDashboard, deriveFeatures } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
 const { renderPlan, initialPlanUi } = await import("../src/views/sessions/chat-dashboard/plan-card.ts");
@@ -114,7 +114,7 @@ describe("the Queued lines", () => {
     expect(line(["a", "stopped"]).inQueue).toBe(false);
   });
 
-  it("links each to the lines it waits for, and a pointed-at line to what it waits for or what is behind it", () => {
+  it("links each to the lines it waits for", () => {
     const state = buildFeatures([
       src(item("lost", "message lost", "working", 1)),
       waiting("gate", "release gate", "lost", "message lost", 2),
@@ -125,22 +125,19 @@ describe("the Queued lines", () => {
     const of = (id) => state.rows.find((r) => r.chats[0].id === id);
     expect(of("gate").after).toEqual([of("lost").key]);
     expect(of("phone").after).toEqual([of("gate").key]);
-    // A line that waits shows only what it waits for, though phone is queued up behind the gate.
-    expect(keys(waitsOf(state.rows, of("gate").key).lit)).toEqual(["lost"]);
-    expect(waitsOf(state.rows, of("gate").key).tip).toBeNull();
-    // A line that waits for nothing shows who is behind it.
-    expect(keys(waitsOf(state.rows, of("lost").key).lit)).toEqual(["gate"]);
-    expect(waitsOf(state.rows, "nowhere")).toEqual({ lit: [], tip: null });
+    // A line that waits for nothing links to nothing, though others are queued up behind it.
+    expect(of("lost").after ?? []).toEqual([]);
+    expect(of("lost").outside ?? []).toEqual([]);
   });
 
-  it("names in a tip a wait no line holds: outside the app, or a sub of another chat", () => {
+  it("keeps in words a wait no line holds: outside the app, or a sub of another chat", () => {
     const state = buildFeatures([
       waiting("mac", "mac build", null, "the CI run on master"),
       queued("w", "writer", ["elsewhere"], "waiting for another chat's sub"),
     ]);
-    const tipOf = (id) => waitsOf(state.rows, state.rows.find((r) => r.chats[0].id === id).key);
-    expect(tipOf("mac")).toEqual({ lit: [], tip: "Waits for the CI run on master" });
-    expect(tipOf("w")).toEqual({ lit: [], tip: "Waits for another chat's sub" });
+    const of = (id) => state.rows.find((r) => r.chats[0].id === id);
+    expect([of("mac").after, of("mac").outside]).toEqual([[], ["the CI run on master"]]);
+    expect([of("w").after, of("w").outside]).toEqual([[], ["another chat's sub"]]);
   });
 
   it("lights no line for a sub that already finished, among several a start waits for", () => {
@@ -152,7 +149,7 @@ describe("the Queued lines", () => {
     ]);
     const gate = state.rows.find((r) => r.chats[0].id === "gate");
     expect(gate.after).toEqual([state.rows.find((r) => r.chats[0].id === "lost").key]);
-    expect(waitsOf(state.rows, gate.key).tip).toBeNull();
+    expect(gate.outside).toEqual([]);
   });
 
   it("draws them under a counted Queued section line, without a time", () => {
@@ -164,8 +161,11 @@ describe("the Queued lines", () => {
     expect(queued.querySelector(".pf-sec-w").textContent).toBe("Queued");
     expect(queued.querySelector(".pf-sec-n").textContent).toBe("1 chat in 1 job");
     expect(queued.nextElementSibling.querySelector(".pf-title").textContent).toBe("gate");
-    expect(queued.nextElementSibling.querySelector(".pf-when")).toBeNull();
-    expect(el.querySelectorAll(".pf-when")).toHaveLength(1);
+    // The time column stays, with the wait arrow where a running line's age is.
+    expect(queued.nextElementSibling.querySelector(".pf-when .pf-wait .ph-arrow-bend-left-up")).not.toBeNull();
+    expect(queued.nextElementSibling.querySelector(".pf-ago")).toBeNull();
+    expect(queued.nextElementSibling.querySelector(".pf-say").textContent).toBe("after running");
+    expect(el.querySelectorAll(".pf-when")).toHaveLength(2);
   });
 });
 
@@ -621,7 +621,8 @@ describe("a main chat with no chat in progress", () => {
     expect(planOf(d).features).toEqual({ rows: [] });
     expect([...d.left, ...d.right].map((z) => z.id)).not.toContain("links");
     const card = draw(planOf(d));
-    expect(card.querySelector(".cdash-plan.is-features > .pf-top + .pf-host")).not.toBeNull();
+    expect(card.querySelector(".cdash-plan.is-features > .pf-host")).not.toBeNull();
+    expect(card.querySelector(".pf-top")).toBeNull();
   });
 
   it("draws only the lines: no history, steps, summary, result or resting foot", () => {

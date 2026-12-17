@@ -149,33 +149,59 @@ describe("the Queued lines", () => {
     expect(q('.pf-sec[data-sec="queued"]')).not.toBeNull();
   });
 
-  it("lights what a pointed-at line waits for, and behind a running line what is queued up after it", () => {
+  const asked = () => [...document.querySelectorAll(".pf-row.is-asked")].map((e) => e.closest(".pf-feat").dataset.feat);
+
+  it("says what a queued line waits for, and lights that line, only while its arrow is pointed at", () => {
     draw();
-    point(`${line("pc-1")} .pf-title`);
-    expect(lit()).toEqual(["todo:pc-2"]);
     point(`${line("pc-2")} .pf-title`);
+    expect(lit()).toEqual([]);
+    expect(asked()).toEqual([]);
+    point(`${line("pc-2")} .pf-wait`);
     expect(lit()).toEqual(["todo:pc-1"]);
-    expect(q(".pf-wtip")).toBeNull();
+    expect(asked()).toEqual(["todo:pc-2"]);
+    expect(q(`${line("pc-2")} .pf-say`).textContent).toBe("after Job");
+    // A running line has no arrow, so pointing at it says nothing about who is queued behind it.
+    point(`${line("pc-1")} .pf-title`);
+    expect(lit()).toEqual([]);
+    point(`${line("pc-2")} .pf-wait`);
     leave();
     expect(lit()).toEqual([]);
+    expect(asked()).toEqual([]);
   });
 
-  it("names a wait outside the app in a tip that a redraw keeps, and ignores a finger", () => {
+  it("names a wait outside the app in the same words, keeps it through a redraw, and ignores a finger's hover", () => {
     const { c, section } = draw();
-    point(`${line("pc-3")} .pf-title`);
-    const tip = q(".pf-wtip");
-    expect(tip.textContent).toBe("Waits for the CI run");
+    expect(q(`${line("pc-3")} .pf-say`).textContent).toBe("after the CI run");
+    point(`${line("pc-3")} .pf-wait`);
+    expect(asked()).toEqual(["todo:pc-3"]);
+    expect(lit()).toEqual([]);
     c.update(section, buildFeatures([
       ...sources([item("lost", "pc-1 lost", "asking", 1)], "pc-1"),
       ...sources([waiting("mac", "pc-3 mac", null, "the CI run", 3)], "pc-3"),
     ]));
-    expect(q(".pf-wtip")).toBe(tip);
+    expect(asked()).toEqual(["todo:pc-3"]);
     leave();
-    expect(q(".pf-wtip")).toBeNull();
+    expect(asked()).toEqual([]);
     const finger = new MouseEvent("pointerover", { bubbles: true });
     Object.defineProperty(finger, "pointerType", { value: "touch" });
-    q(`${line("pc-3")} .pf-title`).dispatchEvent(finger);
-    expect(q(".pf-wtip")).toBeNull();
+    q(`${line("pc-3")} .pf-wait`).dispatchEvent(finger);
+    expect(asked()).toEqual([]);
+  });
+
+  it("a tap on the arrow shows it until a tap anywhere else, and a mouse click on it changes nothing", () => {
+    const { c } = draw();
+    const arrow = q(`${line("pc-2")} .pf-wait`);
+    c.act("pf-wait", arrow);
+    expect(asked()).toEqual([]);
+    const touch = new MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(touch, "pointerType", { value: "touch" });
+    q(".pf-list").dispatchEvent(touch);
+    c.act("pf-wait", arrow);
+    expect(asked()).toEqual(["todo:pc-2"]);
+    expect(lit()).toEqual(["todo:pc-1"]);
+    const away = new MouseEvent("pointerdown", { bubbles: true });
+    q(`${line("pc-1")} .pf-title`).dispatchEvent(away);
+    expect(asked()).toEqual([]);
   });
 
   it("says in the opened chat what a queued chat waits for", () => {

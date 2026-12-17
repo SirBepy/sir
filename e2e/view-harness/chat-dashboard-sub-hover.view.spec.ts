@@ -85,7 +85,6 @@ test.describe("chat dashboard / sub icon hover", () => {
 
   test("a Plan line's trail icon says the same", async ({ page }) => {
     await open(page, 1280);
-    await page.locator(".cdash-plan .pf-tab[data-tab='done']").click();
     await page.locator(".cdash-plan .pf-ti[data-chat='sub-q']").first().hover();
     await expectWords(page);
     await expectWhole(page);

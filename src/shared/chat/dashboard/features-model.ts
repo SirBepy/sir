@@ -331,17 +331,6 @@ function linkWaits(rows: readonly FeatureRow[]): void {
   }
 }
 
-/** What pointing at a line shows: the lines it waits for, with a tip for a wait no line holds; for a
- *  line that waits for nothing, the lines queued up behind it. */
-export function waitsOf(rows: readonly FeatureRow[], key: string): { lit: FeatureRow[]; tip: string | null } {
-  const row = rows.find((r) => r.key === key);
-  if (!row) return { lit: [], tip: null };
-  const after = row.after ?? [];
-  const outside = row.outside ?? [];
-  if (after.length === 0 && outside.length === 0) return { lit: rows.filter((r) => r.after?.includes(key)), tip: null };
-  return { lit: rows.filter((r) => after.includes(r.key)), tip: outside.length > 0 ? `Waits for ${outside.join(", ")}` : null };
-}
-
 /** A named feature's line holds every chat it ever had, the ones only the history knows included, so it
  *  says at a glance whether the whole job is done (Joe, 2026-12-05). Those lines, and the subs and
  *  history that are on none of them. */

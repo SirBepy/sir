@@ -56,7 +56,7 @@
 }
 
 /* Deliberately no scrollbar at all: one-line strips that scroll sideways (a bar
-   would eat their height), the plan list (a fade says more waits below), the phone dashboard's swipe
+   would eat their height), the Plan card's list (a fade says more waits below), the phone dashboard's swipe
    pages (the tabs say where you are), and
    the typing boxes (a bar would wrap their text differently from the highlight
    layer behind it and misplace the caret). */
@@ -66,6 +66,7 @@
 .prompt-menu__scroll,
 .cdash-ltabs,
 .cdash-pl,
+.pf-list,
 .cdp-scroller,
 .cm-tabrow,
 .pf-track-media,
@@ -76,6 +77,7 @@
 .prompt-menu__scroll::-webkit-scrollbar,
 .cdash-ltabs::-webkit-scrollbar,
 .cdash-pl::-webkit-scrollbar,
+.pf-list::-webkit-scrollbar,
 .cdp-scroller::-webkit-scrollbar,
 .cm-tabrow::-webkit-scrollbar,
 .pf-track-media::-webkit-scrollbar,

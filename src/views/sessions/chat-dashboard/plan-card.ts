@@ -192,9 +192,8 @@ function listHtml(earlier: readonly PlanJob[], ui: PlanUi, now: number): string 
   return `${search}<div class="cdash-pl-wrap"><div class="cdash-pl">${rows.join("")}</div></div>`;
 }
 
-/** A main chat's lines: features-card.ts patches inside these two fixed hosts (`.pf-top` stays empty
- *  until R2 of pc-2009 drops it) and the dashboard carries both across a redraw. */
-const FEAT_TOP = `<div class="cdash-h pf-top"></div>`;
+/** A main chat's lines: features-card.ts patches inside this fixed host and the dashboard carries it
+ *  across a redraw. Lines start at the card's top edge: the card has no header. */
 const FEAT_HOST = `<div class="pf-host"></div>`;
 
 const head = (icon: string, title: string, extra = ""): string =>
@@ -244,7 +243,7 @@ function featuresPlan(s: PlanState, ctx: PlanCtx): string {
     if (s.questions.length === 0) return `<section class="cdash-zone cdash-card cdash-plan is-features is-pending" aria-hidden="true"></section>`;
     return wrap(questionsHtml(s, ctx));
   }
-  return wrap(`${FEAT_TOP}${questionsHtml(s, ctx)}${FEAT_HOST}`);
+  return wrap(`${questionsHtml(s, ctx)}${FEAT_HOST}`);
 }
 
 export function renderPlan(s: PlanState, ctx: PlanCtx): string {

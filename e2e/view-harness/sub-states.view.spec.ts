@@ -100,10 +100,9 @@ const icon = (page: Page, id: string) => page.locator(`#session-pane .cdash-plan
 const hover = (page: Page) => page.locator(".sx-hover-card");
 const ALL = [MAIN, WORK, ASK, QUEUED, PAUSED, GAMING, LIMITED, STOPPED, DONE];
 
-/** A queued sub's line sits in the Plan card's folded Queued section. */
+/** A queued sub's line sits under the Plan card's Queued line, in the one list: nothing to unfold. */
 async function unfoldQueued(page: Page): Promise<void> {
-  await page.locator("#session-pane .cdash-plan .pf-qhd").click();
-  await expect.poll(() => page.locator("#session-pane .cdash-plan .pf-qwrap").evaluate((e) => e.getAnimations().length)).toBe(0);
+  await expect(page.locator("#session-pane .cdash-plan .pf-sec", { hasText: "Queued" })).toBeVisible();
 }
 
 /** The header keeps the sub count only in Messages view. */

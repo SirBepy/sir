@@ -30,7 +30,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { assistantMsg, capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
 
-// The merged Plan card on a project's main chat: a Doing | Done switch, one line per feature with a
+// The merged Plan card on a project's main chat: one list (Running, Queued, Done by day), one line per feature with a
 // trail of one kind icon per chat and a short age behind a divider, and under the lines one chat card
 // for the open line, with five views (Steps, Chat, Previews, Images, Questions). The Done lines end with a
 // full history by day, which still lists subs the instance list dropped after 12 hours.
@@ -100,7 +100,7 @@ async function openMain(page: Page, extra: Record<string, unknown> = {}, width =
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invokeFor(extra) });
   await page.locator(`#sessions-list li[data-session-id="main"]`).click();
   await page.locator("#session-pane .cdash").waitFor();
-  await page.locator("#session-pane .cdash-plan .pf-tabs").waitFor();
+  await page.locator("#session-pane .cdash-plan .pf-list").waitFor();
 }
 
 const plan = (page: Page) => page.locator("#session-pane .cdash-plan");
@@ -110,25 +110,22 @@ const pickView = async (page: Page, view: string): Promise<void> => {
   await card(page).locator(".pf-dd-view").click();
   await page.locator(`.pf-pop:not(.is-out) .pf-pop-row[data-key="${view}"]`).click();
 };
-const tab = (page: Page, id: "doing" | "done") => plan(page).locator(`.pf-tab[data-tab="${id}"]`);
-const unfold = async (page: Page): Promise<void> => {
-  await plan(page).locator(".pf-qhd").click();
-  await expect.poll(() => plan(page).locator(".pf-qwrap").evaluate((e) => e.getAnimations().length)).toBe(0);
-};
+const doneLines = (page: Page) => plan(page).locator(".pf-feat.is-done");
 
 test.describe("chat dashboard / merged Plan card on a main chat", () => {
-  test("one card with a Doing | Done switch replaces the Done and Attachments cards", async ({ page }) => {
+  test("one card with one list replaces the Done and Attachments cards", async ({ page }) => {
     await openMain(page);
     await expect(plan(page)).toHaveClass(/is-features/);
     await expect(page.locator("#session-pane .cdash-links, #session-pane .cdash-done")).toHaveCount(0);
-    await expect(plan(page).locator(".pf-tab")).toHaveText(["Doing", "Done"]);
-    await expect(tab(page, "doing")).toHaveAttribute("aria-pressed", "true");
-    // The running lines by when they started, then the Queued ones, folded.
-    expect(await plan(page).locator(".pf-feat").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.feat))).toEqual([
+    await expect(plan(page).locator(".pf-tab, .pf-tabs, .pf-top, .pf-qhd")).toHaveCount(0);
+    // The running lines by when they started, then the Queued ones, then the Done days, all in the one list.
+    const words = await plan(page).locator(".pf-sec .pf-sec-w").allTextContents();
+    expect(words.slice(0, 2)).toEqual(["Running", "Queued"]);
+    expect(words.length).toBeGreaterThan(2);
+    expect(await plan(page).locator(".pf-feat:not(.is-done)").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.feat))).toEqual([
       "todo:pc-1804", "ticket:sc-56709", "task:contact form",
     ]);
-    await expect(plan(page).locator(".pf-qhd")).toHaveText("Queued1");
-    await expect(feat(page, "task:contact form")).toBeHidden();
+    await expect(feat(page, "task:contact form")).toBeVisible();
     // The name is the line's only words, and it carries no ticket or todo control.
     await expect(feat(page, "todo:pc-1804").locator(".pf-rmain")).toHaveText("Build lanes");
     await expect(plan(page).locator(".pf-row a, .pf-row .pf-tk")).toHaveCount(0);
@@ -182,14 +179,13 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     await capture(page.locator("#session-pane"), "merged-plan-menu-todo");
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
-    await unfold(page);
     await feat(page, "task:contact form").locator(".pf-title").click({ button: "right" });
     await expect(menu).toHaveCount(1);
     // A queued chat can be paused too: the daemon then holds it back until Joe resumes it.
     await expect(menu.locator('[role="menuitem"]')).toHaveText(["Pause", "No ticket or todo"]);
     await settled();
     await capture(page.locator("#session-pane"), "merged-plan-menu-none");
-    await page.locator("#session-pane .cdash-plan .pf-tabs").click({ position: { x: 1, y: 1 } });
+    await page.locator("#session-pane .cdash-plan .pf-list").click({ position: { x: 1, y: 1 } });
     await expect(menu).toHaveCount(0);
   });
 
@@ -228,7 +224,9 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     const mark = (key: string) => feat(page, key).locator(".pf-when");
     await expect(mark("ticket:sc-56710")).toHaveAttribute("aria-label", "Paused");
     await expect(mark("task:newsletter form")).toHaveAttribute("aria-label", "Paused");
-    await expect(mark("task:contact form")).toHaveCount(0);
+    // A queued line keeps the time column, with the wait arrow where the age would be.
+    await expect(mark("task:contact form").locator(".pf-wait")).toHaveCount(1);
+    await expect(mark("task:contact form").locator(".pf-ago")).toHaveCount(0);
     // A line with a chat still working keeps its age.
     await expect(mark("ticket:sc-56709").locator(".pf-ago")).toHaveText("1m");
     await feat(page, "task:newsletter form").locator(".pf-title").click();
@@ -282,7 +280,6 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
 
   test("a queued chat says so, and a finished one ends with Finished and Open chat", async ({ page }) => {
     await openMain(page);
-    await unfold(page);
     await feat(page, "task:contact form").locator(".pf-title").click();
     await expect(card(page).locator(".pf-in")).toHaveText("Waits for Invite modal. Its plan shows once it starts.");
     await expect(card(page).locator(".composer-textarea")).toHaveCount(0);
@@ -429,11 +426,8 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
 
   test("Done lists subs older than the 12 hour auto-close, and the full history groups them by day", async ({ page }) => {
     await openMain(page, { list_done_history: { subs: DONE, total: 400 } });
-    await tab(page, "done").click();
-    await expect(tab(page, "done")).toHaveAttribute("aria-pressed", "true");
-    await expect(plan(page).locator(".pf-tdot")).toHaveClass(/is-on/);
-    await expect(plan(page).locator(".pf-dl .pf-feat")).toHaveCount(3);
-    await expect(plan(page).locator(".pf-dl .pf-ago")).toHaveText(["1d", "3d", "9d"]);
+    await expect(doneLines(page)).toHaveCount(3);
+    await expect(doneLines(page).locator(".pf-ago")).toHaveText(["1d", "3d", "9d"]);
     await capture(plan(page), "merged-plan-done");
     await plan(page).locator(".pf-hist").click();
     const modal = page.locator(".pf-hm");
@@ -467,8 +461,7 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
       await openMain(page, {}, width);
       // A fixed card width stands in for a narrow column; the rows must fit whatever the card is.
       if (cardWidth !== null) await plan(page).evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; (e as HTMLElement).style.flex = "none"; }, cardWidth);
-      await tab(page, "done").click();
-      const row = plan(page).locator(".pf-dl .pf-row").nth(1);
+      const row = doneLines(page).locator(".pf-row").nth(1);
       await expect(row.locator(".pf-ago")).toHaveText("3d");
       const c = (await plan(page).boundingBox())!;
       for (const sel of [".pf-ti", ".pf-ago", ".pf-title"]) {
@@ -483,31 +476,26 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
 
   test("a Done list that is the whole history has no Full history row", async ({ page }) => {
     await openMain(page);
-    await tab(page, "done").click();
-    await expect(plan(page).locator(".pf-dl .pf-feat")).toHaveCount(3);
+    await expect(doneLines(page)).toHaveCount(3);
     await expect(plan(page).locator(".pf-hist")).toHaveCount(0);
     await capture(plan(page), "merged-plan-done-whole");
   });
 
-  test("a main chat whose subs have all finished selects Done by itself, and an empty Doing stays reachable", async ({ page }) => {
+  test("a main chat whose subs have all finished shows only Done lines, at full strength", async ({ page }) => {
     const only = [MAIN, BUILD];
     // A picture in the chat is what the Attachments card lists.
     const withLink = [userMsg("the login screen as it is now", PNG)];
     const history = { events: withLink, oldest_seq: 0, newest_seq: withLink.length, has_more: false };
     await openMain(page, { load_history_page: history, list_instances: only, get_active_sessions: only, list_done_history: { subs: [], total: 0 } });
-    await expect(tab(page, "done")).toHaveAttribute("aria-pressed", "true");
-    await expect(plan(page).locator(".pf-dl .pf-feat")).toHaveCount(1);
+    await expect(doneLines(page)).toHaveCount(1);
+    await expect(plan(page).locator(".pf-sec .pf-sec-w")).toHaveText(["Today"]);
+    await expect(plan(page).locator(".pf-list")).toHaveClass(/is-calm/);
+    await expect(doneLines(page).locator(".pf-title")).toHaveCSS("opacity", "1");
     await expect(page.locator("#session-pane .cdash-links, #session-pane .cdash-done")).toHaveCount(0);
-    await expect(tab(page, "doing").locator("i")).toHaveClass("ph ph-circle-dashed");
-    await expect(tab(page, "doing")).toHaveCSS("opacity", "0.55");
     await capture(plan(page), "chat-dashboard-plan-empty");
-    await tab(page, "doing").click();
-    await expect(tab(page, "doing")).toHaveCSS("opacity", "1");
-    await expect(plan(page).locator(".pf-feat")).toHaveCount(0);
-    await expect(plan(page).locator(".pf-none")).toHaveText("No chats in progress.");
   });
 
-  test("the Plan card is the switch and the lines only; the status icon, not a resting line, says the chat is idle", async ({ page }) => {
+  test("the Plan card is the lines only; the status icon, not a resting line, says the chat is idle", async ({ page }) => {
     await openMain(page);
     await expect(plan(page).locator(".cdash-pnav, .cdash-plan-lead, .cdash-result, .cdash-rsum, .cdash-status, .cdash-pstatus")).toHaveCount(0);
     // The resting "Idle since" line above the message box is the icon's hover line now.
@@ -552,4 +540,4 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
 
 // Reviewed 2026-12-16 (Settings Feed page: the dashboard reads feed_kinds with its settings, a new Feed settings row and a phone set_feed_kind method): nothing this spec asserts changed, run after it and passing.
 
-// Reviewed 2026-12-17 (tiny yes/no Reply change): nothing this spec asserts about the Plan card changed; it fails the same on HEAD (waits for .pf-tabs).
+// Reviewed 2026-12-17 (Plan card look round: one list, no tabs, no header, queued lines keep their time column): rewritten for it; look numbers are in chat-dashboard-plan-look.view.spec.ts.

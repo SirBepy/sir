@@ -89,7 +89,7 @@ async function openMain(page: Page, sessions: unknown[], extra: Record<string, u
   await page.setViewportSize({ width: 1280, height: 900 });
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invokeFor(sessions, extra) });
   await page.locator(`#sessions-list li[data-session-id="main"]`).click();
-  await page.locator("#session-pane .cdash-plan .pf-tabs").waitFor();
+  await page.locator("#session-pane .cdash-plan .pf-list").waitFor();
 }
 
 const plan = (page: Page) => page.locator("#session-pane .cdash-plan");
