@@ -184,12 +184,14 @@ pub(crate) fn write_draft_in(
     let mut recipient = s("recipient");
     let ticket = target_for_write(args)?;
     // A target alone says where it goes: the platform follows from its service.
+    // Only a write that stores a platform checks it; revise/drop/sent ignore it.
+    let writes = matches!(action, "add" | "variant");
     let given_platform = match (s("platform"), &ticket) {
-        (p, Some(t)) if p.trim().is_empty() => t.service.platform().to_string(),
-        (p, Some(t)) if !p.trim().eq_ignore_ascii_case(t.service.platform()) => {
+        (p, Some(t)) if writes && !p.trim().is_empty() && !p.trim().eq_ignore_ascii_case(t.service.platform()) => {
             return Err(format!("platform \"{p}\" does not match target.service {}: a ticket comment is posted on its own service", t.service.platform()));
         }
-        (p, _) => p,
+        (_, Some(t)) => t.service.platform().to_string(),
+        (p, None) => p,
     };
     let client = vault
         .and_then(|v| super::people::caller_client(state, session_id, &people::clients_at(v)))
