@@ -117,3 +117,4 @@ test.describe("view-harness / question card covers the chat input", () => {
   });
 });
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
+// Rechecked 2026-12-18: the fullscreen question page now ends at the desktop rail (permission-modal-shell.css), and this spec's contract still holds.

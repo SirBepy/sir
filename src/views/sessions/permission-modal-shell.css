@@ -190,7 +190,12 @@
        bands here counted the nav bar twice, leaving a strip of composer
        showing under the sheet. */
     inset: 0;
-    width: 100%;
+    /* A desktop window dragged under 769px keeps the split's 44px icon rail, painted over the
+       pane's right edge (split.ts writes its width to --pw-dock-r): the page ends where the rail
+       starts, else its right edge, the Send button included, sits under the rail. Unset on the
+       phone and in a window opened that narrow, which have no rail. */
+    right: var(--pw-dock-r, 0px);
+    width: auto;
     height: auto;
     transform: none;
     padding: 0;
