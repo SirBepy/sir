@@ -333,7 +333,7 @@ fn remote_after_state(rec: &super::remote::records::RemoteSub) -> AfterState {
 }
 
 /// Whether `id` names a target that has ended, on this machine or a paired one.
-fn target_ended(state: &DaemonState, id: &str) -> bool {
+pub(super) fn target_ended(state: &DaemonState, id: &str) -> bool {
     match state.registry.get(id) {
         Some(t) => t.ended_at.is_some() || t.end_reason.is_some(),
         None => super::remote::records::get(id).is_some_and(|r| r.state == super::remote::records::RemoteState::Ended),
@@ -807,7 +807,49 @@ pub fn drop_held(state: &Arc<DaemonState>, sub_id: &str) {
     release(state, sub_id);
     set_parked(sub_id, false);
     super::resume::end_sub(state, sub_id);
+    // Its "start anyway or drop it?" card has nothing left to ask about. `end_sub`
+    // takes the sub's cards down only when this call is the one that ended the row, so
+    // the card is taken down here as well, at once.
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let (state, sub) = (state.clone(), sub_id.to_string());
+        handle.spawn(async move {
+            super::plumbing::close_cards(&state, &sub).await;
+        });
+    }
     crate::sessions::persistence::save_snapshot_default(&state.registry);
+}
+
+/// Whether `sub_id` is still waiting in a queue that can ask about it: held here, or
+/// a remote record that waits on its `after`, and not ended.
+fn still_waiting(state: &DaemonState, sub_id: &str) -> bool {
+    let row_open = state.registry.get(sub_id).is_none_or(|i| i.ended_at.is_none() && i.end_reason.is_none());
+    row_open && (is_held(sub_id) || super::remote::after::waiting().iter().any(|r| r.sub_id == sub_id))
+}
+
+/// Takes down every "start anyway or drop it?" card whose sub no longer waits: dropped,
+/// ended, started, or gone. A card raised from a pass that read the queue before the
+/// drop, and one a drop never reached, would otherwise stay open with nobody to answer
+/// it. Runs at the start of every [`release_ready`] pass, so also at boot. Returns how
+/// many came down.
+pub async fn retract_stale_cards(state: &Arc<DaemonState>) -> usize {
+    let mut stale: Vec<String> = Vec::new();
+    for p in state.list_prompts().await {
+        let payload = &p["payload"];
+        if payload["daemon_card"].as_bool() != Some(true) || payload["card_kind"].as_str() != Some(CARD_KIND) {
+            continue;
+        }
+        let waiting = payload["sub_id"].as_str().is_some_and(|sub| still_waiting(state, sub));
+        if let (false, Some(id)) = (waiting, p["id"].as_str()) {
+            stale.push(id.to_string());
+        }
+    }
+    let mut n = 0;
+    for card in stale {
+        if cards::withdraw_card(state, &card).await {
+            n += 1;
+        }
+    }
+    n
 }
 
 /// Drops every held sub of `parent`. For the main chat crashing or closing with
@@ -914,7 +956,7 @@ async fn raise_decision_now(state: &Arc<DaemonState>, held: &Held, why: Why) {
         }
         Why::TargetBlocked { target, why } => (target, why),
     };
-    if cards::open_card_for(state, CARD_KIND, sub_id).await.is_some() {
+    if cards::open_card_for(state, CARD_KIND, sub_id).await.is_some() || !still_waiting(state, sub_id) {
         return;
     }
     let Some(parent) = state.registry.get(sub_id).and_then(|i| i.subchat_of) else { return };
@@ -935,6 +977,10 @@ async fn raise_decision_now(state: &Arc<DaemonState>, held: &Held, why: Why) {
     };
     match cards::raise_card(state, card).await {
         Ok(handle) => {
+            // The drop can land while the card is being raised: take it straight back down.
+            if !still_waiting(state, sub_id) {
+                cards::withdraw_card(state, &handle.card_id).await;
+            }
             let (state, sub) = (state.clone(), sub_id.to_string());
             handle.on_answer(move |answer| async move { apply_answer(&state, &sub, answer, &production_launch).await });
         }
@@ -987,6 +1033,9 @@ where
     F: Fn(Arc<DaemonState>, String) -> Fut,
     Fut: Future<Output = Result<(), String>>,
 {
+    retract_stale_cards(state).await;
+    super::dropped_targets::prune();
+    let mut orphans: Vec<super::dropped_targets::Orphan> = Vec::new();
     for entry in all() {
         let row = state.registry.get(&entry.sub_id);
         // The hold is the only copy of a queued sub's instructions: a row the
@@ -1045,10 +1094,24 @@ where
                 }
             }
             AfterState::Blocked(why) => {
-                raise_decision(state, &entry, Why::TargetBlocked { target: blocked_name, why }).await;
+                // The main chat dropped the target itself: it is told once, Joe is not asked.
+                match super::dropped_targets::check(state, &entry) {
+                    super::dropped_targets::Check::AskJoe => {
+                        raise_decision(state, &entry, Why::TargetBlocked { target: blocked_name, why }).await
+                    }
+                    super::dropped_targets::Check::Quiet => {}
+                    super::dropped_targets::Check::Announce => {
+                        if let Some(inst) = state.registry.get(&entry.sub_id) {
+                            if let Some(main_id) = inst.subchat_of.clone() {
+                                orphans.push(super::dropped_targets::Orphan { main_id, sub_id: entry.sub_id.clone(), name: inst.name.unwrap_or_default() });
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+    super::dropped_targets::announce(state, orphans);
 }
 
 pub(crate) fn launching(sub_id: &str) -> bool {

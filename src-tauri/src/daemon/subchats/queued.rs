@@ -69,6 +69,16 @@ pub fn drop_now(state: &Arc<DaemonState>, sub_id: &str) -> Result<String, String
     Ok(name)
 }
 
+/// [`drop_now`] for the main chat's own `subchat drop`: the queued subs waiting behind
+/// the dropped one are marked first (`dropped_targets`), so they raise no card for Joe
+/// and the main chat is told about them once, in one line. Joe's menu drop stays
+/// [`drop_any`]: that drop is his own decision and has no main chat to tell.
+pub fn drop_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<String, String> {
+    check_queued(state, sub_id)?;
+    super::dropped_targets::note_drop(sub_id);
+    drop_now(state, sub_id)
+}
+
 /// Starts a held sub's child at once, in its own worktree when it has one, without
 /// waiting for the sub it was told to follow or for its turn in the writer queue.
 /// A writer on the shared checkout that starts ahead of the slot is not unsafe: its

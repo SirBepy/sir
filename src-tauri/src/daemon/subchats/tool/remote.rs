@@ -129,8 +129,13 @@ pub(super) async fn drop_remote(state: &Arc<DaemonState>, rec: &RemoteSub) -> Va
         super::super::merge_followup::leave(state, &rec.sub_id);
         return json!({"ok": true, "left": name, "note": format!("its merge is given up: its commits stay on branch sub/{} on {}, and a sub waiting for it starts", rec.sub_id, crate::daemon::machines::forward::peer_label(state, &rec.machine_id))});
     }
+    // Marked before the drop, while the waiters' waits still exist, and taken back if the host refuses it.
+    super::super::dropped_targets::note_drop(&rec.sub_id);
     match actions::drop_never_started(state, rec).await {
-        Ok(dropped) => json!({"ok": true, "dropped": dropped, "note": "ended without ever running; it no longer counts toward the cap, and a sub waiting for it asks Joe on a card"}),
-        Err(e) => refusal(e),
+        Ok(dropped) => json!({"ok": true, "dropped": dropped, "note": super::DROPPED_NOTE}),
+        Err(e) => {
+            super::super::dropped_targets::unmark_target(&rec.sub_id);
+            refusal(e)
+        }
     }
 }

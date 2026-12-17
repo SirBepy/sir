@@ -34,6 +34,7 @@ pub mod compaction;
 pub mod context_nudge;
 pub mod decisions;
 pub mod done_history;
+pub(crate) mod dropped_targets;
 pub mod facts;
 pub mod family;
 pub mod feed_baseline;

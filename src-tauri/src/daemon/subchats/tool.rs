@@ -88,6 +88,10 @@ pub async fn run(state: &Arc<DaemonState>, caller: &str, args: &Value) -> Value 
     .await
 }
 
+/// What a `drop` answers after ending a sub that never ran. A sub queued behind it is not
+/// started and Joe is not asked: the main chat gets one line naming such subs.
+pub(super) const DROPPED_NOTE: &str = "ended without ever running; it no longer counts toward the cap. A sub queued behind it stays queued and Joe is not asked: you get one line naming such subs, and drop or re-create them";
+
 /// `drop`: ends a sub that never started (it is queued, or its hold was lost), for
 /// a job the main chat no longer wants. It never ran, so nothing is lost, and its
 /// row stops counting toward the cap. On a finished sub whose merge was refused it
@@ -109,8 +113,8 @@ fn drop_action(state: &Arc<DaemonState>, subs: &[Instance], query: &str) -> Valu
         super::merge_followup::leave(state, &sub.session_id);
         return json!({"ok": true, "left": label(sub), "note": format!("its merge is given up: its commits stay on branch {branch}, and a sub waiting for it starts")});
     }
-    match super::queued::drop_now(state, &sub.session_id) {
-        Ok(name) => json!({"ok": true, "dropped": name, "note": "ended without ever running; it no longer counts toward the cap, and a sub waiting for it asks Joe on a card"}),
+    match super::queued::drop_by_main_chat(state, &sub.session_id) {
+        Ok(name) => json!({"ok": true, "dropped": name, "note": DROPPED_NOTE}),
         Err(e) => refusal(e),
     }
 }

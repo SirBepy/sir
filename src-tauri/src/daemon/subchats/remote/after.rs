@@ -15,6 +15,7 @@ use super::actions;
 use super::records::{self, RemoteState, RemoteSub};
 use crate::daemon::state::DaemonState;
 use crate::daemon::subchats::cards::{self, CardAnswer, CardOption, RaisedCard};
+use crate::daemon::subchats::dropped_targets::{self, Check, Orphan};
 use crate::daemon::subchats::held::{self, AfterState};
 use crate::daemon::subchats::plumbing::{self, Problem};
 use crate::daemon::subchats::queue_watch::{self, QueueStall};
@@ -112,6 +113,7 @@ where
     F: Fn(Arc<DaemonState>, RemoteSub) -> Fut,
     Fut: Future<Output = Result<(), String>>,
 {
+    let mut orphans: Vec<Orphan> = Vec::new();
     for rec in waiting() {
         if parked(&rec.sub_id) {
             continue;
@@ -131,9 +133,17 @@ where
         match verdict {
             AfterState::Pending => {}
             AfterState::Clean => start_and_report(state, &rec, &start).await,
-            AfterState::Blocked(why) => raise_decision(state, &rec, &blocked_name, &why).await,
+            AfterState::Blocked(why) => {
+                // The main chat dropped the target itself: it is told once, Joe is not asked.
+                match dropped_targets::check(state, &rec.wait()) {
+                    Check::AskJoe => raise_decision(state, &rec, &blocked_name, &why).await,
+                    Check::Quiet => {}
+                    Check::Announce => orphans.push(Orphan { main_id: rec.main_id.clone(), sub_id: rec.sub_id.clone(), name: rec.name.clone() }),
+                }
+            }
         }
     }
+    dropped_targets::announce(state, orphans);
 }
 
 /// Starts `rec`; a refusal is plumbing for the main chat (it retries with `subchat
