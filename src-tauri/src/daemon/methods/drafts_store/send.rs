@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex};
 const LEDGER_CAP: usize = 256;
 
 #[derive(Clone)]
-enum Slot {
+pub(super) enum Slot {
     /// The first copy is still posting.
     Posting,
     /// What the first copy answered.
@@ -39,9 +39,9 @@ enum Slot {
 }
 
 #[derive(Default)]
-struct Ledger {
-    by_msg: HashMap<String, Slot>,
-    order: VecDeque<String>,
+pub(super) struct Ledger {
+    pub(super) by_msg: HashMap<String, Slot>,
+    pub(super) order: VecDeque<String>,
     /// `draft id / variant`: one post at a time per wording, whatever the message ids say.
     busy: HashSet<String>,
     /// `draft id / variant / version` of comments that landed on the ticket without the store taking the sent mark
@@ -56,6 +56,19 @@ static LEDGER: Mutex<Option<Ledger>> = Mutex::new(None);
 fn with_ledger<T>(f: impl FnOnce(&mut Ledger) -> T) -> T {
     let mut guard = LEDGER.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(Ledger::default))
+}
+
+/// Forgets the oldest finished presses past the cap.
+pub(super) fn trim(l: &mut Ledger) {
+    while l.order.len() > LEDGER_CAP {
+        let Some(old) = l.order.pop_front() else { break };
+        // A press still posting keeps its slot: forgetting it would let its message id post twice.
+        if matches!(l.by_msg.get(&old), Some(Slot::Posting)) {
+            l.order.push_back(old);
+            break;
+        }
+        l.by_msg.remove(&old);
+    }
 }
 
 /// Releases the wording's lock and records the answer on every way out, a dropped future included.
@@ -90,15 +103,7 @@ impl Claim {
             if !l.order.contains(&self.msg) {
                 l.order.push_back(self.msg.clone());
             }
-            while l.order.len() > LEDGER_CAP {
-                let Some(old) = l.order.pop_front() else { break };
-                // A press still posting keeps its slot: forgetting it would let its message id post twice.
-                if matches!(l.by_msg.get(&old), Some(Slot::Posting)) {
-                    l.order.push_back(old);
-                    break;
-                }
-                l.by_msg.remove(&old);
-            }
+            trim(l);
         });
         result
     }

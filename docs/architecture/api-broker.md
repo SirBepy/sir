@@ -981,6 +981,9 @@ Known limits:
 - **The ledger lives in process memory** (256 finished presses, oldest first out). A daemon restart
   forgets it, so a repeated message id is deduped only while the daemon runs; a posted variant is
   also marked sent in the store, which refuses a second post of that wording.
+- **A posted-but-unmarked wording stays refused until the daemon restarts.** Nothing retries the sent
+  mark, and a 5xx or timeout answer (comment maybe posted) is not recorded as posted: its sentence
+  tells Joe to check the ticket and the daemon does not guard a second press.
 - **A failed press is remembered too.** A repeat of the same message id answers the same failure and
   posts nothing; the page makes a new id per press, so a retry is a new press.
 

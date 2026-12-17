@@ -297,25 +297,30 @@ async fn a_comment_the_store_would_not_mark_is_said_and_never_posted_again() {
 #[tokio::test]
 async fn a_task_cut_off_after_the_comment_landed_holds_that_version_back_but_not_a_revision() {
     use super::send::{claim, was_posted};
-    let mut first = claim("cut-1", "d9/lenar").unwrap().ok().expect("claimed");
+    let mut first = claim("cut-1", "d12/lenar").unwrap().ok().expect("claimed");
     first.landed(1);
     drop(first);
-    assert!(was_posted("d9/lenar", 1));
-    assert!(!was_posted("d9/lenar", 2), "a revised wording is a new comment");
+    assert!(was_posted("d12/lenar", 1));
+    assert!(!was_posted("d12/lenar", 2), "a revised wording is a new comment");
     drop(claim("cut-2", "d10/lenar").unwrap().ok().expect("claimed"));
     assert!(!was_posted("d10/lenar", 1), "a press cut off before the comment landed may be pressed again");
 }
 
 #[tokio::test]
 async fn a_press_still_posting_keeps_its_slot_when_the_ledger_is_full() {
-    use super::send::claim;
-    let _held = claim("evict-held", "d11/lenar").unwrap().ok().expect("claimed");
+    use super::send::{trim, Ledger, Slot};
+    // A ledger of its own: the process-wide one is shared with the parallel tests, whose entries this would evict.
+    let mut l = Ledger::default();
+    l.by_msg.insert("held".into(), Slot::Posting);
+    l.order.push_back("held".into());
     for i in 0..300 {
-        let c = claim(&format!("evict-{i}"), &format!("d11/other{i}")).unwrap().ok().expect("claimed");
-        let _ = c.finish(Ok(json!({})));
+        l.by_msg.insert(format!("m{i}"), Slot::Done(Ok(json!({}))));
+        l.order.push_back(format!("m{i}"));
+        trim(&mut l);
     }
-    let again = claim("evict-held", "d11/lenar");
-    assert!(again.is_err() && again.err().unwrap().contains("already on its way"));
+    assert!(matches!(l.by_msg.get("held"), Some(Slot::Posting)), "a press still posting keeps its slot");
+    assert!(l.by_msg.len() <= 258, "the finished ones are still trimmed: {}", l.by_msg.len());
+    assert!(l.by_msg.get("m0").is_none() && l.by_msg.get("m299").is_some());
 }
 
 #[tokio::test]
