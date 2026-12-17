@@ -10,6 +10,7 @@ import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstan
 // asked for its pictures again. Now it reads on open and on exit, asks again about 3 s after a
 // refused read (twice at most), and has a Reload button. Here the host refuses every read first and
 // serves later; the frame and the strip must go from the "Picture unavailable" tile to the picture.
+// (A Reload that joins a background read the link dropped asks again: pinned in the vitest file.)
 
 const PNG = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../src-tauri/icons/128x128.png")).toString("base64");
 const DESKTOP = { width: 1280, height: 900 };

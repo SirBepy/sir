@@ -150,6 +150,11 @@ export function hasFailedLocalImage(fragments: string[], sessionId?: string, pro
 export async function refreshLocalImages(fragments: string[], sessionId?: string, promptId?: string): Promise<boolean> {
   const pending = localImagePaths(fragments).map(async (p) => {
     const key = cacheKey(p, sessionId, promptId);
+    const first = await (inflight.get(key) ?? startRead(p, key, sessionId, false, true));
+    if (first !== "link-lost") return first === "landed";
+    // Joined a background read the link dropped, which says nothing about the picture: ask again
+    // ourselves, as readForCard does, instead of leaving the dead file URL in the frame.
+    if (cache.get(key)) return true;
     return (await (inflight.get(key) ?? startRead(p, key, sessionId, false, true))) === "landed";
   });
   if (!pending.length) return false;

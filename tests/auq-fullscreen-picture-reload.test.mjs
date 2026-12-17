@@ -15,7 +15,7 @@ globalThis.ResizeObserver ??= class {
 };
 
 const { createPreviewFullscreen } = await import("../src/views/sessions/permission-modal/preview-fullscreen.ts");
-const { prefetchLocalImages, clearLocalImageCache } = await import("../src/views/sessions/permission-modal/option-preview-images.ts");
+const { prefetchLocalImages, preloadLocalImage, clearLocalImageCache } = await import("../src/views/sessions/permission-modal/option-preview-images.ts");
 
 const PNG = { mime: "image/png", base64: "QUJD" };
 const img = (name) => `<img src="file:///C:/shots/${name}.png">`;
@@ -191,6 +191,36 @@ describe("fullscreen preview pictures", () => {
     release();
     await vi.advanceTimersByTimeAsync(0);
     expect(frameDoc()).toContain("data:image/png;base64,QUJD");
+  });
+
+  it("Reload that joins a background read the link dropped asks again instead of leaving the file URL", async () => {
+    // One picture only: a second one's slow read would hold Reload's repaint back and hide the bug.
+    const { fs, promptId } = setup({
+      questions: [{ question: "Look?", header: "Look", domain: "ux", options: [{ label: "A", preview: img("a") }] }],
+    });
+    const { LinkError } = await import("../src/shared/link-error.ts");
+    let drop;
+    let serve;
+    const dropped = new Promise((r) => { drop = r; });
+    const served = new Promise((r) => { serve = r; });
+    invokeMock.mockImplementation(async (cmd, args, opts) => {
+      reads.push(args.path);
+      if (opts?.background) { await dropped; throw new LinkError("link down"); }
+      // The card's own re-ask is slow, so Reload's repaint after the dropped read comes first.
+      await served;
+      return PNG;
+    });
+    // The card's background preload of picture A is in flight when the overlay opens.
+    void preloadLocalImage("C:/shots/a.png", "s1", promptId);
+    fs.open(0);
+    await vi.advanceTimersByTimeAsync(0);
+    reloadBtn().click();
+    drop();
+    await vi.advanceTimersByTimeAsync(0);
+    serve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frameDoc()).toContain("data:image/png;base64,QUJD");
+    expect(frameDoc()).not.toContain("file:///");
   });
 
   it("Reload is dimmed when the shown question names no local picture", async () => {
