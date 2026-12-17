@@ -96,7 +96,11 @@ pub fn mark_as_sub(state: &DaemonState, sid: &str, plan: &mut SubPlan) {
             plan.brief.upstream_at_spawn = super::super::git::upstream(&inst.cwd);
         }
     }
+    // The line the sub's Plan card group is, fixed here for good: it rides the stored brief and the
+    // registry row, so a client that may not read the brief (a paired machine) groups the same way.
+    super::super::plan_line::stamp(&mut plan.brief, state.registry.get(sid).and_then(|i| i.name).as_deref(), sid);
     crate::sessions::chat_config::set_subchat(sid, Some(plan.brief.clone()));
+    super::super::plan_line::apply_row(&state.registry, sid, &plan.brief);
     // Joe's message that opened this turn of the main chat is what started the job. With none
     // (the main chat acted on its own), the sub's cards read "Started for: <task>" instead.
     // A sibling was started by what Joe told another sub, not by anything said to the main chat.

@@ -33,6 +33,10 @@ pub struct DoneSub {
     pub kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feature: Option<String>,
+    /// The Plan card line the sub was on (`plan_line`), from its brief: a record of a sub whose
+    /// brief is gone has none and the client falls back to its own heuristics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_line: Option<crate::types::PlanLine>,
 }
 
 /// The project a main chat belongs to, as the folder name Claude files its transcripts under
@@ -84,6 +88,7 @@ fn row(card: CardEntry, config: Option<&ChatConfig>) -> Option<DoneSub> {
     let sub_id = card.sub_id.filter(|s| !s.is_empty())?;
     let brief = config.and_then(|c| c.subchat.as_ref());
     let name = card.sub_name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| sub_id.chars().take(8).collect());
+    let plan_line = brief.map(|b| super::plan_line::of_brief(b, Some(&name), &sub_id));
     Some(DoneSub {
         name,
         finished_at: card.ts,
@@ -94,6 +99,7 @@ fn row(card: CardEntry, config: Option<&ChatConfig>) -> Option<DoneSub> {
         effort: card.effort.filter(|s| !s.is_empty()),
         kind: brief.map(|b| super::kind::of_brief(b).to_string()),
         feature: brief.and_then(|b| b.feature.clone()),
+        plan_line,
         sub_id,
     })
 }
@@ -204,5 +210,30 @@ mod tests {
         let project = Project { main_id: "main", key: String::new(), projects_dir: None, cwd_of: &none };
         let rows = list_in(dir.path(), &project, &configs);
         assert_eq!((rows[0].kind.as_deref(), rows[0].feature.as_deref()), (Some("review"), Some("Merged card")));
+    }
+
+    /// A record carries the line its sub was fixed on, so a client groups Done and History from the
+    /// data: the stored line wins over a rename, an older brief computes one, and a record with no
+    /// brief at all has none (and says nothing on the wire).
+    #[test]
+    fn a_record_carries_the_line_of_its_brief_an_older_brief_computes_one_and_no_brief_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        log(dir.path(), "main", &[finish("fixed", "renamed-later", 10, "Done"), finish("old", "bridge sub 2", 20, "Done"), finish("bare", "x", 30, "Done")]);
+        let stored: SubchatBrief = serde_json::from_value(json!({"parent": "main", "task": "t", "plan_line": {"key": "feature:gemini slice 1", "title": "Gemini Slice 1"}})).unwrap();
+        let older: SubchatBrief = serde_json::from_value(json!({"parent": "main", "task": "t"})).unwrap();
+        let configs = HashMap::from([
+            ("fixed".to_string(), ChatConfig { subchat: Some(stored), ..ChatConfig::default() }),
+            ("old".to_string(), ChatConfig { subchat: Some(older), ..ChatConfig::default() }),
+        ]);
+        let none = |_: &str| None;
+        let project = Project { main_id: "main", key: String::new(), projects_dir: None, cwd_of: &none };
+        let rows = list_in(dir.path(), &project, &configs);
+        let line = |id: &str| rows.iter().find(|r| r.sub_id == id).unwrap().plan_line.clone();
+        assert_eq!(line("fixed").map(|l| l.key), Some("feature:gemini slice 1".to_string()));
+        assert_eq!(line("old").map(|l| l.key), Some("task:bridge".to_string()));
+        assert_eq!(line("bare"), None);
+        let wire = serde_json::to_value(rows.iter().find(|r| r.sub_id == "fixed").unwrap()).unwrap();
+        assert_eq!(wire["plan_line"]["title"], "Gemini Slice 1");
+        assert!(serde_json::to_value(rows.iter().find(|r| r.sub_id == "bare").unwrap()).unwrap().get("plan_line").is_none());
     }
 }

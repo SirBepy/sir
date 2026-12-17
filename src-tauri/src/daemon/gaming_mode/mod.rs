@@ -362,6 +362,8 @@ mod tests {
             subchat_of: None,
             subchat_finished: false,
             subchat_moving: false,
+            plan_line: None,
+            sub_kind: None,
             turning_main: None,
             pinned_to_sidebar: false,
             hidden_at: None,

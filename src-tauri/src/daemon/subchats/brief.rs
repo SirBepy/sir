@@ -200,6 +200,12 @@ pub struct SubchatBrief {
     /// Set on a sub spawned with `continue_from`: whose work it carries on.
     #[serde(default)]
     pub carries_on: Option<CarriedOn>,
+    /// The Plan card line this sub belongs to, decided once when it was spawned
+    /// (`plan_line::stamp`) and never moved after: a verdict that names a todo, a rename or a
+    /// finish leaves it. Absent on a brief stored before lines existed: read it through
+    /// `plan_line::of_brief`.
+    #[serde(default)]
+    pub plan_line: Option<crate::types::PlanLine>,
 }
 
 /// The sub a `continue_from` sub took over from.
@@ -399,6 +405,7 @@ pub fn validate(name: Option<&str>, args: &SubchatArgs, parent: &str) -> Result<
         prompt: None,
         started_by: None,
         carries_on: None,
+        plan_line: None,
     })
 }
 
@@ -444,6 +451,7 @@ pub fn gate_brief(prompt: Option<&str>, parent: &str) -> Result<SubchatBrief, St
         prompt: None,
         started_by: None,
         carries_on: None,
+        plan_line: None,
     })
 }
 

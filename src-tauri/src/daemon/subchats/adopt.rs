@@ -92,6 +92,7 @@ fn placeholder_brief(parent: &str, task: String, head: Option<String>) -> Subcha
         home: None,
         started_by: None,
         carries_on: None,
+        plan_line: None,
     }
 }
 
@@ -153,12 +154,15 @@ pub async fn move_into_main(state: &Arc<DaemonState>, chat_id: &str, main_id: &s
     // with no child yet is one whose turn is still starting.
     let mid_turn = state.registry.get(chat_id).is_some_and(|i| i.busy);
     let live = state.sessions.get(chat_id).map(|s| s.clone());
-    crate::sessions::chat_config::set_subchat(chat_id, Some(placeholder_brief(main_id, task, head)));
+    let mut brief = placeholder_brief(main_id, task, head);
+    super::plan_line::stamp(&mut brief, inst.name.as_deref(), chat_id);
+    crate::sessions::chat_config::set_subchat(chat_id, Some(brief.clone()));
     if mid_turn {
         state.registry.begin_subchat_move(chat_id, main_id);
     } else {
         state.registry.set_subchat_of(chat_id, Some(main_id.to_string()));
     }
+    super::plan_line::apply_row(&state.registry, chat_id, &brief);
     // A pin kept from an earlier stint as a sub (a row saved before leaving the
     // role cleared it) is not the shortcut Joe chose for this one.
     state.registry.set_pinned_to_sidebar(chat_id, false);

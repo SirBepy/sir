@@ -324,6 +324,35 @@ mod merged_tests {
         assert_eq!(remote.machine, Some(MachineRef { id: "mach-b".into(), label: "Mac Mini".into(), online: true }));
     }
 
+    /// The Plan card line of a peer's sub row is the host's data: `MirrorState` and `all_instances`
+    /// hand it on as it came, and `confine_subchat_of` (which only judges the parent link) leaves it.
+    #[test]
+    fn a_mirrored_sub_row_keeps_its_plan_line_and_kind_through_the_mirror_and_all_instances() {
+        use crate::types::PlanLine;
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        state.registry.upsert_interactive("local-1", std::path::Path::new("C:/x"), "proj", "2026-12-17T00:00:00Z");
+        let mut sub = state.registry.get("local-1").unwrap();
+        sub.session_id = "mac-sub".into();
+        sub.subchat_of = Some("mac-main".into());
+        sub.plan_line = Some(PlanLine { key: "feature:gemini slice 1".into(), title: "Gemini Slice 1".into() });
+        sub.sub_kind = Some("build".into());
+        let mut plain = sub.clone();
+        plain.session_id = "mac-plain".into();
+        plain.subchat_of = None;
+        plain.plan_line = None;
+        plain.sub_kind = None;
+        state.mirror.set_instances("mach-b", "Mac Mini", vec![sub, plain]);
+
+        let all = all_instances(&state);
+        let got = all.iter().find(|i| i.session_id == "mac-sub").unwrap();
+        assert_eq!(got.plan_line, Some(PlanLine { key: "feature:gemini slice 1".into(), title: "Gemini Slice 1".into() }));
+        assert_eq!(got.sub_kind.as_deref(), Some("build"));
+        let wire = serde_json::to_value(got).unwrap();
+        assert_eq!(wire["plan_line"]["key"], "feature:gemini slice 1");
+        let plain = serde_json::to_value(all.iter().find(|i| i.session_id == "mac-plain").unwrap()).unwrap();
+        assert!(plain["plan_line"].is_null() && plain["sub_kind"].is_null(), "a chat that is no sub names none");
+    }
+
     #[test]
     fn a_peer_row_and_prompt_claiming_a_local_id_never_surface() {
         let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));

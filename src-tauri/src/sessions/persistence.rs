@@ -345,6 +345,12 @@ pub fn populate_registry(registry: &Registry, sessions: Vec<PersistedInteractive
         if let Some(name) = resolved_name {
             registry.set_name(&s.session_id, name);
         }
+        // The line and kind of a sub's row are a cache of its stored brief, not part of the snapshot:
+        // rebuilt here, after the name is back (a brief stored before lines existed computes its
+        // line from it), so a restart still hands every client the same lines.
+        if s.subchat_of.is_some() {
+            crate::daemon::subchats::plan_line::restore(registry, &s.session_id);
+        }
         added += 1;
     }
     added

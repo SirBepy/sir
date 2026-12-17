@@ -375,6 +375,31 @@ pub struct Instance {
     /// `write_plan` checklist and when the row last changed busy/idle.
     #[serde(default)]
     pub progress: SessionProgress,
+    /// The Plan card line a sub belongs to, fixed when the sub is spawned (see `PlanLine`):
+    /// every client groups its subs by `plan_line.key` from the row, so a client that may not
+    /// read a sub's brief (a paired machine, `get_sub_brief`) draws the same lines as the PC.
+    /// `None` on a row that is not a sub, and on a row from an older daemon.
+    #[serde(default)]
+    #[ts(optional)]
+    pub plan_line: Option<PlanLine>,
+    /// The sub's job kind (`subchats::kind::KINDS`), for its icon, carried on the row for the
+    /// same reason as `plan_line`. `None` on a row that is not a sub or an older daemon's.
+    #[serde(default)]
+    #[ts(optional)]
+    pub sub_kind: Option<String>,
+}
+
+/// The Plan card line one sub belongs to. The daemon decides it once, at spawn
+/// (`daemon::subchats::plan_line`), and stores it on the sub's brief, so it never moves when the
+/// sub's state, name or verdict changes. `key` is lower-case and starts with `feature:` (the main
+/// chat named a feature), `todo:` or `ticket:` (an id in the name), `task:` (a phrase the name
+/// shares with its siblings) or `chat:` (nothing to group by: the sub's own id). `title` is the
+/// line's name as the card shows it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, ts_rs::TS)]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub struct PlanLine {
+    pub key: String,
+    pub title: String,
 }
 
 /// One step of the plan a chat wrote with `write_plan`, as the sidebar ring
@@ -751,6 +776,8 @@ mod tests {
             subchat_of: Some("main-1".into()),
             subchat_finished: true,
             subchat_moving: false,
+            plan_line: None,
+            sub_kind: None,
             turning_main: None,
             pinned_to_sidebar: false,
             hidden_at: None,

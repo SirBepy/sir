@@ -184,7 +184,21 @@ impl Registry {
             if i.subchat_of.is_none() {
                 i.pinned_to_sidebar = false;
                 i.subchat_moving = false;
+                // A line and a kind belong to the sub role: a plain chat draws on none.
+                i.plan_line = None;
+                i.sub_kind = None;
             }
+        }
+    }
+
+    /// Stamps the Plan card line and job kind a sub's row carries (`Instance::plan_line`).
+    /// The stored brief is the source (`daemon::subchats::plan_line`); the row only caches it so
+    /// every list and `instances_changed` frame carries it. No-op if session is unknown.
+    pub fn set_plan_line(&self, session_id: &str, plan_line: Option<crate::types::PlanLine>, sub_kind: Option<String>) {
+        let mut guard = self.inner.lock().unwrap();
+        if let Some(i) = guard.get_mut(session_id) {
+            i.plan_line = plan_line;
+            i.sub_kind = sub_kind;
         }
     }
 

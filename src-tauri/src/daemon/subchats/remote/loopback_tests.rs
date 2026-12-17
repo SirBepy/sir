@@ -60,6 +60,12 @@ async fn rig(pair: Pair, host_has_clone: bool) -> Rig {
     crate::daemon::methods::permission::register_responders(&mut b_router, host.clone());
     // The brief the home's dashboard reads for a sub that runs here.
     crate::daemon::methods::register_sub_view(&mut b_router, host.clone());
+    // The row list a paired machine's link reads into its mirror (`peer_link`).
+    let listed = host.clone();
+    b_router.register("list_instances", move |_params, _ctx| {
+        let host = listed.clone();
+        async move { Ok(serde_json::json!(crate::daemon::machines::all_instances(&host))) }
+    });
     let mut a_router = Router::new();
     super::home::register(&mut a_router, home.clone());
     let (_, a_port, home_serve) = crate::daemon::remote_server::spawn_on(home.clone(), a_dir.path().to_path_buf(), a_router, 0);
@@ -1689,5 +1695,58 @@ async fn a_visiting_subs_finish_while_the_chat_is_put_away_is_drawn_only_after_t
     assert_eq!(super::home::release_held_events(&rig.home, "home-main"), 1);
     until("the finish card", || !finish_cards().is_empty()).await;
     assert_eq!(records::get(&sub).unwrap().state, records::RemoteState::Finished);
+    rig.stop();
+}
+
+/// The Plan card's grouping rides the row: a paired machine's own `list_instances` read of the
+/// host carries each visiting sub's fixed `plan_line` and `sub_kind`, the mirror keeps them through
+/// `all_instances` (which clears nothing but a forged `subchat_of`), and the `instances_changed`
+/// frame the home's clients get has them too. The host still refuses the brief itself to a peer.
+#[tokio::test]
+async fn a_paired_machine_reads_the_hosts_sub_rows_with_their_plan_line_and_the_event_carries_it() {
+    use crate::daemon::machines::client_for;
+    let _data = TempDataDir::new();
+    let rig = rig(pair(), true).await;
+    let mut args = job(false);
+    args.feature = Some("Gemini Slice 1".into());
+    let featured = spawn(&rig, "gemini-s1c1-shim-tools", &args).await["session_id"].as_str().unwrap().to_string();
+    let sibling = spawn(&rig, "gemini-s1h-limits", &args).await["session_id"].as_str().unwrap().to_string();
+    let alone = spawn(&rig, "bridge-sub-3-detector", &job(false)).await["session_id"].as_str().unwrap().to_string();
+
+    // What the home's link reads from the host and puts in its mirror.
+    let peer = rig.home.machines.get().unwrap().peer(&rig.host_id).unwrap();
+    let client = client_for(&rig.home, &peer).await.unwrap();
+    let listed: Vec<crate::types::Instance> = serde_json::from_value(client.call("list_instances", Value::Null).await.unwrap()).unwrap();
+    assert!(listed.iter().any(|i| i.session_id == featured && i.plan_line.is_some()), "the host's list names the line");
+    rig.home.mirror.set_instances(&rig.host_id, "Mac", listed);
+    rig.home.mirror.set_online(&rig.host_id, true);
+
+    let line = |rows: &[crate::types::Instance], id: &str| rows.iter().find(|i| i.session_id == id).unwrap().plan_line.clone();
+    let seen = crate::daemon::machines::all_instances(&rig.home);
+    let expected = crate::types::PlanLine { key: "feature:gemini slice 1".into(), title: "Gemini Slice 1".into() };
+    assert_eq!(line(&seen, &featured), Some(expected.clone()));
+    assert_eq!(line(&seen, &sibling), Some(expected), "two subs of one feature share one line, which the Mac cannot work out itself");
+    assert_eq!(line(&seen, &alone).unwrap().key, "task:bridge");
+    let row = seen.iter().find(|i| i.session_id == featured).unwrap();
+    assert_eq!((row.sub_kind.as_deref(), row.subchat_of.as_deref()), (Some("research"), Some("home-main")));
+    assert!(row.machine.is_some(), "it is the Mac's row, not a local one");
+
+    // The frame the home's clients get on a change.
+    let mut rx = rig.home.notifier.subscribe();
+    crate::daemon::machines::publish_instances_changed(&rig.home);
+    let frame = rx.recv().await.unwrap();
+    let wire = frame["params"]["instances"].as_array().unwrap().iter().find(|i| i["session_id"] == featured.as_str()).unwrap().clone();
+    assert_eq!(wire["plan_line"], serde_json::json!({"key": "feature:gemini slice 1", "title": "Gemini Slice 1"}));
+    assert_eq!(wire["sub_kind"], "research");
+
+    // The brief of a sub the host started itself stays the host's: a paired machine reads null, so
+    // the line above is the only grouping data the machine has for it.
+    let own = uuid::Uuid::new_v4().to_string();
+    rig.host.registry.upsert_interactive(&own, &rig.pair.host, "proj", "2026-12-17T00:00:00Z");
+    rig.host.registry.set_subchat_of(&own, Some("host-main".into()));
+    let brief: crate::daemon::subchats::SubchatBrief = serde_json::from_value(serde_json::json!({"parent": "host-main", "task": "t", "feature": "Secret feature"})).unwrap();
+    crate::sessions::chat_config::set_subchat(&own, Some(brief));
+    let refused = client.call("get_sub_brief", serde_json::json!({"session_id": own})).await.unwrap();
+    assert!(refused["brief"].is_null(), "{refused}");
     rig.stop();
 }
