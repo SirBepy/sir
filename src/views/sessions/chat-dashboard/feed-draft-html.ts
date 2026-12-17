@@ -24,7 +24,7 @@ function forHtml(card: DraftCard): string {
   const ticket = card.ticket ? `<b class="fd-dr-ticket">${escapeHtml(card.ticket)}</b>` : "";
   const person = escapeHtml(card.person);
   const who = ticket && person ? `${ticket}<span class="fd-dr-person">${person}</span>` : ticket || `<span class="fd-dr-person">${person}</span>`;
-  return `<div class="fd-dr-for"><span class="fd-dr-pf" title="${escapeHtml(serviceMarkTitle(card.platform))}">${serviceMarkHtml(card.platform)}</span>`
+  return `<div class="fd-dr-for"><span class="fd-dr-pf" role="img" aria-label="${escapeHtml(serviceMarkTitle(card.platform))}" title="${escapeHtml(serviceMarkTitle(card.platform))}">${serviceMarkHtml(card.platform)}</span>`
     + `<span class="fd-dr-who">${who}</span></div>`;
 }
 
@@ -67,7 +67,7 @@ export function draftBodyHtml(row: FeedRow, card: DraftCard | null, open: boolea
     return head + `<div class="fd-dr-ed" data-draft-id="${escapeHtml(card.draft.id)}" data-recipient="${escapeHtml(card.variant.recipient)}"></div>`;
   }
   // The words are the way in: a click (or Enter) opens the editor where they stand, so the card needs no Open button.
-  return head + `<div class="fd-dr-text" role="button" tabindex="0" title="Edit it here" aria-label="Edit the message">${words}</div>`
+  return head + `<div class="fd-dr-text" role="button" tabindex="0" title="Edit it here">${words}</div>`
     + `<div class="fd-dr-acts">${btn("fd-dr-copy", "ph-copy", "Copy", "Copy it and mark it sent")}</div>`;
 }
 
