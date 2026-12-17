@@ -11,7 +11,7 @@
 //   I1 Visible   every locked-kind event no act of Joe covers is a member of a live Feed card, under every settings map.
 //   I2 Accounted every event placed Feed or History is in the Feed or History; a Hidden one is in neither.
 //   I3 Quiet     a History-placed event never heads a live card unless its topic holds an uncovered needs-Joe member.
-//   I4 Sticky    after Close at t, a topic is live only if a needs-Joe member is newer than t.
+//   I4 Sticky    after Close at t, a topic is live only if a needs-Joe member or an answer is newer than t.
 //   I5 Lifetime  after a day change a seen card with no needs-Joe member is gone from the Feed (History holds it, I2); a seen card
 //                with a needs-Joe member never fades and never leaves by time.
 //
@@ -242,8 +242,9 @@ function violation(steps, settings) {
     }
     // I4
     const tc = closed[card.key];
-    if (tc !== undefined && !card.members.some((m) => byKey.get(m.key).at > tc && NEEDS.has(byKey.get(m.key).kind))) {
-      return `I4 Sticky close: topic ${card.key} was closed at step ${(tc - T0) / 1000} and is live with no needs-Joe member newer than that`;
+    // A newer answer reopens too: a chat's answers share one topic and each replies to a new thing Joe asked (2026-12-17).
+    if (tc !== undefined && !card.members.some((m) => byKey.get(m.key).at > tc && (NEEDS.has(byKey.get(m.key).kind) || byKey.get(m.key).kind === "answer"))) {
+      return `I4 Sticky close: topic ${card.key} was closed at step ${(tc - T0) / 1000} and is live with no needs-Joe member or answer newer than that`;
     }
     // I5
     const waits = card.members.some((m) => NEEDS.has(byKey.get(m.key).kind));

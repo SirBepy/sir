@@ -186,6 +186,20 @@ describe("a cleared card comes back only for a change that needs Joe", () => {
     }
   });
 
+  // 2026-12-17: Joe closed one answer of the chat's own `own:answer` card, then the chat's answer to his NEXT question
+  // (written hours later) went to History and never showed (a locked kind, so it must always reach the Feed).
+  it("brings it back for a new answer: an answer is a reply to something Joe asked, never plain news", () => {
+    const own = { at: T0 };
+    const closed = { dismissed: new Set(), restored: new Set(), gone: { "own:answer": { reason: "dismissed", at: T0 + 100_000 } } };
+    const t = buildTopics([cand("a1", "answer", own), cand("a2", "answer", { at: T0 + 200_000 })], closed);
+    expect(keysOf(t.feed)).toEqual(["own:answer"]);
+    expect(t.feed[0].members.map((m) => m.key)).toEqual(["a2"]);
+    // An answer written BEFORE the clear stays dealt with, and a sub's later answer returns its own card the same way.
+    expect(buildTopics([cand("a0", "answer", { at: T0 + 50_000 })], closed).feed).toEqual([]);
+    const s = buildTopics([cand("old", "answer", { writer: sub("s1"), at: T0 }), later("answer")], cleared());
+    expect(keysOf(s.feed)).toEqual(["sub:s1"]);
+  });
+
   it("shows only what came after the clear: the news Joe already dealt with does not return with it", () => {
     const t = buildTopics([cand("old", "blocker", old), later("blocker")], cleared());
     expect(t.feed[0].members.map((m) => m.key)).toEqual(["blocker-later"]);

@@ -10,8 +10,8 @@
 // What this layer adds, per topic:
 //   merge      new info is one more member of the same card; the key never changes.
 //   gone       Joe cleared the card (`gone` mark). It stays gone until a LATER change needs him:
-//              a question, a blocker, a draft ready, an only-you-can-do. Plain news does not
-//              bring it back. A hand-off still being checked cannot be gone.
+//              a question, a blocker, a draft ready, an only-you-can-do, or a new answer (a reply to
+//              something he asked). Plain news does not bring it back. A hand-off still being checked cannot be gone.
 //   mute       the Feed hides a muted topic's plain news; questions and blockers still come
 //              through. Muting never touches sounds or push (Joe, 2026-12-11).
 //   pin        pinned cards sort first, in both lists.
@@ -20,7 +20,7 @@
 
 import type { FeedCandidate, FeedKind, FeedMarks, FeedRow, FeedTone, FeedWriter } from "./feed-model";
 import { NO_MARKS, splitFeed } from "./feed-model";
-import { classify, needsJoeKind, type FeedClassSource } from "./feed-contract";
+import { classify, needsJoeKind, reopensClosedCard, type FeedClassSource } from "./feed-contract";
 import { allTicked, CLEAR_WORDS, cardSteps, type CardStep } from "./topic-clearing";
 import { topicKindOf, type TopicKind } from "./topic-kind";
 import { legacyTopicKeyOf, legacyTopicKeyOfRowKey, topicKeyOf, type TopicCandidate } from "./topic-keys";
@@ -244,10 +244,10 @@ export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks 
 
     // A hand-off still being checked cannot be cleared, so a `gone` mark does not hold it.
     if (gone && !members.some((m) => m.live)) {
-      // Only a later change that needs Joe brings the card back; what came before it was dealt with.
+      // Only a later change that needs Joe, or a later answer, brings the card back; what came before it was dealt with.
       members = members.filter((m) => {
         const g = own ?? aliasGone(marks, key, m);
-        return !g || ((m.at > (Number(g.at) || 0)) && asksJoe(m));
+        return !g || ((m.at > (Number(g.at) || 0)) && reopensClosedCard(classify(m)));
       });
     }
     // A checklist with every step ticked is done: it leaves the Feed the way an answered card does. A hand-off still being checked has none.

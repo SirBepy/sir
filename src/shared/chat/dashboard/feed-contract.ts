@@ -120,7 +120,13 @@ export function applyPlacement<C extends FeedCandidate & { asks?: boolean }>(can
 }
 
 /** Locked kinds that wait for an act of Joe's: a row of one brings a closed topic back and its card never fades. An answer and a
- *  reminder are locked to the Feed too (no setting hides them) but only inform him: once he has read one it fades and clears,
- *  and a new one never reopens a card he closed (Joe, 2026-12-16: a card he cleared stays cleared unless the update needs him). */
+ *  reminder are locked to the Feed too (no setting hides them) but only inform him: once he has read one it fades and clears
+ *  (Joe, 2026-12-16: a card he cleared stays cleared unless the update needs him). */
 const WAITS_ON_JOE: ReadonlySet<FeedKind> = new Set<FeedKind>(["question", "do_this", "draft", "problem", "release_failed", "app_problem"]);
 export const needsJoeKind = (kind: FeedKind): boolean => WAITS_ON_JOE.has(kind);
+
+/** Kinds whose NEWER row reopens a topic Joe closed: what waits on him, and an answer. A chat's answers share one topic
+ *  (`own:answer`, topic-keys.ts), so closing one answer must never hide every answer after it: the next one replies to a
+ *  new thing Joe asked, and a locked kind always reaches the Feed (Joe, 2026-12-17: the answer to his "are we 100% sure?"
+ *  went to History because he had closed an earlier answer the day before). A report or a note stays plain news. */
+export const reopensClosedCard = (kind: FeedKind): boolean => kind === "answer" || WAITS_ON_JOE.has(kind);

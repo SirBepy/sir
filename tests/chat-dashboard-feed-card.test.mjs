@@ -354,20 +354,19 @@ describe("Feed card", () => {
     expect(db.marks.at(-1)).toEqual({ keys: ["a1"], state: "restored" });
   });
 
-  it("keeps a closed card closed: Close marks the topic gone, so a plain update never opens it again", async () => {
+  it("keeps a closed card closed: Close marks the topic gone, so the answer Joe closed never comes back, but a NEW answer does", async () => {
     const { pane, r } = mountPane();
     threeRows(r);
     await drawn(pane);
     row(pane, "a1").querySelector(".fd-x").click();
     await vi.waitFor(() => expect(row(pane, "a1")).toBeNull(), { timeout: 3000 });
     expect(db.goneCalls).toEqual([{ keys: ["own:answer"], reason: "dismissed" }]);
-    // A newer answer of the same topic is plain news: the card stays closed, and the card count stays where it was.
+    // A newer answer is a reply to something Joe asked after the Close (2026-12-17: it went to History and he never saw it).
     await new Promise((done) => setTimeout(done, 5));
     feed(r, [toolUseEvent(SEND, { kind: "answer", verdict: "One more answer", text: "Later." }, "a2", Date.now() + 5000), ok("a2")]);
-    await new Promise((done) => setTimeout(done, 120));
-    expect(row(pane, "a2")).toBeNull();
+    await vi.waitFor(() => expect(row(pane, "a2")).not.toBeNull(), { timeout: 3000 });
     expect(row(pane, "a1")).toBeNull();
-    expect(rows(pane).map((el) => el.dataset.fdKey).sort()).toEqual(["b1", "d1"]);
+    expect(rows(pane).map((el) => el.dataset.fdKey).sort()).toEqual(["a2", "b1", "d1"]);
   });
 
   it("opens a closed card again only for an update that needs Joe", async () => {
