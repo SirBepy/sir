@@ -186,6 +186,9 @@ pub(crate) fn write_draft_in(
     // A target alone says where it goes: the platform follows from its service.
     let given_platform = match (s("platform"), &ticket) {
         (p, Some(t)) if p.trim().is_empty() => t.service.platform().to_string(),
+        (p, Some(t)) if !p.trim().eq_ignore_ascii_case(t.service.platform()) => {
+            return Err(format!("platform \"{p}\" does not match target.service {}: a ticket comment is posted on its own service", t.service.platform()));
+        }
         (p, _) => p,
     };
     let client = vault
@@ -756,6 +759,16 @@ mod tests {
         assert!(write(json!({"service": "shortcut", "key": ""})).unwrap_err().contains("target.key"));
         assert!(write(json!({"service": "shortcut", "key": "abc"})).unwrap_err().contains("story number"));
         assert!(list_at_path(root.path()).is_empty(), "a refused write must not land");
+    }
+
+    #[test]
+    fn a_platform_that_disagrees_with_the_target_refuses_the_write() {
+        let root = tempfile::tempdir().unwrap();
+        let state = registered();
+        let args = |platform: &str| json!({"topic": "t", "recipient": "x", "body": "hi", "platform": platform, "target": {"service": "shortcut", "key": "sc-1"}});
+        let err = write_draft_at(Some(root.path()), &state, "s1", "add", &args("Slack")).unwrap_err();
+        assert!(err.contains("does not match"), "{err}");
+        write_draft_at(Some(root.path()), &state, "s1", "add", &args("shortcut")).unwrap();
     }
 
     #[test]
