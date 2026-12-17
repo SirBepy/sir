@@ -1,13 +1,16 @@
 // Drives `agy acp` by hand for the harness-adapter spike (the Gemini plan's first round).
 // Usage: node scripts/acp-probe/acp-probe.mjs <scenario.json>
 // Scenario keys: cwd, env (extra env), unsetEnv (names removed from the env), args (extra agy args),
-// agy (binary), out (jsonl path), steps[]. Every wire message is appended to <out> so the facts in
+// agy (binary), out (jsonl path), preArgs (agy flags BEFORE the acp word, e.g. --settings), sessionFile, steps[]. Every wire message is appended to <out> so the facts in
 // docs/architecture/harness-adapter.md can be re-checked.
 // Step kinds: {"initialize":{...}} {"authenticate":{methodId}} {"new":{mcp:[names],meta:{...}}}
 // {"load":{sessionId,mcp}} {"call":{method,params,withSession}} {"setConfig":{configId,value}}
-// {"setMode":{modeId}} {"prompt":"text","permission":"allow|reject|cancel","timeoutMs":n} {"wait":ms} {"kill":true}
+// {"setMode":{modeId}} {"prompt":"text","permission":"allow|reject|cancel","timeoutMs":n,"killAfterMs":n} {"wait":ms} {"kill":true}
+// {"resume":{sessionId?,mcp,meta}} (session/resume; sessionId defaults to the one saved in scenario.sessionFile)
+// Extras (round S1-0): "mcp" entries may be {name,env:{K:V}} objects to prove env reaches the MCP child;
+// "sessionFile" persists the session id across probe runs; a prompt's "killAfterMs" kills agy mid-turn.
 import { spawn } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +28,7 @@ const log = (dir, msg) => appendFileSync(out, JSON.stringify({ t: Date.now(), di
 const METERED = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_APPLICATION_CREDENTIALS", "AGY_ACP_CCPA_PROJECT", "AGY_ACP_ENABLE_OAUTH"];
 const env = { ...process.env, ...(scenario.env ?? {}) };
 for (const k of [...METERED, ...(scenario.unsetEnv ?? [])]) delete env[k];
-const child = spawn(scenario.agy ?? "agy", ["acp", ...(scenario.args ?? [])], {
+const child = spawn(scenario.agy ?? "agy", [...(scenario.preArgs ?? []), "acp", ...(scenario.args ?? [])], {
   cwd,
   env,
   stdio: ["pipe", "pipe", "pipe"],
@@ -90,9 +93,18 @@ function serverRequest(msg) {
   }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const mcpEntry = (name) => ({ name, command: process.execPath, args: [resolve(here, "probe-mcp.mjs")], env: [] });
+// An entry is a bare name or {name, env:{K:V}}; env travels as ACP's [{name,value}] list.
+const mcpEntry = (e) => {
+  const name = typeof e === "string" ? e : e.name;
+  const env = typeof e === "string" ? [] : Object.entries(e.env ?? {}).map(([k, v]) => ({ name: k, value: String(v) }));
+  return { name, command: process.execPath, args: [resolve(here, "probe-mcp.mjs")], env };
+};
 
 let sessionId = scenario.sessionId;
+if (!sessionId && scenario.sessionFile && existsSync(resolve(dirname(scenarioPath), scenario.sessionFile))) {
+  sessionId = readFileSync(resolve(dirname(scenarioPath), scenario.sessionFile), "utf8").trim();
+}
+const saveSession = () => { if (scenario.sessionFile && sessionId) writeFileSync(resolve(dirname(scenarioPath), scenario.sessionFile), sessionId); };
 for (const step of scenario.steps) {
   if (step.initialize) {
     const r = await request("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "conductor-probe", version: "0" }, ...step.initialize });
@@ -104,6 +116,7 @@ for (const step of scenario.steps) {
     const mcpServers = (step.new.mcp ?? []).map(mcpEntry);
     const r = await request("session/new", { cwd, mcpServers, ...(step.new.meta ? { _meta: step.new.meta } : {}) });
     sessionId = r.result?.sessionId ?? sessionId;
+    saveSession();
     console.log("session/new ->", JSON.stringify(r).slice(0, 3000));
   } else if (step.call) {
     const r = await request(step.call.method, { ...(step.call.withSession ? { sessionId } : {}), ...(step.call.params ?? {}) });
@@ -113,6 +126,11 @@ for (const step of scenario.steps) {
     sessionId = step.load.sessionId ?? sessionId;
     const r = await request("session/load", { sessionId, cwd, mcpServers });
     console.log("session/load ->", JSON.stringify(r).slice(0, 1500));
+  } else if (step.resume) {
+    const mcpServers = (step.resume.mcp ?? []).map(mcpEntry);
+    sessionId = step.resume.sessionId ?? sessionId;
+    const r = await request("session/resume", { sessionId, cwd, mcpServers, ...(step.resume.meta ? { _meta: step.resume.meta } : {}) });
+    console.log("session/resume ->", JSON.stringify(r).slice(0, 2500));
   } else if (step.setConfig) {
     const r = await request("session/set_config_option", { sessionId, ...step.setConfig });
     console.log("set_config_option ->", JSON.stringify(r).slice(0, 1500));
@@ -123,6 +141,8 @@ for (const step of scenario.steps) {
     permissionPolicy = step.permission ?? "allow";
     updates.length = 0;
     const timer = setTimeout(() => { send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } }); }, step.timeoutMs ?? 180000);
+    // killAfterMs simulates the daemon dying mid-turn: the pending prompt never answers, so the run ends there.
+    if (step.killAfterMs) setTimeout(() => { expectExit = true; child.kill(); }, step.killAfterMs);
     const r = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: step.prompt }] }, (step.timeoutMs ?? 180000) + 60000);
     clearTimeout(timer);
     console.log("session/prompt ->", JSON.stringify(r).slice(0, 1500));
