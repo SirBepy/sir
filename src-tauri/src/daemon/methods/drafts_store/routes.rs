@@ -77,10 +77,11 @@ pub fn register_drafts_store(router: &mut Router, state: Arc<DaemonState>) {
                     recipient: String,
                     version: u32,
                     client_msg_id: String,
+                    ticket: String,
                 }
                 let p: P = serde_json::from_value(params.unwrap_or(Value::Null))
                     .map_err(|e| RpcError::invalid_params(e.to_string()))?;
-                let p = super::send::SendParams { session_id: p.session_id, id: p.id, recipient: p.recipient, version: p.version, client_msg_id: p.client_msg_id };
+                let p = super::send::SendParams { session_id: p.session_id, id: p.id, recipient: p.recipient, version: p.version, client_msg_id: p.client_msg_id, ticket: p.ticket };
                 super::send::send_message_draft_in(None, &state, &ctx.transport, p).await.map_err(RpcError::internal)
             }
         });

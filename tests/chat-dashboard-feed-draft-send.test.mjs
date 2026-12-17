@@ -40,7 +40,7 @@ const sends = () => calls.filter((c) => c.cmd === "send_message_draft");
 
 beforeEach(() => {
   vi.useFakeTimers();
-  document.body.innerHTML = "";
+  document.body.innerHTML = `<div id="toastStack"></div>`;
   calls.length = 0;
   answer = () => Promise.resolve({ ok: true, sent: true });
   resetTransportForTests();
@@ -77,7 +77,7 @@ describe("draft card Send", () => {
     await vi.advanceTimersByTimeAsync(SEND_HOLD_MS + 300);
     expect(sends()).toHaveLength(1);
     const a = sends()[0].args;
-    expect(a).toMatchObject({ sessionId: "s1", id: "d1", recipient: "Lenar", version: 1 });
+    expect(a).toMatchObject({ sessionId: "s1", id: "d1", recipient: "Lenar", version: 1, ticket: "sc-1234" });
     expect(a.clientMsgId).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
     // The wording is the daemon's to read: the page never sends it.
     expect(JSON.stringify(a)).not.toContain("Fixed.");
@@ -122,6 +122,29 @@ describe("draft card Send", () => {
     draw();
     await vi.advanceTimersByTimeAsync(SEND_HOLD_MS + 300);
     expect(sends()).toHaveLength(0);
+  });
+
+  it("a hold whose card left the list, or whose ticket changed, is cancelled instead of firing unseen", async () => {
+    drafts.send(KEY);
+    list.innerHTML = "";
+    drafts.sync(list);
+    await vi.advanceTimersByTimeAsync(SEND_HOLD_MS + 300);
+    expect(sends()).toHaveLength(0);
+
+    draw();
+    drafts.send(KEY);
+    stored = draftOf({ target: { service: "shortcut", key: "sc-9999", id: "9999" } });
+    draw();
+    await vi.advanceTimersByTimeAsync(SEND_HOLD_MS + 300);
+    expect(sends()).toHaveLength(0);
+  });
+
+  it("an answer that says the sent mark was not stored tells Joe not to send it again", async () => {
+    answer = () => Promise.resolve({ ok: true, sent: true, marked: false });
+    drafts.send(KEY);
+    await vi.advanceTimersByTimeAsync(SEND_HOLD_MS + 300);
+    expect(sends()).toHaveLength(1);
+    expect(document.getElementById("toastStack")?.textContent ?? "").toContain("Do not send it again");
   });
 
   it("the chat leaving during the hold sends nothing", async () => {

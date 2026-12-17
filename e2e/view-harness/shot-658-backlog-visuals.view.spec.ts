@@ -46,6 +46,7 @@ import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { capture, mountSessionsList, mountView, sessionInstance } from "./harness";
 import type { Question } from "../../src/views/sessions/permission-modal/types";
+// Reviewed 2026-12-17 (http-transport.ts forwards the draft Send's ticket key): nothing this spec asserts changed, and it passes.
 
 // Renders the two remaining changes from the 2026-08-16 backlog
 // run (646 card header, 632 takeover alert) so they can be

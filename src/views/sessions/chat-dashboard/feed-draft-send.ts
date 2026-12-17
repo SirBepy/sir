@@ -30,6 +30,8 @@ interface Hold {
   recipient: string;
   /** The version Joe saw when he pressed: a different current version is a different wording and cancels the hold. */
   version: number;
+  /** The ticket key the card showed: the daemon refuses to post if the draft's target is another one by then. */
+  ticket: string;
   /** One per press, so a repeated call for the same press posts once (the daemon dedupes on it). */
   msgId: string;
   deadline: number;
@@ -64,7 +66,7 @@ export class DraftSends {
     const sid = this.host.sessionId();
     if (!card?.canSend || !sid) return;
     const hold: Hold = {
-      sid, draftId: card.draft.id, recipient: card.variant.recipient, version: card.version,
+      sid, draftId: card.draft.id, recipient: card.variant.recipient, version: card.version, ticket: card.ticket,
       msgId: newMsgId(), deadline: Date.now() + SEND_HOLD_MS, phase: "hold", timer: null,
     };
     hold.timer = setInterval(() => this.onTick(itemKey), TICK_MS);
@@ -82,7 +84,9 @@ export class DraftSends {
       }
       const card = this.host.card(key);
       const item = this.itemOf(key);
-      if (!card || card.sent || card.version !== hold.version) this.cancel(key, "Send cancelled: the draft changed.");
+      if (!card || card.sent || card.version !== hold.version || card.ticket !== hold.ticket) this.cancel(key, "Send cancelled: the draft changed.");
+      // A hold with no Undo on screen (the card left the list under it) must not fire unseen.
+      else if (list && !item) this.cancel(key, "Send cancelled: the card is no longer on screen.");
       else if (item?.querySelector(".fd-dr-ed")) this.cancel(key, "Send cancelled: the draft is open for editing.");
       else this.paint(key, hold);
     }
@@ -175,8 +179,9 @@ export class DraftSends {
     if (hold.timer) clearInterval(hold.timer);
     hold.timer = null;
     this.paint(key, hold);
+    let answer: { marked?: boolean } | null = null;
     try {
-      await invoke("send_message_draft", { sessionId: hold.sid, id: hold.draftId, recipient: hold.recipient, version: hold.version, clientMsgId: hold.msgId });
+      answer = await invoke<{ marked?: boolean } | null>("send_message_draft", { sessionId: hold.sid, id: hold.draftId, recipient: hold.recipient, version: hold.version, ticket: hold.ticket, clientMsgId: hold.msgId });
     } catch (err) {
       // The daemon's sentence says whether anything went out; the draft stays unsent either way until the store says otherwise.
       console.error("[feed-draft-send] send_message_draft failed", err);
@@ -189,7 +194,8 @@ export class DraftSends {
     // dropped meanwhile is left alone, the object itself lives on.
     if (this.holds.get(key) !== hold) return;
     this.holds.delete(key);
-    showToast("Sent.");
+    // The comment is on the ticket but the store would not take the sent mark: the daemon refuses a second post of it.
+    showToast(answer?.marked === false ? "Sent, but the draft could not be marked sent. Do not send it again." : "Sent.");
     this.host.changed();
   }
 }

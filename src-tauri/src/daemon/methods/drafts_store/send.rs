@@ -44,6 +44,9 @@ struct Ledger {
     order: VecDeque<String>,
     /// `draft id / variant`: one post at a time per wording, whatever the message ids say.
     busy: HashSet<String>,
+    /// Wordings that were posted but could not be marked sent in the store: another press would post them
+    /// twice, so the claim refuses them until the daemon restarts.
+    posted: HashSet<String>,
 }
 
 /// Memory only. A daemon restart forgets it, which is why a posted variant is also marked sent in the store.
@@ -67,13 +70,27 @@ impl Claim {
         with_ledger(|l| {
             l.busy.remove(&self.wording);
             l.by_msg.insert(self.msg.clone(), Slot::Done(result.clone()));
+            if !l.order.contains(&self.msg) {
+                l.order.push_back(self.msg.clone());
+            }
             while l.order.len() > LEDGER_CAP {
-                if let Some(old) = l.order.pop_front() {
-                    l.by_msg.remove(&old);
+                let Some(old) = l.order.pop_front() else { break };
+                // A press still posting keeps its slot: forgetting it would let its message id post twice.
+                if matches!(l.by_msg.get(&old), Some(Slot::Posting)) {
+                    l.order.push_back(old);
+                    break;
                 }
+                l.by_msg.remove(&old);
             }
         });
         result
+    }
+
+    /// The comment is on the ticket but the store would not take the sent mark.
+    pub(super) fn note_unmarked(&self) {
+        with_ledger(|l| {
+            l.posted.insert(self.wording.clone());
+        });
     }
 }
 
@@ -100,6 +117,7 @@ pub(super) fn claim(msg: &str, wording: &str) -> Result<Result<Claim, Result<Val
         Some(Slot::Done(r)) => Ok(Err(r.clone())),
         Some(Slot::Posting) => Err("this send is already on its way".to_string()),
         None if l.busy.contains(wording) => Err("this wording is already being sent".to_string()),
+        None if l.posted.contains(wording) => Err("this wording was already posted but could not be marked sent: mark it sent by hand, do not send it again".to_string()),
         None => {
             l.busy.insert(wording.to_string());
             l.by_msg.insert(msg.to_string(), Slot::Posting);
@@ -115,6 +133,22 @@ pub(super) struct SendParams {
     pub recipient: String,
     pub version: u32,
     pub client_msg_id: String,
+    /// The ticket key the card showed when Joe pressed (`sc-56117`): a draft whose target changed under the hold
+    /// is not posted on the new ticket.
+    pub ticket: String,
+}
+
+/// The wording a press names, read fresh from the store.
+fn read_wording(root: Option<&Path>, project_id: &str, id: &str, recipient: &str) -> Result<(store::MessageDraft, store::DraftVariant), String> {
+    let full = resolve_id(root, project_id, id)?;
+    let draft = list_for(root, project_id).into_iter().find(|d| d.id == full).ok_or_else(|| format!("no such draft: {id}"))?;
+    let wanted = recipient.trim().to_lowercase();
+    let variant = match (wanted.is_empty(), draft.variants.as_slice()) {
+        (true, [only]) => only.clone(),
+        (true, _) => return Err("recipient is required: this draft has more than one wording".to_string()),
+        (false, vs) => vs.iter().find(|v| v.recipient.trim().to_lowercase() == wanted).cloned().ok_or_else(|| format!("no wording for {recipient}"))?,
+    };
+    Ok((draft, variant))
 }
 
 fn broker_service(s: DraftService) -> Service {
@@ -186,19 +220,18 @@ pub(super) async fn send_message_draft_in(
         return Err("the send needs its own message id".to_string());
     }
     let project_id = draft_project(root, state, &p.session_id, &p.id)?;
-    let full = resolve_id(root, &project_id, &p.id)?;
-    let draft = list_for(root, &project_id).into_iter().find(|d| d.id == full).ok_or_else(|| format!("no such draft: {}", p.id))?;
-    let wanted = p.recipient.trim().to_lowercase();
-    let variant = match (wanted.is_empty(), draft.variants.as_slice()) {
-        (true, [only]) => only,
-        (true, _) => return Err("recipient is required: this draft has more than one wording".to_string()),
-        (false, vs) => vs.iter().find(|v| v.recipient.trim().to_lowercase() == wanted).ok_or_else(|| format!("no wording for {}", p.recipient))?,
-    };
-    let wording = format!("{}/{}", draft.id, variant.recipient.trim().to_lowercase());
+    let (named, named_variant) = read_wording(root, &project_id, &p.id, &p.recipient)?;
+    let wording = format!("{}/{}", named.id, named_variant.recipient.trim().to_lowercase());
     // The ledger comes first so a repeated message id answers what the first one did, even after the draft is marked sent.
     let claim = match claim(&p.client_msg_id, &wording)? {
         Ok(c) => c,
         Err(first) => return first,
+    };
+    // Read again under the claim: a press that finished between the first read and the claim has marked the
+    // wording sent by now, and the first read still says it is not.
+    let (draft, variant) = match read_wording(root, &project_id, &p.id, &p.recipient) {
+        Ok(found) => found,
+        Err(e) => return claim.finish(Err(e)),
     };
     if variant.sent {
         return claim.finish(Err("this wording is already marked sent. Nothing was sent.".to_string()));
@@ -210,9 +243,13 @@ pub(super) async fn send_message_draft_in(
     let Some(body) = variant.versions.iter().find(|v| v.n == p.version).map(|v| v.body.clone()).filter(|b| !b.trim().is_empty()) else {
         return claim.finish(Err("there is nothing to send. Nothing was sent.".to_string()));
     };
-    let Some(target) = target_of(&draft, variant) else {
+    let Some(target) = target_of(&draft, &variant) else {
         return claim.finish(Err("this draft has no ticket to post on. Nothing was sent: copy it instead.".to_string()));
     };
+    // The ticket Joe saw on the card is the one that gets the comment.
+    if !target.key.trim().eq_ignore_ascii_case(p.ticket.trim()) {
+        return claim.finish(Err("the ticket on the draft changed after you opened it. Nothing was sent, look at it again.".to_string()));
+    }
     let (method, path, request_body) = match comment_call(&target, &body) {
         Ok(c) => c,
         Err(e) => return claim.finish(Err(e)),
@@ -224,30 +261,42 @@ pub(super) async fn send_message_draft_in(
     // A session of its own for the audit line; the bound set is the one service this comment goes to.
     let claims = SessionClaims::new(&format!("draft-send:{}", p.session_id), Role::Chat, vec![broker_service(target.service)]);
     let req = claims.request(match target.service { DraftService::Shortcut => "shortcut", DraftService::Linear => "linear" }, method, &path, request_body).approved_by_click();
-    // Spawned: the engine writes its audit line after the request, so a dropped future must not cut it short.
-    let result = match tokio::spawn(async move { engine.call(req).await }).await {
-        Ok(Ok(r)) => answered(target.service, &r).and_then(|_| {
-            if target.service == DraftService::Linear && !linear_accepted(&r) {
-                Err("Linear refused the comment. Nothing was sent.".to_string())
-            } else {
-                Ok(())
+    // The post, the sent mark and the ledger entry are one spawned task: a caller that goes away mid-post (a phone
+    // that lost its link) must not leave a comment on the ticket with the wording still unsent and forgotten.
+    let state = state.clone();
+    let root = root.map(Path::to_path_buf);
+    let service = target.service;
+    let task = tokio::spawn(async move {
+        let result = match engine.call(req).await {
+            Ok(r) => answered(service, &r).and_then(|_| {
+                if service == DraftService::Linear && !linear_accepted(&r) {
+                    Err("Linear refused the comment. Nothing was sent.".to_string())
+                } else {
+                    Ok(())
+                }
+            }),
+            Err(e) => Err(refused(service, &e)),
+        };
+        if let Err(e) = result {
+            return claim.finish(Err(e));
+        }
+        // Posted. A failure to mark it is said but never turned into "not sent": the comment is on the ticket.
+        let marked = match &root {
+            Some(r) => store::mark_variant_sent_at(&store::draft_path(r, &project_id), &draft.id, &variant.recipient),
+            None => store::mark_variant_sent(&project_id, &draft.id, &variant.recipient),
+        };
+        publish_changed(&state, &project_id);
+        let answer = match marked {
+            Ok(updated) => json!({"ok": true, "sent": true, "draft": updated}),
+            Err(_) => {
+                claim.note_unmarked();
+                json!({"ok": true, "sent": true, "marked": false})
             }
-        }),
-        Ok(Err(e)) => Err(refused(target.service, &e)),
-        Err(_) => Err(format!("{} gave no answer. The comment may have been posted: check the ticket before sending again.", target.service.platform())),
-    };
-    if let Err(e) = result {
-        return claim.finish(Err(e));
+        };
+        claim.finish(Ok(answer))
+    });
+    match task.await {
+        Ok(answer) => answer,
+        Err(_) => Err(format!("{} gave no answer. The comment may have been posted: check the ticket before sending again.", service.platform())),
     }
-    // Posted. A failure to mark it is said but never turned into "not sent": the comment is on the ticket.
-    let marked = match root {
-        Some(r) => store::mark_variant_sent_at(&store::draft_path(r, &project_id), &draft.id, &variant.recipient),
-        None => store::mark_variant_sent(&project_id, &draft.id, &variant.recipient),
-    };
-    publish_changed(state, &project_id);
-    let answer = match marked {
-        Ok(updated) => json!({"ok": true, "sent": true, "draft": updated}),
-        Err(_) => json!({"ok": true, "sent": true, "marked": false}),
-    };
-    claim.finish(Ok(answer))
 }

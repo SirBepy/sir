@@ -170,7 +170,7 @@ test.describe("Feed draft card on a desktop", () => {
     await page.clock.runFor(20_500);
     await expect.poll(async () => (await writes(page, "send_message_draft")).length).toBe(1);
     const sent = (await writes(page, "send_message_draft"))[0]!;
-    expect(sent).toMatchObject({ sessionId: SESSION.session_id, id: "d1", recipient: "Lenar Rakhmatulin", version: 3 });
+    expect(sent).toMatchObject({ sessionId: SESSION.session_id, id: "d1", recipient: "Lenar Rakhmatulin", version: 3, ticket: "sc-1234" });
     expect(String(sent.clientMsgId)).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
     // The page sends ids and a version, never the wording: the daemon reads that from the store.
     expect(JSON.stringify(sent)).not.toContain("Fixed in");
@@ -603,7 +603,7 @@ test.describe("Feed draft card Send on a phone", () => {
     await page.clock.runFor(30_500);
     // The phone reaches the daemon over the rpc route, not the desktop's invoke bridge.
     await expect.poll(() => posts.filter((p) => p.method === "send_message_draft").length).toBe(1);
-    expect(posts.find((p) => p.method === "send_message_draft")!.params).toMatchObject({ session_id: "main", id: "d1", recipient: "Lenar Rakhmatulin", version: 3, client_msg_id: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
+    expect(posts.find((p) => p.method === "send_message_draft")!.params).toMatchObject({ session_id: "main", id: "d1", recipient: "Lenar Rakhmatulin", version: 3, ticket: "sc-1234", client_msg_id: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
   });
 });
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

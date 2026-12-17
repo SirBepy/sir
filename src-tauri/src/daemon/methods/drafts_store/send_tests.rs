@@ -18,6 +18,8 @@ struct Rig {
     server: mockito::ServerGuard,
     state: Arc<DaemonState>,
     root: tempfile::TempDir,
+    /// The ticket key the card shows, which a press names.
+    ticket: String,
     _dir: tempfile::TempDir,
     _env: crate::daemon::subchats::TempDataDir,
 }
@@ -29,7 +31,7 @@ async fn rig(secrets: &[(&str, &str)]) -> Rig {
     let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
     state.registry.upsert_interactive("s1", std::path::Path::new("."), "proj-1", "2026-12-17T00:00:00Z");
     state.install_broker_engine(Arc::new(engine_against(&server.url(), dir.path(), secrets)));
-    Rig { server, state, root: tempfile::tempdir().unwrap(), _dir: dir, _env: env }
+    Rig { server, state, root: tempfile::tempdir().unwrap(), ticket: "sc-56117".into(), _dir: dir, _env: env }
 }
 
 impl Rig {
@@ -39,7 +41,7 @@ impl Rig {
     }
 
     fn params(&self, id: &str, recipient: &str, version: u32, msg: &str) -> SendParams {
-        SendParams { session_id: "s1".into(), id: id.into(), recipient: recipient.into(), version, client_msg_id: msg.into() }
+        SendParams { session_id: "s1".into(), id: id.into(), recipient: recipient.into(), version, client_msg_id: msg.into(), ticket: self.ticket.clone() }
     }
 
     async fn send(&self, id: &str, recipient: &str, version: u32, msg: &str) -> Result<Value, String> {
@@ -82,6 +84,7 @@ async fn a_click_posts_the_shown_wording_as_a_story_comment_and_marks_it_sent() 
 #[tokio::test]
 async fn a_click_posts_a_linear_comment_through_commentcreate() {
     let mut r = rig(&[("LINEAR_API_KEY", LIN)]).await;
+    r.ticket = "REV-7345".into();
     let id = r.write(json!({"topic": "reply", "recipient": "Tajana", "body": "Looks right.", "target": {"service": "linear", "key": "REV-7345"}}));
     let post = r
         .server
@@ -228,6 +231,53 @@ async fn a_draft_stored_before_targets_existed_posts_where_its_card_says() {
     let d = &r.stored()[0];
     assert!(d.variants[0].sent && d.variants[0].target.is_none(), "the target was read, never written");
     assert_eq!((d.variants[0].versions.len(), d.brief.as_str()), (2, "why"));
+}
+
+#[tokio::test]
+async fn a_ticket_that_is_not_the_one_the_card_showed_is_not_posted() {
+    let mut r = rig(&[("SHORTCUT_API_TOKEN", SC)]).await;
+    let id = r.write(shortcut_draft());
+    r.ticket = "sc-99999".into();
+    let none = r.server.mock("POST", mockito::Matcher::Any).expect(0).create_async().await;
+    let e = r.send(&id, "Lenar", 1, "tkt-1").await.unwrap_err();
+    none.assert_async().await;
+    assert!(e.contains("ticket") && e.contains("Nothing was sent"), "{e}");
+    assert!(!r.stored()[0].variants[0].sent);
+}
+
+#[tokio::test]
+async fn a_caller_that_goes_away_mid_post_still_gets_the_wording_marked_sent() {
+    let mut r = rig(&[("SHORTCUT_API_TOKEN", SC)]).await;
+    let id = r.write(shortcut_draft());
+    let post = r
+        .server
+        .mock("POST", "/api/v3/stories/56117/comments")
+        .with_status(201)
+        .with_body_from_request(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            b"{}".to_vec()
+        })
+        .expect(1)
+        .create_async()
+        .await;
+    // The caller's future is dropped while the comment is on its way.
+    let gone = tokio::time::timeout(std::time::Duration::from_millis(80), r.send(&id, "Lenar", 1, "gone-1")).await;
+    assert!(gone.is_err(), "the call was still posting when the caller left");
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    post.assert_async().await;
+    assert!(r.stored()[0].variants[0].sent, "the post finished and marked the wording sent without its caller");
+    let e = r.send(&id, "Lenar", 1, "gone-2").await.unwrap_err();
+    assert!(e.contains("already marked sent"), "{e}");
+}
+
+#[tokio::test]
+async fn a_wording_posted_but_not_marked_is_never_posted_again() {
+    use super::send::claim;
+    let first = claim("unm-1", "d8/lenar").unwrap().ok().expect("claimed");
+    first.note_unmarked();
+    drop(first);
+    let again = claim("unm-2", "d8/lenar");
+    assert!(again.is_err() && again.err().unwrap().contains("already posted"));
 }
 
 #[tokio::test]

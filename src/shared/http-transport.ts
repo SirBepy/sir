@@ -437,6 +437,7 @@ export class HttpTransport implements Transport {
           id: args.id,
           recipient: args.recipient ?? "",
           version: args.version,
+          ticket: args.ticket,
           client_msg_id: args.clientMsgId ?? args.client_msg_id,
         });
       case "start_session": {
