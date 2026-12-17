@@ -1,0 +1,66 @@
+// asserts: src/shared/chat/dashboard/features-model.ts, src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/sub-kinds.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+
+// A main chat mirrored from a paired PC: the host refuses every brief read (`get_sub_brief` answers
+// `{brief: null}`), so the subs' only source for their line is the `plan_line` the host put on each row.
+// The Plan card still draws the PC's one grouped line, with no hidden pending state.
+
+const CWD = "C:/Projects/gemini";
+const MIN = 60_000;
+const ago = (ms: number): string => new Date(Date.now() - ms).toISOString();
+const MAC_PEER = { id: "pc", label: "Main_Desktop", online: true };
+const LINE = { key: "feature:gemini slice 1", title: "Gemini Slice 1" };
+type Over = Parameters<typeof sessionInstance>[0];
+const chat = (id: string, name: string, pid: number, over: Over = {}) => sessionInstance({ session_id: id, name, pid, cwd: CWD, machine: MAC_PEER, ...over });
+const sub = (id: string, name: string, pid: number, startedMin: number, over: Over = {}) =>
+  chat(id, name, pid, { subchat_of: "main", busy: true, awaiting: null, started_at: ago(startedMin * MIN), plan_line: LINE, sub_kind: "build", ...over } as Over);
+
+const SESSIONS = [
+  chat("main", "Gemini work", 1),
+  sub("s1", "Gemini s1c1 shim tools", 2, 30),
+  sub("s2", "Gemini s1c2 permissions", 3, 20),
+  sub("s3", "s1h hardening", 4, 10, { sub_kind: "review" }),
+];
+
+async function open(page: Page, planned: boolean): Promise<void> {
+  const sessions = planned ? SESSIONS : SESSIONS.map((s) => ({ ...s, plan_line: undefined, sub_kind: undefined }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mountView(page, {
+    view: "sessions",
+    chatView: "dashboard",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE,
+      list_instances: sessions,
+      get_active_sessions: sessions,
+      list_subchats_on: ["main"],
+      load_history_page: { events: [userMsg("go")], oldest_seq: 0, newest_seq: 1, has_more: false },
+      load_dashboard_digest: { events: [] },
+      list_subchat_cards: [],
+      list_session_images: { images: [] },
+      list_chat_questions: { questions: [] },
+      list_done_history: { subs: [], total: 0 },
+      get_sub_brief: { brief: null },
+      list_previews: [],
+    },
+  });
+  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await page.locator("#session-pane .cdash").waitFor();
+}
+
+test.describe("chat dashboard / Plan card of a mirrored main chat", () => {
+  test("draws one grouped line from the rows' plan_line although every brief read is refused", async ({ page }) => {
+    await open(page, true);
+    const lines = page.locator("#session-pane .cdash-plan .pf-feat");
+    await expect(lines).toHaveCount(1);
+    await expect(lines.first()).toHaveAttribute("data-feat", "feature:gemini slice 1");
+    await expect(lines.first()).toContainText("Gemini Slice 1");
+    await expect(lines.first().locator(".pf-ico, .pf-trail > *").first()).toBeVisible();
+    await capture(page.locator("#session-pane .cdash-plan"), "plan-line-mirrored-grouped");
+  });
+
+  test("a row without plan_line (an older peer) still draws, one line per sub as the names give them", async ({ page }) => {
+    await open(page, false);
+    await expect.poll(() => page.locator("#session-pane .cdash-plan .pf-feat").count()).toBeGreaterThan(1);
+  });
+});

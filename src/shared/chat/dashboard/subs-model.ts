@@ -61,6 +61,11 @@ export interface SubCardItem {
   /** Every step of the sub's own plan, whatever its state, so a finished chat on the Plan card can
    *  still open its steps. */
   steps?: { text: string; status: string }[] | null;
+  /** The Plan card line the daemon fixed on the sub's row when it spawned it (`plan_line`): the key every
+   *  client groups by, and the line's title. Absent on a row from an older daemon or a finish only the history knows. */
+  planLine?: { key: string; title: string } | null;
+  /** The job kind (build, fix, review...) the daemon put on the row (`sub_kind`), for the icon. Not `kind`, which is the state. */
+  subKind?: string | null;
 }
 
 /** A finished sub is past its hour only when its finish time is KNOWN to be old.

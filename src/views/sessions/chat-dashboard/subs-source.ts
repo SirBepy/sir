@@ -37,6 +37,8 @@ export function collectSubItems(
       steps: inst?.progress?.plan?.map((st) => ({ text: st.text, status: st.status })) ?? null,
       ...(inst?.frozen && !inst.auto_frozen ? { pausedByYou: true } : {}),
       ...(sub.waitsOn ? { waitsOn: sub.waitsOn } : {}),
+      ...(inst?.plan_line ? { planLine: { key: inst.plan_line.key, title: inst.plan_line.title } } : {}),
+      ...(inst?.sub_kind ? { subKind: inst.sub_kind } : {}),
     };
   });
 }

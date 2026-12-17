@@ -22,7 +22,7 @@ import { ChatSheet } from "./chat-sheet";
 import { SheetNowLine } from "./sheet-now-line";
 import { SubRows } from "./sub-rows";
 import { SubSplit } from "./sub-split";
-import { CHAT_KIND_INFO, guessKind } from "../../../shared/chat/chat-kinds";
+import { CHAT_KIND_INFO, guessKind, normalizeKind } from "../../../shared/chat/chat-kinds";
 import type { DashboardRows } from "../../../shared/chat/dashboard/history-prefix";
 import { handleAttachmentClick, handleCopyClick, handlePastedLogClick, handleSlashClick, handleTableFullscreen } from "../../../shared/chat/chat-click-handlers";
 import { createHandleBlockImageClick } from "../../../shared/chat/chat-renderer-click-handlers";
@@ -472,7 +472,7 @@ export class ChatDashboard {
     // not a sub is still going.
     const mainChat = isDashboardMainChat(this.renderer.sessionId);
     if (mainChat) {
-      this.subKinds.ensure(subItems.map((i) => i.id));
+      this.subKinds.ensure(subItems.map((i) => i.id), new Set(subItems.filter((i) => i.planLine?.key).map((i) => i.id)));
       this.doneHistory.ensure(subItems.filter((i) => i.kind === "finished").map((i) => `${i.id}:${i.finishedAt ?? ""}`).sort().join(","));
     }
     const subsWaiting = mainChat ? this.subKinds.waiting(subItems.map((i) => i.id)) : undefined;
@@ -943,7 +943,7 @@ export class ChatDashboard {
       mainId: () => this.renderer.sessionId ?? null,
       instance: (id) => state.sessions.find((x) => x.session_id === id),
       cwd: () => this.renderer.paginator.cwdHint ?? null,
-      kindIcon: (sub) => CHAT_KIND_INFO[this.subKinds.kinds.get(sub.id) ?? guessKind(sub.name)].icon,
+      kindIcon: (sub) => CHAT_KIND_INFO[this.subKinds.kinds.get(sub.id) ?? normalizeKind(sub.subKind) ?? guessKind(sub.name)].icon,
       answer: (subId, cardId) => void reopenQuestionCard(subId, cardId),
       openSub: (subId) => {
         void import("../active-session").then(({ subchatNavFor }) => subchatNavFor(this.pane).open(subId));

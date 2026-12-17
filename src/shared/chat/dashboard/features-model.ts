@@ -3,7 +3,7 @@
 // so it tests on plain arrays; dashboard-model.ts feeds it the subs and the facts it reads off the
 // transcript (todo ids, finish verdicts), the view feeds it the kinds the daemon stored.
 
-import { guessKind, type ChatKind } from "../chat-kinds";
+import { guessKind, normalizeKind, type ChatKind } from "../chat-kinds";
 import { ticketIdIn, type TrackerMark } from "../../tracker-icons";
 import { subWhy, waitTarget, type SubCardItem, type SubCardKind } from "./subs-model";
 
@@ -98,6 +98,8 @@ export interface DoneSubRecord {
   effort?: string | null;
   kind?: string | null;
   feature?: string | null;
+  /** The Plan card line the daemon fixed on the sub, when it was spawned (absent on an older record). */
+  plan_line?: { key: string; title: string } | null;
 }
 
 /** What the builder needs to know about one sub besides its card item. */
@@ -165,9 +167,17 @@ interface Placement {
   label: string | null;
   /** How strong `label` is: a named feature outranks a phrase read off a name. */
   named: boolean;
+  /** The line was fixed by the daemon (`plan_line`): `soft` is final and no id or phrase moves the sub off it. */
+  fixed?: boolean;
 }
 
 function placeOf(s: FeatureSource): Placement {
+  // The daemon's own answer, fixed at spawn: the same on every client, whatever briefs a client may read.
+  const line = s.item.planLine;
+  if (line?.key) {
+    const titled = line.key.startsWith("feature:") || line.key.startsWith("task:");
+    return { hard: null, soft: line.key, label: titled ? line.title : null, named: line.key.startsWith("feature:"), fixed: true };
+  }
   const ticket = ticketIdIn(s.item.name) ?? ticketIdIn(s.verdict ?? "");
   const hard = s.todoId ? `todo:${s.todoId}` : ticket ? `ticket:${ticket.id.toLowerCase()}` : null;
   const feature = (s.storedFeature ?? "").replace(/\s+/g, " ").trim();
@@ -214,7 +224,7 @@ function lineKeys(byStart: readonly FeatureSource[], places: ReadonlyMap<Feature
   }
   const softOf = new Map(byStart.map((s) => {
     const p = places.get(s)!;
-    return [s, p.named ? p.soft : (featureOfPhrase.get(p.soft) ?? p.soft)] as const;
+    return [s, p.named || p.fixed ? p.soft : (featureOfPhrase.get(p.soft) ?? p.soft)] as const;
   }));
   // An id in a name claims ahead of one only a verdict mentions: a verdict often names a follow-up.
   const inName = (s: FeatureSource): boolean => (s.todoId ? s.item.name.toLowerCase().includes(s.todoId) : ticketIdIn(s.item.name) !== null);
@@ -226,7 +236,7 @@ function lineKeys(byStart: readonly FeatureSource[], places: ReadonlyMap<Feature
   }
   return new Map(byStart.map((s) => {
     const soft = softOf.get(s)!;
-    if (isFeatureKey(soft)) return [s, soft] as const;
+    if (isFeatureKey(soft) || places.get(s)!.fixed) return [s, soft] as const;
     const base = places.get(s)!.hard ?? idOfSoft.get(soft) ?? soft;
     return [s, featureOfId.get(base) ?? base] as const;
   }));
@@ -253,7 +263,7 @@ function groupRows(sources: readonly FeatureSource[], ticketUrl: TicketUrl): Fea
     const chats = g.map((s): FeatureChat => ({
       id: s.item.id,
       name: s.item.name,
-      kind: s.storedKind ?? guessKind(s.item.name),
+      kind: s.storedKind ?? normalizeKind(s.item.subKind) ?? guessKind(s.item.name),
       state: STATE_OF[s.item.kind],
       why: subWhy(s.item),
       steps: s.item.steps && s.item.steps.length > 0 ? s.item.steps : null,

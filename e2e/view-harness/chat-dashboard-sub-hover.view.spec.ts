@@ -94,3 +94,4 @@ test.describe("chat dashboard / sub icon hover", () => {
 // Reviewed 2026-12-16 (Settings Feed page: the dashboard reads feed_kinds with its settings, a new Feed settings row and a phone set_feed_kind method): nothing this spec asserts changed, run after it and passing.
 
 // Reviewed 2026-12-17 (tiny yes/no Reply change): nothing this spec asserts about the Plan card changed; it fails the same on HEAD (waits for .pf-tabs).
+// Reviewed 2026-12-18 (a sub's Plan card line now comes from its row's plan_line): what this spec asserts is unchanged; run after the change, passing except the cases that already fail on HEAD (queued-section cases of sub-states and chat-dashboard-subs).

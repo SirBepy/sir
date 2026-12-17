@@ -18,7 +18,7 @@ import type { PreviewMeta } from "../../../types/ipc.generated";
 import { plainUserText } from "./answers-model";
 import { type SubCardItem } from "./subs-model";
 import { buildDoneFeatures, buildFeatures, type DoneSubRecord, type FeatureSource, type FeaturesState } from "./features-model";
-import type { ChatKind } from "../chat-kinds";
+import { normalizeKind, type ChatKind } from "../chat-kinds";
 import { derivePicks, type PicksState } from "./picks-model";
 import { deriveTestProgress, type TestProgressState } from "./test-progress-model";
 import { changedFiles, extractFiles, extractLinks, type ChangedFile, type FileItem, type LinkItem } from "./links-model";
@@ -262,7 +262,7 @@ function mainFeatures(input: DashboardInput): FeaturesState {
 
 /** A finished sub only the daemon's history still knows, as the card item the line builder reads. */
 function goneItem(r: DoneSubRecord): SubCardItem {
-  return { id: r.sub_id, name: r.name, model: r.model ?? "", effort: r.effort ?? "", kind: "finished", closing: false, progress: "", startedAt: r.started_at ? new Date(r.started_at).toISOString() : null, finishedAt: r.finished_at };
+  return { id: r.sub_id, name: r.name, model: r.model ?? "", effort: r.effort ?? "", kind: "finished", closing: false, progress: "", startedAt: r.started_at ? new Date(r.started_at).toISOString() : null, finishedAt: r.finished_at, ...(r.plan_line ? { planLine: r.plan_line } : {}) };
 }
 
 /** The main chat's subs as the sources of feature rows (`sources` the live ones, `history` the
@@ -284,7 +284,7 @@ function featureSources(input: DashboardInput): { sources: FeatureSource[]; hist
     const rec = records.get(s.id);
     // A finish no loaded card dates is dated by the history, so the line lands on its day.
     const item = rec && s.kind === "finished" && s.finishedAt === null ? { ...s, finishedAt: rec.finished_at } : s;
-    return source(item, cards.get(s.id)?.subCard?.verdict ?? (rec?.verdict || null), input.subKinds?.get(s.id) ?? null, input.subFeatures?.get(s.id) ?? null);
+    return source(item, cards.get(s.id)?.subCard?.verdict ?? (rec?.verdict || null), input.subKinds?.get(s.id) ?? normalizeKind(s.subKind) ?? null, input.subFeatures?.get(s.id) ?? null);
   });
   const history = [...records.values()].filter((r) => !live.has(r.sub_id))
     .map((r) => ({ ...source(goneItem(r), r.verdict || null, (r.kind as ChatKind | null | undefined) ?? null, r.feature ?? null), gone: true }));

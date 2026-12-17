@@ -29,21 +29,29 @@ export class SubKinds {
   /** The subs of the first non-empty `ensure`: the first draw waits for all of them, so no line is drawn from a
    *  half-read set and later re-keyed into a merged one. Null before the first call. */
   private initial: Set<string> | null = null;
+  /** Subs whose row names their line: nothing about them is ever waited for. */
+  private readonly lined = new Set<string>();
   private disposed = false;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(private readonly onRead: () => void, private readonly giveUpMs = READ_GIVE_UP_MS) {}
 
   /** Reads every sub not asked about yet. A read that failed or came back with no brief is asked once more by a
-   *  later call (the brief may not have been stored yet when the first read ran); after that the guess stands. */
-  ensure(ids: readonly string[]): void {
+   *  later call (the brief may not have been stored yet when the first read ran); after that the guess stands.
+   *  `lined` are the subs whose row already carries its Plan card line (`plan_line`): their line and kind come
+   *  from the data, so they are never waited for and never grouped by their brief. Only their task is read,
+   *  once, and a refused read (a paired machine gets `{brief:null}`) is no reason to ask again. */
+  ensure(ids: readonly string[], lined: ReadonlySet<string> = new Set()): void {
     // An empty call (the session list not loaded, a chat with no subs yet) is no batch: the first real one is.
-    if (this.initial === null && ids.length > 0) this.initial = new Set(ids);
+    const unlined = ids.filter((id) => !lined.has(id));
+    if (this.initial === null && ids.length > 0) this.initial = new Set(unlined);
+    for (const id of ids) if (lined.has(id)) this.lined.add(id);
     const fresh = ids.filter((id) => !this.asked.has(id));
     for (const id of fresh) {
       this.asked.add(id);
+      const isLined = lined.has(id);
       const retry = (): void => {
-        if (this.retried.has(id)) return;
+        if (isLined || this.retried.has(id)) return;
         this.retried.add(id);
         this.asked.delete(id);
       };
@@ -51,10 +59,12 @@ export class SubKinds {
         .then((r) => {
           if (this.disposed) return;
           if (!r?.brief) retry();
-          const kind = normalizeKind(r?.brief?.kind);
-          if (kind) this.kinds.set(id, kind);
-          const feature = (r?.brief?.feature ?? "").trim();
-          if (feature) this.features.set(id, feature);
+          if (!isLined) {
+            const kind = normalizeKind(r?.brief?.kind);
+            if (kind) this.kinds.set(id, kind);
+            const feature = (r?.brief?.feature ?? "").trim();
+            if (feature) this.features.set(id, feature);
+          }
           this.tasks.set(id, (r?.brief?.task ?? "").split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "") ?? "");
           // The second read of a sub already settled adds no settle, but its brief may redraw the row.
           if (this.settled.has(id)) this.onRead();
@@ -64,9 +74,11 @@ export class SubKinds {
     }
     if (fresh.length === 0) return;
     // A read that never answers must not hide the card for good.
+    const waited = fresh.filter((id) => !lined.has(id));
+    if (waited.length === 0) return;
     const timer = setTimeout(() => {
       this.timers.delete(timer);
-      this.settle(fresh);
+      this.settle(waited);
     }, this.giveUpMs);
     this.timers.add(timer);
   }
@@ -82,7 +94,8 @@ export class SubKinds {
    *  every sub (the first draw groups them all at once); after it, only a sub whose own read is out. */
   waiting(ids: readonly string[]): ReadonlySet<string> {
     const firstDone = this.initial === null || [...this.initial].every((id) => this.settled.has(id));
-    return new Set(firstDone ? ids.filter((id) => !this.settled.has(id)) : ids);
+    const open = ids.filter((id) => !this.lined.has(id));
+    return new Set(firstDone ? open.filter((id) => !this.settled.has(id)) : open);
   }
 
   dispose(): void {

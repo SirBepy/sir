@@ -212,3 +212,4 @@ test.describe("view-harness / idle-frozen chat with an open question card", () =
 
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
+// Reviewed 2026-12-18 (a sub's Plan card line now comes from its row's plan_line): what this spec asserts is unchanged; run after the change, passing except the cases that already fail on HEAD (queued-section cases of sub-states and chat-dashboard-subs).
