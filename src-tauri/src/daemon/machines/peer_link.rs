@@ -741,6 +741,95 @@ mod tests {
         b_serve.kill();
     }
 
+    /// Joe's Mac drew white boxes for a PC card whose pictures sat in a scratch folder outside
+    /// every project root. Over a real link the viewer's read of a picture the host's own sub
+    /// card names comes back as a PNG, while a file beside it, which no card names, stays refused.
+    /// Proven on loopback sockets between two daemons, not on a real Mac.
+    #[tokio::test]
+    async fn a_viewer_reads_a_picture_the_hosts_sub_card_names_outside_the_hosts_roots() {
+        use crate::daemon::device_registry::DeviceRegistry;
+        use crate::daemon::rpc::Router;
+        use crate::daemon::session::new_session_map;
+        use crate::daemon::settings_cache::SettingsCache;
+        use crate::types::Settings;
+        use serde_json::json;
+        use tempfile::tempdir;
+
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let a_dir = tempdir().unwrap();
+        let b_dir = tempdir().unwrap();
+        let scratch = tempdir().unwrap();
+        let png: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        let (named, sibling) = (scratch.path().join("look.png"), scratch.path().join("other.png"));
+        std::fs::write(&named, png).unwrap();
+        std::fs::write(&sibling, png).unwrap();
+
+        let a_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let b_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let mut b_router = Router::new();
+        crate::daemon::methods::register_responders(&mut b_router, b_state.clone());
+        crate::daemon::methods::register_chat_registry(&mut b_router, b_state.clone());
+        let (_a_stt, _a_port, a_serve) =
+            crate::daemon::remote_server::spawn_on(a_state.clone(), a_dir.path().to_path_buf(), Router::new(), 0);
+        let (_b_stt, b_port, b_serve) =
+            crate::daemon::remote_server::spawn_on(b_state.clone(), b_dir.path().to_path_buf(), b_router, 0);
+        let a_id = a_state.machines.get().unwrap().self_machine().unwrap().machine_id;
+        let b_id = b_state.machines.get().unwrap().self_machine().unwrap().machine_id;
+
+        let now = "2026-12-17T00:00:00Z";
+        let repo = std::path::Path::new("C:/b-repo");
+        b_state.registry.upsert_interactive("pic-main", repo, "proj", now);
+        b_state.registry.upsert_interactive("pic-sub", repo, "proj", now);
+        b_state.registry.set_subchat_of("pic-sub", Some("pic-main".into()));
+        b_state.registry.set_awaiting("pic-sub", Some("question".into()));
+        let src = format!("file:///{}", named.to_str().unwrap().replace('\\', "/"));
+        b_state
+            .add_prompt(
+                "pq1",
+                "question-requested",
+                json!({"id": "pq1", "session_id": "pic-sub", "seq": 1,
+                    "questions": [{"question": "Which?", "options": [{"label": "A", "preview": format!("<img src=\"{src}\">")}]}]}),
+                true,
+            )
+            .await;
+        publish_instances_changed(&b_state);
+
+        let (token_for_a, _) = DeviceRegistry::add_machine_device("A", &a_id, b_dir.path()).unwrap();
+        a_state.machines.get().unwrap().upsert_peer(PeerMachine {
+            machine_id: b_id.clone(),
+            label: "B".into(),
+            os: "test".into(),
+            iroh_id: None,
+            direct_url: Some(format!("http://127.0.0.1:{b_port}")),
+            token: token_for_a,
+            reverse_device_id: None,
+            added_at: 0,
+            icon: None,
+        });
+        crate::daemon::machines::MachineHub::sync_links(&a_state);
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        while !crate::daemon::machines::mirrored_prompts(&a_state).iter().any(|p| p["id"] == "pq1") {
+            assert!(tokio::time::Instant::now() < deadline, "the card never reached the viewer");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        let read = |path: &std::path::Path| {
+            let a_state = a_state.clone();
+            let params = json!({"path": path.to_str().unwrap(), "session_id": "pic-sub"});
+            async move {
+                crate::daemon::machines::forward::forward_one(&a_state, "read_image_file", Some(params), &crate::daemon::rpc::Transport::Local).await
+            }
+        };
+        let got = read(&named).await;
+        let Some(Ok(value)) = got else { panic!("the host did not serve the card's own picture: {got:?}") };
+        assert_eq!(value["mime"], "image/png", "{value}");
+        assert!(matches!(read(&sibling).await, Some(Err(_))), "a file the card does not name stays refused over the link");
+
+        a_serve.kill();
+        b_serve.kill();
+    }
+
     /// A profile change reaches the other daemon both ways: B changed its
     /// profile while A had not heard (A pulls it from `/api/health` when the link
     /// connects), then A edits its own profile and pushes it to B

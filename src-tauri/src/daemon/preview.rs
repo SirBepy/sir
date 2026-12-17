@@ -429,6 +429,20 @@ pub(crate) fn rehome_session_at(path: &Path, old: &str, new: &str) -> usize {
     changed
 }
 
+/// The live page of every snapshot `session_id` pushed (no archived versions).
+/// `registry/image_read/named.rs` reads the pictures a chat's pages name from
+/// these; nothing is cached, so a replaced or evicted page stops naming them.
+pub fn html_of_session(session_id: &str) -> Vec<String> {
+    match store_path() {
+        Some(path) => html_of_session_at(&path, session_id),
+        None => Vec::new(),
+    }
+}
+
+pub(crate) fn html_of_session_at(path: &Path, session_id: &str) -> Vec<String> {
+    load_list(path).into_iter().filter(|s| s.session_id.as_deref() == Some(session_id)).map(|s| s.html).collect()
+}
+
 /// Full snapshot (html included) by id, for the iframe render.
 pub fn get(id: &str) -> Option<PreviewSnapshot> {
     let path = store_path()?;
@@ -735,6 +749,17 @@ mod tests {
         assert!(set_state_at(&path, &id, "other", &serde_json::json!(1)).is_err());
         let big = serde_json::json!("x".repeat(MAX_STATE_VALUE_BYTES + 1));
         assert!(set_state_at(&path, &id, "page", &big).is_err());
+    }
+
+    #[test]
+    fn a_sessions_live_pages_are_listed_and_a_replaced_page_is_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("preview-history.json");
+        push_at(&path, "t".into(), Some("a".into()), "<p>a1</p>".into(), "chat".into(), Some("s1".into())).unwrap();
+        push_at(&path, "t".into(), Some("b".into()), "<p>b</p>".into(), "chat".into(), Some("s2".into())).unwrap();
+        push_at(&path, "t".into(), Some("a".into()), "<p>a2</p>".into(), "chat".into(), Some("s1".into())).unwrap();
+        assert_eq!(html_of_session_at(&path, "s1"), ["<p>a2</p>"]);
+        assert!(html_of_session_at(&path, "nobody").is_empty());
     }
 
     #[test]
