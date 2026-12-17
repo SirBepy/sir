@@ -76,7 +76,7 @@ export class FeaturesCard {
       this.lights.attach(list);
       // The fade and the sticky lines' hairlines follow the scroll; the offset is read from the node itself.
       list.addEventListener("scroll", () => this.sync(list), { passive: true });
-      this.ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (trailSlots(list.clientWidth) !== this.slots) this.draw(); }) : null;
+      this.ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (trailSlots(list.clientWidth) !== this.slots) this.draw(); else this.sync(list); }) : null;
       this.ro?.observe(list);
     }
     this.state = state;
@@ -89,6 +89,7 @@ export class FeaturesCard {
     closeLineMenu();
     this.ro?.disconnect();
     this.ro = null;
+    this.lights.release();
     this.endCollapse();
     this.card.clear();
     this.host = null;

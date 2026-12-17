@@ -169,6 +169,22 @@ describe("the Queued lines", () => {
     expect(asked()).toEqual([]);
   });
 
+  it("a finger's tap on an arrow shows its words, and a card that lets go of its list drops the document listener the tap left", () => {
+    const added = vi.spyOn(document, "addEventListener");
+    const removed = vi.spyOn(document, "removeEventListener");
+    const { c } = draw();
+    q(".pf-list").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    q(".pf-list").dispatchEvent(Object.assign(new Event("pointerdown", { bubbles: true }), { pointerType: "touch" }));
+    act(c, `${line("pc-2")} .pf-wait`);
+    expect(asked()).toEqual(["todo:pc-2"]);
+    const away = added.mock.calls.find(([type]) => type === "pointerdown");
+    expect(away).toBeDefined();
+    c.detach();
+    expect(removed.mock.calls.some(([type, fn]) => type === "pointerdown" && fn === away[1])).toBe(true);
+    added.mockRestore();
+    removed.mockRestore();
+  });
+
   it("names a wait outside the app in the same words, keeps it through a redraw, and ignores a finger's hover", () => {
     const { c, section } = draw();
     expect(q(`${line("pc-3")} .pf-say`).textContent).toBe("after the CI run");

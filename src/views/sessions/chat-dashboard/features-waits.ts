@@ -57,6 +57,13 @@ export class WaitLights {
     this.dropTap = stop;
   }
 
+  /** Drops the document listener a tap left behind, for a card that no longer owns its list. */
+  release(): void {
+    this.dropTap?.();
+    this.dropTap = null;
+    this.tapped = null;
+  }
+
   /** Writes the current lights onto the drawn lines; run again after every redraw. */
   paint(): void {
     const list = this.list;
