@@ -107,7 +107,7 @@
   color: var(--color-primary);
   background: var(--color-surface-alt);
 }
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .caret-popup .row.has-info {
     min-height: var(--control-h);
     box-sizing: border-box;

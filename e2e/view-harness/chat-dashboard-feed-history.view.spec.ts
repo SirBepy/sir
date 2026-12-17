@@ -340,3 +340,4 @@ test.describe("Feed History tab, phone", () => {
 // Feed card now has Reply and Close buttons and day-header Clear (2026-12-15): this spec's contract still holds, run green.
 // Reviewed 2026-12-16 (Feed contract round 5: a seen quiet card leaves for History at the day change, a shipped release card): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-17 (draft card Send, pc-2008 round 3): the contract this spec asserts still holds.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

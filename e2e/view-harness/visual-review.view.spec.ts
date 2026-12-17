@@ -13,7 +13,7 @@ import { sceneFor, VIEWPORTS, type Viewport } from "./visual-review-scenes";
 const TARGET = process.env.VR_TARGET ?? "";
 const RUN = process.env.VR_RUN ?? "run";
 const WANT_STATES = (process.env.VR_STATES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-const WANT_VIEWPORTS = (process.env.VR_VIEWPORTS ?? "phone,desktop").split(",").map((s) => s.trim()).filter(Boolean);
+const WANT_VIEWPORTS = (process.env.VR_VIEWPORTS ?? "phone,desktop,narrow").split(",").map((s) => s.trim()).filter(Boolean);
 
 interface Entry {
   file: string;
@@ -45,7 +45,7 @@ if (TARGET) {
   const unknown = WANT_STATES.filter((s) => !(s in scene.states));
   if (unknown.length) throw new Error(`[visual-review] scene "${scene.name}" has no state ${unknown.join(", ")}; it has: ${Object.keys(scene.states).join(", ")}`);
 
-  for (const viewport of ["phone", "desktop"] as Viewport[]) {
+  for (const viewport of ["phone", "desktop", "narrow"] as Viewport[]) {
     if (!WANT_VIEWPORTS.includes(viewport)) continue;
     test.describe(`${scene.name} ${viewport}`, () => {
       test.use({

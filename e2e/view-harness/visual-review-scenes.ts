@@ -6,11 +6,15 @@ import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sess
 // (visual-review.view.spec.ts) turns every viewport x state into one test that writes labelled PNGs and a manifest.
 // To cover a new surface, add a scene here: reuse mountView / mountViewPhone, never a second browser stack.
 
-export type Viewport = "phone" | "desktop";
+/** `narrow` is the desktop app in a small window (mouse, no touch, under the 768 px breakpoint): the size Joe's
+ *  screenshots showed, where phone-sized controls once landed on a mouse. Only the `narrow` scene lists it, and the
+ *  spec adds it only when asked for with `--viewports narrow`. */
+export type Viewport = "phone" | "desktop" | "narrow";
 
 export const VIEWPORTS: Record<Viewport, { width: number; height: number }> = {
   phone: { width: 390, height: 844 },
   desktop: { width: 1280, height: 860 },
+  narrow: { width: 640, height: 720 },
 };
 
 /** What a state hands back to be photographed besides the whole page. */
@@ -492,7 +496,7 @@ async function openMain(page: Page, viewport: Viewport, o: MainOpts): Promise<vo
     load_history_page: pageOf(o.history), ...(o.invoke ?? {}),
   };
   await page.setViewportSize(VIEWPORTS[viewport]);
-  if (viewport === "desktop") {
+  if (viewport !== "phone") {
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
     await installFeedMarks(page, { dismissed: o.dismissed ?? {}, seen: o.seen, gone: o.gone });
     await page.locator('#sessions-list li[data-session-id="main"]').click();
@@ -969,7 +973,63 @@ const SETTINGS_FEED: Scene = {
   },
 };
 
-export const SCENES: Record<string, Scene> = { feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
+// ---- the desktop app in a small window ---------------------------------------------------------------------------
+
+/** Mounts the sessions view at the `narrow` size (mouse, no touch), or at `desktop` to measure the same surface wide.
+ *  `chatView` picks the transcript or the dashboard. */
+export async function openNarrow(page: Page, chatView: "messages" | "dashboard", pick: boolean, size: "narrow" | "desktop" = "narrow"): Promise<void> {
+  await page.setViewportSize(VIEWPORTS[size]);
+  const rows = [MAIN, sessionInstance({ session_id: "other", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" })];
+  await mountView(page, {
+    view: "sessions", chatView,
+    invoke: {
+      ...FEED_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main", "other"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+      list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] }, load_history_page: pageOf(HISTORY),
+    },
+  });
+  await installFeedMarks(page, {});
+  if (pick) await page.locator('#sessions-list li[data-session-id="main"]').click();
+  // The click leaves the pointer over whatever the layout puts there next, which then draws its hover
+  // (a message's time, a copy button): park it in the empty corner so a picture shows the rest state.
+  await page.mouse.move(size === "narrow" ? 630 : 1270, 400);
+  await page.waitForTimeout(700);
+}
+
+const NARROW: Scene = {
+  name: "narrow",
+  description: "The desktop app in a 640 px window (mouse, under the 768 px breakpoint): controls, tags and chips must keep their desktop size, not the phone's touch size",
+  states: {
+    sessions: {
+      description: "The chat heads rail opened into the list of chats, over the transcript",
+      viewports: ["narrow"],
+      async run(page) {
+        await openNarrow(page, "messages", true);
+        const fan = page.locator("#sessions-list li[data-heads-fan]");
+        if (await fan.count()) { await fan.first().click(); await page.mouse.move(630, 400); await page.waitForTimeout(500); }
+      },
+    },
+    chat: {
+      description: "A chat's transcript with the composer holding a typed message",
+      viewports: ["narrow"],
+      async run(page) {
+        await openNarrow(page, "messages", true);
+        await page.locator("#session-pane .session-composer textarea, #session-pane .session-composer [contenteditable]").first().fill("make the tags a bit smaller").catch(() => {});
+        return { crop: page.locator("#session-pane") };
+      },
+    },
+    feed: {
+      description: "The chat's dashboard Feed with its tabs, Clear all and card buttons",
+      viewports: ["narrow"],
+      async run(page) {
+        await openNarrow(page, "dashboard", true);
+        await page.locator("#session-pane .cdash .cdash-feed .fd-row[data-fd-key]").first().waitFor();
+        return { crop: page.locator("#session-pane") };
+      },
+    },
+  },
+};
+
+export const SCENES: Record<string, Scene> = { narrow: NARROW, feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
 
 export function sceneFor(target: string): Scene {
   return SCENES[target] ?? viewScene(target);

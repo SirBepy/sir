@@ -90,3 +90,4 @@ for (const [device, size] of Object.entries(VIEWPORTS)) {
     });
   }
 }
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

@@ -309,3 +309,4 @@ test.describe("Feed card buttons, phone", () => {
 // Reviewed 2026-12-16 (Feed contract round 5: a seen quiet card leaves for History at the day change, a shipped release card): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-17 (draft card D2: the words of a closed draft open its editor on Enter, in feed-card-keys.ts): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-17 (draft card Send, pc-2008 round 3): the contract this spec asserts still holds.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

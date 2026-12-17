@@ -54,3 +54,4 @@ test("the chat header starts below the status band and the composer ends above t
   expect(Math.round(header.y)).toBeGreaterThanOrEqual(TOP);
   expect(Math.round(composer.y + composer.height)).toBeLessThanOrEqual(PHONE.height - BOTTOM);
 });
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

@@ -73,3 +73,4 @@ test("the red Stop square is centred on the line, level with the elapsed time", 
   expect(Math.abs(squareCentre - (e.y + e.height / 2))).toBeLessThanOrEqual(1);
   await capture(page.locator("#session-pane .cs-now"), "chat-sheet-now-stop-centred");
 });
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

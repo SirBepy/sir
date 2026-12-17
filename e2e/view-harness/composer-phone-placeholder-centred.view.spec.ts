@@ -45,3 +45,4 @@ test("phone composer: an empty input's text line is centred on the send button",
 });
 // Reviewed 2026-10-25: composer.css gained the shared .composer-field row rules; the main composer's phone padding asserted here is unchanged and it passes.
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

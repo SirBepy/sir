@@ -45,7 +45,7 @@ const pwArgs = ["node_modules/@playwright/test/cli.js", "test", "--workers=1", "
 if (isSpec) {
   pwArgs.push(args.target);
 } else {
-  Object.assign(env, { VR_TARGET: args.target, VR_STATES: args.states, VR_VIEWPORTS: args.viewports || "phone,desktop" });
+  Object.assign(env, { VR_TARGET: args.target, VR_STATES: args.states, VR_VIEWPORTS: args.viewports || "phone,desktop,narrow" });
   pwArgs.push("e2e/view-harness/visual-review.view.spec.ts");
 }
 

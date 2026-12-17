@@ -129,6 +129,8 @@
   .fd-dr-long {
     display: none;
   }
+}
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-dr-btn {
     min-height: 32px;
   }
@@ -174,7 +176,7 @@
 .fd-row:has(.fd-dr-sent) :is(.fd-at, .fd-acts) {
   display: none;
 }
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-dr-undo {
     width: 28px;
     height: 28px;
@@ -248,7 +250,7 @@
 .fd-dr-ico:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
 }
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-dr-ico {
     width: 32px;
     height: 32px;
@@ -261,6 +263,8 @@
   .fd-dr-bar {
     flex-wrap: nowrap;
   }
+}
+@media (max-width: 768px) and (pointer: coarse) {
   /* Level with the finger-sized Ask again beside it. */
   .fd-dr-bar .fd-dr-vbtn {
     height: 32px;
@@ -431,18 +435,24 @@
   outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
 }
 @media (max-width: 768px) {
-  /* A finger-sized icon: the words would push Mark sent onto a second line. */
+  /* An icon alone: the words would push Mark sent onto a second line. Square at the bar's own 26px. */
   .fd-dr-askbtn {
-    width: 32px;
-    height: 32px;
+    width: 26px;
     justify-content: center;
     padding: 0;
   }
-  .fd-dr-askbtn i {
-    font-size: 15px;
-  }
   .fd-dr-asklbl {
     display: none;
+  }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  /* A finger-sized icon, level with the 32px version chip. */
+  .fd-dr-askbtn {
+    width: 32px;
+    height: 32px;
+  }
+  .fd-dr-askbtn i {
+    font-size: 15px;
   }
 }
 
@@ -506,7 +516,7 @@
 .fd-dr-ask-hint:empty {
   display: none;
 }
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-dr-ask-field {
     height: 32px;
   }

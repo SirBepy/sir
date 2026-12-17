@@ -87,3 +87,4 @@ test.describe("view-harness / a repo group's main chat in the heads rail", () =>
 });
 
 // Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

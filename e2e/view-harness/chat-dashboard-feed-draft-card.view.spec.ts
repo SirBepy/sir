@@ -463,6 +463,7 @@ test.describe("Feed draft card ask again when the writing chat is not free", () 
 });
 
 test.describe("Feed draft card on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
   test("it fits a phone: nothing runs off the side, buttons are a finger tall and Open fits the editor", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openChat(page);

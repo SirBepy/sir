@@ -287,7 +287,7 @@
 .fd-hl-back:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
 }
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-hl-back {
     min-height: 32px;
   }
@@ -460,7 +460,7 @@
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-hf-btn,
   .fd-hf-clear,
   .fd-hf-opt {
@@ -469,7 +469,7 @@
 }
 /* A line stays a full thumb-height row on the phone even with the smaller type; at 320 to 360px the header's buttons
    tighten so the tabs, Clear filter and Filter keep one line. */
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-hl-top,
   .fd-hl-morebtn {
     min-height: 31px;

@@ -40,6 +40,8 @@ const calls = async (page: Page, cmd: string) => (await invokeCalls(page)).filte
 
 for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a phone", { width: 390, height: 844 }]] as const) {
   test.describe(`Feed tiny yes/no on ${name}`, () => {
+    // A phone has a finger: only a touch screen gets the finger-sized buttons.
+    test.use(name === "a phone" ? { hasTouch: true, isMobile: true } : {});
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize(size);
       await openChat(page);

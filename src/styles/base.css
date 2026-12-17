@@ -178,7 +178,7 @@ html body:has(.view-sessions[data-mobile-keyboard]) {
     cursor: default;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
     /* The 44px touch-target size comes from --control-h; only the glyph grows here. */
     .icon-btn {
         font-size: 1.375rem;

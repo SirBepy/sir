@@ -211,3 +211,4 @@ test.describe("the dashboard fades into the message box instead of a hard cut", 
   });
 });
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

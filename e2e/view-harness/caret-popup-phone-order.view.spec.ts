@@ -75,3 +75,4 @@ test.describe("view-harness / caret popup best match next to the input", () => {
     expect(m.firstTop - m.popupTop).toBeLessThan(4);
   });
 });
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

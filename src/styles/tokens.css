@@ -27,7 +27,13 @@
     --control-h-sm: 24px;
 }
 
-@media (max-width: 768px) {
+/* Finger-sized controls are for a finger, not for a narrow window: a desktop app
+ * dragged under 768px still has a mouse, and 44px buttons and 34px chips there
+ * read as too big. Every touch-sizing rule (a control's height, a chip's
+ * padding, a menu row's min-height) sits under this exact query; layout rules
+ * (a column that stacks, a label that hides) keep the plain width query.
+ * e2e/view-harness/narrow-controls.view.spec.ts pins the pair. */
+@media (max-width: 768px) and (pointer: coarse) {
     :root {
         --control-h: 44px;
     }

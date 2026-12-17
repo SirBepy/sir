@@ -115,3 +115,4 @@ test.describe("view-harness / question card covers the chat input", () => {
     await page.locator(".prompt-card").screenshot({ path: `${SHOTS}/auq-covers-composer-image.png` });
   });
 });
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

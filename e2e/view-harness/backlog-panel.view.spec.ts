@@ -437,3 +437,4 @@ test("search: id, words and body text narrow the list, a finished todo shows mar
   await expect(page.locator(".bl-doc-meta")).toHaveCount(0);
 });
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

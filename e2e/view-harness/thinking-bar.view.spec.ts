@@ -143,3 +143,4 @@ test.describe("view-harness / thinking bar (touch)", () => {
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
 
 // Reviewed 2026-12-16 (status icon hover lights the circle, the tip is two fixed rows, snapshot gained fields): the contract this spec asserts still holds; run green.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

@@ -117,8 +117,8 @@
   background: color-mix(in srgb, var(--color-primary) 26%, transparent);
 }
 
-/* A phone: the buttons are a finger's size, and the reply box takes its own line. */
-@media (max-width: 768px) {
+/* A phone: the buttons are a finger's size, and the reply box takes its own line. A narrow desktop card is wide enough for the one-line form. */
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-yn-b {
     min-height: 34px;
     padding: 3px 16px;

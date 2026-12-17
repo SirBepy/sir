@@ -62,19 +62,23 @@ test.describe("view-harness / slash menu skill info icon", () => {
     await page.screenshot({ path: `${SHOT_DIR}/slash-skill-info-desktop.png` });
   });
 
-  test("phone: the icon is the 44px touch target and stays inside its row", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 800 });
-    await openMenu(page);
-    const b = await box(page, ".caret-popup .skill-info");
-    expect(Math.round(b.width)).toBe(44);
-    expect(Math.round(b.height)).toBe(44);
-    const inside = await page.evaluate(() => {
-      const row = document.querySelector(".caret-popup .row.has-info")!.getBoundingClientRect();
-      const btn = document.querySelector(".caret-popup .skill-info")!.getBoundingClientRect();
-      return btn.top >= row.top - 0.5 && btn.bottom <= row.bottom + 0.5;
+  test.describe("on a touch phone", () => {
+    // The 44px target is for a finger: a narrow window with a mouse keeps the 24px one.
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+    test("phone: the icon is the 44px touch target and stays inside its row", async ({ page }) => {
+      await openMenu(page);
+      const b = await box(page, ".caret-popup .skill-info");
+      expect(Math.round(b.width)).toBe(44);
+      expect(Math.round(b.height)).toBe(44);
+      const inside = await page.evaluate(() => {
+        const row = document.querySelector(".caret-popup .row.has-info")!.getBoundingClientRect();
+        const btn = document.querySelector(".caret-popup .skill-info")!.getBoundingClientRect();
+        return btn.top >= row.top - 0.5 && btn.bottom <= row.bottom + 0.5;
+      });
+      expect(inside).toBe(true);
+      await page.screenshot({ path: `${SHOT_DIR}/slash-skill-info-phone.png` });
     });
-    expect(inside).toBe(true);
-    await page.screenshot({ path: `${SHOT_DIR}/slash-skill-info-phone.png` });
   });
 
   test("clicking the icon opens that skill's detail and leaves the draft alone; clicking the row picks", async ({ page }) => {

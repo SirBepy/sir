@@ -142,7 +142,8 @@ async function shoot(page: Page, name: string): Promise<void> {
 
 for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone", { width: 393, height: 852 }]] as const) {
   test.describe(`view-harness / one control height (${label})`, () => {
-    test.use({ viewport: size });
+    // Finger-sized controls belong to a touch screen: a narrow window with a mouse keeps the desktop height.
+    test.use(label === "phone" ? { viewport: size, hasTouch: true, isMobile: true } : { viewport: size });
 
     for (const view of VIEWS) {
       test(`${view}: every field, select and button is --control-h or --control-h-sm`, async ({ page }) => {

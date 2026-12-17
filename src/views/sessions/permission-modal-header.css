@@ -403,9 +403,6 @@
     min-width: 56px;
     font-size: 0.8rem;
   }
-  .prompt-menu__row {
-    min-height: 46px;
-  }
   .prompt-menu--numbers .prompt-menu__scroll {
     max-height: min(520px, var(--menu-room, 520px));
   }
@@ -438,6 +435,11 @@
     width: 44px;
     height: 44px;
     font-size: 1.2rem;
+  }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .prompt-menu__row {
+    min-height: 46px;
   }
 }
 

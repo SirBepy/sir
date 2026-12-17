@@ -99,3 +99,4 @@ test("a finger resting on a card darkens it a little and lets go when it lifts",
 
 // Reviewed 2026-12-16 (visual-review-scenes.ts gained a status-icon scene): this spec drives the feed scene only, its contract is unchanged.
 // Reviewed 2026-12-17 (the draft scene opens the card by its words): this spec drives the feed scene only, its contract is unchanged.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.

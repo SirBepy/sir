@@ -315,6 +315,8 @@
   }
   #modal-host .modal-card.bl-fmodal.modal-card-morph-hidden { transform: translateY(100%); }
   .bl-fmodal .modal-footer { padding-bottom: max(10px, var(--inset-bottom)); }
+}
+@media (max-width: 768px) and (pointer: coarse) {
   .bl-ftag { height: 34px; padding: 0 14px; border-radius: 17px; }
 }
 

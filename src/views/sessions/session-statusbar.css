@@ -140,7 +140,7 @@
 
 /* Phone: the chips are tap targets (branch, context, todos, stats), and at
    ~22px tall they were the hardest thing in the chat to hit. */
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .session-statusbar {
     padding: 5px 10px;
   }
@@ -157,8 +157,10 @@
   .sb-chip i {
     font-size: 0.95rem;
   }
-  /* The account name and the "todos" word are desktop-only; the icon and count
-     carry them on a phone. */
+}
+/* The account name and the "todos" word are desktop-only; the icon and count
+   carry them in any window too narrow for them, touch or not. */
+@media (max-width: 768px) {
   .sb-chip-label {
     display: none;
   }

@@ -63,7 +63,7 @@
   opacity: 0.45;
   cursor: default;
 }
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-all {
     min-height: 32px;
     padding: 6px 10px;
@@ -772,7 +772,7 @@ a.fd-link {
 .fd-o-text > :last-child {
   margin-bottom: 0;
 }
-@media (max-width: 768px) {
+@media (max-width: 768px) and (pointer: coarse) {
   .fd-offers .fd-open-drafts {
     min-height: 32px;
   }

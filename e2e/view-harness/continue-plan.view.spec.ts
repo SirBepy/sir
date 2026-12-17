@@ -515,3 +515,4 @@ test.describe("view-harness / the project dashboard's Open main chat door", () =
 
 // checked 2026-12-10: still holds after sub-kinds retry, pickRepo heading and override-sheet Escape changes
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
+// Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
