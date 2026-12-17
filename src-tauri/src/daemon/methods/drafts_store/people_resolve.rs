@@ -100,7 +100,7 @@ pub(super) fn target_for_write(args: &Value) -> Result<Option<DraftTarget>, Stri
     let id = match (field("id"), service) {
         (id, _) if !id.is_empty() => id,
         (_, DraftService::Shortcut) => {
-            let digits: String = key.chars().filter(char::is_ascii_digit).collect();
+            let digits: String = key.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
             if digits.is_empty() {
                 return Err(format!("target.id is required: no story number in \"{key}\""));
             }

@@ -657,6 +657,16 @@ mod tests {
     }
 
     #[test]
+    fn infer_target_skips_look_alikes_and_reads_the_platform_in_any_case() {
+        let t = |p: &str, text: &str| infer_target(Some(p), "", "", text).map(|t| t.key);
+        assert_eq!(t("Shortcut", "misc-12 then sc-56117"), Some("sc-56117".into()));
+        assert_eq!(t("shortcut", "see sc-9"), Some("sc-9".into()));
+        assert_eq!(t("Linear", "UTF-8 and SHA-256, really REV-7345"), Some("REV-7345".into()));
+        assert_eq!(t("Linear", "only UTF-8 here"), None);
+        assert_eq!(t("Slack", "sc-1"), None);
+    }
+
+    #[test]
     fn the_old_claude_chats_name_reads_as_prompts() {
         assert_eq!(canonical_platform("Claude chats"), "Prompts");
         assert_eq!(canonical_platform("Slack"), "Slack");

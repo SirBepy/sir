@@ -71,8 +71,10 @@ pub fn infer_platform(recipient: &str) -> Option<&'static str> {
 fn shortcut_key(text: &str) -> Option<DraftTarget> {
     let lower = text.to_lowercase();
     let digits_after = |at: usize| -> String { lower[at..].chars().take_while(char::is_ascii_digit).collect() };
+    // "misc-12" is not a ticket: `sc-` must start a word.
     let candidates = lower
         .match_indices("sc-")
+        .filter(|(i, _)| *i == 0 || !lower.as_bytes()[i - 1].is_ascii_alphanumeric())
         .map(|(i, m)| i + m.len())
         .chain(lower.match_indices("/story/").map(|(i, m)| i + m.len()));
     candidates.map(digits_after).find(|d| !d.is_empty()).map(|n| DraftTarget {
@@ -95,7 +97,9 @@ fn linear_key(text: &str) -> Option<DraftTarget> {
             return None;
         }
         let digits = bytes[dash + 1..].iter().take_while(|b| b.is_ascii_digit()).count();
-        (digits > 0).then(|| {
+        // Technical terms that read as identifiers ("UTF-8", "SHA-256").
+        const NOT_TEAMS: &[&str] = &["UTF", "SHA", "ISO", "HTTP", "COVID", "GPT", "AES", "RSA", "MD", "TLS", "SSL", "IPV"];
+        (digits > 0 && !NOT_TEAMS.contains(&&text[start..dash])).then(|| {
             let key = text[start..dash + 1 + digits].to_string();
             DraftTarget { service: DraftService::Linear, id: key.clone(), key }
         })
@@ -107,9 +111,9 @@ fn linear_key(text: &str) -> Option<DraftTarget> {
 /// comment on REV-7345)"), then the topic, then the body. `None` for any other
 /// platform or when no ticket is named.
 pub fn infer_target(platform: Option<&str>, recipient: &str, topic: &str, body: &str) -> Option<DraftTarget> {
-    let find = match platform? {
-        "Shortcut" => shortcut_key,
-        "Linear" => linear_key,
+    let find = match platform?.to_lowercase().as_str() {
+        "shortcut" => shortcut_key,
+        "linear" => linear_key,
         _ => return None,
     };
     [recipient, topic, body].into_iter().find_map(find)
