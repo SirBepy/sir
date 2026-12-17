@@ -145,7 +145,17 @@ pub fn workflow_schemas() -> Vec<Value> {
                     "topic": {"type": "string", "description": "What the message is about, a few words. One card per topic, not per person."},
                     "recipient": {"type": "string", "description": "Optional label shown on the card. Defaults to the person's name, else the platform. Use it for a non-person destination, e.g. `sc-56117 comment`."},
                     "person": {"type": "string", "description": "The person it goes to: their name or a nickname from the user's vault (People/). Resolved to one vault person or refused."},
-                    "platform": {"type": "string", "description": "Where the user will paste it, short and capitalised: Slack, Shortcut, Linear, Discord, Email, GitHub, Standup, or Prompts for a prompt meant for another Claude chat. Shortcut/Linear only when it is posted ON the ticket as a comment, not a Slack message about a ticket; then also start `topic` with the ticket id, e.g. `sc-56117 retest note`, since the panel groups ticket comments by it."},
+                    "platform": {"type": "string", "description": "Where the user will paste it, short and capitalised: Slack, Shortcut, Linear, Discord, Email, GitHub, Standup, or Prompts for a prompt meant for another Claude chat. Shortcut/Linear only when it is posted ON the ticket as a comment, not a Slack message about a ticket; then also pass `target`."},
+                    "target": {
+                        "type": "object",
+                        "description": "The ticket a Shortcut or Linear comment is posted on; the card's Send button posts it there. Pass it for every comment on a ticket, and keep the ticket id out of `topic` (the card shows the ticket itself, so `topic` is only what the comment is about).",
+                        "properties": {
+                            "service": {"type": "string", "enum": ["shortcut", "linear"]},
+                            "key": {"type": "string", "description": "The ticket as people write it: `sc-56117` or `REV-7345`."},
+                            "id": {"type": "string", "description": "What the tracker's API takes: the Shortcut story number (`56117`) or the Linear identifier. Optional, read from `key` when left out."}
+                        },
+                        "required": ["service", "key"]
+                    },
                     "new_person": {"type": "boolean", "description": "Only after the user confirmed this is someone new: creates their People/<person>.md note. `person` must then be their full name."},
                     "aliases": {"type": "array", "items": {"type": "string"}, "description": "With new_person: other names the user calls them."},
                     "relationship": {"type": "string", "description": "With new_person: e.g. `coworker (Zirtue QA)`, `friend`."},
@@ -366,6 +376,20 @@ mod tests {
         let plain = spawn["inputSchema"]["properties"]["plain"]["description"].as_str().unwrap();
         assert!(plain.contains("DIFFERENT project") && plain.contains("in this chat's own project it is refused"), "{plain}");
         assert!(!plain.contains("in this project or any other"), "{plain}");
+    }
+
+    #[test]
+    fn write_draft_offers_a_target_and_keeps_the_ticket_out_of_the_topic() {
+        let schemas = workflow_schemas();
+        let tool = schemas.iter().find(|s| s["name"] == TOOL_WRITE_DRAFT).expect("write_draft schema");
+        let target = &tool["inputSchema"]["properties"]["target"];
+        assert_eq!(target["type"], json!("object"));
+        assert_eq!(target["properties"]["service"]["enum"], json!(["shortcut", "linear"]));
+        assert_eq!(target["required"], json!(["service", "key"]));
+        let said = target["description"].as_str().unwrap();
+        assert!(said.contains("keep the ticket id out of `topic`"), "{said}");
+        let platform = tool["inputSchema"]["properties"]["platform"]["description"].as_str().unwrap();
+        assert!(platform.contains("`target`") && !platform.contains("start `topic` with the ticket id"), "{platform}");
     }
 
     #[test]

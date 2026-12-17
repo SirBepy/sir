@@ -1,7 +1,7 @@
 //! Pure lookups and display helpers over a draft: no store access, so the
 //! mutation module stays about writes.
 
-use super::types::{DraftAuthor, DraftVariant};
+use super::types::{DraftAuthor, DraftService, DraftTarget, DraftVariant};
 
 /// The newest version this variant got from the AI, which is what a user edit
 /// diverged FROM - the other half of the diff the injected block carries.
@@ -65,6 +65,54 @@ pub fn infer_platform(recipient: &str) -> Option<&'static str> {
         .iter()
         .find(|(words, _)| words.iter().any(|w| text.contains(w)))
         .map(|(_, platform)| *platform)
+}
+
+/// The first Shortcut ticket (`sc-56117`, or a story URL's number) in `text`.
+fn shortcut_key(text: &str) -> Option<DraftTarget> {
+    let lower = text.to_lowercase();
+    let digits_after = |at: usize| -> String { lower[at..].chars().take_while(char::is_ascii_digit).collect() };
+    let candidates = lower
+        .match_indices("sc-")
+        .map(|(i, m)| i + m.len())
+        .chain(lower.match_indices("/story/").map(|(i, m)| i + m.len()));
+    candidates.map(digits_after).find(|d| !d.is_empty()).map(|n| DraftTarget {
+        service: DraftService::Shortcut,
+        key: format!("sc-{n}"),
+        id: n,
+    })
+}
+
+/// The first Linear identifier (`REV-7345`: 2-6 capital letters, a dash, digits) in `text`.
+fn linear_key(text: &str) -> Option<DraftTarget> {
+    let bytes = text.as_bytes();
+    (0..bytes.len()).find_map(|start| {
+        if start > 0 && bytes[start - 1].is_ascii_alphanumeric() {
+            return None;
+        }
+        let letters = bytes[start..].iter().take_while(|b| b.is_ascii_uppercase()).count();
+        let dash = start + letters;
+        if !(2..=6).contains(&letters) || bytes.get(dash) != Some(&b'-') {
+            return None;
+        }
+        let digits = bytes[dash + 1..].iter().take_while(|b| b.is_ascii_digit()).count();
+        (digits > 0).then(|| {
+            let key = text[start..dash + 1 + digits].to_string();
+            DraftTarget { service: DraftService::Linear, id: key.clone(), key }
+        })
+    })
+}
+
+/// The ticket an old draft is for, read off its text for a draft whose
+/// `platform` is Shortcut or Linear: the recipient first ("Tajana (Linear
+/// comment on REV-7345)"), then the topic, then the body. `None` for any other
+/// platform or when no ticket is named.
+pub fn infer_target(platform: Option<&str>, recipient: &str, topic: &str, body: &str) -> Option<DraftTarget> {
+    let find = match platform? {
+        "Shortcut" => shortcut_key,
+        "Linear" => linear_key,
+        _ => return None,
+    };
+    [recipient, topic, body].into_iter().find_map(find)
 }
 
 /// "Bruno #2". The speakable id the injected block and the panel both use.

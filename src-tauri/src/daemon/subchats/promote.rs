@@ -856,6 +856,7 @@ mod tests {
             origin_main_session_id: Some(main),
             person: None,
             platform: None,
+            target: None,
         }
     }
 

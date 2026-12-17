@@ -11,7 +11,7 @@ mod people_resolve;
 mod routes;
 
 pub(crate) use inject::{mark_drafts_seen, render_for_injection};
-use people_resolve::{annotate, person_for_write, platform_for, recipient_label};
+use people_resolve::{annotate, person_for_write, platform_for, recipient_label, target_for_write};
 pub use routes::register_drafts_store;
 
 use super::channel::{caller_project, display_name};
@@ -182,7 +182,12 @@ pub(crate) fn write_draft_in(
     let id = s("id");
     let body = s("body");
     let mut recipient = s("recipient");
-    let given_platform = s("platform");
+    let ticket = target_for_write(args)?;
+    // A target alone says where it goes: the platform follows from its service.
+    let given_platform = match (s("platform"), &ticket) {
+        (p, Some(t)) if p.trim().is_empty() => t.service.platform().to_string(),
+        (p, _) => p,
+    };
     let client = vault
         .and_then(|v| super::people::caller_client(state, session_id, &people::clients_at(v)))
         .map(|c| c.slug);
@@ -214,6 +219,7 @@ pub(crate) fn write_draft_in(
                 origin_main_session_id: main_chat.as_deref(),
                 person: person.as_ref().map(|p| p.id.as_str()),
                 platform: platform.as_deref(),
+                target: ticket,
             };
             let added = match root {
                 Some(r) => store::add_at(&store::draft_path(r, &project_id), new),
@@ -240,7 +246,11 @@ pub(crate) fn write_draft_in(
             let person = person_for_write(vault, client, args)?;
             recipient = recipient_label(&recipient, person.as_ref(), &given_platform)?;
             let platform = platform_for(&given_platform, &recipient);
-            let target = VariantTarget { person: person.as_ref().map(|p| p.id.as_str()), platform: platform.as_deref() };
+            let target = VariantTarget {
+                person: person.as_ref().map(|p| p.id.as_str()),
+                platform: platform.as_deref(),
+                ticket: ticket.as_ref(),
+            };
             match root {
                 Some(r) => store::add_variant_at(&store::draft_path(r, &project_id), &full, &recipient, &body, target)?,
                 None => store::add_variant(&project_id, &full, &recipient, &body, target)?,
@@ -678,6 +688,105 @@ mod tests {
         assert_eq!(list_for(Some(root.path()), "proj-2")[0].state, DraftState::Archived);
         // A chat outside the group's main chat cannot reach another repo's draft.
         assert!(set_draft_state_at(Some(root.path()), &state, "plain", &id, "copied").is_err());
+    }
+
+    /// A store file as written before `target` existed (and before `person`,
+    /// `platform` and `sent`): it must still load with every field intact.
+    #[test]
+    fn a_store_file_in_the_old_shape_loads_with_every_field_intact() {
+        let root = tempfile::tempdir().unwrap();
+        let old = json!({
+            "drafts": [{
+                "id": "d1", "topic": "sc-56117 retest note", "brief": "why", "state": "needs-you",
+                "receipts": [{"claim": "c", "source": "s"}],
+                "variants": [{
+                    "recipient": "Lenar", "handle_n": 3, "current": 2,
+                    "versions": [
+                        {"n": 1, "body": "first", "author": "ai", "note": "first pass", "created_at": "2026-12-01T00:00:00Z"},
+                        {"n": 2, "body": "second", "author": "user", "note": "your edit", "created_at": "2026-12-01T00:01:00Z"}
+                    ]
+                }],
+                "origin_session_id": "s1", "origin_label": "chat A", "origin_main_session_id": "m1",
+                "created_at": "2099-01-01T00:00:00Z", "updated_at": "2099-01-01T00:00:00Z", "seen_by_origin": false
+            }],
+            "handles": {"lenar": 3}
+        });
+        std::fs::write(store::draft_path(root.path(), "proj-1"), old.to_string()).unwrap();
+
+        let drafts = list_at_path(root.path());
+        assert_eq!(drafts.len(), 1);
+        let d = &drafts[0];
+        assert_eq!((d.id.as_str(), d.topic.as_str(), d.brief.as_str()), ("d1", "sc-56117 retest note", "why"));
+        assert_eq!((d.origin_session_id.as_str(), d.origin_main_session_id.as_deref(), d.seen_by_origin), ("s1", Some("m1"), false));
+        assert_eq!(d.receipts.len(), 1);
+        let v = &d.variants[0];
+        assert_eq!((v.recipient.as_str(), v.handle_n, v.current, v.versions.len()), ("Lenar", 3, 2, 2));
+        assert_eq!(v.versions[1].body, "second");
+        assert_eq!(v.versions[1].author, store::DraftAuthor::User);
+        assert!((v.person.is_none(), v.platform.is_none(), v.sent, v.target.is_none()) == (true, true, false, true));
+    }
+
+    #[test]
+    fn a_target_round_trips_through_the_store_and_names_the_platform() {
+        let root = tempfile::tempdir().unwrap();
+        let state = registered();
+        let args = json!({"topic": "retest note", "recipient": "Lenar", "body": "hi", "target": {"service": "shortcut", "key": "sc-56117"}});
+        let added = write_draft_at(Some(root.path()), &state, "s1", "add", &args).unwrap();
+        let target = &added["draft"]["variants"][0]["target"];
+        assert_eq!((target["service"].as_str(), target["key"].as_str(), target["id"].as_str()), (Some("shortcut"), Some("sc-56117"), Some("56117")));
+        assert_eq!(added["draft"]["variants"][0]["platform"], "Shortcut", "a target alone says where it goes");
+        let stored = &list_at_path(root.path())[0].variants[0];
+        assert_eq!(stored.target, Some(store::DraftTarget { service: store::DraftService::Shortcut, key: "sc-56117".into(), id: "56117".into() }));
+
+        let id = added["draft"]["id"].as_str().unwrap();
+        let linear = json!({"id": id, "recipient": "Tajana", "body": "yo", "target": {"service": "linear", "key": "REV-7345"}});
+        write_draft_at(Some(root.path()), &state, "s1", "variant", &linear).unwrap();
+        let second = &list_at_path(root.path())[0].variants[1];
+        assert_eq!(second.target.as_ref().map(|t| (t.service, t.id.as_str())), Some((store::DraftService::Linear, "REV-7345")));
+    }
+
+    #[test]
+    fn a_malformed_target_refuses_the_write() {
+        let root = tempfile::tempdir().unwrap();
+        let state = registered();
+        let write = |target: Value| {
+            write_draft_at(Some(root.path()), &state, "s1", "add", &json!({"topic": "t", "recipient": "x", "body": "hi", "target": target}))
+        };
+        assert!(write(json!({"service": "jira", "key": "A-1"})).unwrap_err().contains("shortcut or linear"));
+        assert!(write(json!({"service": "shortcut", "key": ""})).unwrap_err().contains("target.key"));
+        assert!(write(json!({"service": "shortcut", "key": "abc"})).unwrap_err().contains("story number"));
+        assert!(list_at_path(root.path()).is_empty(), "a refused write must not land");
+    }
+
+    #[test]
+    fn list_infers_a_target_for_old_drafts_and_leaves_the_store_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let state = registered();
+        let add = |args: Value| write_draft_at(Some(root.path()), &state, "s1", "add", &args).unwrap();
+        add(json!({"topic": "retest note", "recipient": "Shortcut ticket sc-56117", "body": "x"}));
+        add(json!({"topic": "reply", "recipient": "Tajana (Linear comment on REV-7345)", "body": "y"}));
+        add(json!({"topic": "sc-56157 retest note", "recipient": "Lenar", "body": "@lenar a draft now only counts"}));
+        add(json!({"topic": "Lender DOB, sc-56160", "recipient": "Stevan", "body": "Ej, a DM"}));
+        let v = list_message_drafts_in(Some(root.path()), None, &state, "s1").unwrap();
+        let target = |i: usize| v["drafts"][i]["variants"][0]["target"].clone();
+        assert_eq!(target(0), json!({"service": "shortcut", "key": "sc-56117", "id": "56117"}));
+        assert_eq!(target(1), json!({"service": "linear", "key": "REV-7345", "id": "REV-7345"}));
+        assert_eq!(target(2), json!({"service": "shortcut", "key": "sc-56157", "id": "56157"}), "found in the topic");
+        assert!(target(3).is_null(), "a DM about a ticket has no platform, so no target");
+        assert!(list_at_path(root.path()).iter().all(|d| d.variants[0].target.is_none()), "read-time only");
+    }
+
+    #[test]
+    fn list_exposes_the_tagged_persons_display_name() {
+        let root = tempfile::tempdir().unwrap();
+        let state = registered();
+        write_draft_at(Some(root.path()), &state, "s1", "add", &json!({"topic": "a", "recipient": "Lenar", "body": "x"})).unwrap();
+        write_draft_at(Some(root.path()), &state, "s1", "add", &json!({"topic": "b", "recipient": "standup", "body": "y"})).unwrap();
+        let vault = vault_with(&[("Lenar Rakhmatulin", "aliases: [Lenar]")]);
+        let v = list_message_drafts_in(Some(root.path()), Some(vault.path()), &state, "s1").unwrap();
+        assert_eq!(v["drafts"][0]["variants"][0]["person_name"], "Lenar Rakhmatulin");
+        assert!(v["drafts"][1]["variants"][0].get("person_name").is_none());
+        assert!(!std::fs::read_to_string(store::draft_path(root.path(), "proj-1")).unwrap().contains("person_name"));
     }
 
     fn list_at_path(root: &Path) -> Vec<MessageDraft> {

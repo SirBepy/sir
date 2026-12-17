@@ -158,6 +158,7 @@ mod tests {
             origin_main_session_id: None,
             person: None,
             platform: None,
+            target: None,
         };
         super::super::api::add_at(&path, new).unwrap();
         let on_disk = std::fs::read_to_string(&path).unwrap();

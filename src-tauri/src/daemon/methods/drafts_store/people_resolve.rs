@@ -2,7 +2,7 @@
 //! platform a draft goes to, split out so the RPC module stays about routing.
 
 use crate::people::{self, Person, Resolved};
-use crate::sessions::message_drafts::{self as store, MessageDraft};
+use crate::sessions::message_drafts::{self as store, DraftService, DraftTarget, MessageDraft};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -21,6 +21,10 @@ pub(super) fn annotate(drafts: &mut [MessageDraft], everyone: &[Person]) -> Vec<
                     .or_else(|| store::infer_platform_from_body(&draft.topic, store::current_body(variant)))
                     .map(str::to_string),
             };
+            if variant.target.is_none() {
+                variant.target =
+                    store::infer_target(variant.platform.as_deref(), &variant.recipient, &draft.topic, store::current_body(variant));
+            }
         }
     }
     for variant in drafts.iter_mut().flat_map(|d| d.variants.iter_mut()) {
@@ -30,6 +34,7 @@ pub(super) fn annotate(drafts: &mut [MessageDraft], everyone: &[Person]) -> Vec<
             }
         }
         if let Some(p) = variant.person.as_ref().and_then(|id| everyone.iter().find(|p| &p.id == id)) {
+            variant.person_name = Some(p.name.clone());
             used.entry(p.id.clone()).or_insert_with(|| p.clone());
         }
     }
@@ -74,6 +79,36 @@ pub(super) fn person_for_write(vault: Option<&Path>, client: Option<&str>, args:
             "No one called \"{wanted}\" in the user's vault (People/). If you are not certain who the user means, ask them first with ask_user_question, suggesting likely matches. Once you know: pass their exact vault name as `person`, or, for someone genuinely new, the full name with `new_person: true` plus `aliases`/`relationship` to create their People note."
         )),
     }
+}
+
+/// The `target` a write names: the ticket the comment is posted on. `id` is
+/// optional because it follows from the key (`sc-56117` is story 56117; a
+/// Linear identifier is its own id). A malformed target is an error, never
+/// dropped, so a draft meant to be sendable never silently is not.
+pub(super) fn target_for_write(args: &Value) -> Result<Option<DraftTarget>, String> {
+    let Some(raw) = args.get("target").filter(|v| !v.is_null()) else { return Ok(None) };
+    let field = |name: &str| raw.get(name).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let service = match field("service").to_lowercase().as_str() {
+        "shortcut" => DraftService::Shortcut,
+        "linear" => DraftService::Linear,
+        other => return Err(format!("target.service must be shortcut or linear, got \"{other}\"")),
+    };
+    let key = field("key");
+    if key.is_empty() {
+        return Err("target.key is required, e.g. `sc-56117` or `REV-7345`".to_string());
+    }
+    let id = match (field("id"), service) {
+        (id, _) if !id.is_empty() => id,
+        (_, DraftService::Shortcut) => {
+            let digits: String = key.chars().filter(char::is_ascii_digit).collect();
+            if digits.is_empty() {
+                return Err(format!("target.id is required: no story number in \"{key}\""));
+            }
+            digits
+        }
+        (_, DraftService::Linear) => key.clone(),
+    };
+    Ok(Some(DraftTarget { service, key, id }))
 }
 
 /// `recipient` is optional on a write: the person's name, else the platform,

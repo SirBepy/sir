@@ -4,7 +4,7 @@
 use super::persistence::{
     expire, load, norm_recipient, prune, prune_versions, store_path_for, variant_index, write_atomic, WRITE_LOCK,
 };
-use super::types::{DraftAuthor, DraftReceipt, DraftState, DraftVariant, DraftVersion, MessageDraft, Store};
+use super::types::{DraftAuthor, DraftReceipt, DraftState, DraftTarget, DraftVariant, DraftVersion, MessageDraft, Store};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -72,6 +72,7 @@ pub struct NewDraft<'a> {
     pub origin_main_session_id: Option<&'a str>,
     pub person: Option<&'a str>,
     pub platform: Option<&'a str>,
+    pub target: Option<DraftTarget>,
 }
 
 pub fn add(project_id: &str, new: NewDraft<'_>) -> Option<MessageDraft> {
@@ -94,6 +95,8 @@ pub(crate) fn add_at(path: &Path, new: NewDraft<'_>) -> Option<MessageDraft> {
         person: new.person.map(str::to_string),
         platform: new.platform.map(|p| clamp(p.trim(), MAX_SHORT_LEN)),
         sent: false,
+        target: new.target,
+        person_name: None,
     };
     push_version(&mut variant, new.body, DraftAuthor::Ai, "first pass");
     let draft = MessageDraft {
@@ -171,6 +174,7 @@ pub(crate) fn revise_at(path: &Path, id: &str, recipient: &str, body: &str, note
 pub struct VariantTarget<'a> {
     pub person: Option<&'a str>,
     pub platform: Option<&'a str>,
+    pub ticket: Option<&'a DraftTarget>,
 }
 
 /// A second recipient for the same topic: same card, its own version track.
@@ -206,6 +210,8 @@ pub(crate) fn add_variant_at(
             person: target.person.map(str::to_string),
             platform: target.platform.map(|p| clamp(p.trim(), MAX_SHORT_LEN)),
             sent: false,
+            target: target.ticket.cloned(),
+            person_name: None,
         };
         push_version(&mut variant, body, DraftAuthor::Ai, "first pass");
         d.variants.push(variant);
@@ -479,6 +485,7 @@ mod tests {
             origin_main_session_id: None,
             person: None,
             platform: None,
+            target: None,
         }
     }
 
@@ -569,7 +576,7 @@ mod tests {
             let key = norm_recipient("Ana");
             let n = handles.get(&key).copied().unwrap_or(0) + 1;
             handles.insert(key, n);
-            let mut v = DraftVariant { recipient: "Ana".into(), handle_n: n, versions: vec![], current: 0, person: None, platform: None, sent: false };
+            let mut v = DraftVariant { recipient: "Ana".into(), handle_n: n, ..Default::default() };
             push_version(&mut v, "plain", DraftAuthor::Ai, "first pass");
             d.variants.push(v);
             Ok(())
@@ -598,15 +605,7 @@ mod tests {
             seen_by_origin: true,
         };
         for name in ["Bruno", "Ana"] {
-            d.variants.push(DraftVariant {
-                recipient: name.into(),
-                handle_n: 1,
-                versions: vec![],
-                current: 0,
-                person: None,
-                platform: None,
-                sent: false,
-            });
+            d.variants.push(DraftVariant { recipient: name.into(), handle_n: 1, ..Default::default() });
         }
         assert!(variant_index(&d, "").is_err());
         assert_eq!(variant_index(&d, "ana").unwrap(), 1);
@@ -705,12 +704,10 @@ mod tests {
                 created_at: "now".into(),
             }],
             current: 99,
-            person: None,
-            platform: None,
-            sent: false,
+            ..Default::default()
         };
         assert_eq!(current_body(&v), "only");
-        let empty = DraftVariant { recipient: "X".into(), handle_n: 1, versions: vec![], current: 0, person: None, platform: None, sent: false };
+        let empty = DraftVariant { recipient: "X".into(), handle_n: 1, ..Default::default() };
         assert_eq!(current_body(&empty), "");
     }
 
@@ -738,7 +735,7 @@ mod tests {
     }
 
     fn variant_with_ai(body: &str) -> DraftVariant {
-        let mut v = DraftVariant { recipient: "Bruno".into(), handle_n: 1, versions: vec![], current: 0, person: None, platform: None, sent: false };
+        let mut v = DraftVariant { recipient: "Bruno".into(), handle_n: 1, ..Default::default() };
         push_version(&mut v, body, DraftAuthor::Ai, "first pass");
         v
     }

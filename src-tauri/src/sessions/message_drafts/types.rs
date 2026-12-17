@@ -52,7 +52,39 @@ pub struct DraftVersion {
     pub created_at: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+/// The tracker a draft comment is posted on. Only services the API broker can
+/// post to (`daemon/broker/services.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub enum DraftService {
+    Shortcut,
+    Linear,
+}
+
+impl DraftService {
+    /// The platform name the panel groups by.
+    pub fn platform(self) -> &'static str {
+        match self {
+            DraftService::Shortcut => "Shortcut",
+            DraftService::Linear => "Linear",
+        }
+    }
+}
+
+/// The ticket a comment draft is posted on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub struct DraftTarget {
+    pub service: DraftService,
+    /// What the user reads: `sc-56117`, `REV-7345`.
+    pub key: String,
+    /// What the tracker's API takes: the story number for Shortcut, the issue
+    /// identifier (or id) for Linear.
+    pub id: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
 pub struct DraftVariant {
     pub recipient: String,
@@ -74,6 +106,16 @@ pub struct DraftVariant {
     /// card reads it to show a posted wording as sent while a sibling stays open.
     #[serde(default)]
     pub sent: bool,
+    /// The ticket this comment goes on (`write_draft` `target`). Drafts written
+    /// before the field existed carry none and `list_message_drafts` infers it
+    /// from the recipient, topic or body at read time.
+    #[serde(default)]
+    pub target: Option<DraftTarget>,
+    /// The tagged person's display name, filled at read time from the vault so
+    /// the card needs no second lookup. Never written to disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub person_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
