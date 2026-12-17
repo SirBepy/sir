@@ -954,15 +954,17 @@ It is the one broker call that needs no policy row, because Joe's click is the a
   find the wording's key and again under the claim, so a change between the two is seen.
 - **Once only.** A process-wide ledger keyed by the client message id holds a slot per press
   (posting, then done), and a per-wording busy lock stops two presses on one wording from posting
-  twice. A `posted` set remembers wordings whose comment landed but whose sent mark could not be
-  stored, and refuses them again. A repeat of a finished press answers from the slot and posts
+  twice. A `posted` set, keyed by wording and version, remembers comments that landed without the
+  store taking the sent mark (the mark failed, or the task died after the post) and refuses a press
+  of that version again until the daemon restarts; a revised version is a new comment. A repeat of a finished press answers from the slot and posts
   nothing. A slot still posting is never evicted. The post, the sent mark and the release of the claim
   run in one spawned task, so a caller that goes away mid-post (the page closing) cannot leave a
   posted comment unmarked.
 - **Result.** The reply is masked by `Masker` like every broker result. On success the variant is
   marked sent in the store. On a failure the draft stays unsent and the reply is a fixed English
   sentence that never carries the tracker's own text. When the comment landed but the sent mark did
-  not, the reply says `marked: false` and the page toasts "Do not send it again".
+  not, the reply says `marked: false` and the page toasts "Do not send it again". The page shows the
+  outcome even when the Feed detached under the post.
 - **Frontend.** `feed-draft-send.ts` holds the press for `SEND_HOLD_MS` with an Undo, then calls the
   RPC with one message id per press. The phone reaches it through `http-transport.ts`'s
   `send_message_draft` case.

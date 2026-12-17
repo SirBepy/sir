@@ -185,17 +185,18 @@ export class DraftSends {
     } catch (err) {
       // The daemon's sentence says whether anything went out; the draft stays unsent either way until the store says otherwise.
       console.error("[feed-draft-send] send_message_draft failed", err);
-      if (this.holds.get(key) !== hold) return;
-      this.end(key);
+      // The outcome is always said, even when the Feed detached under the post: "may have been posted, check the
+      // ticket" is the sentence Joe most needs. A dropped hold only skips the bookkeeping.
+      if (this.holds.get(key) === hold) this.end(key);
       showToast(reason(err));
       return;
     }
-    // The Feed detaches (and so disposes this) on every chat switch and is then reused: only a hold that was
-    // dropped meanwhile is left alone, the object itself lives on.
-    if (this.holds.get(key) !== hold) return;
-    this.holds.delete(key);
+    // The Feed detaches (and so disposes this) on every chat switch and is then reused: a hold that was dropped
+    // meanwhile is left alone, the object itself lives on.
+    const live = this.holds.get(key) === hold;
+    if (live) this.holds.delete(key);
     // The comment is on the ticket but the store would not take the sent mark: the daemon refuses a second post of it.
     showToast(answer?.marked === false ? "Sent, but the draft could not be marked sent. Do not send it again." : "Sent.");
-    this.host.changed();
+    if (live) this.host.changed();
   }
 }

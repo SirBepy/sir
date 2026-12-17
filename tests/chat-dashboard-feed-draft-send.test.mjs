@@ -147,6 +147,18 @@ describe("draft card Send", () => {
     expect(document.getElementById("toastStack")?.textContent ?? "").toContain("Do not send it again");
   });
 
+  it("the Feed detaching while the post is on its way still shows the outcome", async () => {
+    let resolve;
+    answer = () => new Promise((r) => { resolve = r; });
+    drafts.send(KEY);
+    await vi.advanceTimersByTimeAsync(SEND_HOLD_MS + 300);
+    drafts.dispose();
+    resolve({ ok: true, sent: true, marked: false });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(document.getElementById("toastStack")?.textContent ?? "").toContain("Do not send it again");
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it("the chat leaving during the hold sends nothing", async () => {
     drafts.send(KEY);
     drafts.dispose();

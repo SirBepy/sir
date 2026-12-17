@@ -44,8 +44,9 @@ struct Ledger {
     order: VecDeque<String>,
     /// `draft id / variant`: one post at a time per wording, whatever the message ids say.
     busy: HashSet<String>,
-    /// Wordings that were posted but could not be marked sent in the store: another press would post them
-    /// twice, so the claim refuses them until the daemon restarts.
+    /// `draft id / variant / version` of comments that landed on the ticket without the store taking the sent mark
+    /// (the mark failed, or the task died before it): another press of that wording would post it twice, so a
+    /// press refuses it until the daemon restarts. A revised wording is a new version and is not held back.
     posted: HashSet<String>,
 }
 
@@ -62,10 +63,26 @@ pub(super) struct Claim {
     msg: String,
     wording: String,
     answered: bool,
+    /// The version whose comment the ticket accepted: from then on a cut-off task still counts as posted.
+    landed: Option<u32>,
+}
+
+fn posted_key(wording: &str, version: u32) -> String {
+    format!("{wording}/v{version}")
+}
+
+/// True when this version of the wording is already on the ticket but was never marked sent.
+pub(super) fn was_posted(wording: &str, version: u32) -> bool {
+    with_ledger(|l| l.posted.contains(&posted_key(wording, version)))
 }
 
 impl Claim {
-    fn finish(mut self, result: Result<Value, String>) -> Result<Value, String> {
+    /// The ticket accepted the comment of `version`.
+    pub(super) fn landed(&mut self, version: u32) {
+        self.landed = Some(version);
+    }
+
+    pub(super) fn finish(mut self, result: Result<Value, String>) -> Result<Value, String> {
         self.answered = true;
         with_ledger(|l| {
             l.busy.remove(&self.wording);
@@ -88,16 +105,21 @@ impl Claim {
 
     /// The comment is on the ticket but the store would not take the sent mark.
     pub(super) fn note_unmarked(&self) {
-        with_ledger(|l| {
-            l.posted.insert(self.wording.clone());
-        });
+        if let Some(v) = self.landed {
+            with_ledger(|l| {
+                l.posted.insert(posted_key(&self.wording, v));
+            });
+        }
     }
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
         if !self.answered {
-            // The call was cut off before it answered: nothing is remembered, so Joe can press Send again.
+            // The task was cut off before it answered. A comment that already landed is remembered as posted (a panic
+            // after the post must not make the next press post it again); otherwise nothing is remembered, so Joe can
+            // press Send again.
+            self.note_unmarked();
             with_ledger(|l| {
                 l.busy.remove(&self.wording);
                 l.by_msg.remove(&self.msg);
@@ -117,12 +139,11 @@ pub(super) fn claim(msg: &str, wording: &str) -> Result<Result<Claim, Result<Val
         Some(Slot::Done(r)) => Ok(Err(r.clone())),
         Some(Slot::Posting) => Err("this send is already on its way".to_string()),
         None if l.busy.contains(wording) => Err("this wording is already being sent".to_string()),
-        None if l.posted.contains(wording) => Err("this wording was already posted but could not be marked sent: mark it sent by hand, do not send it again".to_string()),
         None => {
             l.busy.insert(wording.to_string());
             l.by_msg.insert(msg.to_string(), Slot::Posting);
             l.order.push_back(msg.to_string());
-            Ok(Ok(Claim { msg: msg.to_string(), wording: wording.to_string(), answered: false }))
+            Ok(Ok(Claim { msg: msg.to_string(), wording: wording.to_string(), answered: false, landed: None }))
         }
     })
 }
@@ -223,7 +244,7 @@ pub(super) async fn send_message_draft_in(
     let (named, named_variant) = read_wording(root, &project_id, &p.id, &p.recipient)?;
     let wording = format!("{}/{}", named.id, named_variant.recipient.trim().to_lowercase());
     // The ledger comes first so a repeated message id answers what the first one did, even after the draft is marked sent.
-    let claim = match claim(&p.client_msg_id, &wording)? {
+    let mut claim = match claim(&p.client_msg_id, &wording)? {
         Ok(c) => c,
         Err(first) => return first,
     };
@@ -239,6 +260,9 @@ pub(super) async fn send_message_draft_in(
     // What Joe saw and clicked is the version he names: a later edit or a newer version is a different wording.
     if variant.current != p.version {
         return claim.finish(Err("the draft changed after you opened it. Nothing was sent, look at it again.".to_string()));
+    }
+    if was_posted(&wording, p.version) {
+        return claim.finish(Err("this wording is already on the ticket, only its sent mark is missing. Check the ticket and do not send it again.".to_string()));
     }
     let Some(body) = variant.versions.iter().find(|v| v.n == p.version).map(|v| v.body.clone()).filter(|b| !b.trim().is_empty()) else {
         return claim.finish(Err("there is nothing to send. Nothing was sent.".to_string()));
@@ -266,6 +290,7 @@ pub(super) async fn send_message_draft_in(
     let state = state.clone();
     let root = root.map(Path::to_path_buf);
     let service = target.service;
+    let version = p.version;
     let task = tokio::spawn(async move {
         let result = match engine.call(req).await {
             Ok(r) => answered(service, &r).and_then(|_| {
@@ -280,7 +305,9 @@ pub(super) async fn send_message_draft_in(
         if let Err(e) = result {
             return claim.finish(Err(e));
         }
-        // Posted. A failure to mark it is said but never turned into "not sent": the comment is on the ticket.
+        // Posted. From here a task that dies still counts as posted. A failure to mark it is said but never turned
+        // into "not sent": the comment is on the ticket.
+        claim.landed(version);
         let marked = match &root {
             Some(r) => store::mark_variant_sent_at(&store::draft_path(r, &project_id), &draft.id, &variant.recipient),
             None => store::mark_variant_sent(&project_id, &draft.id, &variant.recipient),

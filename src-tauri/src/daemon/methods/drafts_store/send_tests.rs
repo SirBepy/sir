@@ -271,13 +271,51 @@ async fn a_caller_that_goes_away_mid_post_still_gets_the_wording_marked_sent() {
 }
 
 #[tokio::test]
-async fn a_wording_posted_but_not_marked_is_never_posted_again() {
-    use super::send::claim;
-    let first = claim("unm-1", "d8/lenar").unwrap().ok().expect("claimed");
-    first.note_unmarked();
+async fn a_comment_the_store_would_not_mark_is_said_and_never_posted_again() {
+    let mut r = rig(&[("SHORTCUT_API_TOKEN", SC)]).await;
+    let id = r.write(shortcut_draft());
+    let store_file = store::draft_path(r.root.path(), "proj-1");
+    // The store file goes away while the comment is on its way, so the sent mark cannot be written.
+    let post = r
+        .server
+        .mock("POST", "/api/v3/stories/56117/comments")
+        .with_status(201)
+        .with_body_from_request(move |_| {
+            std::fs::remove_file(&store_file).unwrap();
+            b"{}".to_vec()
+        })
+        .expect(1)
+        .create_async()
+        .await;
+    let v = r.send(&id, "Lenar", 1, "unm-1").await.unwrap();
+    post.assert_async().await;
+    assert_eq!((v["sent"].clone(), v["marked"].clone()), (json!(true), json!(false)), "{v}");
+    // The wording is remembered as posted, so a press of the same version (say, after the store is restored) is refused.
+    assert!(super::send::was_posted(&format!("{id}/lenar"), 1));
+}
+
+#[tokio::test]
+async fn a_task_cut_off_after_the_comment_landed_holds_that_version_back_but_not_a_revision() {
+    use super::send::{claim, was_posted};
+    let mut first = claim("cut-1", "d9/lenar").unwrap().ok().expect("claimed");
+    first.landed(1);
     drop(first);
-    let again = claim("unm-2", "d8/lenar");
-    assert!(again.is_err() && again.err().unwrap().contains("already posted"));
+    assert!(was_posted("d9/lenar", 1));
+    assert!(!was_posted("d9/lenar", 2), "a revised wording is a new comment");
+    drop(claim("cut-2", "d10/lenar").unwrap().ok().expect("claimed"));
+    assert!(!was_posted("d10/lenar", 1), "a press cut off before the comment landed may be pressed again");
+}
+
+#[tokio::test]
+async fn a_press_still_posting_keeps_its_slot_when_the_ledger_is_full() {
+    use super::send::claim;
+    let _held = claim("evict-held", "d11/lenar").unwrap().ok().expect("claimed");
+    for i in 0..300 {
+        let c = claim(&format!("evict-{i}"), &format!("d11/other{i}")).unwrap().ok().expect("claimed");
+        let _ = c.finish(Ok(json!({})));
+    }
+    let again = claim("evict-held", "d11/lenar");
+    assert!(again.is_err() && again.err().unwrap().contains("already on its way"));
 }
 
 #[tokio::test]
