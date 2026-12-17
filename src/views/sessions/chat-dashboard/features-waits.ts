@@ -1,6 +1,6 @@
 // Who waits for whom, shown only while a Plan card line is pointed at (or focused by keyboard): the
 // lines it waits for light up, or for a line that waits for nothing the lines queued up behind it.
-// Lines inside the folded Queued section are named on its header instead. Mouse and pen only: a
+// Mouse and pen only: a
 // finger has no hover, and the opened chat card says what a chat waits for.
 
 import { waitsOf, type FeatureRow } from "../../../shared/chat/dashboard/features-model";
@@ -60,13 +60,6 @@ export class WaitLights {
     for (const feat of list.querySelectorAll<HTMLElement>(".pf-feat")) {
       feat.classList.toggle("is-lit", lit.has(feat.dataset.feat!));
       if (feat.dataset.feat === this.key) source = feat;
-    }
-    const queue = list.querySelector<HTMLElement>(".pf-queue");
-    if (queue) {
-      const hidden = queue.classList.contains("is-open") ? [] : shown.lit.filter((r) => r.inQueue);
-      queue.querySelector(".pf-qhd")!.classList.toggle("is-lit", hidden.length > 0);
-      // The words stay while they fade out.
-      if (hidden.length > 0) queue.querySelector(".pf-qnext")!.textContent = `Next: ${hidden.map((r) => r.title).join(", ")}`;
     }
     if (!shown.tip || !source || this.onIcon) {
       this.dropTip();

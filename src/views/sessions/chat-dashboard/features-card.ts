@@ -1,6 +1,6 @@
-// The merged Plan card on a main chat: a Doing | Done switch, one line per feature with a trail of
-// one kind icon per chat, and the chat card joined under them (chat-card.ts). Owns the DOM inside the
-// Plan card's `.pf-top` and `.pf-host` (the dashboard carries both across a redraw of the card), so a
+// The merged Plan card on a main chat: one ordered list (Running, Queued, Done by day), one line per
+// feature with a trail of one kind icon per chat, and the chat card joined under them (chat-card.ts).
+// Owns the DOM inside the Plan card's `.pf-top` and `.pf-host` (the dashboard carries both across a redraw of the card), so a
 // plan redraw never shuts the open line or loses a half-written reply.
 
 import type { AnchoredPopoverHandle } from "../../../shared/chat/anchored-popover";
@@ -9,7 +9,7 @@ import { activeChatOf, trailSlots, type FeatureChat, type FeatureRow, type Featu
 import type { SubHoverResolver } from "./sub-hover";
 import { ChatCard, type ChatCardDeps } from "./chat-card";
 import { reducedMotion } from "./chat-card-track";
-import { DONE_SHOWN, doingMark, fillShortAgo, listHtml, switchHtml, type PlanTab } from "./features-html";
+import { DONE_SHOWN, fillShortAgo, listHtml } from "./features-html";
 import { closeLineMenu, lineContextMenu } from "./features-menu";
 import { chatRowsHtml, openRowsPopup } from "./features-popup";
 import { WaitLights } from "./features-waits";
@@ -17,9 +17,6 @@ import "./features-card.css";
 
 /** Longer than the card's collapse (features-card.css), for a collapse whose end is never reported. */
 const COLLAPSE_MS = 400;
-
-/** Whether Joe unfolded Queued, for every main chat's card. In memory only: folded again after a restart. */
-export const queueFold = { open: false };
 
 const CARD = `<div class="pf-list"></div><div class="pf-card"><div class="pf-card-clip"><div class="pf-card-in"><div class="pf-hd"></div><div class="pf-box"><div class="pf-in"></div></div><div class="pf-foot" hidden></div></div></div></div>`;
 
@@ -32,13 +29,7 @@ export class FeaturesCard {
   private top: HTMLElement | null = null;
   private host: HTMLElement | null = null;
   private state: FeaturesState = { rows: [] };
-  /** Which lines are listed, and the open line's key. In memory only: one click to get back after a reload. */
-  private tab: PlanTab = "doing";
-  /** The list Joe chose on the switch, which no redraw takes from him. Null follows the work: Doing
-   *  while it has lines, else Done, except that an open line keeps its own list until it is shut or
-   *  leaves it. A held Doing is let go once it has lines again, so the next time it empties the card
-   *  moves to Done. */
-  private held: PlanTab | null = null;
+  /** The open line's key. In memory only: one click to get back after a reload. */
   private open: string | null = null;
   /** The chat Joe picked on each line; without a pick the line shows the one that needs him or works. */
   private readonly pick = new Map<string, string>();
@@ -128,7 +119,7 @@ export class FeaturesCard {
   }
 
   private listed(): readonly FeatureRow[] {
-    return this.tab === "doing" ? this.state.rows : (this.state.done ?? []).slice(0, DONE_SHOWN);
+    return [...this.state.rows, ...(this.state.done ?? []).slice(0, DONE_SHOWN)];
   }
 
   private openRow(): FeatureRow | null {
@@ -148,27 +139,18 @@ export class FeaturesCard {
 
   // ---- Drawing ------------------------------------------------------------------------------
 
-  private draw(measured = false, swapping = false): void {
+  private draw(measured = false): void {
     const { top, host } = this;
     if (!top || !host || this.disposed) return;
     const list = host.querySelector<HTMLElement>(".pf-list")!;
-    const working = this.state.rows.length > 0;
-    if (working && this.held === "doing") this.held = null;
-    const kept = this.openRow() ? this.tab : null;
-    const tab = this.held ?? kept ?? (working ? "doing" : "done");
-    // The first lines of a card have nothing to swap from.
-    const swap = swapping || (tab !== this.tab && this.html.list !== "");
-    this.tab = tab;
     if (this.open !== null && !this.openRow()) this.open = null;
-
-    this.drawTop(top);
 
     this.slots = trailSlots(list.clientWidth);
     // Drawn shut: which line is open is marked on the nodes afterwards (`mark`), so opening one
     // transitions instead of replacing the line under the pointer.
-    const listNow = listHtml(this.tab, this.state, { open: null, selOf: this.selOf, slots: this.slots });
+    const listNow = listHtml(this.state, { open: null, selOf: this.selOf, slots: this.slots });
     if (listNow !== this.html.list) {
-      const scroll = list.querySelector<HTMLElement>(".pf-dl")?.scrollTop ?? 0;
+      const scroll = list.scrollTop;
       const held = this.focusMark(list);
       list.innerHTML = listNow;
       this.html.list = listNow;
@@ -177,39 +159,15 @@ export class FeaturesCard {
       // A list with no width yet (the host was just built) is measured once it has lines.
       if (!measured && trailSlots(list.clientWidth) !== this.slots) {
         this.html.list = "";
-        this.draw(true, swap);
+        this.draw(true);
         return;
       }
-      const lines = list.querySelector<HTMLElement>(".pf-dl");
-      if (lines) lines.scrollTop = scroll;
+      list.scrollTop = scroll;
       fillShortAgo(list);
       held?.();
-      if (swap) {
-        list.classList.remove("is-swap");
-        // Read the layout so the class re-added below starts the fade again.
-        void list.offsetWidth;
-        list.classList.add("is-swap");
-      }
     } else this.mark(list);
     this.drawCard(host);
     this.reopenChats();
-  }
-
-  private drawTop(top: HTMLElement): void {
-    const dot = this.tab === "done" && this.state.rows.some((r) => r.chats.some((c) => c.state === "working" || c.state === "asking"));
-    const empty = this.state.rows.length === 0;
-    if (!top.querySelector(".pf-tabs")) {
-      top.innerHTML = switchHtml(this.tab, dot, empty);
-      return;
-    }
-    for (const b of top.querySelectorAll<HTMLElement>(".pf-tab")) b.setAttribute("aria-pressed", String(b.dataset.tab === this.tab));
-    top.querySelector(".pf-tdot")?.classList.toggle("is-on", dot);
-    const doing = top.querySelector<HTMLElement>('.pf-tab[data-tab="doing"]')!;
-    const mark = doingMark(empty);
-    doing.classList.toggle("is-empty", empty);
-    doing.querySelector("i")!.className = mark.icon;
-    if (mark.tip) doing.title = mark.tip;
-    else doing.removeAttribute("title");
   }
 
   /** Writes the open line and the shown chat's icon (or the +N that holds it) onto the drawn lines. */
@@ -229,19 +187,7 @@ export class FeaturesCard {
       }
       feat.querySelector(".pf-fold")?.classList.toggle("is-sel", on && !shown);
     }
-    const queue = list.querySelector<HTMLElement>(".pf-queue");
-    if (queue) {
-      const unfolded = this.queueShown();
-      queue.classList.toggle("is-open", unfolded);
-      queue.querySelector(".pf-qhd")!.setAttribute("aria-expanded", String(unfolded));
-      queue.querySelector(".pf-qwrap")!.toggleAttribute("inert", !unfolded);
-    }
     this.lights.paint();
-  }
-
-  /** Unfolded by Joe, or holding the open line (one that went to wait while it was open). */
-  private queueShown(): boolean {
-    return queueFold.open || this.openRow()?.inQueue === true;
   }
 
   private focusMark(list: HTMLElement): (() => void) | null {
@@ -295,24 +241,9 @@ export class FeaturesCard {
   /** Handles a click on one of the card's `data-act`s; true when it was one of them. */
   act(name: string, t: HTMLElement): boolean {
     switch (name) {
-      case "pf-tab": {
-        this.held = t.dataset.tab === "done" ? "done" : "doing";
-        // An open line keeps its own list showing, so switching lists has to shut it.
-        if (this.held !== this.tab) this.open = null;
-        this.draw();
-        return true;
-      }
       case "pf-feat": {
         const key = t.dataset.feat ?? "";
         this.open = this.open === key ? null : key;
-        this.draw();
-        return true;
-      }
-      case "pf-queue": {
-        const unfolded = this.queueShown();
-        queueFold.open = !unfolded;
-        // Folding away the open line shuts it.
-        if (unfolded && this.openRow()?.inQueue) this.open = null;
         this.draw();
         return true;
       }

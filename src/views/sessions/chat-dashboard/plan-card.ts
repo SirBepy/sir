@@ -15,7 +15,7 @@ import type { RenderedMessage } from "../../../shared/chat/chat-classifiers";
 import { rowMs, stepFinished, type IdleStatus, type PlanJob, type PlanQuestion, type PlanState, type PlanStep } from "../../../shared/chat/dashboard/dashboard-model";
 import type { FeatureRow } from "../../../shared/chat/dashboard/features-model";
 import { chatMenuAttr } from "../../../shared/chat/chat-menu-target";
-import { lineHtml, switchHtml } from "./features-html";
+import { lineHtml } from "./features-html";
 import { dayLabel } from "../project-dashboard/format";
 
 /** What the Plan card remembers between derives. In memory only, like the rest
@@ -192,8 +192,8 @@ function listHtml(earlier: readonly PlanJob[], ui: PlanUi, now: number): string 
   return `${search}<div class="cdash-pl-wrap"><div class="cdash-pl">${rows.join("")}</div></div>`;
 }
 
-/** A main chat's Doing | Done switch and its lines: features-card.ts patches inside these two fixed
- *  hosts and the dashboard carries both across a redraw. */
+/** A main chat's lines: features-card.ts patches inside these two fixed hosts (`.pf-top` stays empty
+ *  until R2 of pc-2009 drops it) and the dashboard carries both across a redraw. */
 const FEAT_TOP = `<div class="cdash-h pf-top"></div>`;
 const FEAT_HOST = `<div class="pf-host"></div>`;
 
@@ -242,7 +242,7 @@ function featuresPlan(s: PlanState, ctx: PlanCtx): string {
   // draws that and nothing else; with none it is not drawn at all (display:none, like the Feed's `is-loading`).
   if (s.features?.pending) {
     if (s.questions.length === 0) return `<section class="cdash-zone cdash-card cdash-plan is-features is-pending" aria-hidden="true"></section>`;
-    return wrap(`<div class="cdash-h pf-top">${switchHtml("doing", false)}</div>${questionsHtml(s, ctx)}`);
+    return wrap(questionsHtml(s, ctx));
   }
   return wrap(`${FEAT_TOP}${questionsHtml(s, ctx)}${FEAT_HOST}`);
 }

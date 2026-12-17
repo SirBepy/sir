@@ -1,20 +1,19 @@
 // The merged Plan card's lines as markup (features-card.ts owns the DOM around it). Pure: strings in,
-// strings out, so a spec reads the same HTML the card draws. A Doing | Done switch, then one line per
-// feature: the title, a trail of one kind icon per chat coloured by the chat-state tokens, and a short
-// age behind a divider. A line's ticket and todo ids live in its right-click menu (features-menu.ts).
+// strings out, so a spec reads the same HTML the card draws. One ordered list (Running, Queued, Done
+// by day) of section lines and one line per feature: the title, a trail of one kind icon per chat
+// coloured by the chat-state tokens, and a short age behind a divider. A line's ticket and todo ids live in its right-click menu (features-menu.ts).
 
 import { escapeHtml } from "../../../shared/escape-html";
 import { chatMenuAttr } from "../../../shared/chat/chat-menu-target";
 import { CHAT_KIND_INFO } from "../../../shared/chat/chat-kinds";
 import { shortDateTime } from "../../../shared/formatters";
+import { dayLabel } from "../project-dashboard/format";
 import { foldTrail, mostUrgent, shortAge, trailSlots, type ChatState, type FeatureChat, type FeatureRow, type FeaturesState } from "../../../shared/chat/dashboard/features-model";
 
 const esc = escapeHtml;
 
 /** Done lines the card lists before "Full history". */
 export const DONE_SHOWN = 20;
-
-export type PlanTab = "doing" | "done";
 
 export interface FeaturesHtmlCtx {
   /** Key of the opened line, or null. */
@@ -23,24 +22,6 @@ export interface FeaturesHtmlCtx {
   slots?: number;
   /** The chat a line shows: Joe's pick, else the one that needs him or works. */
   selOf(row: FeatureRow): FeatureChat;
-}
-
-/** How the Doing button looks and says that it has no lines: a dashed circle, dimmed while Done is
- *  shown (features-card.css `.is-empty`). */
-export const doingMark = (empty: boolean): { icon: string; tip: string } =>
-  empty ? { icon: "ph ph-circle-dashed", tip: "Nothing queued or in progress" } : { icon: "ph ph-circle-half", tip: "" };
-
-/** The card's header: which lines are listed. `dot` marks Doing while Done is shown and work runs,
- *  `empty` says Doing has no lines. The dot's element is always there, so features-card.ts can fade
- *  it by a class. */
-export function switchHtml(tab: PlanTab, dot: boolean, empty = false): string {
-  const one = (id: PlanTab, icon: string, word: string, extra = "", attrs = "", cls = ""): string =>
-    `<button type="button" class="pf-tab${cls}" data-act="pf-tab" data-tab="${id}" aria-pressed="${tab === id}"${attrs}><i class="${icon}"></i><span>${word}</span>${extra}</button>`;
-  const mark = doingMark(empty);
-  return `<span class="pf-tabs" role="group" aria-label="Lines shown">`
-    + one("doing", mark.icon, "Doing", `<span class="pf-tdot${dot ? " is-on" : ""}" title="Work is running"></span>`, mark.tip ? ` title="${mark.tip}"` : "", empty ? " is-empty" : "")
-    + one("done", "ph-fill ph-check-circle", "Done")
-    + `</span>`;
 }
 
 const STEP_ICON: Record<string, string> = { done: "ph-check-circle", active: "ph-circle-notch", pending: "ph-circle", skipped: "ph-minus-circle" };
@@ -126,28 +107,52 @@ export function featureHtml(row: FeatureRow, ctx: FeaturesHtmlCtx): string {
   return `<div class="pf-feat${open ? " is-open" : ""}" data-feat="${esc(row.key)}">${lineHtml(row, { act: "pf-feat", open, trail: trailHtml(row, ctx) })}</div>`;
 }
 
-const noneHtml = (text: string): string => `<div class="pf-none">${text}</div>`;
-
 const HISTORY_HTML = `<button type="button" class="pf-hist" data-act="pf-history" aria-haspopup="dialog"><i class="ph ph-clock-counter-clockwise"></i><span>Full history</span><i class="ph ph-arrow-square-out pf-hist-go"></i></button>`;
 
-/** The Queued section under the running lines. Drawn folded: features-card.ts marks it open on the
- *  nodes, and features-waits.ts fills `.pf-qnext` while a pointed-at line has lines behind it. */
-function queueHtml(rows: readonly FeatureRow[], ctx: FeaturesHtmlCtx): string {
-  return `<div class="pf-queue"><button type="button" class="pf-qhd" data-act="pf-queue" aria-expanded="false">`
-    + `<i class="ph ph-hourglass"></i><span>Queued</span><span class="pf-qn">${rows.length}</span><span class="pf-qnext"></span><i class="ph ph-caret-right pf-qcar"></i></button>`
-    + `<div class="pf-qwrap" inert><div class="pf-qin">${rows.map((r) => featureHtml(r, ctx)).join("")}</div></div></div>`;
+const EMPTY_HTML = `<div class="pf-none pf-empty"><i class="ph ph-circle-dashed"></i><span>No chats yet</span></div>`;
+
+/** "<b>17</b> chats in <b>12</b> jobs": what a section line says on hover. */
+export function countHtml(rows: readonly FeatureRow[]): string {
+  const chats = rows.reduce((n, r) => n + r.chats.length, 0);
+  return `<b>${chats}</b> ${chats === 1 ? "chat" : "chats"} in <b>${rows.length}</b> ${rows.length === 1 ? "job" : "jobs"}`;
 }
 
-/** The lines under the switch: Doing (its running lines, then Queued), or the latest Done lines. The
- *  way into every day is drawn only while there is a line the list does not show. */
-export function listHtml(tab: PlanTab, state: FeaturesState, ctx: FeaturesHtmlCtx): string {
-  if (tab === "doing") {
-    const queued = state.rows.filter((r) => r.inQueue);
-    if (state.rows.length === 0) return noneHtml("No chats in progress.");
-    return state.rows.filter((r) => !r.inQueue).map((r) => featureHtml(r, ctx)).join("") + (queued.length > 0 ? queueHtml(queued, ctx) : "");
+/** A section's line: its word and the count sentence, which features-card.css hides until hover. */
+function sectionHtml(id: string, word: string, rows: readonly FeatureRow[]): string {
+  return `<div class="pf-sec" data-sec="${esc(id)}"><span class="pf-sec-w">${esc(word)}</span><span class="pf-sec-n">${countHtml(rows)}</span></div>`;
+}
+
+/** The card's one list: RUNNING lines, then QUEUED, then Done under a line per local day (Today,
+ *  Yesterday, the date), then the way into every day, drawn only while there is a line the list does
+ *  not show. A section with no lines is not drawn; no lines at all draws the empty state. */
+export function listHtml(state: FeaturesState, ctx: FeaturesHtmlCtx, now: number = Date.now()): string {
+  const running = state.rows.filter((r) => !r.inQueue);
+  const queued = state.rows.filter((r) => r.inQueue);
+  const all = state.done ?? [];
+  const done = all.slice(0, DONE_SHOWN);
+  const out: string[] = [];
+  const section = (id: string, word: string, rows: readonly FeatureRow[]): void => {
+    if (rows.length === 0) return;
+    out.push(sectionHtml(id, word, rows), ...rows.map((r) => featureHtml(r, ctx)));
+  };
+  section("running", "Running", running);
+  section("queued", "Queued", queued);
+  // `done` arrives newest first, so a day's lines are one run; a day label is a fresh section line
+  // whenever it differs from the line before.
+  let from = 0;
+  while (from < done.length) {
+    const label = doneDay(done[from]!, now);
+    let to = from + 1;
+    while (to < done.length && doneDay(done[to]!, now) === label) to++;
+    section(`day:${label}`, label, done.slice(from, to));
+    from = to;
   }
-  const done = state.done ?? [];
-  const history = done.length > DONE_SHOWN || state.olderDone ? HISTORY_HTML : "";
-  if (done.length === 0) return history || noneHtml("Nothing finished yet.");
-  return `<div class="pf-dl">${done.slice(0, DONE_SHOWN).map((r) => featureHtml(r, ctx)).join("")}</div>${history}`;
+  const history = all.length > DONE_SHOWN || state.olderDone ? HISTORY_HTML : "";
+  if (out.length === 0) return EMPTY_HTML + history;
+  return out.join("") + history;
+}
+
+function doneDay(row: FeatureRow, now: number): string {
+  const at = row.doneAt ?? row.startedAt;
+  return at === null ? "Earlier" : dayLabel(at, now);
 }
