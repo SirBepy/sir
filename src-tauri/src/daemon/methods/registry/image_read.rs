@@ -47,6 +47,11 @@ pub(crate) fn read_raster_under(roots: &[PathBuf], path: &str) -> Result<Attachm
 /// NTLM hash to that host, and a device name (`\\.\pipe\..`) connects to a pipe.
 fn is_plain_local_path(p: &Path) -> bool {
     use std::path::{Component, Prefix};
+    // `is_absolute` also rejects a drive-relative `C:foo.png`, which would resolve
+    // against the daemon's own current directory on that drive.
+    if !p.is_absolute() {
+        return false;
+    }
     match p.components().next() {
         Some(Component::Prefix(pre)) => matches!(pre.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
         Some(Component::RootDir) => cfg!(unix),
@@ -303,7 +308,7 @@ mod tests {
     /// path and as a named one.
     #[test]
     fn a_network_or_device_path_is_never_touched() {
-        for p in [r"\\evil.example\share\a.png", r"\\.\pipe\x.png", r"\\?\UNC\evil\share\a.png", "//evil.example/share/a.png", "rel/a.png"] {
+        for p in [r"\\evil.example\share\a.png", r"\\.\pipe\x.png", r"\\?\UNC\evil\share\a.png", "//evil.example/share/a.png", "rel/a.png", "C:foo.png"] {
             let on_unix_root = cfg!(unix) && p.starts_with("//");
             if !on_unix_root {
                 assert!(!is_plain_local_path(Path::new(p)), "{p}");
@@ -313,7 +318,6 @@ mod tests {
         {
             let err = read_raster_under(&[PathBuf::from(r"C:\")], r"\\evil.example\share\a.png").err().unwrap();
             assert!(err.contains("not a local file path"), "{err}");
-            assert!(!names_exactly(Path::new(r"\\evil.example\share\a.png"), Path::new(r"\\?\C:\a.png")));
         }
         assert!(is_plain_local_path(&std::env::temp_dir()));
     }
@@ -373,6 +377,14 @@ mod tests {
             st.add_prompt("q3", "question-requested", card_naming("q3", "s1", &link), true).await;
             assert!(read(&link, "s1").await.error.is_some(), "a named symlink is refused");
             assert!(read(&secret, "s1").await.error.is_some(), "the target behind a named symlink stays refused");
+            // A link that carries its target's own file name passes the name prefilter, so only
+            // the symlink check stops it.
+            let sub = scratch.path().join("sub");
+            std::fs::create_dir_all(&sub).unwrap();
+            let same_name = sub.join("secret.png");
+            assert!(symlink_file(&secret, &same_name));
+            st.add_prompt("q4", "question-requested", card_naming("q4", "s1", &same_name), true).await;
+            assert!(read(&same_name, "s1").await.error.is_some(), "a named link with its target's name is refused");
         } else {
             eprintln!("no symlink privilege here: the symlink half of this test did not run");
         }

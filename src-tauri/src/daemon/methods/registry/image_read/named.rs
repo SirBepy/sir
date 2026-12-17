@@ -53,6 +53,13 @@ fn src_to_path(src: &str) -> Option<String> {
     let lower = src.get(..7).map(str::to_ascii_lowercase);
     if lower.as_deref() == Some("file://") {
         let rest = &src[7..];
+        // `file://localhost/x` names the same local file as `file:///x`.
+        let rest = rest
+            .get(..9)
+            .filter(|h| h.eq_ignore_ascii_case("localhost"))
+            .map(|_| &rest[9..])
+            .filter(|r| r.starts_with('/'))
+            .unwrap_or(rest);
         let rest = rest.strip_prefix('/').unwrap_or(rest);
         let rest = rest.split(['?', '#']).next().unwrap_or("");
         let path = percent_decode(rest)?;
@@ -139,6 +146,11 @@ mod tests {
             <img src="https://x.test/e.png"><img src="data:image/png;base64,AA"><img src="rel/f.png">
             <img src="file:///home/me/g.png?v=2#x">"#;
         assert_eq!(image_paths_in(html), ["C:/tmp/a b.png", r"D:\shots\c.png", "/home/me/g.png"]);
+    }
+
+    #[test]
+    fn a_localhost_file_url_names_the_same_file_as_the_plain_one() {
+        assert_eq!(image_paths_in(r#"<img src="file://localhost/C:/a.png"><img src="file://LOCALHOST/home/x.png">"#), ["C:/a.png", "/home/x.png"]);
     }
 
     #[test]
