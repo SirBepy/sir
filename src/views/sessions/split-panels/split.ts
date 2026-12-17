@@ -426,9 +426,9 @@ export class SplitPanels implements PanelHost {
     if (!btn) return;
     const k = btn.dataset.spK as PanelKey;
     if (k === "preview" && this.popped) return this.popOut();
-    if (k === "preview" && this.noPreviews()) return void showToast(NO_PREVIEWS);
     // Under a global panel a chat tab is a swap, even for the panel it covers.
     if (this.active === k && this.global === null) this.close();
+    else if (k === "preview" && this.noPreviews()) showToast(NO_PREVIEWS);
     else if (k === "preview") this.openPreview(undefined, true);
     else this.show(k);
   };
@@ -502,7 +502,8 @@ export class SplitPanels implements PanelHost {
   /** Preview's fetch settled the count. Nothing to show closes the panel, so the chat is back
    *  in front, and the tab stays dimmed until a push brings a page. */
   private onPreviewCount(n: number): void {
-    if (n === this.previewCount) return;
+    // A zero repeated still closes a Preview that something opened without the tab (the pop-out coming back).
+    if (n === this.previewCount && !(n === 0 && this.active === "preview")) return;
     this.previewCount = n;
     if (n === 0 && this.active === "preview") {
       this.active = null;
