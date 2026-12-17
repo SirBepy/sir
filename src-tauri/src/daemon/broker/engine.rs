@@ -76,12 +76,12 @@ pub struct BrokerRequest {
     /// or a Linear `commentCreate` (`click_approved_shape`; any other call is refused). In-process code
     /// alone sets it, through [`BrokerRequest::approved_by_click`]: no front's argument parser reaches it,
     /// and the audit line says the call rode on a click.
-    pub user_approved: bool,
+    pub(crate) user_approved: bool,
 }
 
 impl BrokerRequest {
     /// A request Joe approved by clicking Send on a draft. The scope (`bound_services`) still applies.
-    pub fn approved_by_click(mut self) -> Self {
+    pub(crate) fn approved_by_click(mut self) -> Self {
         self.user_approved = true;
         self
     }
@@ -390,7 +390,7 @@ impl Engine {
             // Joe clicked Send: no policy row and no owner check, but only for a new comment, and the
             // audit line names the click.
             ctx.notes.push("approved by Joe's click on a draft".to_string());
-            if read || !click_approved_shape(service, checked.method, &checked.path, linear_op) {
+            if read || checked.query.is_some() || !click_approved_shape(service, checked.method, &checked.path, linear_op) {
                 return Err(ctx.fail("denied_policy", "click_not_a_comment", "a click approves only a new comment on a Shortcut story or a Linear comment", None));
             }
             PolicyDecision::Allow { require_owner: false }

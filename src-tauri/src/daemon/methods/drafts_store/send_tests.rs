@@ -294,6 +294,43 @@ async fn a_comment_the_store_would_not_mark_is_said_and_never_posted_again() {
     assert!(super::send::was_posted(&format!("{id}/lenar"), 1));
 }
 
+#[test]
+fn a_target_whose_key_and_id_name_different_tickets_is_not_posted() {
+    use super::send::comment_call;
+    use crate::sessions::message_drafts::{DraftService, DraftTarget};
+    let t = |service, key: &str, id: &str| DraftTarget { service, key: key.into(), id: id.into() };
+    assert!(comment_call(&t(DraftService::Shortcut, "sc-56117", "56117"), "x").is_ok());
+    assert!(comment_call(&t(DraftService::Shortcut, "sc-56117", "99999"), "x").unwrap_err().contains("does not match"));
+    assert!(comment_call(&t(DraftService::Linear, "REV-7345", "REV-7345"), "x").is_ok());
+    assert!(comment_call(&t(DraftService::Linear, "REV-7345", "REV-1"), "x").unwrap_err().contains("does not match"));
+}
+
+#[tokio::test]
+async fn a_revision_made_during_the_post_is_not_marked_sent() {
+    let mut r = rig(&[("SHORTCUT_API_TOKEN", SC)]).await;
+    let id = r.write(shortcut_draft());
+    let store_file = store::draft_path(r.root.path(), "proj-1");
+    let draft_id = id.clone();
+    let post = r
+        .server
+        .mock("POST", "/api/v3/stories/56117/comments")
+        .with_status(201)
+        .with_body_from_request(move |_| {
+            store::revise_at(&store_file, &draft_id, "Lenar", "A newer wording.", "").unwrap();
+            b"{}".to_vec()
+        })
+        .expect(1)
+        .create_async()
+        .await;
+    let v = r.send(&id, "Lenar", 1, "rev-1").await.unwrap();
+    post.assert_async().await;
+    assert_eq!(v["marked"], json!(false), "{v}");
+    let d = &r.stored()[0];
+    assert!(!d.variants[0].sent, "the newer wording was never posted");
+    assert!(super::send::was_posted(&format!("{id}/lenar"), 1));
+    assert!(!super::send::was_posted(&format!("{id}/lenar"), 2));
+}
+
 #[tokio::test]
 async fn a_task_cut_off_after_the_comment_landed_holds_that_version_back_but_not_a_revision() {
     use super::send::{claim, was_posted};

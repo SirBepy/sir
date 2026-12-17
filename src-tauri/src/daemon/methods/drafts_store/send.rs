@@ -185,17 +185,24 @@ fn broker_service(s: DraftService) -> Service {
 }
 
 /// What the broker is asked: the call a comment on `target` needs, or why the target cannot take one.
-fn comment_call(target: &DraftTarget, body: &str) -> Result<(&'static str, String, Option<Value>), String> {
+pub(super) fn comment_call(target: &DraftTarget, body: &str) -> Result<(&'static str, String, Option<Value>), String> {
     match target.service {
         DraftService::Shortcut => {
             if target.id.is_empty() || !target.id.bytes().all(|b| b.is_ascii_digit()) {
                 return Err(format!("{} is not a Shortcut story number. Nothing was sent.", target.key));
+            }
+            // The card shows the key and the post goes to the id: they must name the same story.
+            if target.key.trim().rsplit('-').next() != Some(target.id.as_str()) {
+                return Err(format!("{} does not match its story number. Nothing was sent.", target.key));
             }
             Ok(("POST", format!("/api/v3/stories/{}/comments", target.id), Some(json!({ "text": body }))))
         }
         DraftService::Linear => {
             if target.id.is_empty() || !target.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
                 return Err(format!("{} is not a Linear issue. Nothing was sent.", target.key));
+            }
+            if !target.key.trim().eq_ignore_ascii_case(&target.id) {
+                return Err(format!("{} does not match its issue. Nothing was sent.", target.key));
             }
             let query = "mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }";
             let body = json!({ "query": query, "variables": { "input": { "issueId": target.id, "body": body } } });
@@ -314,8 +321,8 @@ pub(super) async fn send_message_draft_in(
         // into "not sent": the comment is on the ticket.
         claim.landed(version);
         let marked = match &root {
-            Some(r) => store::mark_variant_sent_at(&store::draft_path(r, &project_id), &draft.id, &variant.recipient),
-            None => store::mark_variant_sent(&project_id, &draft.id, &variant.recipient),
+            Some(r) => store::mark_variant_version_sent_at(&store::draft_path(r, &project_id), &draft.id, &variant.recipient, version),
+            None => store::mark_variant_version_sent(&project_id, &draft.id, &variant.recipient, version),
         };
         publish_changed(&state, &project_id);
         let answer = match marked {

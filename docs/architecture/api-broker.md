@@ -951,7 +951,10 @@ It is the one broker call that needs no policy row, because Joe's click is the a
   page never sends text. A stale version (the current one changed since the press) is refused, and
   so is a draft whose ticket key is no longer the one the card showed (the press carries it as
   `ticket`), so a retargeted draft never posts to a ticket Joe did not see. The store is read once to
-  find the wording's key and again under the claim, so a change between the two is seen.
+  find the wording's key and again under the claim, so a change between the two is seen. The target's
+  key and id must name the same story (`comment_call`), since the card shows the key and the post goes
+  to the id. The sent mark is conditional on the version posted: a revision made during the post stays
+  unsent. A click-approved request with a query string is refused.
 - **Once only.** A process-wide ledger keyed by the client message id holds a slot per press
   (posting, then done), and a per-wording busy lock stops two presses on one wording from posting
   twice. A `posted` set, keyed by wording and version, remembers comments that landed without the
