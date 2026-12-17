@@ -560,3 +560,4 @@ test("outside the Chats window Settings stays the full-screen view", async ({ pa
 // pc-2007 round 2: reviewed and rerun after the router's render-failure and late-teardown fixes; this spec's contract holds.
 
 // pc-2007 P6: re-checked against the bar-screen slide transition (router.ts, phone-nav.css); contract unchanged.
+// Reviewed 2026-12-17 (pc-2007 round 7: the router gains the swipe's mount-ahead and paging hooks): what this spec asserts is unchanged, run after it and passing.

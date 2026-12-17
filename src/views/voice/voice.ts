@@ -6,6 +6,8 @@
 import { html, nothing, render, type TemplateResult } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { showView } from "../../shared/navigation";
+import { isRemote } from "../../shared/transport";
+import { isViewHidden, onViewVisibility } from "../../shared/view-visibility";
 import { voiceViewAvailable, watchVoiceChanges } from "../../shared/mobile/voice-entry";
 import {
   canRetry, dismissError, readLevel, readList, readState, retryUpload, startRecording, stopRecording,
@@ -138,7 +140,7 @@ export function renderVoiceRecorder(root: HTMLElement): () => void {
     paint();
   }
 
-  const tick = window.setInterval(() => {
+  const onTick = (): void => {
     const now = performance.now();
     // state() is cheap; __ccVoiceChanged drives the rest. The poll catches a missed notification
     // (the service stopped from its own notification, or died) so the button never lies.
@@ -151,12 +153,25 @@ export function renderVoiceRecorder(root: HTMLElement): () => void {
     }
     paintClock();
     paintMeter(now);
-  }, TICK_MS);
+  };
+  // The router keeps this screen mounted behind the bar, so its clock and meter run only while it
+  // is on show. A screen the router never keeps (a browser without the phone shell) has no show
+  // event and runs from the start.
+  let tick = 0;
+  const startTicking = (): void => { if (!tick) tick = window.setInterval(onTick, TICK_MS); };
+  const stopTicking = (): void => { window.clearInterval(tick); tick = 0; };
+  if (!isViewHidden(root) || !isRemote()) startTicking();
+  const offVisibility = onViewVisibility(root, (visible) => {
+    if (!visible) { stopTicking(); return; }
+    refresh();
+    startTicking();
+  });
   const unwatch = watchVoiceChanges(refresh, "voice-view");
   paint();
 
   return () => {
-    window.clearInterval(tick);
+    stopTicking();
+    offVisibility();
     unwatch();
   };
 }

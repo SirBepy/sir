@@ -275,3 +275,4 @@ test.describe("view-harness / the phone's recorder screen", () => {
     expect(gap).toBeGreaterThan(0);
   });
 });
+// Reviewed 2026-12-17 (pc-2007 round 7: the recorder's clock runs only while it is on show): what this spec asserts is unchanged, run after it and passing.

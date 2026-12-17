@@ -85,3 +85,4 @@ test.describe("view-harness / the phone's bar screens slide by bar order", () =>
     await expect(page.locator('#app > .view-slot[data-slot="dashboard"]:not([data-hidden])')).toHaveCount(1);
   });
 });
+// Reviewed 2026-12-17 (pc-2007 round 7: a swipe lands without the view-transition slide, a tap still slides): what this spec asserts is unchanged, run after it and passing.

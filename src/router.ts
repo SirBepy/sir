@@ -31,7 +31,7 @@ let currentRoot: HTMLElement | null = null;
 // hidden when left, so returning is an unhide: no teardown, no remount, no loading skeleton and
 // no fade-in. Phone only: the desktop's Chats window is too heavy to keep a second screen's
 // listeners and timers alive beside it, and has no bar to switch between.
-const KEEP_ALIVE = new Set(["sessions", "dashboard"]);
+const KEEP_ALIVE = new Set(["sessions", "voice", "dashboard"]);
 
 interface Slot {
   el: HTMLElement;
@@ -40,6 +40,8 @@ interface Slot {
   teardown: (() => void) | null;
   /** The teardown already ran (a screen left while it was still mounting). */
   torn: boolean;
+  /** Set while a screen mounts hidden ahead of a swipe (warmScreen); a visit waits for it. */
+  pending: Promise<void> | null;
 }
 
 /** The screen on show. */
@@ -58,14 +60,23 @@ function createSlot(name: string, root: HTMLElement): Slot {
   // Out of sight until it paints, so the screen being left stays up meanwhile.
   el.dataset.hidden = "";
   root.appendChild(el);
-  return { el, name, teardown: null, torn: false };
+  return { el, name, teardown: null, torn: false, pending: null };
 }
 
 function announce(slot: Slot, visible: boolean): void {
   slot.el.dispatchEvent(new CustomEvent(VIEW_VISIBILITY_EVENT, { detail: { visible } }));
 }
 
+/** Ends the swipe's hold on a slot: back to the layout the router gave it (shown: no box of its own;
+ *  hidden: the out-of-flow box). */
+function endPaging(slot: Slot): void {
+  slot.el.classList.remove("is-paging", "is-paging-settle");
+  slot.el.style.removeProperty("--ps-x");
+  slot.el.style.removeProperty("--ps-ms");
+}
+
 function showSlot(slot: Slot): void {
+  endPaging(slot);
   slot.el.removeAttribute("data-hidden");
   slot.el.inert = false;
   if (keptSlots.get(slot.name) === slot) announce(slot, true);
@@ -85,18 +96,23 @@ function retire(slot: Slot): void {
     cancelEnter((slot.el.firstElementChild as HTMLElement | null) ?? slot.el);
     slot.el.dataset.hidden = "";
     slot.el.inert = true;
+    endPaging(slot);
     announce(slot, false);
     return;
   }
+  endPaging(slot);
   runTeardown(slot);
   slot.el.remove();
 }
 
 // The phone's bar order, left to right (shared/phone-nav.ts BUTTONS): moving to a screen further
 // along the bar slides the new one in from the right, back along it from the left.
-const BAR_ORDER = ["sessions", "voice", "dashboard"];
+export const BAR_ORDER = ["sessions", "voice", "dashboard"];
 
 type DocWithTransition = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+
+/** A screen reached by a swipe has already slid in under the finger: its visit swaps at once. */
+let skipSlideTo: string | null = null;
 
 /** Runs a screen swap inside a view transition when both screens are bar screens on the phone: a
  *  slide whose direction follows the bar order. The bar keeps still (its own transition name) and
@@ -105,6 +121,11 @@ function swapWithSlide(from: string | undefined, to: string, apply: () => void):
   const a = from === undefined ? -1 : BAR_ORDER.indexOf(from);
   const b = BAR_ORDER.indexOf(to);
   const doc = document as DocWithTransition;
+  if (skipSlideTo === to) {
+    skipSlideTo = null;
+    apply();
+    return;
+  }
   if (!isRemote() || a < 0 || b < 0 || a === b || !doc.startViewTransition
     || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     apply();
@@ -136,6 +157,110 @@ function whenPainted(slot: Slot, swap: () => void): { settled: () => void } {
   observer.observe(slot.el, { childList: true });
   if (slot.el.firstElementChild) once();
   return { settled: once };
+}
+
+/** The bar screen on show, or null (a screen outside the bar, a legacy view). */
+export function shownScreen(): string | null {
+  return activeSlot && keptSlots.get(activeSlot.name) === activeSlot ? activeSlot.name : null;
+}
+
+/** Mounts a bar screen hidden, ahead of a swipe toward it, so it is there to slide in under the
+ *  finger. A visit that arrives meanwhile waits for it (`Slot.pending`). No-op when it is already
+ *  mounted, is not a kept screen, or the phone is not in use. */
+export function warmScreen(name: string): Promise<void> {
+  const mounted = keptSlots.get(name);
+  if (mounted) return mounted.pending ?? Promise.resolve();
+  const view = views.get(name);
+  if (!view || !currentRoot || !keepsAlive(name)) return Promise.resolve();
+  const slot = createSlot(name, currentRoot);
+  keptSlots.set(name, slot);
+  const pending = (async () => {
+    try {
+      const result = await view(slot.el);
+      if (typeof result === "function") {
+        slot.teardown = result;
+        if (slot.torn) { slot.torn = false; runTeardown(slot); }
+      }
+    } catch (err) {
+      console.error(`router: warming "${name}" failed`, err);
+      if (keptSlots.get(name) === slot) keptSlots.delete(name);
+      if (activeSlot !== slot) { runTeardown(slot); slot.el.remove(); }
+    } finally {
+      slot.pending = null;
+    }
+  })();
+  slot.pending = pending;
+  return pending;
+}
+
+/** A swipe in flight between the screen on show and a neighbour on the bar. */
+export interface Pager {
+  /** Draws the pair `dx` px from rest, negative toward a right-hand neighbour; clamped to one width. */
+  move(dx: number): void;
+  /** Lets go: finishes the slide to the neighbour (and visits it) or springs back. Resolves when drawn at rest. */
+  settle(commit: boolean): Promise<void>;
+}
+
+const PAGE_MS = 220;
+
+/** Starts a swipe toward bar screen `toName`; null while that screen is not mounted yet (or a
+ *  navigation is under way), in which case the finger has nothing to bring in. */
+export function beginPaging(toName: string): Pager | null {
+  const cur = activeSlot;
+  const next = keptSlots.get(toName);
+  const root = currentRoot;
+  if (!cur || !next || !root || next === cur || next.pending || keptSlots.get(cur.name) !== cur) return null;
+  const dir = BAR_ORDER.indexOf(toName) > BAR_ORDER.indexOf(cur.name) ? 1 : -1;
+  const width = root.clientWidth || window.innerWidth;
+  next.el.removeAttribute("data-hidden");
+  for (const s of [cur, next]) s.el.classList.add("is-paging");
+  let at = 0;
+  const draw = (p: number): void => {
+    at = p;
+    cur.el.style.setProperty("--ps-x", `${p}px`);
+    next.el.style.setProperty("--ps-x", `${p + dir * width}px`);
+  };
+  draw(0);
+  const live = (): boolean => activeSlot === cur && keptSlots.get(toName) === next;
+  return {
+    move(dx) {
+      if (!live()) return;
+      draw(dir > 0 ? Math.max(-width, Math.min(0, dx)) : Math.min(width, Math.max(0, dx)));
+    },
+    async settle(commit) {
+      if (!live()) { endPaging(cur); endPaging(next); return; }
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const left = Math.abs((commit ? dir * width : 0) + at) / width;
+      const ms = calm ? 0 : Math.round(Math.max(120, PAGE_MS * left));
+      if (ms > 0) {
+        cur.el.style.setProperty("--ps-ms", `${ms}ms`);
+        next.el.style.setProperty("--ps-ms", `${ms}ms`);
+        cur.el.classList.add("is-paging-settle");
+        next.el.classList.add("is-paging-settle");
+        const done = new Promise<void>((resolve) => {
+          const stop = (): void => { cur.el.removeEventListener("transitionend", onEnd); resolve(); };
+          const onEnd = (e: TransitionEvent): void => { if (e.target === cur.el && e.propertyName === "transform") stop(); };
+          cur.el.addEventListener("transitionend", onEnd);
+          window.setTimeout(stop, ms + 80);
+        });
+        draw(commit ? -dir * width : 0);
+        await done;
+      } else {
+        draw(commit ? -dir * width : 0);
+      }
+      if (!live()) { endPaging(cur); endPaging(next); return; }
+      if (commit) {
+        skipSlideTo = toName;
+        try { await navigateTo(toName); } finally { if (skipSlideTo === toName) skipSlideTo = null; }
+        // The visit may have been refused or queued behind another: nothing may stay half drawn.
+        if (activeSlot !== next) { endPaging(cur); endPaging(next); next.el.dataset.hidden = ""; }
+      } else {
+        next.el.dataset.hidden = "";
+        endPaging(cur);
+        endPaging(next);
+      }
+    },
+  };
 }
 
 export function mountRouter(root: HTMLElement): void {
@@ -281,6 +406,9 @@ async function navigateNow(name: string): Promise<void> {
     currentRoot.style.display = "";
     const again = keepsAlive(name) ? keptSlots.get(name) : undefined;
     if (again) {
+      // A swipe started mounting it ahead of the visit: let it paint first.
+      if (again.pending) await again.pending;
+      if (gen !== navGen) return;
       // Back to a kept screen: unhide it. It repaints from what it already holds and revalidates itself
       // when it hears it is shown (VIEW_VISIBILITY_EVENT).
       swapWithSlide(leaving?.name, name, () => {

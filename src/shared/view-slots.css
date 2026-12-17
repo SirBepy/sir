@@ -17,6 +17,31 @@
   pointer-events: none;
 }
 
+/* A swipe between bar screens (phone-swipe.ts): the screen on show and its neighbour each become a
+   full-size box side by side, moved by --ps-x (router.ts beginPaging). The same out-of-flow box a
+   hidden screen has, so a screen lays out the same while it slides as while it waits. Both stay
+   out of reach of touch: the gesture belongs to the swipe until the visit lands. */
+#app:has(> .view-slot.is-paging) {
+  /* The box the pair slides inside, and the clip that keeps the neighbour waiting beside the screen
+     from stretching the page sideways (a mobile browser would zoom out to fit it). */
+  position: relative;
+  overflow: clip;
+}
+.view-slot.is-paging {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: visible;
+  pointer-events: none;
+  transform: translate3d(var(--ps-x, 0px), 0, 0);
+  will-change: transform;
+}
+.view-slot.is-paging.is-paging-settle {
+  transition: transform var(--ps-ms, 220ms) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 /* A screen nobody sees has no animation to run: skeleton shimmers, head pulses and ring
    sweeps would keep the compositor busy for nothing. */
 .view-slot[data-hidden],

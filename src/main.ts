@@ -52,6 +52,7 @@ import { detachedSessionFromHash, previewSessionFromHash, codeSessionFromHash, f
 import { installChatsWindowMessaging } from "./boot/chats-window-messaging";
 import { mountAppRail } from "./shared/app-rail";
 import { mountPhoneNav } from "./shared/phone-nav";
+import { installPhoneSwipe } from "./shared/phone-swipe";
 import { installScreenPrefetch } from "./shared/screen-prefetch";
 import { setupUpdateToast } from "./shared/update-toast";
 import "./missed-panel.css";
@@ -319,6 +320,7 @@ if (detachedSessionId) {
     document.getElementById("sidemenu")?.remove();
     document.getElementById("sidemenuBackdrop")?.remove();
     mountPhoneNav();
+    installPhoneSwipe();
     initBackButton();
     // Sibling screens' code (and the dashboard's data) loads while the app idles or the recorder is open.
     installScreenPrefetch(SIBLING_CHUNKS);

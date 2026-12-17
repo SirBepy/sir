@@ -293,3 +293,4 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
 });
 
 // pc-2007 P6: re-checked against the bar-screen slide transition (router.ts, phone-nav.css); contract unchanged.
+// Reviewed 2026-12-17 (pc-2007 round 7: Record is a kept bar screen too and a swipe moves the screens by a transform while it lasts): what this spec asserts is unchanged, run after it and passing.
