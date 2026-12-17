@@ -19,7 +19,8 @@ export interface FeedDeps {
   /** After the list's DOM changed: hydrate the preview miniatures. */
   mountPreviews(): void;
   /** Quotes a row in the Composer's strip so Joe's next send answers it. `sent` clears the row once that send went out. */
-  reply(row: FeedRow, sent: () => void): void;
+  /** `answer` set: the typed words answer the card (a tiny yes/no) instead of going to the chat as a message. */
+  reply(row: FeedRow, sent: () => void, answer?: (text: string) => void): void;
   /** Keys the old Waiting removals kept in localStorage that the daemon has not been told yet; `done` records the upload. */
   legacy(sessionId: string): { keys: string[]; done(): void };
   /** The drafts store as last read: what a draft card shows and edits (feed-draft-card.ts). */

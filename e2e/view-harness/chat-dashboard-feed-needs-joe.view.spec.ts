@@ -76,3 +76,5 @@ test.describe("Feed shows what needs Joe on a phone", () => {
 });
 // Reviewed 2026-12-16 (Feed contract round 5: a seen quiet card leaves for History at the day change, a shipped release card): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-17 (draft card Send, pc-2008 round 3): the contract this spec asserts still holds.
+
+// Reviewed 2026-12-17 (the tiny yes/no card lost its inline reply field, Reply plus the bottom box answers it; chat-dashboard.ts and feed-card.ts gained an answer callback): the contract this spec asserts still holds, run after it.

@@ -243,7 +243,7 @@ export class ChatDashboard {
       schedule: () => this.schedule(),
       decorate: (root) => this.decorate(root),
       mountPreviews: () => this.previews.mount(this.el),
-      reply: (row, sent) => this.replyToRow(row, sent),
+      reply: (row, sent, answer) => this.replyToRow(row, sent, answer),
       legacy: (sid) => ({ keys: feedPending(sid), done: () => markFeedUploaded(sid) }),
       drafts: () => this.draftStore?.drafts ?? [],
       refreshDrafts: () => void this.loadDrafts(draftIdsOf(this.history.rows().messages)),
@@ -786,10 +786,24 @@ export class ChatDashboard {
 
   /** Reply on a Feed row: the message box quotes it, and the next send goes where the row's writer
    *  is (feed-reply.ts): this chat, the sub alone, or this chat when the sub is closed or gone. */
-  private replyToRow(row: FeedRow, sent: () => void): void {
+  private replyToRow(row: FeedRow, sent: () => void, answer?: (text: string) => void): void {
     const composer = state.composer;
     const mainId = this.renderer.sessionId;
     if (!composer || !mainId) return;
+    if (answer) {
+      // A tiny yes/no is answered by its own channel (the answer reaches the asking chat through respond_tiny_question),
+      // so the typed words are the card's answer and not a second message to the chat.
+      const base = replyTargetFor(row, { to: "own", lead: "" }, { sendToSub: async () => {}, onSent: () => {} });
+      composer.setReply({
+        ...base, note: null, lead: null,
+        sendTo: async (blocks) => {
+          const text = blocks.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
+          if (!text) throw new Error("Type an answer first");
+          answer(text);
+        },
+      });
+      return;
+    }
     const reachable = (id: string): boolean => subReachable(state.sessions.find((s) => s.session_id === id), mainId, mergedSubs(this.renderer.subCardPool).has(id));
     const plan = planReply(row, reachable);
     composer.setReply(replyTargetFor(row, plan, {

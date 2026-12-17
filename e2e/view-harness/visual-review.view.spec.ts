@@ -91,3 +91,5 @@ if (TARGET) {
 // Feed card now has Reply and Close buttons and day-header Clear (2026-12-15): this spec's contract still holds, run green.
 // Reviewed 2026-12-16 (History: smaller type per line, the filter moved to the Feed header's right end): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-17 (draft card Send, pc-2008 round 3): the contract this spec asserts still holds.
+
+// Reviewed 2026-12-17 (the tiny yes/no card lost its inline reply field, Reply plus the bottom box answers it; chat-dashboard.ts and feed-card.ts gained an answer callback): the contract this spec asserts still holds, run after it.

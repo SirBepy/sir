@@ -19,7 +19,7 @@
 import { showToast } from "../../../shared/toast";
 import { rodgeIdOfKey } from "../../../shared/chat/dashboard/rodge-drafts-model";
 import { type FeedRow, type FeedState } from "../../../shared/chat/dashboard/feed-model";
-import { submittedReply, syncReplyButton, tinyButtonAnswer } from "./feed-yesno";
+import { tinyButtonAnswer } from "./feed-yesno";
 import { draftCardOf, draftsById } from "../../../shared/chat/dashboard/draft-card-model";
 import { FeedDrafts } from "./feed-draft-card";
 import { FeedRodge } from "./feed-rodge-draft";
@@ -229,8 +229,6 @@ export class FeedCard {
       this.host.removeEventListener("contextmenu", this.ring.onContext, true);
       this.host.removeEventListener("pointerover", this.onOver);
       this.host.removeEventListener("pointermove", this.onMove);
-      this.host.removeEventListener("submit", this.onReplySubmit);
-      this.host.removeEventListener("input", syncReplyButton);
     }
     this.swipe?.dispose();
     this.swipe = null;
@@ -356,8 +354,6 @@ export class FeedCard {
     host.addEventListener("contextmenu", this.ring.onContext, true);
     host.addEventListener("pointerover", this.onOver);
     host.addEventListener("pointermove", this.onMove);
-    host.addEventListener("submit", this.onReplySubmit);
-    host.addEventListener("input", syncReplyButton);
     this.rail.attach(host, this.listEl!);
     this.swipe = new FeedSwipe(host, {
       canDismiss: (key) => { const r = this.rows.get(key); return !!r && !r.live && !r.reason; },
@@ -717,16 +713,16 @@ export class FeedCard {
 
   private readonly onKey = (e: KeyboardEvent): void => handleRowKey(e, this.keyHost);
 
-  private readonly onReplySubmit = (e: Event): void => {
-    const reply = submittedReply(e);
-    if (reply) this.clearing.answerTiny(reply.key, reply.text);
-  };
-
   /** Reply (the hover button or R): the row is quoted above the message box, and sending clears it. */
   private replyTo(key: string): void {
     const row = this.rows.get(key);
     // A topic in History is a record, not something to answer.
     if (!row || row.reason) return;
+    // An unanswered tiny yes/no takes the typed words as its answer (the card leaves, Ctrl+Z inside the undo window brings it back).
+    if (row.tiny && row.tiny.answer === undefined && !row.tiny.choices?.length) {
+      this.deps.reply(row, () => {}, (text) => this.clearing.answerTiny(key, text));
+      return;
+    }
     this.deps.reply(row, () => this.clearing.clearAs([key], "answered"));
   }
 

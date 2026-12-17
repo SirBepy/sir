@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-yesno.ts, src/views/sessions/chat-dashboard/feed-yesno.css, src/views/sessions/chat-dashboard/tiny-source.ts, src/shared/chat/dashboard/tiny-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // Round 12 of the living topic cards (PLAN-topic-cards.md; frame q3-kinds-fade.png "Yes or no"): a chat asks a tiny
 // yes/no, the daemon stores it and raises no floating card, and the Feed shows it with Yes and No and a reply box. An
@@ -47,13 +47,13 @@ for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a pho
       await openChat(page);
     });
 
-    test("the question is a card with Yes, No and a reply box, and it fits", async ({ page }) => {
+    test("the question is a card with Yes, No and the Reply button, no reply field, and it fits", async ({ page }) => {
       const c = card(page);
       await expect(c).toHaveCount(1);
       await expect(c.locator(".fd-verdict")).toHaveText(QUESTION);
       await expect(c.locator(".fd-yn-b")).toHaveText(["Yes", "No"]);
-      await expect(c.locator(".fd-yn-in")).toHaveAttribute("placeholder", "Or type a reply");
-      await expect(c.locator(".fd-yn-send")).toBeDisabled();
+      await expect(c.locator(".fd-yn-in, .fd-yn-send, .fd-yn-reply")).toHaveCount(0);
+      await expect(c.locator(".fd-acts .fd-reply")).toHaveCount(1);
       const box = (await c.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(size.width);
       expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -78,17 +78,94 @@ for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a pho
       expect((await calls(page, "respond_tiny_question"))[0]).toMatchObject({ id: "tiny-1", sessionId: SESSION.session_id, answer: "No" });
     });
 
-    test("a typed reply is the answer", async ({ page }) => {
-      const c = card(page);
-      await c.locator(".fd-yn-in").fill("Only after the backup");
-      await expect(c.locator(".fd-yn-send")).toBeEnabled();
-      await c.locator(".fd-yn-in").press("Enter");
-      await expect(c).toHaveCount(0);
-      await expect.poll(async () => (await calls(page, "respond_tiny_question")).length, { timeout: 12000 }).toBe(1);
-      expect((await calls(page, "respond_tiny_question"))[0]).toMatchObject({ answer: "Only after the backup" });
-    });
   });
 }
+
+const composerBox = (page: Page) => page.locator("#session-pane .session-composer .composer-textarea");
+const replyStrip = (page: Page) => page.locator("#session-pane .composer-reply");
+
+test.describe("Feed tiny yes/no Reply on a desktop", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await openChat(page);
+  });
+
+  test("Reply selects the card for the message box at the bottom, and what is typed there is the answer", async ({ page }) => {
+    const c = card(page);
+    await c.hover();
+    await c.locator(".fd-reply").click();
+    await expect(replyStrip(page)).toBeVisible();
+    await expect(replyStrip(page).locator(".composer-reply-v")).toHaveText(QUESTION);
+    await capture(page, "feed-yesno-reply-selected-1280");
+    await composerBox(page).fill("Only after the backup");
+    await composerBox(page).press("Enter");
+    await expect(c).toHaveCount(0);
+    await expect.poll(async () => (await calls(page, "respond_tiny_question")).length, { timeout: 12000 }).toBe(1);
+    expect((await calls(page, "respond_tiny_question"))[0]).toMatchObject({ id: "tiny-1", sessionId: SESSION.session_id, answer: "Only after the backup" });
+    // The words answered the card; they are not a second message to the chat.
+    expect(await calls(page, "send_message")).toHaveLength(0);
+  });
+});
+
+test.describe("Feed tiny yes/no Reply on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+  // A real finger (CDP touch), retried once when Chromium sent no click at all.
+  async function finger(page: Page, target: ReturnType<Page["locator"]>): Promise<void> {
+    await target.scrollIntoViewIfNeeded();
+    const cdp = await page.context().newCDPSession(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { __clicks?: number };
+      if (w.__clicks === undefined) document.addEventListener("click", () => { w.__clicks = (w.__clicks ?? 0) + 1; }, true);
+      w.__clicks = w.__clicks ?? 0;
+    });
+    const clicks = (): Promise<number> => page.evaluate(() => (window as unknown as { __clicks: number }).__clicks);
+    const before = await clicks();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const box = (await target.boundingBox())!;
+      const x = Math.round(box.x + box.width / 2);
+      const y = Math.round(box.y + box.height / 2);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await page.waitForTimeout(60);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForTimeout(150);
+      if ((await clicks()) > before) return;
+    }
+  }
+
+  test("a finger on Reply selects the card, there is no reply field, and the typed words answer it", async ({ page }) => {
+    const marks = { dismissed: {} as Record<string, number>, restored: {}, seen: {}, pinned: {}, muted: {}, gone: {} };
+    const snapshot = () => ({ read: {}, threads: {}, questions: [], ...marks, recaps: [] });
+    const main = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: { ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_pending_prompts: [{ ...PENDING[0]!, payload: { ...PENDING[0]!.payload, session_id: "main" } }] },
+    });
+    await page.route("**/api/rpc", async (route) => {
+      const body = route.request().postDataJSON() as { method: string };
+      if (body.method === "feed_mark" || body.method === "answers_state") await route.fulfill({ json: snapshot() });
+      else if (body.method === "feed_context") await route.fulfill({ json: { started_by: null, earlier: [], has_more: false } });
+      else await route.fallback();
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    const c = card(page);
+    await expect(c).toHaveCount(1);
+    await expect(c.locator(".fd-yn-in, .fd-yn-send, .fd-yn-reply")).toHaveCount(0);
+    await capture(page, "feed-yesno-phone-after");
+    await finger(page, c.locator(".fd-reply"));
+    await expect(replyStrip(page)).toBeVisible();
+    await expect(replyStrip(page).locator(".composer-reply-v")).toHaveText(QUESTION);
+    await composerBox(page).fill("Only after the backup");
+    // A phone's Enter is a new line: its send button is the send.
+    await finger(page, page.locator("#session-pane .session-composer .composer-send"));
+    // The phone keeps the answered card in view with its answer in place of Yes and No.
+    await expect(feed(page)).toContainText("You answered: Only after the backup");
+    await expect(c.locator(".fd-yn-b")).toHaveCount(0);
+    await expect(replyStrip(page)).toBeHidden();
+  });
+});
 // A brain card (daemon/brain/cards.rs) is the same tiny card with buttons of its own: one per option label, the first
 // filled, no reply box, and the label itself is the answer.
 const BRAIN_CHOICES = ["Keep it", "Make it a rule", "Drop it"];
@@ -114,7 +191,7 @@ for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a pho
       await expect(c).toHaveCount(1);
       await expect(c.locator(".fd-yn-b")).toHaveText(BRAIN_CHOICES);
       await expect(c.locator(".fd-yn-b.is-yes")).toHaveText("Keep it");
-      await expect(c.locator(".fd-yn-in")).toHaveCount(0);
+      await expect(c.locator(".fd-yn-in, .fd-yn-reply")).toHaveCount(0);
       expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       const box = (await c.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(size.width);

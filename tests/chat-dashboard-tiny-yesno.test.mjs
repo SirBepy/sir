@@ -225,7 +225,7 @@ describe("a tiny card with buttons of its own", () => {
     expect(tinyButtonAnswer(buttons[1])).toBe("Make it a rule");
   });
 
-  it("a label is escaped, and a plain yes/no card still draws Yes, No and the reply box", () => {
+  it("a label is escaped, and a plain yes/no card draws Yes and No with no reply field of its own", () => {
     const html = yesNoHtml({ tiny: { id: "b1", asker: "chat-a", choices: ['<b>"x"</b>'] }, reason: null, verdict: "Q" });
     const host = document.createElement("div");
     host.innerHTML = html;
@@ -234,7 +234,7 @@ describe("a tiny card with buttons of its own", () => {
     const plain = document.createElement("div");
     plain.innerHTML = yesNoHtml({ tiny: { id: "q1", asker: "chat-a" }, reason: null, verdict: "Q" });
     expect([...plain.querySelectorAll(".fd-yn-b")].map((b) => tinyButtonAnswer(b))).toEqual(["yes", "no"]);
-    expect(plain.querySelector(".fd-yn-reply")).not.toBeNull();
+    expect(plain.querySelector(".fd-yn-reply, .fd-yn-in, .fd-yn-send")).toBeNull();
   });
 
   it("an answer is sent as the label, as written", async () => {

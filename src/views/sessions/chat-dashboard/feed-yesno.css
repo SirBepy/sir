@@ -1,5 +1,5 @@
 /* The tiny yes/no card's answer strip (feed-yesno.ts; round 12, frame q3-kinds-fade.png "Yes or no"): Yes is the one
-   filled button, No sits outlined beside it, and the reply box is a quiet line of its own. A press is a background
+   filled button and No sits outlined beside it. A press is a background
    change, never a scale of a wide row. */
 .fd-yn {
   display: flex;
@@ -50,8 +50,7 @@
 .fd-yn-b.is-yes:active {
   background: color-mix(in srgb, var(--color-primary) 38%, var(--color-surface-alt));
 }
-.fd-yn-b:focus-visible,
-.fd-yn-send:focus-visible {
+.fd-yn-b:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
 }
@@ -59,80 +58,10 @@
   font-size: 13px;
 }
 
-.fd-yn-reply {
-  display: flex;
-  flex: 1 1 140px;
-  min-width: 0;
-  align-items: center;
-  gap: 4px;
-  max-width: 320px;
-  padding: 0 3px 0 9px;
-  border: 1px solid var(--color-border);
-  border-radius: 7px;
-  background: transparent;
-  transition: border-color var(--motion-fast) var(--motion-ease);
-}
-.fd-yn-reply:focus-within {
-  border-color: color-mix(in srgb, var(--color-primary) 60%, var(--color-border));
-}
-.fd-yn-in {
-  min-width: 0;
-  flex: 1 1 auto;
-  padding: 3px 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: 12.5px;
-}
-.fd-yn-in::placeholder {
-  color: var(--color-text-muted);
-}
-.fd-yn-send {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--color-primary);
-  font-size: 14px;
-  cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
-}
-.fd-yn-send:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-@media (hover: hover) {
-  .fd-yn-send:not(:disabled):hover {
-    background: color-mix(in srgb, var(--color-primary) 16%, transparent);
-  }
-}
-.fd-yn-send:not(:disabled):active {
-  background: color-mix(in srgb, var(--color-primary) 26%, transparent);
-}
-
-/* A phone: the buttons are a finger's size, and the reply box takes its own line. A narrow desktop card is wide enough for the one-line form. */
+/* A phone: the buttons are a finger's size. */
 @media (max-width: 768px) and (pointer: coarse) {
   .fd-yn-b {
     min-height: 34px;
     padding: 3px 16px;
-  }
-  .fd-yn-reply {
-    flex-basis: 100%;
-    max-width: none;
-    min-height: 34px;
-  }
-  .fd-yn-in {
-    font-size: 14px;
-  }
-  .fd-yn-send {
-    width: 30px;
-    height: 30px;
   }
 }

@@ -1,6 +1,7 @@
 // asserts: src/styles/tokens.css, src/styles/base.css, src/views/sessions/session-statusbar.css, src/shared/chat/composer.css, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-draft-card.css, src/views/sessions/chat-dashboard/feed-history.css, src/views/sessions/chat-dashboard/feed-yesno.css, src/views/sessions/chat-dashboard/feed-menu.css, src/shared/chat/caret-popup/popup.css, src/views/sessions/sessions.css
 import { expect, test, type Page } from "@playwright/test";
 import { openNarrow, VIEWPORTS } from "./visual-review-scenes";
+// Reviewed 2026-12-17 (the tiny yes/no card lost its inline reply field; feed-yesno.css keeps only the Yes and No buttons): the contract this spec asserts still holds.
 
 // The desktop app in a small window has a mouse: a control there keeps its desktop size, and only a touch screen
 // gets the finger-sized one. The 768px query used to hand every narrow window the phone's 44px buttons and 34px

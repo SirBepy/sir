@@ -337,3 +337,5 @@ test.describe("Feed card buttons, phone", () => {
 // Reviewed 2026-12-17 (draft card D2: the words of a closed draft open its editor on Enter, in feed-card-keys.ts): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-17 (draft card Send, pc-2008 round 3): the contract this spec asserts still holds.
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
+
+// Reviewed 2026-12-17 (the tiny yes/no card lost its inline reply field, Reply plus the bottom box answers it; chat-dashboard.ts and feed-card.ts gained an answer callback): the contract this spec asserts still holds, run after it.
