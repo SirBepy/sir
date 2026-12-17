@@ -153,6 +153,29 @@ test.describe("view-harness / swiping between the phone's bar screens", () => {
     await atRest(page, "sessions");
   });
 
+  test("a second finger landing mid-drag lets the swipe go: nothing stays half drawn", async ({ page }) => {
+    const cdp = await boot(page);
+    await touchDown(cdp, 330);
+    await dragTo(cdp, page, 330, -250, SLOW);
+    await expect.poll(() => paging(page)).toBe(2);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 330 - 250, y: Y }, { x: 200, y: 600 }] });
+    await atRest(page, "sessions");
+    await expect(page.locator('#app > .view-slot[data-slot="voice"]')).toHaveAttribute("data-hidden", "");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  });
+
+  test("a visit that lands mid-drag takes the page: the neighbour the finger was bringing goes back out of sight", async ({ page }) => {
+    const cdp = await boot(page);
+    await touchDown(cdp, 330);
+    await dragTo(cdp, page, 330, -150, SLOW);
+    await expect.poll(() => paging(page)).toBe(2);
+    await page.evaluate(() => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("dashboard"));
+    await touchUp(cdp, page, 160);
+    await atRest(page, "dashboard");
+    await expect(page.locator('#app > .view-slot[data-slot="voice"]')).toHaveAttribute("data-hidden", "");
+    await expect(page.locator('#app > .view-slot[data-slot="sessions"]')).toHaveAttribute("data-hidden", "");
+  });
+
   test("a swipe that starts on the bottom bar moves the screen too", async ({ page }) => {
     const cdp = await boot(page);
     const box = (await page.locator("#phone-nav").boundingBox())!;

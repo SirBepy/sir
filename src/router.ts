@@ -210,6 +210,8 @@ export function beginPaging(toName: string): Pager | null {
   const next = keptSlots.get(toName);
   const root = currentRoot;
   if (!cur || !next || !root || next === cur || next.pending || keptSlots.get(cur.name) !== cur) return null;
+  // One swipe at a time: a second pager would fight the first over the same two boxes.
+  if (root.querySelector(":scope > .view-slot.is-paging")) return null;
   const dir = BAR_ORDER.indexOf(toName) > BAR_ORDER.indexOf(cur.name) ? 1 : -1;
   const width = root.clientWidth || window.innerWidth;
   next.el.removeAttribute("data-hidden");
@@ -222,13 +224,21 @@ export function beginPaging(toName: string): Pager | null {
   };
   draw(0);
   const live = (): boolean => activeSlot === cur && keptSlots.get(toName) === next;
+  // A navigation that landed meanwhile retired the screen on show: whichever of the pair is not on
+  // show now goes back out of sight (the neighbour was unhidden for the slide).
+  const release = (): void => {
+    for (const s of [cur, next]) {
+      endPaging(s);
+      if (s !== activeSlot) { s.el.dataset.hidden = ""; s.el.inert = true; }
+    }
+  };
   return {
     move(dx) {
       if (!live()) return;
       draw(dir > 0 ? Math.max(-width, Math.min(0, dx)) : Math.min(width, Math.max(0, dx)));
     },
     async settle(commit) {
-      if (!live()) { endPaging(cur); endPaging(next); return; }
+      if (!live()) { release(); return; }
       const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const left = Math.abs((commit ? dir * width : 0) + at) / width;
       const ms = calm ? 0 : Math.round(Math.max(120, PAGE_MS * left));
@@ -248,16 +258,14 @@ export function beginPaging(toName: string): Pager | null {
       } else {
         draw(commit ? -dir * width : 0);
       }
-      if (!live()) { endPaging(cur); endPaging(next); return; }
+      if (!live()) { release(); return; }
       if (commit) {
         skipSlideTo = toName;
         try { await navigateTo(toName); } finally { if (skipSlideTo === toName) skipSlideTo = null; }
         // The visit may have been refused or queued behind another: nothing may stay half drawn.
-        if (activeSlot !== next) { endPaging(cur); endPaging(next); next.el.dataset.hidden = ""; }
+        release();
       } else {
-        next.el.dataset.hidden = "";
-        endPaging(cur);
-        endPaging(next);
+        release();
       }
     },
   };
@@ -404,11 +412,16 @@ async function navigateNow(name: string): Promise<void> {
   if (view) {
     hideAllLegacyViews();
     currentRoot.style.display = "";
-    const again = keepsAlive(name) ? keptSlots.get(name) : undefined;
-    if (again) {
-      // A swipe started mounting it ahead of the visit: let it paint first.
-      if (again.pending) await again.pending;
+    let found = keepsAlive(name) ? keptSlots.get(name) : undefined;
+    if (found?.pending) {
+      // A swipe started mounting it ahead of the visit: let it paint first. A mount that failed is
+      // gone from the table, and the visit mounts it afresh.
+      await found.pending;
       if (gen !== navGen) return;
+      if (keptSlots.get(name) !== found) found = undefined;
+    }
+    const again = found;
+    if (again) {
       // Back to a kept screen: unhide it. It repaints from what it already holds and revalidates itself
       // when it hears it is shown (VIEW_VISIBILITY_EVENT).
       swapWithSlide(leaving?.name, name, () => {

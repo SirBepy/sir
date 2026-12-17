@@ -95,6 +95,8 @@ function mayStart(target: Element | null, x: number): boolean {
   if (here === "sessions" && inOpenChat()) return false;
   if (x < EDGE_PX || x > pageWidth() - EDGE_PX) return false;
   if (document.querySelector(OVERLAYS)) return false;
+  // The last swipe is still settling into place.
+  if (document.querySelector(".view-slot.is-paging")) return false;
   if (target?.closest(OWNS_SIDEWAYS)) return false;
   return !scrollsSideways(target);
 }
@@ -105,6 +107,8 @@ interface Gesture {
   locked: boolean;
   dir: 1 | -1;
   to: string | null;
+  /** The screen on show when the drag locked. */
+  from: string | null;
   pager: Pager | null;
   /** The neighbour's mount, when this drag had to start it. */
   ready: Promise<void> | null;
@@ -119,11 +123,13 @@ export function installPhoneSwipe(): () => void {
   let guardUntil = 0;
 
   const onStart = (e: TouchEvent): void => {
+    // A second finger landing mid-drag lets the first swipe go (springs back), so nothing stays half drawn.
+    if (g?.locked) finish(true, e.timeStamp);
     g = null;
     const t = e.touches[0];
     if (e.touches.length !== 1 || !t) return;
     if (!mayStart(e.target instanceof Element ? e.target : null, t.clientX)) return;
-    g = { x0: t.clientX, y0: t.clientY, locked: false, dir: 1, to: null, pager: null, ready: null, samples: [{ t: e.timeStamp, x: t.clientX }], dx: 0 };
+    g = { x0: t.clientX, y0: t.clientY, locked: false, dir: 1, to: null, from: null, pager: null, ready: null, samples: [{ t: e.timeStamp, x: t.clientX }], dx: 0 };
   };
 
   const onMove = (e: TouchEvent): void => {
@@ -140,6 +146,7 @@ export function installPhoneSwipe(): () => void {
       // Another handler already took this drag.
       if (e.defaultPrevented || document.querySelector(OTHERS_DRAGGING)) { g = null; return; }
       const here = shownScreen();
+      cur.from = here;
       cur.dir = dx > 0 ? 1 : -1;
       cur.to = here ? neighbourOf(here, cur.dir, swipeOrder(voiceViewAvailable())) : null;
       // Nothing to bring in from this side: the page keeps the drag.
@@ -175,7 +182,10 @@ export function installPhoneSwipe(): () => void {
     } else if (commit && cur.ready && cur.to) {
       // A quick flick landed before the neighbour had mounted (its first visit): it comes in once it has.
       const to = cur.to;
+      const from = cur.from;
       void cur.ready.then(() => {
+        // A bar tap or another swipe in the meantime has moved the page on: this flick is stale.
+        if (shownScreen() !== from) return;
         const late = beginPaging(to);
         late?.move(cur.dx);
         return late?.settle(true);
