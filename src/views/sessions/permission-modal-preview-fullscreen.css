@@ -4,7 +4,8 @@
  * question page, under the lightbox (9999). */
 .auq-fs {
   position: fixed;
-  inset: 0;
+  /* Below the Windows title bar when there is one, so the window can still be dragged. */
+  inset: var(--win-titlebar-h, 0px) 0 0 0;
   z-index: 9990;
   display: flex;
   flex-direction: column;

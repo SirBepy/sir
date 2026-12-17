@@ -3,6 +3,12 @@
    matches the window's own background so it reads as part of the same
    surface as .view-header below it, with a thin border to still mark it as
    its own row (a fully seamless variant existed too but wasn't the pick). */
+/* The bar's full height (32px plus its border). A fullscreen viewer starts below it
+   (--win-titlebar-h in chat-overlays.css and permission-modal-preview-fullscreen.css), so
+   the bar stays the grab handle for moving the window while a picture is open. */
+body:has(> #win-titlebar) {
+    --win-titlebar-h: 33px;
+}
 .win-titlebar-controls {
     display: flex;
     align-items: center;

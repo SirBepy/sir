@@ -1,3 +1,4 @@
+// Reviewed 2026-12-17 (the lightbox now starts below the Windows title bar): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 // A right-click on the enlarged picture opens the shared image menu (src/shared/image-menu).
 import { test, expect, type Page, type CDPSession } from "@playwright/test";

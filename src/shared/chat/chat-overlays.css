@@ -6,7 +6,8 @@
 
 .lightbox-overlay {
   position: fixed;
-  inset: 0;
+  /* Below the Windows title bar when there is one, so the window can still be dragged. */
+  inset: var(--win-titlebar-h, 0px) 0 0 0;
   background: rgba(0, 0, 0, 0.85);
   z-index: 9999;
   display: flex;

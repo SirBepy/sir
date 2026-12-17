@@ -1,3 +1,4 @@
+// Reviewed 2026-12-17 (the fullscreen viewers now start below the Windows title bar, which the phone does not have): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-09 (question card: the body fades its bottom edge while it scrolls and keeps 20px under the last option; the final-stamp chip strip is switched off): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-08 (new card top: type and name left, number right, progress line, pictures first): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
