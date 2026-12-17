@@ -169,3 +169,4 @@ test.describe("chat dashboard Feed drafts", () => {
 // Reviewed 2026-12-16 (Settings Feed page: the dashboard reads feed_kinds with its settings, a new Feed settings row and a phone set_feed_kind method): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-16 (Feed contract round 5: a seen quiet card leaves for History at the day change, a shipped release card): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-17 (draft card D2): the line under the title is now the ticket key and person, not "For ..."; the rest of this spec holds.
+// Reviewed 2026-12-17 (draft card Send, pc-2008 round 3): the contract this spec asserts still holds.

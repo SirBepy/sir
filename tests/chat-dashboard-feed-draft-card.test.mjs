@@ -67,9 +67,26 @@ describe("draft card markup", () => {
     expect(html).toContain('<b class="fd-dr-ticket">sc-1234</b><span class="fd-dr-person">Lenar R.</span>');
     expect(html).toMatch(/class="fd-dr-text" role="button" tabindex="0"[^>]*>third</);
     expect(html).not.toContain("fd-dr-ver");
-    expect(html).toContain('data-act="fd-dr-copy"');
+    // A Shortcut ticket the daemon can post on: Send is the main button, and Copy stays in the opened bar.
+    expect(c.canSend).toBe(true);
+    expect(html).toContain('data-act="fd-dr-send"');
+    expect(html).not.toContain('data-act="fd-dr-copy"');
     for (const act of ["fd-dr-sent", "fd-dr-open"]) expect(html).not.toContain(`data-act="${act}"`);
     expect(html).not.toContain("fd-dr-ed");
+  });
+
+  it("Send only where a ticket the daemon can post on is named: a draft with no target, a sent one and a peer's card keep Copy", () => {
+    const plainDraft = draftCardOf(row(), draftsById([draft([LENAR])]));
+    expect(plainDraft.canSend).toBe(false);
+    expect(draftBodyHtml(row(), plainDraft, false, plain)).toContain('data-act="fd-dr-copy"');
+    expect(draftBodyHtml(row(), plainDraft, false, plain)).not.toContain("fd-dr-send");
+    const target = { service: "linear", key: "REV-7345", id: "REV-7345" };
+    expect(draftCardOf(row(), draftsById([draft([{ ...LENAR, target }])])).canSend).toBe(true);
+    // Once sent there is nothing left to send.
+    expect(draftCardOf(row(), draftsById([draft([{ ...LENAR, target }], { state: "copied" })])).canSend).toBe(false);
+    expect(draftCardOf(row(), draftsById([draft([{ ...LENAR, target, sent: true }])])).canSend).toBe(false);
+    // The opened bar keeps its Copy icon for a draft that can be sent.
+    expect(draftBarHtml(draftCardOf(row(), draftsById([draft([{ ...LENAR, target }])])), false)).toContain('data-act="fd-dr-copy"');
   });
 
   it("closed with no ticket on the draft: the mark and the recipient, nothing invented", () => {

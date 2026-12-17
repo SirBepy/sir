@@ -71,9 +71,21 @@ pub struct BrokerRequest {
     /// (`services::is_download_path`); anything else is refused. A 2xx answer then
     /// comes back unmasked in `BrokerResponse::raw` and the audit line says so.
     pub download: bool,
+    /// Joe's own click on a draft card's Send (`methods::drafts_store::send`) is the approval, so the
+    /// policy row and the ownership check are skipped, for one shape only: a comment on a Shortcut story
+    /// or a Linear `commentCreate` (`click_approved_shape`; any other call is refused). In-process code
+    /// alone sets it, through [`BrokerRequest::approved_by_click`]: no front's argument parser reaches it,
+    /// and the audit line says the call rode on a click.
+    pub user_approved: bool,
 }
 
 impl BrokerRequest {
+    /// A request Joe approved by clicking Send on a draft. The scope (`bound_services`) still applies.
+    pub fn approved_by_click(mut self) -> Self {
+        self.user_approved = true;
+        self
+    }
+
     pub fn new(session: &str, service: &str, method: &str, path: &str, body: Option<Value>) -> Self {
         Self {
             session: session.into(),
@@ -84,7 +96,24 @@ impl BrokerRequest {
             headers: Vec::new(),
             bound_services: None,
             download: false,
+            user_approved: false,
         }
+    }
+}
+
+/// The only calls a click approves: a new comment on a Shortcut story (`POST /api/v3/stories/<digits>/comments`)
+/// or a Linear `commentCreate`. Anything else a click-approved request names is refused.
+fn click_approved_shape(service: Service, method: Method, path: &str, linear_op: Option<&str>) -> bool {
+    match service {
+        Service::Shortcut => {
+            method == Method::Post
+                && path
+                    .strip_prefix("/api/v3/stories/")
+                    .and_then(|rest| rest.strip_suffix("/comments"))
+                    .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        }
+        Service::Linear => method == Method::Post && linear_op == Some("commentCreate"),
+        _ => false,
     }
 }
 
@@ -357,16 +386,26 @@ impl Engine {
         };
         // A read changes nothing, so it carries nothing anywhere; only a write is asked where its text came from.
         let carried = if read { Vec::new() } else { self.carry.carried(&req.session, service, req.body.as_ref(), checked.query.as_deref()) };
-        let decision = self.policy.decide(&PolicyRequest {
-            session: &req.session,
-            service,
-            method: checked.method,
-            path: &checked.path,
-            query: checked.query.as_deref(),
-            read,
-            linear_op,
-            carried: &carried,
-        });
+        let decision = if req.user_approved {
+            // Joe clicked Send: no policy row and no owner check, but only for a new comment, and the
+            // audit line names the click.
+            ctx.notes.push("approved by Joe's click on a draft".to_string());
+            if read || !click_approved_shape(service, checked.method, &checked.path, linear_op) {
+                return Err(ctx.fail("denied_policy", "click_not_a_comment", "a click approves only a new comment on a Shortcut story or a Linear comment", None));
+            }
+            PolicyDecision::Allow { require_owner: false }
+        } else {
+            self.policy.decide(&PolicyRequest {
+                session: &req.session,
+                service,
+                method: checked.method,
+                path: &checked.path,
+                query: checked.query.as_deref(),
+                read,
+                linear_op,
+                carried: &carried,
+            })
+        };
         let require_owner = match decision {
             PolicyDecision::Allow { require_owner } => require_owner,
             PolicyDecision::Deny { reason, hint } => return Err(ctx.fail("denied_policy", "policy_denied", reason, hint)),

@@ -429,6 +429,16 @@ export class HttpTransport implements Transport {
           id: args.id,
           state: args.next ?? args.state,
         });
+      case "send_message_draft":
+        // The draft card's Send (drafts_store/send.rs): ids and a version only, the daemon reads the wording from its store.
+        // A write, so it is never retried; `client_msg_id` is what makes a repeat of this press post once.
+        return this.rpc<T>("send_message_draft", {
+          session_id: args.sessionId ?? args.session_id,
+          id: args.id,
+          recipient: args.recipient ?? "",
+          version: args.version,
+          client_msg_id: args.clientMsgId ?? args.client_msg_id,
+        });
       case "start_session": {
         // Daemon expects snake_case; tolerate camelCase from callers (matches
         // the set_session_effort normalization pattern above). Params forwarded

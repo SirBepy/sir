@@ -75,3 +75,4 @@ test.describe("Feed shows what needs Joe on a phone", () => {
   });
 });
 // Reviewed 2026-12-16 (Feed contract round 5: a seen quiet card leaves for History at the day change, a shipped release card): the contract this spec asserts still holds, run green.
+// Reviewed 2026-12-17 (draft card Send, pc-2008 round 3): the contract this spec asserts still holds.

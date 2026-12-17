@@ -16,6 +16,7 @@ import { pasteIntoDraft } from "../../../shared/chat/draft-paste";
 import { copyDualPayload } from "../../../shared/message-draft-utils";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
 import { draftAskHtml, draftBarHtml, draftFormatHtml } from "./feed-draft-html";
+import { DraftSends } from "./feed-draft-send";
 import "./feed-draft-card.css";
 
 /** Long enough that a pause between words does not round-trip to the daemon; the store coalesces anyway. */
@@ -344,7 +345,17 @@ export class FeedDrafts {
   /** Cards whose note box was asked for before their editor was mounted (the menu's Ask again opens the card first). */
   private readonly askWanted = new Set<string>();
 
-  constructor(private readonly host: DraftsHost) {}
+  /** The closed card's Send: its hold and the post (feed-draft-send.ts). */
+  private readonly sends: DraftSends;
+
+  constructor(private readonly host: DraftsHost) {
+    this.sends = new DraftSends(host);
+  }
+
+  /** The press on a card's Send button (or on its Undo, while the hold runs). */
+  send(itemKey: string): void {
+    this.sends.press(itemKey);
+  }
 
   /** Opens the card's note box now, or as soon as its editor stands. */
   askAgain(itemKey: string): void {
@@ -386,6 +397,7 @@ export class FeedDrafts {
         if (this.askWanted.delete(key)) ed.setAskOpen(true);
       }
     }
+    this.sends.sync(list);
   }
 
   private editorOf(itemKey: string): DraftEditor | null {
@@ -402,6 +414,7 @@ export class FeedDrafts {
     for (const ed of this.editors.values()) ed.destroy();
     this.editors.clear();
     this.askWanted.clear();
+    this.sends.dispose();
     if (this.armed) {
       this.armed = false;
       window.removeEventListener("pagehide", this.onPageHide);

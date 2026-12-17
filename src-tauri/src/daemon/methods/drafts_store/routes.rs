@@ -64,6 +64,29 @@ pub fn register_drafts_store(router: &mut Router, state: Arc<DaemonState>) {
     }
     {
         let state = state.clone();
+        // Joe's click on Send: posts the shown version through the API broker (`send.rs`). The transport is
+        // read from the connection, never from the params, and `send.rs` refuses all but the desktop and the phone.
+        router.register("send_message_draft", move |params, ctx| {
+            let state = state.clone();
+            async move {
+                #[derive(serde::Deserialize)]
+                struct P {
+                    session_id: String,
+                    id: String,
+                    #[serde(default)]
+                    recipient: String,
+                    version: u32,
+                    client_msg_id: String,
+                }
+                let p: P = serde_json::from_value(params.unwrap_or(Value::Null))
+                    .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                let p = super::send::SendParams { session_id: p.session_id, id: p.id, recipient: p.recipient, version: p.version, client_msg_id: p.client_msg_id };
+                super::send::send_message_draft_in(None, &state, &ctx.transport, p).await.map_err(RpcError::internal)
+            }
+        });
+    }
+    {
+        let state = state.clone();
         router.register("set_draft_state", move |params, _ctx| {
             let state = state.clone();
             async move {

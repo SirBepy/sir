@@ -493,6 +493,66 @@ async fn a_missing_secret_is_a_clear_error_and_no_request_goes_out() {
     assert_eq!(audit_lines(&h)[0]["outcome"], "no_secret");
 }
 
+// ---- a click on a draft's Send ---------------------------------------------------
+
+#[tokio::test]
+async fn a_click_approves_a_new_comment_without_the_policy_row_or_the_owner_check() {
+    // A policy that denies everything and demands an owner: the click must not consult it.
+    let mut h = harness(FnPolicy::new(|_| PolicyDecision::Deny { reason: "no row".into(), hint: None })).await;
+    let post = h.server.mock("POST", "/api/v3/stories/55/comments").match_header("shortcut-token", SC).with_status(201).with_body("{}").expect(1).create_async().await;
+    let owner = h.server.mock("GET", Matcher::Any).expect(0).create_async().await;
+    let r = h.engine.call(req("shortcut", "POST", "/api/v3/stories/55/comments", Some(json!({"text": "hi"}))).approved_by_click()).await.unwrap();
+    assert_eq!(r.status, 201);
+    post.assert_async().await;
+    owner.assert_async().await;
+    assert!(h.policy.seen.lock().unwrap().is_empty(), "the policy was never asked");
+    let line = &audit_lines(&h)[0];
+    assert_eq!(line["outcome"], "ok");
+    assert!(line.to_string().contains("click"), "the audit line says a click approved it: {line}");
+    assert_audit_clean(&h);
+
+    let linear = h.server.mock("POST", "/graphql").match_header("authorization", LIN).with_status(200).with_body(r#"{"data":{"commentCreate":{"success":true}}}"#).expect(1).create_async().await;
+    let q = json!({"query": "mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }", "variables": {"input": {"issueId": "REV-1", "body": "x"}}});
+    assert_eq!(h.engine.call(req("linear", "POST", "/graphql", Some(q)).approved_by_click()).await.unwrap().status, 200);
+    linear.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_click_approves_nothing_but_a_new_comment() {
+    let mut h = harness(FnPolicy::allow()).await;
+    let any = h.server.mock("POST", Matcher::Any).expect(0).create_async().await;
+    let any_put = h.server.mock("PUT", Matcher::Any).expect(0).create_async().await;
+    let any_get = h.server.mock("GET", Matcher::Any).expect(0).create_async().await;
+    let cases = [
+        req("shortcut", "PUT", "/api/v3/stories/55", Some(json!({"name": "n"}))),
+        req("shortcut", "GET", "/api/v3/stories/55/comments", None),
+        req("shortcut", "POST", "/api/v3/stories/55/comments/9", Some(json!({}))),
+        req("shortcut", "POST", "/api/v3/stories", Some(json!({"name": "n"}))),
+        req("linear", "POST", "/graphql", Some(json!({"query": "mutation($id: String!) { issueDelete(id: $id) { success } }", "variables": {"id": "x"}}))),
+        req("linear", "POST", "/graphql", Some(json!({"query": "{ viewer { id } }"}))),
+        req("trello", "POST", "/1/cards", Some(json!({}))),
+        req("figma", "GET", "/v1/files/abc", None),
+    ];
+    for c in cases {
+        let what = format!("{} {}", c.method, c.path);
+        let e = h.engine.call(c.approved_by_click()).await.unwrap_err();
+        assert_eq!(e.code, "click_not_a_comment", "{what}");
+    }
+    any.assert_async().await;
+    any_put.assert_async().await;
+    any_get.assert_async().await;
+    assert_audit_clean(&h);
+}
+
+#[tokio::test]
+async fn without_a_click_a_comment_still_needs_its_policy_row() {
+    let mut h = harness(FnPolicy::new(|_| PolicyDecision::Deny { reason: "no row".into(), hint: None })).await;
+    let post = h.server.mock("POST", "/api/v3/stories/55/comments").expect(0).create_async().await;
+    let e = h.engine.call(req("shortcut", "POST", "/api/v3/stories/55/comments", Some(json!({"text": "hi"})))).await.unwrap_err();
+    assert_eq!(e.code, "policy_denied");
+    post.assert_async().await;
+}
+
 // ---- Shortcut ownership ----------------------------------------------------------
 
 async fn shortcut_member(h: &mut H, times: usize) -> mockito::Mock {

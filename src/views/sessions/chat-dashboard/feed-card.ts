@@ -703,6 +703,7 @@ export class FeedCard {
       case "fd-detail": this.toggleDetail(key, el.dataset.d ?? ""); break;
       case "fd-dr-open": this.toggleOpen(key); break;
       case "fd-dr-copy": void this.drafts.copy(key, el); break;
+      case "fd-dr-send": this.drafts.send(key); break;
       case "fd-dr-sent": void this.drafts.setState(key, "copied"); break;
       case "fd-dr-unsent": void this.drafts.setState(key, "needs-you"); break;
       case "fd-dr-archive": void this.drafts.setState(key, "archived"); break;

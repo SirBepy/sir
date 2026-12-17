@@ -317,6 +317,17 @@
         }
     }
 
+    /// Send posts as Joe through the broker: his desktop and his own phone may click it, a paired machine
+    /// never (it would post for a chat it mirrors), and the row is `P`, not `PM`.
+    #[test]
+    fn sending_a_draft_is_for_the_desktop_and_the_phone_never_a_peer_machine() {
+        assert!(allowed("send_message_draft", &Transport::Local));
+        assert!(allowed("send_message_draft", &Transport::Phone));
+        assert!(!allowed("send_message_draft", &Transport::PeerMachine("x".into())));
+        let (_, mask) = TRANSPORT_TABLE.iter().find(|(n, _)| *n == "send_message_draft").expect("row exists");
+        assert!(mask.phone && !mask.machine);
+    }
+
     #[test]
     fn local_transport_is_never_gated() {
         assert!(allowed("shutdown_daemon", &Transport::Local));

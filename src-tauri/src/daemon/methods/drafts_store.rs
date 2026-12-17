@@ -9,6 +9,9 @@ mod group;
 mod inject;
 mod people_resolve;
 mod routes;
+mod send;
+#[cfg(test)]
+mod send_tests;
 
 pub(crate) use inject::{mark_drafts_seen, render_for_injection};
 use people_resolve::{annotate, person_for_write, platform_for, recipient_label, target_for_write};

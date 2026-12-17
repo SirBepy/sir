@@ -46,6 +46,7 @@ const INVOKE = {
   set_draft_body: null,
   set_draft_version: null,
   set_draft_state: null,
+  send_message_draft: { ok: true, sent: true },
 };
 
 /** Replaces the mocked drafts commands with a store that answers a write the way the daemon does, and says so on the live event. */
@@ -79,6 +80,17 @@ async function statefulStore(page: Page, draft: unknown): Promise<void> {
         store.updated_at = "2026-12-12T16:40:00Z";
         changed();
         return Promise.resolve(null);
+      }
+      if (cmd === "send_message_draft") {
+        orig(cmd, args);
+        // A refusal the way the daemon words it; a post marks the wording sent the way the daemon does.
+        const fail = (window as unknown as { __sendFail?: string }).__sendFail;
+        if (fail) return Promise.reject(new Error(fail));
+        v.sent = true;
+        store.state = "copied";
+        store.updated_at = "2026-12-12T16:40:00Z";
+        changed();
+        return Promise.resolve({ ok: true, sent: true });
       }
       return orig(cmd, args);
     };
@@ -116,7 +128,7 @@ test.describe("Feed draft card on a desktop", () => {
     await openChat(page);
   });
 
-  test("closed it reads topic, then a grey brand mark with the bold ticket and the person, three lines of words and one Copy button", async ({ page }) => {
+  test("closed it reads topic, then a grey brand mark with the bold ticket and the person, three lines of words and one Send button", async ({ page }) => {
     const c = card(page);
     await expect(c).toHaveCount(1);
     await expect(c.locator(".fd-verdict")).toHaveText("Fix shipped");
@@ -126,11 +138,70 @@ test.describe("Feed draft card on a desktop", () => {
     await expect(c.locator(".fd-dr-ver")).toHaveCount(0);
     await expect(c.locator(".fd-dr-text")).toContainText("Fixed in v0.2.150, out Thursday the 14th.");
     await expect(c.locator(".fd-dr-text")).toHaveCSS("-webkit-line-clamp", "3");
-    await expect(c.locator(".fd-dr-btn")).toHaveText(["Copy"]);
+    // The draft names a Shortcut ticket, so the one main button posts it; Copy lives in the opened bar.
+    await expect(c.locator(".fd-dr-btn")).toHaveText(["Send"]);
+    await expect(c.locator("[data-act='fd-dr-copy']")).toHaveCount(0);
     await expect(c.locator("[data-act='fd-dr-open'], [data-act='fd-dr-sent']")).toHaveCount(0);
     // There is no Drafts panel to open any more, so the closed card carries no button into one.
     await expect(c.locator(".fd-open-drafts")).toHaveCount(0);
     await capture(c, "feed-r9-draft-closed-desktop");
+  });
+
+  test("Send holds for 30 seconds with an Undo and the seconds left, Undo posts nothing, and the end of the hold posts once and draws the sent look", async ({ page }) => {
+    const c = card(page);
+    const btn = c.locator(".fd-dr-btn");
+    await capture(c, "feed-send-closed-desktop");
+    await page.clock.install();
+    await btn.click();
+    await expect(btn).toContainText("Undo");
+    await expect(btn).toContainText("Sending in 30 s");
+    await expect(btn).toHaveAttribute("title", "Not sent yet: press to take it back");
+    await capture(c, "feed-send-hold-desktop");
+    expect(await writes(page, "send_message_draft")).toHaveLength(0);
+    // Undo: the button is Send again and the clock running out posts nothing.
+    await btn.click();
+    await expect(btn).toHaveText("Send");
+    await page.clock.runFor(31_000);
+    expect(await writes(page, "send_message_draft")).toHaveLength(0);
+
+    await btn.click();
+    await page.clock.runFor(10_000);
+    await expect(btn).toContainText("Sending in 20 s");
+    await page.clock.runFor(20_500);
+    await expect.poll(async () => (await writes(page, "send_message_draft")).length).toBe(1);
+    const sent = (await writes(page, "send_message_draft"))[0]!;
+    expect(sent).toMatchObject({ sessionId: SESSION.session_id, id: "d1", recipient: "Lenar Rakhmatulin", version: 3 });
+    expect(String(sent.clientMsgId)).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    // The page sends ids and a version, never the wording: the daemon reads that from the store.
+    expect(JSON.stringify(sent)).not.toContain("Fixed in");
+    await expect(c.locator(".fd-dr-sent")).toContainText("Sent");
+    await capture(c, "feed-send-sent-desktop");
+  });
+
+  test("a refused send says why quietly, gives Send back and leaves the card unsent", async ({ page }) => {
+    const c = card(page);
+    const btn = c.locator(".fd-dr-btn");
+    await page.evaluate(() => { (window as unknown as { __sendFail: string }).__sendFail = "Shortcut answered 422. Nothing was sent."; });
+    await page.clock.install();
+    await btn.click();
+    await page.clock.runFor(30_300);
+    await expect.poll(async () => (await writes(page, "send_message_draft")).length).toBe(1);
+    await expect(page.locator("#toastStack .toast-msg")).toHaveText("Shortcut answered 422. Nothing was sent.");
+    await expect(btn).toHaveText("Send");
+    await expect(c.locator(".fd-dr-sent")).toHaveCount(0);
+    await capture(page.locator("#session-pane"), "feed-send-refused-desktop");
+  });
+
+  test("opening the card for editing while Send is held cancels the hold", async ({ page }) => {
+    const c = card(page);
+    await page.clock.install();
+    await c.locator(".fd-dr-btn").click();
+    await c.locator(".fd-dr-text").click();
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    // Asked before the clock runs: a toast's five seconds are fake time too.
+    await expect(page.locator("#toastStack .toast-msg")).toHaveText("Send cancelled: the draft is open for editing.");
+    await page.clock.runFor(31_000);
+    expect(await writes(page, "send_message_draft")).toHaveLength(0);
   });
 
   test("the brand mark is a Shortcut mask in grey, primary under the pointer, with a tooltip, and draws no inline svg", async ({ page }) => {
@@ -481,6 +552,58 @@ test.describe("Feed draft card ask again on a phone", () => {
     await go.tap();
     await expect.poll(() => bodies.some((b) => b.includes("make it shorter") && b.includes("write_draft"))).toBe(true);
     await expect(c.locator(".fd-dr-ask")).toHaveAttribute("inert", "");
+  });
+});
+test.describe("Feed draft card Send on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+
+  test("a finger presses Send, sees Undo with the seconds left on a finger-sized button that fits the card, and the hold posts once", async ({ page }) => {
+    const draft = { ...LENAR, origin_session_id: "main" };
+    const posts: Array<{ method: string; params: Record<string, unknown> }> = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/rpc")) posts.push(r.postDataJSON() as { method: string; params: Record<string, unknown> });
+    });
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {} },
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+        list_message_drafts: { drafts: [draft] },
+        set_draft_body: null, set_draft_version: null, set_draft_state: null, send_message: null,
+        send_message_draft: { ok: true, sent: true },
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    const c = card(page);
+    await expect(c).toHaveCount(1);
+    const btn = c.locator(".fd-dr-btn");
+    await expect(btn).toHaveText("Send");
+    expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
+    await capture(c, "feed-send-closed-phone");
+    await page.clock.install();
+    await btn.tap();
+    await expect(btn).toContainText("Undo");
+    await expect(btn).toContainText("Sending in 30 s");
+    const fits = async (): Promise<void> => {
+      const box = (await c.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const b = (await btn.boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(b.height).toBeGreaterThanOrEqual(31.5);
+    };
+    await fits();
+    await capture(c, "feed-send-hold-phone");
+    await page.clock.runFor(30_500);
+    // The phone reaches the daemon over the rpc route, not the desktop's invoke bridge.
+    await expect.poll(() => posts.filter((p) => p.method === "send_message_draft").length).toBe(1);
+    expect(posts.find((p) => p.method === "send_message_draft")!.params).toMatchObject({ session_id: "main", id: "d1", recipient: "Lenar Rakhmatulin", version: 3, client_msg_id: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
   });
 });
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

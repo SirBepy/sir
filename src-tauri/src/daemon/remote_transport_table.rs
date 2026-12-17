@@ -636,6 +636,15 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     ("set_draft_body", PM),
     ("set_draft_version", PM),
     ("set_draft_state", PM),
+    // Write: Joe's click on a draft card's Send posts the shown wording as a comment on its Shortcut or
+    // Linear ticket through the API broker (methods/drafts_store/send.rs). P, never PM: it spends Joe's own
+    // tokens as Joe, so a paired machine must not do it for a chat it mirrors (the mirror shows Copy instead).
+    // A phone is Joe's own device and already answers cards and sends chat messages as him. The daemon builds
+    // the request itself from the stored draft (a caller names only the draft, the wording's recipient and
+    // version, never a path, text or service), refuses a version that is no longer the current one, a wording
+    // already marked sent and a repeated `client_msg_id`, and the broker call it makes is the one
+    // click-approved shape (a new comment) that skips the policy row. It also checks `ctx.transport` itself.
+    ("send_message_draft", P),
     // Peer-message chip's inline panel (todo 893): a read-only, non-consuming
     // backlog fetch for the caller's own project, same shared-SPA
     // reachability as the message drafts above - it renders identically on the

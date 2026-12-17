@@ -7,6 +7,21 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// The ticket a variant is posted on: the stored one, else the one `annotate` would infer for an older
+/// draft. The card shows the same target, so Send posts where the card says it goes.
+pub(super) fn target_of(draft: &MessageDraft, variant: &store::DraftVariant) -> Option<DraftTarget> {
+    if let Some(t) = &variant.target {
+        return Some(t.clone());
+    }
+    let platform = match &variant.platform {
+        Some(p) => Some(store::canonical_platform(p).to_string()),
+        None => store::infer_platform(&variant.recipient)
+            .or_else(|| store::infer_platform_from_body(&draft.topic, store::current_body(variant)))
+            .map(str::to_string),
+    };
+    store::infer_target(platform.as_deref(), &variant.recipient, &draft.topic, store::current_body(variant))
+}
+
 /// Fills `person`/`platform` on variants written before those fields existed,
 /// from the free-text `recipient` (else the body, for a Shortcut comment), for
 /// this response only - the store keeps what was written. A stored `person` is

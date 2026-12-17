@@ -37,6 +37,8 @@ export interface DraftCard {
   versions: DraftCardVersion[];
   /** Copied or posted: the card draws its sent look. */
   sent: boolean;
+  /** The draft names a ticket the daemon can post a comment on (Shortcut or Linear): the card's main button is Send, else Copy. */
+  canSend: boolean;
   /** When the draft last changed (ms): the time a sent card says it was sent, 0 when unknown. */
   changedAt: number;
 }
@@ -69,6 +71,8 @@ export function draftCardOf(row: DraftRowRef, drafts: ReadonlyMap<string, Messag
   if (!draft || !variant) return null;
   const shown = currentVersion(variant);
   const changed = Date.parse(draft.updated_at);
+  const service = variant.target?.service;
+  const sent = draft.state === "copied" || variant.sent;
   return {
     draft, variant,
     recipient: variant.recipient,
@@ -81,7 +85,8 @@ export function draftCardOf(row: DraftRowRef, drafts: ReadonlyMap<string, Messag
       n: v.n, mine: v.author === "user", current: v.n === shown?.n,
       note: v.author === "user" ? "Your edit" : v.note || "Claude",
     })),
-    sent: draft.state === "copied" || variant.sent,
+    sent,
+    canSend: !sent && (service === "shortcut" || service === "linear"),
     changedAt: Number.isFinite(changed) ? changed : 0,
   };
 }

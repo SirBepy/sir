@@ -111,6 +111,19 @@
   outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
   outline-offset: 1px;
 }
+/* Send held: the button reads Undo with the seconds left, in the same calm grey; "Sending..." dims it while the post is on its way. */
+.fd-dr-btn[data-hold="hold"] {
+  color: var(--color-text);
+}
+.fd-dr-btn[data-hold="sending"] {
+  cursor: default;
+  opacity: 0.6;
+}
+.fd-dr-count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 /* rodge's "Open to edit" is "Open" on a phone: the card is narrow, and the pencil says the rest. */
 @media (max-width: 768px) {
   .fd-dr-long {

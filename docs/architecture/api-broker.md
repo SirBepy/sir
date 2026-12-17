@@ -931,6 +931,49 @@ the store path, then rotates tokens and deletes `.env`.
 - **No live proof** with a real `claude` CLI, a real Mac Keychain, a real phone, or a real Trello
   download.
 
+## Joe's click on a draft's Send (`drafts_store/send.rs`, `BrokerRequest.user_approved`)
+
+The draft card's Send button posts the shown wording as a Shortcut story comment or a Linear comment.
+It is the one broker call that needs no policy row, because Joe's click is the approval.
+
+- **Who may click.** The RPC `send_message_draft` (draft id, recipient, version, client message id) is
+  a drafts method, not a broker method. Its `TRANSPORT_TABLE` row is `P` (desktop pipe and phone,
+  never a peer machine), and `send_message_draft_in` refuses any transport but `Local` or `Phone`,
+  read from `ctx.transport`. A chat has no path to it: the MCP tools never name it, and a chat's own
+  `api_write` still needs a policy row.
+- **What the engine allows.** `BrokerRequest::approved_by_click()` sets `user_approved`. With it set,
+  `Engine::call` skips the policy row and the owner check, but only for `click_approved_shape`: a
+  POST to `/api/v3/stories/<digits>/comments` on Shortcut, or a POST whose `linear_op` is
+  `commentCreate` on Linear. Any other path, method or operation, and any read, fails with code
+  `click_not_a_comment`, so the click cannot broaden into an edit, a delete or another service. The
+  audit line carries a note that Joe's click approved it.
+- **What is posted.** The daemon reads the wording from its own drafts store by id and version, so the
+  page never sends text. A stale version (the current one changed since the press) is refused.
+- **Once only.** A process-wide ledger keyed by the client message id holds a slot per press
+  (posting, then done), and a per-wording busy lock stops two presses on one wording from posting
+  twice. A repeat of a finished press answers from the slot and posts nothing.
+- **Result.** The reply is masked by `Masker` like every broker result. On success the variant is
+  marked sent in the store. On a failure the draft stays unsent and the reply is a fixed English
+  sentence that never carries the tracker's own text.
+- **Frontend.** `feed-draft-send.ts` holds the press for `SEND_HOLD_MS` with an Undo, then calls the
+  RPC with one message id per press. The phone reaches it through `http-transport.ts`'s
+  `send_message_draft` case.
+
+Known limits:
+
+- **The Linear `issueId` is UNVERIFIED live.** The mutation passes the ticket's identifier (`REV-7345`)
+  as `issueId`, which Linear documents as accepting an identifier or a uuid, but no call to the real
+  API was made in this build (the tests fake the engine). Check it on the first real post.
+- **A comment that landed but whose answer was lost** (a timeout, an over-size answer, a 5xx) leaves
+  the draft unsent, and the fixed sentence says "check the ticket before sending again". Pressing Send
+  again makes a new message id and can post a second comment. Shortcut gives no idempotency key to
+  close that.
+- **The ledger lives in process memory** (256 finished presses, oldest first out). A daemon restart
+  forgets it, so a repeated message id is deduped only while the daemon runs; a posted variant is
+  also marked sent in the store, which refuses a second post of that wording.
+- **A failed press is remembered too.** A repeat of the same message id answers the same failure and
+  posts nothing; the page makes a new id per press, so a retry is a new press.
+
 ## CLAUDE.md entry
 
 Paste this as one rule under `## Rules` (the main chat trims it; a sub cannot edit CLAUDE.md):
