@@ -137,6 +137,82 @@ export interface ChangelogEntry {
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    version: "0.2.173",
+    date: "2026-12-17",
+    items: [
+      {
+        icon: "ph-browser",
+        title: "Previews of a PC chat show on the Mac",
+        caption: "A page a PC chat shows now opens on your Mac too. Update the Mac to this version.",
+        details: [
+          {
+            text: "Pages that a chat on the PC shows in its preview panel now appear on the Mac as well.",
+            more: "Their live updates reach the Mac too, so a page that changes keeps changing there.",
+          },
+          "The Mac needs this version too: an older Mac still cannot place those pages.",
+        ],
+      },
+      {
+        icon: "ph-cards",
+        title: "Feed fixes",
+        caption: "Closing one answer no longer hides the next, and quiet cards move to History by themselves.",
+        details: [
+          "Closing an answer card no longer sends every later answer straight to History: a newer answer opens the chat's card again.",
+          "A card you have seen and that needs nothing from you moves to History when the day changes. A card that needs you, a pinned one or a live one never does.",
+          "A new Feed page in Settings lists the kinds that always stay in the Feed, and gives each quiet kind a dropdown for where it goes.",
+          "Every problem the app notices (a stuck or died chat, a held or refused merge, retries that ran out) now shows as a Feed row first.",
+          "The PC and the Mac read the same Feed: reminders, Done, Snooze and the draft actions behave the same on both.",
+          "A card restored from its small bar no longer cuts off its last option.",
+        ],
+      },
+      {
+        icon: "ph-device-mobile",
+        title: "The phone app feels faster",
+        caption: "Screens stay loaded, slide in and swipe, and the recorder lives inside the app.",
+        details: [
+          "Chats and Dashboard stay loaded behind the bar, so switching between them shows the screen at once, with no loading flash.",
+          "The app paints from your last saved settings when it opens, and the connecting screen only shows the very first time.",
+          "While idle, the phone loads the neighbouring screens ahead of time, so they open ready.",
+          "Moving between the bar screens slides: from the right when the next one is further along the bar, from the left when it is back.",
+          "Swipe sideways anywhere, the bottom bar included, to go to the next screen. The screen follows your finger and lets go if you stop short.",
+          "The voice recorder is a screen of the app: the bar and the mic open it without leaving the page, and the tile and the Record notification open it too.",
+        ],
+      },
+      {
+        icon: "ph-envelope-simple",
+        title: "Drafts: click the words, then Send",
+        caption: "Click a draft's words to edit them, and Send posts the comment straight to Shortcut or Linear.",
+        details: [
+          "Click the words of a draft card to edit them. The Open button, the version chip and the Mark sent button are gone, so the card has one calm button.",
+          "A draft can carry the Shortcut or Linear ticket it belongs to, and Claude keeps that ticket on every new wording.",
+          "Send posts the words you see as a comment on that ticket, only when you click it, from the PC or the phone.",
+          "A draft is marked sent only once the comment has landed, and an edit you make while it posts stays unsent.",
+        ],
+      },
+      {
+        icon: "ph-list-numbers",
+        title: "The Plan card is one ordered list",
+        caption: "Running, Queued and Done in one list, with no tabs.",
+        details: [
+          "The Plan card now draws one ordered list: Running first, then Queued, then Done grouped by day, each with a section line and a count.",
+          "The tabs and the Queued fold are gone.",
+        ],
+      },
+      {
+        icon: "ph-wifi-high",
+        title: "A failed network call tries again",
+        caption: "A chat that hits a network or server error is sent again by itself.",
+        details: [
+          {
+            text: "A chat whose turn ends on a network or server error is sent again by itself.",
+            more: "The wait is 5 seconds, 20 seconds, 1 minute, then every 5 minutes for about half an hour. A quiet Reconnecting marker shows meanwhile.",
+          },
+          "When the tries run out you get one card to start again or drop it.",
+        ],
+      },
+    ],
+  },
+  {
     version: "0.2.172",
     date: "2026-12-16",
     items: [
