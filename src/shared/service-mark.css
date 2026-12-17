@@ -1,0 +1,22 @@
+/* The mark of a place a message goes to (service-mark.ts). Phosphor logos take the colour as a font glyph; the masked ones
+   (Shortcut, Linear: CC0 simple-icons files in service-marks/) are filled with currentColor through a mask, so both follow
+   the colour of the element they sit in. */
+.svc-mark {
+  flex: none;
+  font-size: 14px;
+}
+.svc-mark-shortcut,
+.svc-mark-linear {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  -webkit-mask: var(--svc-mask) center / contain no-repeat;
+  mask: var(--svc-mask) center / contain no-repeat;
+}
+.svc-mark-shortcut {
+  --svc-mask: url("./service-marks/shortcut.svg");
+}
+.svc-mark-linear {
+  --svc-mask: url("./service-marks/linear.svg");
+}

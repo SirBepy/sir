@@ -98,3 +98,4 @@ test("a finger resting on a card darkens it a little and lets go when it lifts",
 // Reviewed 2026-12-16 (History: smaller type per line, the filter moved to the Feed header's right end): the contract this spec asserts still holds, run green.
 
 // Reviewed 2026-12-16 (visual-review-scenes.ts gained a status-icon scene): this spec drives the feed scene only, its contract is unchanged.
+// Reviewed 2026-12-17 (the draft scene opens the card by its words): this spec drives the feed scene only, its contract is unchanged.

@@ -56,13 +56,33 @@ describe("draftCardOf", () => {
 describe("draft card markup", () => {
   const card = () => draftCardOf(row(), draftsById([draft([LENAR])]));
 
-  it("closed: who it is for, the words, and Copy, Mark sent and Open", () => {
-    const html = draftBodyHtml(row(), card(), false, plain);
-    expect(html).toContain("For <b>Lenar Rakhmatulin</b>");
-    expect(html).toContain(", Shortcut");
-    expect(html).toContain('class="fd-dr-text">third<');
-    for (const act of ["fd-dr-copy", "fd-dr-sent", "fd-dr-open"]) expect(html).toContain(`data-act="${act}"`);
+  it("closed: the brand mark, ticket and person, the words as a button that opens the editor, and Copy alone", () => {
+    const target = { service: "shortcut", key: "sc-1234", id: "1234" };
+    const c = draftCardOf(row(), draftsById([draft([{ ...LENAR, target, person_name: "Lenar R." }])]));
+    expect(c).toMatchObject({ ticket: "sc-1234", person: "Lenar R." });
+    const html = draftBodyHtml(row(), c, false, plain);
+    expect(html).toContain('title="Shortcut comment"');
+    expect(html).toContain("svc-mark-shortcut");
+    expect(html).not.toContain("<svg");
+    expect(html).toContain('<b class="fd-dr-ticket">sc-1234</b><span class="fd-dr-person">Lenar R.</span>');
+    expect(html).toMatch(/class="fd-dr-text" role="button" tabindex="0"[^>]*>third</);
+    expect(html).not.toContain("fd-dr-ver");
+    expect(html).toContain('data-act="fd-dr-copy"');
+    for (const act of ["fd-dr-sent", "fd-dr-open"]) expect(html).not.toContain(`data-act="${act}"`);
     expect(html).not.toContain("fd-dr-ed");
+  });
+
+  it("closed with no ticket on the draft: the mark and the recipient, nothing invented", () => {
+    const html = draftBodyHtml(row(), card(), false, plain);
+    expect(html).not.toContain("fd-dr-ticket");
+    expect(html).toContain('<span class="fd-dr-person">Lenar Rakhmatulin</span>');
+  });
+
+  it("the open bar has Copy, Mark sent and Archive as icons and no text buttons", () => {
+    const bar = draftBarHtml(card(), false);
+    expect(bar).not.toContain("fd-dr-btn");
+    for (const act of ["fd-dr-copy", "fd-dr-sent", "fd-dr-archive"]) expect(bar).toMatch(new RegExp(`class="fd-dr-ico" data-act="${act}"`));
+    expect(bar).toContain("ph-checks");
   });
 
   it("opened: an empty editor place carrying the draft and recipient, no closed words or buttons", () => {

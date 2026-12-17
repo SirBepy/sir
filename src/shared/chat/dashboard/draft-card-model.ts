@@ -23,6 +23,10 @@ export interface DraftCard {
   variant: DraftVariant;
   /** Who it goes to ("Lenar Rakhmatulin"), without the `#n` handle. */
   recipient: string;
+  /** The tagged person as the card names them: the vault's display name, else the recipient. */
+  person: string;
+  /** The ticket key the comment goes on ("sc-56117"), "" when the draft names none. */
+  ticket: string;
   /** Where it gets sent ("Shortcut"), "" when the draft names none. */
   platform: string;
   /** Markdown of the shown version. */
@@ -68,6 +72,8 @@ export function draftCardOf(row: DraftRowRef, drafts: ReadonlyMap<string, Messag
   return {
     draft, variant,
     recipient: variant.recipient,
+    person: (variant.person_name ?? "").trim() || variant.recipient,
+    ticket: (variant.target?.key ?? "").trim(),
     platform: (variant.platform ?? "").trim(),
     body: shown?.body ?? "",
     version: shown?.n ?? 0,

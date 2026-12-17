@@ -11,9 +11,18 @@
   color: var(--color-text-muted);
   font-size: 12.5px;
 }
+/* The brand mark is grey like the line and takes the primary colour only under the pointer (its tooltip names it). */
 .fd-dr-pf {
+  display: inline-flex;
   flex: none;
   font-size: 14px;
+  color: var(--color-text-muted);
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-dr-pf:hover {
+    color: var(--color-primary);
+  }
 }
 .fd-dr-who {
   min-width: 0;
@@ -26,16 +35,8 @@
   color: var(--color-text);
   font-weight: 600;
 }
-.fd-dr-ver {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.fd-dr-ver .ph {
-  font-size: 12px;
+.fd-dr-ticket + .fd-dr-person {
+  margin-left: 7px;
 }
 
 /* The wording, three lines closed. A sent card keeps one quiet line. */
@@ -54,8 +55,28 @@
   -webkit-line-clamp: 1;
   line-clamp: 1;
 }
+/* A closed card's words open the editor where they stand: a quiet tint under the pointer, no outline until a key lands on them. */
+.fd-dr-text[role="button"] {
+  margin: 0 -4px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: text;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-dr-text[role="button"]:hover {
+    background: color-mix(in srgb, var(--color-text) 5%, transparent);
+  }
+}
+.fd-dr-text[role="button"]:active {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+.fd-dr-text[role="button"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  outline-offset: 1px;
+}
 
-/* The buttons: about two, the rest behind the opened card. */
+/* The one main button (Copy). Calm: grey words on a thin outline, the primary colour only under the pointer. */
 .fd-dr-acts {
   display: flex;
   flex-wrap: wrap;
@@ -69,27 +90,28 @@
   padding: 3px 9px;
   border: 1px solid var(--color-border);
   border-radius: 7px;
-  background: var(--color-surface-alt);
-  color: var(--color-text);
+  background: transparent;
+  color: var(--color-text-muted);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-  transition: border-color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+  transition: color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
 }
 @media (hover: hover) {
   .fd-dr-btn:hover {
+    color: var(--color-text);
     border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
-    background: color-mix(in srgb, var(--color-text) 5%, var(--color-surface-alt));
+    background: color-mix(in srgb, var(--color-text) 5%, transparent);
   }
 }
 .fd-dr-btn:active {
-  background: color-mix(in srgb, var(--color-text) 9%, var(--color-surface-alt));
+  background: color-mix(in srgb, var(--color-text) 9%, transparent);
 }
 .fd-dr-btn:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
   outline-offset: 1px;
 }
-/* "Open to edit" is "Open" on a phone: the card is narrow, and the pencil says the rest. */
+/* rodge's "Open to edit" is "Open" on a phone: the card is narrow, and the pencil says the rest. */
 @media (max-width: 768px) {
   .fd-dr-long {
     display: none;
@@ -220,35 +242,16 @@
   }
 }
 
-/* On a phone the bar is two rows: the version, Ask again and Archive on top, Copy and Mark sent as two equal finger-sized
-   halves below. One row no longer fits the five controls at 390px, and a wrap by luck would strand Archive alone. */
+/* On a phone the bar is one row: the version and Ask again, then Copy, Mark sent and Archive as finger-sized icons (about 200px of
+   the 390 there is). No wrap, so Archive can never be stranded alone. */
 @media (max-width: 768px) {
-  .fd-dr-bar > .fd-dr-vwrap { order: 0; }
-  .fd-dr-bar > .fd-dr-askbtn { order: 1; }
-  .fd-dr-bar > .fd-dr-grow { order: 2; }
-  .fd-dr-bar > [data-act="fd-dr-archive"] { order: 3; }
-  /* The line break: a zero-height full-width item, pulled up by the row gap it adds. */
-  .fd-dr-bar::after {
-    content: "";
-    order: 4;
-    flex: 0 0 100%;
-    height: 0;
-    margin-top: -6px;
+  .fd-dr-bar {
+    flex-wrap: nowrap;
   }
   /* Level with the finger-sized Ask again beside it. */
   .fd-dr-bar .fd-dr-vbtn {
     height: 32px;
   }
-  .fd-dr-bar > .fd-dr-btn {
-    order: 5;
-    flex: 1 1 0;
-    justify-content: center;
-  }
-}
-
-/* The bar's chip already says which version it is. */
-.fd-row:has(.fd-dr-ed) .fd-dr-ver {
-  display: none;
 }
 
 /* The version chip, and its list hanging under it. */

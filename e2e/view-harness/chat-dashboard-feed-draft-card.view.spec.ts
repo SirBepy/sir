@@ -18,6 +18,7 @@ const LENAR = {
   created_at: "", updated_at: "2026-12-12T16:32:00Z", seen_by_origin: true,
   variants: [{
     recipient: "Lenar Rakhmatulin", handle_n: 1, current: 3, person: null, platform: "Shortcut", sent: false,
+    target: { service: "shortcut", key: "sc-1234", id: "1234" }, person_name: "Lenar Rakhmatulin",
     versions: [
       version(1, "Fixed in v0.2.150. Moving this to Ready for QA.", "ai", "First wording"),
       version(2, "Fixed in v0.2.150 (out Thursday). The hover card now waits for the board to confirm the card id.\n\nMoving this to Ready for QA, ping me if it still flickers on your side.", "user", ""),
@@ -115,22 +116,58 @@ test.describe("Feed draft card on a desktop", () => {
     await openChat(page);
   });
 
-  test("closed it names who it is for, reads in three lines and offers Copy, Mark sent and Open", async ({ page }) => {
+  test("closed it reads topic, then a grey brand mark with the bold ticket and the person, three lines of words and one Copy button", async ({ page }) => {
     const c = card(page);
     await expect(c).toHaveCount(1);
-    await expect(c.locator(".fd-dr-for")).toContainText("For Lenar Rakhmatulin, Shortcut");
-    await expect(c.locator(".fd-dr-ver")).toContainText("3");
+    await expect(c.locator(".fd-verdict")).toHaveText("Fix shipped");
+    await expect(c.locator(".fd-dr-for")).toHaveText("sc-1234Lenar Rakhmatulin");
+    await expect(c.locator(".fd-dr-ticket")).toHaveCSS("font-weight", "600");
+    // No version chip on the closed card (the opened bar keeps it).
+    await expect(c.locator(".fd-dr-ver")).toHaveCount(0);
     await expect(c.locator(".fd-dr-text")).toContainText("Fixed in v0.2.150, out Thursday the 14th.");
     await expect(c.locator(".fd-dr-text")).toHaveCSS("-webkit-line-clamp", "3");
-    await expect(c.locator(".fd-dr-btn")).toHaveText(["Copy", "Mark sent", "Open to edit"]);
+    await expect(c.locator(".fd-dr-btn")).toHaveText(["Copy"]);
+    await expect(c.locator("[data-act='fd-dr-open'], [data-act='fd-dr-sent']")).toHaveCount(0);
     // There is no Drafts panel to open any more, so the closed card carries no button into one.
     await expect(c.locator(".fd-open-drafts")).toHaveCount(0);
     await capture(c, "feed-r9-draft-closed-desktop");
   });
 
+  test("the brand mark is a Shortcut mask in grey, primary under the pointer, with a tooltip, and draws no inline svg", async ({ page }) => {
+    const c = card(page);
+    const mark = c.locator(".fd-dr-pf .svc-mark");
+    await expect(mark).toHaveClass(/svc-mark-shortcut/);
+    await expect(c.locator(".fd-dr-pf")).toHaveAttribute("title", "Shortcut comment");
+    await expect(c.locator(".fd-dr-pf svg")).toHaveCount(0);
+    const css = await mark.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { mask: s.maskImage || s.webkitMaskImage, color: s.backgroundColor };
+    });
+    expect(css.mask).toContain("shortcut");
+    const grey = await c.locator(".fd-dr-for").evaluate((el) => getComputedStyle(el).color);
+    expect(css.color).toBe(grey);
+    await c.locator(".fd-dr-pf").hover();
+    await expect.poll(() => mark.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(grey);
+  });
+
+  test("clicking the words opens the editor in place, Enter on them does too, and the card has no Open button", async ({ page }) => {
+    const c = card(page);
+    const words = c.locator(".fd-dr-text");
+    await expect(words).toHaveAttribute("role", "button");
+    await words.focus();
+    await page.keyboard.press("Enter");
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    await expect(c.locator(".fd-dr-body")).toBeFocused();
+    // The bar carries Copy, Mark sent and Archive as icons.
+    await expect(c.locator(".fd-dr-bar .fd-dr-ico[data-act]")).toHaveCount(3);
+    await expect(c.locator(".fd-dr-bar [data-act='fd-dr-sent'] .ph-checks")).toHaveCount(1);
+    await expect(c.locator(".fd-dr-bar .fd-dr-btn")).toHaveCount(0);
+    await expect(c.locator("[data-act='fd-dr-open']")).toHaveCount(0);
+  });
+
   test("Open turns the wording into an editor in place, typing is written once and the version list holds every version", async ({ page }) => {
     const c = card(page);
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     const body = c.locator(".fd-dr-body");
     await expect(body).toBeVisible();
     await expect(body).toBeFocused();
@@ -178,7 +215,7 @@ test.describe("Feed draft card on a desktop", () => {
       `<ul ${INK}><li ${INK}>Claim link signup</li><li ${INK}>Amplitude changes</li></ul>` +
       `<div ${INK}><b>Admin</b> <i>(most important)</i></div></div>`;
     const c = card(page);
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     const body = c.locator(".fd-dr-body");
     await body.click();
     await page.keyboard.press("Control+A");
@@ -210,7 +247,7 @@ test.describe("Feed draft card on a desktop", () => {
 
   test("an edit that was not changed writes nothing and closing the card writes what was typed", async ({ page }) => {
     const c = card(page);
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     await c.locator(".fd-dr-body").focus();
     await page.keyboard.press("Tab");
     expect(await writes(page, "set_draft_body")).toHaveLength(0);
@@ -226,8 +263,9 @@ test.describe("Feed draft card on a desktop", () => {
 
   test("Mark sent writes the state, draws the sent look with one way back, and the card goes to History once the pointer is off it", async ({ page }) => {
     const c = card(page);
-    await c.locator("[data-act='fd-dr-sent']").hover();
-    await c.locator("[data-act='fd-dr-sent']").click();
+    await c.locator(".fd-dr-text").click();
+    await c.locator(".fd-dr-bar [data-act='fd-dr-sent']").hover();
+    await c.locator(".fd-dr-bar [data-act='fd-dr-sent']").click();
     await expect.poll(async () => (await writes(page, "set_draft_state")).map((a) => a.next)).toEqual(["copied"]);
     // Held under the pointer it stays one beat with its sent look: the time and the undo, one quiet line, no buttons.
     await expect(c.locator(".fd-dr-sent")).toContainText("Sent");
@@ -236,14 +274,16 @@ test.describe("Feed draft card on a desktop", () => {
     await capture(c, "feed-r9-draft-sent-desktop");
     await c.locator(".fd-dr-undo").click();
     await expect.poll(async () => (await writes(page, "set_draft_state")).map((a) => a.next)).toEqual(["copied", "needs-you"]);
-    await expect(c.locator(".fd-dr-acts")).toHaveCount(1);
+    // The card was opened to reach Mark sent: the undo gives back its words or its editor, never the sent look.
+    await expect(c.locator(".fd-dr-text, .fd-dr-ed")).toHaveCount(1);
     await expect(c.locator(".fd-dr-sent")).toHaveCount(0);
     await pointerOff(page);
     await expect(card(page)).toHaveCount(1);
   });
 
   test("a sent draft leaves the list for History, which keeps its copied reason", async ({ page }) => {
-    await card(page).locator("[data-act='fd-dr-sent']").click();
+    await card(page).locator(".fd-dr-text").click();
+    await card(page).locator(".fd-dr-bar [data-act='fd-dr-sent']").click();
     await pointerOff(page);
     await expect(card(page)).toHaveCount(0);
     await feed(page).locator('.fd-tab[data-tab="history"]').click();
@@ -252,9 +292,9 @@ test.describe("Feed draft card on a desktop", () => {
 
   test("Ask again sits beside the version chip: a note box opens, Enter sends the ask to the writing chat as a revise turn, and the card stays", async ({ page }) => {
     const c = card(page);
-    // Closed, the card keeps its three quiet buttons: the way in is the opened bar or the card's menu.
+    // Closed, the card keeps its one Copy button: the way in is the opened bar or the card's menu.
     await expect(c.locator(".fd-dr-askbtn")).toHaveCount(0);
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     const ask = c.locator(".fd-dr-askbtn");
     await expect(ask).toBeVisible();
     await expect(ask).toHaveAttribute("aria-label", "Ask Claude to look into it again");
@@ -294,7 +334,7 @@ test.describe("Feed draft card on a desktop", () => {
 
   test("Escape closes only the note box, the card stays open", async ({ page }) => {
     const c = card(page);
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     await c.locator(".fd-dr-askbtn").click();
     await expect(c.locator("[data-dr-ask-field]")).toBeFocused();
     await page.keyboard.press("Escape");
@@ -315,7 +355,7 @@ test.describe("Feed draft card on a desktop", () => {
 
   test("the opened bar has no way into a panel: every control on it does something here", async ({ page }) => {
     const c = card(page);
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     await expect(c.locator(".fd-dr-bar")).toBeVisible();
     await expect(c.locator("[data-act='fd-drafts']")).toHaveCount(0);
     const acts = await c.locator(".fd-dr-bar [data-act]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.act));
@@ -332,7 +372,7 @@ test.describe("Feed draft card ask again when the writing chat is not free", () 
   test("a writing chat that is closed says so quietly and the ask lands in this chat", async ({ page }) => {
     await openChat(page, { ...LENAR, origin_session_id: "gone-chat" });
     const c = card(page);
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     await c.locator(".fd-dr-askbtn").click();
     await expect(c.locator("[data-dr-ask-hint]")).toContainText("is closed, so this goes to this chat");
     await capture(c, "feed-ask-again-closed-desktop");
@@ -345,7 +385,7 @@ test.describe("Feed draft card ask again when the writing chat is not free", () 
     const busy = sessionInstance({ busy: true });
     await openChat(page, LENAR, [busy]);
     const c = card(page);
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     await c.locator(".fd-dr-askbtn").click();
     await expect(c.locator("[data-dr-ask-hint]")).toContainText("mid-turn");
   });
@@ -363,10 +403,9 @@ test.describe("Feed draft card on a phone", () => {
       expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     };
     await fits();
-    await expect(c.locator(".fd-dr-long")).toBeHidden();
     for (const b of await c.locator(".fd-dr-btn").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
     await capture(c, "feed-r9-draft-closed-phone");
-    await c.locator("[data-act='fd-dr-open']").click();
+    await c.locator(".fd-dr-text").click();
     await expect(c.locator(".fd-dr-body")).toBeVisible();
     await fits();
     for (const b of await c.locator(".fd-dr-bar .fd-dr-ico, .fd-dr-fmt .fd-dr-ico").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
@@ -405,7 +444,7 @@ test.describe("Feed draft card ask again on a phone", () => {
     await page.locator("#session-pane .session-composer").waitFor();
     const c = card(page);
     await expect(c).toHaveCount(1);
-    await c.locator("[data-act='fd-dr-open']").tap();
+    await c.locator(".fd-dr-text").tap();
     const ask = c.locator(".fd-dr-askbtn");
     await expect(ask).toBeVisible();
     // On a phone the button is the icon alone, a finger tall, and the bar still holds on one line.
@@ -413,16 +452,19 @@ test.describe("Feed draft card ask again on a phone", () => {
     expect((await ask.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
     expect((await ask.boundingBox())!.width).toBeGreaterThanOrEqual(31.5);
     await capture(c, "feed-ask-again-idle-phone");
-    // Two rows by design: version, Ask again and Archive on top, Copy and Mark sent as two equal halves under them.
+    // One row: version and Ask again, then Copy, Mark sent and Archive as finger-sized icons, in that order, inside the box.
     const box = async (sel: string) => (await c.locator(sel).boundingBox())!;
-    const [chip, askB, arch, copy, sent, boxed] = [await box(".fd-dr-vbtn"), await box(".fd-dr-askbtn"), await box("[data-act='fd-dr-archive']"), await box(".fd-dr-bar [data-act='fd-dr-copy']"), await box(".fd-dr-bar [data-act='fd-dr-sent']"), await box(".fd-dr-box")];
-    expect(Math.abs(chip.y - askB.y)).toBeLessThan(6);
-    expect(Math.abs(askB.y - arch.y)).toBeLessThan(6);
-    expect(copy.y).toBeGreaterThan(chip.y + chip.height);
-    expect(Math.abs(copy.y - sent.y)).toBeLessThan(2);
-    expect(Math.abs(copy.width - sent.width)).toBeLessThan(2);
+    const [chip, askB, copy, sent, arch, boxed] = [await box(".fd-dr-vbtn"), await box(".fd-dr-askbtn"), await box(".fd-dr-bar [data-act='fd-dr-copy']"), await box(".fd-dr-bar [data-act='fd-dr-sent']"), await box("[data-act='fd-dr-archive']"), await box(".fd-dr-box")];
+    for (const b of [askB, copy, sent, arch]) expect(Math.abs(chip.y + chip.height / 2 - (b.y + b.height / 2))).toBeLessThan(3);
+    for (const b of [copy, sent, arch]) {
+      expect(b.width).toBeGreaterThanOrEqual(31.5);
+      expect(b.height).toBeGreaterThanOrEqual(31.5);
+    }
+    expect(askB.x).toBeGreaterThan(chip.x + chip.width - 1);
+    expect(copy.x).toBeGreaterThan(askB.x + askB.width);
+    expect(sent.x).toBeGreaterThan(copy.x + copy.width - 1);
+    expect(arch.x).toBeGreaterThan(sent.x + sent.width - 1);
     expect(arch.x + arch.width).toBeLessThanOrEqual(boxed.x + boxed.width);
-    expect(sent.x + sent.width).toBeLessThanOrEqual(boxed.x + boxed.width);
     await ask.tap();
     const field = c.locator("[data-dr-ask-field]");
     await expect(field).toBeVisible();

@@ -12,30 +12,31 @@
 
 import { escapeHtml } from "../../../shared/escape-html";
 import { localTime } from "../../../shared/formatters";
+import { serviceMarkHtml, serviceMarkTitle } from "../../../shared/service-mark";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
 import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 
 const timeOf = (ms: number): string => (ms ? localTime(new Date(ms)) : "");
 
-/** A small platform mark: Slack has its own, every other place (a ticket tracker, a mail) one speech bubble. */
-function platformIcon(platform: string): string {
-  return /^slack$/i.test(platform) ? "ph-slack-logo" : "ph-chat-circle-text";
-}
-
-/** "For Lenar Rakhmatulin, Shortcut" and, once there is more than one version, the version it shows. */
+/** The line under the title: the place's mark (grey, a tooltip naming it), the ticket key in bold, then the tagged person. The version
+ *  is not here: the opened card's bar says it. */
 function forHtml(card: DraftCard): string {
-  const where = card.platform ? `<span class="fd-dr-where">, ${escapeHtml(card.platform)}</span>` : "";
-  const ver = card.versions.length > 1
-    ? `<span class="fd-dr-ver" title="${card.versions.length} versions"><i class="ph ph-git-branch"></i>${card.version}</span>`
-    : "";
-  return `<div class="fd-dr-for"><i class="ph ${platformIcon(card.platform)} fd-dr-pf" aria-hidden="true"></i>`
-    + `<span class="fd-dr-who">For <b>${escapeHtml(card.recipient)}</b>${where}</span>${ver}</div>`;
+  const ticket = card.ticket ? `<b class="fd-dr-ticket">${escapeHtml(card.ticket)}</b>` : "";
+  const person = escapeHtml(card.person);
+  const who = ticket && person ? `${ticket}<span class="fd-dr-person">${person}</span>` : ticket || `<span class="fd-dr-person">${person}</span>`;
+  return `<div class="fd-dr-for"><span class="fd-dr-pf" title="${escapeHtml(serviceMarkTitle(card.platform))}">${serviceMarkHtml(card.platform)}</span>`
+    + `<span class="fd-dr-who">${who}</span></div>`;
 }
 
-/** One quiet button of the card. */
+/** The one main button of the closed card. */
 function btn(act: string, icon: string, label: string, title = "", longer = ""): string {
   return `<button type="button" class="fd-dr-btn" data-act="${act}"${title ? ` title="${escapeHtml(title)}"` : ""}><i class="ph ${icon}"></i>`
     + `<span>${label}</span>${longer ? `<span class="fd-dr-long">${longer}</span>` : ""}</button>`;
+}
+
+/** A bare icon button of the opened card's bar. */
+function barIcon(act: string, icon: string, title: string): string {
+  return `<button type="button" class="fd-dr-ico" data-act="${act}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"><i class="ph ${icon}"></i></button>`;
 }
 
 /** The time and the way back of a sent card, before the card's own time: "Sent 16:32" and the undo. */
@@ -59,16 +60,15 @@ export function draftBodyHtml(row: FeedRow, card: DraftCard | null, open: boolea
     return who + (text ? `<div class="fd-dr-text">${escapeHtml(text)}</div>` : "");
   }
   const head = forHtml(card);
-  const text = `<div class="fd-dr-text">${escapeHtml(plain(card.body))}</div>`;
-  if (card.sent) return head + text;
+  const words = escapeHtml(plain(card.body));
+  if (card.sent) return head + `<div class="fd-dr-text">${words}</div>`;
   if (open) {
     // Empty: feed-draft-card.ts fills it, and a patch of the row leaves it alone while it is there.
     return head + `<div class="fd-dr-ed" data-draft-id="${escapeHtml(card.draft.id)}" data-recipient="${escapeHtml(card.variant.recipient)}"></div>`;
   }
-  return head + text
-    + `<div class="fd-dr-acts">${btn("fd-dr-copy", "ph-copy", "Copy", "Copy it and mark it sent")}`
-    + `${btn("fd-dr-sent", "ph-paper-plane-tilt", "Mark sent", "Mark it sent without copying")}`
-    + `${btn("fd-dr-open", "ph-pencil-simple", "Open", "Edit it here", " to edit")}</div>`;
+  // The words are the way in: a click (or Enter) opens the editor where they stand, so the card needs no Open button.
+  return head + `<div class="fd-dr-text" role="button" tabindex="0" title="Edit it here" aria-label="Edit the message">${words}</div>`
+    + `<div class="fd-dr-acts">${btn("fd-dr-copy", "ph-copy", "Copy", "Copy it and mark it sent")}</div>`;
 }
 
 /** The version chip and its list, in the open card's bar. The list sits under the chip, newest first. */
@@ -115,8 +115,8 @@ export function draftAskHtml(card: DraftCard): string {
 /** The bar over the opened card's wording: the version, Ask again, Copy, Mark sent and Archive. `ask` is null where the host cannot send one. */
 export function draftBarHtml(card: DraftCard, listOpen: boolean, ask: { open: boolean } | null = null): string {
   return `<div class="fd-dr-bar"><span class="fd-dr-vwrap">${versionPickerHtml(card, listOpen)}</span>${ask ? askButtonHtml(card, ask.open) : ""}<span class="fd-dr-grow"></span>`
-    + `${btn("fd-dr-copy", "ph-copy", "Copy", "Copy it and mark it sent")}${btn("fd-dr-sent", "ph-paper-plane-tilt", "Mark sent", "Mark it sent without copying")}`
-    + `<button type="button" class="fd-dr-ico" data-act="fd-dr-archive" title="Archive: put it away without sending" aria-label="Archive"><i class="ph ph-archive"></i></button></div>`;
+    + `${barIcon("fd-dr-copy", "ph-copy", "Copy it and mark it sent")}${barIcon("fd-dr-sent", "ph-checks", "Mark it sent without copying")}`
+    + `${barIcon("fd-dr-archive", "ph-archive", "Archive: put it away without sending")}</div>`;
 }
 
 /** The format row under the wording. */

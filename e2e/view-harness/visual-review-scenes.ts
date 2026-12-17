@@ -386,7 +386,7 @@ function draftAskState(ask: boolean, description: string): SceneState {
       const c = page.locator(viewport === "phone" ? "#session-pane .cdash-left .fd-row[data-kind='draft']" : "#session-pane .cdash .cdash-feed .fd-row[data-kind='draft']");
       await c.waitFor();
       const press = (l: Locator) => (viewport === "phone" ? l.tap() : l.click());
-      await press(c.locator("[data-act='fd-dr-open']"));
+      await press(c.locator(".fd-dr-text"));
       await c.locator(".fd-dr-askbtn").waitFor();
       if (ask) {
         await press(c.locator(".fd-dr-askbtn"));

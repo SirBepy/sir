@@ -98,7 +98,7 @@ test.describe("chat dashboard Feed drafts", () => {
     // The verdict is the topic; the closed text leads with who it is for.
     await expect(rows.nth(0).locator(".fd-verdict")).toHaveText("Fix shipped");
     await expect(rows.nth(1).locator(".fd-verdict")).toHaveText("When v0.2.150 lands");
-    await expect(rows.nth(0).locator(".fd-dr-for")).toContainText("For sc-1234");
+    await expect(rows.nth(0).locator(".fd-dr-for")).toContainText("sc-1234");
     // A copied draft is not something to send any more: it waits in History with its reason as the tooltip.
     await expect(f.locator(".fd-row", { hasText: "Weekly status" })).toHaveCount(0);
     await f.locator('.fd-tab[data-tab="history"]').click();
@@ -168,3 +168,4 @@ test.describe("chat dashboard Feed drafts", () => {
 
 // Reviewed 2026-12-16 (Settings Feed page: the dashboard reads feed_kinds with its settings, a new Feed settings row and a phone set_feed_kind method): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-16 (Feed contract round 5: a seen quiet card leaves for History at the day change, a shipped release card): the contract this spec asserts still holds, run green.
+// Reviewed 2026-12-17 (draft card D2): the line under the title is now the ticket key and person, not "For ..."; the rest of this spec holds.

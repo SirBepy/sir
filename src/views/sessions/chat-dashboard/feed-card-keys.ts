@@ -84,8 +84,8 @@ export function handleRowKey(e: KeyboardEvent, h: KeyHost): void {
     e.preventDefault();
     e.stopPropagation();
     h.replyTo(key);
-  } else if (onRow && (e.key === "Enter" || e.key === " ")) {
-    // Space on a focused row must not reach the composer's stray-input relay.
+  } else if ((onRow || t.matches(".fd-dr-text[role='button']")) && (e.key === "Enter" || e.key === " ")) {
+    // Space on a focused row must not reach the composer's stray-input relay. A closed draft's wording is a button that opens its editor.
     e.preventDefault();
     e.stopPropagation();
     h.toggleOpen(key);
