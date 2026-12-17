@@ -192,6 +192,33 @@ test.describe("Feed day Clear, desktop", () => {
     await expect(dayHeader(page, "Yesterday")).toBeVisible();
   });
 
+  test("a day's Clear is hidden at rest and shows only while its own bar is hovered or focused", async ({ page }) => {
+    await openDesktop(page);
+    const yClear = dayHeader(page, "Yesterday").locator(".fd-day-clear");
+    const tClear = dayHeader(page, "Today").locator(".fd-day-clear");
+    await yClear.scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    await expect(yClear).toHaveCSS("opacity", "0");
+    await expect(tClear).toHaveCSS("opacity", "0");
+    await capture(feed(page), "feed-day-clear-at-rest");
+    const restBox = (await yClear.boundingBox())!;
+    const restBar = (await dayHeader(page, "Yesterday").boundingBox())!;
+    await dayHeader(page, "Yesterday").hover({ position: { x: 20, y: 6 } });
+    await expect(yClear).toHaveCSS("opacity", "1");
+    // Only the hovered day shows its Clear, and it did not move or resize when it appeared.
+    await expect(tClear).toHaveCSS("opacity", "0");
+    const shownBox = (await yClear.boundingBox())!;
+    expect([shownBox.x, shownBox.width, shownBox.height]).toEqual([restBox.x, restBox.width, restBox.height]);
+    // Vertical place is read against the bar itself (the list may settle a sub-pixel while the pointer arrives).
+    const barBox = (await dayHeader(page, "Yesterday").boundingBox())!;
+    expect(Math.abs(shownBox.y - barBox.y - (restBox.y - restBar.y))).toBeLessThan(2);
+    await capture(feed(page), "feed-day-clear-hovered");
+    // Keyboard focus shows it too.
+    await page.mouse.move(0, 0);
+    await yClear.focus();
+    await expect(yClear).toHaveCSS("opacity", "1");
+  });
+
   test("a pinned card stays when its day is cleared", async ({ page }) => {
     await openDesktop(page);
     // Pin yesterday's first card through its menu: it moves under PINNED, so yesterday's header is left with one card.

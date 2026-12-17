@@ -114,6 +114,11 @@
   opacity: 1;
 }
 @media (hover: hover) {
+  /* A pointer device sees Clear only while over its day's bar or with focus inside it; it keeps its size and place
+     (opacity, not display) so nothing shifts when it appears. Touch has no hover, so it stays shown there. */
+  .fd-day:not(:hover):not(:focus-within) .fd-day-clear {
+    opacity: 0;
+  }
   .fd-day-clear:hover {
     color: var(--color-text);
     background: color-mix(in srgb, var(--color-text) 10%, transparent);
