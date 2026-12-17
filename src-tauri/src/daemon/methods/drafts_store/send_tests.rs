@@ -369,6 +369,7 @@ async fn a_task_cut_off_after_the_comment_landed_holds_that_version_back_but_not
     assert!(was_posted("d12/lenar", 1, "words"));
     assert!(!was_posted("d12/lenar", 2, "words"), "a revised wording is a new comment");
     assert!(!was_posted("d12/lenar", 1, "other words"), "an edit that kept the version number is a new comment");
+    assert!(was_posted("d12/lenar", 1, "  words\n"), "trailing whitespace alone is not a new comment");
     drop(claim("cut-2", "d10/lenar").unwrap().ok().expect("claimed"));
     assert!(!was_posted("d10/lenar", 1, "words"), "a press cut off before the comment landed may be pressed again");
 }

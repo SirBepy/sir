@@ -44,9 +44,10 @@ pub(super) struct Ledger {
     pub(super) order: VecDeque<String>,
     /// `draft id / variant`: one post at a time per wording, whatever the message ids say.
     busy: HashSet<String>,
-    /// `draft id / variant / version` of comments that landed on the ticket without the store taking the sent mark
-    /// (the mark failed, or the task died before it): another press of that wording would post it twice, so a
-    /// press refuses it until the daemon restarts. A revised wording is a new version and is not held back.
+    /// `draft id / variant / version / hash of the trimmed words` of comments that landed on the ticket without the
+    /// store taking the sent mark (the mark failed, or the task died before it): another press of that wording would
+    /// post it twice, so a press refuses it until the daemon restarts. A revised or re-edited wording is a new key
+    /// and is not held back.
     posted: HashSet<String>,
 }
 
@@ -85,7 +86,8 @@ pub(super) struct Claim {
 fn posted_key(wording: &str, version: u32, body: &str) -> String {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    body.hash(&mut h);
+    // Trimmed, so an edit that only adds trailing whitespace is not mistaken for a new comment.
+    body.trim().hash(&mut h);
     format!("{wording}/v{version}/{:016x}", h.finish())
 }
 
