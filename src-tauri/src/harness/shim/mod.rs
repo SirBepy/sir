@@ -4,14 +4,16 @@
 //! transcript readers and the tool cards work unchanged. Read
 //! docs/architecture/harness-adapter.md and todo pc-2012 (Slice 1) first.
 //!
-//! Round S1b covers text turns, resume and the rules text. Tools, permissions,
-//! MCP and interrupt are S1c; until then a permission request is cancelled
-//! (the tool fails, nothing runs unasked) and a `control_request` is ignored.
+//! Round S1b covers text turns, resume and the rules text, S1c1 the tool
+//! lines (`tools.rs`). Permissions, MCP and interrupt are S1c2; until then a
+//! permission request is cancelled (the tool fails, nothing runs unasked) and a
+//! `control_request` is ignored.
 
 pub mod args;
 pub mod out_stream;
 pub mod rules_text;
 pub mod session_map;
+pub mod tools;
 pub mod transcript;
 
 #[cfg(test)]
@@ -32,6 +34,7 @@ use crate::harness::acp::wire::PermissionOutcome;
 use args::ShimArgs;
 use out_stream::{Out, TurnTokens};
 use session_map::SessionRecord;
+use tools::{ToolResultOut, TurnTools};
 use transcript::Transcript;
 
 /// Appended to every Google chat's system prompt after the rules text.
@@ -187,27 +190,83 @@ fn tokens_of(usage: &Option<Usage>) -> TurnTokens {
 }
 
 /// What one turn gathers from the update stream.
-#[derive(Default)]
 struct TurnState {
-    text: String,
+    /// Text since the last tool call (or the turn's start). A tool call closes
+    /// it as an assistant line, so the transcript keeps text and tools in the
+    /// order they happened.
+    segment: String,
     block_open: bool,
     /// Context in use, from the latest `usage_update`; kept across turns.
     used: Option<u64>,
+    tools: TurnTools,
 }
 
-fn on_update(out: &mut Out, st: &mut TurnState, u: SessionUpdate) {
+/// Where a turn's lines go: stdout (the daemon's pump) and the transcript.
+struct Sink<'a> {
+    out: &'a mut Out,
+    transcript: &'a mut Transcript,
+    session_id: &'a str,
+    model: &'a str,
+}
+
+impl Sink<'_> {
+    fn assistant(&mut self, message: &Value) {
+        let uuid = uuid::Uuid::new_v4().to_string();
+        self.out.line(&out_stream::assistant_line(self.session_id, message, &uuid));
+        self.transcript.assistant(message, &uuid);
+    }
+
+    fn tool_result(&mut self, r: &ToolResultOut) {
+        let message = out_stream::tool_result_message(&r.id, &r.text, r.is_error);
+        let uuid = uuid::Uuid::new_v4().to_string();
+        self.out.line(&out_stream::user_line(self.session_id, &message, &uuid));
+        self.transcript.user_message(&message, &uuid);
+    }
+
+    fn close_block(&mut self, st: &mut TurnState) {
+        if st.block_open {
+            self.out.line(&out_stream::block_stop(0));
+            st.block_open = false;
+        }
+    }
+
+    /// The text said since the last tool call, as an assistant line. Returns it.
+    fn emit_segment(&mut self, st: &mut TurnState, tokens: TurnTokens) -> String {
+        let text = std::mem::take(&mut st.segment);
+        if !text.is_empty() {
+            let message = out_stream::assistant_message(self.model, &text, transcript::context_tokens(st.used, tokens));
+            self.assistant(&message);
+        }
+        text
+    }
+}
+
+fn on_update(sink: &mut Sink, st: &mut TurnState, u: SessionUpdate) {
     match u.update {
         Update::AgentMessageChunk(ContentBlock::Text(t)) if !t.is_empty() => {
             if !st.block_open {
-                out.line(&out_stream::text_block_start(0));
+                sink.out.line(&out_stream::text_block_start(0));
                 st.block_open = true;
             }
-            out.line(&out_stream::text_delta(0, &t));
-            st.text.push_str(&t);
+            sink.out.line(&out_stream::text_delta(0, &t));
+            st.segment.push_str(&t);
         }
         Update::UsageUpdate { used, .. } => st.used = Some(used),
-        // Thought chunks, tool calls (S1c1), plans, titles and config echoes
-        // have no line in a text turn.
+        Update::ToolCall(call) => {
+            if let Some(t) = st.tools.on_call(&call) {
+                sink.close_block(st);
+                sink.emit_segment(st, TurnTokens::default());
+                let ctx = transcript::context_tokens(st.used, TurnTokens::default());
+                let message = out_stream::tool_use_message(sink.model, &t.id, &t.mapped.name, &t.mapped.input, ctx);
+                sink.assistant(&message);
+            }
+        }
+        Update::ToolCallUpdate(call) => {
+            if let Some(r) = st.tools.on_update(&call) {
+                sink.tool_result(&r);
+            }
+        }
+        // Thought chunks, plans, titles and config echoes have no line.
         _ => {}
     }
 }
@@ -225,6 +284,8 @@ struct Shim {
     /// A note for the model, put ahead of the next prompt.
     pending_note: Option<String>,
     used: Option<u64>,
+    /// The MCP servers handed to agy: tells `mcp_<server>_<tool>` where to split.
+    servers: Vec<String>,
 }
 
 /// Run until stdin closes or the agent dies. Exit code 0 for a clean end.
@@ -323,8 +384,9 @@ impl Shim {
         }
 
         let transcript = Transcript::open(&env.config_dir, &cwd, &session_id);
+        let servers = tools::server_names(args.mcp_config.as_deref());
         let mut shim = Shim {
-            args, env, session_id, client, updates, agy_session_id, record, transcript, out, pending_note, used: None,
+            args, env, session_id, client, updates, agy_session_id, record, transcript, out, pending_note, used: None, servers,
         };
         shim.apply_config(&options).await;
         Ok(shim)
@@ -372,39 +434,52 @@ impl Shim {
             Some(note) => format!("[{note}]\n\n{user_text}"),
             None => user_text.to_string(),
         };
-        let mut st = TurnState { used: self.used, ..Default::default() };
+        let mut st = TurnState {
+            segment: String::new(),
+            block_open: false,
+            used: self.used,
+            tools: TurnTools::new(self.servers.clone()),
+        };
+        let model = self.args.model.clone().unwrap_or_default();
         let reply = {
+            let mut sink = Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model };
             let fut = self.client.prompt(&self.agy_session_id, &prompt);
             tokio::pin!(fut);
-            loop {
+            let reply = loop {
                 tokio::select! {
                     r = &mut fut => break r,
-                    Some(u) = self.updates.recv() => on_update(&mut self.out, &mut st, u),
+                    Some(u) = self.updates.recv() => on_update(&mut sink, &mut st, u),
                 }
+            };
+            // Updates the agent sent before its reply are already queued.
+            while let Ok(u) = self.updates.try_recv() {
+                on_update(&mut sink, &mut st, u);
             }
+            // A call that never ended must not leave its card spinning.
+            for r in st.tools.close_open() {
+                sink.tool_result(&r);
+            }
+            sink.close_block(&mut st);
+            sink.out.line(&out_stream::message_stop());
+            reply
         };
-        // Updates the agent sent before its reply are already queued.
-        while let Ok(u) = self.updates.try_recv() {
-            on_update(&mut self.out, &mut st, u);
-        }
-        if st.block_open {
-            self.out.line(&out_stream::block_stop(0));
-        }
-        self.out.line(&out_stream::message_stop());
         self.used = st.used;
 
         let ms = started.elapsed().as_millis() as u64;
+        let mut sink = Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model };
         match reply {
             Ok(PromptResult { usage, .. }) => {
                 let tokens = tokens_of(&usage);
-                self.finish_text(&st.text, tokens, st.used);
-                self.out.line(&out_stream::result_line(&self.session_id, &st.text, false, tokens, ms));
+                // The result carries the text after the last tool call only: the
+                // earlier text already has its own assistant line.
+                let last = sink.emit_segment(&mut st, tokens);
+                self.out.line(&out_stream::result_line(&self.session_id, &last, false, tokens, ms));
                 self.record.turn_open = false;
                 self.save_record();
                 true
             }
             Err(e) => {
-                self.finish_text(&st.text, TurnTokens::default(), st.used);
+                sink.emit_segment(&mut st, TurnTokens::default());
                 self.out.line(&out_stream::result_line(&self.session_id, &error_text(&e), true, TurnTokens::default(), ms));
                 if e.kind == AcpErrorKind::Died || e.timed_out {
                     // The open flag stays set: agy lost this turn's partial answer.
@@ -420,17 +495,6 @@ impl Shim {
         }
     }
 
-    /// The assistant line, on stdout and in the transcript, when the turn said anything.
-    fn finish_text(&mut self, text: &str, tokens: TurnTokens, used: Option<u64>) {
-        if text.is_empty() {
-            return;
-        }
-        let model = self.args.model.clone().unwrap_or_default();
-        let message = out_stream::assistant_message(&model, text, transcript::context_tokens(used, tokens));
-        let uuid = uuid::Uuid::new_v4().to_string();
-        self.out.line(&out_stream::assistant_line(&self.session_id, &message, &uuid));
-        self.transcript.assistant(&message, &uuid);
-    }
 }
 
 /// Reopen the stored agy conversation: `session/resume`, then `session/load`

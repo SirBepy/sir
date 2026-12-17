@@ -82,6 +82,29 @@ pub fn assistant_message(model: &str, text: &str, tokens: TurnTokens) -> Value {
     })
 }
 
+/// An assistant message that is one `tool_use` block; `input` is Claude's input shape.
+pub fn tool_use_message(model: &str, id: &str, name: &str, input: &Value, tokens: TurnTokens) -> Value {
+    json!({
+        "id": format!("msg_{}", uuid::Uuid::new_v4().simple()),
+        "type": "message", "role": "assistant", "model": model,
+        "content": [{"type": "tool_use", "id": id, "name": name, "input": input}],
+        "stop_reason": "tool_use",
+        "usage": tokens.to_json(),
+    })
+}
+
+/// The user message that answers a `tool_use`: one `tool_result` block.
+pub fn tool_result_message(tool_use_id: &str, text: &str, is_error: bool) -> Value {
+    json!({
+        "role": "user",
+        "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "content": text, "is_error": is_error}],
+    })
+}
+
+pub fn user_line(session_id: &str, message: &Value, uuid: &str) -> Value {
+    json!({"type": "user", "message": message, "session_id": session_id, "uuid": uuid, "parent_tool_use_id": null})
+}
+
 /// The `result` line that ends a turn. `is_error` makes `text` the error text
 /// `net_retry/classify.rs` reads.
 pub fn result_line(session_id: &str, text: &str, is_error: bool, tokens: TurnTokens, duration_ms: u64) -> Value {

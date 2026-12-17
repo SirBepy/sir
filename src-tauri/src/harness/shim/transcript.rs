@@ -56,6 +56,12 @@ impl Transcript {
         self.append("user", json!({"role": "user", "content": text}), &uuid::Uuid::new_v4().to_string());
     }
 
+    /// A user line that is not typed text: a `tool_result` message, the value
+    /// already sent on stdout.
+    pub fn user_message(&mut self, message: &Value, uuid: &str) {
+        self.append("user", message.clone(), uuid);
+    }
+
     /// `message` is the value already sent on stdout, so both agree to the byte.
     pub fn assistant(&mut self, message: &Value, uuid: &str) {
         self.append("assistant", message.clone(), uuid);

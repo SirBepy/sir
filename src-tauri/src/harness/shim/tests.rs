@@ -606,5 +606,8 @@ fn only_a_first_argument_starts_the_shim() {
     assert!(!is_acp_shim(&argv(&["app"])));
 }
 
+#[path = "tool_tests.rs"]
+mod tool_tests;
+
 #[allow(dead_code)]
 fn _unused(_: &Path) {}
