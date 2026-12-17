@@ -3,7 +3,7 @@
 
 // The merged Plan card's DOM owner: one line open at a time with the chat card joined under it, the
 // chat Joe is writing to staying shown while another chat of the feature starts asking, the four
-// views, and the Doing | Done switch.
+// views, and the one list (what is queued behind what, the way into the full history).
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
@@ -15,7 +15,7 @@ vi.mock("../src/views/sessions/chat-dashboard/sub-composer.ts", () => ({
 }));
 
 const { resetTransportForTests } = await import("../src/shared/transport.ts");
-const { FeaturesCard, queueFold } = await import("../src/views/sessions/chat-dashboard/features-card.ts");
+const { FeaturesCard } = await import("../src/views/sessions/chat-dashboard/features-card.ts");
 const { buildFeatures, buildDoneFeatures } = await import("../src/shared/chat/dashboard/features-model.ts");
 
 const at = (min) => new Date(Date.UTC(2026, 10, 23, 10, min)).toISOString();
@@ -122,7 +122,7 @@ describe("opening a line", () => {
   });
 });
 
-describe("the Queued section", () => {
+describe("the Queued lines", () => {
   const waiting = (id, name, on, words, startMin) => ({ ...item(id, name, "waiting", startMin), waitsOn: on ? [on] : undefined, hover: { waitsFor: words, queue: null } });
   const state = () => buildFeatures([
     ...sources([item("lost", "pc-1 lost", "working", 1)], "pc-1"),
@@ -133,56 +133,26 @@ describe("the Queued section", () => {
   const point = (sel) => q(sel).dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
   const leave = () => q(".pf-list").dispatchEvent(new MouseEvent("pointerleave"));
   const lit = () => [...document.querySelectorAll(".pf-feat.is-lit")].map((e) => e.dataset.feat);
-  const unfolded = () => q(".pf-queue").classList.contains("is-open");
   const draw = () => {
-    queueFold.open = false;
     const section = mount();
     const c = card();
     c.update(section, state());
     return { c, section };
   };
 
-  it("is folded at first, opens on a click and stays open for the next card", () => {
-    const { c, section } = draw();
-    expect(unfolded()).toBe(false);
-    expect(q(".pf-qwrap").hasAttribute("inert")).toBe(true);
-    act(c, ".pf-qhd");
-    expect(unfolded()).toBe(true);
-    expect(q(".pf-qhd").getAttribute("aria-expanded")).toBe("true");
-    expect(q(".pf-qwrap").hasAttribute("inert")).toBe(false);
-    // A redraw with new data keeps it, and so does another main chat's card.
-    c.update(section, buildFeatures(sources([waiting("x", "pc-4 other", null, "the CI run", 4)], "pc-4")));
-    expect(unfolded()).toBe(true);
-    document.body.innerHTML = "";
-    card().update(mount(), state());
-    expect(unfolded()).toBe(true);
-  });
-
-  it("shuts the open line it folds away, and shows a line that goes to wait while open", () => {
+  it("shows a line that goes to wait while open, and keeps it open", () => {
     const { c, section } = draw();
     c.update(section, feature(item("a", "pc-9 build", "working", 1)));
     openLine(c);
     c.update(section, feature(waiting("a", "pc-9 build", null, "the CI run", 1)));
-    expect(unfolded()).toBe(true);
     expect(document.querySelectorAll(".pf-feat.is-open")).toHaveLength(1);
-    act(c, ".pf-qhd");
-    expect(unfolded()).toBe(false);
-    expect(document.querySelectorAll(".pf-feat.is-open")).toHaveLength(0);
+    expect(q('.pf-sec[data-sec="queued"]')).not.toBeNull();
   });
 
   it("lights what a pointed-at line waits for, and behind a running line what is queued up after it", () => {
-    const { c } = draw();
-    point(`${line("pc-1")} .pf-title`);
-    // The waiting line is folded away, so the Queued row names it.
-    expect(q(".pf-qhd").classList.contains("is-lit")).toBe(true);
-    expect(q(".pf-qnext").textContent).toBe("Next: Job");
-    leave();
-    expect(lit()).toEqual([]);
-    expect(q(".pf-qhd").classList.contains("is-lit")).toBe(false);
-    act(c, ".pf-qhd");
+    draw();
     point(`${line("pc-1")} .pf-title`);
     expect(lit()).toEqual(["todo:pc-2"]);
-    expect(q(".pf-qhd").classList.contains("is-lit")).toBe(false);
     point(`${line("pc-2")} .pf-title`);
     expect(lit()).toEqual(["todo:pc-1"]);
     expect(q(".pf-wtip")).toBeNull();
@@ -192,7 +162,6 @@ describe("the Queued section", () => {
 
   it("names a wait outside the app in a tip that a redraw keeps, and ignores a finger", () => {
     const { c, section } = draw();
-    act(c, ".pf-qhd");
     point(`${line("pc-3")} .pf-title`);
     const tip = q(".pf-wtip");
     expect(tip.textContent).toBe("Waits for the CI run");
@@ -213,7 +182,6 @@ describe("the Queued section", () => {
     const { c, section } = draw();
     const queued = { ...item("a", "pc-9 build", "queued", 1), hover: { queue: { waitingFor: "waiting for header", place: null, behind: null } } };
     c.update(section, feature(queued));
-    act(c, ".pf-qhd");
     openLine(c);
     expect(q(".pf-in").textContent).toBe("Waits for header. Its plan shows once it starts.");
   });
@@ -439,80 +407,22 @@ describe("a redraw of the card", () => {
   });
 });
 
-describe("the Doing | Done switch", () => {
+describe("the one list's Done lines", () => {
   const state = () => ({
     rows: feature(item("a", "pc-9 build", "working", 1)).rows,
     done: buildDoneFeatures(sources([item("z", "pc-3 old", "finished", 2)], "pc-3")),
     olderDone: true,
   });
   const idle = () => ({ ...state(), rows: [] });
-  const pressed = () => q('.pf-tab[aria-pressed="true"]').dataset.tab;
 
-  it("lists Done, marks Doing with a dot while work runs, and opens the full history", () => {
+  it("lists the running and the Done lines together and opens the full history", () => {
     const openHistory = vi.fn();
     const section = mount();
     const c = card({ openHistory });
     c.update(section, state());
-    expect(q(".pf-tdot").classList.contains("is-on")).toBe(false);
-    act(c, '.pf-tab[data-tab="done"]');
-    expect(q(".pf-tdot").classList.contains("is-on")).toBe(true);
-    expect([...document.querySelectorAll(".pf-list .pf-feat")].map((f) => f.querySelector(".pf-title").textContent)).toEqual(["Job"]);
+    expect([...document.querySelectorAll(".pf-list .pf-feat")].map((f) => f.querySelector(".pf-title").textContent)).toEqual(["Job", "Job"]);
     act(c, ".pf-hist");
     expect(openHistory).toHaveBeenCalledTimes(1);
-    act(c, '.pf-tab[data-tab="doing"]');
-    expect(q(".pf-list .pf-hist")).toBeNull();
-  });
-
-  it("selects Done by itself while Doing is empty, and goes back when work appears", () => {
-    const section = mount();
-    const c = card();
-    c.update(section, idle());
-    expect(pressed()).toBe("done");
-    expect(q(".pf-list .pf-title").textContent).toBe("Job");
-    c.update(section, state());
-    expect(pressed()).toBe("doing");
-    expect(q(".pf-list").classList.contains("is-swap")).toBe(true);
-    c.update(section, idle());
-    expect(pressed()).toBe("done");
-  });
-
-  it("marks Doing as empty on the switch it already drew, and takes the mark off when work appears", () => {
-    const section = mount();
-    const c = card();
-    const doing = () => q('.pf-tab[data-tab="doing"]');
-    const seen = () => [doing().classList.contains("is-empty"), doing().querySelector("i").className, doing().title];
-    c.update(section, state());
-    expect(seen()).toEqual([false, "ph ph-circle-half", ""]);
-    c.update(section, idle());
-    expect(seen()).toEqual([true, "ph ph-circle-dashed", "Nothing queued or in progress"]);
-    c.update(section, state());
-    expect(seen()).toEqual([false, "ph ph-circle-half", ""]);
-  });
-
-  it("stays on an empty Doing Joe clicked, until work has come and gone", () => {
-    const section = mount();
-    const c = card();
-    c.update(section, idle());
-    act(c, '.pf-tab[data-tab="doing"]');
-    c.update(section, idle());
-    expect(pressed()).toBe("doing");
-    expect(q(".pf-none").textContent).toBe("No chats in progress.");
-    c.update(section, state());
-    c.update(section, idle());
-    expect(pressed()).toBe("done");
-  });
-
-  it("stays on a Done Joe clicked when work appears, until he clicks Doing", () => {
-    const section = mount();
-    const c = card();
-    c.update(section, state());
-    act(c, '.pf-tab[data-tab="done"]');
-    c.update(section, idle());
-    c.update(section, state());
-    expect(pressed()).toBe("done");
-    act(c, '.pf-tab[data-tab="doing"]');
-    c.update(section, idle());
-    expect(pressed()).toBe("done");
   });
 
   it("keeps the Done line Joe opened on its own when work appears", () => {
@@ -521,53 +431,6 @@ describe("the Doing | Done switch", () => {
     c.update(section, idle());
     openLine(c);
     c.update(section, state());
-    expect(pressed()).toBe("done");
-    expect(shownChat()).toBe("pc-3 old");
-  });
-
-  it("follows the work again once a line Joe opened on an auto-selected Done is shut", () => {
-    const section = mount();
-    const c = card();
-    c.update(section, idle());
-    openLine(c);
-    c.update(section, state());
-    openLine(c);
-    expect(pressed()).toBe("doing");
-    c.update(section, idle());
-    openLine(c);
-    openLine(c);
-    c.update(section, state());
-    expect(pressed()).toBe("doing");
-  });
-
-  it("switches to Doing on a click while a Done line is open", () => {
-    const section = mount();
-    const c = card();
-    c.update(section, idle());
-    openLine(c);
-    c.update(section, state());
-    act(c, '.pf-tab[data-tab="doing"]');
-    expect(pressed()).toBe("doing");
-    expect(q(".pf-card").classList.contains("is-open")).toBe(false);
-  });
-
-  it("moves to Done when the open Doing line finishes and none is left", () => {
-    const section = mount();
-    const c = card();
-    c.update(section, state());
-    openLine(c);
-    c.update(section, idle());
-    expect(pressed()).toBe("done");
-  });
-
-  it("shows no chat card on the list it switched to until a line there is opened", () => {
-    const section = mount();
-    const c = card();
-    c.update(section, state());
-    openLine(c);
-    act(c, '.pf-tab[data-tab="done"]');
-    expect(q(".pf-card").classList.contains("is-open")).toBe(false);
-    openLine(c);
     expect(shownChat()).toBe("pc-3 old");
   });
 });

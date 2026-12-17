@@ -3,12 +3,13 @@
 
 // The merged Plan card's lines: a main chat's subs grouped into one line per feature, each drawn as
 // a trail of one icon per chat, with the name taking the room the trail leaves and no ids on the line.
-// Doing holds the features with a chat left to follow, Done the finished ones by day.
+// One list draws them: Running, Queued, then the finished ones by day (the list's own sections are in
+// chat-dashboard-plan-one-list.test.mjs).
 
 import { describe, it, expect } from "vitest";
 
 const { buildFeatures, buildDoneFeatures, leadingPhrase, activeChatOf, foldTrail, trailSlots, shortAge, dayOf, waitsOf } = await import("../src/shared/chat/dashboard/features-model.ts");
-const { listHtml, lineHtml, switchHtml, DONE_SHOWN } = await import("../src/views/sessions/chat-dashboard/features-html.ts");
+const { listHtml, lineHtml, DONE_SHOWN } = await import("../src/views/sessions/chat-dashboard/features-html.ts");
 const { deriveDashboard, deriveFeatures } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
 const { renderPlan, initialPlanUi } = await import("../src/views/sessions/chat-dashboard/plan-card.ts");
 const { historyDays } = await import("../src/views/sessions/chat-dashboard/done-history-modal.ts");
@@ -154,14 +155,16 @@ describe("the Queued lines", () => {
     expect(waitsOf(state.rows, gate.key).tip).toBeNull();
   });
 
-  it("draws them under a counted Queued row, without a time", () => {
+  it("draws them under a counted Queued section line, without a time", () => {
     const state = buildFeatures([src(item("w", "running", "working", 1)), waiting("g", "gate", "w", "running")]);
     const el = document.createElement("div");
-    el.innerHTML = listHtml("doing", state, { open: null, selOf: activeChatOf });
-    expect([...el.children].map((c) => c.className)).toEqual(["pf-feat", "pf-queue"]);
-    expect(el.querySelector(".pf-qhd").textContent).toBe("Queued1");
-    expect(el.querySelector(".pf-queue .pf-title").textContent).toBe("gate");
-    expect(el.querySelector(".pf-queue .pf-when")).toBeNull();
+    el.innerHTML = listHtml(state, { open: null, selOf: activeChatOf });
+    expect([...el.children].map((c) => c.className)).toEqual(["pf-sec", "pf-feat", "pf-sec", "pf-feat"]);
+    const queued = el.querySelector('.pf-sec[data-sec="queued"]');
+    expect(queued.querySelector(".pf-sec-w").textContent).toBe("Queued");
+    expect(queued.querySelector(".pf-sec-n").textContent).toBe("1 chat in 1 job");
+    expect(queued.nextElementSibling.querySelector(".pf-title").textContent).toBe("gate");
+    expect(queued.nextElementSibling.querySelector(".pf-when")).toBeNull();
     expect(el.querySelectorAll(".pf-when")).toHaveLength(1);
   });
 });
@@ -169,7 +172,7 @@ describe("the Queued lines", () => {
 describe("a line Joe paused", () => {
   const line = (...chats) => buildFeatures(chats.map(([id, kind, extra]) => src(item(id, id, kind, 1, extra), { todoId: "pc-9", title: "Job" }))).rows[0];
   const mine = { pausedByYou: true };
-  const draw = (row) => listHtml("doing", { rows: [row] }, { open: null, selOf: activeChatOf });
+  const draw = (row) => listHtml({ rows: [row] }, { open: null, selOf: activeChatOf });
 
   it("shows a pause mark where its time is once nothing in it works, a paused queued chat included", () => {
     expect(line(["a", "paused", mine], ["b", "finished"]).paused).toBe(true);
@@ -422,7 +425,7 @@ describe("a line's age", () => {
 
 describe("the lines as markup", () => {
   const ctx = (over = {}) => ({ open: null, selOf: activeChatOf, ...over });
-  const draw = (row, over) => listHtml("doing", { rows: [row] }, ctx(over));
+  const draw = (row, over) => listHtml({ rows: [row] }, ctx(over));
 
   const feature = (n) => buildFeatures(Array.from({ length: n }, (_, i) => src(item(`c${i}`, `pc-77 chat ${i}`, i === n - 1 ? "working" : "finished", i + 1), { todoId: "pc-77", title: "Header work" }))).rows[0];
 
@@ -436,7 +439,7 @@ describe("the lines as markup", () => {
 
   it("gives a chat only the history knows its name on hover instead of a chat menu", () => {
     const [row] = buildDoneFeatures([], undefined, [src(item("z", "old build", "finished", 1), { gone: true })]);
-    const html = listHtml("done", { rows: [], done: [row] }, ctx());
+    const html = listHtml({ rows: [], done: [row] }, ctx());
     expect(html).not.toContain("data-chat-menu-id");
     expect(html).toContain('title="old build"');
   });
@@ -552,7 +555,7 @@ describe("the lines as markup", () => {
     const gone = (n) => buildDoneFeatures([], undefined, Array.from({ length: n }, (_, i) => src(item(`g${i}`, `job ${i}`, "finished", null, { finishedAt: Date.parse(at(1)) - i * DAY }), { gone: true })));
     const button = (state) => {
       const box = document.createElement("div");
-      box.innerHTML = listHtml("done", state, ctx());
+      box.innerHTML = listHtml(state, ctx());
       return box.querySelector(".pf-hist");
     };
     expect(button({ rows: [], done: gone(3) })).toBeNull();
@@ -564,29 +567,11 @@ describe("the lines as markup", () => {
   it("lists the latest Done lines and ends them with the way into the full history", () => {
     const done = buildDoneFeatures([], undefined, Array.from({ length: DONE_SHOWN + 5 }, (_, i) => src(item(`g${i}`, `job ${i}`, "finished", null, { finishedAt: Date.parse(at(1)) - i * DAY }), { gone: true })));
     const box = document.createElement("div");
-    box.innerHTML = listHtml("done", { rows: [], done }, ctx());
-    expect(box.querySelectorAll(".pf-dl .pf-feat")).toHaveLength(DONE_SHOWN);
-    expect(box.querySelector(".pf-dl + .pf-hist[data-act='pf-history']").textContent).toContain("Full history");
-    expect(listHtml("done", { rows: [] }, ctx())).toContain("Nothing finished yet.");
-    expect(listHtml("doing", { rows: [] }, ctx())).toContain("No chats in progress.");
-  });
-
-  it("switches between Doing and Done with no counts, the working dot on Doing", () => {
-    const box = document.createElement("div");
-    box.innerHTML = switchHtml("done", true);
-    expect([...box.querySelectorAll(".pf-tab")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Doing", "false"], ["Done", "true"]]);
-    expect(box.querySelector('[data-tab="doing"] .pf-tdot.is-on')).not.toBeNull();
-    expect(box.querySelector('[data-tab="doing"] i').className).toBe("ph ph-circle-half");
-    expect(box.querySelector('[data-tab="done"] i').className).toBe("ph-fill ph-check-circle");
-  });
-
-  it("marks an empty Doing with a dashed circle and says so", () => {
-    const box = document.createElement("div");
-    box.innerHTML = switchHtml("done", false, true);
-    const doing = box.querySelector('[data-tab="doing"]');
-    expect(doing.classList.contains("is-empty")).toBe(true);
-    expect(doing.querySelector("i").className).toBe("ph ph-circle-dashed");
-    expect(doing.title).toBe("Nothing queued or in progress");
+    box.innerHTML = listHtml({ rows: [], done }, ctx());
+    expect(box.querySelectorAll(".pf-feat")).toHaveLength(DONE_SHOWN);
+    expect(box.lastElementChild.matches(".pf-hist[data-act='pf-history']")).toBe(true);
+    expect(box.lastElementChild.textContent).toContain("Full history");
+    expect(listHtml({ rows: [] }, ctx())).toContain("No chats yet");
   });
 
   it("draws a stamp-less missed question with the same time on every draw", () => {
@@ -639,7 +624,7 @@ describe("a main chat with no chat in progress", () => {
     expect(card.querySelector(".cdash-plan.is-features > .pf-top + .pf-host")).not.toBeNull();
   });
 
-  it("draws only the switch and the lines: no history, steps, summary, result or resting foot", () => {
+  it("draws only the lines: no history, steps, summary, result or resting foot", () => {
     const msgs = [
       { kind: "assistant", role: "assistant", text: "Review started: a read-only sub is listing everything.", ts: 5 },
     ];
