@@ -13,6 +13,7 @@
 // not a commit: group related changes into one card and list them in `details`
 // (one plain sentence each), which is what opens when the card is clicked.
 
+import draftClosed from "./img/0.2.175/draft-closed.png";
 import planOneList from "./img/0.2.174/plan-one-list.png";
 import sendAfterCheck from "./img/0.2.174/send-after-check.png";
 import previewFileMenu from "./img/0.2.174/preview-file-menu.png";
@@ -140,6 +141,41 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.175",
+    date: "2026-12-18",
+    items: [
+      {
+        icon: "ph-note-pencil",
+        title: "Drafts: Copy only when open",
+        caption: "A closed draft card has no Copy, and a Copy that fails now tells you.",
+        image: draftClosed,
+        alt: "A closed Feed draft card showing its topic and recipient with no Copy button",
+        details: [
+          "A closed draft card has no Copy until you open the draft.",
+          "A click on Copy is no longer lost when the card redraws between pressing and letting go.",
+          "If the copy is refused, a message says so and the draft is not marked as sent.",
+        ],
+      },
+      {
+        icon: "ph-browser",
+        title: "Previews now show on the Mac",
+        caption: "The Mac blocked its own preview frames, so pages stayed white. Update the Mac to this version.",
+        details: [
+          "Pages a chat shows in the preview panel now paint on the Mac instead of staying blank.",
+          "Pictures a page names from a file are inlined, so they show there too, and a picture that cannot be read no longer leaves a broken tile in a kept page.",
+        ],
+      },
+      {
+        icon: "ph-folder",
+        title: "Smaller fixes",
+        caption: "The chat header keeps its project icon.",
+        details: [
+          "A project's main chat header shows the project's own icon again after the projects are re-read, instead of a bare folder.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.174",
     date: "2026-12-18",

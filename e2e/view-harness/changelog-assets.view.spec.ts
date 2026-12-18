@@ -2399,6 +2399,48 @@ const V171 = "0.2.171";
     await expect(page.locator(".prompt-card__answer-bar .prompt-answer-send")).toBeVisible();
     await page.screenshot({ path: path.join(IMG, V174, "narrow-question.png") });
   });
+
+  // ---- 0.2.175 ---------------------------------------------------------------------------------
+  const V175 = "0.2.175";
+
+  test("0.2.175 a closed draft card has no Copy", async ({ page }) => {
+    const sess = sessionInstance();
+    const draft = {
+      id: "d1", topic: "Fix shipped", brief: "", receipts: [], state: "needs-you", origin_session_id: sess.session_id, origin_label: "",
+      created_at: "", updated_at: "2026-12-12T16:32:00Z", seen_by_origin: true,
+      variants: [{
+        recipient: "Lenar Rakhmatulin", handle_n: 1, current: 1, person: null, platform: "Shortcut", sent: false,
+        target: { service: "shortcut", key: "sc-1234", id: "1234" }, person_name: "Lenar Rakhmatulin",
+        versions: [{ n: 1, body: "Fixed in **v0.2.150**, out Thursday the 14th.\n\nThe hover card now waits for the board to confirm the card id, so it stops flickering. Moving this to Ready for QA.", author: "ai", note: "First wording", created_at: "" }],
+      }],
+    };
+    const tool = "mcp__cc_conductor__write_draft";
+    const history = [
+      { type: "user_message", content: [{ type: "text", text: "comment on sc-1234 for lenar saying it's fixed" }], timestamp: 0 },
+      { type: "tool_use", tool_name: tool, input: { action: "add", topic: "Fix shipped", recipient: "Lenar Rakhmatulin", body: "Fixed" }, id: "w1", timestamp: 0, parent_tool_use_id: null },
+      { type: "tool_result", tool_use_id: "w1", output: { type: "text", text: JSON.stringify({ ok: true, draft }) }, is_error: false, timestamp: 0 },
+    ];
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions", chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [sess], get_active_sessions: [sess],
+        load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
+        ask_list_threads: [], list_previews: [], list_message_drafts: { drafts: [draft] },
+      },
+    });
+    await installFeedMarks(page);
+    await page.locator(`#sessions-list li[data-session-id="${sess.session_id}"]`).click();
+    const feed = page.locator("#session-pane .cdash-left .cdash-feed");
+    const card = feed.locator(".fd-row[data-kind='draft']");
+    await card.waitFor();
+    await page.waitForTimeout(700);
+    await page.addStyleTag({ content: ".fd-tray { display: none !important; }" });
+    await alone(page, ["#session-pane .cdash-left .cdash-feed"]);
+    await shoot(page, feed, V175, "draft-closed", 16);
+  });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
