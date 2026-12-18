@@ -13,6 +13,10 @@
 // not a commit: group related changes into one card and list them in `details`
 // (one plain sentence each), which is what opens when the card is clicked.
 
+import planOneList from "./img/0.2.174/plan-one-list.png";
+import sendAfterCheck from "./img/0.2.174/send-after-check.png";
+import previewFileMenu from "./img/0.2.174/preview-file-menu.png";
+import narrowQuestion from "./img/0.2.174/narrow-question.png";
 import feedReplyClose from "./img/0.2.172/feed-reply-close.png";
 import historyCalmer from "./img/0.2.172/history-calmer.png";
 import dropdownShot from "./img/0.2.172/dropdown.png";
@@ -144,6 +148,8 @@ export const ENTRIES: ChangelogEntry[] = [
         icon: "ph-rows",
         title: "Plan card: new look, open a sub your way",
         caption: "One calm list, the same on the Mac, and a sub opens in a window or under its line.",
+        image: planOneList,
+        alt: "The Plan card as one list with Running, Queued and Today lines, and a sub's steps open in a box under its line",
         details: [
           "The Plan card is one fixed-height list with no tabs, no visible scrollbar and a soft fade at the foot. Section lines stick as you scroll.",
           "The Mac groups Plan lines the same way the PC does.",
@@ -151,6 +157,8 @@ export const ENTRIES: ChangelogEntry[] = [
           {
             text: "Click a Plan line to open its sub as a movable window, or as one box straight under the line.",
             more: "Pick it in Settings, Chat defaults, Open a sub as. Window is the default.",
+            image: planOneList,
+            alt: "The Plan card as one list with Running, Queued and Today lines, and a sub's steps open in a box under its line",
           },
           "A sub that has not started shows its planned steps, its first message, and a Starts after button that opens the chat it waits for.",
         ],
@@ -159,6 +167,8 @@ export const ENTRIES: ChangelogEntry[] = [
         icon: "ph-paper-plane-tilt",
         title: "Drafts: Send after Claude checks",
         caption: "Edit a draft, then let Claude check it before it posts.",
+        image: sendAfterCheck,
+        alt: "An open draft card with Send's small menu open, listing Send now and Send after Claude checks, and a Check button beside it",
         details: [
           "After you edit an open draft card, Send has a small menu: Send now, or Send after Claude checks.",
           "A Check button next to it asks Claude to look at your wording first.",
@@ -170,6 +180,8 @@ export const ENTRIES: ChangelogEntry[] = [
         icon: "ph-browser",
         title: "Preview: Reload, files and the Mac",
         caption: "Fullscreen preview refreshes itself, and the menu opens the page's file.",
+        image: previewFileMenu,
+        alt: "The preview panel's three-dots menu open, with Open in editor, Show in folder, Copy path and Copy file under their own line",
         details: [
           "The fullscreen preview reads its pictures again when it opens and when you leave it, tries a refused read once more after 3 seconds, and has a Reload button.",
           "The preview menu has a File group: Open in editor (VS Code), Show in folder, Copy path and Copy file. It is not on the phone.",
@@ -180,6 +192,8 @@ export const ENTRIES: ChangelogEntry[] = [
         icon: "ph-arrows-in-line-horizontal",
         title: "Question card in a narrow window",
         caption: "The Send button is no longer cut off when the window is narrow.",
+        image: narrowQuestion,
+        alt: "A question card in a narrow window ending where the right icon rail starts, with its Send button whole at the bottom right",
         details: [
           "In a narrow desktop window the fullscreen question page now ends where the right icon rail starts, so its Send button stays visible.",
           "A small desktop window keeps the desktop's button, chip and menu sizes instead of switching to finger sizes.",

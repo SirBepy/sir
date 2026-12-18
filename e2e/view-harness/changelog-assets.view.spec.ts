@@ -1,3 +1,4 @@
+// Reviewed 2026-12-18 (0.2.174 entry): its capture tests were added and run alone (-g 0.2.174).
 // Reviewed 2026-12-14 (the 0.2.171 entry is regrouped into themed cards with detail lists and the What's new view got a version list instead of chips): capture-only, its pictures are unchanged and its one What's new click case predates 0.2.163, so not run.
 // Reviewed 2026-12-10 (the question card's Next arrow, footer Next and fullscreen Next work on an unanswered question; only the last position stops them): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-09 (a short plain reply sits above question 1 instead of being a slide): this spec's cards carry no reply, what it asserts is unchanged, and it passes.
@@ -20,7 +21,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
-import { assistantMsg, fireEvent, installFeedMarks, mountView, mountViewPhone, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
 
 // Regenerates the pictures the in-app "What's new" panel shows
 // (src/changelog/img/<version>/). They are shots of the REAL UI mounted through
@@ -2207,6 +2208,196 @@ const V171 = "0.2.171";
     await page.addStyleTag({ content: NO_BANNER });
     const rowBox = (await trigger.locator("xpath=ancestor::*[contains(@class,'kit-row')][1]").boundingBox())!;
     await shootUnion(page, [rowBox, (await pop.boundingBox())!], "0.2.172", "dropdown", 24);
+  });
+
+  // ---- 0.2.174 ---------------------------------------------------------------------------------
+  const V174 = "0.2.174";
+
+  test("0.2.174 the Plan card is one list and a sub opens under its line", async ({ page }) => {
+    const CWD = "C:/Projects/cv-site";
+    const MIN = 60_000;
+    const ago = (ms: number): string => new Date(Date.now() - ms).toISOString();
+    type Over = Parameters<typeof sessionInstance>[0];
+    const chat = (id: string, name: string, pid: number, over: Over = {}) => sessionInstance({ session_id: id, name, pid, cwd: CWD, project_id: "p-cv", ...over });
+    const sub = (id: string, name: string, pid: number, over: Over = {}) => chat(id, name, pid, { subchat_of: "main", busy: false, awaiting: null, started_at: ago(12 * MIN), ...over });
+    const steps = [
+      { text: "Read the order form brief", status: "done" }, { text: "Draw the totals row", status: "done" },
+      { text: "Wire the phone layout", status: "active" }, { text: "Check the empty cart", status: "pending" },
+      { text: "Write the tests", status: "pending" },
+    ];
+    const rows = [
+      chat("main", "CV redesign", 101),
+      sub("sub-run", "sc-56701 order form on a phone", 102, { busy: true, progress: { plan: steps as never, state_since: ago(2 * MIN) } }),
+      sub("sub-run2", "sc-56704 seasonal menu page", 105, { busy: true, started_at: ago(8 * MIN), progress: { plan: null, state_since: ago(MIN) } }),
+      sub("sub-queue", "sc-56702 photo gallery", 103, { started_at: null as never, progress: { plan: null, state_since: null, waiting_for: "seasonal menu page" } as never }),
+      sub("sub-done", "sc-56703 preview refresh", 104, { subchat_finished: true, awaiting: "done", started_at: ago(50 * MIN), progress: { plan: null, state_since: ago(30 * MIN) } }),
+    ];
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mountView(page, {
+      view: "sessions", chatView: "dashboard", openSubAs: "line",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"],
+        list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+        load_dashboard_digest: { events: [] },
+        list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
+        list_done_history: { subs: [], total: 0 }, list_previews: [],
+        get_sub_brief: { brief: { task: "Make the order form work on a phone", goal: "Orders arrive", done_when: "Totals match", kind: "build" } },
+        set_sub_pinned: null, freeze_session: null,
+      },
+    });
+    await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+    const plan = page.locator("#session-pane .cdash-plan");
+    await plan.locator(".pf-list").waitFor();
+    await page.waitForTimeout(600);
+    await plan.locator('.pf-feat[data-feat$="ticket:sc-56701"] > .pf-row').click();
+    await expect(plan.locator(".pf-card.is-open")).toHaveCount(1);
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(900);
+    await page.addStyleTag({ content: NO_BANNER });
+    // The card's top 500 px (the lists, the open box and the next lines) in a 16:10 window; its foot is empty.
+    const pb = (await plan.boundingBox())!;
+    await shootUnion(page, [{ x: pb.x, y: pb.y, width: pb.width, height: 500 }], V174, "plan-one-list", 20);
+  });
+
+  test("0.2.174 an open draft after an edit has the Send menu", async ({ page }) => {
+    const sess = sessionInstance();
+    const version = (n: number, body: string, author: "ai" | "user", note: string) => ({ n, body, author, note, created_at: "" });
+    const draft = {
+      id: "d1", topic: "Fix shipped", brief: "", receipts: [], state: "needs-you", origin_session_id: sess.session_id, origin_label: "",
+      created_at: "", updated_at: "2026-12-12T16:32:00Z", seen_by_origin: true,
+      variants: [{
+        recipient: "Lenar Rakhmatulin", handle_n: 1, current: 1, person: null, platform: "Shortcut", sent: false,
+        target: { service: "shortcut", key: "sc-1234", id: "1234" }, person_name: "Lenar Rakhmatulin",
+        versions: [version(1, "Fixed in **v0.2.150**, out Thursday the 14th.\n\nThe hover card now waits for the board to confirm the card id, so it stops flickering. Moving this to Ready for QA.", "ai", "First wording")],
+      }],
+    };
+    const tool = "mcp__cc_conductor__write_draft";
+    const history = [
+      { type: "user_message", content: [{ type: "text", text: "comment on sc-1234 for lenar saying it's fixed" }], timestamp: 0 },
+      { type: "tool_use", tool_name: tool, input: { action: "add", topic: "Fix shipped", recipient: "Lenar Rakhmatulin", body: "Fixed" }, id: "w1", timestamp: 0, parent_tool_use_id: null },
+      { type: "tool_result", tool_use_id: "w1", output: { type: "text", text: JSON.stringify({ ok: true, draft }) }, is_error: false, timestamp: 0 },
+    ];
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions", chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [sess], get_active_sessions: [sess],
+        load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
+        ask_list_threads: [], list_previews: [], list_message_drafts: { drafts: [draft] },
+        set_draft_body: null, set_draft_version: null, set_draft_state: null,
+      },
+    });
+    await installFeedMarks(page);
+    // A small store that answers an edit the way the daemon does (a new version of the wording, then the draft read back).
+    await page.evaluate((initial) => {
+      const w = window as unknown as {
+        __TAURI__: { core: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } };
+        __ccListeners: Map<string, Set<(e: { payload: unknown }) => void>>;
+      };
+      type V = { n: number; body: string; author: string; note: string; created_at: string };
+      const store = structuredClone(initial) as { variants: Array<{ current: number; versions: V[] }> };
+      const orig = w.__TAURI__.core.invoke;
+      w.__TAURI__.core.invoke = (cmd, args) => {
+        const v = store.variants[0]!;
+        if (cmd === "list_message_drafts") return Promise.resolve({ drafts: [structuredClone(store)] });
+        if (cmd === "set_draft_body") {
+          const n = Math.max(...v.versions.map((x) => x.n)) + 1;
+          v.versions.push({ n, body: String((args as { body?: string }).body ?? ""), author: "user", note: "", created_at: "" });
+          v.current = n;
+          w.__ccListeners.get("message-drafts-changed")?.forEach((cb) => cb({ payload: {} }));
+          return Promise.resolve({ ok: true, draft: structuredClone(store) });
+        }
+        return orig(cmd, args);
+      };
+    }, draft);
+    await page.locator(`#sessions-list li[data-session-id="${sess.session_id}"]`).click();
+    const feed = page.locator("#session-pane .cdash-left .cdash-feed");
+    const card = feed.locator(".fd-row[data-kind='draft']");
+    await card.waitFor();
+    await card.locator(".fd-dr-text").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Thanks Lenar.");
+    await expect(card.locator("[data-dr-sendmenu]")).toBeVisible({ timeout: 5000 });
+    await card.locator("[data-dr-sendmenu]").click();
+    await expect(card.locator(".fd-dr-sendlist .fd-dr-vrow")).toHaveText(["Send now", "Send after Claude checks"]);
+    await page.waitForTimeout(700);
+    // The swipe tray sits behind the card and only shows through a drag.
+    await page.addStyleTag({ content: ".fd-tray { display: none !important; }" });
+    await alone(page, ["#session-pane .cdash-left .cdash-feed"]);
+    await shoot(page, feed, V174, "send-after-check", 16);
+  });
+
+  test("0.2.174 the preview menu has a File group", async ({ page }) => {
+    const snap = { id: "snap-1", slug: "handover-report", title: "Handover report", source: "chat", session_id: "sess-1", version: 3, created_at: new Date().toISOString() };
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await mountView(page, {
+      invoke: {
+        list_previews: [snap],
+        get_preview: { ...snap, html: "<main style='padding:28px;font-family:system-ui;background:#15151e;color:#e0e0e0'><h1>Handover report</h1><p>Three things changed this week.</p><ul><li>Orders arrive on a phone</li><li>Totals match</li><li>The empty cart is handled</li></ul></main>" },
+        render_preview_doc: "data:text/html,<body style='margin:0;background:%2315151e;color:%23e0e0e0;font-family:system-ui'><main style='padding:28px'><h1>Handover report</h1><p>Three things changed this week.</p><ul><li>Orders arrive on a phone</li><li>Totals match</li><li>The empty cart is handled</li></ul></main></body>",
+        write_preview_file: "C:\\tmp\\claude-conductor-preview\\handover-report-v3.html",
+        open_external: null,
+      },
+    });
+    await mountSessionsLayout(page);
+    await page.evaluate(() => (window as unknown as { __preview: { open(id: string): void } }).__preview.open("snap-1"));
+    // mountSessionsLayout pins its view above the body-level menu, which the real app never does.
+    await page.evaluate(() => { document.querySelector<HTMLElement>(".view-sessions")!.style.zIndex = "1"; });
+    await dark(page);
+    await page.addStyleTag({ content: NO_BANNER });
+    const panel = page.locator('.sp-panel[data-active="preview"]');
+    await panel.waitFor();
+    await page.waitForTimeout(800);
+    await panel.locator('.pv-head [data-act="more"]').click();
+    await expect(page.locator(".smore-item[data-file]")).toHaveCount(4);
+    await page.waitForTimeout(300);
+    const menu = page.locator(".smore-item[data-file]").first().locator("xpath=ancestor::*[contains(@class,'menu')][1]");
+    const mb = (await menu.boundingBox())!;
+    const pb = (await panel.boundingBox())!;
+    await shootUnion(page, [{ x: pb.x, y: pb.y, width: pb.width, height: Math.min(pb.height, mb.y + mb.height - pb.y) }, mb], V174, "preview-file-menu", 20);
+  });
+
+  test("0.2.174 a question card in a narrow window ends at the rail with Send whole", async ({ page }) => {
+    const sess = sessionInstance();
+    const questions = [{
+      question: "The order form now fits a phone and the totals row stays in view.\n\n**Not tested:** a real phone.\n\nDoes this look right, or should something change?",
+      header: "Look",
+      domain: "ux",
+      options: [
+        { label: "Good", description: "Keep it as is." },
+        { label: "Change something", description: "Tell me what to tune." },
+      ],
+    }];
+    // Mounted wide, then narrowed: the desktop rail is built once at mount, so a window dragged narrow keeps it.
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await mountView(page, {
+      view: "sessions", chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [sess], get_active_sessions: [sess],
+        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+      },
+    });
+    await page.locator(`#sessions-list li[data-session-id="${sess.session_id}"]`).click();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await page.waitForTimeout(600);
+    await page.evaluate(async (q) => {
+      const qm = await import("/views/sessions/permission-modal/index.ts");
+      qm.handleQuestionRequested({ id: "q-1", session_id: "s1", questions: q as never });
+    }, questions);
+    await page.locator(".prompt-card").waitFor();
+    // 780 by 488 is the cards' 16:10, so the whole narrow window is the picture.
+    await page.setViewportSize({ width: 780, height: 488 });
+    await page.waitForTimeout(900);
+    // Only the question page and the rail: the chat's floating head would sit on top of the card's title.
+    await alone(page, [".prompt-card", ".sp-strip"]);
+    await expect(page.locator(".sp-strip")).toBeVisible();
+    await expect(page.locator(".prompt-card__answer-bar .prompt-answer-send")).toBeVisible();
+    await page.screenshot({ path: path.join(IMG, V174, "narrow-question.png") });
   });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
