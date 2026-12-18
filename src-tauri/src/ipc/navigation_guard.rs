@@ -22,8 +22,9 @@
 //!   (`ipc::preview::render_preview_doc`; the panel, chat cards, linked pages, tiles
 //!   and the html file surface all point a frame at it);
 //! - `about:srcdoc`, the URL WebKit gives a `srcdoc` frame (option and Feed pictures,
-//!   the fullscreen view). It names no content, so it cannot take the window anywhere:
-//!   a top-level navigation to it is an empty document.
+//!   the fullscreen view). It names no content and no way off the app: a top-level
+//!   navigation to it (only a script in the app's own origin could trigger one) would
+//!   leave an empty document, never external content.
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{Runtime, Url};

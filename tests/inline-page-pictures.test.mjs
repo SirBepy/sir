@@ -88,6 +88,30 @@ describe("inlinePagePictures, background reads and the time budget", () => {
     }
   });
 
+  it("a background caller that keeps the page gets a throw, not a page with a gap, when a read runs past the budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = inlinePagePictures(`<img src="file:///C:/work/shot.png"><img src="file:///C:/work/hang.png">`, "chat-1", { background: true });
+      const seen = expect(pending).rejects.toThrow(/budget/);
+      await vi.advanceTimersByTimeAsync(10_001);
+      await seen;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a dropped link is reported at once even while a sibling read hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = inlinePagePictures(`<img src="file:///C:/work/hang.png"><img src="file:///C:/work/linkdrop.png">`, "chat-1", { background: true });
+      const seen = expect(pending).rejects.toThrow(/link dropped/);
+      await vi.advanceTimersByTimeAsync(0);
+      await seen;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a page that the panel replaced while its pictures were read is not staged", async () => {
     const canvas = document.createElement("div");
     const stage = mountPreviewStage(canvas, "desktop", PAGE, "chat-1");

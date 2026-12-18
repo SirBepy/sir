@@ -12,6 +12,7 @@
 //
 // The page never waits forever on a picture: after READ_BUDGET_MS the pictures that landed are
 // inlined and the rest keep their file URLs, so a hung read on a slow link shows a page, not a blank.
+// A background caller (one that keeps the staged page) throws instead, so it never caches a page with a gap.
 
 import { dropPromptImages, inlineLocalImages, localImagePaths, preloadLocalImage, prefetchLocalImages } from "../../views/sessions/permission-modal/option-preview-images";
 
@@ -27,7 +28,7 @@ export interface InlineOptions {
 
 /** `html` with every local raster picture it names replaced by a data: URL. Returned untouched (the
  *  same string, no read) when the page names none. Never throws, except for a `background` read the
- *  link dropped: a failed read paints the unavailable tile. `sessionId` is the chat whose machine owns
+ *  link dropped or ran past the budget: a failed read paints the unavailable tile. `sessionId` is the chat whose machine owns
  *  the files. */
 export async function inlinePagePictures(html: string, sessionId: string | null | undefined, opts: InlineOptions = {}): Promise<string> {
   const paths = localImagePaths([html]);
@@ -36,15 +37,27 @@ export async function inlinePagePictures(html: string, sessionId: string | null 
   const key = `page-pictures:${++seq}`;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    // A background read resolves false the moment one picture's read fails (the link dropped), without
+    // waiting for a sibling read that hangs.
     const reads: Promise<boolean> = opts.background
-      ? Promise.all(paths.map((p) => preloadLocalImage(p, sid, key))).then((oks) => oks.every(Boolean))
+      ? new Promise<boolean>((resolve) => {
+          let left = paths.length;
+          for (const p of paths) {
+            void preloadLocalImage(p, sid, key).then((ok) => {
+              if (!ok) resolve(false);
+              else if (--left === 0) resolve(true);
+            });
+          }
+        })
       : prefetchLocalImages([html], sid, key).then(() => true);
     const budget = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), READ_BUDGET_MS); });
     const settled = await Promise.race([reads, budget]);
-    if (settled === false) throw new LinkLostError();
+    // A caller that keeps the staged page for good must not keep one with a picture missing: a dropped
+    // link or a read past the budget throws, so its cache entry is cleared and the next mount reads again.
+    if (opts.background && settled !== true) throw new PicturesNotReadyError(settled === false ? "the link dropped" : "a read ran past the budget");
     return inlineLocalImages(html, sid, key);
   } catch (err) {
-    if (err instanceof LinkLostError) throw err;
+    if (err instanceof PicturesNotReadyError) throw err;
     return html;
   } finally {
     clearTimeout(timer);
@@ -52,9 +65,9 @@ export async function inlinePagePictures(html: string, sessionId: string | null 
   }
 }
 
-class LinkLostError extends Error {
-  constructor() {
-    super("the link dropped while the page's pictures were read");
-    this.name = "LinkLostError";
+class PicturesNotReadyError extends Error {
+  constructor(why: string) {
+    super(`the page's pictures were not all read: ${why}`);
+    this.name = "PicturesNotReadyError";
   }
 }
