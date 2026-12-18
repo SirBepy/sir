@@ -156,6 +156,7 @@ mod tests {
             origin_session_id: "s1",
             origin_label: "",
             origin_main_session_id: None,
+            turn: None,
             person: None,
             platform: None,
             target: None,

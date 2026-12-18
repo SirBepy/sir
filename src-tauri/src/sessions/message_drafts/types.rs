@@ -155,6 +155,13 @@ pub struct MessageDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub origin_main_session_id: Option<String>,
+    /// The writing chat's turn this draft was first written in (`Registry::current_turn_gen`).
+    /// A `send_message` the same chat sends in the same turn carries the same number in its
+    /// reply, which is how the Feed folds that note into this draft's card. `None` for a draft
+    /// written before the field existed, which keeps its own card and its notes theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub turn: Option<u64>,
     pub created_at: String,
     pub updated_at: String,
     /// False after a user-side edit, true once a turn from the authoring

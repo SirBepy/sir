@@ -1,3 +1,4 @@
+// Reviewed 2026-12-18 (a note sent in a draft's turn joins its card; the draft reply carries its turn): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-18 (a closed draft card has no Copy, and the opened card redraws without replacing its buttons): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-10 (a sub's do_this, correction and finish your_move/not_done rows reach the Feed, handoff rows leave it): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (Recap & dismiss puts merged cards into the Feed, no pop-up): what this spec asserts is unchanged, and it passes.

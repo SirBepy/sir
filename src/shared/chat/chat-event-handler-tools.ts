@@ -32,7 +32,7 @@ import {
   supersedePreview,
 } from "./chat-preview-card";
 import { prToolMessage } from "./chat-pr-tool";
-import { draftFieldsOf, draftResultFieldsOf } from "./chat-draft-card";
+import { draftFieldsOf, draftResultFieldsOf, sendResultTurnOf } from "./chat-draft-card";
 import {
   tryHandleQuestionToolUse,
   tryHandleQuestionResult,
@@ -313,6 +313,13 @@ export function handleToolResultEvent(
     if (ev.is_error) {
       r.messages[mIdx] = { ...r.messages[mIdx]!, failed: true };
       r.dirtyIndices.add(mIdx);
+    } else {
+      // The daemon names the turn the send went out in: the Feed folds a note into the draft written in the same turn.
+      const sentTurn = sendResultTurnOf(ev.output);
+      if (sentTurn !== undefined) {
+        r.messages[mIdx] = { ...r.messages[mIdx]!, sentTurn };
+        r.dirtyIndices.add(mIdx);
+      }
     }
     return { touched: true, coalesce: false };
   }

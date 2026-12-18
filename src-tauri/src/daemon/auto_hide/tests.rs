@@ -247,6 +247,7 @@ fn draft(state: DraftState, origin: &str, main: Option<&str>, updated: &str, sen
         origin_session_id: origin.into(),
         origin_label: String::new(),
         origin_main_session_id: main.map(str::to_string),
+        turn: None,
         created_at: updated.into(),
         updated_at: updated.into(),
         seen_by_origin: false,

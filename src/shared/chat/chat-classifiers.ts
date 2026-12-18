@@ -258,6 +258,12 @@ export interface RenderedMessage {
   /** Version number this call produced, read off the tool_result. An earlier
    *  row for the same variant collapses once a higher one exists. */
   draftVersion?: number;
+  /** The turn the daemon stamped on the draft when it was first written (`MessageDraft.turn`). Read off the
+   *  tool_result; a `send_message` row with the same `sentTurn` is the note the Feed folds into this draft's card. */
+  draftTurn?: number;
+  /** `kind:"message"` only: the turn the daemon says this send went out in (its reply's `turn`). Absent on a row
+   *  from before the daemon said so, and on a rejected send; such a row never joins a draft's card. */
+  sentTurn?: number;
   /** Set when the write_draft call came back an error: the row keeps the body
    *  Claude tried to write and says it never landed. */
   draftFailed?: boolean;

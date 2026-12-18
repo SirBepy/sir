@@ -483,5 +483,49 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   cands.push(...rodgeCandidates(input.rodgeDrafts));
   cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
   cands.push(...reminderCandidates(input.reminders, input.sessionId ?? null));
-  return applyPlacement(cands, input.feedKinds);
+  return applyPlacement(joinSameTurnNotes(cands, input), input.feedKinds);
+}
+
+/** The kinds of a note that folds into a draft's card. A blocker and an only-you-can-do wait on Joe and a page is its
+ *  own card (a preview), so none of them hides behind a draft. */
+const JOINABLE_NOTE_KINDS: ReadonlySet<string> = new Set(["answer", "report", "other"]);
+
+/** One card per draft (Joe, 2026-12-18): a note this chat sent in the same turn as one of its drafts is a member of that
+ *  draft's card, drawn under "N updates". The link is two numbers the daemon stamped, never a guess from the words: the
+ *  turn a `send_message` went out in (`RenderedMessage.sentTurn`, its reply) and the turn the draft was first written in
+ *  (`draftTurn`, off the write_draft result), the pair also in one transcript turn. A draft written alone, a draft from
+ *  before the daemon stamped it and a note without a turn keep their own cards. A note takes its draft's "cleared" when the draft has one
+ *  (sent, older, archived), so the two leave the Feed together. */
+function joinSameTurnNotes(cands: FeedCandidate[], input: DashboardInput): FeedCandidate[] {
+  const drafted = new Set<string>();
+  for (const c of cands) if (c.kind === "draft" && c.draftId) drafted.add(c.draftId);
+  if (drafted.size === 0) return cands;
+  // The daemon's turn counter restarts at 0 with the daemon, so a bare number can repeat for an old draft and a new
+  // note. The pair must also sit in the same transcript turn (`turnKeys`), which no restart can repeat. The drafts
+  // store is deliberately not read: a stored draft has no transcript row to place in a turn.
+  const turns = turnKeys(input.messages);
+  const slot = (i: number, turn: number): string => `${turns[i]}:${turn}`;
+  // The first draft this chat wrote in each turn (a second one in the same turn is its own card).
+  const draftOfTurn = new Map<string, string>();
+  input.messages.forEach((m, i) => {
+    if (m.kind !== "draft" || !m.draftId || m.draftAction !== "add" || typeof m.draftTurn !== "number") return;
+    if (drafted.has(m.draftId) && !draftOfTurn.has(slot(i, m.draftTurn))) draftOfTurn.set(slot(i, m.draftTurn), m.draftId);
+  });
+  if (draftOfTurn.size === 0) return cands;
+  const clearedOf = new Map<string, FeedCandidate["cleared"]>();
+  for (const id of drafted) {
+    const mine = cands.filter((c) => c.kind === "draft" && c.draftId === id);
+    clearedOf.set(id, mine.every((c) => c.cleared) ? mine[0]!.cleared : null);
+  }
+  return cands.map((c) => {
+    if (!c.writer.own || !JOINABLE_NOTE_KINDS.has(c.kind) || c.needsJoe || c.order < 0) return c;
+    const m = input.messages[c.order];
+    if (!m || m.kind !== "message" || m.failed || typeof m.sentTurn !== "number") return c;
+    // A reminder or a tiny yes/no is also an own `other` row whose `order` is a list index, not a transcript row: only
+    // the candidate built from this very message (same time) is this note.
+    if (c.at !== rowMs(m) || c.reminder || c.tiny) return c;
+    const id = draftOfTurn.get(slot(c.order, m.sentTurn));
+    if (!id) return c;
+    return { ...c, joinsDraft: id, cleared: clearedOf.get(id) ?? c.cleared };
+  });
 }

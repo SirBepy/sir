@@ -274,7 +274,9 @@ pub(super) async fn on_send_message(
     let card_lost = draw_sub_card(&ctx, &body);
     log_unsure(&ctx, &body);
     log::debug!("session {} sent a message", body.session_id);
-    let mut reply = json!({"ok": true, "message": 1});
+    // `turn` is the draft link (`MessageDraft::turn`): a draft this chat writes in the same turn carries the
+    // same number, and the Feed folds this note into that draft's card. The daemon stamps it, never the model.
+    let mut reply = json!({"ok": true, "message": 1, "turn": gen});
     // The send went out; only the Feed's preview row is lost, so say so rather than reject.
     if body.preview.as_ref().is_some_and(|p| !p.is_null()) && validate::usable_preview_slug(&body).is_none() {
         reply["preview_ignored"] = json!("preview is only for artifact and must be a slug (a-z, 0-9, - _ .; at most 80 chars): the message was sent without the preview link");
@@ -601,10 +603,29 @@ mod tests {
         assert_eq!(send("answer").await["ok"], json!(true), "the next turn gets its own answer");
     }
 
+    /// The reply names the turn the send went out in: the number a draft written in the same turn
+    /// carries (`MessageDraft::turn`), so the Feed can fold the note into that draft's card.
+    #[tokio::test]
+    async fn the_reply_names_the_turn_the_message_went_out_in() {
+        let c = ctx();
+        c.state.registry.upsert_interactive("tn", std::path::Path::new("."), "proj", "2026-12-18T00:00:00Z");
+        c.state.registry.set_busy("tn", true);
+        let send = |kind: &str| {
+            let c = c.clone();
+            let v = json!({"session_id": "tn", "kind": kind, "verdict": "v", "text": "t"});
+            async move { body_json(on_send_message(AxState(c), ValidatedJson(body_of(v))).await.into_response()).await }
+        };
+        assert_eq!(send("answer").await["turn"], json!(1));
+        assert_eq!(send("report").await["turn"], json!(1), "every send of one turn names the same turn");
+        c.state.registry.set_busy("tn", false);
+        c.state.registry.set_busy("tn", true);
+        assert_eq!(send("report").await["turn"], json!(2));
+    }
+
     #[tokio::test]
     async fn valid_details_are_accepted_on_send_and_update() {
         let v = send_with(vec![detail("a-1", "body"), detail("b", "")]).await;
-        assert_eq!(v, json!({"ok": true, "message": 1}));
+        assert_eq!(v, json!({"ok": true, "message": 1, "turn": 0}));
         let upd: UpdateMessageBody = serde_json::from_value(
             json!({"session_id": "s", "message": 1, "text": "x", "details": [detail("a", "b")]}),
         )
@@ -643,7 +664,7 @@ mod tests {
         let body = kinded("report", Some("Built"), "Finished the build.");
         let resp = on_send_message(AxState(ctx()), ValidatedJson(body)).await.into_response();
         assert_eq!(resp.status(), StatusCode::OK);
-        assert_eq!(body_json(resp).await, json!({"ok": true, "message": 1}));
+        assert_eq!(body_json(resp).await, json!({"ok": true, "message": 1, "turn": 0}));
     }
 
     #[tokio::test]
@@ -879,7 +900,7 @@ mod tests {
             "waiting_on": ["w"], "your_move": ["m"], "next_actions": ["/commit"],
             "details": [detail("x", "b")],
         }));
-        assert_eq!(send_json(v).await, json!({"ok": true, "message": 1}));
+        assert_eq!(send_json(v).await, json!({"ok": true, "message": 1, "turn": 0}));
     }
 
     #[tokio::test]
@@ -1137,7 +1158,7 @@ mod tests {
         assert!(super::super::shown_badly::read_records(dir.path()).is_empty(), "a rejected try is not logged");
 
         let ok = send_json(json!({"session_id": "s", "kind": "blocker", "verdict": "Waiting on Gate 2", "text": "x", "points": ["p"], "next_actions": ["/commit"], "unsure_how_to_show": reason})).await;
-        assert_eq!(ok, json!({"ok": true, "message": 1}));
+        assert_eq!(ok, json!({"ok": true, "message": 1, "turn": 0}));
         let rows = super::super::shown_badly::read_records(dir.path());
         assert_eq!(rows.len(), 1);
         let r = &rows[0];
@@ -1168,8 +1189,8 @@ mod tests {
         assert_eq!(validate::usable_preview_slug(&report), None, "preview is artifact only");
 
         let ok = send_json(art(json!({"preview": "dashboard-feed-design"}))).await;
-        assert_eq!(ok, json!({"ok": true, "message": 1}));
-        assert_eq!(send_json(art(json!({}))).await, json!({"ok": true, "message": 1}), "no slug behaves as before");
+        assert_eq!(ok, json!({"ok": true, "message": 1, "turn": 0}));
+        assert_eq!(send_json(art(json!({}))).await, json!({"ok": true, "message": 1, "turn": 0}), "no slug behaves as before");
         for bad in [json!({"preview": "Has Space"}), json!({"preview": 7})] {
             let r = send_json(art(bad)).await;
             assert_eq!(r["ok"], json!(true), "{r}");

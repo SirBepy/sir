@@ -1,3 +1,4 @@
+// Reviewed 2026-12-18 (FeedCandidate gains an optional joinsDraft for a note sent in a draft's turn): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-14 (round 15 deleted the Recap: its two tests are replaced by two legacy-card tests that seed a stored card, and Try again is gone).
 // Reviewed 2026-12-11 (round 7: the header button is Clear all, Reply moved into the ⋯ menu): the recap tests start the recap from a Try again button now, the hover test reads the ⋯, the rest is unchanged.
 // Reviewed 2026-12-11 (FeedRow gains an optional `muted`; blocker rules unchanged).

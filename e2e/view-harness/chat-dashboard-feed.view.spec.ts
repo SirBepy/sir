@@ -1,3 +1,4 @@
+// Reviewed 2026-12-18 (FeedCandidate gains an optional joinsDraft for a note sent in a draft's turn): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (Recap & dismiss puts merged cards into the Feed, no pop-up): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-11 (FeedRow gains an optional `muted`; the Feed's rows are unchanged).
 // Reviewed 2026-12-07 (the Feed's Dismiss all is now Recap & dismiss, which opens a recap window and then dismisses): what this spec asserts is unchanged, run after it and passing.

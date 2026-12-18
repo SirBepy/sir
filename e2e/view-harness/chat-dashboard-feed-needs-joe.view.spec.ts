@@ -1,3 +1,4 @@
+// Reviewed 2026-12-18 (joinSameTurnNotes in dashboard-feed.ts folds a draft's same-turn note): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-model.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";

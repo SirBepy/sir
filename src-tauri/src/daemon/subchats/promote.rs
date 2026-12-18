@@ -854,6 +854,7 @@ mod tests {
             origin_session_id: origin,
             origin_label: "sub a",
             origin_main_session_id: Some(main),
+            turn: None,
             person: None,
             platform: None,
             target: None,

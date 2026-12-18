@@ -228,6 +228,7 @@ pub(crate) fn write_draft_in(
                 origin_session_id: session_id,
                 origin_label: &label,
                 origin_main_session_id: main_chat.as_deref(),
+                turn: Some(state.registry.current_turn_gen(session_id)),
                 person: person.as_ref().map(|p| p.id.as_str()),
                 platform: platform.as_deref(),
                 target: ticket,
@@ -434,6 +435,40 @@ mod tests {
         let by = |origin: &str| drafts.iter().find(|d| d.origin_session_id == origin).unwrap().origin_main_session_id.clone();
         assert_eq!(by("sub1").as_deref(), Some("s1"));
         assert_eq!(by("s1"), None);
+    }
+
+    /// The Feed folds a same-turn note into a draft's card by this number, so it must be the
+    /// writing chat's turn at the first write and must not move when the draft is revised later.
+    #[test]
+    fn a_draft_carries_the_turn_it_was_first_written_in() {
+        let root = tempfile::tempdir().unwrap();
+        let state = registered();
+        state.registry.set_busy("s1", true);
+        state.registry.set_busy("s1", false);
+        state.registry.set_busy("s1", true);
+        let turn = state.registry.current_turn_gen("s1");
+        assert_eq!(turn, 2, "two turns have opened");
+        let added = write_draft_at(Some(root.path()), &state, "s1", "add", &json!({"topic": "t", "recipient": "Bruno", "body": "hi"})).unwrap();
+        assert_eq!(added["draft"]["turn"], json!(2));
+        let id = added["draft"]["id"].as_str().unwrap().to_string();
+        state.registry.set_busy("s1", false);
+        state.registry.set_busy("s1", true);
+        let revised = write_draft_at(Some(root.path()), &state, "s1", "revise", &json!({"id": id, "body": "hello"})).unwrap();
+        assert_eq!(revised["draft"]["turn"], json!(2), "a revise in a later turn keeps the first turn");
+    }
+
+    /// A draft stored before the field existed reads back with no turn and writes none back,
+    /// so it keeps its own card and nothing folds into it.
+    #[test]
+    fn a_draft_stored_without_a_turn_reads_back_with_none() {
+        let root = tempfile::tempdir().unwrap();
+        let state = registered();
+        let added = write_draft_at(Some(root.path()), &state, "s1", "add", &json!({"topic": "t", "recipient": "Bruno", "body": "hi"})).unwrap();
+        let mut old = added["draft"].clone();
+        old.as_object_mut().unwrap().remove("turn");
+        let back: crate::sessions::message_drafts::MessageDraft = serde_json::from_value(old).unwrap();
+        assert_eq!(back.turn, None);
+        assert!(serde_json::to_value(&back).unwrap().get("turn").is_none());
     }
 
     #[test]

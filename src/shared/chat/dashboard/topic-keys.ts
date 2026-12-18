@@ -65,6 +65,9 @@ export function topicKeyOf(c: Partial<TopicCandidate>, byJob = true): string {
   if (c.sources && key) return key;
   const draft = clean(c.draftId);
   if (c.kind === "draft") return draft ? `draft:${draft}` : key || `loose:${c.order ?? 0}`;
+  // A note sent in the same turn as a draft is part of that draft's card, not a card of its own (one card per job).
+  const joins = clean(c.joinsDraft);
+  if (joins) return `draft:${joins}`;
   // A tiny yes/no is its own card: two open ones must never fold into one topic.
   const tiny = clean(c.tiny?.id);
   if (tiny) return `tiny:${tiny}`;

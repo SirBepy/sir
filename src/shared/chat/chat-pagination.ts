@@ -11,7 +11,7 @@ import { highlightCodeBlocks, highlightInlineCode } from "./code-highlighter";
 import { isAskQuestionTool, isShowPreviewTool, isWriteDraftTool } from "./tool-meta";
 import { previewCardIndex, previewRefusalReason, refusePreview, supersedePreview } from "./chat-preview-card";
 import { isQuestionResolutionText } from "./tool-views";
-import { draftResultFieldsOf } from "./chat-draft-card";
+import { draftResultFieldsOf, sendResultTurnOf } from "./chat-draft-card";
 import { applyPassedResult, isSubchatSend } from "./chat-subchat-passed";
 import { hasAskedQuestions } from "./question-texts";
 import { isRemote } from "../transport";
@@ -240,6 +240,14 @@ export class ChatPaginator {
       if (src?.type === "tool_use" && src.tool_name === "mcp__cc_conductor__send_message" && !src.parent_tool_use_id) {
         rejectedSendIds.add(src.id);
       }
+    }
+    // The turn the daemon says each accepted send went out in (its reply's `turn`), as the live path reads it off the
+    // result: the Feed folds a note into the draft written in the same turn.
+    const sentTurnById = new Map<string, number>();
+    for (const ev of events) {
+      if (ev.type !== "tool_result" || ev.is_error) continue;
+      const turn = sendResultTurnOf(ev.output);
+      if (turn !== undefined) sentTurnById.set(ev.tool_use_id, turn);
     }
     // update_message (revise/retract) never renders its own row - it mutates
     // an earlier kind:"message" entry instead (applied in the loop below).
@@ -511,6 +519,7 @@ export class ChatPaginator {
       if (ev.type === "tool_use" && msg.kind === "message" && rejectedSendIds.has(ev.id)) {
         msg.failed = true;
       }
+      if (ev.type === "tool_use" && msg.kind === "message" && sentTurnById.has(ev.id)) msg.sentTurn = sentTurnById.get(ev.id);
       if (ev.type === "tool_use" && msg.kind === "passed") {
         const result = passedResultById.get(ev.id);
         if (result) Object.assign(msg, applyPassedResult(msg, result.output, result.is_error));

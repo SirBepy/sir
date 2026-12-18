@@ -64,7 +64,7 @@ export function draftFieldsOf(input: unknown): Pick<
  *  write_draft, since it declares no `success` string. */
 export function draftResultFieldsOf(
   output: ContentBlock | null | undefined,
-): Pick<RenderedMessage, "draftId" | "draftTopic" | "draftRecipient" | "draftVersion"> | null {
+): Pick<RenderedMessage, "draftId" | "draftTopic" | "draftRecipient" | "draftVersion" | "draftTurn"> | null {
   if (!output || output.type !== "text") return null;
   let parsed: unknown;
   try {
@@ -96,7 +96,21 @@ export function draftResultFieldsOf(
     draftTopic: strField(draft, "topic"),
     draftRecipient: mine?.recipient ?? "",
     draftVersion: mine?.current,
+    // A revise or sent answer names the draft's FIRST turn too, so a later call never moves the card.
+    ...(typeof draft.turn === "number" ? { draftTurn: draft.turn } : {}),
   };
+}
+
+/** The turn the daemon's `send_message` reply names (`{ok, message, turn}`), or undefined for a reply without one
+ *  (a send from before the daemon said so, or a rejection). */
+export function sendResultTurnOf(output: ContentBlock | null | undefined): number | undefined {
+  if (!output || output.type !== "text") return undefined;
+  try {
+    const turn = asObj(JSON.parse(output.text)).turn;
+    return typeof turn === "number" && Number.isFinite(turn) ? turn : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The action verb shown on the card header. */

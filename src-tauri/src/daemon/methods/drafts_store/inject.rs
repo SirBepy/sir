@@ -76,7 +76,8 @@ pub(crate) fn render_for_injection_at(root: Option<&Path>, state: &Arc<DaemonSta
          can read, edit and copy it. Drafts from the project's other chats are deliberately not \
          listed here - their own Feed cards hold them. Never paste a draft message into your chat text - \
          write it with the `write_draft` tool (add|revise|variant|drop|sent) and refer to it by its \
-         handle.\n",
+         handle. A draft needs no separate pointer message: its card is the announcement, and a \
+         message you send in the same turn folds into that card as an update.\n",
     );
     if !open.is_empty() {
         out.push_str(&format!("Open ({}):\n", open.len()));
@@ -159,6 +160,7 @@ mod tests {
             origin_session_id: "s1".to_string(),
             origin_label: "chat A".to_string(),
             origin_main_session_id: None,
+            turn: None,
             created_at: "2026-08-26T00:00:00Z".to_string(),
             updated_at: "2026-08-26T00:00:00Z".to_string(),
             seen_by_origin: true,

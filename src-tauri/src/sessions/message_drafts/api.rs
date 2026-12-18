@@ -70,6 +70,8 @@ pub struct NewDraft<'a> {
     pub origin_label: &'a str,
     /// Set when the writer is a sub: the main chat its drafts are shown in.
     pub origin_main_session_id: Option<&'a str>,
+    /// The writing chat's turn (`MessageDraft::turn`).
+    pub turn: Option<u64>,
     pub person: Option<&'a str>,
     pub platform: Option<&'a str>,
     pub target: Option<DraftTarget>,
@@ -110,6 +112,7 @@ pub(crate) fn add_at(path: &Path, new: NewDraft<'_>) -> Option<MessageDraft> {
         origin_session_id: new.origin_session_id.to_string(),
         origin_label: new.origin_label.to_string(),
         origin_main_session_id: new.origin_main_session_id.map(str::to_string),
+        turn: new.turn,
         created_at: stamp.clone(),
         updated_at: stamp,
         // The AI just wrote it, so there is nothing unseen about it yet.
@@ -525,6 +528,7 @@ mod tests {
             origin_session_id: "s1",
             origin_label: "chat A",
             origin_main_session_id: None,
+            turn: None,
             person: None,
             platform: None,
             target: None,
@@ -642,6 +646,7 @@ mod tests {
             origin_session_id: "s1".into(),
             origin_label: "chat A".into(),
             origin_main_session_id: None,
+            turn: None,
             created_at: "now".into(),
             updated_at: "now".into(),
             seen_by_origin: true,

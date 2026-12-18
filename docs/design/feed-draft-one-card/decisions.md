@@ -26,4 +26,6 @@ Joe's words (2026-12-18): "I don't understand why we are separating this, why we
 ## Notes on the pictures
 
 - The pictures were taken before the sibling fix that hides Copy on a collapsed draft card until it is expanded (D2858): the Copy button under the clipped text in `B-1` and `B-2` is gone in the built card. The fold, its wording and its order are what the pictures fix.
+- The mock fold (`B-2`) also drew the draft's own update above Claude's note. In the built card the fold holds only Claude's note: the draft's own wording is the card face, so it is not repeated, and the count reads "1 update" because the note is the only other member.
+- The link is the turn the daemon stamps (`Registry::current_turn_gen`) on the `send_message` reply (`turn`) and on the draft (`turn`, first write). Equal turns in the same chat join; either side missing a turn draws two cards as before.
 - The static page lacks the app's rule that hides the swipe tray, so the pictures are taken with it hidden. The note's own text still says "Drafts panel" in the pictures because it is the real note from that day.
