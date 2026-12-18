@@ -116,6 +116,16 @@ pub fn result_line(session_id: &str, text: &str, is_error: bool, tokens: TurnTok
     })
 }
 
+/// The answer to a stdin `control_request` interrupt. The pump reads it ahead of
+/// the `result` the interrupt causes (`daemon/pump/turn_boundary.rs` `interrupt_ack`),
+/// so it must be written first.
+pub fn interrupt_ack(request_id: &str) -> Value {
+    json!({
+        "type": "control_response",
+        "response": {"subtype": "success", "request_id": request_id, "response": {"still_queued": []}},
+    })
+}
+
 /// Writes one JSON object per line and flushes at once: the pump reads line by line.
 pub struct Out {
     sink: Box<dyn Write + Send>,

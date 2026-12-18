@@ -21,6 +21,11 @@ use std::path::PathBuf;
 /// `subchat` adds `CC_SUBCHAT=1` for a hidden sub, the same way `is_jarvis`
 /// does for Jarvis: the MCP child reads it to list `finish_subchat`, which no
 /// other chat is offered.
+///
+/// `no_approval_tool` adds `CC_NO_APPROVAL_TOOL=1`: the child then unlists
+/// `approval_prompt`, for a chat whose permission cards the ACP shim raises
+/// itself, so its model cannot raise a fake one.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn write_mcp_config(
     turn_id: &str,
     tracking_id: &str,
@@ -28,9 +33,10 @@ pub(crate) fn write_mcp_config(
     browser: bool,
     browser_script: bool,
     subchat: bool,
+    no_approval_tool: bool,
     connectors: serde_json::Map<String, serde_json::Value>,
 ) -> Option<PathBuf> {
-    match write_mcp_config_inner(turn_id, tracking_id, is_jarvis, browser, browser_script, subchat, connectors) {
+    match write_mcp_config_inner(turn_id, tracking_id, is_jarvis, browser, browser_script, subchat, no_approval_tool, connectors) {
         Ok(path) => {
             log::info!(
                 "daemon: turn {turn_id} (session {tracking_id}) wrote mcp config to {}",
@@ -48,6 +54,7 @@ pub(crate) fn write_mcp_config(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_mcp_config_inner(
     turn_id: &str,
     tracking_id: &str,
@@ -55,6 +62,7 @@ fn write_mcp_config_inner(
     browser: bool,
     browser_script: bool,
     subchat: bool,
+    no_approval_tool: bool,
     connectors: serde_json::Map<String, serde_json::Value>,
 ) -> Result<PathBuf, String> {
     let mcp_dir = crate::settings::paths::mcp_temp_dir()
@@ -66,6 +74,9 @@ fn write_mcp_config_inner(
     }
     if subchat {
         env[crate::daemon::subchats::SUB_ENV] = serde_json::json!("1");
+    }
+    if no_approval_tool {
+        env[crate::mcp::server::NO_APPROVAL_ENV] = serde_json::json!("1");
     }
     if browser {
         env["CC_BROWSER"] = serde_json::json!("1");
@@ -115,7 +126,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("CC_DATA_DIR", dir.path());
 
-        let path = write_mcp_config("turn-1", "sess-1", false, false, false, false, Default::default()).expect("write must succeed");
+        let path = write_mcp_config("turn-1", "sess-1", false, false, false, false, false, Default::default()).expect("write must succeed");
         std::env::remove_var("CC_DATA_DIR");
 
         let raw = std::fs::read_to_string(&path).expect("config file must exist on disk");
@@ -136,7 +147,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("CC_DATA_DIR", dir.path());
 
-        let path = write_mcp_config("turn-2", "sess-2", true, false, false, false, Default::default()).expect("write must succeed");
+        let path = write_mcp_config("turn-2", "sess-2", true, false, false, false, false, Default::default()).expect("write must succeed");
         std::env::remove_var("CC_DATA_DIR");
 
         let raw = std::fs::read_to_string(&path).unwrap();
@@ -151,8 +162,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("CC_DATA_DIR", dir.path());
 
-        let sub = write_mcp_config("turn-7", "sess-7", false, false, false, true, Default::default()).unwrap();
-        let plain = write_mcp_config("turn-8", "sess-8", false, false, false, false, Default::default()).unwrap();
+        let sub = write_mcp_config("turn-7", "sess-7", false, false, false, true, false, Default::default()).unwrap();
+        let plain = write_mcp_config("turn-8", "sess-8", false, false, false, false, false, Default::default()).unwrap();
         std::env::remove_var("CC_DATA_DIR");
 
         let env_of = |p: &std::path::Path| -> serde_json::Value {
@@ -163,13 +174,28 @@ mod tests {
         assert!(env_of(&plain).get("CC_SUBCHAT").is_none());
     }
 
+    /// A chat whose cards the ACP shim raises sets `CC_NO_APPROVAL_TOOL` on the
+    /// `cc_conductor` child, and no other chat's config carries it.
+    #[test]
+    fn write_mcp_config_sets_cc_no_approval_tool_only_when_asked() {
+        let _guard = crate::util::env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("CC_DATA_DIR", dir.path());
+        let on = write_mcp_config("turn-9", "sess-9", false, false, false, false, true, Default::default()).unwrap();
+        let off = write_mcp_config("turn-10", "sess-10", false, false, false, false, false, Default::default()).unwrap();
+        std::env::remove_var("CC_DATA_DIR");
+        let env = |p: &std::path::Path| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(p).unwrap()).unwrap()["mcpServers"]["cc_conductor"]["env"].clone();
+        assert_eq!(env(&on)["CC_NO_APPROVAL_TOOL"], serde_json::json!("1"));
+        assert!(env(&off).get("CC_NO_APPROVAL_TOOL").is_none());
+    }
+
     #[test]
     fn write_mcp_config_sets_cc_browser_when_the_switch_is_on() {
         let _guard = crate::util::env_lock();
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("CC_DATA_DIR", dir.path());
 
-        let path = write_mcp_config("turn-4", "sess-4", false, true, false, false, Default::default()).expect("write must succeed");
+        let path = write_mcp_config("turn-4", "sess-4", false, true, false, false, false, Default::default()).expect("write must succeed");
         std::env::remove_var("CC_DATA_DIR");
 
         let parsed: serde_json::Value =
@@ -183,8 +209,8 @@ mod tests {
         let _guard = crate::util::env_lock();
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("CC_DATA_DIR", dir.path());
-        let on = write_mcp_config("turn-5", "sess-5", false, true, true, false, Default::default()).unwrap();
-        let off = write_mcp_config("turn-6", "sess-6", false, false, true, false, Default::default()).unwrap();
+        let on = write_mcp_config("turn-5", "sess-5", false, true, true, false, false, Default::default()).unwrap();
+        let off = write_mcp_config("turn-6", "sess-6", false, false, true, false, false, Default::default()).unwrap();
         std::env::remove_var("CC_DATA_DIR");
         let env = |p: &std::path::Path| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(p).unwrap()).unwrap()["mcpServers"]["cc_conductor"]["env"].clone();
         assert_eq!(env(&on)["CC_BROWSER_SCRIPT"], serde_json::json!("1"));
@@ -202,7 +228,7 @@ mod tests {
             "claude_ai_Google_Drive".into(),
             serde_json::json!({"type": "claudeai-proxy", "url": "https://d.example", "id": "mcpsrv_a"}),
         );
-        let path = write_mcp_config("turn-3", "sess-3", false, false, false, false, connectors).expect("write must succeed");
+        let path = write_mcp_config("turn-3", "sess-3", false, false, false, false, false, connectors).expect("write must succeed");
         std::env::remove_var("CC_DATA_DIR");
 
         let parsed: serde_json::Value =

@@ -41,6 +41,7 @@ fn child_gets_finish_tool(st: &DaemonState, id: &str, first_spawn_parent: Option
         false,
         false,
         role.is_sub(),
+        false,
         Default::default(),
     )
     .expect("the mcp config is written");

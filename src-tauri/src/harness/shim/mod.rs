@@ -5,12 +5,15 @@
 //! docs/architecture/harness-adapter.md and todo pc-2012 (Slice 1) first.
 //!
 //! Round S1b covers text turns, resume and the rules text, S1c1 the tool
-//! lines (`tools.rs`). Permissions, MCP and interrupt are S1c2; until then a
-//! permission request is cancelled (the tool fails, nothing runs unasked) and a
-//! `control_request` is ignored.
+//! lines (`tools.rs`), S1c2 the permission cards (`permission.rs`), the MCP
+//! servers (`mcp_servers.rs`) and the interrupt. Every permission request goes
+//! to the daemon's relay; a mode other than `default` ends the chat before any
+//! tool can run unasked.
 
 pub mod args;
+pub mod mcp_servers;
 pub mod out_stream;
+pub mod permission;
 pub mod rules_text;
 pub mod session_map;
 pub mod tools;
@@ -19,7 +22,9 @@ pub mod transcript;
 #[cfg(test)]
 mod tests;
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -28,17 +33,19 @@ use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::acp::client::system_prompt_meta;
-use super::acp::wire::{ConfigOption, ContentBlock, PromptResult, SessionUpdate, Update, Usage};
-use super::acp::{AcpClient, AcpError, AcpErrorKind, PermissionHandler, Timeouts};
-use crate::harness::acp::wire::PermissionOutcome;
+use super::acp::wire::{ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, Update, Usage};
+use super::acp::{AcpClient, AcpError, AcpErrorKind, Timeouts};
 use args::ShimArgs;
 use out_stream::{Out, TurnTokens};
+use permission::{PermissionRelay, PortFn};
 use session_map::SessionRecord;
 use tools::{ToolResultOut, TurnTools};
 use transcript::Transcript;
 
-/// Appended to every Google chat's system prompt after the rules text.
-pub const HARNESS_NOTE: &str = "You run inside Conductor through Antigravity. There are no Claude skills, no /commit skill and no hooks here; commit only when Joe asks.";
+/// Appended to every Google chat's system prompt after the rules text. agy's own
+/// `ask_question` cannot be switched off (S1-0 check 5) and raises no Conductor
+/// card, so the note points the model at the tool that does.
+pub const HARNESS_NOTE: &str = "You run inside Conductor through Antigravity. There are no Claude skills, no /commit skill and no hooks here; commit only when Joe asks. To ask Joe a question, call the ask_user_question tool of the cc_conductor MCP server, never the built-in ask_question tool: only the former reaches him.";
 
 /// Told to the model at the start of the turn after a kill mid-turn: agy keeps
 /// the user's message but not the half answer (S1-0 check 6).
@@ -58,6 +65,14 @@ pub struct ShimEnv {
     /// A ready-built command for the agent (`agy acp`); the ACP client owns its stdio.
     pub agent: Box<dyn Fn() -> Command + Send + Sync>,
     pub timeouts: Timeouts,
+    /// The daemon's hooks port, read per permission request (`mcp::server::read_port`,
+    /// which honours `CC_DAEMON_INSTANCE` and `CC_DATA_DIR`, so a dev daemon beside
+    /// the live one is never confused with it).
+    pub daemon_port: PortFn,
+    /// `CC_SESSION_ID`: the chat a permission card belongs to, as the MCP child reads it.
+    pub cc_session_id: Option<String>,
+    /// `CC_DATA_DIR` and `CC_DAEMON_INSTANCE`, handed on to the `cc_conductor` MCP child.
+    pub own_env: Vec<(String, String)>,
 }
 
 impl ShimEnv {
@@ -78,6 +93,12 @@ impl ShimEnv {
                 cmd
             }),
             timeouts: Timeouts::default(),
+            daemon_port: Arc::new(crate::mcp::server::read_port),
+            cc_session_id: std::env::var("CC_SESSION_ID").ok().filter(|v| !v.is_empty()),
+            own_env: ["CC_DATA_DIR", "CC_DAEMON_INSTANCE"]
+                .iter()
+                .filter_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| (k.to_string(), v)))
+                .collect(),
         }
     }
 }
@@ -199,6 +220,9 @@ struct TurnState {
     /// Context in use, from the latest `usage_update`; kept across turns.
     used: Option<u64>,
     tools: TurnTools,
+    /// The mode agy announced mid-turn when it is not `default`: from then on
+    /// its calls may skip the relay, so the turn is cancelled and the chat ends.
+    mode_drift: Option<String>,
 }
 
 /// Where a turn's lines go: stdout (the daemon's pump) and the transcript.
@@ -266,7 +290,16 @@ fn on_update(sink: &mut Sink, st: &mut TurnState, u: SessionUpdate) {
                 sink.tool_result(&r);
             }
         }
-        // Thought chunks, plans, titles and config echoes have no line.
+        // agy can switch itself out of `default` (an accept-edits or plan flow);
+        // the check made at open would never see it.
+        Update::CurrentModeUpdate { mode_id } if mode_id != "default" => st.mode_drift = Some(mode_id),
+        Update::ConfigOptionUpdate { config_options } => {
+            let mode = config_options.iter().find(|o| o.id == "mode").and_then(|o| o.current_value.clone());
+            if let Some(mode) = mode.filter(|m| m != "default") {
+                st.mode_drift = Some(mode);
+            }
+        }
+        // Thought chunks, plans and titles have no line.
         _ => {}
     }
 }
@@ -286,10 +319,55 @@ struct Shim {
     used: Option<u64>,
     /// The MCP servers handed to agy: tells `mcp_<server>_<tool>` where to split.
     servers: Vec<String>,
+    /// What the permission relay tells the log (agy's reject option has no room for a reason).
+    notes: UnboundedReceiver<String>,
+    /// User lines that arrived during a turn, sent as the next turns.
+    queued: VecDeque<String>,
+}
+
+/// Stdin as JSON lines. One stray non-UTF-8 byte in a message must not read as
+/// the end of stdin and end the chat, so it reads bytes. `next` can be dropped
+/// by a `select!` and called again: the bytes of a half-read line stay in `raw`.
+struct Lines<R> {
+    input: R,
+    raw: Vec<u8>,
+    eof: bool,
+}
+
+impl<R: AsyncBufRead + Unpin> Lines<R> {
+    fn new(input: R) -> Self {
+        Self { input, raw: Vec::new(), eof: false }
+    }
+
+    /// The next line that is JSON; `None` at the end of stdin.
+    async fn next(&mut self) -> Option<Value> {
+        loop {
+            match self.input.read_until(b'\n', &mut self.raw).await {
+                Ok(0) | Err(_) => {
+                    self.eof = true;
+                    return None;
+                }
+                Ok(_) => {}
+            }
+            let parsed = serde_json::from_str::<Value>(String::from_utf8_lossy(&self.raw).trim());
+            self.raw.clear();
+            if let Ok(v) = parsed {
+                return Some(v);
+            }
+        }
+    }
+}
+
+/// The `request_id` of a stdin `control_request` interrupt.
+fn interrupt_request_id(line: &Value) -> Option<String> {
+    if line.get("type")?.as_str()? != "control_request" || line.pointer("/request/subtype")?.as_str()? != "interrupt" {
+        return None;
+    }
+    Some(line.get("request_id").and_then(Value::as_str).unwrap_or_default().to_string())
 }
 
 /// Run until stdin closes or the agent dies. Exit code 0 for a clean end.
-pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, mut input: R, mut out: Out) -> i32 {
+pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, input: R, mut out: Out) -> i32 {
     let session_id = args
         .effective_session_id()
         .map(str::to_string)
@@ -307,23 +385,30 @@ pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, mut inpu
             return 1;
         }
     };
-    // Bytes, not `read_line`: one stray non-UTF-8 byte in a message must not
-    // read as the end of stdin and end the chat.
-    let mut raw = Vec::new();
+    let mut lines = Lines::new(input);
     loop {
-        raw.clear();
-        match input.read_until(b'\n', &mut raw).await {
-            Ok(0) | Err(_) => {
-                shim.client.kill().await;
-                return 0;
+        // A line that came in during the last turn goes first, and stdin closing
+        // during a turn ends the chat only once that turn has its result.
+        let text = match shim.queued.pop_front() {
+            Some(t) => t,
+            None => {
+                let Some(v) = lines.next().await else {
+                    shim.client.kill().await;
+                    return 0;
+                };
+                // An interrupt with no turn running (the turn ended just before the
+                // daemon's stop reached us) has nothing to stop, but Claude answers
+                // it all the same and the daemon waits for that answer.
+                if let Some(request_id) = interrupt_request_id(&v) {
+                    shim.out.line(&out_stream::interrupt_ack(&request_id));
+                    continue;
+                }
+                // Every other line type is not ours.
+                let Some(text) = user_line_text(&v) else { continue };
+                text
             }
-            Ok(_) => {}
-        }
-        let line = String::from_utf8_lossy(&raw);
-        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
-        // Interrupt (`control_request`) is S1c2; every other line type is not ours.
-        let Some(text) = user_line_text(&v) else { continue };
-        if !shim.turn(&text).await {
+        };
+        if !shim.turn(&text, &mut lines).await {
             return 1;
         }
     }
@@ -337,8 +422,17 @@ impl Shim {
         let append = system_append(&rules, args.append_system_prompt.as_deref());
         let hash = session_map::fingerprint(&append);
 
-        // S1c2 replaces this handler with the daemon's permission relay.
-        let handler: PermissionHandler = std::sync::Arc::new(|_| Box::pin(async { PermissionOutcome::Cancelled }));
+        let mcp = mcp_servers::from_config(args.mcp_config.as_deref(), &env.own_env);
+        let servers = tools::server_names(args.mcp_config.as_deref());
+        let (notes_tx, notes) = tokio::sync::mpsc::unbounded_channel();
+        let handler = PermissionRelay {
+            // The daemon's own chat id (`CC_SESSION_ID`): the one its card is raised for.
+            session_id: env.cc_session_id.clone().unwrap_or_else(|| session_id.clone()),
+            servers: servers.clone(),
+            port: env.daemon_port.clone(),
+            notes: notes_tx,
+        }
+        .handler();
         let (client, mut updates) = match AcpClient::spawn((env.agent)(), handler, env.timeouts) {
             Ok(pair) => pair,
             Err(e) => return Err((out, format!("Could not start Antigravity (agy): {e}. Is it installed?"))),
@@ -350,7 +444,7 @@ impl Shim {
         let mut record = if args.is_plain_resume() { session_map::load(&env.config_dir, &session_id) } else { None };
         let mut pending_note = None;
         let opened = match record.clone() {
-            Some(rec) => match open_existing(&client, &mut updates, &rec, &cwd, (rec.prompt_hash != hash).then_some(&append)).await {
+            Some(rec) => match open_existing(&client, &mut updates, &rec, &cwd, &mcp, (rec.prompt_hash != hash).then_some(&append)).await {
                 Ok(Some(setup)) => {
                     if rec.turn_open {
                         pending_note = Some(CUT_OFF_NOTE.to_string());
@@ -369,7 +463,7 @@ impl Shim {
                 if args.is_plain_resume() {
                     pending_note = Some(FRESH_START_NOTE.to_string());
                 }
-                match client.new_session(&cwd, &[], Some(system_prompt_meta(&append))).await {
+                match client.new_session(&cwd, &mcp, Some(system_prompt_meta(&append))).await {
                     Ok(setup) => {
                         record = Some(SessionRecord { agy_session_id: setup.session_id.clone(), prompt_hash: hash.clone(), turn_open: false });
                         (setup.session_id, setup.config_options)
@@ -378,15 +472,21 @@ impl Shim {
                 }
             }
         };
+        // Before the map is saved or a prompt sent: agy resets the mode on every
+        // resume, and a mode that auto-approves would run tools without the relay.
+        if let Err(text) = enter_default_mode(&client, &agy_session_id).await {
+            client.kill().await;
+            return Err((out, text));
+        }
         let record = record.unwrap_or_else(|| SessionRecord { agy_session_id: agy_session_id.clone(), prompt_hash: hash, turn_open: false });
         if let Err(e) = session_map::save(&env.config_dir, &session_id, &record) {
             log::warn!("acp shim: cannot save the session map: {e}");
         }
 
         let transcript = Transcript::open(&env.config_dir, &cwd, &session_id);
-        let servers = tools::server_names(args.mcp_config.as_deref());
         let mut shim = Shim {
             args, env, session_id, client, updates, agy_session_id, record, transcript, out, pending_note, used: None, servers,
+            notes, queued: VecDeque::new(),
         };
         shim.apply_config(&options).await;
         Ok(shim)
@@ -422,7 +522,7 @@ impl Shim {
     }
 
     /// One turn. False when the agent is gone and the shim must exit.
-    async fn turn(&mut self, user_text: &str) -> bool {
+    async fn turn<R: AsyncBufRead + Unpin>(&mut self, user_text: &str, lines: &mut Lines<R>) -> bool {
         let started = Instant::now();
         self.transcript.user(user_text);
         self.record.turn_open = true;
@@ -439,21 +539,52 @@ impl Shim {
             block_open: false,
             used: self.used,
             tools: TurnTools::new(self.servers.clone()),
+            mode_drift: None,
         };
         let model = self.args.model.clone().unwrap_or_default();
         let reply = {
             let mut sink = Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model };
             let fut = self.client.prompt(&self.agy_session_id, &prompt);
             tokio::pin!(fut);
+            let mut cancelled = false;
             let reply = loop {
+                // Biased: the prompt is polled first, so it is registered before
+                // any cancel (a cancel sent ahead of it starts no clock).
                 tokio::select! {
+                    biased;
                     r = &mut fut => break r,
-                    Some(u) = self.updates.recv() => on_update(&mut sink, &mut st, u),
+                    Some(u) = self.updates.recv() => {
+                        on_update(&mut sink, &mut st, u);
+                        if st.mode_drift.is_some() && !cancelled {
+                            cancelled = true;
+                            self.client.cancel(&self.agy_session_id);
+                        }
+                    }
+                    Some(n) = self.notes.recv() => sink.out.line(&out_stream::note_line(sink.session_id, "permission_note", &n)),
+                    line = lines.next(), if !lines.eof => match line {
+                        Some(v) => {
+                            if let Some(request_id) = interrupt_request_id(&v) {
+                                // The pump reads the ack ahead of the `result` the stop causes.
+                                sink.out.line(&out_stream::interrupt_ack(&request_id));
+                                if !cancelled {
+                                    cancelled = true;
+                                    self.client.cancel(&self.agy_session_id);
+                                }
+                            } else if let Some(t) = user_line_text(&v) {
+                                self.queued.push_back(t);
+                            }
+                        }
+                        // Stdin closed: the turn still ends with its result; `run` exits after it.
+                        None => {}
+                    },
                 }
             };
             // Updates the agent sent before its reply are already queued.
             while let Ok(u) = self.updates.try_recv() {
                 on_update(&mut sink, &mut st, u);
+            }
+            while let Ok(n) = self.notes.try_recv() {
+                sink.out.line(&out_stream::note_line(sink.session_id, "permission_note", &n));
             }
             // A call that never ended must not leave its card spinning.
             for r in st.tools.close_open() {
@@ -467,6 +598,16 @@ impl Shim {
 
         let ms = started.elapsed().as_millis() as u64;
         let mut sink = Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model };
+        if let Some(mode) = st.mode_drift.take() {
+            sink.emit_segment(&mut st, TurnTokens::default());
+            let text = format!(
+                "Antigravity switched itself to its `{mode}` mode, in which it can run edits and commands without asking, so Conductor ended this chat. Start a new chat."
+            );
+            self.out.line(&out_stream::result_line(&self.session_id, &text, true, TurnTokens::default(), ms));
+            // The open flag stays set, as for a dead agent: the turn did not finish cleanly.
+            self.client.kill().await;
+            return false;
+        }
         match reply {
             Ok(PromptResult { usage, .. }) => {
                 let tokens = tokens_of(&usage);
@@ -494,7 +635,24 @@ impl Shim {
             }
         }
     }
+}
 
+/// agy resets the mode to its own default on every open, and `accept-edits`,
+/// `auto` and `plan` skip or change the permission asks the relay answers. Set
+/// `default`, read it back, and refuse the chat on anything else: no tool may run
+/// unasked. The text is the error the daemon shows.
+async fn enter_default_mode(client: &AcpClient, agy_session_id: &str) -> Result<(), String> {
+    const REFUSED: &str = "Conductor could not put Antigravity into its ask-before-acting mode, so this chat was not started: it would have run edits and commands without asking.";
+    client.set_mode(agy_session_id, "default").await.map_err(|e| format!("{REFUSED} ({})", clip(&e.message)))?;
+    let options = client
+        .set_config_option(agy_session_id, "mode", "default")
+        .await
+        .map_err(|e| format!("{REFUSED} ({})", clip(&e.message)))?;
+    match options.iter().find(|o| o.id == "mode").and_then(|o| o.current_value.as_deref()) {
+        Some("default") => Ok(()),
+        Some(other) => Err(format!("{REFUSED} (mode is {other})")),
+        None => Err(format!("{REFUSED} (the mode could not be read back)")),
+    }
 }
 
 /// Reopen the stored agy conversation: `session/resume`, then `session/load`
@@ -506,16 +664,17 @@ async fn open_existing(
     updates: &mut UnboundedReceiver<SessionUpdate>,
     rec: &SessionRecord,
     cwd: &str,
+    mcp: &[McpServer],
     changed_append: Option<&String>,
 ) -> Result<Option<Vec<ConfigOption>>, AcpError> {
     let meta = changed_append.map(|a| system_prompt_meta(a));
     let fatal = |e: &AcpError| e.timed_out || matches!(e.kind, AcpErrorKind::Died | AcpErrorKind::AuthRequired);
-    match client.resume_session(&rec.agy_session_id, cwd, &[], meta.clone()).await {
+    match client.resume_session(&rec.agy_session_id, cwd, mcp, meta.clone()).await {
         Ok(setup) => return Ok(Some(setup.config_options)),
         Err(e) if fatal(&e) => return Err(e),
         Err(_) => {}
     }
-    match client.load_session(&rec.agy_session_id, cwd, &[], meta).await {
+    match client.load_session(&rec.agy_session_id, cwd, mcp, meta).await {
         Ok(setup) => {
             while updates.try_recv().is_ok() {}
             Ok(Some(setup.config_options))

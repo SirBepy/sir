@@ -250,6 +250,9 @@ async fn spawn_session_inner(
         browser,
         browser_script,
         role.is_sub(),
+        // Claude chats keep `approval_prompt` (it is their `--permission-prompt-tool`).
+        // The Google launch (S1e) passes true: the ACP shim raises its own cards.
+        false,
         connectors,
     );
     let skills = {

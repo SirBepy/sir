@@ -72,7 +72,13 @@ fn error_detail(body: &str) -> Option<String> {
 }
 
 pub(super) fn http_post(rt: &tokio::runtime::Runtime, url: &str, body: Value) -> Result<Value, String> {
-    rt.block_on(async {
+    rt.block_on(http_post_async(url, body))
+}
+
+/// The same POST for a caller already inside a runtime (the ACP shim's permission
+/// relay), where `block_on` would panic. Dropping the future closes the connection.
+pub(crate) async fn http_post_async(url: &str, body: Value) -> Result<Value, String> {
+    {
         let client = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(10))
             .timeout(std::time::Duration::from_secs(RELAY_TIMEOUT_SECS))
@@ -111,7 +117,7 @@ pub(super) fn http_post(rt: &tokio::runtime::Runtime, url: &str, body: Value) ->
                 Err(e) => return Err(e.to_string()),
             }
         }
-    })
+    }
 }
 
 /// Everything an arm needs beyond the tool name, so each group takes one param.

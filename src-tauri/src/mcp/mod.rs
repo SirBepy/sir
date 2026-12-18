@@ -3,7 +3,7 @@ mod dispatch_broker;
 mod dispatch_browser;
 mod dispatch_jarvis;
 mod dispatch_subchat;
-mod relay;
+pub(crate) mod relay;
 pub mod server;
 mod tool_schemas;
 mod tool_schemas_broker;
@@ -19,7 +19,7 @@ pub(crate) mod tool_schemas_workflow;
 /// carry `CC_SUBCHAT`: the `tools/list` answer, so a test can ask what a launch is offered.
 #[cfg(test)]
 pub(crate) fn listed_tool_names_for_test(sub: bool) -> Vec<String> {
-    tool_schemas::tool_list_response(&serde_json::json!(1), false, false, false, sub)["result"]["tools"]
+    tool_schemas::tool_list_response(&serde_json::json!(1), false, false, false, sub, false)["result"]["tools"]
         .as_array()
         .map(|t| t.iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect())
         .unwrap_or_default()

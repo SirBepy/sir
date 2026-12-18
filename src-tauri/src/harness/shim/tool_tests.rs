@@ -354,7 +354,14 @@ async fn an_mcp_server_from_the_config_file_splits_its_tool_name_correctly() {
     let args = ShimArgs { mcp_config: Some(cfg), ..new_args() };
     let tool = update(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "name": "mcp_my_srv_do_it", "kind": "other",
         "title": "Run mcp_my_srv_do_it", "status": "in_progress", "rawInput": {"a": 1, "toolSummary": "s"}}));
-    let lines = run_ops(&rig, args, vec![tool]).await;
+    // The config's server is handed to agy too (S1c2), so this session/new carries it.
+    let mut steps = init_steps();
+    steps.push(json!({"expect": "session/new", "expect_params": {"mcpServers": [{"name": "my_srv", "command": "x"}]},
+        "reply": {"sessionId": "agy-1", "configOptions": config_options()}}));
+    steps.extend(set_steps());
+    steps.push(prompt_step("go", vec![tool], end_turn()));
+    let (code, lines) = rig.run(args, json!(steps), &[&user("go")]).await;
+    assert_eq!(code, 0, "{lines:?}");
     let u = uses(&parse(&lines));
     assert_eq!((u[0].name.as_str(), &u[0].input), ("mcp__my_srv__do_it", &json!({"a": 1})));
 }

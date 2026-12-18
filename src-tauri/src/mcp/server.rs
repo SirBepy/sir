@@ -40,9 +40,19 @@ mod reply_shape;
 /// daemon-side. Reading the unsuffixed default here unconditionally (as
 /// before todo 906) silently cross-wired an isolated instance's MCP tools
 /// into the production daemon's hooks port instead.
-fn read_port() -> Option<u16> {
+pub(crate) fn read_port() -> Option<u16> {
     let suffix = crate::daemon::instance::instance_suffix();
     crate::settings::paths::read_hook_port(&suffix)
+}
+
+/// Env that drops `approval_prompt` from this child's tool list (`write_mcp_config`
+/// sets it for a chat whose permission cards come from the ACP shim).
+pub const NO_APPROVAL_ENV: &str = "CC_NO_APPROVAL_TOOL";
+
+/// True for a `tools/call` this child refuses as unknown: `approval_prompt` while
+/// it is unlisted. A model can name a tool the list never showed it.
+fn call_refused(tool: &str, no_approval_tool: bool) -> bool {
+    no_approval_tool && tool == super::tool_schemas::TOOL_APPROVAL
 }
 
 pub(super) fn mcp_error(id: &Value, code: i64, message: &str) -> Value {
@@ -130,6 +140,7 @@ pub fn run_stdio() {
     let browser = std::env::var("CC_BROWSER").is_ok();
     let browser_script = std::env::var("CC_BROWSER_SCRIPT").is_ok();
     let subchat_sub = std::env::var(crate::daemon::subchats::SUB_ENV).is_ok();
+    let no_approval_tool = std::env::var(NO_APPROVAL_ENV).is_ok_and(|v| v == "1");
 
     announce_attached(port, session_id.clone());
 
@@ -165,13 +176,15 @@ pub fn run_stdio() {
                 }
             }),
             "notifications/initialized" => continue,
-            "tools/list" => tool_list_response(&id, is_jarvis, browser, browser_script, subchat_sub),
+            "tools/list" => tool_list_response(&id, is_jarvis, browser, browser_script, subchat_sub, no_approval_tool),
             "tools/call" => {
                 let name = req["params"]["name"].as_str().unwrap_or("");
                 let arguments = req["params"]["arguments"].clone();
                 let tool_use_id = req["params"]["_meta"]["claudecode/toolUseId"].as_str();
 
-                if port == 0 {
+                if call_refused(name, no_approval_tool) {
+                    mcp_error(&id, -32601, "unknown tool")
+                } else if port == 0 {
                     tool_error_result(&id, "hooks server port unavailable")
                 } else {
                     dispatch_tool(&rt, &id, name, &arguments, tool_use_id, &session_id, port)
@@ -253,7 +266,7 @@ mod tests {
                     "serverInfo": {"name": "cc_conductor", "version": "0.1.0"}
                 }
             }),
-            "tools/list" => tool_list_response(&id, is_jarvis, false, false, false),
+            "tools/list" => tool_list_response(&id, is_jarvis, false, false, false, false),
             "tools/call" => {
                 let name = req["params"]["name"].as_str().unwrap_or("");
                 let arguments = req["params"]["arguments"].clone();
@@ -509,8 +522,8 @@ mod tests {
     /// the base set gains exactly Playwright's tools, minus the withheld one.
     #[test]
     fn tools_list_browser_adds_the_playwright_tools() {
-        let base = tool_list_response(&json!(1), false, false, false, false)["result"]["tools"].as_array().unwrap().len();
-        let resp = tool_list_response(&json!(1), false, true, false, false);
+        let base = tool_list_response(&json!(1), false, false, false, false, false)["result"]["tools"].as_array().unwrap().len();
+        let resp = tool_list_response(&json!(1), false, true, false, false, false);
         let tools = resp["result"]["tools"].as_array().unwrap();
         let browser: Vec<&str> = tools
             .iter()
@@ -524,11 +537,11 @@ mod tests {
         assert!(browser.contains(&"browser_adopt_tab"));
         assert!(browser.contains(&"browser_take_screenshot"));
         assert!(!browser.contains(&"browser_run_code_unsafe"));
-        let scripted = tool_list_response(&json!(1), false, true, true, false);
+        let scripted = tool_list_response(&json!(1), false, true, true, false, false);
         let names: Vec<&str> = scripted["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
         assert!(names.contains(&"browser_run_code_unsafe"), "the opt-in adds the run-code tool");
         assert_eq!(names.len(), tools.len() + 1);
-        let off = tool_list_response(&json!(1), false, false, true, false);
+        let off = tool_list_response(&json!(1), false, false, true, false, false);
         assert_eq!(off["result"]["tools"].as_array().unwrap().len(), base, "the opt-in alone lists nothing");
     }
 
@@ -538,7 +551,7 @@ mod tests {
     #[test]
     fn the_sub_tools_are_listed_only_for_a_sub() {
         let names = |sub: bool| -> Vec<String> {
-            tool_list_response(&json!(1), false, false, false, sub)["result"]["tools"]
+            tool_list_response(&json!(1), false, false, false, sub, false)["result"]["tools"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -551,6 +564,30 @@ mod tests {
         assert!(!plain.iter().any(|n| n == "siblings"), "a normal chat must not see it");
         assert!(sub.iter().any(|n| n == "siblings"));
         assert_eq!(sub.len(), plain.len() + 2, "a sub gains exactly those two tools");
+    }
+
+    /// A Gemini chat's permission cards come from the ACP shim, so the model must
+    /// not be offered the tool that raises one itself (finding B6): `CC_NO_APPROVAL_TOOL`
+    /// unlists exactly `approval_prompt`, and a call that names it anyway is refused.
+    #[test]
+    fn no_approval_tool_unlists_only_approval_prompt_and_refuses_a_call_to_it() {
+        let names = |no_approval: bool| -> Vec<String> {
+            tool_list_response(&json!(1), false, false, false, false, no_approval)["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|t| t["name"].as_str().map(str::to_string))
+                .collect()
+        };
+        let (plain, trimmed) = (names(false), names(true));
+        assert!(plain.iter().any(|n| n == "approval_prompt"), "every other chat keeps it");
+        assert!(!trimmed.iter().any(|n| n == "approval_prompt"));
+        assert!(trimmed.iter().any(|n| n == "ask_user_question"), "the ask card stays");
+        assert_eq!(trimmed.len() + 1, plain.len(), "nothing else is dropped");
+
+        assert!(call_refused("approval_prompt", true));
+        assert!(!call_refused("approval_prompt", false), "Claude's own chats still call it");
+        assert!(!call_refused("ask_user_question", true));
     }
 
     #[test]

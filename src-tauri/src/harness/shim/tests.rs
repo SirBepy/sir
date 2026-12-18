@@ -91,6 +91,10 @@ impl Rig {
                 cmd
             }),
             timeouts: Timeouts { setup: Duration::from_secs(10), cancel: Duration::from_secs(5) },
+            // No daemon: a test that needs one overrides these.
+            daemon_port: Arc::new(|| None),
+            cc_session_id: Some("cc-chat".into()),
+            own_env: Vec::new(),
         }
     }
 
@@ -101,10 +105,14 @@ impl Rig {
     }
 
     async fn run_bytes(&self, args: ShimArgs, steps: Value, stdin: Vec<u8>) -> (i32, Vec<Value>) {
+        self.run_env(args, self.env(steps), stdin).await
+    }
+
+    async fn run_env(&self, args: ShimArgs, env: ShimEnv, stdin: Vec<u8>) -> (i32, Vec<Value>) {
         let buf = Buf(Arc::new(Mutex::new(Vec::new())));
         let code = tokio::time::timeout(
             Duration::from_secs(40),
-            run(args, self.env(steps), tokio::io::BufReader::new(&stdin[..]), Out::new(Box::new(buf.clone()))),
+            run(args, env, tokio::io::BufReader::new(&stdin[..]), Out::new(Box::new(buf.clone()))),
         )
         .await
         .expect("the shim hung");
@@ -135,18 +143,35 @@ fn config_options() -> Value {
          "options": [{"value": "m-a", "name": "A"}, {"value": "m-b", "name": "B"}]},
         {"id": "thought_level", "name": "Thought", "category": "thought_level", "currentValue": "high",
          "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+        mode_option("accept-edits"),
     ])
+}
+
+fn mode_option(current: &str) -> Value {
+    json!({"id": "mode", "name": "Mode", "category": "mode", "currentValue": current,
+           "options": [{"value": "default", "name": "Default"}, {"value": "accept-edits", "name": "Accept edits"}]})
 }
 
 fn init_steps() -> Vec<Value> {
     vec![json!({"expect": "initialize", "reply": {"protocolVersion": 1}})]
 }
 
-fn set_steps() -> Vec<Value> {
+/// What the shim does after every open: set `default`, then read it back.
+fn mode_steps(read_back: &str) -> Vec<Value> {
     vec![
+        json!({"expect": "session/set_mode", "expect_params": {"sessionId": "agy-1", "modeId": "default"}, "reply": {}}),
+        json!({"expect": "session/set_config_option", "expect_params": {"sessionId": "agy-1", "configId": "mode", "value": "default"},
+               "reply": {"configOptions": [mode_option(read_back)]}}),
+    ]
+}
+
+fn set_steps() -> Vec<Value> {
+    let mut s = mode_steps("default");
+    s.extend([
         json!({"expect": "session/set_config_option", "expect_params": {"configId": "model", "value": "m-b"}, "reply": {"configOptions": []}}),
         json!({"expect": "session/set_config_option", "expect_params": {"configId": "thought_level", "value": "low"}, "reply": {"configOptions": []}}),
-    ]
+    ]);
+    s
 }
 
 fn new_steps(cwd: &str) -> Vec<Value> {
@@ -490,6 +515,7 @@ async fn an_unknown_model_keeps_the_default_and_the_default_sentinel_is_never_se
     // No set_config_option steps: the fake answers a stray one -32601.
     let mut steps = init_steps();
     steps.push(json!({"expect": "session/new", "reply": {"sessionId": "agy-1", "configOptions": config_options()}}));
+    steps.extend(mode_steps("default"));
     steps.push(prompt_step("hi", vec![chunk("ok")], end_turn()));
     let args = ShimArgs { model: Some("nope".into()), effort: Some("default".into()), ..new_args() };
     let (code, lines) = rig.run(args, json!(steps), &[&user("hi")]).await;
@@ -608,6 +634,9 @@ fn only_a_first_argument_starts_the_shim() {
 
 #[path = "tool_tests.rs"]
 mod tool_tests;
+
+#[path = "permission_tests.rs"]
+mod permission_tests;
 
 #[allow(dead_code)]
 fn _unused(_: &Path) {}

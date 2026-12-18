@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 pub(crate) mod close;
 mod exit;
 mod last_action;
-mod turn_boundary;
+pub(crate) mod turn_boundary;
 use close::finalize_close;
 use exit::run_pump_exit;
 use turn_boundary::{interrupt_ack, TurnAction, TurnBoundary};

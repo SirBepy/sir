@@ -35,7 +35,19 @@ pub use super::tool_schemas_workflow::{
 ///
 /// `subchat_sub` gates `finish_subchat` the same way: it is advertised only to
 /// a hidden sub (`CC_SUBCHAT`), because it ends the chat that calls it.
-pub fn tool_list_response(id: &Value, is_jarvis: bool, browser: bool, browser_script: bool, subchat_sub: bool) -> Value {
+///
+/// `no_approval_tool` (`CC_NO_APPROVAL_TOOL`) drops `approval_prompt` for a chat
+/// whose permission cards come from the ACP shim instead: the tool exists only
+/// as Claude's `--permission-prompt-tool`, and listing it there would let a
+/// Gemini model raise a fake permission card of its own (finding B6).
+pub fn tool_list_response(
+    id: &Value,
+    is_jarvis: bool,
+    browser: bool,
+    browser_script: bool,
+    subchat_sub: bool,
+    no_approval_tool: bool,
+) -> Value {
     let mut tools = super::tool_schemas_core::core_schemas();
     tools.extend(super::tool_schemas_coordination::coordination_schemas());
     tools.extend(super::tool_schemas_workflow::workflow_schemas());
@@ -59,6 +71,9 @@ pub fn tool_list_response(id: &Value, is_jarvis: bool, browser: bool, browser_sc
     }
     if subchat_sub {
         tools.extend(super::tool_schemas_subchat::subchat_schemas());
+    }
+    if no_approval_tool {
+        tools.retain(|t| t["name"] != TOOL_APPROVAL);
     }
 
     json!({
