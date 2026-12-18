@@ -107,7 +107,9 @@ describe("a note and a draft of the same turn are one card", () => {
 
   it("joins whichever was written first", () => {
     const c = chat().draft("dr1", 4).note("answer", 4).done();
-    expect(c.topics().feed).toHaveLength(1);
+    const { feed } = c.topics();
+    expect(feed).toHaveLength(1);
+    expect(feed[0].head.kind, "the newer note never displaces the waiting draft").toBe("draft");
   });
 
   it("joins a report and a plain note too, not only an answer", () => {
