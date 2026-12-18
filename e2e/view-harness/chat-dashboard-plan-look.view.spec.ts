@@ -22,7 +22,7 @@ test.describe("Plan card look / desktop", () => {
           overflowY: getComputedStyle(list).overflowY, header: c.querySelectorAll(".pf-top, .pf-tabs, .pf-tab, .pf-qhd").length,
         };
       });
-      expect(m.height, `${name}: 9 lines + 8px`).toBe(296);
+      expect(m.height, `${name}: 9 full lines (the last one ends at 320) + the 4px lead-in`).toBe(324);
       expect(m.top, `${name}: the list starts under the card's padding, no header band`).toBe(7);
       expect(m.scrollbar, `${name}: no scrollbar width`).toBe(0);
       expect(m.sbWidth).toBe("none");
@@ -212,7 +212,7 @@ test.describe("Plan card look / phone, real touch", () => {
     for (const name of ["many", "empty"]) {
       const card = await openPlan(page, "phone", planFixture(name));
       const m = await read(card, (c) => { const l = c.querySelector<HTMLElement>(".pf-list")!; return { h: l.getBoundingClientRect().height, sb: l.offsetWidth - l.clientWidth, x: l.scrollWidth - l.clientWidth }; });
-      expect(m).toEqual({ h: 296, sb: 0, x: 0 });
+      expect(m).toEqual({ h: 324, sb: 0, x: 0 });
     }
   });
 });

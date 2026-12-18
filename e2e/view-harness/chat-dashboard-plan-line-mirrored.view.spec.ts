@@ -64,3 +64,5 @@ test.describe("chat dashboard / Plan card of a mirrored main chat", () => {
     await expect.poll(() => page.locator("#session-pane .cdash-plan .pf-feat").count()).toBeGreaterThan(1);
   });
 });
+
+// Reviewed 2026-12-18 (a Plan card line opens its sub as a float window or one box under the line, Settings > Chat defaults > Open a sub as; the list is 324px): what this spec asserts is unchanged; run alone after the change, passing.

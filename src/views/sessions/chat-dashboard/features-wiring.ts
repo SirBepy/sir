@@ -13,6 +13,7 @@ import { reopenQuestionCard } from "../question-reopen";
 import { openDoneHistoryModal } from "./done-history-modal";
 import { mergedSubs, subReachable } from "./feed-reply";
 import type { FeaturesDeps } from "./features-card";
+import type { OpenSubAs } from "./chat-view-pref";
 
 export interface FeaturesWindow {
   pane: HTMLElement;
@@ -21,6 +22,14 @@ export interface FeaturesWindow {
   drawn(): void;
   /** The last derive's input: the history modal derives its lines from it with every day read. */
   input(): DashboardInput | null;
+  /** How a Plan card line opens its sub (Settings > Chat defaults > Open a sub as). */
+  openAs(): OpenSubAs;
+  /** The dashboard's overlay a window opens in. */
+  stage(): HTMLElement | null;
+  /** A phone: a window is the one bottom sheet. */
+  sheet(): boolean;
+  /** Draws the preview frames inside `root`, which may be outside the dashboard (the sheet). */
+  mount(root: HTMLElement): void;
 }
 
 export function featuresDeps(w: FeaturesWindow): FeaturesDeps {
@@ -68,5 +77,9 @@ export function featuresDeps(w: FeaturesWindow): FeaturesDeps {
     answer: (chatId, cardId) => void reopenQuestionCard(chatId, cardId),
     correct,
     openHistory,
+    openAs: w.openAs,
+    stage: w.stage,
+    sheet: w.sheet,
+    mount: w.mount,
   };
 }

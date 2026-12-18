@@ -125,13 +125,19 @@ export interface MountOptions {
    *  before it drives the transcript, so a spec opts into the dashboard by name.
    *  A spec whose own `get_settings` already sets `chatView` keeps it. */
   chatView?: "dashboard" | "messages";
+  /** How a Plan card line opens its sub (Settings > Chat defaults > Open a sub as). Default "line": the app
+   *  itself defaults to a window, but every dashboard spec written before the setting drives the box under
+   *  the line, so a spec opts into windows by name. A `get_settings` that already sets `openSubAs` keeps it. */
+  openSubAs?: "window" | "line";
 }
 
 /** Stamps the chat view onto the mocked settings, unless they already carry one. */
-function withChatView(map: InvokeMap, view: "dashboard" | "messages"): InvokeMap {
+function withChatView(map: InvokeMap, view: "dashboard" | "messages", openSubAs: "window" | "line"): InvokeMap {
   const s = map.get_settings;
-  if (!s || typeof s !== "object" || Array.isArray(s) || "chatView" in s) return map;
-  return { ...map, get_settings: { ...(s as Record<string, unknown>), chatView: view } };
+  if (!s || typeof s !== "object" || Array.isArray(s)) return map;
+  const has = s as Record<string, unknown>;
+  const next = { ...has, ...("chatView" in has ? {} : { chatView: view }), ...("openSubAs" in has ? {} : { openSubAs }) };
+  return { ...map, get_settings: next };
 }
 
 /**
@@ -140,7 +146,7 @@ function withChatView(map: InvokeMap, view: "dashboard" | "messages"): InvokeMap
  */
 export async function mountView(page: Page, opts: MountOptions = {}): Promise<void> {
   const entry: Entry = opts.entry ?? "index";
-  const invokeMap: InvokeMap = withChatView({ ...BOOT_SEED[entry], ...(opts.invoke ?? {}) }, opts.chatView ?? "messages");
+  const invokeMap: InvokeMap = withChatView({ ...BOOT_SEED[entry], ...(opts.invoke ?? {}) }, opts.chatView ?? "messages", opts.openSubAs ?? "line");
 
   await page.addInitScript(installMockTauri, { invokeMap });
 

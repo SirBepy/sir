@@ -75,3 +75,5 @@ test("turning the brain switch on saves brainEnabled", async ({ page }) => {
 });
 
 // Checked 2026-12-15: the Chat defaults review switch tooltip gained a sentence; nothing here asserts its text.
+
+// Reviewed 2026-12-18 (a Plan card line opens its sub as a float window or one box under the line, Settings > Chat defaults > Open a sub as; the list is 324px): what this spec asserts is unchanged; run alone after the change, passing.

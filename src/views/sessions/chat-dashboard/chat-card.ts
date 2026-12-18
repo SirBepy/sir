@@ -12,7 +12,7 @@ import type { ChatEvent, Instance, PreviewMeta } from "../../../types/ipc.genera
 import type { FeatureChat } from "../../../shared/chat/dashboard/features-model";
 import { questionSlides, type ChatQuestion, type QuestionCardSlide } from "../../../shared/chat/dashboard/chat-questions-model";
 import { onCorrection, withCorrections } from "../../../shared/chat/dashboard/sent-corrections";
-import { bodyHtml, footHtml, hasNoSteps, headerHtml, questionActHtml, takesComposer, type CardView, type ChatCardData, type PlanStepText, type SubImage } from "./chat-card-html";
+import { bodyHtml, countOf, footHtml, hasNoSteps, headerHtml, questionActHtml, takesComposer, type CardView, type ChatCardData, type PlanStepText, type SubImage } from "./chat-card-html";
 import { frontIndex, middleSlide, stepTrack, wireDrag } from "./chat-card-track";
 import { CardTranscript } from "./chat-card-transcript";
 import { openRowsPopup, viewRowsHtml } from "./features-popup";
@@ -105,7 +105,33 @@ export class ChatCard {
   private disposed = false;
   private readonly unlisten = onCorrection((chatId) => this.redraw(chatId));
 
-  constructor(private readonly deps: ChatCardDeps) {}
+  /** `header: false` is a card whose frame draws its own bar (the movable window's tabs, the phone's sheet): the
+   *  card holds only the body and the foot, and the view is chosen through `pickView`. */
+  constructor(private readonly deps: ChatCardDeps, private readonly opts: { header: boolean; onDrawn?: () => void } = { header: true }) {}
+
+  /** The view the card shows now. */
+  get currentView(): CardView {
+    return this.view;
+  }
+
+  /** The chat the card shows, or null before the first `show`. */
+  get chatId(): string | null {
+    return this.chat?.id ?? null;
+  }
+
+  /** How many things a view holds for the shown chat, null while that is not known (see `countOf`). */
+  viewCount(view: CardView): number | null {
+    return this.chat ? countOf(view, this.data(this.chat)) : null;
+  }
+
+  /** Joe's pick of a view, from the dropdown or a tab: kept from chat to chat, and held while this chat stays shown. */
+  pickView(view: CardView): void {
+    keptView = view;
+    this.held = this.chat ? { id: this.chat.id, view } : null;
+    if (this.chat && view === "steps") stepsPicked.add(this.chat.id);
+    else if (this.chat) stepsPicked.delete(this.chat.id);
+    this.draw();
+  }
 
   /** Draws `chat` into the card's `.pf-card-in`. */
   show(root: HTMLElement, chat: FeatureChat): void {
@@ -254,14 +280,14 @@ export class ChatCard {
     const head = root?.querySelector<HTMLElement>(".pf-hd");
     const box = root?.querySelector<HTMLElement>(".pf-in");
     const foot = root?.querySelector<HTMLElement>(".pf-foot");
-    if (!chat || !head || !box || !foot || this.disposed) return;
+    if (!chat || (this.opts.header && !head) || !box || !foot || this.disposed) return;
     const data = this.data(chat);
     const view = this.viewOf(chat, data);
     this.view = view;
     const focus = this.focusMark(root!);
 
-    const headNow = headerHtml(chat, view);
-    if (headNow !== this.html.head) {
+    const headNow = this.opts.header ? headerHtml(chat, view) : "";
+    if (head && headNow !== this.html.head) {
       this.popup?.handle.close();
       head.innerHTML = headNow;
       this.html.head = headNow;
@@ -317,6 +343,8 @@ export class ChatCard {
     this.hydrateImages();
     this.reopenPopup(view, data);
     focus?.();
+    // A read that finished changes a tab's count; the frame around a header-less card shows the tabs.
+    this.opts.onDrawn?.();
   }
 
   /** The scroll offsets inside the body, by position: a redraw of the same view keeps them. */
@@ -506,11 +534,7 @@ export class ChatCard {
       still: scroll >= 0,
       scroll,
       pick: (key) => {
-        keptView = key as CardView;
-        this.held = this.chat ? { id: this.chat.id, view: keptView } : null;
-        if (this.chat && keptView === "steps") stepsPicked.add(this.chat.id);
-        else if (this.chat) stepsPicked.delete(this.chat.id);
-        this.draw();
+        this.pickView(key as CardView);
         this.root?.querySelector<HTMLElement>(".pf-dd-view")?.focus({ preventScroll: true });
       },
       onClose: () => {

@@ -51,6 +51,19 @@ export function dashboardLayout(
   return readChatView(settings) === "dashboard" ? "desktop" : null;
 }
 
+/** How a line of the Plan card opens its sub (Settings > Chat defaults > Open a sub as): a window Joe can move
+ *  (docs/design/open-sub-under-row.html, E) or one box under the line (F). A phone always gets E's one bottom
+ *  sheet or F's box in the list, by the same choice. Lives in settings.json's extra map, so it needs no Rust field. */
+export const OPEN_SUB_KEY = "openSubAs";
+
+export type OpenSubAs = "window" | "line";
+
+/** Window unless the setting says line: an absent key (a settings.json from before the row existed) or an
+ *  unknown value is the default. */
+export function readOpenSubAs(settings: Record<string, unknown>): OpenSubAs {
+  return settings[OPEN_SUB_KEY] === "line" ? "line" : "window";
+}
+
 /** Joe's per-section choices (Settings > Chat defaults), zone id -> shown. Only
  *  what he changed is stored; a section he has not touched follows
  *  SECTION_DEFAULTS in dashboard-model.ts. Lives in settings.json's extra map. */

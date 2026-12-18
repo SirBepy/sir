@@ -160,7 +160,8 @@ test.describe("chat dashboard / Plan line with many subs", () => {
     // Every chat of the line, in the trail's order.
     await expect(pop.locator(".pf-pop-row")).toHaveCount(20);
     await expect(pop.locator(".pf-pop-n").first()).toHaveText("pc-1900 chat 0");
-    const dd = plan(page).locator(".pf-dd-chat");
+    // The +N is its own toggle now (the box under the line has no chat dropdown): the list hangs under it.
+    const dd = fold;
     // The line's ids unfold under its name after the list opened: the list must end up clear of its button.
     await expect.poll(async () => {
       const [b, p] = [(await dd.boundingBox())!, (await pop.boundingBox())!];
@@ -183,7 +184,7 @@ test.describe("chat dashboard / Plan line with many subs", () => {
     await pop.locator(".pf-pop-row").nth(0).click();
     await expect(pop).toHaveCount(0);
     // The first of the list is the oldest finished chat, inside the +N, which says it holds the shown one.
-    await expect(dd).toHaveAttribute("data-st", "done");
+    await expect(plan(page).locator(".pf-feat > .pf-card:not(.is-ghost) .pf-hd-t")).toHaveAttribute("data-st", "done");
     await expect(fold).toHaveClass(/is-sel/);
   });
 
@@ -225,7 +226,7 @@ test.describe("chat dashboard / Plan line with many subs", () => {
       await page.keyboard.press("Escape");
       await expect(page.locator(".pf-pop")).toHaveCount(0, { timeout: 250 });
     }).toPass();
-    await expect(plan(page).locator(".pf-dd-chat")).toBeFocused();
+    await expect(line(page).locator(".pf-fold")).toBeFocused();
   });
 
   test("hovering a +N names what is inside it", async ({ page }) => {

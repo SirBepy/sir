@@ -62,11 +62,11 @@ import { showsSubs } from "../main-chat";
 import { collectSubItems } from "./subs-source";
 import { fetchSubCards } from "../../../shared/chat/subchat-cards";
 import type { SubCardItem } from "../../../shared/chat/dashboard/subs-model";
-import { CHAT_VIEW_CHANGED, dashboardLayout, readSections, type DashLayout } from "./chat-view-pref";
+import { CHAT_VIEW_CHANGED, dashboardLayout, readOpenSubAs, readSections, type DashLayout } from "./chat-view-pref";
 import { PHONE_VIEW, PhonePages } from "./phone-pages";
 import { waitsOnJoe } from "../../../shared/chat/dashboard/phone-counts";
 import { onSubchatsChange } from "../permission-modal/gating";
-import { onMobileViewportChange } from "../../../shared/mobile-viewport";
+import { isMobileViewport, onMobileViewportChange } from "../../../shared/mobile-viewport";
 import { PreviewTiles } from "./preview-tiles";
 import { AttachmentImages } from "./attachment-images";
 import { ATTACHMENT_SETTLED_EVENT } from "../../../shared/chat/attachment-hydrator";
@@ -106,6 +106,8 @@ export class ChatDashboard {
   readonly el: HTMLElement;
   private readonly stripEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
+  /** The overlay Plan card windows open in: over the body, inside the dashboard's own box. */
+  private readonly stageEl: HTMLElement;
   private readonly leftEl: HTMLElement;
   private readonly rightEl: HTMLElement;
   private readonly zoneEls = new Map<ZoneId, { el: HTMLElement; html: string }>();
@@ -224,6 +226,11 @@ export class ChatDashboard {
     this.el.innerHTML = `<div class="cdash-strip" hidden></div><div class="cdash-body"><div class="cdash-grid"><div class="cdash-col cdash-left"></div><div class="cdash-col cdash-right"></div></div></div>`;
     this.stripEl = this.el.querySelector(".cdash-strip")!;
     this.bodyEl = this.el.querySelector(".cdash-body")!;
+    // The overlay a Plan card line's window opens in (open-sub-windows.ts); it follows the lines as the body scrolls.
+    this.stageEl = document.createElement("div");
+    this.stageEl.className = "cdash-fwstage";
+    this.el.appendChild(this.stageEl);
+    this.bodyEl.addEventListener("scroll", () => this.features.reposition(), { passive: true });
     this.leftEl = this.el.querySelector(".cdash-left")!;
     this.rightEl = this.el.querySelector(".cdash-right")!;
     this.bar = pane.querySelector<HTMLElement>(".session-thinking");
@@ -284,6 +291,10 @@ export class ChatDashboard {
       previews: () => this.previews.list,
       drawn: () => this.previews.mount(this.el),
       input: () => this.lastInput,
+      openAs: () => readOpenSubAs(getSettings()),
+      stage: () => this.stageEl,
+      sheet: () => this.layout === "pages" || isMobileViewport(),
+      mount: (root) => this.previews.mount(root),
     });
     this.features = new FeaturesCard(this.featureDeps);
     this.doneHistory = new DoneHistory({ sessionId: () => renderer.sessionId ?? null, changed: () => this.schedule() });

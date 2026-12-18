@@ -72,7 +72,7 @@ const act = (c, sel) => {
   c.act(el.dataset.act, el);
 };
 const openLine = (c) => act(c, ".pf-list .pf-row");
-const shownChat = () => q(".pf-hd .pf-dd-chat").getAttribute("aria-label").replace("Chat: ", "");
+const shownChat = () => q(".pf-card:not(.is-ghost) .pf-hd .pf-hd-t .pf-dd-n").textContent;
 const composer = () => q(".pf-foot [data-composer-for]");
 const pickView = (c, view) => {
   act(c, ".pf-dd-view");
@@ -88,16 +88,17 @@ describe("opening a line", () => {
       ...sources([item("a", "pc-1 build", "working", 1), item("b", "pc-1 review", "asking", 2)], "pc-1"),
       ...sources([item("x", "pc-2 build", "working", 3)], "pc-2"),
     ]));
-    expect(q(".pf-card").classList.contains("is-open")).toBe(false);
+    expect(q(".pf-card")).toBeNull();
     openLine(c);
     expect(q(".pf-card").classList.contains("is-open")).toBe(true);
+    expect(q(".pf-feat.is-open > .pf-card")).not.toBeNull();
     expect(shownChat()).toBe("pc-1 review");
     act(c, '.pf-feat[data-feat="todo:pc-2"] .pf-row');
     expect(document.querySelectorAll(".pf-feat.is-open")).toHaveLength(1);
     expect(shownChat()).toBe("pc-2 build");
     act(c, '.pf-feat[data-feat="todo:pc-2"] .pf-row');
     expect(document.querySelectorAll(".pf-feat.is-open")).toHaveLength(0);
-    expect(q(".pf-card").classList.contains("is-open")).toBe(false);
+    expect(q(".pf-card")?.classList.contains("is-open") ?? false).toBe(false);
   });
 
   it("opens the chat whose trail icon was clicked", () => {
@@ -515,10 +516,10 @@ describe("a +N on a line with many chats", () => {
     const section = mount();
     const c = card();
     c.update(section, crowd());
-    act(c, ".pf-dd-chat, .pf-fold");
-    act(c, ".pf-dd-chat");
+    act(c, ".pf-fold");
+    act(c, ".pf-fold");
     expect(document.querySelectorAll(".pf-pop")).toHaveLength(0);
-    act(c, ".pf-dd-chat");
+    act(c, ".pf-fold");
     expect(document.querySelectorAll(".pf-pop")).toHaveLength(1);
     c.detach();
     expect(document.querySelectorAll(".pf-pop")).toHaveLength(0);

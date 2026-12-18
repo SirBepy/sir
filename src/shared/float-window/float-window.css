@@ -80,6 +80,7 @@
 .fw-t > i { flex: none; font-size: 15px; color: var(--color-text-muted); }
 .fw-t[data-st="working"] > i { color: var(--st-working); }
 .fw-t[data-st="done"] > i { color: var(--st-done); }
+.fw-t[data-st="asking"] > i { color: var(--st-question); }
 .fw-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .fw-x {

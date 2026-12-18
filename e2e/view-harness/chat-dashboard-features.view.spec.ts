@@ -105,7 +105,8 @@ async function openMain(page: Page, extra: Record<string, unknown> = {}, width =
 
 const plan = (page: Page) => page.locator("#session-pane .cdash-plan");
 const feat = (page: Page, key: string) => plan(page).locator(`.pf-feat[data-feat="${key}"]`);
-const card = (page: Page) => plan(page).locator(".pf-card");
+// The box exists only while a line is open; a ghost copy of it folds shut in the line it left.
+const card = (page: Page) => plan(page).locator(".pf-card:not(.is-ghost)");
 const pickView = async (page: Page, view: string): Promise<void> => {
   await card(page).locator(".pf-dd-view").click();
   await page.locator(`.pf-pop:not(.is-out) .pf-pop-row[data-key="${view}"]`).click();
@@ -130,8 +131,7 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     await expect(feat(page, "todo:pc-1804").locator(".pf-rmain")).toHaveText("Build lanes");
     await expect(plan(page).locator(".pf-row a, .pf-row .pf-tk")).toHaveCount(0);
     // Nothing open: no chat card.
-    await expect(card(page)).not.toHaveClass(/is-open/);
-    await expect.poll(() => card(page).evaluate((e) => e.getBoundingClientRect().height)).toBe(0);
+    await expect(card(page)).toHaveCount(0);
     await capture(plan(page), "merged-plan-doing");
   });
 
@@ -168,7 +168,7 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     const settled = () => menu.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)).then(() => {}));
     await feat(page, "ticket:sc-56709").locator(".pf-title").click({ button: "right" });
     await expect(menu).toContainText("Shortcut sc-56709");
-    await expect(card(page)).not.toHaveClass(/is-open/);
+    await expect(card(page)).toHaveCount(0);
     await settled();
     await capture(page.locator("#session-pane"), "merged-plan-menu-ticket");
     await page.keyboard.press("Escape");
@@ -245,25 +245,28 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     await openMain(page);
     await feat(page, "todo:pc-1804").locator(".pf-title").click();
     await expect(card(page)).toHaveClass(/is-open/);
-    await expect(card(page).locator(".pf-dd-chat")).toHaveAttribute("aria-label", "Chat: pc-1804 fix lanes");
+    await expect(card(page).locator(".pf-hd-t .pf-dd-n")).toHaveText("pc-1804 fix lanes");
     // That chat has no steps, so the card opens on its messages.
     await expect(card(page).locator(".pf-dd-view")).toHaveText("Chat");
     // The band is a fixed height, so switching views never resizes the card.
     await expect.poll(() => card(page).locator(".pf-in").evaluate((e) => e.getBoundingClientRect().height)).toBe(236);
-    // Joined: the card is as wide as the Plan card.
+    // Under its line, inside the list: the box sits a few pixels in from the Plan card on both sides (the agreed F picture).
     const [p, c] = [(await plan(page).boundingBox())!, (await card(page).boundingBox())!];
-    expect(Math.abs(c.width - p.width)).toBeLessThanOrEqual(2);
-    // The dropdown's text starts where the line titles do.
+    expect(c.x).toBeGreaterThan(p.x);
+    expect(c.x + c.width).toBeLessThan(p.x + p.width);
+    expect(p.width - c.width).toBeLessThanOrEqual(24);
+    // The chat icon starts close to where the line titles do.
     const lefts = await plan(page).evaluate((e) => [
       e.querySelector(".pf-list .pf-title")!.getBoundingClientRect().left,
-      e.querySelector(".pf-dd-chat i")!.getBoundingClientRect().left,
+      e.querySelector(".pf-card:not(.is-ghost) .pf-hd-t i")!.getBoundingClientRect().left,
     ]);
-    expect(Math.abs(lefts[0]! - lefts[1]!)).toBeLessThanOrEqual(1);
+    // The box sits 8 px in from the card and its bar pads 10 px (the agreed F picture): the icon is 3 px in from the line titles.
+    expect(Math.abs(lefts[0]! - lefts[1]!)).toBeLessThanOrEqual(4);
     await feat(page, "ticket:sc-56709").locator(".pf-title").click();
     await expect(plan(page).locator(".pf-feat.is-open")).toHaveCount(1);
-    await expect(card(page).locator(".pf-dd-chat")).toHaveAttribute("aria-label", "Chat: sc-56709 invite modal");
+    await expect(card(page).locator(".pf-hd-t .pf-dd-n")).toHaveText("sc-56709 invite modal");
     await feat(page, "ticket:sc-56709").locator(".pf-title").click();
-    await expect(card(page)).not.toHaveClass(/is-open/);
+    await expect(card(page)).toHaveCount(0);
   });
 
   test("a trail icon picks the chat: its steps, read only, over its own message box", async ({ page }) => {

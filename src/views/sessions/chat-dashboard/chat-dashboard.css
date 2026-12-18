@@ -8,11 +8,21 @@
 }
 
 .cdash {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
+/* The overlay a Plan card line's window opens in (open-sub-windows.ts): the dashboard's own box, taking no clicks
+   itself, so the windows are the only thing in it that can be pressed. */
+.cdash-fwstage {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+.cdash-fwstage > .fw { pointer-events: auto; }
 
 /* ---- Joe's message strip, under the chat title ---- */
 .cdash-strip {

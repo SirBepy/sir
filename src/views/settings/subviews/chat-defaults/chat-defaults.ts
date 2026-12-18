@@ -7,7 +7,7 @@ import {
 } from "../../../../shared/effort-presets";
 import { settingsData } from "../../../sessions/new-session-cache";
 import { settingsHeader, toggleRow } from "../../ui";
-import { CHAT_VIEW_CHANGED, SECTIONS_KEY, readChatView, readSections, saveChatView, type ChatView } from "../../../sessions/chat-dashboard/chat-view-pref";
+import { CHAT_VIEW_CHANGED, OPEN_SUB_KEY, SECTIONS_KEY, readChatView, readOpenSubAs, readSections, saveChatView, type ChatView, type OpenSubAs } from "../../../sessions/chat-dashboard/chat-view-pref";
 import type { AutoCompact } from "../../../../shared/auto-compact";
 import { SECTION_DEFAULTS, sectionOn } from "../../../../shared/chat/dashboard/dashboard-model";
 import { kToTokens, readAutoCompact, tokensToK, withAutoCompact } from "../../../../shared/auto-compact";
@@ -50,7 +50,7 @@ export const BRAIN_VAULT_SYNC_KEY = "brainVaultSync";
 /** Settings key of the session-review switch; the daemon reads the same key (`daemon::brain::review::SETTING_KEY`). Off until set. */
 export const BRAIN_REVIEW_KEY = "brainReview";
 
-function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, detail: ChatDetailView, brain: boolean, brainSync: boolean, brainReview: boolean) {
+function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, detail: ChatDetailView, brain: boolean, brainSync: boolean, brainReview: boolean, openSubAs: OpenSubAs) {
   return html`
     <div class="view view-settings-chat-defaults">
       ${settingsHeader("Chat defaults")}
@@ -95,6 +95,14 @@ function template(models: string[], def: { model: string; effort: string }, chip
                 </cc-select>
               </div>
               <p class="cd-hint">Detailed shows what Claude types and hides the message cards it already said. Normal shows the cards only, as your phone always does.</p>
+              <div class="kit-row">
+                <span class="kit-row-label">Open a sub as</span>
+                <cc-select id="chatDefaultsOpenSubAs">
+                  <option value="window" ?selected=${openSubAs === "window"}>Window</option>
+                  <option value="line" ?selected=${openSubAs === "line"}>Under its line</option>
+                </cc-select>
+              </div>
+              <p class="cd-hint">Window opens a sub from the Plan card in a window you can move (a flick snaps it to a free spot, a slow drag leaves it where you let go), and several can be open. Under its line opens one box straight under the line you clicked. A phone always uses one sheet from the bottom.</p>
               ${DASHBOARD_SECTIONS.map((sec) => toggleRow({
                 label: `Dashboard: ${sec.label}`,
                 inputId: `chatDefaultsSection-${sec.id}`,
@@ -192,7 +200,7 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
   if (!models.includes(def.model)) models = [...models, def.model];
 
   // Default on: an absent key resolves to true.
-  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readChatDetail(getSettings()), getSettings()[BRAIN_KEY] === true, getSettings()[BRAIN_VAULT_SYNC_KEY] === true, getSettings()[BRAIN_REVIEW_KEY] === true), root);
+  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readChatDetail(getSettings()), getSettings()[BRAIN_KEY] === true, getSettings()[BRAIN_VAULT_SYNC_KEY] === true, getSettings()[BRAIN_REVIEW_KEY] === true, readOpenSubAs(getSettings())), root);
 
   for (const id of Object.keys(SECTION_DEFAULTS)) {
     root.querySelector<HTMLInputElement>(`#chatDefaultsSection-${id}`)?.addEventListener("change", (e) => {
@@ -207,6 +215,14 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
     const value: ChatView = (e.currentTarget as HTMLElement & { value: string }).value === "messages" ? "messages" : "dashboard";
     void saveChatView(value)
       .catch((err) => console.error("[chat-defaults] saving the chat view failed", err));
+  });
+
+  root.querySelector<HTMLElement & { value: string }>("#chatDefaultsOpenSubAs")?.addEventListener("change", (e) => {
+    const value: OpenSubAs = (e.currentTarget as HTMLElement & { value: string }).value === "line" ? "line" : "window";
+    // The same event as a section switch: an open dashboard redraws and follows the new way at once.
+    void updateSettings((fresh) => ({ ...fresh, [OPEN_SUB_KEY]: value }))
+      .then(() => document.dispatchEvent(new CustomEvent(CHAT_VIEW_CHANGED)))
+      .catch((err) => console.error("[chat-defaults] saving how a sub opens failed", err));
   });
 
   root.querySelector<HTMLElement & { value: string }>("#chatDefaultsChatDetail")?.addEventListener("change", (e) => {

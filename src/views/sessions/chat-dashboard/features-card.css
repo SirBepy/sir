@@ -16,6 +16,10 @@
 
 /* Full bleed in the Plan card, so the chat card below meets its edges. */
 .pf-host {
+  /* The list's height, and the box under a line (F): the list grows by the box's height while one is open, so the
+     card is 338px shut and 660px open (the box is 322px, whatever its sub is doing). */
+  --pf-h9: 324px;
+  --pf-box: 322px;
   display: flex;
   flex-direction: column;
   margin: 0 -12px -10px;
@@ -31,16 +35,22 @@
   display: flex;
   flex-direction: column;
   margin: 0 6px 6px;
-  /* Always nine lines high (calc(9 * 32px + 8px)): the empty list keeps it, a long one scrolls inside it. The
-     scrollbar is hidden on purpose (Joe, 2026-12-17: it hides by itself; src/styles/scrollbar.css owns that);
-     the fade below is the only cue that more waits. */
-  height: calc(9 * 32px + 8px);
+  /* Always nine full lines high, 324px (9 * 32px, two 14px gaps above the section lines that follow the first, and
+     the 8px the list pads; docs/design/open-sub-under-row.html `--h9`, Joe 2026-12-18): the empty list keeps it, a
+     long one scrolls inside it. The scrollbar is hidden on purpose (Joe, 2026-12-17: it hides by itself;
+     src/styles/scrollbar.css owns that); the fade below is the only cue that more waits. */
+  height: var(--pf-h9);
   padding-top: 4px;
   box-sizing: border-box;
   overflow: hidden auto;
   /* Only the vertical chain stops here: a sideways swipe that starts on the list still turns the phone's page. */
   overscroll-behavior-x: auto;
   overscroll-behavior-y: contain;
+}
+.pf-list { transition: height var(--motion-slow) var(--motion-ease); }
+.pf-host.is-boxed .pf-list { height: calc(var(--pf-h9) + var(--pf-box)); }
+@media (prefers-reduced-motion: reduce) {
+  .pf-list { transition: none; }
 }
 .pf-list.is-over { mask-image: linear-gradient(#000 calc(100% - 18px), transparent); }
 /* A section line: sticky under the card's top edge, its word 11px caps in the accent mix, a hairline UNDER the
@@ -150,6 +160,9 @@
   .pf-row { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 }
 .pf-feat.is-open > .pf-row { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+/* With the box under it (F) the line and its box are one shape: the tint covers both. */
+.pf-host.is-boxed .pf-feat.is-open { border-radius: 8px; background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.pf-host.is-boxed .pf-feat.is-open > .pf-row { background: none; }
 .pf-row:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
@@ -387,7 +400,7 @@
 
 /* ---- The chat card ------------------------------------------------------------------------- */
 
-/* Joined under the lines: one shared hairline, same width. Opens and shuts through grid-template-rows. */
+/* The box under its line (F), inside the line itself: opens and shuts through grid-template-rows. */
 .pf-card {
   display: grid;
   grid-template-rows: 0fr;
@@ -434,10 +447,21 @@
 }
 .pf-dd i { flex: none; font-size: 15px; }
 .pf-dd .pf-dd-c { font-size: 10px; color: var(--color-text-muted); }
-.pf-dd-chat i:first-child { color: var(--color-text-muted); }
-.pf-dd-chat[data-st="asking"] i:first-child { color: var(--st-question); }
-.pf-dd-chat[data-st="working"] i:first-child { color: var(--st-working); }
-.pf-dd-chat[data-st="done"] i:first-child { color: var(--st-done); }
+/* The chat's icon and name in the box's bar: a title, not a control (the line's chat icons pick the chat). */
+.pf-hd-t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--color-text);
+}
+.pf-hd-t > i { flex: none; font-size: 15px; color: var(--color-text-muted); }
+.pf-hd-t[data-st="asking"] > i { color: var(--st-question); }
+.pf-hd-t[data-st="working"] > i { color: var(--st-working); }
+.pf-hd-t[data-st="done"] > i { color: var(--st-done); }
 .pf-dd-view {
   flex: none;
   margin-left: auto;
@@ -464,6 +488,26 @@
   height: 236px;
   min-width: 0;
 }
+/* One height in every state: the box under a line (F) is 322px and a window's box fills its frame, so the body
+   flexes between the bar and the foot (a message box in the foot is taller than the plain foot) and blank space is
+   the answer to a sub with less to show (Joe, 2026-12-18). */
+.pf-feat > .pf-card .pf-card-in {
+  display: flex;
+  flex-direction: column;
+  height: var(--pf-box);
+  box-sizing: border-box;
+}
+.pf-feat > .pf-card .pf-hd { flex: none; padding: 5px 4px 5px 10px; }
+.pf-feat > .pf-card .pf-box,
+.pf-win .pf-box { flex: 1; min-height: 0; }
+.pf-feat > .pf-card .pf-in,
+.pf-win .pf-in { height: 100%; }
+.pf-feat > .pf-card .pf-foot,
+.pf-win .pf-foot { flex: none; }
+.pf-feat > .pf-card .pf-foot { border-radius: 0 0 8px 8px; }
+.pf-feat > .pf-card.is-ghost { pointer-events: none; }
+.pf-win-host { display: flex; flex-direction: column; }
+.pf-win { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .pf-in.is-swap,
 .pf-foot.is-swap { animation: pf-swap var(--motion-base) var(--motion-ease); }
 @media (prefers-reduced-motion: reduce) {

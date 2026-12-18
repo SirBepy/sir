@@ -73,10 +73,12 @@ export function countOf(view: CardView, data: ChatCardData): number | null {
 
 export const isWaiting = (data: ChatCardData): boolean => !!data.questions?.some((q) => q.state === "open");
 
+/** The box's bar when the box sits under its line (F): the chat's icon and name, then the view dropdown. The name is
+ *  no control (Joe, 2026-12-18: one quiet bar); the line's chat icons and +N pick the chat. */
 export function headerHtml(c: FeatureChat, view: CardView): string {
   const info = CHAT_KIND_INFO[c.kind];
   const caret = `<i class="ph ph-caret-down pf-dd-c"></i>`;
-  return `<button type="button" class="pf-dd pf-dd-chat" data-act="pf-dd-chat" data-st="${c.state}" aria-haspopup="dialog" aria-expanded="false" aria-label="Chat: ${esc(c.name)}"${c.gone ? "" : chatMenuAttr(c.id)}><i class="ph ph-${info.icon}"></i><span class="pf-dd-n">${esc(c.name)}</span>${caret}</button>`
+  return `<span class="pf-hd-t" data-st="${c.state}"${c.gone ? "" : chatMenuAttr(c.id)}><i class="ph ph-${info.icon}"></i><span class="pf-dd-n">${esc(c.name)}</span></span>`
     + `<button type="button" class="pf-dd pf-dd-view" data-act="pf-dd-view" aria-haspopup="dialog" aria-expanded="false" aria-label="View: ${VIEW_INFO[view].name}"><i class="ph ${VIEW_INFO[view].icon}"></i><span class="pf-dd-n">${VIEW_INFO[view].name}</span>${caret}</button>`;
 }
 

@@ -1,8 +1,14 @@
 # Float window (`src/shared/float-window/`)
 
+Read before editing `src/shared/float-window/`, `open-sub-windows.ts` or how a Plan card line opens its sub.
+
 The reusable movable window of the agreed open-sub design (`docs/design/open-sub-under-row.html`, section E; the
 decisions with Joe's quoted words are in `docs/design/open-sub-under-row-decisions.md`, state pictures in
-`docs/design/open-sub-under-row/`). It is NOT wired into the Plan card yet: that is a later round.
+`docs/design/open-sub-under-row/`). The Plan card wires it as "Open a sub as: Window" (Settings > Chat defaults,
+default); `chat-dashboard/open-sub-windows.ts` is the glue (one `ChatCard` without its header per window, the bar is the
+component's), the dashboard hosts the stage (`.cdash-fwstage`, `pointer-events: none`, children `auto`), and the phone
+uses the sheet mode. How the Plan card chooses between this and the box under the line is in
+`docs/architecture/chat-dashboard.md` ("Opening a sub from the Plan card").
 
 ## Parts
 
