@@ -52,6 +52,7 @@ const CLASSES = {
   picks_review: ["P", "Joe's agree or overrule writes this machine's decisions log, which a peer must not speak into"],
   chat_quick_view: ["P", "reads this PC's PLAN.md, decisions log and memory folder, which a mirrored chat's host holds on its own disk"],
   dashboard_gallery_image: ["P", "an id naming a file is read only through the phone's own path; a peer reads a sub's image via sub_gallery_image"],
+  arm_draft_send: ["P", "arming a draft's send-after-check writes this machine's own armed mark, and the Send itself is per-machine (see send_message_draft)"],
   send_message_draft: ["P", "a draft Send posts as Joe with his own broker tokens, so a paired machine never does it for a chat it mirrors (the mirror shows Copy)"],
   rodge_drafts_list: [NO_ROW, "read with THIS machine's own rodge sign-in and names no chat, so there is nothing to forward; both machines read the one rodge source"],
   render_preview_doc: [NO_ROW, "renders html the page already holds, locally; the page itself came from get_preview on the host"],

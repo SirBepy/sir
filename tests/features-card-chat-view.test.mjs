@@ -241,11 +241,11 @@ describe("the Chat view", () => {
     expect(q(".pf-chatview > .pf-empty").textContent).toBe("No messages yet.");
   });
 
-  it("leaves a queued chat on Steps, and says its messages wait when Chat is picked", () => {
+  it("leaves a queued chat on Steps, and says its first message is kept on the PC when Chat is picked", () => {
     const { card } = open(item("a", "queued"));
     expect(view()).toBe("Steps");
     pick(card, "chat");
-    expect(q(".pf-in").textContent).toBe("Queued. Its messages show once it starts.");
+    expect(q(".pf-in").textContent).toContain("The first message is kept on the PC that runs this chat.");
   });
 
   it("marks its rows as another chat's, so the window's own click handlers skip them", async () => {

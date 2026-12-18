@@ -2,14 +2,43 @@
    topic that left the Feed. Theme tokens only. Nothing here fades: a line is read already, and dimming it
    would make it look unavailable. */
 
-/* ---- The tabs: the Plan card's Doing | Done switch (features-card.css .pf-tab), here beside Clear all. */
+/* ---- The tabs: Feed | History beside Clear all. The Plan card has no switch any more, so the buttons are styled here. */
 .fd-tabs {
+  display: flex;
+  gap: 2px;
   flex: none;
-  /* What the Plan card's header (.cdash-h) hands its switch. */
   font-size: 10.5px;
   font-weight: 500;
   letter-spacing: 0.08em;
   color: var(--color-text-muted);
+}
+.fd-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, transform 100ms var(--motion-ease);
+}
+.fd-tab[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-text) 9%, transparent);
+  color: var(--color-text);
+}
+@media (hover: hover) {
+  .fd-tab:hover { color: var(--color-text); }
+}
+.fd-tab:active { transform: scale(0.96); }
+.fd-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .fd-tab { transition-property: color, background-color; }
 }
 /* Clear all belongs to the Feed tab: on History it fades out in place, so the tabs never move. */
 .fd-head .fd-all {

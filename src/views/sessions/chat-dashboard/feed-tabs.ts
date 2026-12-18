@@ -1,6 +1,5 @@
 // The Feed | History tabs (PLAN-topic-cards.md round 5, frames feed-tabs.png and h1-tabs.png). The
-// switch is the Plan card's Doing | Done switch (features-html.ts `switchHtml`, `.pf-tabs` and `.pf-tab` in
-// features-card.css), the same classes and markup, so the two read as one control. This file holds
+// buttons are styled by `.fd-tabs` and `.fd-tab` in feed-history.css. This file holds
 // the markup, the in-place patch of the pressed tab, and the scroll memory that gives each tab its own
 // place in the column the Feed sits in.
 
@@ -8,7 +7,7 @@ import "./features-card.css";
 
 export type FeedTab = "feed" | "history";
 
-/** The switch. No icons: the frames draw two words, like the Doing | Done switch minus its marks. */
+/** The switch. No icons: the frames draw two words. */
 export function tabsHtml(tab: FeedTab): string {
   const one = (id: FeedTab, word: string): string =>
     `<button type="button" class="pf-tab fd-tab" data-act="fd-tab" data-tab="${id}" aria-pressed="${tab === id}"><span>${word}</span></button>`;

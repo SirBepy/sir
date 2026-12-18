@@ -226,7 +226,8 @@ describe("the Queued lines", () => {
     const queued = { ...item("a", "pc-9 build", "queued", 1), hover: { queue: { waitingFor: "waiting for header", place: null, behind: null } } };
     c.update(section, feature(queued));
     openLine(c);
-    expect(q(".pf-in").textContent).toBe("Waits for header. Its plan shows once it starts.");
+    expect(q(".pf-in").textContent).toContain("No plan written.");
+    expect(q(".pf-after").textContent).toBe("Waits for header");
   });
 });
 
@@ -295,7 +296,7 @@ describe("the chat card's views", () => {
     expect(q(".pf-in .pf-steps").textContent).toContain("Write the card");
     expect(composer()).not.toBeNull();
     act(c, '.pf-ti[data-chat="b"]');
-    expect(q(".pf-in").textContent).toBe("Queued. Its plan shows once it starts.");
+    expect(q(".pf-in").textContent).toContain("No plan written.");
     expect(composer()).toBeNull();
     await tick();
     pickView(c, "previews");
@@ -306,7 +307,7 @@ describe("the chat card's views", () => {
 
   it("says a queued chat Joe paused waits for his resume", () => {
     open([{ ...item("a", "pc-9 build", "queued", 1), pausedByYou: true }]);
-    expect(q(".pf-in").textContent).toBe("Paused. It will not start until you resume it.");
+    expect(q(".pf-in .pf-why").textContent).toBe("Paused. It will not start until you resume it.");
   });
 
   it("ends a finished chat's steps with Finished and Open chat", () => {
