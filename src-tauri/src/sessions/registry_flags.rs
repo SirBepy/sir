@@ -187,6 +187,7 @@ impl Registry {
                 // A line and a kind belong to the sub role: a plain chat draws on none.
                 i.plan_line = None;
                 i.sub_kind = None;
+                i.progress.planned_steps = None;
             }
         }
     }

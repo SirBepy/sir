@@ -156,6 +156,16 @@ fn a_row_that_leaves_the_sub_role_loses_its_line() {
     assert!(row.plan_line.is_none() && row.sub_kind.is_none());
 }
 
+#[test]
+fn a_row_that_leaves_the_sub_role_loses_its_planned_steps() {
+    let _data = TempDataDir::new();
+    let st = state();
+    spawned_with_steps(&st, "ls-main", "ls-sub", Some(vec!["Read the brief".to_string()]));
+    assert!(st.registry.get("ls-sub").unwrap().progress.planned_steps.is_some(), "the sub carries its plan while it is a sub");
+    st.registry.set_subchat_of("ls-sub", None);
+    assert!(st.registry.get("ls-sub").unwrap().progress.planned_steps.is_none(), "a plain chat draws no plan the main chat wrote");
+}
+
 /// Plans a sub that carries `steps`, registered the way a spawn does.
 fn spawned_with_steps(st: &DaemonState, main: &str, sid: &str, steps: Option<Vec<String>>) {
     let cwd = std::env::current_dir().unwrap();
