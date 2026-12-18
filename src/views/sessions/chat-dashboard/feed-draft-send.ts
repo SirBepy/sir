@@ -56,7 +56,7 @@ export class DraftSends {
   constructor(private readonly host: SendHost) {}
 
   /** The press on Send: starts the hold, or takes it back when one is running. */
-  press(itemKey: string): void {
+  press(itemKey: string, version?: number): void {
     const have = this.holds.get(itemKey);
     if (have) {
       if (have.phase === "hold") this.cancel(itemKey, "Send cancelled. The draft is unchanged.");
@@ -66,7 +66,7 @@ export class DraftSends {
     const sid = this.host.sessionId();
     if (!card?.canSend || !sid) return;
     const hold: Hold = {
-      sid, draftId: card.draft.id, recipient: card.variant.recipient, version: card.version, ticket: card.ticket,
+      sid, draftId: card.draft.id, recipient: card.variant.recipient, version: version ?? card.version, ticket: card.ticket,
       msgId: newMsgId(), deadline: Date.now() + SEND_HOLD_MS, phase: "hold", timer: null,
     };
     hold.timer = setInterval(() => this.onTick(itemKey), TICK_MS);

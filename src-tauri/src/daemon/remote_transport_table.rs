@@ -645,6 +645,10 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // already marked sent and a repeated `client_msg_id`, and the broker call it makes is the one
     // click-approved shape (a new comment) that skips the policy row. It also checks `ctx.transport` itself.
     ("send_message_draft", P),
+    // Joe's click on "Send after Claude checks": records one wording (version, words, ticket) for the chat's
+    // `write_draft checked` answer to release (methods/drafts_store/check.rs). P for the same reason as Send: it
+    // arms a post as Joe, so a paired machine must not. It posts nothing itself and checks `ctx.transport` too.
+    ("arm_draft_send", P),
     // Peer-message chip's inline panel (todo 893): a read-only, non-consuming
     // backlog fetch for the caller's own project, same shared-SPA
     // reachability as the message drafts above - it renders identically on the

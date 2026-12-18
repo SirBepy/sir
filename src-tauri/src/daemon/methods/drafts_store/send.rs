@@ -83,7 +83,7 @@ pub(super) struct Claim {
 }
 
 /// A wording is its version AND its words: a user edit amends the current version in place and keeps its number.
-fn posted_key(wording: &str, version: u32, body: &str) -> String {
+pub(super) fn posted_key(wording: &str, version: u32, body: &str) -> String {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     // Trimmed, so an edit that only adds trailing whitespace is not mistaken for a new comment.
@@ -172,7 +172,7 @@ pub(super) struct SendParams {
 }
 
 /// The wording a press names, read fresh from the store.
-fn read_wording(root: Option<&Path>, project_id: &str, id: &str, recipient: &str) -> Result<(store::MessageDraft, store::DraftVariant), String> {
+pub(super) fn read_wording(root: Option<&Path>, project_id: &str, id: &str, recipient: &str) -> Result<(store::MessageDraft, store::DraftVariant), String> {
     let full = resolve_id(root, project_id, id)?;
     let draft = list_for(root, project_id).into_iter().find(|d| d.id == full).ok_or_else(|| format!("no such draft: {id}"))?;
     let wanted = recipient.trim().to_lowercase();

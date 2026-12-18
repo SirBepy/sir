@@ -196,7 +196,7 @@
   }
 }
 /* The version list hangs below the box: the row does not clip it while it is open. */
-.fd-row:has(.fd-dr-vlist) {
+.fd-row:has(.fd-dr-vlist, .fd-dr-sendlist) {
   overflow: visible;
 }
 .fd-dr-box {
@@ -600,9 +600,84 @@
   background: var(--color-border);
 }
 
+/* The opened card's bottom row: Send on the left (the more used button keeps the place), Check to its right once the wording is
+   Joe's own edit, a failed check's note after them. After an edit Send is a split: the main button and a caret that opens
+   Send now / Send after Claude checks upward (the row sits at the card's foot). */
+.fd-dr-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--color-border);
+}
+.fd-dr-split {
+  position: relative;
+  display: inline-flex;
+}
+.fd-dr-split .fd-dr-caretbtn {
+  padding: 3px 6px;
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.fd-dr-split .fd-dr-caretbtn + .fd-dr-sendlist {
+  min-width: 100%;
+}
+.fd-dr-split:has(.fd-dr-caretbtn) > .fd-dr-btn:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.fd-dr-caretbtn.open {
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+}
+.fd-dr-caretbtn i {
+  font-size: 10px;
+}
+.fd-dr-sendlist {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 6;
+  box-sizing: border-box;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+@starting-style {
+  .fd-dr-sendlist {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+.fd-dr-checknote {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .fd-dr-split .fd-dr-caretbtn {
+    min-width: 36px;
+    justify-content: center;
+  }
+  .fd-dr-sendlist .fd-dr-vrow {
+    min-height: 40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fd-dr-ed,
   .fd-dr-vlist,
+  .fd-dr-sendlist,
   .fd-dr-ask {
     transition: opacity var(--motion-fast) linear;
   }

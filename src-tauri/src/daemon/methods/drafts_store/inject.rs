@@ -145,7 +145,7 @@ mod tests {
             })
             .collect();
         let current = versions.len() as u32;
-        DraftVariant { recipient: recipient.to_string(), handle_n: n, versions, current, person: None, platform: None, sent: false, target: None, person_name: None }
+        DraftVariant { recipient: recipient.to_string(), handle_n: n, versions, current, person: None, platform: None, sent: false, target: None, person_name: None, check_note: None }
     }
 
     fn draft(variants: Vec<DraftVariant>) -> MessageDraft {

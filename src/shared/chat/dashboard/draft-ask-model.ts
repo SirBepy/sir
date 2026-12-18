@@ -22,6 +22,26 @@ export function askInstruction(note: string): string {
   return n ? `Look into this draft again and revise it: ${n}` : ASK_DEFAULT;
 }
 
+const quoted = (text: string): string => text.trim().split("\n").map((l) => `> ${l}`).join("\n");
+
+/** The turn the card's Check sends: look the wording over and answer with `write_draft` `checked`. With `thenSend` the
+ *  user already chose to post it on an ok answer (the daemon posts only the wording he armed, unchanged), so a revision
+ *  first would only stop the post: the prompt says to flag a problem instead of fixing it. */
+export function buildCheckPrompt(t: { handle: string; topic: string; version: number; body: string }, thenSend: boolean): string {
+  return [
+    `[re: draft ${t.handle} v${t.version} - ${t.topic}] Check`,
+    "I edited this draft by hand. Check it against what can be verified (the draft's receipts, the code, git, what I said): facts, names, the ticket it goes on, tone.",
+    thenSend
+      ? "I will send it as soon as you say it is right, exactly as it stands, so do not revise it first: a changed wording is not sent. "
+        + `If it is right, answer with write_draft (action checked, id "${t.handle}", ok true). If anything is wrong, answer ok false with a one-line note saying what; I will fix it or ask you to.`
+      : `Answer with write_draft (action checked, id "${t.handle}"): ok true when it is right as it stands, ok false with a one-line note saying what is wrong. `
+        + `If you also fix it, write the fix with write_draft (action revise) first, then answer.`,
+    "",
+    `My version (v${t.version}):`,
+    quoted(t.body),
+  ].join("\n");
+}
+
 export type AskChat = Pick<Instance, "session_id" | "busy" | "ended_at">;
 
 export interface AskRoute {

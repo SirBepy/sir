@@ -88,6 +88,32 @@ pub fn register_drafts_store(router: &mut Router, state: Arc<DaemonState>) {
     }
     {
         let state = state.clone();
+        // Joe's click on "Send after Claude checks": arms one wording for the chat's `checked` answer (`check.rs`).
+        router.register("arm_draft_send", move |params, ctx| {
+            let state = state.clone();
+            async move {
+                #[derive(serde::Deserialize)]
+                struct P {
+                    session_id: String,
+                    id: String,
+                    #[serde(default)]
+                    recipient: String,
+                    #[serde(default)]
+                    version: u32,
+                    #[serde(default)]
+                    ticket: String,
+                    #[serde(default)]
+                    disarm: bool,
+                }
+                let p: P = serde_json::from_value(params.unwrap_or(Value::Null))
+                    .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                let p = super::check::ArmParams { session_id: p.session_id, id: p.id, recipient: p.recipient, version: p.version, ticket: p.ticket, disarm: p.disarm };
+                super::check::arm_draft_send_in(None, &state, &ctx.transport, p).map_err(RpcError::internal)
+            }
+        });
+    }
+    {
+        let state = state.clone();
         router.register("set_draft_state", move |params, _ctx| {
             let state = state.clone();
             async move {

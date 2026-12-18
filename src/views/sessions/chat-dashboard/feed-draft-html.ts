@@ -126,6 +126,26 @@ export function draftBarHtml(card: DraftCard, listOpen: boolean, ask: { open: bo
     + `${barIcon("fd-dr-archive", "ph-archive", "Archive: put it away without sending")}</div>`;
 }
 
+/** The bottom row of the opened card: Send on the left, where it posts (else Copy). After an edit Send grows a caret menu (Send now,
+ *  Send after Claude checks) and Check sits to its right; what a failed check said sits last. The more used button keeps the left. */
+export function draftFootHtml(card: DraftCard, menuOpen: boolean): string {
+  const main = card.canSend
+    ? `<button type="button" class="fd-dr-btn" data-act="fd-dr-send-open" title="Post it as a comment on ${escapeHtml(card.ticket || "the ticket")}, with a few seconds to undo"><i class="ph ph-paper-plane-tilt"></i><span>Send</span></button>`
+    : `<button type="button" class="fd-dr-btn" data-act="fd-dr-copy" title="Copy it and mark it sent"><i class="ph ph-copy"></i><span>Copy</span></button>`;
+  const caret = card.canSend && card.edited
+    ? `<button type="button" class="fd-dr-btn fd-dr-caretbtn${menuOpen ? " open" : ""}" data-dr-sendmenu aria-haspopup="menu" aria-expanded="${menuOpen}" title="More ways to send" aria-label="More ways to send"><i class="ph ph-caret-down"></i></button>`
+    : "";
+  const menu = caret && menuOpen
+    ? `<div class="fd-dr-sendlist" role="menu"><button type="button" class="fd-dr-vrow" role="menuitem" data-act="fd-dr-send-open">Send now</button>`
+      + `<button type="button" class="fd-dr-vrow" role="menuitem" data-dr-send-checked>Send after Claude checks</button></div>`
+    : "";
+  const check = card.edited
+    ? `<button type="button" class="fd-dr-btn" data-dr-check title="Ask Claude to check your edit"><i class="ph ph-seal-check"></i><span>Check</span></button>`
+    : "";
+  const note = card.checkNote ? `<span class="fd-dr-checknote" role="status"><i class="ph ph-warning-circle" aria-hidden="true"></i>${escapeHtml(card.checkNote)}</span>` : "";
+  return `<div class="fd-dr-foot"><span class="fd-dr-split">${main}${caret}${menu}</span>${check}${note}</div>`;
+}
+
 /** The format row under the wording. */
 export function draftFormatHtml(): string {
   return `<div class="fd-dr-fmt">${MARKS.map((m) =>

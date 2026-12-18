@@ -37,7 +37,7 @@ use claude_conductor_lib::ask::answer_state::{AnswerState, FeedContext, FeedMark
 use claude_conductor_lib::ask::{AskMessage, AskThread};
 use claude_conductor_lib::sessions::repo_channel::ChannelMessage;
 use claude_conductor_lib::sessions::message_drafts::{
-    DraftAuthor, DraftReceipt, DraftService, DraftState, DraftTarget, DraftVariant, DraftVersion, MessageDraft,
+    DraftAuthor, DraftCheckNote, DraftReceipt, DraftService, DraftState, DraftTarget, DraftVariant, DraftVersion, MessageDraft,
 };
 use claude_conductor_lib::people::Person;
 use claude_conductor_lib::project_dashboard::{
@@ -251,6 +251,7 @@ fn emit_ipc_types() {
     out.push_str(&decl::<DraftVersion>());
     out.push_str(&decl::<DraftService>());
     out.push_str(&decl::<DraftTarget>());
+    out.push_str(&decl::<DraftCheckNote>());
     out.push_str(&decl::<DraftVariant>());
     out.push_str(&decl::<MessageDraft>());
     out.push_str(&decl::<Person>());

@@ -241,7 +241,7 @@ fn draft(state: DraftState, origin: &str, main: Option<&str>, updated: &str, sen
         receipts: vec![],
         variants: sent
             .iter()
-            .map(|s| DraftVariant { recipient: "r".into(), handle_n: 1, versions: vec![], current: 1, person: None, platform: None, sent: *s, target: None, person_name: None })
+            .map(|s| DraftVariant { recipient: "r".into(), handle_n: 1, versions: vec![], current: 1, person: None, platform: None, sent: *s, target: None, person_name: None, check_note: None })
             .collect(),
         state,
         origin_session_id: origin.into(),

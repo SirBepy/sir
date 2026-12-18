@@ -15,7 +15,7 @@ import { htmlToMarkdown } from "../../../shared/chat/draft-markdown";
 import { pasteIntoDraft } from "../../../shared/chat/draft-paste";
 import { copyDualPayload } from "../../../shared/message-draft-utils";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
-import { draftAskHtml, draftBarHtml, draftFormatHtml } from "./feed-draft-html";
+import { draftAskHtml, draftBarHtml, draftFootHtml, draftFormatHtml } from "./feed-draft-html";
 import { DraftSends } from "./feed-draft-send";
 import "./feed-draft-card.css";
 
@@ -36,7 +36,11 @@ export interface DraftsHost {
     hint(card: DraftCard): string;
     /** Sends the ask with the wording as it stands on screen; false when it did not go out. A busy chat holds it. */
     send(card: DraftCard, note: string, body: string): Promise<boolean>;
+    /** The Check button: the chat checks the wording and answers with `write_draft` `checked`. `thenSend`: the daemon was armed to post it on an ok answer. */
+    check(card: DraftCard, body: string, thenSend: boolean): Promise<boolean>;
   };
+  /** Folds the card (a Send pressed in the open card hands its hold to the closed card). */
+  close(itemKey: string): void;
 }
 
 /** One opened card's box. */
@@ -48,6 +52,9 @@ class DraftEditor {
   private saving: { body: string; done: Promise<boolean> } | null = null;
   private versionsOpen = false;
   private askOpen = false;
+  private sendMenuOpen = false;
+  /** The current version the last landed write left, or null before any: a hold started right after an edit names it, since the card's own read of the store is a moment behind. */
+  private writtenVersion: number | null = null;
   private failures = 0;
   private destroyed = false;
   private card: DraftCard;
@@ -76,7 +83,7 @@ class DraftEditor {
     this.el.innerHTML = `<div class="fd-dr-box">${draftBarHtml(this.card, this.versionsOpen, this.askArg())}${this.host.ask ? draftAskHtml(this.card) : ""}`
       // `breaks`: a single newline is a line break in a message, as in Slack.
       + `<div class="fd-dr-body" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="The message to send">${renderMarkdown(this.card.body, true)}</div>`
-      + `${draftFormatHtml()}</div>`;
+      + `${draftFormatHtml()}${draftFootHtml(this.card, this.sendMenuOpen)}</div>`;
     // What the untouched body serializes to, not the stored text: Claude's markdown spelled another way is not the user's edit.
     this.saved = htmlToMarkdown(this.body()!);
     this.saving = null;
@@ -88,6 +95,7 @@ class DraftEditor {
     const body = this.body();
     const bar = this.el.querySelector(".fd-dr-bar");
     if (bar) bar.outerHTML = draftBarHtml(card, this.versionsOpen, this.askArg());
+    this.drawFoot();
     if (this.askOpen) this.showHint();
     if (!body || document.activeElement === body || this.saving || Date.now() < this.holdUntil) return;
     const stored = card.body;
@@ -123,7 +131,9 @@ class DraftEditor {
     this.saving = write;
     // `saved` advances only once the write lands: a failed one is retried by the next flush instead of counting as stored.
     write.done = Promise.resolve(invoke("set_draft_body", { sessionId: sid, id: this.card.draft.id, recipient: this.card.variant.recipient, body: markdown }))
-      .then(() => {
+      .then((res) => {
+        const draft = (res as { draft?: { variants?: { recipient: string; current: number }[] } } | null)?.draft;
+        this.writtenVersion = draft?.variants?.find((v) => v.recipient === this.card.variant.recipient)?.current ?? this.writtenVersion;
         if (this.saving === write) {
           this.saving = null;
           this.saved = markdown;
@@ -154,6 +164,72 @@ class DraftEditor {
     this.el.removeEventListener("pointerdown", this.onPointerDown);
     this.el.removeEventListener("paste", this.onPaste);
     document.removeEventListener("pointerdown", this.onOutside, true);
+    document.removeEventListener("pointerdown", this.onOutsideSend, true);
+  }
+
+  /** Redraws the bottom row from the card as the store last said it: an edit that landed turns Send into a split and brings Check. */
+  private drawFoot(): void {
+    const foot = this.el.querySelector(".fd-dr-foot");
+    if (!foot) return;
+    // An unchanged row stays the same nodes: a press already under the finger must not lose its button to a redraw.
+    const html = draftFootHtml(this.card, this.sendMenuOpen);
+    const next = document.createElement("template");
+    next.innerHTML = html;
+    if (!foot.isEqualNode(next.content.firstElementChild)) foot.outerHTML = html;
+  }
+
+  private setSendMenuOpen(open: boolean): void {
+    this.sendMenuOpen = open;
+    this.drawFoot();
+    if (open) document.addEventListener("pointerdown", this.onOutsideSend, true);
+    else document.removeEventListener("pointerdown", this.onOutsideSend, true);
+  }
+
+  private readonly onOutsideSend = (e: PointerEvent): void => {
+    if (!(e.target as HTMLElement).closest(".fd-dr-sendlist, [data-dr-sendmenu]")) this.setSendMenuOpen(false);
+  };
+
+  /** What a press on Send or Check names: the wording as it stands after the pending edit landed. */
+  async settledVersion(): Promise<number | null> {
+    if (!(await this.flush())) return null;
+    return this.writtenVersion ?? this.card.version;
+  }
+
+  /** Check, or Send after Claude checks (`thenSend`): the wording is written first, then the chat is asked. Sending is armed in the
+   *  daemon before the ask goes out; an ask that did not go out takes the arming back. */
+  private async runCheck(thenSend: boolean): Promise<void> {
+    const ask = this.host.ask;
+    const sid = this.sid;
+    if (!ask || !sid) return;
+    const version = await this.settledVersion();
+    if (version === null) {
+      showToast("Draft isn't saving, so it was not checked.");
+      return;
+    }
+    const at = { sessionId: sid, id: this.card.draft.id, recipient: this.card.variant.recipient };
+    // A plain Check also forgets an older "send after the check", so a later ok answer cannot post what Joe no longer waits on.
+    const arm = invoke("arm_draft_send", thenSend ? { ...at, version, ticket: this.card.ticket } : { ...at, disarm: true });
+    try {
+      await arm;
+    } catch (err) {
+      if (thenSend) {
+        showToast(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
+    if (this.destroyed) return;
+    let sent = false;
+    try {
+      sent = await ask.check({ ...this.card, version }, this.markdown(), thenSend);
+    } catch (err) {
+      console.error("[feed-draft-card] check send failed", err);
+    }
+    if (sent) {
+      showToast(thenSend ? "Claude will check it, then send it." : "Asked Claude to check it.");
+      return;
+    }
+    if (thenSend) void invoke("arm_draft_send", { ...at, disarm: true }).catch(() => {});
+    showToast("Could not send that to Claude.");
   }
 
   private askArg(): { open: boolean } | null {
@@ -295,6 +371,20 @@ class DraftEditor {
       this.setAskOpen(!this.askOpen);
       return;
     }
+    if (el.closest("[data-dr-sendmenu]")) {
+      this.setSendMenuOpen(!this.sendMenuOpen);
+      return;
+    }
+    if (el.closest("[data-dr-send-checked]")) {
+      this.setSendMenuOpen(false);
+      void this.runCheck(true);
+      return;
+    }
+    if (el.closest("[data-dr-check]")) {
+      void this.runCheck(false);
+      return;
+    }
+    if (el.closest("[data-act='fd-dr-send-open']")) this.setSendMenuOpen(false);
     if (el.closest("[data-dr-ask-send]")) {
       void this.sendAsk();
       return;
@@ -355,6 +445,18 @@ export class FeedDrafts {
   /** The press on a card's Send button (or on its Undo, while the hold runs). */
   send(itemKey: string): void {
     this.sends.press(itemKey);
+  }
+
+  /** Send pressed in the open card: the edit is written, the card folds, and the closed card's hold (with its Undo) takes over. */
+  async sendFromOpen(itemKey: string): Promise<void> {
+    const ed = this.editorOf(itemKey);
+    const version = ed ? await ed.settledVersion() : this.host.card(itemKey)?.version ?? null;
+    if (version === null) {
+      showToast("Draft isn't saving, so it was not sent.");
+      return;
+    }
+    this.host.close(itemKey);
+    this.sends.press(itemKey, version);
   }
 
   /** Opens the card's note box now, or as soon as its editor stands. */

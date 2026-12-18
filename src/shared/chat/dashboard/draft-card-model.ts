@@ -37,6 +37,10 @@ export interface DraftCard {
   versions: DraftCardVersion[];
   /** Copied or posted: the card draws its sent look. */
   sent: boolean;
+  /** The shown version is the user's own edit: Send gets its caret menu and the Check button appears. */
+  edited: boolean;
+  /** What Claude's last check found wrong with the shown version, "" when it found nothing or the wording changed since. */
+  checkNote: string;
   /** The draft names a ticket the daemon can post a comment on (Shortcut or Linear): the card's main button is Send, else Copy. */
   canSend: boolean;
   /** When the draft last changed (ms): the time a sent card says it was sent, 0 when unknown. */
@@ -86,6 +90,8 @@ export function draftCardOf(row: DraftRowRef, drafts: ReadonlyMap<string, Messag
       note: v.author === "user" ? "Your edit" : v.note || "Claude",
     })),
     sent,
+    edited: variant.versions.some((v) => v.n === shown?.n && v.author === "user"),
+    checkNote: variant.check_note && variant.check_note.version === shown?.n ? variant.check_note.note : "",
     canSend: !sent && (service === "shortcut" || service === "linear"),
     changedAt: Number.isFinite(changed) ? changed : 0,
   };

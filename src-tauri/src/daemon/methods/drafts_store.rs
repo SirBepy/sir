@@ -5,6 +5,7 @@
 //! `Router` wiring lives in the sibling `routes` module, the `UserPromptSubmit`
 //! injection block in the sibling `inject` module.
 
+mod check;
 mod group;
 mod inject;
 mod people_resolve;
@@ -12,6 +13,8 @@ mod routes;
 mod send;
 #[cfg(test)]
 mod send_tests;
+#[cfg(test)]
+mod check_tests;
 
 pub(crate) use inject::{mark_drafts_seen, render_for_injection};
 use people_resolve::{annotate, person_for_write, platform_for, recipient_label, target_for_write};
@@ -297,7 +300,8 @@ pub(crate) fn write_draft_in(
             publish_changed(state, &project_id);
             return Ok(json!({"ok": true, "sent": sent, "sent_recipient": sent_recipient}));
         }
-        other => return Err(format!("unknown action: {other} (want add|revise|variant|drop|sent)")),
+        "checked" => return check::checked_in(root, state, &project_id, args),
+        other => return Err(format!("unknown action: {other} (want add|revise|variant|drop|sent|checked)")),
     };
     publish_changed(state, &project_id);
     Ok(json!({"ok": true, "draft": draft}))

@@ -328,6 +328,16 @@
         assert!(mask.phone && !mask.machine);
     }
 
+    /// Arming a send-after-check is as much "posting as Joe" as Send: desktop and phone only, never a paired machine.
+    #[test]
+    fn arming_a_send_after_check_is_for_the_desktop_and_the_phone_never_a_peer_machine() {
+        assert!(allowed("arm_draft_send", &Transport::Local));
+        assert!(allowed("arm_draft_send", &Transport::Phone));
+        assert!(!allowed("arm_draft_send", &Transport::PeerMachine("x".into())));
+        let (_, mask) = TRANSPORT_TABLE.iter().find(|(n, _)| *n == "arm_draft_send").expect("row exists");
+        assert!(mask.phone && !mask.machine);
+    }
+
     #[test]
     fn local_transport_is_never_gated() {
         assert!(allowed("shutdown_daemon", &Transport::Local));

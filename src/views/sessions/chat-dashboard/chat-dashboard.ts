@@ -47,7 +47,7 @@ import { ReminderSource } from "./reminder-source";
 import { mergedSubs, planReply, replyTargetFor, subReachable } from "./feed-reply";
 import { sendToSub } from "./sub-composer";
 import { buildRevisionPrompt, sendRevision } from "../drafts-revise";
-import { askInstruction, askRoute } from "../../../shared/chat/dashboard/draft-ask-model";
+import { askInstruction, askRoute, buildCheckPrompt } from "../../../shared/chat/dashboard/draft-ask-model";
 import { handleOf } from "../../../shared/message-draft-utils";
 import { PicksCard } from "./picks-card";
 import { fillRunAges, TestProgressCard } from "./test-progress-card";
@@ -257,6 +257,12 @@ export class ChatDashboard {
             { topic: card.draft.topic, handle: handleOf(card.variant), version: card.version || 1, body, selection: "" },
             askInstruction(note),
           );
+          return sendRevision(route.to, here, text);
+        },
+        check: (card, body, thenSend) => {
+          const here = renderer.sessionId ?? "";
+          const route = askRoute(card.draft.origin_session_id, here, state.sessions);
+          const text = buildCheckPrompt({ topic: card.draft.topic, handle: handleOf(card.variant), version: card.version || 1, body }, thenSend);
           return sendRevision(route.to, here, text);
         },
       },

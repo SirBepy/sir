@@ -97,6 +97,7 @@ pub(crate) fn add_at(path: &Path, new: NewDraft<'_>) -> Option<MessageDraft> {
         sent: false,
         target: new.target,
         person_name: None,
+        check_note: None,
     };
     push_version(&mut variant, new.body, DraftAuthor::Ai, "first pass");
     let draft = MessageDraft {
@@ -212,6 +213,7 @@ pub(crate) fn add_variant_at(
             sent: false,
             target: target.ticket.cloned(),
             person_name: None,
+            check_note: None,
         };
         push_version(&mut variant, body, DraftAuthor::Ai, "first pass");
         d.variants.push(variant);
@@ -342,6 +344,22 @@ pub(crate) fn mark_variant_version_sent_at(path: &Path, id: &str, recipient: &st
 pub fn mark_variant_version_sent(project_id: &str, id: &str, recipient: &str, version: u32, posted: &str) -> Result<MessageDraft, String> {
     let path = store_path_for(project_id).ok_or_else(|| "no data dir".to_string())?;
     mark_variant_version_sent_at(&path, id, recipient, version, posted)
+}
+
+/// Says (or, with `None`, clears) what a check found wrong with `version` of the wording. Never touches the wording
+/// or the draft's state.
+pub(crate) fn set_check_note_at(path: &Path, id: &str, recipient: &str, version: u32, note: Option<&str>) -> Result<MessageDraft, String> {
+    mutate_at(path, id, |d, _| {
+        let i = variant_index(d, recipient)?;
+        d.variants[i].check_note = note.map(|n| super::types::DraftCheckNote { version, note: clamp(n, MAX_SHORT_LEN) });
+        Ok(())
+    })
+}
+
+/// `set_check_note_at` on the project's own store file.
+pub fn set_check_note(project_id: &str, id: &str, recipient: &str, version: u32, note: Option<&str>) -> Result<MessageDraft, String> {
+    let path = store_path_for(project_id).ok_or_else(|| "no data dir".to_string())?;
+    set_check_note_at(&path, id, recipient, version, note)
 }
 
 pub fn remove(project_id: &str, id: &str) -> Result<bool, String> {

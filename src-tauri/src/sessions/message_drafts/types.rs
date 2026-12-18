@@ -116,6 +116,19 @@ pub struct DraftVariant {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub person_name: Option<String>,
+    /// What Claude's check of the shown version found wrong (`write_draft` `checked` with ok false). The card shows it
+    /// only while `version` is still the shown one, so a new wording needs no clearing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub check_note: Option<DraftCheckNote>,
+}
+
+/// A failed check or a refused send-after-check, said on the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub struct DraftCheckNote {
+    pub version: u32,
+    pub note: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

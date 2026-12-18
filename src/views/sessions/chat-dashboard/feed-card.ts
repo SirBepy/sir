@@ -124,7 +124,12 @@ export class FeedCard {
     sessionId: () => this.deps.sessionId(),
     card: (key) => { const r = this.rows.get(key); return r ? draftCardOf(r, draftsById(this.deps.drafts())) : null; },
     changed: () => this.deps.refreshDrafts(),
-    ask: { hint: (card) => this.deps.askDraft.hint(card), send: (card, note, body) => this.deps.askDraft.send(card, note, body) },
+    ask: {
+      hint: (card) => this.deps.askDraft.hint(card), send: (card, note, body) => this.deps.askDraft.send(card, note, body),
+      check: (card, body, thenSend) => this.deps.askDraft.check(card, body, thenSend),
+    },
+    // A Send pressed in the open card folds it first: the hold and its Undo live on the closed card.
+    close: (key) => { if (this.open.has(key)) this.foldDraft(key); },
   });
   /** The opened rodge draft cards' editors (feed-rodge-draft.ts). */
   private readonly rodge = new FeedRodge({
@@ -700,6 +705,7 @@ export class FeedCard {
       case "fd-dr-open": this.toggleOpen(key); break;
       case "fd-dr-copy": void this.drafts.copy(key, el); break;
       case "fd-dr-send": this.drafts.send(key); break;
+      case "fd-dr-send-open": void this.drafts.sendFromOpen(key); break;
       case "fd-dr-sent": void this.drafts.setState(key, "copied"); break;
       case "fd-dr-unsent": void this.drafts.setState(key, "needs-you"); break;
       case "fd-dr-archive": void this.drafts.setState(key, "archived"); break;

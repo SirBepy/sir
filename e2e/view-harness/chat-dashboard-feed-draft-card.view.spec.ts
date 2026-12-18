@@ -47,6 +47,7 @@ const INVOKE = {
   set_draft_version: null,
   set_draft_state: null,
   send_message_draft: { ok: true, sent: true },
+  arm_draft_send: { ok: true, armed: true },
 };
 
 /** Replaces the mocked drafts commands with a store that answers a write the way the daemon does, and says so on the live event. */
@@ -61,6 +62,8 @@ async function statefulStore(page: Page, draft: unknown): Promise<void> {
     const store = structuredClone(initial) as D;
     const orig = w.__TAURI__.core.invoke;
     const changed = (): void => w.__ccListeners.get("message-drafts-changed")?.forEach((cb) => cb({ payload: {} }));
+    (window as unknown as { __store: D; __changed: () => void }).__store = store;
+    (window as unknown as { __store: D; __changed: () => void }).__changed = changed;
     w.__TAURI__.core.invoke = (cmd, args) => {
       const a = (args ?? {}) as { recipient?: string; body?: string; n?: number; next?: string };
       const v = (store.variants.find((x) => x.recipient === a.recipient) ?? store.variants[0])!;
@@ -71,7 +74,8 @@ async function statefulStore(page: Page, draft: unknown): Promise<void> {
         v.versions.push({ n, body: a.body ?? "", author: "user", note: "", created_at: "" });
         v.current = n;
         changed();
-        return Promise.resolve(null);
+        // The daemon answers with the stored draft: a Send pressed right after an edit names the version it left.
+        return Promise.resolve({ ok: true, draft: structuredClone(store) });
       }
       if (cmd === "set_draft_version") { orig(cmd, args); v.current = a.n ?? v.current; changed(); return Promise.resolve(null); }
       if (cmd === "set_draft_state") {
@@ -433,6 +437,121 @@ test.describe("Feed draft card on a desktop", () => {
     // The bar's controls: the version picker, Copy, Mark sent and Archive. Nothing named for a panel.
     for (const act of acts) expect(act).toMatch(/^fd-dr-/);
   });
+
+  // Round D4 (pc-2008): after Joe's own edit Send keeps the left, gets a caret menu, and Check sits to its right.
+  test("the opened card ends in Send on the left; after an edit Send grows a caret and Check appears to its right", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    // Claude's version is shown: no caret, no Check, just the one main button.
+    await expect(c.locator(".fd-dr-foot [data-act='fd-dr-send-open']")).toHaveText("Send");
+    await expect(c.locator(".fd-dr-foot [data-dr-sendmenu], .fd-dr-foot [data-dr-check]")).toHaveCount(0);
+    await capture(c, "feed-d4-open-unedited-desktop");
+
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Thanks Lenar.");
+    await expect(c.locator(".fd-dr-foot [data-dr-check]")).toBeVisible({ timeout: 5000 });
+    const send = (await c.locator(".fd-dr-foot [data-act='fd-dr-send-open']").boundingBox())!;
+    const caret = (await c.locator(".fd-dr-foot [data-dr-sendmenu]").boundingBox())!;
+    const check = (await c.locator(".fd-dr-foot [data-dr-check]").boundingBox())!;
+    // Send first, its caret fused to it, Check after both, all on one row.
+    expect(caret.x).toBeGreaterThanOrEqual(send.x + send.width - 1);
+    expect(check.x).toBeGreaterThanOrEqual(caret.x + caret.width);
+    expect(Math.abs(check.y - send.y)).toBeLessThan(2);
+    // The typing is still in the box: the redraw of the bottom row does not touch it.
+    await expect(c.locator(".fd-dr-body")).toContainText("Thanks Lenar.");
+    await capture(c, "feed-d4-open-edited-desktop");
+  });
+
+  test("the caret lists Send now and Send after Claude checks, and a press elsewhere closes it", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Thanks.");
+    await expect(c.locator("[data-dr-sendmenu]")).toBeVisible({ timeout: 5000 });
+    await c.locator("[data-dr-sendmenu]").click();
+    const items = c.locator(".fd-dr-sendlist .fd-dr-vrow");
+    await expect(items).toHaveText(["Send now", "Send after Claude checks"]);
+    await animationsDone(c.locator(".fd-dr-sendlist"));
+    await capture(c, "feed-d4-send-menu-desktop");
+    await c.locator(".fd-dr-vwrap").click({ position: { x: 4, y: 4 } });
+    await expect(c.locator(".fd-dr-sendlist")).toHaveCount(0);
+  });
+
+  test("Check asks the chat to check the edit and answer with checked, and sends nothing", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Thanks Lenar.");
+    await expect(c.locator("[data-dr-check]")).toBeVisible({ timeout: 5000 });
+    await c.locator("[data-dr-check]").click();
+    await expect.poll(async () => (await writes(page, "send_message")).length).toBe(1);
+    const text = String(((await writes(page, "send_message"))[0]!.blocks as Array<{ text: string }>)[0]!.text);
+    expect(text).toContain('write_draft (action checked, id "Lenar Rakhmatulin #1")');
+    expect(text).toContain("My version (v4):");
+    expect(text).toContain("> The hover card now waits for the board to confirm the card id");
+    expect(text).not.toContain("I will send it");
+    // A plain Check forgets any older "send after the check", and nothing is posted.
+    expect(await writes(page, "arm_draft_send")).toMatchObject([{ sessionId: SESSION.session_id, id: "d1", disarm: true }]);
+    expect(await writes(page, "send_message_draft")).toHaveLength(0);
+  });
+
+  test("Send after Claude checks arms the daemon for the version Joe saw, then asks for the check; nothing posts yet", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Thanks Lenar.");
+    await expect(c.locator("[data-dr-sendmenu]")).toBeVisible({ timeout: 5000 });
+    await c.locator("[data-dr-sendmenu]").click();
+    await c.locator("[data-dr-send-checked]").click();
+    await expect.poll(async () => (await writes(page, "send_message")).length).toBe(1);
+    const armed = await writes(page, "arm_draft_send");
+    expect(armed).toHaveLength(1);
+    expect(armed[0]).toMatchObject({ sessionId: SESSION.session_id, id: "d1", recipient: "Lenar Rakhmatulin", version: 4, ticket: "sc-1234" });
+    expect(armed[0]!.disarm).toBeUndefined();
+    const text = String(((await writes(page, "send_message"))[0]!.blocks as Array<{ text: string }>)[0]!.text);
+    expect(text).toContain("I will send it as soon as you say it is right");
+    expect(text).toContain("do not revise it first");
+    expect(await writes(page, "send_message_draft")).toHaveLength(0);
+    await expect(page.locator("#toastStack .toast-msg")).toHaveText("Claude will check it, then send it.");
+  });
+
+  test("Send in the open edited card writes the edit, folds the card and holds on the closed card's Send, naming the edited version", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Thanks Lenar.");
+    await expect.poll(async () => (await writes(page, "set_draft_body")).length, { timeout: 5000 }).toBe(1);
+    await expect(c.locator("[data-dr-check]")).toBeVisible();
+    await page.clock.install();
+    await c.locator(".fd-dr-foot [data-act='fd-dr-send-open']").click();
+    await expect(c.locator(".fd-dr-body")).toHaveCount(0);
+    const btn = c.locator("[data-act='fd-dr-send']");
+    await expect(btn).toContainText("Undo");
+    await expect(btn).toContainText("Sending in 30 s");
+    await page.clock.runFor(30_500);
+    await expect.poll(async () => (await writes(page, "send_message_draft")).length).toBe(1);
+    // The edit's own version, not the one the card showed before the edit.
+    expect((await writes(page, "send_message_draft"))[0]).toMatchObject({ id: "d1", version: 4, ticket: "sc-1234" });
+  });
+
+  test("what a failed check said sits on the card beside the buttons, and goes when the wording changes", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Thanks Lenar.");
+    await expect(c.locator("[data-dr-check]")).toBeVisible({ timeout: 5000 });
+    await page.evaluate(() => {
+      const w = window as unknown as { __store: { variants: Array<{ check_note?: unknown }> }; __changed: () => void };
+      w.__store.variants[0]!.check_note = { version: 4, note: "sc-1234 is the wrong ticket" };
+      w.__changed();
+    });
+    await expect(c.locator(".fd-dr-checknote")).toHaveText("sc-1234 is the wrong ticket");
+    await capture(c, "feed-d4-check-note-desktop");
+    // A note about v4 is not about the wording of a version Joe picks instead.
+    await c.locator(".fd-dr-vbtn").click();
+    await c.locator(".fd-dr-vrow").nth(1).click();
+    await expect(c.locator(".fd-dr-checknote")).toHaveCount(0);
+  });
 });
 
 test.describe("Feed draft card ask again when the writing chat is not free", () => {
@@ -488,6 +607,33 @@ test.describe("Feed draft card on a phone", () => {
     expect(list.x).toBeGreaterThanOrEqual(0);
     expect(list.x + list.width).toBeLessThanOrEqual(390);
     await capture(page, "feed-r9-draft-versions-phone");
+  });
+});
+test.describe("Feed draft card Send and Check on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("after an edit the bottom row fits a phone: Send, its caret and Check are finger tall, and the menu stays on screen", async ({ page }) => {
+    await openChat(page);
+    const c = card(page);
+    await c.locator(".fd-dr-text").tap();
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    await c.locator(".fd-dr-body").evaluate((el) => {
+      el.focus();
+      document.execCommand("insertText", false, " Thanks Lenar.");
+    });
+    await expect(c.locator("[data-dr-check]")).toBeVisible({ timeout: 5000 });
+    for (const b of await c.locator(".fd-dr-foot .fd-dr-btn").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
+    const box = (await c.boundingBox())!;
+    const check = (await c.locator("[data-dr-check]").boundingBox())!;
+    expect(check.x + check.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await c.locator("[data-dr-sendmenu]").tap();
+    await expect(c.locator(".fd-dr-sendlist")).toBeVisible();
+    await animationsDone(c.locator(".fd-dr-sendlist"));
+    const list = (await c.locator(".fd-dr-sendlist").boundingBox())!;
+    expect(list.x).toBeGreaterThanOrEqual(0);
+    expect(list.x + list.width).toBeLessThanOrEqual(390);
+    for (const r of await c.locator(".fd-dr-sendlist .fd-dr-vrow").all()) expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(39.5);
+    await capture(page, "feed-d4-send-menu-phone");
   });
 });
 test.describe("Feed draft card ask again on a phone", () => {
@@ -626,3 +772,5 @@ test.describe("Feed draft card Send on a phone", () => {
 // Reviewed 2026-12-16 (Feed contract round 5: a seen quiet card leaves for History at the day change, a shipped release card): the contract this spec asserts still holds, run green.
 
 // Reviewed 2026-12-17 (the tiny yes/no card lost its inline reply field, Reply plus the bottom box answers it; chat-dashboard.ts and feed-card.ts gained an answer callback): the contract this spec asserts still holds, run after it.
+
+// Reviewed 2026-12-18 (draft card D4: the opened card's bottom row, Send split with a caret menu, Check, send after a check): new cases added above, run after it.

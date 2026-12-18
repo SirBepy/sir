@@ -33,6 +33,8 @@ export interface FeedDeps {
     hint(card: DraftCard): string;
     /** Resolves false when the ask did not go out. `body` is the wording as it is on screen. */
     send(card: DraftCard, note: string, body: string): Promise<boolean>;
+    /** The card's Check: the same chat is asked to check the wording and answer with `write_draft` `checked`; `thenSend` says Joe armed the post. */
+    check(card: DraftCard, body: string, thenSend: boolean): Promise<boolean>;
   };
   /** rodge's waiting drafts as last read: pointer rows only, the text is fetched when a card opens (feed-rodge-draft.ts). */
   rodgeDrafts(): readonly RodgeDraftPointer[];
