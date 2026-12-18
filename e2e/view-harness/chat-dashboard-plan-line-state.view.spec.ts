@@ -5,7 +5,8 @@ import { openPlan, planFixture } from "./visual-review-scenes";
 
 // The Plan card's line state on Joe's game project (2026-12-18): a finished-but-open sub no longer holds "Tower site" under
 // Running, and "Game polish round" (one working sub among 18 queued ones) is one Running line that says so on hover. The look
-// is unchanged: same lines, same section words as docs/design/plan-card-one-list.html.
+// is unchanged: same lines, same section words as docs/design/plan-card-one-list.html. (A stopped sub that went idle well after its
+// finish stays Running; that case is pinned in tests/plan-card-line-state.test.mjs, where a row's idle time is set directly.)
 
 const sectionOf = (card: Locator, word: string): Locator => card.locator(".pf-list > .pf-sec", { hasText: word });
 /** The titles of the lines under one section line, up to the next one. */

@@ -68,6 +68,19 @@ describe("a finished-but-open sub", () => {
     expect(sections(draw(f)).map(([, id]) => id)).toEqual(["running"]);
   });
 
+  it("stays Running when it finished long ago, worked again and went idle well after the finish", () => {
+    const again = item("tower", "tower site", "stopped", NOW - 10 * HOUR, { idleSince: NOW - HOUR });
+    const f = derive([again], { doneHistory: [record("tower", "tower site", NOW - 5 * HOUR)] });
+    expect(f.rows.map((r) => r.title)).toEqual(["Tower site"]);
+    expect(f.done).toEqual([]);
+  });
+
+  it("is done when it went idle a minute after its finish", () => {
+    const f = derive([item("tower", "tower site", "stopped", NOW - 10 * HOUR, { idleSince: NOW - 3 * HOUR + 60_000 })], { doneHistory: [record("tower", "tower site", NOW - 3 * HOUR)] });
+    expect(f.rows).toEqual([]);
+    expect(f.done).toHaveLength(1);
+  });
+
   it("stays done beside a working chat of the same line", () => {
     const f = derive([tower, item("fix", "tower site fix", "working", NOW - HOUR)], { subFeatures: new Map([["tower", "Tower site"], ["fix", "Tower site"]]), doneHistory: [record("tower", "tower site", NOW - 3 * HOUR)] });
     expect(f.rows).toHaveLength(1);

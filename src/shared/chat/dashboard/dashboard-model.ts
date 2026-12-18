@@ -267,6 +267,9 @@ function goneItem(r: DoneSubRecord): SubCardItem {
 
 /** The main chat's subs as the sources of feature rows (`sources` the live ones, `history` the
  *  finished ones only the daemon still knows), and how a ticket id finds its address. */
+/** How long after a finish a sub may go idle and still read as finished: the turn that closes the finish. */
+const FINISH_IDLE_SLACK_MS = 5 * 60_000;
+
 function featureSources(input: DashboardInput): { sources: FeatureSource[]; history: FeatureSource[]; ticketUrl: (t: { id: string; tracker: string }) => string | null } {
   const cards = latestFinishCards(input);
   const links = extractLinks(input.messages).filter((l) => l.kind === "ticket" && l.url);
@@ -287,9 +290,12 @@ function featureSources(input: DashboardInput): { sources: FeatureSource[]; hist
     // Finished but its chat is still open: the sub finished (history or a finish card says so), then a
     // later turn ended without finishing again, so the row reads stopped. Its work is done, so the line
     // counts it as finished and does not hold under Running for as long as the chat lives. A stopped sub
-    // with no finish on record stopped short and stays where it is.
+    // with no finish on record stopped short and stays where it is, and so does one that went idle well
+    // after its last finish (it worked again and stopped short); the slack covers the turn that ends
+    // right behind the finish.
     const finishedAt = rec?.finished_at ?? cards.get(s.id)?.subCard?.ts ?? null;
-    if (s.kind === "stopped" && finishedAt !== null) item = { ...s, kind: "finished", progress: "finished", finishedAt };
+    const idleAfterFinish = finishedAt !== null && s.idleSince != null && s.idleSince > finishedAt + FINISH_IDLE_SLACK_MS;
+    if (s.kind === "stopped" && finishedAt !== null && !idleAfterFinish) item = { ...s, kind: "finished", progress: "finished", finishedAt };
     return source(item, cards.get(s.id)?.subCard?.verdict ?? (rec?.verdict || null), input.subKinds?.get(s.id) ?? normalizeKind(s.subKind) ?? null, input.subFeatures?.get(s.id) ?? null);
   });
   const history = [...records.values()].filter((r) => !live.has(r.sub_id))
