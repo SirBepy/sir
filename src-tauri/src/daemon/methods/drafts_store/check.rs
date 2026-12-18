@@ -25,6 +25,8 @@ struct Armed {
     /// `posted_key` of the version and words Joe saw.
     key: String,
     session_id: String,
+    /// The ticket Joe saw: the post goes there or nowhere.
+    ticket: String,
     at: Instant,
 }
 
@@ -58,6 +60,10 @@ pub(super) fn arm_draft_send_in(root: Option<&Path>, state: &Arc<DaemonState>, t
         return Err("sending is only for your own desktop or phone".to_string());
     }
     let project_id = draft_project(root, state, &p.session_id, &p.id)?;
+    if p.disarm {
+        // Forgotten before anything can fail: a wording renamed or dropped meanwhile must not keep its mark.
+        with_armed(|m| m.remove(&wording_of(&p.id, &p.recipient)));
+    }
     let (draft, variant) = read_wording(root, &project_id, &p.id, &p.recipient)?;
     if p.disarm {
         with_armed(|m| m.remove(&wording_of(&draft.id, &variant.recipient)));
@@ -82,7 +88,7 @@ pub(super) fn arm_draft_send_in(root: Option<&Path>, state: &Arc<DaemonState>, t
     let wording = wording_of(&draft.id, &variant.recipient);
     with_armed(|m| {
         m.retain(|_, a| a.at.elapsed() < ARM_TTL);
-        m.insert(wording, Armed { key: posted_key(&wording_of(&draft.id, &variant.recipient), p.version, &body), session_id: p.session_id.clone(), at: Instant::now() });
+        m.insert(wording, Armed { key: posted_key(&wording_of(&draft.id, &variant.recipient), p.version, &body), session_id: p.session_id.clone(), ticket: target.key.clone(), at: Instant::now() });
     });
     Ok(json!({"ok": true, "armed": true}))
 }
@@ -131,9 +137,18 @@ pub(super) fn checked_in(root: Option<&Path>, state: &Arc<DaemonState>, project_
         publish_changed(state, project_id);
         return Ok(json!({"ok": true, "sent": false, "changed": true}));
     }
+    // Undone, archived or already sent since Joe armed it: the mark is spent and nothing posts.
+    if variant.sent || matches!(draft.state, store::DraftState::Archived | store::DraftState::Copied) {
+        return Ok(json!({"ok": true, "sent": false, "stale": true}));
+    }
     let Some(target) = target_of(&draft, &variant) else {
         return Err("this draft has no ticket to post on.".to_string());
     };
+    if !target.key.trim().eq_ignore_ascii_case(armed.ticket.trim()) {
+        say(root, project_id, &draft.id, &variant.recipient, version, "The ticket changed while it was being checked, so nothing was sent. Press Send again.");
+        publish_changed(state, project_id);
+        return Ok(json!({"ok": true, "sent": false, "changed": true}));
+    }
     let handle = tokio::runtime::Handle::try_current().map_err(|_| "no runtime to send on".to_string())?;
     let (state, root, project_id) = (state.clone(), root.map(Path::to_path_buf), project_id.to_string());
     let params = SendParams {
@@ -142,7 +157,7 @@ pub(super) fn checked_in(root: Option<&Path>, state: &Arc<DaemonState>, project_
         recipient: variant.recipient.clone(),
         version,
         client_msg_id: format!("check-{}", uuid::Uuid::new_v4().simple()),
-        ticket: target.key.clone(),
+        ticket: armed.ticket.clone(),
     };
     let (draft_id, who) = (draft.id.clone(), variant.recipient.clone());
     handle.spawn(async move {

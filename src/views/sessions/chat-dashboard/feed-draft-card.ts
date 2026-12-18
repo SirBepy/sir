@@ -217,7 +217,10 @@ class DraftEditor {
         return;
       }
     }
-    if (this.destroyed) return;
+    if (this.destroyed) {
+      if (thenSend) void invoke("arm_draft_send", { ...at, disarm: true }).catch(() => {});
+      return;
+    }
     let sent = false;
     try {
       sent = await ask.check({ ...this.card, version }, this.markdown(), thenSend);

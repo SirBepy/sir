@@ -181,3 +181,16 @@ async fn disarming_forgets_the_mark_so_a_later_ok_posts_nothing() {
     none.assert_async().await;
     assert!(!r.variant().sent);
 }
+
+#[tokio::test]
+async fn an_archived_draft_is_not_posted_by_a_late_ok() {
+    let (mut r, id) = rig().await;
+    let none = r.server.mock("POST", mockito::Matcher::Any).expect(0).create_async().await;
+    r.arm(&id, 1, &Transport::Local).unwrap();
+    set_draft_state_at(Some(r.root.path()), &r.state, "s1", &id, "archived").unwrap();
+    let a = r.checked(&id, json!({"ok": true})).unwrap();
+    assert_eq!(a["stale"], json!(true));
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    none.assert_async().await;
+    assert!(!r.variant().sent);
+}
