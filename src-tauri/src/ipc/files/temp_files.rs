@@ -1,8 +1,8 @@
-//! Temp-file writers the preview panel and lightbox hand to the OS.
+//! Temp-file writer the lightbox hands to the OS. The preview panel's page
+//! file is `preview_file.rs`.
 
-/// Shared scaffolding for `write_temp_image`/`write_temp_html`: pick a
-/// `claude-conductor-<uuid>.<ext>` path in the OS temp dir and write `bytes`
-/// to it off the async runtime thread.
+/// Scaffolding for `write_temp_image`: pick a `claude-conductor-<uuid>.<ext>`
+/// path in the OS temp dir and write `bytes` to it.
 fn write_temp_file(ext: &str, bytes: Vec<u8>) -> Result<String, String> {
     let path = std::env::temp_dir().join(format!("claude-conductor-{}.{ext}", uuid::Uuid::new_v4()));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
@@ -34,15 +34,4 @@ pub async fn write_temp_image(mime: String, base64: String) -> Result<String, St
     })
     .await
     .map_err(|e| format!("write_temp_image join error: {e}"))?
-}
-
-/// Write HTML to a temp `.html` file so "Open in browser" can hand the OS a
-/// real file path instead of a `data:` URL - Windows' `ShellExecuteW` has no
-/// protocol handler for `data:` and fails trying to treat the whole URI as a
-/// filename.
-#[tauri::command]
-pub async fn write_temp_html(html: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || write_temp_file("html", html.into_bytes()))
-        .await
-        .map_err(|e| format!("write_temp_html join error: {e}"))?
 }

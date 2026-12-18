@@ -5,7 +5,7 @@
 /// link (the update-available link, waiting-on chips, the
 /// dev-server popover) or a `mailto:` link, or a local file on a drive path
 /// (a bare path, or a `file:` URL from a chat link) - the preview panel's
-/// "Open in browser" passes the temp file `write_temp_file` just wrote. A
+/// "Open in browser" passes the temp file `write_preview_file` just wrote. A
 /// local file must exist and must not be an executable or script type, and
 /// every other scheme and any UNC share is refused, so an XSS bug or an
 /// AI-authored link that reaches this command can't launch a program.
@@ -158,9 +158,11 @@ mod tests {
 
     #[test]
     fn accepts_this_apps_own_temp_preview_file() {
-        // Mirrors exactly what write_temp_file() produces and what
-        // preview-panel.ts's "Open in browser" then passes to open_external.
-        let path = std::env::temp_dir().join(format!("claude-conductor-{}.html", uuid::Uuid::new_v4()));
+        // Mirrors the stable file write_preview_file() produces (a subfolder of the
+        // temp dir) and what preview-panel.ts's "Open in browser" passes to open_external.
+        let dir = std::env::temp_dir().join("claude-conductor-preview");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("test-{}-v1.html", uuid::Uuid::new_v4()));
         std::fs::write(&path, "<html></html>").unwrap();
         let ok = is_allowed_external_url(path.to_str().unwrap());
         let _ = std::fs::remove_file(&path);

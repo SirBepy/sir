@@ -1,3 +1,4 @@
+// Reviewed 2026-12-18 (the preview menu gained a File group, Open in browser writes a stable file): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 // Reviewed 2026-11-05: the preview panel gained the shared-mockup row, popover and a grouped picker (only for a shared preview); this spec has none, its contract is unchanged and it passes.
 import { test, expect, type Page } from "@playwright/test";

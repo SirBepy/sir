@@ -118,6 +118,10 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+# Builds the plugin's `Clipboard` for the real-clipboard check in ipc/files/preview_file.rs. Already in the lockfile
+# (0.2.4, the version tauri-plugin-clipboard pins); the `tauri` crate's `test` feature was tried and makes every lib
+# test exe fail to start (STATUS_ENTRYPOINT_NOT_FOUND on Windows).
+clipboard-rs = "0.2.4"
 mockito = "1"
 # test-util enables tokio's paused clock (start_paused) so the when_done engine
 # integration test fast-forwards its 1s ticks + 30s countdown instead of waiting

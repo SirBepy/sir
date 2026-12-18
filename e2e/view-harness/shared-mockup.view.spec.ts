@@ -1,3 +1,4 @@
+// Reviewed 2026-12-18 (the preview menu gained a File group, Open in browser writes a stable file): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-17 (the preview list now reports its count to the split): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-10 (the row lists only a page's authors: subs that wrote nothing get no chip, a page with no authors has no row): updated and passing.
 // Reviewed 2026-12-06 (the phone chat's controls: one bottom sheet, no FAB, the chat heads' buttons in a bottom bar, the desktop model chip in the statusline): nothing this spec asserts changed, and it passes.

@@ -1086,6 +1086,7 @@ dependencies = [
  "base64 0.22.1",
  "base64ct",
  "chrono",
+ "clipboard-rs",
  "cpal",
  "dashmap",
  "dirs 5.0.1",

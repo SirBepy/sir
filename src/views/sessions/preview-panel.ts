@@ -21,7 +21,7 @@ import { isMirrored } from "./sessions-helpers";
 import { state } from "./state";
 import { mountPreviewStage } from "./preview-canvas";
 import { PageStateBridge } from "./preview-page-state";
-import { applyPreviewTemplate } from "./preview-panel-document";
+import { openPreviewInBrowser, previewFileActions, type PreviewFileSource } from "./preview-panel-file";
 import { SharedBar, renderKindTag } from "./shared-mockup-bar";
 import { ElementMessenger } from "./shared-mockup-message";
 import "../../shared/chat/caret-popup/popup.css";
@@ -192,19 +192,15 @@ class PreviewTab implements RailTabHandle {
 
   // ── Actions ──────────────────────────────────────────────────────────────
 
+  /** The page in view as the file the File group and Open in browser act on. */
+  private fileSource(): PreviewFileSource | null {
+    const { selected, selectedVersion } = this.sel;
+    return selected ? { slug: selected.slug, version: selectedVersion ?? selected.version, html: selected.html } : null;
+  }
+
   private openInBrowser(): void {
-    const selected = this.sel.selected;
-    if (!selected) return;
-    // Windows' ShellExecuteW has no protocol handler for data: URLs, so we
-    // write a real temp .html file and open that path instead.
-    void (async () => {
-      try {
-        const path = await invoke<string>("write_temp_html", { html: applyPreviewTemplate(selected.html) });
-        await invoke("open_external", { url: path });
-      } catch (err) {
-        console.error("[preview-panel] open_external failed", err);
-      }
-    })();
+    const src = this.fileSource();
+    if (src) void openPreviewInBrowser(src);
   }
 
   private setDeviceWidth(w: DeviceWidth): void {
@@ -225,6 +221,7 @@ class PreviewTab implements RailTabHandle {
       onOpenBrowser: () => this.openInBrowser(),
       onSetDeviceWidth: (w) => this.setDeviceWidth(w),
       getDeviceWidth: () => this.deviceWidth,
+      file: previewFileActions(this.fileSource()),
       // Publish reads the LOCAL preview store, which never holds a mirrored
       // chat's snapshots (they live on the machine hosting the chat), and it
       // publishes the latest page, so an older version in view must not offer it.

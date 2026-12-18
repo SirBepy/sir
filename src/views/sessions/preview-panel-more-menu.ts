@@ -3,6 +3,7 @@
 // device-size row has no shared-menu equivalent, kept as bespoke .pv-seg-btn markup.
 
 import { createMoreMenu } from "./more-menu-base";
+import type { PvFileActions } from "./preview-panel-file";
 
 export type DeviceWidth = "desktop" | "tablet" | "phone";
 
@@ -16,7 +17,16 @@ export interface PvMoreMenuDeps {
   getDeviceWidth: () => DeviceWidth;
   /** Absent when there is nothing to publish (no snapshot) or on the phone. */
   publish?: { label: string; icon: string; title: string; onClick: () => void };
+  /** The File group (editor, folder, copy path, copy file); absent where no file applies. */
+  file?: PvFileActions;
 }
+
+const FILE_ITEMS: Array<{ key: keyof PvFileActions; icon: string; label: string }> = [
+  { key: "onEditor", icon: "code", label: "Open in editor" },
+  { key: "onFolder", icon: "folder-open", label: "Show in folder" },
+  { key: "onCopyPath", icon: "copy", label: "Copy path" },
+  { key: "onCopyFile", icon: "files", label: "Copy file" },
+];
 
 const SIZES: Array<{ w: DeviceWidth; icon: string; label: string }> = [
   { w: "desktop", icon: "monitor", label: "Desktop" },
@@ -51,6 +61,23 @@ const pvMenu = createMoreMenu<[PvMoreMenuDeps]>({
       publishItem.querySelector("span")!.textContent = publish.label;
       publishItem.onclick = () => { close(); publish.onClick(); };
       menu.appendChild(publishItem);
+    }
+
+    // The page's real file: absent on the phone and while nothing is shown.
+    const file = deps.file;
+    if (file) {
+      const sepFile = document.createElement("div");
+      sepFile.className = "smore-sep";
+      menu.appendChild(sepFile);
+      for (const f of FILE_ITEMS) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "smore-item";
+        item.dataset.file = f.key;
+        item.innerHTML = `<i class="ph ph-${f.icon}"></i><span>${f.label}</span>`;
+        item.onclick = () => { close(); file[f.key](); };
+        menu.appendChild(item);
+      }
     }
 
     const sep1 = document.createElement("div");
