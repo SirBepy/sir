@@ -1,0 +1,59 @@
+// asserts: src/shared/chat/dashboard/dashboard-model.ts, src/shared/chat/dashboard/features-model.ts, src/views/sessions/chat-dashboard/features-html.ts
+import { test, expect, type Locator } from "@playwright/test";
+import { capture } from "./harness";
+import { openPlan, planFixture } from "./visual-review-scenes";
+
+// The Plan card's line state on Joe's game project (2026-12-18): a finished-but-open sub no longer holds "Tower site" under
+// Running, and "Game polish round" (one working sub among 18 queued ones) is one Running line that says so on hover. The look
+// is unchanged: same lines, same section words as docs/design/plan-card-one-list.html.
+
+const sectionOf = (card: Locator, word: string): Locator => card.locator(".pf-list > .pf-sec", { hasText: word });
+/** The titles of the lines under one section line, up to the next one. */
+const titlesUnder = (card: Locator, word: string): Promise<string[]> =>
+  sectionOf(card, word).evaluate((sec) => {
+    const out: string[] = [];
+    for (let n = sec.nextElementSibling; n && !n.classList.contains("pf-sec"); n = n.nextElementSibling) {
+      const t = n.querySelector(".pf-title")?.textContent;
+      if (t) out.push(t);
+    }
+    return out;
+  });
+
+test.describe("Plan card line state / desktop", () => {
+  test("a finished-but-open sub's line is under Today, a group with a working chat is one Running line", async ({ page }) => {
+    const card = await openPlan(page, "desktop", planFixture("game-lines"));
+    await expect(card.locator(".pf-list > .pf-sec .pf-sec-w")).toHaveText(["Running", "Queued", "Today"]);
+    expect(await titlesUnder(card, "Running")).toEqual(["Game polish round"]);
+    expect(await titlesUnder(card, "Queued")).toEqual(["Character look round", "Tower model upload"]);
+    expect(await titlesUnder(card, "Today")).toEqual(["Tower site"]);
+    // One line for the group, never split across two sections.
+    await expect(card.locator(".pf-feat", { has: page.locator('.pf-title[title^="Game polish round"]') })).toHaveCount(1);
+    await capture(card, "plan-line-state-desktop");
+  });
+
+  test("the group line says what its chats do on hover, and its +N names the queued ones", async ({ page }) => {
+    const card = await openPlan(page, "desktop", planFixture("game-lines"));
+    // A queued line's "after <job>" words also name the job, so a line is found by its own title.
+    const line = (name: string): Locator => card.locator(".pf-feat").filter({ has: page.locator(".pf-title", { hasText: new RegExp(`^${name}$`) }) });
+    await expect(line("Game polish round").locator(".pf-title")).toHaveAttribute("title", "Game polish round: 1 working, 18 queued");
+    await expect(line("Game polish round").locator(".pf-fold")).toHaveAttribute("data-tip", /queued/);
+    // A line of one chat keeps its plain title.
+    await expect(line("Tower model upload").locator(".pf-title")).toHaveAttribute("title", "Tower model upload");
+  });
+});
+
+test.describe("Plan card line state / phone, real touch", () => {
+  test.use({ hasTouch: true });
+
+  test("the same lines on a phone, and a tap on the +N lists the queued chats of the Running line", async ({ page }) => {
+    const card = await openPlan(page, "phone", planFixture("game-lines"));
+    await expect(card.locator(".pf-list > .pf-sec .pf-sec-w")).toHaveText(["Running", "Queued", "Today"]);
+    expect(await titlesUnder(card, "Running")).toEqual(["Game polish round"]);
+    expect(await titlesUnder(card, "Today")).toEqual(["Tower site"]);
+    await card.locator(".pf-feat", { hasText: "Game polish round" }).locator(".pf-fold").tap();
+    const rows = page.locator(".pf-pop .pf-pop-row");
+    await expect(rows.first()).toBeVisible();
+    await expect(page.locator('.pf-pop .pf-pop-row .pf-pop-p[data-st="queued"]')).not.toHaveCount(0);
+    await capture(page, "plan-line-state-phone-tap");
+  });
+});

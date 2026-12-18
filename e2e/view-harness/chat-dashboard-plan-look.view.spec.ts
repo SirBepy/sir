@@ -216,3 +216,4 @@ test.describe("Plan card look / phone, real touch", () => {
     }
   });
 });
+// Re-run green after the Plan line state change (a stopped sub with a finish on record reads done; a line says what its chats do on hover): this spec asserts nothing that change moves.

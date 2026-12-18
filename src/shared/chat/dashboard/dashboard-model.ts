@@ -283,7 +283,13 @@ function featureSources(input: DashboardInput): { sources: FeatureSource[]; hist
   const sources = (input.subs ?? []).filter((s) => !input.subsWaiting?.has(s.id)).map((s) => {
     const rec = records.get(s.id);
     // A finish no loaded card dates is dated by the history, so the line lands on its day.
-    const item = rec && s.kind === "finished" && s.finishedAt === null ? { ...s, finishedAt: rec.finished_at } : s;
+    let item = rec && s.kind === "finished" && s.finishedAt === null ? { ...s, finishedAt: rec.finished_at } : s;
+    // Finished but its chat is still open: the sub finished (history or a finish card says so), then a
+    // later turn ended without finishing again, so the row reads stopped. Its work is done, so the line
+    // counts it as finished and does not hold under Running for as long as the chat lives. A stopped sub
+    // with no finish on record stopped short and stays where it is.
+    const finishedAt = rec?.finished_at ?? cards.get(s.id)?.subCard?.ts ?? null;
+    if (s.kind === "stopped" && finishedAt !== null) item = { ...s, kind: "finished", progress: "finished", finishedAt };
     return source(item, cards.get(s.id)?.subCard?.verdict ?? (rec?.verdict || null), input.subKinds?.get(s.id) ?? normalizeKind(s.subKind) ?? null, input.subFeatures?.get(s.id) ?? null);
   });
   const history = [...records.values()].filter((r) => !live.has(r.sub_id))

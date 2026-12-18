@@ -104,8 +104,11 @@ export function trailHtml(row: FeatureRow, ctx: FeaturesHtmlCtx): string {
 /** One line: the title, the trail, the time. The caller names the click (`act`) and what the trail
  *  holds. */
 export function lineHtml(row: FeatureRow, o: { act: string; open: boolean; trail: string; verb?: string; say?: string }): string {
+  // A line of several chats says what its chats are doing on hover ("Game polish round: 1 working, 18
+  // queued"), since its trail may fold most of them into a +N.
+  const tip = row.chats.length > 1 ? `${row.title}: ${summary(row.chats)}` : row.title;
   return `<div class="pf-row" role="button" tabindex="0" aria-expanded="${o.open}" data-act="${o.act}" data-feat="${esc(row.key)}">`
-    + `<span class="pf-rmain"><span class="pf-title" title="${esc(row.title)}">${esc(row.title)}</span></span>${o.trail}${o.say ?? ""}${whenHtml(row, o.verb)}</div>`;
+    + `<span class="pf-rmain"><span class="pf-title" title="${esc(tip)}">${esc(row.title)}</span></span>${o.trail}${o.say ?? ""}${whenHtml(row, o.verb)}</div>`;
 }
 
 /** A Queued line's "after <job>", drawn over its trail only while its arrow is pointed at or tapped. */

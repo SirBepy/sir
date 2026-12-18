@@ -1062,6 +1062,24 @@ const phoneJob = () => [
   ...["build", "build", "build", "build", "build", "build", "build", "test"].map((k, i) => queuedSub(`ph${i + 2}`, `Phone app fluidity sub ${i + 2} ${k}`, 821 + i, "Feed contract build", ["fc3"])),
 ];
 
+/** Joe's game project (2026-12-18): "Tower site" has one finished-but-open sub (the daemon's history holds its finish, its chat
+ *  stayed open and its row reads stopped), "Game polish round" one working sub among queued ones, "Character look round" and
+ *  "Tower model upload" only queued ones. */
+const gameJob = () => {
+  const round = (id: string, n: number) => queuedSub(id, `Game polish round sub ${n} build`, 840 + n, "Game polish round sub 1 house", ["gp1"]);
+  return [
+    planSub("tw1", "Tower site", 830, { started_at: startedAgo(600), progress: { plan: null, state_since: new Date(planNow - 540 * MIN).toISOString() } }),
+    workingSub("gp1", "Game polish round sub 1 house", 841, 120),
+    ...Array.from({ length: 18 }, (_, i) => round(`gp${i + 2}`, i + 2)),
+    finishedSub("cl1", "Character look round sub 1 mock", 870, 300),
+    finishedSub("cl2", "Character look round sub 2 gen", 871, 280),
+    queuedSub("cl3", "Character look round sub 3 build", 872, "Game polish round sub 1 house", ["gp1"]),
+    queuedSub("cl4", "Character look round sub 4 review", 873, "Game polish round sub 1 house", ["gp1"]),
+    queuedSub("tm1", "Tower model upload", 880, "Game polish round sub 1 house", ["gp1"]),
+  ];
+};
+const gameDone = () => [{ sub_id: "tw1", name: "Tower site", finished_at: todayAt(5), started_at: planNow - 600 * MIN, verdict: "Tower site done, Joe approved", tone: "good", kind: "build" }];
+
 /** A finish this many minutes ago, kept inside today however early the run is. */
 const todayAt = (min: number): number => {
   const midnight = new Date(planNow).setHours(0, 0, 0, 0);
@@ -1090,6 +1108,7 @@ export function planFixture(name: string): PlanFixture {
     case "running-only": return { subs: [...feedJob(), ...planJob()], done: [] };
     case "running-done": return { subs: planJob(), done: [...doneToday(3), ...doneYesterday()] };
     case "calm": return { subs: [], done: [...doneToday(), ...doneYesterday()] };
+    case "game-lines": return { subs: gameJob(), done: gameDone() };
     case "one-line": return { subs: planJob(), done: [] };
     default: return { subs: [], done: [] };
   }
@@ -1155,6 +1174,7 @@ const PLAN_CARD: Scene = {
     "running-only": planState("running-only", "Only running lines: no Done, no Queued"),
     "running-done": planState("running-done", "One running line and Done under it, nothing queued: Done titles sit back at .6"),
     calm: planState("calm", "Nothing running or queued: Done titles at full strength"),
+    "game-lines": planState("game-lines", "Joe's game project: the finished-but-open Tower site sits Done under Today, Game polish round (one working, 18 queued) is one Running line, the all-queued jobs are Queued"),
     "one-line": planState("one-line", "A single line: the card keeps its nine-line height"),
     empty: planState("empty", "Nothing at all: the dashed circle and No chats yet, same height"),
     "hover-count": planState("many", "Pointer on the Running line: the count sentence at the far right after the 250 ms pause", ["desktop"], async (page, card) => {
