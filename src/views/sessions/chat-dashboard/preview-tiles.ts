@@ -5,6 +5,7 @@
 
 import { invoke } from "../../../shared/ipc";
 import { getTransport } from "../../../shared/transport";
+import { inlinePagePictures } from "../../../shared/preview/inline-page-pictures";
 import { buildPreviewDocumentHtml } from "../preview-panel-document";
 import { ownerTag, scopeRoot } from "../shared-mockup-scope";
 import type { PreviewMeta, PreviewSnapshot } from "../../../types/ipc.generated";
@@ -99,7 +100,8 @@ export class PreviewTiles {
   private async stage(key: string, id: string): Promise<void> {
     try {
       const snap = await invoke<PreviewSnapshot>("get_preview", { id, sessionId: scopeRoot(this.host.sessionId()) });
-      const src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(snap.html) });
+      const html = await inlinePagePictures(snap.html, snap.session_id ?? this.host.sessionId());
+      const src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(html) });
       this.tileSrc.set(key, src);
       if (!this.disposed) this.host.schedule();
     } catch (err) {

@@ -183,7 +183,7 @@ export function buildMessageEl(m: RenderedMessage, sessionId: string | null = nu
     const el = document.createElement("div");
     el.className = "msg preview-card open";
     el.innerHTML = renderPreviewCardHtml(m);
-    void mountPreviewFrame(el, m);
+    void mountPreviewFrame(el, m, sessionId);
     return el;
   }
   if (m.kind === "draft") {

@@ -309,7 +309,7 @@ class PreviewTab implements RailTabHandle {
     if (!canvas) return;
     // A save the old page made inside the debounce is filed under the old preview.
     this.pageState.flush();
-    const stage = mountPreviewStage(canvas, this.deviceWidth, selected.html);
+    const stage = mountPreviewStage(canvas, this.deviceWidth, selected.html, selected.session_id);
     if (!stage) return;
     // A fresh document starts from the shell's defaults, so what Joe changed is applied again.
     stage.iframe.addEventListener("load", () => {

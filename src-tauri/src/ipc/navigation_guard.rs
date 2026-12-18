@@ -11,7 +11,19 @@
 //! writes its own page) and the entry pages `index.html` and `overlay.html` on the
 //! app's origin, with any query or fragment (every `WebviewUrl::App` window and
 //! every reload in `ipc::ready` and `bootstrap::watchdogs` lands on one of those).
-//! Iframes are not top-level navigations, so a preview frame is unaffected.
+//!
+//! The hook is not top-level only everywhere. WebView2 (Windows) raises
+//! `NavigationStarting` for the window alone, but wry's WKWebView handler (macOS)
+//! runs for every `decidePolicyForNavigationAction`, iframes included, and passes
+//! no frame info (wry 0.55.1 `wkwebview/navigation.rs` `navigation_policy`). So the
+//! guard also lets through what the app's own frames load, or every preview was a
+//! white box on the Mac:
+//! - the daemon's staged page, `http://127.0.0.1:<hook port>/hooks/preview-render/<id>`
+//!   (`ipc::preview::render_preview_doc`; the panel, chat cards, linked pages, tiles
+//!   and the html file surface all point a frame at it);
+//! - `about:srcdoc`, the URL WebKit gives a `srcdoc` frame (option and Feed pictures,
+//!   the fullscreen view). It names no content, so it cannot take the window anywhere:
+//!   a top-level navigation to it is an empty document.
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{Runtime, Url};
@@ -19,9 +31,16 @@ use tauri::{Runtime, Url};
 /// Paths of the pages the windows are built with (`/` is the origin's index).
 const ENTRY_PATHS: [&str; 3] = ["/", "/index.html", "/overlay.html"];
 
-/// Whether a top-level navigation to `url` may proceed, given the app's `origin`.
-pub(crate) fn allows(url: &Url, origin: &Url) -> bool {
-    if url.as_str() == "about:blank" {
+/// Where the daemon serves a staged preview document, one path segment (the id) after it.
+const RENDER_PREFIX: &str = "/hooks/preview-render/";
+
+/// Whether a navigation to `url` may proceed, given the app's `origin` and the
+/// daemon's `hook_port` (it moves with `CC_DAEMON_INSTANCE`, so it is read per call).
+pub(crate) fn allows(url: &Url, origin: &Url, hook_port: u16) -> bool {
+    if matches!(url.as_str(), "about:blank" | "about:srcdoc") {
+        return true;
+    }
+    if is_preview_render(url, hook_port) {
         return true;
     }
     url.scheme() == origin.scheme()
@@ -30,11 +49,24 @@ pub(crate) fn allows(url: &Url, origin: &Url) -> bool {
         && ENTRY_PATHS.contains(&url.path())
 }
 
+/// Exactly `http://127.0.0.1:<hook_port>/hooks/preview-render/<id>`: no other host,
+/// port, scheme, credentials, or a path that goes deeper than the one id segment.
+fn is_preview_render(url: &Url, hook_port: u16) -> bool {
+    let Some(id) = url.path().strip_prefix(RENDER_PREFIX) else { return false };
+    url.scheme() == "http"
+        && url.host_str() == Some("127.0.0.1")
+        && url.port() == Some(hook_port)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && !id.is_empty()
+        && !id.contains('/')
+}
+
 pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("navigation-guard")
         .on_navigation(|webview, url| {
             let Ok(origin) = crate::ipc::ready::app_url("").parse::<Url>() else { return true };
-            let ok = allows(url, &origin);
+            let ok = allows(url, &origin, crate::daemon::claude_config::daemon_hook_port());
             if !ok {
                 log::warn!("navigation-guard: {} refused a navigation to {url}", webview.label());
             }
@@ -51,8 +83,10 @@ mod tests {
         s.parse().unwrap()
     }
 
+    const PORT: u16 = 27182;
+
     fn check(origin: &str, target: &str) -> bool {
-        allows(&url(target), &url(origin))
+        allows(&url(target), &url(origin), PORT)
     }
 
     #[test]
@@ -96,6 +130,52 @@ mod tests {
     #[test]
     fn the_load_failure_panel_may_park_the_window_on_about_blank() {
         assert!(check("http://tauri.localhost/", "about:blank"));
-        assert!(!check("http://tauri.localhost/", "about:srcdoc"));
+    }
+
+    // WKWebView asks about every frame load, and a srcdoc frame's URL is about:srcdoc.
+    #[test]
+    fn a_srcdoc_frame_is_allowed_but_no_other_about_page() {
+        assert!(check("http://tauri.localhost/", "about:srcdoc"));
+        for target in ["about:config", "about:srcdoc#x", "about:blank?x"] {
+            assert!(!check("http://tauri.localhost/", target), "{target}");
+        }
+    }
+
+    #[test]
+    fn a_preview_render_frame_on_the_hook_port_is_allowed() {
+        let origin = "http://tauri.localhost/";
+        for target in [
+            "http://127.0.0.1:27182/hooks/preview-render/3f2a9c1e-7b4d-4a55-9d0e-123456789abc",
+            "http://127.0.0.1:27182/hooks/preview-render/abc?x=1#frag",
+        ] {
+            assert!(check(origin, target), "{target}");
+        }
+        // A dev daemon (CC_DAEMON_INSTANCE) listens elsewhere: the port is the daemon's own.
+        assert!(allows(&url("http://127.0.0.1:27999/hooks/preview-render/abc"), &url(origin), 27999));
+        assert!(!allows(&url("http://127.0.0.1:27182/hooks/preview-render/abc"), &url(origin), 27999));
+    }
+
+    #[test]
+    fn a_render_url_on_another_host_port_or_path_is_refused() {
+        let origin = "http://tauri.localhost/";
+        for target in [
+            "http://127.0.0.1:27183/hooks/preview-render/abc",
+            "http://127.0.0.1/hooks/preview-render/abc",
+            "http://localhost:27182/hooks/preview-render/abc",
+            "http://127.0.0.2:27182/hooks/preview-render/abc",
+            "http://127.0.0.1.evil.com:27182/hooks/preview-render/abc",
+            "https://127.0.0.1:27182/hooks/preview-render/abc",
+            "http://user@127.0.0.1:27182/hooks/preview-render/abc",
+            "http://127.0.0.1:27182/hooks/preview-render/",
+            "http://127.0.0.1:27182/hooks/preview-render",
+            "http://127.0.0.1:27182/hooks/preview-render/a/b",
+            "http://127.0.0.1:27182/hooks/preview-render/../preview",
+            "http://127.0.0.1:27182/hooks/preview-renderx/abc",
+            "http://127.0.0.1:27182/hooks/preview",
+            "http://127.0.0.1:27182/hooks/permission",
+            "http://127.0.0.1:27182/",
+        ] {
+            assert!(!check(origin, target), "{target}");
+        }
     }
 }

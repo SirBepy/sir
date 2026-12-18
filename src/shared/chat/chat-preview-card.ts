@@ -9,6 +9,7 @@ import { escapeHtml } from "../escape-html";
 import { asObj, strField } from "../obj-utils";
 import { titleCaseWords } from "../formatters";
 import { buildPreviewDocumentHtml } from "../../views/sessions/preview-panel-document";
+import { inlinePagePictures } from "../preview/inline-page-pictures";
 
 /** Fired on `window` when a card's ⤢ is clicked; the sessions view listens and
  *  hands the slug to the rail. `detail: { slug }`. */
@@ -116,13 +117,14 @@ export function renderPreviewCardHtml(m: RenderedMessage): string {
  *  `render_preview_doc` round-trip preview-panel.ts's renderIframe uses.
  *  Guards re-entry via `dataset.mounted`, unlike renderIframe, which
  *  rebuilds its canvas fresh every time and needs no such guard. */
-export async function mountPreviewFrame(el: HTMLElement, m: RenderedMessage): Promise<void> {
+export async function mountPreviewFrame(el: HTMLElement, m: RenderedMessage, sessionId?: string | null): Promise<void> {
   const iframe = el.querySelector<HTMLIFrameElement>(".pc-frame");
   if (!iframe || !m.previewHtml) return;
   if (iframe.dataset.mounted === "1") return;
   iframe.dataset.mounted = "1";
   try {
-    iframe.src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(m.previewHtml) });
+    const html = await inlinePagePictures(m.previewHtml, sessionId);
+    iframe.src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(html) });
   } catch (err) {
     console.error("[preview-card] render failed", err);
     const body = el.querySelector<HTMLElement>(".pc-body");

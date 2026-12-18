@@ -4,6 +4,7 @@
 // Split out of preview-panel.ts so the tab keeps to data and scoping.
 
 import { invoke } from "../../shared/ipc";
+import { inlinePagePictures } from "../../shared/preview/inline-page-pictures";
 import { buildPreviewDocumentHtml } from "./preview-panel-document";
 import type { DeviceWidth } from "./preview-panel-more-menu";
 
@@ -15,7 +16,7 @@ export interface PreviewStage {
 }
 
 /** Builds the stage into `canvas`. Returns null if the markup did not land. */
-export function mountPreviewStage(canvas: HTMLElement, deviceWidth: DeviceWidth, html: string): PreviewStage | null {
+export function mountPreviewStage(canvas: HTMLElement, deviceWidth: DeviceWidth, html: string, sessionId?: string | null): PreviewStage | null {
   canvas.innerHTML = `<div class="pv-frame" data-w="${deviceWidth}"><div class="pv-stage"><iframe class="pv-iframe" sandbox="allow-scripts" allow="fullscreen"></iframe></div></div>`;
   const iframe = canvas.querySelector<HTMLIFrameElement>(".pv-iframe");
   const stage = canvas.querySelector<HTMLElement>(".pv-stage");
@@ -26,8 +27,9 @@ export function mountPreviewStage(canvas: HTMLElement, deviceWidth: DeviceWidth,
     // `render_preview_doc` resolves per-transport: desktop stages on the hook
     // server (preview_render.rs), remote stages same-origin on the
     // remote-access server (remote_preview_render.rs).
-    const doc = buildPreviewDocumentHtml(html, { zoom: true, state: true });
     try {
+      // Pictures the page names by file path are read first: the staged frame cannot load a file URL.
+      const doc = buildPreviewDocumentHtml(await inlinePagePictures(html, sessionId), { zoom: true, state: true });
       iframe.src = await invoke<string>("render_preview_doc", { html: doc });
     } catch (err) {
       console.error("[preview-panel] preview-render failed", err);

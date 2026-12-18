@@ -7,6 +7,7 @@
 
 import { escapeHtml } from "../../../shared/escape-html";
 import { invoke } from "../../../shared/ipc";
+import { inlinePagePictures } from "../../../shared/preview/inline-page-pictures";
 import { buildPreviewDocumentHtml } from "../preview-panel-document";
 import { scopeRoot } from "../shared-mockup-scope";
 import { HOST_ID } from "./host";
@@ -73,7 +74,8 @@ export function createLinkedPages(sessionId: string | undefined) {
     const meta = find(slug);
     if (!meta) return null;
     const snap = await invoke<PreviewSnapshot>("get_preview", { id: meta.id, sessionId: scope }, { background: true });
-    const src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(snap.html) }, { background: true });
+    const html = await inlinePagePictures(snap.html, snap.session_id ?? sessionId);
+    const src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(html) }, { background: true });
     return typeof src === "string" && src ? { slug: meta.slug, src } : null;
   }
 
