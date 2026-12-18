@@ -294,9 +294,9 @@ fn on_update(sink: &mut Sink, st: &mut TurnState, u: SessionUpdate) {
         // the check made at open would never see it.
         Update::CurrentModeUpdate { mode_id } if mode_id != "default" => st.mode_drift = Some(mode_id),
         Update::ConfigOptionUpdate { config_options } => {
-            let mode = config_options.iter().find(|o| o.id == "mode").and_then(|o| o.current_value.clone());
-            if let Some(mode) = mode.filter(|m| m != "default") {
-                st.mode_drift = Some(mode);
+            // A mode option with no readable value is not `default` either.
+            if let Some(opt) = config_options.iter().find(|o| o.id == "mode").filter(|o| o.current_value.as_deref() != Some("default")) {
+                st.mode_drift = Some(opt.current_value.clone().unwrap_or_else(|| "unknown".to_string()));
             }
         }
         // Thought chunks, plans and titles have no line.
@@ -478,6 +478,10 @@ impl Shim {
             client.kill().await;
             return Err((out, text));
         }
+        // The mode was read back as `default`, so whatever agy announced before that is
+        // stale; left queued, the first turn would read it as a switch. Only up to here:
+        // an announcement during `apply_config` happened after the check and stays queued.
+        while updates.try_recv().is_ok() {}
         let record = record.unwrap_or_else(|| SessionRecord { agy_session_id: agy_session_id.clone(), prompt_hash: hash, turn_open: false });
         if let Err(e) = session_map::save(&env.config_dir, &session_id, &record) {
             log::warn!("acp shim: cannot save the session map: {e}");
@@ -547,6 +551,7 @@ impl Shim {
             let fut = self.client.prompt(&self.agy_session_id, &prompt);
             tokio::pin!(fut);
             let mut cancelled = false;
+            let mut killed = false;
             let reply = loop {
                 // Biased: the prompt is polled first, so it is registered before
                 // any cancel (a cancel sent ahead of it starts no clock).
@@ -555,9 +560,11 @@ impl Shim {
                     r = &mut fut => break r,
                     Some(u) = self.updates.recv() => {
                         on_update(&mut sink, &mut st, u);
-                        if st.mode_drift.is_some() && !cancelled {
-                            cancelled = true;
-                            self.client.cancel(&self.agy_session_id);
+                        // Cancelling would leave agy 15 s to ignore us while its calls skip
+                        // the relay: the chat ends either way, so stop the process now.
+                        if st.mode_drift.is_some() && !killed {
+                            killed = true;
+                            self.client.kill().await;
                         }
                     }
                     Some(n) = self.notes.recv() => sink.out.line(&out_stream::note_line(sink.session_id, "permission_note", &n)),
@@ -601,7 +608,7 @@ impl Shim {
         if let Some(mode) = st.mode_drift.take() {
             sink.emit_segment(&mut st, TurnTokens::default());
             let text = format!(
-                "Antigravity switched itself to its `{mode}` mode, in which it can run edits and commands without asking, so Conductor ended this chat. Start a new chat."
+                "Antigravity switched itself to its `{mode}` mode, in which it can run edits and commands without asking, so Conductor ended this chat."
             );
             self.out.line(&out_stream::result_line(&self.session_id, &text, true, TurnTokens::default(), ms));
             // The open flag stays set, as for a dead agent: the turn did not finish cleanly.

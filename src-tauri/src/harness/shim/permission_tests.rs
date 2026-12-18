@@ -414,15 +414,64 @@ async fn agy_switching_its_own_mode_mid_turn_ends_the_chat() {
     ] {
         let rig = Rig::new();
         let mut steps = new_steps(&rig.cwd_str());
+        // The agent would sit on its turn for a minute: only the shim killing it ends the turn.
         steps.push(json!({"expect": "session/prompt", "ops": [chunk("par"), {"op": "update", "update": update},
-            {"op": "wait_for", "method": "session/cancel"}], "reply": {"stopReason": "cancelled"}}));
-        let (code, lines) = rig.run(new_args(), json!(steps), &[&user("go")]).await;
+            {"op": "delay_ms", "ms": 60000}], "no_reply": true}));
+        let mut env = rig.env(json!(steps));
+        env.timeouts = Timeouts { setup: Duration::from_secs(10), cancel: Duration::from_secs(8) };
+        let started = std::time::Instant::now();
+        let (code, lines) = rig.run_env(new_args(), env, format!("{}\n", user("go")).into_bytes()).await;
+        assert!(started.elapsed() < Duration::from_secs(4), "the shim must not wait out a cancel agy may ignore");
         assert_eq!(code, 1, "{lines:?}");
         let r = results(&lines);
         assert_eq!(r.len(), 1, "{lines:?}");
         assert_eq!(r[0]["is_error"], true);
         assert!(r[0]["result"].as_str().unwrap().contains("without asking"), "{lines:?}");
     }
+}
+
+/// A mode option the agent echoes with no readable value is not `default` either.
+#[tokio::test]
+async fn a_mode_option_echoed_without_a_value_ends_the_chat() {
+    let rig = Rig::new();
+    let mut steps = new_steps(&rig.cwd_str());
+    let echo = json!({"sessionUpdate": "config_option_update", "configOptions": [{"id": "mode"}]});
+    steps.push(json!({"expect": "session/prompt", "ops": [chunk("par"), {"op": "update", "update": echo},
+        {"op": "delay_ms", "ms": 60000}], "no_reply": true}));
+    let (code, lines) = rig.run(new_args(), json!(steps), &[&user("go")]).await;
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(results(&lines)[0]["is_error"], true, "{lines:?}");
+}
+
+/// What agy announces while opening (here its own initial mode) is stale once the
+/// shim has set and read back `default`: the first turn must not read it as a switch.
+#[tokio::test]
+async fn a_mode_announced_while_opening_is_not_a_switch_in_the_first_turn() {
+    let rig = Rig::new();
+    let mut steps = new_steps(&rig.cwd_str());
+    let stale = json!({"op": "update", "update": {"sessionUpdate": "current_mode_update", "currentModeId": "accept-edits"}});
+    steps[1]["ops"] = json!([stale]);
+    steps.push(prompt_step("go", vec![chunk("fine")], end_turn()));
+    let (code, lines) = rig.run(new_args(), json!(steps), &[&user("go")]).await;
+    assert_eq!(code, 0, "{lines:?}");
+    assert_eq!(results(&lines)[0]["is_error"], false, "{lines:?}");
+    assert_eq!(results(&lines)[0]["result"], "fine");
+}
+
+/// The read-back only vouches for the mode up to then: a switch agy announces while
+/// the model and effort are applied happened after the check and must still end the chat.
+#[tokio::test]
+async fn a_mode_switch_announced_while_applying_the_model_still_ends_the_chat() {
+    let rig = Rig::new();
+    let mut steps = new_steps(&rig.cwd_str());
+    let drift = json!({"op": "update", "update": {"sessionUpdate": "current_mode_update", "currentModeId": "auto"}});
+    // Step 4 is the model `set_config_option`, which `apply_config` sends after the read-back.
+    assert_eq!(steps[4]["expect_params"]["configId"], "model");
+    steps[4]["ops"] = json!([drift]);
+    steps.push(prompt_step("go", vec![chunk("fine")], end_turn()));
+    let (code, lines) = rig.run(new_args(), json!(steps), &[&user("go")]).await;
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(results(&lines)[0]["is_error"], true, "{lines:?}");
 }
 
 /// A mode echo that still says `default` changes nothing.
