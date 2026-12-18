@@ -66,6 +66,9 @@ export interface SubCardItem {
   planLine?: { key: string; title: string } | null;
   /** The job kind (build, fix, review...) the daemon put on the row (`sub_kind`), for the icon. Not `kind`, which is the state. */
   subKind?: string | null;
+  /** The step lines the main chat wrote when it spawned the sub (`planned_steps`), shown under Steps while the sub is
+   *  queued. On the row (not the brief) so a paired machine has them too. Absent when the main chat wrote none. */
+  plannedSteps?: string[];
 }
 
 /** A finished sub is past its hour only when its finish time is KNOWN to be old.

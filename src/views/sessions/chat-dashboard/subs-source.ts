@@ -39,6 +39,7 @@ export function collectSubItems(
       ...(sub.waitsOn ? { waitsOn: sub.waitsOn } : {}),
       ...(inst?.plan_line ? { planLine: { key: inst.plan_line.key, title: inst.plan_line.title } } : {}),
       ...(inst?.sub_kind ? { subKind: inst.sub_kind } : {}),
+      ...(inst?.progress?.planned_steps?.length ? { plannedSteps: inst.progress.planned_steps } : {}),
     };
   });
 }

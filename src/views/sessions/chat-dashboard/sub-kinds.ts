@@ -1,5 +1,6 @@
 // What the daemon stored on each sub's brief that the Plan card draws: its kind (the icon), its
-// feature (which line it belongs to) and its task (the line under a queued chat's header). Read once per sub through `get_sub_brief`; until a read lands the card draws the kind the
+// feature (which line it belongs to), its task (the line under a queued chat's header) and the first message it is
+// sent (a queued chat's Chat tab). Read once per sub through `get_sub_brief`; until a read lands the card draws the kind the
 // sub's name suggests (chat-kinds.ts `guessKind`), so a row never waits on it. The feature is different:
 // it decides which line a chat is on, so the Plan and Done lines leave a sub out until its read settled
 // (`waiting`) instead of drawing it on a line of its own that a moment later merges.
@@ -8,7 +9,7 @@ import { invoke } from "../../../shared/ipc";
 import { normalizeKind, type ChatKind } from "../../../shared/chat/chat-kinds";
 
 interface BriefReply {
-  brief: { task?: string; kind?: string; feature?: string | null } | null;
+  brief: { task?: string; kind?: string; feature?: string | null; first_message?: string | null } | null;
 }
 
 /** How long the Plan card waits for a brief that has not answered before it groups by names. */
@@ -21,6 +22,9 @@ export class SubKinds {
   readonly features = new Map<string, string>();
   /** Sub id to the first line of its brief's task, "" when it has none. */
   readonly tasks = new Map<string, string>();
+  /** Sub id to the first message the sub is sent, as its brief composes it. Only a sub whose read landed has an entry: a
+   *  paired machine's read is refused (`{brief:null}`), and the card then says the message is on the PC. */
+  readonly messages = new Map<string, string>();
   private readonly asked = new Set<string>();
   /** Subs whose one second read was already spent. */
   private readonly retried = new Set<string>();
@@ -65,12 +69,15 @@ export class SubKinds {
             const feature = (r?.brief?.feature ?? "").trim();
             if (feature) this.features.set(id, feature);
           }
+          const first = r?.brief?.first_message;
+          if (typeof first === "string" && first !== "") this.messages.set(id, first);
           this.tasks.set(id, (r?.brief?.task ?? "").split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "") ?? "");
           // The second read of a sub already settled adds no settle, but its brief may redraw the row.
           if (this.settled.has(id)) this.onRead();
           else this.settle([id]);
         })
-        .catch(() => { retry(); this.settle([id]); }); // no brief: the name's kind stands
+        // A throw is a hiccup, not a refusal: even a lined sub is asked once more, or its Chat tab would read forever.
+        .catch(() => { if (isLined && !this.retried.has(id)) { this.retried.add(id); this.asked.delete(id); } else retry(); this.settle([id]); }); // no brief: the name's kind stands
     }
     if (fresh.length === 0) return;
     // A read that never answers must not hide the card for good.

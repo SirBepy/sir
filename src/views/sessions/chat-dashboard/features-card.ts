@@ -59,9 +59,11 @@ export class FeaturesCard {
   private tapSec: string | null = null;
   private html = { list: "" };
   private readonly card: ChatCard;
+  /** The card's deps plus what only this card answers: which chats are on it and where "Starts after" goes. */
+  private readonly cardDeps: ChatCardDeps;
   /** F's one box: moved into the open line, so it never leaves the list's own scroll. */
   private boxEl: HTMLElement | null = null;
-  private readonly lights = new WaitLights(() => this.listed());
+  private readonly lights = new WaitLights(() => this.listed(), () => this.shownWaits());
   /** Icon slots a many-chat trail has at the list's width (`trailSlots`). */
   private slots = trailSlots(0);
   private ro: ResizeObserver | null = null;
@@ -77,7 +79,42 @@ export class FeaturesCard {
   private disposed = false;
 
   constructor(private readonly deps: FeaturesDeps) {
-    this.card = new ChatCard(deps);
+    this.cardDeps = {
+      ...deps,
+      waitTarget: (id) => {
+        const c = this.chatOf(id);
+        return c && c.state !== "done" ? c.name : null;
+      },
+      startsAfter: (id) => this.goTo(id),
+    };
+    this.card = new ChatCard(this.cardDeps);
+  }
+
+  /** "Starts after X": a window opens for X's line at the next free spot (the queued window stays), the one sheet or the
+   *  box under a line switches to X. X's line shows X, whichever chat of it was shown. */
+  private goTo(id: string): void {
+    const row = this.listed().find((r) => r.chats.some((c) => c.id === id));
+    if (!row) return;
+    this.pick.set(row.key, id);
+    if (this.mode === "window") this.wins?.jump(row.key);
+    else this.open = row.key;
+    this.draw();
+  }
+
+  /** The lines a shown queued chat starts after, which stay lit while it is shown (`WaitLights`). */
+  private shownWaits(): string[] {
+    const lines = this.listed();
+    const out = new Set<string>();
+    for (const key of this.openKeys()) {
+      const row = this.rowByKey(key);
+      const chat = row ? this.selOf(row) : null;
+      if (!row || !chat || chat.state !== "queued") continue;
+      for (const id of chat.item.waitsOn ?? []) {
+        const line = lines.find((r) => r.key !== row.key && r.chats.some((c) => c.id === id && c.state !== "done"));
+        if (line) out.add(line.key);
+      }
+    }
+    return [...out];
   }
 
   /** Draws into the Plan card `section`. */
@@ -230,7 +267,7 @@ export class FeaturesCard {
     this.open = null;
     if (want.mode === "window") {
       this.wins = new OpenSubWindows({
-        deps: this.deps,
+        deps: this.cardDeps,
         mount: this.deps.mount,
         stage: want.stage,
         rowOf: this.rowByKey,

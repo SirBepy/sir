@@ -1750,3 +1750,38 @@ async fn a_paired_machine_reads_the_hosts_sub_rows_with_their_plan_line_and_the_
     assert!(refused["brief"].is_null(), "{refused}");
     rig.stop();
 }
+
+/// The plan a main chat wrote at spawn rides the row too: a paired machine reads it from the host's
+/// `list_instances`, the mirror and `all_instances` keep it, and the host still refuses the brief
+/// (its task, goal, done-when and first message) for a sub the host started itself.
+#[tokio::test]
+async fn a_paired_machine_reads_a_hosts_sub_row_with_its_planned_steps_while_the_brief_stays_refused() {
+    use crate::daemon::machines::client_for;
+    let _data = TempDataDir::new();
+    let rig = rig(pair(), true).await;
+    let mut args = job(false);
+    args.planned_steps = Some(vec!["Read the plan".into(), "Write the field".into()]);
+    let planned = spawn(&rig, "plan-sub-a", &args).await["session_id"].as_str().unwrap().to_string();
+    let plain = spawn(&rig, "plan-sub-b", &job(false)).await["session_id"].as_str().unwrap().to_string();
+
+    let peer = rig.home.machines.get().unwrap().peer(&rig.host_id).unwrap();
+    let client = client_for(&rig.home, &peer).await.unwrap();
+    let listed: Vec<crate::types::Instance> = serde_json::from_value(client.call("list_instances", Value::Null).await.unwrap()).unwrap();
+    rig.home.mirror.set_instances(&rig.host_id, "Mac", listed);
+    rig.home.mirror.set_online(&rig.host_id, true);
+    let seen = crate::daemon::machines::all_instances(&rig.home);
+    let steps = |id: &str| seen.iter().find(|i| i.session_id == id).unwrap().progress.planned_steps.clone();
+    assert_eq!(steps(&planned), Some(vec!["Read the plan".to_string(), "Write the field".to_string()]));
+    assert_eq!(steps(&plain), None, "a sub spawned without a plan has none");
+
+    // A sub the paired machine started itself may read its own brief; one the host started may not, and
+    // the plan it carries is on the row above, so the machine needs nothing else.
+    let own = uuid::Uuid::new_v4().to_string();
+    rig.host.registry.upsert_interactive(&own, &rig.pair.host, "proj", "2026-12-18T00:00:00Z");
+    rig.host.registry.set_subchat_of(&own, Some("host-main".into()));
+    let brief: crate::daemon::subchats::SubchatBrief = serde_json::from_value(serde_json::json!({"parent": "host-main", "task": "t", "planned_steps": ["Secret step"]})).unwrap();
+    crate::sessions::chat_config::set_subchat(&own, Some(brief));
+    let refused = client.call("get_sub_brief", serde_json::json!({"session_id": own})).await.unwrap();
+    assert!(refused["brief"].is_null(), "the brief stays the host's: {refused}");
+    rig.stop();
+}

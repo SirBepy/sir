@@ -232,3 +232,4 @@ test.describe("Open a sub as: phone", () => {
     }
   });
 });
+// Reviewed against the queued sub's box (plan under Steps, first message under Chat, Starts after foot): this spec's contract is unchanged.

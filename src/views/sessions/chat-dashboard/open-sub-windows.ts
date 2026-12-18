@@ -68,6 +68,12 @@ export class OpenSubWindows {
     if (!this.fw.isOpen(key)) this.fw.open(key);
   }
 
+  /** A link from inside a window ("Starts after X"): the line's own window opens at the next free spot, or comes to
+   *  the front when it is open, and the window it was clicked in stays where it is. */
+  jump(key: string): void {
+    this.fw.open(key, { jump: true });
+  }
+
   close(key: string): void {
     this.fw.close(key);
   }

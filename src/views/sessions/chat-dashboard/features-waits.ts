@@ -13,7 +13,9 @@ export class WaitLights {
   private list: HTMLElement | null = null;
   private dropTap: (() => void) | null = null;
 
-  constructor(private readonly rows: () => readonly FeatureRow[]) {}
+  /** `shown` are the lines an open box or window's queued chat starts after: they stay lit while it is open, without a
+   *  pointer on the arrow (the box says "Starts after X", the list shows where X is). */
+  constructor(private readonly rows: () => readonly FeatureRow[], private readonly shown: () => readonly string[] = () => []) {}
 
   /** Listens on a newly built list. */
   attach(list: HTMLElement): void {
@@ -70,7 +72,7 @@ export class WaitLights {
     if (!list) return;
     const key = this.hover ?? this.tapped;
     const row = key === null ? null : this.rows().find((r) => r.key === key) ?? null;
-    const follows = new Set(row?.after ?? []);
+    const follows = new Set([...(row?.after ?? []), ...this.shown()]);
     for (const feat of list.querySelectorAll<HTMLElement>(".pf-feat")) {
       feat.classList.toggle("is-lit", follows.has(feat.dataset.feat!));
       feat.querySelector(".pf-row")?.classList.toggle("is-asked", row !== null && feat.dataset.feat === row.key);

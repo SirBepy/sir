@@ -513,6 +513,13 @@ pub struct SessionProgress {
     #[serde(default)]
     #[ts(optional)]
     pub parked: Option<bool>,
+    /// The plan the main chat wrote for a sub at spawn (`SubchatBrief::planned_steps`), one short
+    /// line per step: what a queued sub's Steps view shows before the sub writes its own plan.
+    /// Carried on the row, like `Instance::plan_line`, because a paired machine may not read the
+    /// brief (`get_sub_brief`). Stamped from the stored brief, so it is not persisted with the row.
+    #[serde(default)]
+    #[ts(optional)]
+    pub planned_steps: Option<Vec<String>>,
 }
 
 impl SessionProgress {

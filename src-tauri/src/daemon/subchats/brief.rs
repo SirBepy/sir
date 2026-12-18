@@ -67,10 +67,39 @@ pub struct SubchatArgs {
     /// titled with it. Left out, the card falls back to the name's shared leading phrase.
     #[serde(default)]
     pub feature: Option<String>,
+    /// The steps the main chat plans for this sub, one short line each (`PLANNED_STEPS_MAX`,
+    /// `PLANNED_STEP_MAX`), so a queued sub can show its plan before it starts.
+    #[serde(default)]
+    pub planned_steps: Option<Vec<String>>,
 }
 
 /// The longest feature phrase: it is a line title, not a description.
 pub const FEATURE_MAX: usize = 80;
+
+/// The most planned steps a brief carries: a plan line list, not a spec.
+pub const PLANNED_STEPS_MAX: usize = 12;
+
+/// The longest planned step, in chars: one line of the Steps view.
+pub const PLANNED_STEP_MAX: usize = 120;
+
+/// A `planned_steps` argument cleaned (each line trimmed and one-spaced, blank lines dropped), or why it
+/// is refused. No lines left is none. Over the count or length cap is refused, never cut, so the main
+/// chat rewrites the plan instead of a sub showing a plan with its tail missing.
+pub fn planned_steps_arg(v: Option<&[String]>) -> Result<Option<Vec<String>>, String> {
+    let lines: Vec<String> = v
+        .unwrap_or_default()
+        .iter()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.len() > PLANNED_STEPS_MAX {
+        return Err(format!("planned_steps has {} lines, over {PLANNED_STEPS_MAX}: write 3 to 8 short lines, one per step of the sub's plan.", lines.len()));
+    }
+    if let Some(long) = lines.iter().find(|l| l.chars().count() > PLANNED_STEP_MAX) {
+        return Err(format!("a planned_steps line is {} chars, over {PLANNED_STEP_MAX}: keep each step to one short line.", long.chars().count()));
+    }
+    Ok((!lines.is_empty()).then_some(lines))
+}
 
 /// A `feature` argument trimmed (inner whitespace collapsed), or why it is refused. Blank is none.
 pub fn feature_arg(v: Option<&str>) -> Result<Option<String>, String> {
@@ -206,6 +235,12 @@ pub struct SubchatBrief {
     /// `plan_line::of_brief`.
     #[serde(default)]
     pub plan_line: Option<crate::types::PlanLine>,
+    /// The plan the main chat wrote for this sub at spawn (`SubchatArgs::planned_steps`): what a queued
+    /// sub's Steps view shows before the sub has a plan of its own. Absent on a brief stored before
+    /// planned steps existed and on a spawn that gave none. The row carries a copy
+    /// (`SessionProgress::planned_steps`), so a paired machine that may not read the brief still draws it.
+    #[serde(default)]
+    pub planned_steps: Option<Vec<String>>,
 }
 
 /// The sub a `continue_from` sub took over from.
@@ -372,6 +407,7 @@ pub fn validate(name: Option<&str>, args: &SubchatArgs, parent: &str) -> Result<
     let question = question_arg(args.question.as_deref())?;
     let kind = kind_arg(args.kind.as_deref())?;
     let feature = feature_arg(args.feature.as_deref())?;
+    let planned_steps = planned_steps_arg(args.planned_steps.as_deref())?;
     if args.writes == Some(false) && [&goal, &done_when].into_iter().flatten().any(|t| names_a_post(t)) {
         return Err(READ_ONLY_POSTING_REFUSAL.to_string());
     }
@@ -406,6 +442,7 @@ pub fn validate(name: Option<&str>, args: &SubchatArgs, parent: &str) -> Result<
         started_by: None,
         carries_on: None,
         plan_line: None,
+        planned_steps,
     })
 }
 
@@ -452,6 +489,7 @@ pub fn gate_brief(prompt: Option<&str>, parent: &str) -> Result<SubchatBrief, St
         started_by: None,
         carries_on: None,
         plan_line: None,
+        planned_steps: None,
     })
 }
 
@@ -707,6 +745,43 @@ mod tests {
         assert_eq!(b.carries_on, None);
         let round: SubchatBrief = serde_json::from_str(&serde_json::to_string(&SubchatBrief { feature: Some("F".into()), ..b }).unwrap()).unwrap();
         assert_eq!(round.feature.as_deref(), Some("F"), "a feature survives the chat_config round trip");
+    }
+
+    #[test]
+    fn planned_steps_are_cleaned_kept_on_the_brief_and_survive_the_chat_config_round_trip() {
+        let mut args = complete();
+        args.planned_steps = Some(vec!["  Read   the header ".into(), "".into(), "   ".into(), "Rename it".into()]);
+        let b = validate(Some("header"), &args, "m").unwrap();
+        assert_eq!(b.planned_steps, Some(vec!["Read the header".to_string(), "Rename it".to_string()]), "trimmed, one-spaced, blank lines gone");
+        let round: SubchatBrief = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert_eq!(round.planned_steps, b.planned_steps);
+        for none in [None, Some(vec![]), Some(vec!["  ".to_string()])] {
+            args.planned_steps = none;
+            assert_eq!(validate(Some("header"), &args, "m").unwrap().planned_steps, None, "no lines left is none");
+        }
+        let wire: SubchatArgs = serde_json::from_str(r#"{"planned_steps":["a","b"]}"#).unwrap();
+        assert_eq!(wire.planned_steps, Some(vec!["a".to_string(), "b".to_string()]), "spawn_chat's planned_steps key reaches the brief args");
+    }
+
+    #[test]
+    fn planned_steps_over_the_count_or_length_cap_are_refused_not_cut() {
+        let mut args = complete();
+        args.planned_steps = Some((0..PLANNED_STEPS_MAX).map(|i| format!("step {i}")).collect());
+        validate(Some("n"), &args, "m").expect("the cap itself is allowed");
+        args.planned_steps = Some((0..=PLANNED_STEPS_MAX).map(|i| format!("step {i}")).collect());
+        let err = validate(Some("n"), &args, "m").unwrap_err();
+        assert!(err.contains("planned_steps") && err.contains(&PLANNED_STEPS_MAX.to_string()), "{err}");
+        args.planned_steps = Some(vec!["x".repeat(PLANNED_STEP_MAX)]);
+        validate(Some("n"), &args, "m").expect("a line at the cap is allowed");
+        args.planned_steps = Some(vec!["x".repeat(PLANNED_STEP_MAX + 1)]);
+        let err = validate(Some("n"), &args, "m").unwrap_err();
+        assert!(err.contains("planned_steps") && err.contains(&PLANNED_STEP_MAX.to_string()), "{err}");
+    }
+
+    #[test]
+    fn a_stored_brief_from_before_planned_steps_existed_still_parses_with_none() {
+        let b: SubchatBrief = serde_json::from_str(r#"{"parent":"m","task":"t","goal":"g","done_when":"d","feature":"F"}"#).unwrap();
+        assert_eq!(b.planned_steps, None);
     }
 
     #[test]

@@ -30,8 +30,9 @@ pub const MODE_OFF: &str = "run_plan needs Use subchats on for this chat, since 
 pub const NO_RUN: &str = "this chat has no run plan yet: call run_plan with action create, a title, Joe's goal and the steps.";
 
 /// The keys of `SpawnSpec`, the only ones a step's `spawn` may carry.
-pub(super) const SPAWN_KEYS: [&str; 18] = [
+pub(super) const SPAWN_KEYS: [&str; 19] = [
     "name", "cwd", "prompt", "model", "effort", "task", "goal", "done_when", "writes", "files", "decisions", "report_back", "worktree", "review", "gate", "question", "kind", "feature",
+    "planned_steps",
 ];
 
 /// The keys of `StepIn`, the only ones a step may carry.

@@ -246,6 +246,7 @@ pub fn stamp(brief: &mut SubchatBrief, name: Option<&str>, sid: &str) {
 pub fn apply_row(registry: &Registry, sid: &str, brief: &SubchatBrief) {
     let name = registry.get(sid).and_then(|i| i.name);
     registry.set_plan_line(sid, Some(of_brief(brief, name.as_deref(), sid)), Some(kind::of_brief(brief).to_string()));
+    registry.set_planned_steps(sid, brief.planned_steps.clone());
 }
 
 /// Rebuilds the row's fields from the stored brief of a sub restored from the snapshot (the row

@@ -156,6 +156,46 @@ fn a_row_that_leaves_the_sub_role_loses_its_line() {
     assert!(row.plan_line.is_none() && row.sub_kind.is_none());
 }
 
+/// Plans a sub that carries `steps`, registered the way a spawn does.
+fn spawned_with_steps(st: &DaemonState, main: &str, sid: &str, steps: Option<Vec<String>>) {
+    let cwd = std::env::current_dir().unwrap();
+    st.registry.upsert_interactive(main, &cwd, "proj", "2026-12-17T00:00:00Z");
+    st.registry.upsert_interactive(sid, &cwd, "proj", "2026-12-17T00:00:00Z");
+    st.registry.set_name(sid, "steps-sub".to_string());
+    let cfg = ChatConfig { subchats_on: true, ..Default::default() };
+    let args = SubchatArgs { planned_steps: steps, ..complete() };
+    let mut plan = spawn::plan(st, main, &cfg, &cwd.to_string_lossy(), None, None, None, Some("steps-sub"), &args, &[]).unwrap().expect("a sub");
+    spawn::mark_as_sub(st, sid, &mut plan);
+}
+
+#[test]
+fn the_planned_steps_a_spawn_carries_reach_the_stored_brief_and_the_row_and_a_restart_restamps_them() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let steps = vec!["Read the brief".to_string(), "Build it".to_string()];
+    spawned_with_steps(&st, "ps-main", "ps-sub", Some(steps.clone()));
+    let stored = crate::sessions::chat_config::get("ps-sub").unwrap().subchat.unwrap();
+    assert_eq!(stored.planned_steps, Some(steps.clone()), "the brief keeps what the main chat wrote");
+    let row = st.registry.get("ps-sub").unwrap();
+    assert_eq!(row.progress.planned_steps, Some(steps.clone()), "the row carries it for a client that may not read the brief");
+    let wire = serde_json::to_value(&row).unwrap();
+    assert_eq!(wire["progress"]["planned_steps"], serde_json::json!(["Read the brief", "Build it"]));
+    // The row is a cache of the brief: a restart (the snapshot carries no such row field) stamps it again.
+    st.registry.set_planned_steps("ps-sub", None);
+    restore(&st.registry, "ps-sub");
+    assert_eq!(st.registry.get("ps-sub").unwrap().progress.planned_steps, Some(steps));
+}
+
+#[test]
+fn a_sub_spawned_without_planned_steps_carries_none_on_its_row() {
+    let _data = TempDataDir::new();
+    let st = state();
+    spawned_with_steps(&st, "pn-main", "pn-sub", None);
+    assert_eq!(st.registry.get("pn-sub").unwrap().progress.planned_steps, None);
+    let wire = serde_json::to_value(st.registry.get("pn-sub").unwrap()).unwrap();
+    assert!(wire["progress"]["planned_steps"].is_null(), "an absent plan is null on the wire, never an empty list");
+}
+
 #[test]
 fn an_instance_json_without_the_new_fields_still_parses() {
     let _data = TempDataDir::new();

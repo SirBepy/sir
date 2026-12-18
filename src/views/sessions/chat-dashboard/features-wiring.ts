@@ -30,6 +30,8 @@ export interface FeaturesWindow {
   sheet(): boolean;
   /** Draws the preview frames inside `root`, which may be outside the dashboard (the sheet). */
   mount(root: HTMLElement): void;
+  /** A queued sub's first message, as its brief composes it (see `ChatCardDeps.firstMessage`). */
+  firstMessage(id: string): string | null | undefined;
 }
 
 export function featuresDeps(w: FeaturesWindow): FeaturesDeps {
@@ -81,5 +83,6 @@ export function featuresDeps(w: FeaturesWindow): FeaturesDeps {
     stage: w.stage,
     sheet: w.sheet,
     mount: w.mount,
+    firstMessage: w.firstMessage,
   };
 }

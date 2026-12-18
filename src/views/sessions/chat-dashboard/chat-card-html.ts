@@ -9,6 +9,7 @@ import { renderMarkdown } from "../../../shared/chat/chat-transforms";
 import { shortDateTime } from "../../../shared/formatters";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import type { FeatureChat } from "../../../shared/chat/dashboard/features-model";
+import { waitTarget } from "../../../shared/chat/dashboard/subs-model";
 import { parseAnswer, questionSlides, type ChatQuestion, type QuestionCardSlide } from "../../../shared/chat/dashboard/chat-questions-model";
 import { NO_ANSWER_TEXT } from "../permission-modal/question-state";
 import { stepListHtml } from "./features-html";
@@ -46,6 +47,11 @@ export interface ChatCardData {
   questions: readonly ChatQuestion[] | null;
   /** The last plan of a finished chat whose card item carries none: undefined while read, null for none. */
   closedSteps: readonly PlanStepText[] | null | undefined;
+  /** A queued chat's first message as its brief composes it: undefined while the brief is unread, null when this
+   *  machine has none (a paired machine is refused the brief). Absent for any other chat. */
+  firstMessage?: string | null;
+  /** A queued chat's wait on another chat that is on the card and unfinished: the "Starts after" button. */
+  after?: { id: string; name: string } | null;
   /** The reads that failed with nothing to show: said so, and tried again on a later draw. */
   failed?: { images?: boolean; questions?: boolean; plan?: boolean };
 }
@@ -86,12 +92,32 @@ const emptyHtml = (icon: string, text: string): string => `<div class="pf-empty"
 const readingHtml = `<div class="pf-empty" aria-busy="true"></div>`;
 const unreadHtml = (what: string): string => emptyHtml("ph-warning", `Could not read the ${what}.`);
 
-const queuedHtml = (c: FeatureChat, what: string): string => c.item.pausedByYou
-  ? emptyHtml("ph-pause", "Paused. It will not start until you resume it.")
-  : emptyHtml("ph-hourglass", `${esc(c.why || "Queued")}. Its ${what} once it starts.`);
+/** Joe's pause on a queued chat, said above its steps or message: the chat keeps its place but will not start. */
+const pausedHtml = (c: FeatureChat): string => c.item.pausedByYou
+  ? `<div class="pf-why"><i class="ph ph-pause"></i><span>Paused. It will not start until you resume it.</span></div>`
+  : "";
+
+/** A queued chat has no plan of its own yet: Steps shows the lines the main chat wrote when it spawned it. */
+function queuedStepsHtml(c: FeatureChat): string {
+  const lines = c.item.plannedSteps ?? [];
+  const body = lines.length === 0
+    ? emptyHtml("ph-list-checks", "No plan written.")
+    : `<div class="pf-scroll">${stepListHtml(lines.map((text) => ({ text, status: "pending" })), false)}</div>`;
+  return `<div class="pf-stepsview">${pausedHtml(c)}${body}</div>`;
+}
+
+/** A queued chat has said nothing yet: Chat shows the message it will be sent, word for word. */
+function queuedChatHtml(c: FeatureChat, data: ChatCardData): string {
+  const text = data.firstMessage;
+  if (text === undefined) return readingHtml;
+  const body = text === null
+    ? emptyHtml("ph-chat-text", "The first message is kept on the PC that runs this chat.")
+    : `<div class="pf-scroll"><div class="pf-first">${esc(text)}</div></div>`;
+  return `<div class="pf-stepsview">${pausedHtml(c)}${body}</div>`;
+}
 
 function stepsViewHtml(c: FeatureChat, data: ChatCardData): string {
-  if (c.state === "queued") return queuedHtml(c, "plan shows");
+  if (c.state === "queued") return queuedStepsHtml(c);
   const finished = c.state === "done";
   const steps = c.steps ?? (finished ? data.closedSteps : null);
   if (!steps || steps.length === 0) {
@@ -147,7 +173,7 @@ function imageSlideHtml(img: SubImage, i: number): string {
 
 export function bodyHtml(c: FeatureChat, view: CardView, data: ChatCardData): string {
   if (view === "steps") return stepsViewHtml(c, data);
-  if (view === "chat") return c.state === "queued" ? queuedHtml(c, "messages show") : CARD_TRANSCRIPT_HTML;
+  if (view === "chat") return c.state === "queued" ? queuedChatHtml(c, data) : CARD_TRANSCRIPT_HTML;
   if (view === "questions") {
     if (!data.questions) return data.failed?.questions ? unreadHtml("questions") : readingHtml;
     const slides = questionSlides(data.questions);
@@ -167,10 +193,20 @@ export const takesComposer = (c: FeatureChat, view: CardView): boolean => isOwnV
 
 const ARROWS = `<span class="pf-sp"></span><button type="button" class="pf-btn is-icon" data-act="pf-prev" aria-label="Previous"><i class="ph ph-caret-left"></i></button><button type="button" class="pf-btn is-icon" data-act="pf-next" aria-label="Next"><i class="ph ph-caret-right"></i></button>`;
 
+/** A queued chat's foot: a button that shows the chat it starts after; when what it waits for is no chat on the card
+ *  (a writer slot, a job outside the app) the same words, with nothing to press. */
+function startsAfterHtml(c: FeatureChat, data: ChatCardData): string {
+  if (data.after) return `<button type="button" class="pf-btn pf-after" data-act="pf-starts-after" data-chat="${esc(data.after.id)}" title="Show ${esc(data.after.name)}"><i class="ph ph-arrow-bend-left-up"></i><span>Starts after <b>${esc(data.after.name)}</b></span></button>`;
+  const q = c.item.hover?.queue;
+  const who = q?.waitingFor ? waitTarget(q.waitingFor) : q?.behind ?? null;
+  return who ? `<span class="pf-btn pf-after is-static"><i class="ph ph-hourglass"></i><span>Waits for <b>${esc(who)}</b></span></span>` : "";
+}
+
 /** The footer of every view that does not hold the message box ("" for none). The Questions view's own
  *  button depends on the slide in front, so it is filled into `.pf-qact` as the slides move. */
 export function footHtml(c: FeatureChat, view: CardView, data: ChatCardData): string {
   if (isOwnView(view)) {
+    if (c.state === "queued") return startsAfterHtml(c, data);
     if (c.state !== "done") return "";
     return `<span class="pf-btn is-static"><i class="ph ph-check-circle"></i>Finished</span><span class="pf-sp"></span><button type="button" class="pf-btn" data-act="pf-open-chat"><i class="ph ph-arrow-square-out"></i>Open chat</button>`;
   }

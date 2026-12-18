@@ -202,6 +202,16 @@ impl Registry {
         }
     }
 
+    /// Stamps the plan the main chat wrote for a sub at spawn (`SessionProgress::planned_steps`).
+    /// The stored brief is the source; the row only caches it for clients that may not read the
+    /// brief. No-op if session is unknown.
+    pub fn set_planned_steps(&self, session_id: &str, steps: Option<Vec<String>>) {
+        let mut guard = self.inner.lock().unwrap();
+        if let Some(i) = guard.get_mut(session_id) {
+            i.progress.planned_steps = steps;
+        }
+    }
+
     /// Lists a chat under the main chat `parent` while its turn still runs; see
     /// `Instance::subchat_moving`. Both fields under one lock, so no reader sees a
     /// parent without the mark and applies sub rules to that turn.

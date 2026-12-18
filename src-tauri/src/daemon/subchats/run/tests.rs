@@ -646,6 +646,20 @@ async fn a_gate_step_with_a_feature_too_long_is_refused_before_anything_starts()
     assert!(calls.lock().unwrap().is_empty());
 }
 
+/// A sub step takes `planned_steps` like a spawn_chat brief does, and one over the cap is refused
+/// with the whole plan, before any lane is registered.
+#[tokio::test]
+async fn a_sub_step_with_too_many_planned_steps_is_refused_before_anything_starts() {
+    let (_d, st, calls, probes) = fixtures();
+    let many: Vec<String> = (0..13).map(|i| format!("step {i}")).collect();
+    let mut lane_a = lane("lane-a", &[]);
+    lane_a["spawn"]["planned_steps"] = json!(many);
+    let args = json!({"action": "create", "title": "t", "goal": "g", "steps": [lane_a]});
+    let refused = call(&st, MAIN, args, &calls, &probes).await;
+    assert!(refused["error"].as_str().unwrap_or_default().contains("planned_steps has 13 lines"), "{refused}");
+    assert!(calls.lock().unwrap().is_empty());
+}
+
 // ---- a result the main chat read is not woken for again (pc-1804 step 2) ----
 
 #[tokio::test]

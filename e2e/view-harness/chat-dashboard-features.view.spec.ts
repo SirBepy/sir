@@ -230,7 +230,8 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
     // A line with a chat still working keeps its age.
     await expect(mark("ticket:sc-56709").locator(".pf-ago")).toHaveText("1m");
     await feat(page, "task:newsletter form").locator(".pf-title").click();
-    await expect(card(page).locator(".pf-in")).toHaveText("Paused. It will not start until you resume it.");
+    // The pause is said above whatever the queued chat shows under Steps (here no plan was written).
+    await expect(card(page).locator(".pf-in .pf-why")).toHaveText("Paused. It will not start until you resume it.");
     await capture(plan(page), "merged-plan-paused");
     const menu = page.locator(".pf-line-menu");
     await feat(page, "ticket:sc-56710").locator(".pf-title").click({ button: "right" });
@@ -284,7 +285,9 @@ test.describe("chat dashboard / merged Plan card on a main chat", () => {
   test("a queued chat says so, and a finished one ends with Finished and Open chat", async ({ page }) => {
     await openMain(page);
     await feat(page, "task:contact form").locator(".pf-title").click();
-    await expect(card(page).locator(".pf-in")).toHaveText("Waits for Invite modal. Its plan shows once it starts.");
+    // A queued chat shows the plan its main chat wrote (none here) and names what it waits for in the foot.
+    await expect(card(page).locator(".pf-in")).toHaveText("No plan written.");
+    await expect(card(page).locator(".pf-foot .pf-after")).toContainText("Invite modal");
     await expect(card(page).locator(".composer-textarea")).toHaveCount(0);
     await feat(page, "todo:pc-1804").locator('.pf-ti[data-chat="sub-build"]').click();
     await expect(card(page).locator(".pf-dd-view")).toHaveText("Chat");

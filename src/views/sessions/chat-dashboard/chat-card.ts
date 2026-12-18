@@ -52,6 +52,13 @@ export interface ChatCardDeps {
   answer(chatId: string, cardId: string): void;
   /** An answered one, brought back up to be corrected. */
   correct(chat: FeatureChat, slide: QuestionCardSlide): void;
+  /** The first message a queued sub is sent, as its brief composes it: undefined while the brief is unread, null when
+   *  this machine has none (a paired machine is refused the brief). */
+  firstMessage?(id: string): string | null | undefined;
+  /** The name of a chat another one waits for, while that chat is on the Plan card and unfinished; null for any other. */
+  waitTarget?(id: string): string | null;
+  /** "Starts after X": shows chat `id`, where the queued chat's box is (a window of its own, or the box itself). */
+  startsAfter?(id: string): void;
 }
 
 interface Read<T> {
@@ -177,7 +184,19 @@ export class ChatCard {
 
   private data(chat: FeatureChat): ChatCardData {
     const questions = this.questions.get(chat.id)?.value;
+    const queued = chat.state === "queued";
+    let after: ChatCardData["after"] = null;
+    if (queued) {
+      for (const id of chat.item.waitsOn ?? []) {
+        const name = this.deps.waitTarget?.(id);
+        if (name) {
+          after = { id, name };
+          break;
+        }
+      }
+    }
     return {
+      ...(queued ? { firstMessage: this.deps.firstMessage ? this.deps.firstMessage(chat.id) : null, after } : {}),
       previews: this.deps.previews().filter((m) => m.session_id === chat.id),
       images: this.images.get(chat.id)?.value ?? null,
       questions: questions ? withCorrections(chat.id, questions) : null,
@@ -507,6 +526,9 @@ export class ChatCard {
       }
       case "pf-open-chat":
         if (chat) this.deps.openChat(chat);
+        return true;
+      case "pf-starts-after":
+        if (t.dataset.chat) this.deps.startsAfter?.(t.dataset.chat);
         return true;
       case "pf-image": {
         // The clicked picture's own bytes: the url cache holds only the last few.

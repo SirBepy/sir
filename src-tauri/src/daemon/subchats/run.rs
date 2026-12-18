@@ -152,6 +152,9 @@ pub struct SpawnSpec {
     /// The feature the Plan card groups this sub's line under (`SubchatArgs::feature`).
     #[serde(default)]
     pub feature: Option<String>,
+    /// The sub's planned steps (`SubchatArgs::planned_steps`), shown while it is queued.
+    #[serde(default)]
+    pub planned_steps: Option<Vec<String>>,
 }
 
 impl SpawnSpec {
@@ -172,6 +175,7 @@ impl SpawnSpec {
             question: self.question.clone(),
             kind: self.kind.clone(),
             feature: self.feature.clone(),
+            planned_steps: self.planned_steps.clone(),
             ..Default::default()
         }
     }

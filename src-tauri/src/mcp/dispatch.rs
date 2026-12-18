@@ -219,9 +219,9 @@ fn request_secret_result(id: &Value, posted: Result<Value, String>) -> Value {
 
 /// The optional `spawn_chat` fields a chat with Use subchats on can pass: the
 /// sub's brief, plus the `gate` and `plain` switches.
-const SUBCHAT_BRIEF_KEYS: [&str; 17] = [
+const SUBCHAT_BRIEF_KEYS: [&str; 18] = [
     "task", "goal", "done_when", "writes", "files", "decisions", "report_back", "worktree", "after", "review", "gate", "plain", "question",
-    "machine_cwd", "kind", "feature", "continue_from",
+    "machine_cwd", "kind", "feature", "continue_from", "planned_steps",
 ];
 
 /// What `close_session` answers a call that still carries the retired `stage: "started"`.
@@ -543,6 +543,20 @@ mod tests {
         assert!(spawn["inputSchema"]["properties"]["gate"]["description"].as_str().unwrap().contains("`feature`"));
         assert!(spawn["description"].as_str().unwrap().contains("`feature` on every sub of a job that has more than one sub"));
         assert!(SUBCHAT_BRIEF_KEYS.contains(&"feature"));
+    }
+
+    // `planned_steps` is the plan a queued sub shows Joe: the schema tells the main chat to write 3 to 8
+    // lines at spawn, run_plan's spawn takes it, and the relay passes it on.
+    #[test]
+    fn spawn_chat_and_run_plan_offer_planned_steps_and_relay_it() {
+        let spawn = crate::mcp::tool_schemas_workflow::workflow_schemas().into_iter().find(|s| s["name"] == TOOL_SPAWN_CHAT).expect("spawn_chat schema");
+        let prop = &spawn["inputSchema"]["properties"]["planned_steps"];
+        assert_eq!(prop["type"], json!("array"));
+        assert!(prop["description"].as_str().unwrap().contains("3 to 8 short step lines"));
+        assert!(spawn["description"].as_str().unwrap().contains("`planned_steps` (3 to 8 short step lines)"));
+        assert!(SUBCHAT_BRIEF_KEYS.contains(&"planned_steps"));
+        let run_plan = crate::mcp::tool_schemas_subchat::chat_schemas().into_iter().find(|s| s["name"] == "run_plan").expect("run_plan schema");
+        assert!(run_plan["inputSchema"]["properties"]["steps"]["items"]["properties"]["spawn"]["description"].as_str().unwrap().contains("planned_steps (3 to 8 short step lines"));
     }
 
     use super::*;

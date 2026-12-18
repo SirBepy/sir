@@ -608,6 +608,21 @@
   color: var(--color-text-muted);
 }
 .pf-empty i { font-size: 22px; opacity: 0.7; }
+/* A queued chat's first message: the brief as the chat will be sent it, kept as written (line breaks, blank lines). */
+.pf-first {
+  padding: 10px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* The foot of a queued chat: "Starts after <chat>", the name in the text colour. */
+.pf-after { max-width: 100%; }
+.pf-after > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-after b { font-weight: 600; color: var(--color-text); }
+/* The picture draws the arrow in the amber of a chat that still has to be reached. */
+.pf-after i { color: var(--st-question); }
 
 .pf-btn {
   display: inline-flex;

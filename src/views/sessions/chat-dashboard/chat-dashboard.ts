@@ -295,6 +295,8 @@ export class ChatDashboard {
       stage: () => this.stageEl,
       sheet: () => this.layout === "pages" || isMobileViewport(),
       mount: (root) => this.previews.mount(root),
+      // `tasks` has an entry once the sub's read landed: before that the card says nothing, after it a refused read (a paired machine) is "none here".
+      firstMessage: (id) => (this.subKinds.tasks.has(id) ? this.subKinds.messages.get(id) ?? null : undefined),
     });
     this.features = new FeaturesCard(this.featureDeps);
     this.doneHistory = new DoneHistory({ sessionId: () => renderer.sessionId ?? null, changed: () => this.schedule() });

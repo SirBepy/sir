@@ -42,6 +42,27 @@ describe("SubKinds retries an empty read once", () => {
     k.dispose();
   });
 
+  it("a rejected read of a sub whose row names its line is asked once more too, so its first message lands", async () => {
+    invokeMock.mockReturnValueOnce("fail").mockResolvedValueOnce({ brief: { task: "x", first_message: "Job: x" } });
+    const k = new SubKinds(() => {});
+    const lined = new Set(["a"]);
+    k.ensure(["a"], lined); await flush();
+    expect(k.tasks.has("a")).toBe(false);
+    k.ensure(["a"], lined); await flush();
+    expect(k.messages.get("a")).toBe("Job: x");
+    k.dispose();
+  });
+
+  it("a lined sub's refused read ({brief:null}, a paired machine) is not asked again", async () => {
+    invokeMock.mockResolvedValue({ brief: null });
+    const k = new SubKinds(() => {});
+    const lined = new Set(["a"]);
+    for (let i = 0; i < 3; i++) { k.ensure(["a"], lined); await flush(); }
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(k.tasks.get("a")).toBe("");
+    k.dispose();
+  });
+
   it("a read that found a brief is never repeated", async () => {
     invokeMock.mockResolvedValue({ brief: { kind: "fix", task: "x" } });
     const k = new SubKinds(() => {});
