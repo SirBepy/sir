@@ -7,25 +7,54 @@
 // the page is staged, the same inlining the srcdoc previews already do.
 //
 // A picture that cannot be read becomes the "Picture unavailable" tile, never a broken-image icon.
-// Nothing is kept: each call reads under its own key and drops it, so a picture Claude re-shot under
-// the same name is read again by the next render and no data: URL outlives the page it was made for.
+// Nothing is kept: each call reads under its own key and drops it, so no data: URL outlives the page
+// it was made for, and a page staged again is read again.
+//
+// The page never waits forever on a picture: after READ_BUDGET_MS the pictures that landed are
+// inlined and the rest keep their file URLs, so a hung read on a slow link shows a page, not a blank.
 
-import { dropPromptImages, inlineLocalImages, localImagePaths, prefetchLocalImages } from "../../views/sessions/permission-modal/option-preview-images";
+import { dropPromptImages, inlineLocalImages, localImagePaths, preloadLocalImage, prefetchLocalImages } from "../../views/sessions/permission-modal/option-preview-images";
+
+const READ_BUDGET_MS = 10_000;
 
 let seq = 0;
 
+export interface InlineOptions {
+  /** The caller's own reads are background reads (no "Waiting for your PC" strip). A read the link drops
+   *  then throws instead of baking the "Picture unavailable" tile into a page the caller keeps. */
+  background?: boolean;
+}
+
 /** `html` with every local raster picture it names replaced by a data: URL. Returned untouched (the
- *  same string, no read) when the page names none, and never throws: a read that fails paints the
- *  unavailable tile. `sessionId` is the chat whose machine owns the files. */
-export async function inlinePagePictures(html: string, sessionId: string | null | undefined): Promise<string> {
-  if (!localImagePaths([html]).length) return html;
+ *  same string, no read) when the page names none. Never throws, except for a `background` read the
+ *  link dropped: a failed read paints the unavailable tile. `sessionId` is the chat whose machine owns
+ *  the files. */
+export async function inlinePagePictures(html: string, sessionId: string | null | undefined, opts: InlineOptions = {}): Promise<string> {
+  const paths = localImagePaths([html]);
+  if (!paths.length) return html;
+  const sid = sessionId ?? undefined;
   const key = `page-pictures:${++seq}`;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await prefetchLocalImages([html], sessionId ?? undefined, key);
-    return inlineLocalImages(html, sessionId ?? undefined, key);
-  } catch {
+    const reads: Promise<boolean> = opts.background
+      ? Promise.all(paths.map((p) => preloadLocalImage(p, sid, key))).then((oks) => oks.every(Boolean))
+      : prefetchLocalImages([html], sid, key).then(() => true);
+    const budget = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), READ_BUDGET_MS); });
+    const settled = await Promise.race([reads, budget]);
+    if (settled === false) throw new LinkLostError();
+    return inlineLocalImages(html, sid, key);
+  } catch (err) {
+    if (err instanceof LinkLostError) throw err;
     return html;
   } finally {
+    clearTimeout(timer);
     dropPromptImages(key);
+  }
+}
+
+class LinkLostError extends Error {
+  constructor() {
+    super("the link dropped while the page's pictures were read");
+    this.name = "LinkLostError";
   }
 }

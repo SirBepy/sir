@@ -50,7 +50,9 @@ pub(crate) fn allows(url: &Url, origin: &Url, hook_port: u16) -> bool {
 }
 
 /// Exactly `http://127.0.0.1:<hook_port>/hooks/preview-render/<id>`: no other host,
-/// port, scheme, credentials, or a path that goes deeper than the one id segment.
+/// port, scheme, credentials, or a path that goes deeper than the one id segment. The id
+/// uses the charset the daemon's own ids have (`preview_render::render_reference`), so an
+/// encoded `%2F` or `%2e%2e` never rides in it.
 fn is_preview_render(url: &Url, hook_port: u16) -> bool {
     let Some(id) = url.path().strip_prefix(RENDER_PREFIX) else { return false };
     url.scheme() == "http"
@@ -59,7 +61,7 @@ fn is_preview_render(url: &Url, hook_port: u16) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
         && !id.is_empty()
-        && !id.contains('/')
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
@@ -170,6 +172,10 @@ mod tests {
             "http://127.0.0.1:27182/hooks/preview-render",
             "http://127.0.0.1:27182/hooks/preview-render/a/b",
             "http://127.0.0.1:27182/hooks/preview-render/../preview",
+            "http://127.0.0.1:27182/hooks/preview-render/%2e%2e/preview",
+            "http://127.0.0.1:27182/hooks/preview-render/a/%2e%2e/%2e%2e/permission",
+            "http://127.0.0.1:27182/hooks/preview-render/a%2Fb",
+            "http://127.0.0.1:27182\\hooks\\permission",
             "http://127.0.0.1:27182/hooks/preview-renderx/abc",
             "http://127.0.0.1:27182/hooks/preview",
             "http://127.0.0.1:27182/hooks/permission",

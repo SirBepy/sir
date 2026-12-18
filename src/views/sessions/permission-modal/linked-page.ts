@@ -74,7 +74,7 @@ export function createLinkedPages(sessionId: string | undefined) {
     const meta = find(slug);
     if (!meta) return null;
     const snap = await invoke<PreviewSnapshot>("get_preview", { id: meta.id, sessionId: scope }, { background: true });
-    const html = await inlinePagePictures(snap.html, snap.session_id ?? sessionId);
+    const html = await inlinePagePictures(snap.html, snap.session_id ?? sessionId, { background: true });
     const src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(html) }, { background: true });
     return typeof src === "string" && src ? { slug: meta.slug, src } : null;
   }

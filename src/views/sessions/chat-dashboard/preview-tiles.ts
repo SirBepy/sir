@@ -100,7 +100,7 @@ export class PreviewTiles {
   private async stage(key: string, id: string): Promise<void> {
     try {
       const snap = await invoke<PreviewSnapshot>("get_preview", { id, sessionId: scopeRoot(this.host.sessionId()) });
-      const html = await inlinePagePictures(snap.html, snap.session_id ?? this.host.sessionId());
+      const html = await inlinePagePictures(snap.html, snap.session_id ?? this.host.sessionId(), { background: true });
       const src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(html) });
       this.tileSrc.set(key, src);
       if (!this.disposed) this.host.schedule();

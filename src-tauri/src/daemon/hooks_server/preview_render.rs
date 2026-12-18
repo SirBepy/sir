@@ -56,8 +56,11 @@ pub(super) fn render_reference(html: &str) -> Option<String> {
 
 /// Deliberately wide-open: this doc is sandboxed (`allow-scripts`, no
 /// `allow-same-origin`), so its policy is independent of the app shell's.
+/// The `sandbox` directive repeats what every frame's own `sandbox` attribute says, so the
+/// page stays opaque-origin even when something navigates a window to its URL (the
+/// navigation guard lets this URL through for frames on macOS).
 pub(crate) const RENDER_DOC_CSP: &str =
-    "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; img-src * data: blob:; font-src * data:; style-src * 'unsafe-inline'; script-src * 'unsafe-inline' 'unsafe-eval' blob:;";
+    "sandbox allow-scripts; default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; img-src * data: blob:; font-src * data:; style-src * 'unsafe-inline'; script-src * 'unsafe-inline' 'unsafe-eval' blob:;";
 
 pub(super) async fn on_preview_render_get(AxPath(id): AxPath<String>) -> Response {
     let html = {
@@ -128,6 +131,15 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         assert_eq!(&bytes[..], b"<p>entry page</p>");
+    }
+
+    #[tokio::test]
+    async fn a_served_page_is_sandboxed_by_its_own_csp() {
+        cell().lock().unwrap().insert("pr-sandbox-1".into(), "<p>x</p>".into());
+        let resp = on_preview_render_get(AxPath("pr-sandbox-1".into())).await;
+        let csp = resp.headers().get("content-security-policy").unwrap().to_str().unwrap().to_string();
+        assert!(csp.starts_with("sandbox allow-scripts;"), "{csp}");
+        assert!(!csp.contains("allow-same-origin"), "{csp}");
     }
 
     #[tokio::test]

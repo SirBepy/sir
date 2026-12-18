@@ -10,11 +10,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const calls = [];
 vi.mock("../src/shared/ipc.ts", () => ({
-  invoke: vi.fn(async (cmd, args) => {
-    calls.push({ cmd, args });
+  invoke: vi.fn(async (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
     if (cmd === "render_preview_doc") return "http://127.0.0.1:27182/hooks/preview-render/abc";
     if (cmd === "read_image_file") {
       if (String(args.path).includes("missing")) throw new Error("not found");
+      if (String(args.path).includes("linkdrop")) throw new (await import("../src/shared/link-error.ts")).LinkError("silent");
+      if (String(args.path).includes("hang")) return new Promise(() => {});
       return { mime: "image/png", base64: "QUJD" };
     }
     return null;
@@ -59,6 +61,39 @@ describe("inlinePagePictures", () => {
     await inlinePagePictures(PAGE, "chat-1");
     await inlinePagePictures(PAGE, "chat-1");
     expect(reads()).toHaveLength(4);
+  });
+});
+
+describe("inlinePagePictures, background reads and the time budget", () => {
+  it("a background caller reads in the background and gets the pictures inlined", async () => {
+    const out = await inlinePagePictures(`<img src="file:///C:/work/shot.png">`, "chat-1", { background: true });
+    expect(out).toContain("data:image/png;base64,QUJD");
+    expect(reads().every((c) => c.opts?.background === true)).toBe(true);
+  });
+
+  it("a background read the link dropped throws, so no 'Picture unavailable' tile is baked into a kept page", async () => {
+    await expect(inlinePagePictures(`<img src="file:///C:/work/linkdrop.png">`, "chat-1", { background: true })).rejects.toThrow();
+  });
+
+  it("a read that never answers does not hold the page: the others are inlined, that one keeps its path", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = inlinePagePictures(`<img src="file:///C:/work/shot.png"><img src="file:///C:/work/hang.png">`, "chat-1");
+      await vi.advanceTimersByTimeAsync(10_001);
+      const out = await pending;
+      expect(out).toContain("data:image/png;base64,QUJD");
+      expect(out).toContain("file:///C:/work/hang.png");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a page that the panel replaced while its pictures were read is not staged", async () => {
+    const canvas = document.createElement("div");
+    const stage = mountPreviewStage(canvas, "desktop", PAGE, "chat-1");
+    canvas.innerHTML = "";
+    await stage.ready;
+    expect(staged()).toHaveLength(0);
   });
 });
 

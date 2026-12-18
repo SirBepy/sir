@@ -29,7 +29,10 @@ export function mountPreviewStage(canvas: HTMLElement, deviceWidth: DeviceWidth,
     // remote-access server (remote_preview_render.rs).
     try {
       // Pictures the page names by file path are read first: the staged frame cannot load a file URL.
-      const doc = buildPreviewDocumentHtml(await inlinePagePictures(html, sessionId), { zoom: true, state: true });
+      const inlined = await inlinePagePictures(html, sessionId);
+      // A newer render replaced this stage while the pictures were read: staging this page would only churn the cache.
+      if (!canvas.contains(stage)) return;
+      const doc = buildPreviewDocumentHtml(inlined, { zoom: true, state: true });
       iframe.src = await invoke<string>("render_preview_doc", { html: doc });
     } catch (err) {
       console.error("[preview-panel] preview-render failed", err);
