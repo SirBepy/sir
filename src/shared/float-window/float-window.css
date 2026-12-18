@@ -1,0 +1,157 @@
+/* The movable window and the phone's one sheet (float-window.ts). The bar is Deep, the colour the app's
+   pane-window bars already use, so "this moves" reads the same everywhere. */
+
+.fw,
+.fw-sheet { --fw-bar: var(--color-background); }
+
+.fw { position: absolute; width: 400px; z-index: 40; outline: none; }
+
+/* Points at the line the window sits under; gone once the window is moved away from it. */
+.fw-notch {
+  position: absolute;
+  top: -6px;
+  left: 22px;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  background: var(--fw-bar);
+  border-left: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-border);
+  rotate: 45deg;
+}
+.fw.is-loose .fw-notch { display: none; }
+
+/* One height in every state: blank space is fine, a box that shrinks to its content is not. */
+.fw-in {
+  display: flex;
+  flex-direction: column;
+  height: 312px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.45);
+  overflow: hidden;
+  transition: box-shadow var(--motion-fast) ease, border-color var(--motion-base) ease;
+}
+.fw.is-drag .fw-in { box-shadow: 0 20px 44px rgb(0 0 0 / 0.6); }
+.fw.is-flash .fw-in { border-color: color-mix(in srgb, var(--color-text) 45%, var(--color-border)); }
+
+/* A flick glides the last stretch into its spot; the same curve as the pane windows' snap. */
+.fw.is-glide {
+  transition: left 240ms cubic-bezier(0.16, 1, 0.3, 1), top 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fw.is-new .fw-in { animation: fw-pop 160ms var(--motion-ease); }
+.fw.is-out { animation: fw-out 140ms ease forwards; pointer-events: none; }
+@keyframes fw-pop { from { opacity: 0; transform: scale(0.96); } }
+@keyframes fw-out { to { opacity: 0; transform: scale(0.96); } }
+
+/* New content fades up in place; the box keeps its size. */
+.fw-swap { animation: fw-swap 180ms var(--motion-ease); }
+@keyframes fw-swap { from { opacity: 0; transform: translateY(4px); } }
+
+.fw-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  box-sizing: border-box;
+  background: var(--fw-bar);
+  border-bottom: 1px solid var(--color-border);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.fw.is-drag .fw-bar,
+.fw.is-drag .fw-bar * { cursor: grabbing; }
+
+.fw-t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--color-text);
+}
+.fw-t > i { flex: none; font-size: 15px; color: var(--color-text-muted); }
+.fw-t[data-st="working"] > i { color: var(--st-working); }
+.fw-t[data-st="done"] > i { color: var(--st-done); }
+.fw-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.fw-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+.fw-x:hover { background: color-mix(in srgb, var(--color-text) 8%, transparent); color: var(--color-text); }
+.fw-x:focus-visible,
+.fw-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+
+.fw-tabs { flex: none; display: flex; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--color-border); }
+.fw-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+.fw-tab i { font-size: 14px; }
+.fw-tab:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); color: var(--color-text); }
+.fw-tab[aria-selected="true"] { background: color-mix(in srgb, var(--color-primary) 16%, transparent); color: var(--color-text); }
+.fw-tab.is-dim:not([aria-selected="true"]) { opacity: 0.45; }
+
+/* The caller's box fills what is left under the bar and tabs. */
+.fw-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fw-body > * { flex: 1; min-height: 0; }
+
+/* ---- The phone: the shared sheet shell, always 400 px ---- */
+
+.msheet.fw-sheet-root { pointer-events: none; }
+.fw-sheet-root .msheet-dim { display: none; }
+.msheet-panel.fw-sheet {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  height: 400px;
+  padding: 0;
+  overflow: hidden;
+}
+.fw-sheet .msheet-grab { display: none; }
+.fw-sheet-in { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fw-sbar { flex: none; background: var(--fw-bar); border-bottom: 1px solid var(--color-border); border-radius: 16px 16px 0 0; }
+.fw-pill { width: 36px; height: 4px; margin: 7px auto 0; border-radius: 2px; background: var(--color-border); }
+.fw-srow { display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 4px 0 10px; }
+/* Only the picked tab shows its word on a phone. */
+.fw-sheet .fw-tab[aria-selected="false"] span { display: none; }
+.fw-sheet .fw-x { width: 36px; height: 34px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fw,
+  .fw *,
+  .fw-sheet * { animation: none !important; }
+  .fw.is-glide { transition: none; }
+}
