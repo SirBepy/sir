@@ -137,6 +137,69 @@ export interface ChangelogEntry {
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    version: "0.2.174",
+    date: "2026-12-18",
+    items: [
+      {
+        icon: "ph-rows",
+        title: "Plan card: new look, open a sub your way",
+        caption: "One calm list, the same on the Mac, and a sub opens in a window or under its line.",
+        details: [
+          "The Plan card is one fixed-height list with no tabs, no visible scrollbar and a soft fade at the foot. Section lines stick as you scroll.",
+          "The Mac groups Plan lines the same way the PC does.",
+          "A sub that finished but stayed open no longer holds its line in Running: it moves to Today. A group line says what its chats do when you point at it.",
+          {
+            text: "Click a Plan line to open its sub as a movable window, or as one box straight under the line.",
+            more: "Pick it in Settings, Chat defaults, Open a sub as. Window is the default.",
+          },
+          "A sub that has not started shows its planned steps, its first message, and a Starts after button that opens the chat it waits for.",
+        ],
+      },
+      {
+        icon: "ph-paper-plane-tilt",
+        title: "Drafts: Send after Claude checks",
+        caption: "Edit a draft, then let Claude check it before it posts.",
+        details: [
+          "After you edit an open draft card, Send has a small menu: Send now, or Send after Claude checks.",
+          "A Check button next to it asks Claude to look at your wording first.",
+          "Send after a check posts only the exact words Claude approved. If Claude has a note instead, the note shows on the card and nothing posts.",
+          "A late check never posts a draft you archived, marked copied or already sent.",
+        ],
+      },
+      {
+        icon: "ph-browser",
+        title: "Preview: Reload, files and the Mac",
+        caption: "Fullscreen preview refreshes itself, and the menu opens the page's file.",
+        details: [
+          "The fullscreen preview reads its pictures again when it opens and when you leave it, tries a refused read once more after 3 seconds, and has a Reload button.",
+          "The preview menu has a File group: Open in editor (VS Code), Show in folder, Copy path and Copy file. It is not on the phone.",
+          "Pictures a PC chat's question card or page shows now open on the Mac and the phone too. Update the Mac to this version.",
+        ],
+      },
+      {
+        icon: "ph-arrows-in-line-horizontal",
+        title: "Question card in a narrow window",
+        caption: "The Send button is no longer cut off when the window is narrow.",
+        details: [
+          "In a narrow desktop window the fullscreen question page now ends where the right icon rail starts, so its Send button stays visible.",
+          "A small desktop window keeps the desktop's button, chip and menu sizes instead of switching to finger sizes.",
+          "A Preview panel that covers a narrow chat hides the chat's floating status icon and heads.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Smaller fixes",
+        caption: "Quieter drops, a calmer yes/no card, a better viewer bar.",
+        details: [
+          "Dropping a queued sub no longer asks you \"Start it anyway, or drop it?\" once per chat waiting on it.",
+          "The yes/no Feed card has no inline reply field: Reply selects the card and the message box answers it.",
+          "A day's Clear in the Feed shows only while you point at that day's bar, and stays shown on touch screens.",
+          "A fullscreen picture viewer starts below the Windows title bar, so you can still drag the window by it.",
+        ],
+      },
+    ],
+  },
+  {
     version: "0.2.173",
     date: "2026-12-17",
     items: [
