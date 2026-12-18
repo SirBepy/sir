@@ -236,6 +236,8 @@ export class SessionHeader {
       `<div class="session-header-avatar ${escapeHtml(status)}">${chatKindGlyphHtml(this._sessionId, name, !!sess?.subchat_of)}</div>`,
       projBadgeHtml(cwd ?? null, "session-header-proj-badge", machineId),
     ].join("");
+    // Same as showAsProjectMain: a rebind after the pane's hydrate pass leaves the badge a bare folder.
+    void hydrateProjectTechIcons(this._wrap);
   }
 
   /** A project's main chat is the project itself: the chat heads draw it as the project's face,
@@ -266,6 +268,9 @@ export class SessionHeader {
       ? `<span class="proj-face" data-proj-face="${escapeHtml(folder)}" data-proj-mono="${escapeHtml(name)}"${machine}><i class="ph ph-folder"></i></span>`
       : `<span class="proj-face"><i class="ph ph-folder"></i></span>`;
     this._wrap.innerHTML = `<span class="session-header-project-face" aria-hidden="true">${face}</span>`;
+    // A repaint after the pane was hydrated (the pointers or groups re-read) swaps in a fresh
+    // folder placeholder that nothing else would fill, so the face asks for its own icon.
+    void hydrateProjectTechIcons(this._wrap);
   }
 
   /** A group main chat's header names the account its turns bill, so it is always on screen

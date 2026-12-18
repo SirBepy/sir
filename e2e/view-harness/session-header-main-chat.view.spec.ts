@@ -9,7 +9,7 @@
 // Reviewed 2026-11-20 (V2 priority badge): the head's ring and per-head count became one top-right badge by priority and the daemon keeps a viewed mark; nothing this spec asserts changed. It passes.
 // asserts: src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/chat-heads-model.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
 
 // Joe 2026-11-17: the chat heads draw a project's main chat as the project, with no character, so
 // its header drops the character and the chat name ("main chat of <project>") and shows the
@@ -56,6 +56,28 @@ test.describe("view-harness / header of a project's main chat", () => {
     // The project face hydrates like the stack head's: with no icon it is the same monogram.
     await expect(header(page).locator(".proj-face")).toHaveClass(/is-monogram/);
     await capture(page, "session-header-main-chat");
+  });
+
+  // Joe 2026-12-18 ("we didnt show any icon here"): the head showed the project's own icon while the header's
+  // face beside the name was the bare folder, because a pointer re-read repaints the header's face and
+  // nothing filled the new placeholder.
+  test("the face keeps the project's own icon after the pointers are re-read", async ({ page }) => {
+    // A visible stand-in for the project's own icon (an orange burst), so the picture shows it.
+    const spokes = Array.from({ length: 12 }, (_, i) => `<rect x="14.5" y="2" width="3" height="11" rx="1.5" transform="rotate(${i * 30} 16 16)"/>`).join("");
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="#d97757">${spokes}</svg>`;
+    const icon = { mime: "image/svg+xml", base64: Buffer.from(svg).toString("base64"), hash: "h1" };
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mountView(page, { view: "sessions", invoke: { ...INVOKE, get_project_icon: icon } });
+    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await waitForPaneSettled(page);
+    const face = header(page).locator(".session-header-project-face .proj-face img");
+    await expect(face).toHaveCount(1);
+    await fireEvent(page, "subchats-on-changed", [{}]);
+    // The re-read repaints the face; the icon must come back, never settle on the folder.
+    await expect(face).toHaveCount(1);
+    await expect(header(page).locator(".session-header-project-face .ph-folder")).toHaveCount(0);
+    await capture(header(page), "session-header-main-chat-icon");
   });
 
   test("the name still opens the project's dashboard and the model chips stay", async ({ page }) => {

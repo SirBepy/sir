@@ -353,3 +353,4 @@ for (const [label, size] of [["desktop", { width: 1280, height: 800 }], ["phone"
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
 // Re-run green 2026-12-15 after the project rail's account, tracker, browser and payment group selects became cc-select; contract unchanged.
+// Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.

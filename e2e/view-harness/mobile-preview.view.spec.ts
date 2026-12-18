@@ -318,3 +318,4 @@ test("desktop keeps the side-by-side split: Preview shrinks the chat instead of 
 });
 
 // Reviewed 2026-12-12 (chats-by-project header button removed): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.

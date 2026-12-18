@@ -661,3 +661,4 @@ test.describe("view-harness / project dashboard", () => {
     await expect(control.locator(".account-icon-badge")).toBeVisible();
   });
 });
+// Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.

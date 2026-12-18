@@ -424,3 +424,4 @@ test.describe("view-harness / Code mode", () => {
     await expect(page.locator(".code-mode")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.
