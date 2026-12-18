@@ -1,4 +1,5 @@
 // asserts: src/shared/chat/mail-text-preview.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.css, src/views/sessions/chat-dashboard/rodge-list.ts, src/shared/chat/dashboard/rodge-drafts-model.ts, src/views/sessions/drafts-rodge-editor.ts, src/views/sessions/drafts-rodge-send.ts, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
+// Reviewed 2026-12-18 (a closed draft card has no Copy): what this spec asserts is unchanged, run after it and passing.
 import { test, expect, type Page } from "@playwright/test";
 import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
 

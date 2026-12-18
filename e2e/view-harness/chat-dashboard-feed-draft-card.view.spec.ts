@@ -581,6 +581,121 @@ test.describe("Feed draft card ask again when the writing chat is not free", () 
   });
 });
 
+// A draft with no ticket the daemon can post on: its closed card used to carry a Copy button under the clipped words, pressed
+// by accident before the wording was read (Joe, 2026-12-18), and its Copy is the way out of the card.
+const { target: _ticket, ...NO_TICKET } = LENAR.variants[0]!;
+const TENA = { ...LENAR, variants: [{ ...NO_TICKET, recipient: "Tena Golem", person_name: "Tena Golem", platform: "Slack" }] };
+const clipText = (page: Page): Promise<string> => page.evaluate(() => navigator.clipboard.readText());
+
+test.describe("Feed draft card Copy on a desktop", () => {
+  test.beforeEach(async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await openChat(page, TENA as unknown as typeof LENAR);
+  });
+
+  test("the closed card has no Copy under its clipped words: it appears once the card is opened", async ({ page }) => {
+    const c = card(page);
+    await expect(c.locator(".fd-dr-text")).toBeVisible();
+    await expect(c.locator("[data-act='fd-dr-copy']")).toHaveCount(0);
+    await expect(c.locator(".fd-dr-acts")).toHaveCount(0);
+    await capture(c, "feed-draft-copy-closed-desktop");
+    await c.locator(".fd-dr-text").click();
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    await expect(c.locator(".fd-dr-bar [data-act='fd-dr-copy']")).toBeVisible();
+    await expect(c.locator(".fd-dr-foot [data-act='fd-dr-copy']")).toBeVisible();
+    await capture(c, "feed-draft-copy-open-desktop");
+  });
+
+  test("copied, marked not sent, reworded, then Copy puts the NEW wording on the clipboard from the bar icon and from the Copy button", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    await c.locator(".fd-dr-foot [data-act='fd-dr-copy']").click();
+    await expect.poll(async () => (await writes(page, "set_draft_state")).map((a) => a.next)).toEqual(["copied"]);
+    expect(await clipText(page)).toContain("out Thursday the 14th");
+    await expect(c.locator(".fd-dr-sent")).toContainText("Sent");
+    await c.locator(".fd-dr-undo").click();
+    await expect.poll(async () => (await writes(page, "set_draft_state")).map((a) => a.next)).toEqual(["copied", "needs-you"]);
+    await expect(c.locator(".fd-dr-sent")).toHaveCount(0);
+    await expect(c.locator(".fd-dr-text, .fd-dr-body")).toHaveCount(1);
+    await page.waitForTimeout(600);
+    if (await c.locator(".fd-dr-text").count()) await c.locator(".fd-dr-text").click();
+    const body = c.locator(".fd-dr-body");
+    await expect(body).toBeVisible();
+    await body.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Reworded for Tena.");
+    await page.evaluate(() => navigator.clipboard.writeText("old clipboard text"));
+
+    await c.locator(".fd-dr-bar [data-act='fd-dr-copy']").click();
+    await expect.poll(() => clipText(page)).toContain("Reworded for Tena.");
+    // The copy marks the draft sent, so the card turns to its sent look; the way back gives the editor again.
+    await expect(c.locator(".fd-dr-sent")).toContainText("Sent");
+    await c.locator(".fd-dr-undo").click();
+    await expect(c.locator(".fd-dr-sent")).toHaveCount(0);
+    await expect(c.locator(".fd-dr-text, .fd-dr-body")).toHaveCount(1);
+    await page.waitForTimeout(600);
+    if (await c.locator(".fd-dr-text").count()) await c.locator(".fd-dr-text").click();
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    await c.locator(".fd-dr-body").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Second reword.");
+
+    await page.evaluate(() => navigator.clipboard.writeText("old clipboard text"));
+    await c.locator(".fd-dr-foot [data-act='fd-dr-copy']").click();
+    await expect.poll(() => clipText(page)).toContain("Second reword.");
+  });
+
+  // Joe, 2026-12-18: after a reword the Copy press did nothing, silently. The press that takes the focus out of the
+  // wording writes the edit, the store answers and the bar is redrawn under the finger: the button the press began on is
+  // gone by the time it is released, so the browser sends no click at all.
+  for (const where of ["bar", "foot"] as const) {
+    test(`a ${where} Copy pressed straight after a reword still copies when the store's answer redraws the card between press and release`, async ({ page }) => {
+      const c = card(page);
+      await c.locator(".fd-dr-text").click();
+      const body = c.locator(".fd-dr-body");
+      await body.click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.type(" Reworded for Tena.");
+      await page.evaluate(() => navigator.clipboard.writeText("old clipboard text"));
+      const copy = c.locator(where === "bar" ? ".fd-dr-bar [data-act='fd-dr-copy']" : ".fd-dr-foot [data-act='fd-dr-copy']");
+      const box = (await copy.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      // The focus left the wording, so the edit was written and the store's answer redrew the card: v4 is the new version.
+      await expect.poll(async () => (await writes(page, "set_draft_body")).length).toBe(1);
+      await expect(c.locator(".fd-dr-vbtn")).toContainText("v4");
+      await page.waitForTimeout(150);
+      await page.mouse.up();
+      await expect.poll(() => clipText(page)).toContain("Reworded for Tena.");
+    });
+  }
+
+  test("a clipboard that refuses both writes says so in a toast, and the draft is not marked sent", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    await page.evaluate(() => {
+      const refuse = (): Promise<void> => Promise.reject(new DOMException("Document is not focused.", "NotAllowedError"));
+      navigator.clipboard.write = refuse;
+      navigator.clipboard.writeText = refuse;
+      document.execCommand = () => false;
+    });
+    await c.locator(".fd-dr-bar [data-act='fd-dr-copy']").click();
+    await expect(page.locator("#toastStack .toast-msg")).toContainText("Could not copy");
+    expect(await writes(page, "set_draft_state")).toHaveLength(0);
+  });
+
+  test("a clipboard that refuses the rich write but takes plain text still copies, with no toast", async ({ page }) => {
+    const c = card(page);
+    await c.locator(".fd-dr-text").click();
+    await page.evaluate(() => { navigator.clipboard.write = () => Promise.reject(new DOMException("blocked", "NotAllowedError")); });
+    await c.locator(".fd-dr-bar [data-act='fd-dr-copy']").click();
+    await expect.poll(async () => (await writes(page, "set_draft_state")).map((a) => a.next)).toEqual(["copied"]);
+    expect(await clipText(page)).toContain("out Thursday the 14th");
+    await expect(page.locator("#toastStack .toast-msg")).toHaveCount(0);
+  });
+});
+
 test.describe("Feed draft card on a phone", () => {
   test.use({ hasTouch: true, isMobile: true });
   test("it fits a phone: nothing runs off the side, buttons are a finger tall and Open fits the editor", async ({ page }) => {
@@ -609,6 +724,25 @@ test.describe("Feed draft card on a phone", () => {
     await capture(page, "feed-r9-draft-versions-phone");
   });
 });
+test.describe("Feed draft card Copy on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("a draft with no ticket has no Copy on the closed card; a finger tap on the words opens it and Copy is there, finger tall", async ({ page }) => {
+    await openChat(page, TENA as unknown as typeof LENAR);
+    const c = card(page);
+    await expect(c.locator(".fd-dr-text")).toBeVisible();
+    await expect(c.locator("[data-act='fd-dr-copy'], .fd-dr-acts")).toHaveCount(0);
+    await capture(c, "feed-draft-copy-closed-phone");
+    await c.locator(".fd-dr-text").tap();
+    await expect(c.locator(".fd-dr-body")).toBeVisible();
+    for (const where of [".fd-dr-bar", ".fd-dr-foot"]) {
+      const copy = c.locator(`${where} [data-act='fd-dr-copy']`);
+      await expect(copy).toBeVisible();
+      expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(31.5);
+    }
+    await capture(c, "feed-draft-copy-open-phone");
+  });
+});
+
 test.describe("Feed draft card Send and Check on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test("after an edit the bottom row fits a phone: Send, its caret and Check are finger tall, and the menu stays on screen", async ({ page }) => {

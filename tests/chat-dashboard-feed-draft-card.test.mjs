@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 
 const { draftCardOf, draftsById, recipientOfKey } = await import("../src/shared/chat/dashboard/draft-card-model.ts");
-const { draftBodyHtml, draftSentMetaHtml, draftBarHtml } = await import("../src/views/sessions/chat-dashboard/feed-draft-html.ts");
+const { draftBodyHtml, draftSentMetaHtml, draftBarHtml, draftFootHtml } = await import("../src/views/sessions/chat-dashboard/feed-draft-html.ts");
 
 const version = (n, body, author = "ai", note = "") => ({ n, body, author, note, created_at: "" });
 const variant = (recipient, versions, over = {}) => ({
@@ -75,11 +75,17 @@ describe("draft card markup", () => {
     expect(html).not.toContain("fd-dr-ed");
   });
 
-  it("Send only where a ticket the daemon can post on is named: a draft with no target, a sent one and a peer's card keep Copy", () => {
+  it("Send only where a ticket the daemon can post on is named: a draft with no target, a sent one and a peer's card have no Send, and no closed card has Copy", () => {
     const plainDraft = draftCardOf(row(), draftsById([draft([LENAR])]));
     expect(plainDraft.canSend).toBe(false);
-    expect(draftBodyHtml(row(), plainDraft, false, plain)).toContain('data-act="fd-dr-copy"');
-    expect(draftBodyHtml(row(), plainDraft, false, plain)).not.toContain("fd-dr-send");
+    // Copy marks the draft sent, so it is not on a card whose wording has not been read: the closed card has no button at all,
+    // and the opened bar and bottom row carry Copy.
+    const closedPlain = draftBodyHtml(row(), plainDraft, false, plain);
+    expect(closedPlain).not.toContain("fd-dr-copy");
+    expect(closedPlain).not.toContain("fd-dr-send");
+    expect(closedPlain).not.toContain("fd-dr-acts");
+    expect(draftBarHtml(plainDraft, false)).toContain('data-act="fd-dr-copy"');
+    expect(draftFootHtml(plainDraft, false)).toContain('data-act="fd-dr-copy"');
     const target = { service: "linear", key: "REV-7345", id: "REV-7345" };
     expect(draftCardOf(row(), draftsById([draft([{ ...LENAR, target }])])).canSend).toBe(true);
     // Once sent there is nothing left to send.

@@ -67,15 +67,12 @@ export function draftBodyHtml(row: FeedRow, card: DraftCard | null, open: boolea
     return head + `<div class="fd-dr-ed" data-draft-id="${escapeHtml(card.draft.id)}" data-recipient="${escapeHtml(card.variant.recipient)}"></div>`;
   }
   // The words are the way in: a click (or Enter) opens the editor where they stand, so the card needs no Open button.
-  return head + `<div class="fd-dr-text" role="button" tabindex="0" title="Edit it here">${words}</div>`
-    + `<div class="fd-dr-acts">${mainButtonHtml(card)}</div>`;
-}
-
-/** Where the draft names a ticket the daemon can post on, Send is the main button (a hold and an Undo follow the press, feed-draft-card.ts); elsewhere Copy. */
-function mainButtonHtml(card: DraftCard): string {
-  return card.canSend
-    ? btn("fd-dr-send", "ph-paper-plane-tilt", "Send", `Post it as a comment on ${card.ticket || "the ticket"}, with a few seconds to undo`)
-    : btn("fd-dr-copy", "ph-copy", "Copy", "Copy it and mark it sent");
+  // Copy is not here: it copies and marks the draft sent, which is not something to press on wording that has not been read
+  // yet (Joe, 2026-12-18). It appears once the card is opened (the bar and the bottom row).
+  const acts = card.canSend
+    ? `<div class="fd-dr-acts">${btn("fd-dr-send", "ph-paper-plane-tilt", "Send", `Post it as a comment on ${card.ticket || "the ticket"}, with a few seconds to undo`)}</div>`
+    : "";
+  return head + `<div class="fd-dr-text" role="button" tabindex="0" title="Edit it here">${words}</div>` + acts;
 }
 
 /** The version chip and its list, in the open card's bar. The list sits under the chip, newest first. */

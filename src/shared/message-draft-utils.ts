@@ -6,6 +6,7 @@
 
 import type { DraftVariant } from "../types/ipc.generated";
 import { isMobileViewport } from "./mobile-viewport";
+import { showToast } from "./toast";
 
 export function currentVersion(variant: DraftVariant) {
   return variant.versions.find((v) => v.n === variant.current) ?? variant.versions[variant.versions.length - 1];
@@ -61,6 +62,10 @@ export function copyDualPayload(html: string, plain: string, btn: HTMLElement, o
   };
   const slackPlain = slackPlainText(plain);
   const plainHalf = isMobileViewport() ? slackPlain : plain;
+  // Three ways, each tried only when the one before refused (a webview that lost the document's focus or the press's user
+  // activation rejects the async API, and then the old execCommand copy often still works). Only when all three refuse does
+  // the card say so: a Copy that silently did nothing is worse than one that fails loudly (Joe, 2026-12-18), and the draft is
+  // then NOT marked sent.
   // ClipboardItem is missing in some webviews; that throws synchronously,
   // so it is built inside the promise chain to reach the same fallback.
   void Promise.resolve()
@@ -70,6 +75,29 @@ export function copyDualPayload(html: string, plain: string, btn: HTMLElement, o
         "text/plain": new Blob([plainHalf], { type: "text/plain" }),
       }),
     ]))
-    .then(flip)
-    .catch(() => void navigator.clipboard.writeText(slackPlain).then(flip).catch((err) => console.warn("[copyDualPayload] clipboard refused", err)));
+    .catch(() => navigator.clipboard.writeText(slackPlain))
+    .catch(() => { if (!execCommandCopy(slackPlain)) throw new Error("clipboard refused every write"); })
+    .then(flip, (err) => {
+      console.warn("[copyDualPayload] clipboard refused", err);
+      showToast("Could not copy - select the text in the box and copy it yourself.");
+    });
+}
+
+/** The pre-async-API copy: a hidden textarea, selected, `execCommand("copy")`. Restores the selection and focus it borrowed. */
+function execCommandCopy(text: string): boolean {
+  const keep = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+  document.body.appendChild(area);
+  area.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+    keep?.focus({ preventScroll: true });
+  }
 }

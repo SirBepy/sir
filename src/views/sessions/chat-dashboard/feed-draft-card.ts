@@ -17,6 +17,7 @@ import { copyDualPayload } from "../../../shared/message-draft-utils";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
 import { draftAskHtml, draftBarHtml, draftFootHtml, draftFormatHtml } from "./feed-draft-html";
 import { DraftSends } from "./feed-draft-send";
+import { morphElement } from "./feed-draft-morph";
 import "./feed-draft-card.css";
 
 /** Long enough that a pause between words does not round-trip to the daemon; the store coalesces anyway. */
@@ -93,8 +94,7 @@ class DraftEditor {
   update(card: DraftCard): void {
     this.card = card;
     const body = this.body();
-    const bar = this.el.querySelector(".fd-dr-bar");
-    if (bar) bar.outerHTML = draftBarHtml(card, this.versionsOpen, this.askArg());
+    this.drawBar();
     this.drawFoot();
     if (this.askOpen) this.showHint();
     if (!body || document.activeElement === body || this.saving || Date.now() < this.holdUntil) return;
@@ -167,15 +167,17 @@ class DraftEditor {
     document.removeEventListener("pointerdown", this.onOutsideSend, true);
   }
 
-  /** Redraws the bottom row from the card as the store last said it: an edit that landed turns Send into a split and brings Check. */
+  /** Redraws the bar (version chip, Ask again, the icons). Morphed, never replaced: see feed-draft-morph.ts. */
+  private drawBar(): void {
+    const bar = this.el.querySelector(".fd-dr-bar");
+    if (bar) morphElement(bar, draftBarHtml(this.card, this.versionsOpen, this.askArg()));
+  }
+
+  /** Redraws the bottom row from the card as the store last said it: an edit that landed turns Send into a split and brings Check.
+   *  Morphed: a press already under the finger must not lose its button to the redraw. */
   private drawFoot(): void {
     const foot = this.el.querySelector(".fd-dr-foot");
-    if (!foot) return;
-    // An unchanged row stays the same nodes: a press already under the finger must not lose its button to a redraw.
-    const html = draftFootHtml(this.card, this.sendMenuOpen);
-    const next = document.createElement("template");
-    next.innerHTML = html;
-    if (!foot.isEqualNode(next.content.firstElementChild)) foot.outerHTML = html;
+    if (foot) morphElement(foot, draftFootHtml(this.card, this.sendMenuOpen));
   }
 
   private setSendMenuOpen(open: boolean): void {
@@ -317,8 +319,7 @@ class DraftEditor {
 
   private setVersionsOpen(open: boolean): void {
     this.versionsOpen = open;
-    const bar = this.el.querySelector(".fd-dr-bar");
-    if (bar) bar.outerHTML = draftBarHtml(this.card, open, this.askArg());
+    this.drawBar();
     if (open) document.addEventListener("pointerdown", this.onOutside, true);
     else document.removeEventListener("pointerdown", this.onOutside, true);
   }
@@ -549,11 +550,12 @@ export class FeedDrafts {
   }
 
   /** Copy: the wording goes to the clipboard in both halves, and the draft is marked sent (as the panel's Copy did before the Feed took over). */
-  async copy(itemKey: string, btn: HTMLElement): Promise<void> {
+  copy(itemKey: string, btn: HTMLElement): void {
     const card = this.host.card(itemKey);
     if (!card) return;
     const ed = this.editorOf(itemKey);
-    await ed?.flush();
+    // No await before the write: the clipboard needs the press's user activation, which a slow save would outlast. The box on screen is
+    // what gets copied; `setState` below writes any pending edit before it marks the draft sent.
     const plain = ed ? ed.markdown() : card.body;
     const html = ed ? ed.html() : renderMarkdown(card.body, true);
     copyDualPayload(html, plain, btn, () => void this.setState(itemKey, "copied"));
