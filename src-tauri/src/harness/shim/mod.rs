@@ -20,9 +20,11 @@ pub mod tools;
 pub mod transcript;
 
 #[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
 mod tests;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -31,6 +33,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedReceiver;
+
+use crate::chat::billing::{guard_before_spawn, harness_child_env};
 
 use super::acp::client::system_prompt_meta;
 use super::acp::wire::{ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, Update, Usage};
@@ -76,20 +80,22 @@ pub struct ShimEnv {
 }
 
 impl ShimEnv {
-    pub fn from_process_env() -> ShimEnv {
+    /// `child_env` is the whole env `agy` gets (`billing_harness::harness_child_env`):
+    /// the child starts from an empty env, so nothing else the daemon holds reaches it.
+    pub fn from_process_env(child_env: BTreeMap<String, String>) -> ShimEnv {
         let home = dirs::home_dir().unwrap_or_default();
         let config_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".claude"));
-        let bin = std::env::var("CC_AGY_BIN").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "agy".to_string());
+        let bin = crate::util::agy_bin::resolve().unwrap_or_else(|_| "agy".into());
         ShimEnv {
             config_dir,
             cwd: std::env::current_dir().unwrap_or_default(),
             home,
             agent: Box::new(move || {
                 let mut cmd = Command::new(&bin);
-                cmd.arg("acp");
+                cmd.arg("acp").env_clear().envs(&child_env);
                 cmd
             }),
             timeouts: Timeouts::default(),
@@ -115,7 +121,31 @@ pub fn run_from_env(argv: &[String]) -> i32 {
         }
     };
     let stdin = tokio::io::BufReader::new(tokio::io::stdin());
-    rt.block_on(run(parsed, ShimEnv::from_process_env(), stdin, Out::stdout()))
+    let set: Vec<(&str, String)> = ["CLAUDE_CONFIG_DIR", "CC_SESSION_ID"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| (*k, v)))
+        .collect();
+    let set_refs: Vec<(&str, &str)> = set.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let child_env = harness_child_env(std::env::vars(), &set_refs);
+    let home = dirs::home_dir().unwrap_or_default();
+    let guard = guard_before_spawn(&home, &child_env);
+    rt.block_on(run_guarded(parsed, ShimEnv::from_process_env(child_env), stdin, Out::stdout(), guard))
+}
+
+/// `run` behind the subscription-only guard: a refusal ends the chat with the usual
+/// `init` and an error `result` before `agy` is started, so the daemon shows the text.
+pub async fn run_guarded<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, input: R, mut out: Out, guard: Result<(), String>) -> i32 {
+    if let Err(text) = guard {
+        let session_id = args
+            .effective_session_id()
+            .map(str::to_string)
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let cwd = env.cwd.to_string_lossy().to_string();
+        out.line(&out_stream::init_line(&session_id, &cwd, args.model.as_deref().unwrap_or("")));
+        out.line(&out_stream::result_line(&session_id, &text, true, TurnTokens::default(), 0));
+        return 1;
+    }
+    run(args, env, input, out).await
 }
 
 /// The system prompt append: the rules text, the daemon's own append, the

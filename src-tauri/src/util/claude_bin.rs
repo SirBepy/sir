@@ -89,7 +89,7 @@ fn fixed_candidates(home: Option<&Path>) -> Vec<PathBuf> {
     v
 }
 
-fn first_existing(candidates: &[PathBuf]) -> Option<PathBuf> {
+pub(super) fn first_existing(candidates: &[PathBuf]) -> Option<PathBuf> {
     candidates.iter().find(|p| p.is_file()).cloned()
 }
 
@@ -130,7 +130,7 @@ fn run_shell(shell: &str, flags: &str) -> Option<PathBuf> {
 
 /// Core spawn/wait/read logic, parameterized on the full arg list so a test
 /// can drive it with a synthetic command instead of a real login shell.
-fn run_shell_command(shell: &str, args: &[&str]) -> Option<PathBuf> {
+pub(super) fn run_shell_command(shell: &str, args: &[&str]) -> Option<PathBuf> {
     use std::fs::OpenOptions;
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicU64, Ordering};

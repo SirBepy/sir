@@ -1,3 +1,4 @@
+pub mod agy_bin;
 pub mod claude_bin;
 pub mod kill;
 pub mod path;
