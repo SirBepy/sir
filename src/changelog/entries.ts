@@ -160,10 +160,10 @@ export const ENTRIES: ChangelogEntry[] = [
       {
         icon: "ph-browser",
         title: "Previews now show on the Mac",
-        caption: "The Mac blocked its own preview frames, so pages stayed white. Update the Mac to this version.",
+        caption: "Preview pages were blank on the Mac; update the Mac to this version.",
         details: [
           "Pages a chat shows in the preview panel now paint on the Mac instead of staying blank.",
-          "Pictures a page names from a file are inlined, so they show there too, and a picture that cannot be read no longer leaves a broken tile in a kept page.",
+          "Pictures a page loads from a file show on the Mac too, and an unreadable picture no longer leaves a broken tile.",
         ],
       },
       {

@@ -192,7 +192,7 @@ test.describe("What's new on the empty session screen", () => {
 
     // The layout cases below need a release with a fourth card (the newest may be a three-card patch),
     // so the picker moves to the newest release that has one, as a person would.
-    for (const version of VERSIONS) {
+    for (const version of VERSIONS.slice(1)) {
       if ((await panel(page).locator(".wn-card").count()) > 3) break;
       await choose(page, version);
       await expect.poll(() => pickerValue(page)).toBe(version);
