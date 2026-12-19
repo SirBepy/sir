@@ -401,7 +401,9 @@ describe("a card with a detail list opens it in a side pane", () => {
   };
   const idx = detailed.items.findIndex((it) => it.details?.length);
   const item = detailed.items[idx];
-  const withMore = detailed.items.findIndex((it) => (it.details ?? []).some((d) => typeof d !== "string" && d.more));
+  // The newest release may list plain sentences only, so the opening-row cases read the newest release that has one.
+  const moreEntry = ENTRIES.find((e) => e.items.some((it) => (it.details ?? []).some((d) => typeof d !== "string" && d.more))) ?? detailed;
+  const withMore = moreEntry.items.findIndex((it) => (it.details ?? []).some((d) => typeof d !== "string" && d.more));
   const withPics = picturedEntry.items.findIndex((it) => (it.details ?? []).some((d) => typeof d !== "string" && d.image));
 
   it("the card says how many changes it holds, and a click lists every one of them beside the cards", () => {
@@ -475,10 +477,10 @@ describe("a card with a detail list opens it in a side pane", () => {
   it("a change with more to say is a button that opens in place, and stays open across a redraw", () => {
     const at = withMore;
     expect(at).toBeGreaterThanOrEqual(0);
-    const pane = mount();
+    const pane = mount(moreEntry);
     cardAt(pane, at).click();
     const rows = [...pane.querySelectorAll(".wn-detail-list > li")];
-    const i = detailed.items[at].details.findIndex((d) => typeof d !== "string" && d.more);
+    const i = moreEntry.items[at].details.findIndex((d) => typeof d !== "string" && d.more);
     const li = rows[i];
     const head = li.querySelector(".wn-d-head");
     const body = li.querySelector(".wn-d-more");
@@ -490,7 +492,7 @@ describe("a card with a detail list opens it in a side pane", () => {
     expect(li.classList.contains("is-open")).toBe(true);
     expect(head.getAttribute("aria-expanded")).toBe("true");
     expect(body.hasAttribute("inert")).toBe(false);
-    expect(body.textContent).toContain(detailed.items[at].details[i].more);
+    expect(body.textContent).toContain(moreEntry.items[at].details[i].more);
     window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
     expect(pane.querySelectorAll(".wn-detail-list > li")[i].classList.contains("is-open")).toBe(true);
     pane.querySelectorAll(".wn-detail-list > li")[i].querySelector(".wn-d-head").click();
@@ -498,7 +500,7 @@ describe("a card with a detail list opens it in a side pane", () => {
   });
 
   it("leaving a card's changes and coming back finds every row shut", () => {
-    const pane = mount();
+    const pane = mount(moreEntry);
     cardAt(pane, withMore).click();
     pane.querySelector(".wn-d.is-expandable .wn-d-head").click();
     pane.querySelector(".wn-pane-close").click();

@@ -190,6 +190,15 @@ test.describe("What's new on the empty session screen", () => {
     expect(await pickerButton(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
     expect(await pickerButton(page).evaluate((el) => getComputedStyle(el).borderTopColor)).toBe("rgba(0, 0, 0, 0)");
 
+    // The layout cases below need a release with a fourth card (the newest may be a three-card patch),
+    // so the picker moves to the newest release that has one, as a person would.
+    for (const version of VERSIONS) {
+      if ((await panel(page).locator(".wn-card").count()) > 3) break;
+      await choose(page, version);
+      await expect.poll(() => pickerValue(page)).toBe(version);
+      await waitForPaneSettled(page);
+    }
+
     // Three columns: the first three cards share a top edge, the fourth starts the next row.
     const boxes = await panel(page).locator(".wn-card").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
     expect(boxes.length).toBeGreaterThan(3);
