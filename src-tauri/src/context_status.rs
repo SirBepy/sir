@@ -66,6 +66,9 @@ pub enum WindowHint {
 impl WindowHint {
     /// The hint for a chat on `account` running `chat_model`.
     pub fn for_account(account: &crate::accounts::Account, chat_model: &str) -> Self {
+        if account.is_harness() {
+            return Self::Fixed(crate::harness::AGY_CONTEXT_WINDOW);
+        }
         if !account.is_endpoint() {
             return Self::Heuristic;
         }
@@ -562,6 +565,23 @@ mod tests {
         assert_eq!(WindowHint::for_account(&a, "opus"), WindowHint::Heuristic);
         let s = score_context(&[250_000], "claude-opus-4-8").unwrap();
         assert_eq!(s.clone().with_hint(WindowHint::Heuristic), s);
+        assert!(s.window_known);
+    }
+
+    /// Found live (round S1g): a Gemini chat's transcript holds agy's used tokens
+    /// (109,538 after a few small turns, mostly agy's own prompt and Joe's rules),
+    /// and the Claude name heuristic read that as 55% of 200K.
+    #[test]
+    fn a_google_chat_reads_agys_own_million_token_window() {
+        let mut a = endpoint_acct(crate::accounts::EndpointPreset::KimiCode);
+        a.kind = crate::accounts::AccountKind::Harness;
+        a.endpoint = None;
+        let hint = WindowHint::for_account(&a, "gemini-4-hydrogen");
+        assert_eq!(hint, WindowHint::Fixed(1_048_576));
+        let heuristic = score_context(&[109_538], "gemini-4-hydrogen").unwrap();
+        assert_eq!((heuristic.window, heuristic.pct_used), (200_000, 55), "the bug: what the name heuristic says");
+        let s = heuristic.with_hint(hint);
+        assert_eq!((s.window, s.pct_used, s.pct_left, s.occupancy), (1_048_576, 10, 90, 109_538));
         assert!(s.window_known);
     }
 

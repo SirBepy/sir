@@ -126,7 +126,14 @@ pub async fn harness_agy_installed() -> bool {
 /// guard first (so a metered variable or setting refuses before agy starts).
 #[tauri::command]
 pub async fn harness_add_google(state: State<'_, AppState>, app: AppHandle) -> Result<Account, String> {
-    let paths = google_paths("google")?;
+    let account = add_google_in(&google_paths("google")?).await?;
+    super::api_credit::emit_settings_changed(&state, &app);
+    Ok(account)
+}
+
+/// The whole add, minus the window events: the command above and the billed live
+/// check (`tests::live`) both run exactly this.
+pub async fn add_google_in(paths: &HarnessPaths) -> Result<Account, String> {
     if store::load(&paths.accounts_file).iter().any(Account::is_harness) {
         return Err(ALREADY_ADDED.to_string());
     }
@@ -145,9 +152,7 @@ pub async fn harness_add_google(state: State<'_, AppState>, app: AppHandle) -> R
         std_cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let config = probe_account(tokio::process::Command::from(std_cmd), &scratch, Timeouts::default()).await?;
-    let account = save_google_account(&paths, config)?;
-    super::api_credit::emit_settings_changed(&state, &app);
-    Ok(account)
+    save_google_account(paths, config)
 }
 
 /// Removes the Google account (not `agy`'s own login, which is `agy`'s).

@@ -189,3 +189,30 @@ async fn a_program_that_will_not_start_names_agy() {
     let err = probe_account(cmd, Path::new("."), quick()).await.unwrap_err();
     assert!(err.contains("agy"), "{err}");
 }
+
+/// The billed live check of Slice 1 (round S1g), never part of a normal run:
+/// `CC_S1G_DATA_DIR=<folder> cargo test --lib ipc::harness::tests::live -- --ignored --nocapture`.
+/// It runs the real add on Joe's own `agy` login into the named folder.
+mod live {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "starts the real agy on the signed-in Google login"]
+    async fn the_real_add_on_the_real_login() {
+        let dir = std::path::PathBuf::from(std::env::var("CC_S1G_DATA_DIR").expect("CC_S1G_DATA_DIR names the rig's data folder"));
+        let home = dirs::home_dir().unwrap();
+        let paths = HarnessPaths {
+            home_claude_dir: home.join(".claude"),
+            accounts_file: dir.join("accounts.json"),
+            data_dir: dir.clone(),
+            chrome_profile_dir: dir.join("chrome-profile"),
+        };
+        let account = add_google_in(&paths).await.expect("the add");
+        let h = account.harness.as_ref().expect("a Harness account");
+        println!("S1G added account {} tier={:?} default={:?}", account.id, h.tier, h.default_model);
+        for m in &h.models {
+            println!("S1G model {} ({}) efforts={:?}", m.id, m.label, m.efforts);
+        }
+        assert!(add_google_in(&paths).await.is_err(), "a second add is refused");
+    }
+}
