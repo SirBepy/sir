@@ -1,5 +1,7 @@
 # Navigation guard
 
+Read before editing `src-tauri/src/ipc/navigation_guard.rs`, or when a preview frame, card picture or linked page is blank on the Mac.
+
 `src-tauri/src/ipc/navigation_guard.rs` is one plugin hook (`on_navigation`) on every window. It refuses a navigation to anything but the app's own entry pages, so a script's `location`, a form or a dropped file cannot replace the whole app with a page that has no way back (pc-1746).
 
 ## It is not top-level only on every OS
