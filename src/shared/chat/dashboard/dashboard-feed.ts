@@ -483,8 +483,12 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   cands.push(...rodgeCandidates(input.rodgeDrafts));
   cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
   cands.push(...reminderCandidates(input.reminders, input.sessionId ?? null));
-  return applyPlacement(joinSameTurnNotes(cands, input), input.feedKinds);
+  return applyPlacement((input.joinDraftNotes ?? JOIN_DRAFT_NOTES) ? joinSameTurnNotes(cands, input) : cands, input.feedKinds);
 }
+
+/** Off: Joe rejected variant B (the note inside the draft card's "1 update", 2026-12-19), so a note and a draft are two
+ *  Feed cards again until the one-card look he picks (C or T) is built on `joinSameTurnNotes`. */
+export const JOIN_DRAFT_NOTES = false;
 
 /** The kinds of a note that folds into a draft's card. A blocker and an only-you-can-do wait on Joe and a page is its
  *  own card (a preview), so none of them hides behind a draft. */

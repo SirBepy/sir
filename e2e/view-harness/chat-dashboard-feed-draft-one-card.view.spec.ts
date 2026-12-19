@@ -1,10 +1,10 @@
 // asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-keys.ts, src/shared/chat/chat-draft-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts
 import { test, expect, type Page } from "@playwright/test";
-import { animationsDone, capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
-// One card per draft (docs/design/feed-draft-one-card/, variant B): the note a chat sends in the same turn as its
-// write_draft is the draft card's "1 update", not a card of its own. The link is the turn the daemon stamped on both
-// (the send reply's `turn`, the draft's `turn`). The OLD shape (no turn on either) still draws two cards.
+// Variant B (docs/design/feed-draft-one-card/: the same-turn note as the draft card's "1 update") is switched off by
+// JOIN_DRAFT_NOTES in dashboard-feed.ts after Joe rejected the look, so a note and its draft are two cards, stamped
+// turn or not. The join itself is still covered on the function in tests/chat-dashboard-feed-draft-one-card.test.mjs.
 
 const DRAFT_TOOL = "mcp__cc_conductor__write_draft";
 const SEND_TOOL = "mcp__cc_conductor__send_message";
@@ -66,22 +66,12 @@ async function openDesktop(page: Page, noteTurn: number | undefined, draftTurn: 
 test.describe("Feed: a draft and its note are one card, on a desktop", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1280, height: 860 }); });
 
-  test("the note sent in the same turn sits in the draft card's one update, closed, and opens on a click", async ({ page }) => {
+  test("the note sent in the same turn stays its own card beside the draft (variant B is off)", async ({ page }) => {
     await openDesktop(page, 4, 4);
-    await expect(rows(page)).toHaveCount(1);
-    const card = rows(page).first();
-    await expect(card).toHaveAttribute("data-kind", "draft");
-    // The draft leads: its own topic and wording, the note is not drawn until the fold opens.
-    await expect(card.locator(".fd-verdict")).toHaveText("Reply to Tena");
-    await expect(card.locator(".fd-upd-t")).toHaveText("1 update");
-    await expect(card.locator(".fd-upd")).not.toHaveClass(/is-open/);
-    await expect(card).not.toContainText(NOTE);
-    await capture(card, "feed-draft-one-card-closed-desktop");
-    await card.locator(".fd-upd-t").click();
-    await expect(card.locator(".fd-upd")).toHaveClass(/is-open/);
-    await animationsDone(card.locator(".fd-upd"));
-    await expect(card.locator(".fd-upd-in")).toContainText(NOTE);
-    await capture(card, "feed-draft-one-card-open-desktop");
+    await expect(rows(page)).toHaveCount(2);
+    await expect(feed(page).locator(".fd-row[data-kind='draft']")).toHaveCount(1);
+    await expect(feed(page).locator(".fd-upd-t")).toHaveCount(0);
+    await expect(feed(page).locator(".fd-row[data-kind='draft']")).not.toContainText(NOTE);
   });
 
   test("a note and a draft with no turn (the old shape) are two cards as before", async ({ page }) => {
@@ -101,7 +91,7 @@ test.describe("Feed: a draft and its note are one card, on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
 
-  test("a finger opens the one update under the draft and the card fits", async ({ page }) => {
+  test("the note and the draft are two cards and both fit (variant B is off)", async ({ page }) => {
     const events = history("main", 4, 4);
     await mountViewPhone(page, {
       view: "sessions",
@@ -116,20 +106,13 @@ test.describe("Feed: a draft and its note are one card, on a phone", () => {
     });
     await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
     await page.locator("#session-pane .session-composer").waitFor();
-    await expect(rows(page)).toHaveCount(1);
-    const card = rows(page).first();
-    await expect(card).toHaveAttribute("data-kind", "draft");
-    const fold = card.locator(".fd-upd-t");
-    await expect(fold).toHaveText("1 update");
-    const box = (await card.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(390);
-    await capture(card, "feed-draft-one-card-closed-phone");
-    await fold.tap();
-    await expect(card.locator(".fd-upd")).toHaveClass(/is-open/);
-    await animationsDone(card.locator(".fd-upd"));
-    await expect(card.locator(".fd-upd-in")).toContainText(NOTE);
-    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    await capture(card, "feed-draft-one-card-open-phone");
+    await expect(rows(page)).toHaveCount(2);
+    await expect(feed(page).locator(".fd-row[data-kind='draft']")).toHaveCount(1);
+    await expect(feed(page).locator(".fd-upd-t")).toHaveCount(0);
+    for (const card of await rows(page).all()) {
+      const box = (await card.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
   });
 });

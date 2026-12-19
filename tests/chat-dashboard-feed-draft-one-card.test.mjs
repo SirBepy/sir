@@ -56,7 +56,9 @@ function chat() {
       return api;
     },
     cands(extra = {}) {
-      const input = { messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, sessionId: "main", ...extra };
+      // The join is switched off in the product (JOIN_DRAFT_NOTES); these cases run the join itself, so they turn it on.
+      // Pass `joinDraftNotes: undefined` to get what the Feed really draws.
+      const input = { messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, sessionId: "main", joinDraftNotes: true, ...extra };
       return feedCandidates({ input, lastJoe: r.messages.map((m) => m.kind === "user").lastIndexOf(true) });
     },
     topics(extra) { return buildTopics(api.cands(extra)); },
@@ -90,7 +92,20 @@ describe("the turn the daemon stamps", () => {
   });
 });
 
-describe("a note and a draft of the same turn are one card", () => {
+describe("the Feed as shipped draws a note and its draft as two cards (variant B is off)", () => {
+  const real = { joinDraftNotes: undefined };
+
+  it("keeps the same-turn note and the draft apart, whichever came first", () => {
+    for (const c of [chat().note("answer", 4).draft("dr1", 4).done(), chat().draft("dr1", 4).note("answer", 4).done()]) {
+      expect(NOTE(c.cands(real)).joinsDraft).toBeUndefined();
+      const { feed } = c.topics(real);
+      expect(feed.map((x) => x.key).sort()).toEqual(["draft:dr1", "own:answer"]);
+      expect(feed.find((x) => x.key === "draft:dr1").members).toHaveLength(1);
+    }
+  });
+});
+
+describe("a note and a draft of the same turn are one card (the join itself, switched on)", () => {
   it("folds the note into the draft's card as its one update, the draft leading", () => {
     const c = chat().note("answer", 4).draft("dr1", 4).done();
     const cands = c.cands();

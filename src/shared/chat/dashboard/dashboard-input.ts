@@ -20,6 +20,8 @@ export interface DashboardInput {
   messages: readonly RenderedMessage[];
   /** Every plan of the chat, oldest first. */
   plans: readonly DashboardPlan[];
+  /** Test seam: overrides `JOIN_DRAFT_NOTES` (dashboard-feed.ts) for one call. */
+  joinDraftNotes?: boolean;
   /** A turn is running (the status line's own busy state): the Plan card's empty state then
    *  says no plan yet instead of nothing planned. */
   busy?: boolean;
