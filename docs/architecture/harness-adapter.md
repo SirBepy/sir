@@ -224,4 +224,41 @@ Run with the extended probe rig (`scripts/acp-probe/`: new `resume` step, MCP `e
 - **Settings > Accounts.** A "Google" section (`company-sections.ts`) draws only on desktop and only where `agy` is installed or a Google row exists; its dashed row opens `add-google-modal.ts` (the `openKeyModal` shell) with the terms line, the client-project line and an "experimental" tag. The row has Remove only. The phone never lists or adds one.
 - **Not a plan.** `isPlanAccount` and `routing-rules.ts` `isRoutableAccount` exclude a Harness account (no 5h/7d dial, never a routing target); the Change account picker lists it under "Other providers" with the Google mark (`accountIconBadgeHtml` ignores the stored icon for a Harness account).
 - **Subchats off.** `subchats-gate.ts` `subchatsBlockedReason` returns `SUBCHATS_GOOGLE_REASON` for a Harness account, so the draft switch and the menus stay disabled (the daemon refuses only at spawn, see S1e2's known limits).
-- **Left for S1g.** The billed live check on Joe's real login.
+- **Left for S1g (now done, next section).** The billed live check on Joe's real login.
+
+## Round S1g: live proof on Joe's real login (2026-12-20)
+
+**Verdict: usable as a standalone Gemini chat, with the gaps listed at the end.** Run on a dev daemon beside the live app (own `CC_DAEMON_INSTANCE`, own data folder, never port 27183), on Joe's own signed-in `agy` login, a handful of small `gemini-4-hydrogen` turns, no metered route. `agy`'s login and token files were never read.
+
+**The rig.** `scripts/gemini-live.mjs <step[,step...]> --daemon <exe> [--dummy-key]` starts the dev daemon, drives it over the named pipe (`start_session`, `send_message`, `cancel_turn`, `respond_permission`, `respond_question`, `load_history_page`, `context_status`) and checks the transcript, the cards and the files. The add step is `CC_S1G_DATA_DIR=<folder> cargo test --manifest-path src-tauri/Cargo.toml --lib ipc::harness::tests::live -- --ignored --nocapture` (`add_google_in`, the same code the Settings command runs). Both bill Joe's Google plan, so neither runs in a normal test run. Rig traps: a question card needs the client's `confirm_question_rendered` (the desktop does it) or the tool never says `acknowledged`; a durable card answer reaches a Gemini chat as the next message from the client, not as a tool result; after the daemon is killed the registry row is still `awaiting: "done"` and the chat comes back with `start_session` plus `resume_id`.
+
+**Results, one line per live step** (the PASS lines are the rig's own checks):
+
+- **Add account:** PASS. One Google row saved, `tier` is `None` (the account reports no tier), default `gemini-4-neon`. The login lists Neon, Carbon, Helium, Hydrogen, two Orchestrators and **also `claude-opus-5-5` and `claude-sonnet-5-5`** (offered through agy), each with `low`, `medium`, `high`, `xhigh`. A second add is refused. 4 s.
+- **First turn and Read:** PASS. The model read `notes.txt` and answered `TANGERINE-42`; the transcript has a `Read` tool line and its result; no permission card for a read inside the project.
+- **Edit, deny then allow:** PASS. A card named `Edit` with `old_string` and `new_string`; a deny left the file unchanged and the result is an error ("user denied permission"); the retry raised a new card, and an allow changed `alpha` to `omega`. The `Edit` line carries the two strings, not a diff.
+- **Shell:** PASS. A `Bash` card, then a result "Command exited with code 0 ... s1g-shell-ok".
+- **Ask card:** PASS after the rig confirmed the render. The card was raised with its options; the answer went in as the next message and the model said "You picked Blue".
+- **Stop with a card open:** PASS. `cancel_turn` came back interrupted, the chat was idle in 715 ms, no card was left open, the file was not edited, and the next request raised a fresh card (not queued behind the old one, which closes the S1c2 "known limit" for this path). The cut call reads "The tool call failed." with `is_error`.
+- **Daemon killed mid-turn, then resume:** PASS. A fresh daemon resumed the same chat and the model recalled `TANGERINE-42` without reading the file again.
+- **Rules:** PASS. The model quoted the em dash rule from Joe's own `CLAUDE.md` (the system prompt append reaches agy).
+- **Billing guard, live:** PASS. The daemon was started with a dummy `GEMINI_API_KEY`; `agy`'s own shell printed `UNSET`, so the empty env plus allowlist holds on the real child.
+- **History and context:** PASS for history (`load_history_page` reads the shim's transcript through the `projects/` junction: user, assistant, tool use and tool result rows, `turn_usage`). **FOUND AND FIXED:** `context_status` found the transcript but read a Gemini chat as 55% of a 200K window, because the name heuristic only knows Claude names and agy's real window is 1,048,576. `WindowHint::for_account` now returns `Fixed(harness::AGY_CONTEXT_WINDOW)` for a Harness account. Test `context_status::tests::a_google_chat_reads_agys_own_million_token_window`, red-proven against a HEAD copy with the early return removed (it reads `Heuristic`, not `Fixed(1048576)`).
+
+**Behaviours worth knowing.**
+
+- The model calls `send_message` and `report_turn_status` itself (the harness note and the `cc_conductor` server make them visible), so a Google chat's turns land as Feed rows the way a Claude chat's do.
+- `ask_user_question` ends the turn at once (the tool result says so), exactly as for Claude.
+- No usage-limit error came up in these runs, so agy's quota error shape is still unrecorded (input for G7).
+
+**Still UNVERIFIED after S1g (guarded conservatively where it matters).**
+
+- Whether `agy` reads workspace `.gemini/settings.json` or a `.env` file. The guard refuses on either one that carries a metered key, so a wrong guess is a refusal, never a billed call.
+- `cancelled` as an answer to a refused permission when agy offers no `reject_once`; a kill during a tool call; a Claude model run through agy (its window is unknown, so it reads as 1,048,576 too); the Mac and Linux `agy` locations; the `call_mcp_tool` proxy of agy 1.5.26+; whether the `subchat`, `spawn_chat` and `schedule` handlers refuse a Google chat.
+
+**Gaps (what a Gemini chat is not yet)**
+
+- No Gemini sub, gate or main chat (a spawn that asks for one is refused); the "Use subchats" toggle flipped on a live Google chat is not refused daemon-side, the disabled switch is what stops it.
+- No Stop-hook enforcement or per-prompt riders, and none of Joe's hook rules: a Gemini chat can run `git commit` and the other things the hooks stop for Claude.
+- No brain notes, no usage or quota display, no skills in the slash popup, no images, no steering of a running turn, no compaction, no mid-chat model change.
+- One Google account per machine; agy's own `~/.gemini` hooks and skills still load; the `subchat`, `spawn_chat` and `schedule` tools are still listed to a Google chat.
