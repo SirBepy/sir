@@ -35,7 +35,8 @@ pub fn create_harness_account_in(p: &HarnessPaths, id: &str, label: &str, config
         return Err(anyhow!("a Harness account id must be letters, digits and dashes"));
     }
     let mut accounts = store::load(&p.accounts_file);
-    if accounts.iter().any(|a| a.id == id) {
+    // Case-insensitive: the folder name is, on Windows and macOS.
+    if accounts.iter().any(|a| a.id.eq_ignore_ascii_case(id)) {
         // A failed save below deletes this id's folder, which must never be another account's.
         return Err(anyhow!("an account with id {id} already exists"));
     }
@@ -208,6 +209,7 @@ mod tests {
         let p = paths(dir.path());
         let a = create_harness_account_in(&p, "g1", "Google", config()).unwrap();
         assert!(create_harness_account_in(&p, "g1", "Again", config()).is_err());
+        assert!(create_harness_account_in(&p, "G1", "Shouting", config()).is_err());
         assert!(a.config_dir.exists());
         assert_eq!(store::load(&p.accounts_file).len(), 1);
     }
