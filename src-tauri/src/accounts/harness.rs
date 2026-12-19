@@ -34,6 +34,11 @@ pub fn create_harness_account_in(p: &HarnessPaths, id: &str, label: &str, config
         // The id becomes a folder name under the data dir.
         return Err(anyhow!("a Harness account id must be letters, digits and dashes"));
     }
+    let mut accounts = store::load(&p.accounts_file);
+    if accounts.iter().any(|a| a.id == id) {
+        // A failed save below deletes this id's folder, which must never be another account's.
+        return Err(anyhow!("an account with id {id} already exists"));
+    }
     let config_dir = harness_config_dir(&p.data_dir, id);
     profile::link_projects_only(&p.home_claude_dir, &config_dir).map_err(|e| anyhow!("creating the account folder: {e}"))?;
 
@@ -55,7 +60,6 @@ pub fn create_harness_account_in(p: &HarnessPaths, id: &str, label: &str, config
         endpoint: None,
         harness: Some(config),
     };
-    let mut accounts = store::load(&p.accounts_file);
     accounts.push(account.clone());
     if let Err(e) = store::save(&p.accounts_file, &accounts) {
         let _ = profile::delete_profile_dir(&config_dir);
@@ -197,6 +201,16 @@ mod tests {
     }
 
     const EXPECTED_INSTANCE_KEYS: &str = "account_id,auto_frozen,autopilot,awaiting,busy,channel_epoch,closing,cwd,effort,end_reason,ended_at,frozen,held_count,hidden_at,idle_frozen,is_remote,jarvis,kind,local_task_running,machine,model,name,pid,pinned_to_sidebar,plan_line,progress,project_id,rate_limit_refused,rate_limited_resets_at,rate_limited_type,reconnecting,session_id,started_at,sub_kind,subchat_finished,subchat_moving,subchat_of,successor_of,transcript_path,turning_main,worker_of";
+
+    #[test]
+    fn a_second_account_with_the_same_id_is_refused_and_the_first_keeps_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        let a = create_harness_account_in(&p, "g1", "Google", config()).unwrap();
+        assert!(create_harness_account_in(&p, "g1", "Again", config()).is_err());
+        assert!(a.config_dir.exists());
+        assert_eq!(store::load(&p.accounts_file).len(), 1);
+    }
 
     #[test]
     fn an_id_that_is_not_a_plain_name_is_refused_before_anything_is_made() {
