@@ -1,5 +1,5 @@
 //! The subscription-only guard for a Google account's chat (`agy`, run through
-//! the hidden `--acp-shim`). Two parts, both refusing before `agy` starts:
+//! the hidden `--acp-shim`). Three parts, all refusing before `agy` starts:
 //!
 //! 1. The child env is built from an EMPTY env plus an allowlist, never from the
 //!    daemon's env minus a deny list: a deny list stops at the names someone
@@ -8,7 +8,10 @@
 //!    outside the allowlist, so a later edit that lets one through fails here.
 //! 2. `agy`'s own settings files are read, and a chat refuses when they route to
 //!    a metered provider: `modelProvider`, ADC (`userSettings.enableAdc`), a
-//!    `gcp.project`, or an API-key or Vertex `security.auth.selectedType`.
+//!    `gcp.project`, or any `selectedType` but the plan's `oauth-personal`.
+//! 3. The same files under the child's own home and the working folder, and the
+//!    `.env` files a Gemini-CLI-style tool loads, refuse when they name a Google
+//!    key, project or endpoint variable.
 //!
 //! No metered exception exists for this kind; the Claude guards in `billing.rs`
 //! are untouched. The login and token files `agy` keeps are never read.
@@ -143,7 +146,10 @@ fn truthy(v: &Value) -> bool {
         Value::Bool(b) => *b,
         Value::String(s) => !matches!(s.trim().to_ascii_lowercase().as_str(), "" | "false" | "0" | "no" | "off"),
         Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        _ => false,
+        // A project given as an object or list is still a project.
+        Value::Object(o) => !o.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Null => false,
     }
 }
 
@@ -227,8 +233,21 @@ pub fn check_workspace(cwd: &Path, home: &Path) -> Result<(), BillingError> {
         env_files.push(dir.join(".gemini").join(".env"));
     }
     for path in env_files {
-        // A missing or unreadable `.env` (a folder named so, no permission) names nothing.
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        // Only a missing file or a folder named `.env` names nothing; a file that exists but
+        // cannot be read refuses, like a settings file does.
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound || path.is_dir() => continue,
+            Err(e) => {
+                return Err(BillingError::HarnessConfig(format!(
+                    "{} cannot be read ({e}), so Conductor cannot tell whether it names a Google API key or Cloud project.",
+                    path.display()
+                )))
+            }
+        };
+        // Lossy, and without NULs, BOMs and the replacement marks a UTF-16 BOM decodes to, so a
+        // UTF-16 file saved by a Windows editor reads as text.
+        let text: String = String::from_utf8_lossy(&bytes).chars().filter(|c| !matches!(*c, '\0' | '\u{feff}' | '\u{fffd}')).collect();
         if let Some(name) = google_names_in_env_file(&text) {
             return Err(BillingError::HarnessConfig(format!(
                 "{} sets {name}, which Antigravity may read and bill to a Google API key or Cloud project instead of your Google plan. Remove it from that file to use the subscription.",
@@ -242,7 +261,8 @@ pub fn check_workspace(cwd: &Path, home: &Path) -> Result<(), BillingError> {
 /// The first Google env name a dotenv text gives a non-empty value. Names only, never the value.
 fn google_names_in_env_file(text: &str) -> Option<String> {
     text.lines().find_map(|line| {
-        let line = line.trim().strip_prefix("export ").unwrap_or(line.trim());
+        let line = line.trim();
+        let line = line.strip_prefix("export").filter(|r| r.starts_with(char::is_whitespace)).unwrap_or(line);
         let (name, value) = line.split_once('=')?;
         let name = name.trim();
         let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
@@ -265,6 +285,7 @@ pub fn guard_before_spawn(home: &Path, cwd: &Path, child_env: &BTreeMap<String, 
     check_agy_settings_in(home).map_err(|e| e.to_string())?;
     if let Some(h) = child_home(child_env).filter(|h| h != home) {
         check_agy_settings_in(&h).map_err(|e| e.to_string())?;
+        check_workspace(cwd, &h).map_err(|e| e.to_string())?;
     }
     check_workspace(cwd, home).map_err(|e| e.to_string())
 }
@@ -492,12 +513,51 @@ mod tests {
         ] {
             write(dir, rel, &format!("# comment\nOTHER=1\n{line}\n"));
             let err = check_workspace(&cwd, home.path()).unwrap_err().to_string();
-            assert!(!err.contains("secret"), "the value leaked: {err}");
+            assert!(!err.contains("secret") && !err.contains("true"), "the value leaked: {err}");
             assert!(err.replace('\\', "/").contains(rel), "{rel} not named: {err}");
             std::fs::remove_file(dir.join(rel)).unwrap();
         }
         write(root.path(), ".env", "GEMINI_API_KEY=\nOTHER=1\n# GOOGLE_API_KEY=x\n");
         assert!(check_workspace(&cwd, home.path()).is_ok(), "empty values and comments name nothing");
+    }
+
+    /// The forms a Windows editor or a shell user writes that a plain `NAME=value` match misses.
+    #[test]
+    fn odd_dotenv_spellings_are_still_caught() {
+        let home = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let utf16: Vec<u8> = "GEMINI_API_KEY=k\r\n".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let cases: [(&str, Vec<u8>); 4] = [
+            ("bom", b"\xEF\xBB\xBFGEMINI_API_KEY=k\n".to_vec()),
+            ("export tab", b"export\tGEMINI_API_KEY=k\n".to_vec()),
+            ("utf16", [vec![0xFF, 0xFE], utf16].concat()),
+            ("lower case", b"google_api_key = 'k'\r\n".to_vec()),
+        ];
+        for (what, bytes) in cases {
+            std::fs::write(root.path().join(".env"), bytes).unwrap();
+            assert!(check_workspace(root.path(), home.path()).is_err(), "{what} passed");
+        }
+        std::fs::remove_file(root.path().join(".env")).unwrap();
+        // A folder named `.env` names nothing.
+        std::fs::create_dir(root.path().join(".env")).unwrap();
+        assert!(check_workspace(root.path(), home.path()).is_ok());
+    }
+
+    #[test]
+    fn a_project_given_as_an_object_or_list_still_refuses() {
+        refused_for(r#"{"gcp":{"project":{"id":"x"}}}"#, "gcp.project");
+        refused_for(r#"{"userSettings":{"enableAdc":["x"]}}"#, "userSettings.enableAdc");
+        assert!(check_agy_settings(&file(r#"{"gcp":{"project":{}},"userSettings":{"enableAdc":[]}}"#)).is_ok());
+    }
+
+    #[test]
+    fn a_dotenv_under_the_childs_own_home_is_checked_too() {
+        let os_home = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        write(other.path(), ".gemini/.env", "GEMINI_API_KEY=k\n");
+        let env = harness_child_env(pairs(&[("HOME", other.path().to_str().unwrap()), ("PATH", "/bin")]), &[]);
+        assert!(guard_before_spawn(os_home.path(), cwd.path(), &env).unwrap_err().contains(".env"));
     }
 
     #[test]
@@ -529,13 +589,20 @@ mod tests {
         if let Ok(sr) = std::env::var("SYSTEMROOT") {
             child_env.insert("SYSTEMROOT".to_string(), sr);
         }
-        // A parent that holds a credential: `agent_command` must not inherit it.
+        // A parent that holds a credential: `agent_command` must not inherit it. The guard
+        // removes it again even when the spawn panics, so no later test sees it.
+        struct ParentKey;
+        impl Drop for ParentKey {
+            fn drop(&mut self) {
+                std::env::remove_var("GEMINI_API_KEY");
+            }
+        }
         std::env::set_var("GEMINI_API_KEY", "sk-leak-in-parent");
+        let _parent_key = ParentKey;
         let me = "chat::billing_harness::tests::the_spawned_child_starts_from_an_empty_env";
         let out = agent_command(exe.as_os_str(), &[me, "--exact", "--nocapture"], &child_env)
             .output()
             .unwrap();
-        std::env::remove_var("GEMINI_API_KEY");
         let text = String::from_utf8_lossy(&out.stdout).to_string();
         let keys = text.lines().find_map(|l| l.strip_prefix("ENVKEYS:")).unwrap_or_else(|| panic!("child printed no env: {text}"));
         let keys: Vec<&str> = keys.split(',').collect();
