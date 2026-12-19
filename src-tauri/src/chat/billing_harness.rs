@@ -267,7 +267,7 @@ fn google_names_in_env_file(text: &str) -> Option<String> {
         // `NAME=value`, and the `NAME: value` form some dotenv readers accept.
         let at = line.find(['=', ':'])?;
         let (name, value) = (&line[..at], &line[at + 1..]);
-        let name = name.trim();
+        let name = name.trim().trim_matches(|c| c == '"' || c == '\'');
         let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
         (is_google_env_name(name) && !value.is_empty()).then(|| name.to_string())
     })
@@ -530,7 +530,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
         let utf16: Vec<u8> = "GEMINI_API_KEY=k\r\n".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-        let cases: [(&str, Vec<u8>); 6] = [
+        let cases: [(&str, Vec<u8>); 7] = [
+            ("quoted name", b"\"GEMINI_API_KEY\"=k\n".to_vec()),
             ("bare cr", b"A=1\rGEMINI_API_KEY=k\r".to_vec()),
             ("colon form", b"GEMINI_API_KEY: k\n".to_vec()),
             ("bom", b"\xEF\xBB\xBFGEMINI_API_KEY=k\n".to_vec()),
@@ -601,7 +602,8 @@ mod tests {
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout).to_string();
-        let keys = text.lines().find_map(|l| l.strip_prefix("ENVKEYS:")).unwrap_or_else(|| panic!("child printed no env: {text}"));
+        // Anywhere in a line: with one test thread libtest prints "test <name> ... " before the output.
+        let keys = text.lines().find_map(|l| l.split_once("ENVKEYS:").map(|(_, rest)| rest)).unwrap_or_else(|| panic!("child printed no env: {text}"));
         let keys: Vec<&str> = keys.split(',').collect();
         for k in NEVER_IN_CHILD {
             assert!(!keys.iter().any(|have| have.eq_ignore_ascii_case(k)), "{k} reached the child: {keys:?}");
