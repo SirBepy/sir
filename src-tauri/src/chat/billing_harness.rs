@@ -260,10 +260,13 @@ pub fn check_workspace(cwd: &Path, home: &Path) -> Result<(), BillingError> {
 
 /// The first Google env name a dotenv text gives a non-empty value. Names only, never the value.
 fn google_names_in_env_file(text: &str) -> Option<String> {
-    text.lines().find_map(|line| {
+    // A bare CR splits a line too (old Mac editors, and dotenv readers split on it).
+    text.split(['\n', '\r']).find_map(|line| {
         let line = line.trim();
         let line = line.strip_prefix("export").filter(|r| r.starts_with(char::is_whitespace)).unwrap_or(line);
-        let (name, value) = line.split_once('=')?;
+        // `NAME=value`, and the `NAME: value` form some dotenv readers accept.
+        let at = line.find(['=', ':'])?;
+        let (name, value) = (&line[..at], &line[at + 1..]);
         let name = name.trim();
         let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
         (is_google_env_name(name) && !value.is_empty()).then(|| name.to_string())
@@ -527,7 +530,9 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
         let utf16: Vec<u8> = "GEMINI_API_KEY=k\r\n".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-        let cases: [(&str, Vec<u8>); 4] = [
+        let cases: [(&str, Vec<u8>); 6] = [
+            ("bare cr", b"A=1\rGEMINI_API_KEY=k\r".to_vec()),
+            ("colon form", b"GEMINI_API_KEY: k\n".to_vec()),
             ("bom", b"\xEF\xBB\xBFGEMINI_API_KEY=k\n".to_vec()),
             ("export tab", b"export\tGEMINI_API_KEY=k\n".to_vec()),
             ("utf16", [vec![0xFF, 0xFE], utf16].concat()),
@@ -589,16 +594,8 @@ mod tests {
         if let Ok(sr) = std::env::var("SYSTEMROOT") {
             child_env.insert("SYSTEMROOT".to_string(), sr);
         }
-        // A parent that holds a credential: `agent_command` must not inherit it. The guard
-        // removes it again even when the spawn panics, so no later test sees it.
-        struct ParentKey;
-        impl Drop for ParentKey {
-            fn drop(&mut self) {
-                std::env::remove_var("GEMINI_API_KEY");
-            }
-        }
-        std::env::set_var("GEMINI_API_KEY", "sk-leak-in-parent");
-        let _parent_key = ParentKey;
+        // No variable is set in this process: the test's own env already holds names outside the
+        // allowlist (USERNAME, OS, CARGO_*, ...), and a child that inherited the parent shows them.
         let me = "chat::billing_harness::tests::the_spawned_child_starts_from_an_empty_env";
         let out = agent_command(exe.as_os_str(), &[me, "--exact", "--nocapture"], &child_env)
             .output()
@@ -610,6 +607,11 @@ mod tests {
             assert!(!keys.iter().any(|have| have.eq_ignore_ascii_case(k)), "{k} reached the child: {keys:?}");
         }
         assert!(keys.contains(&"AGY_CLI_DISABLE_AUTO_UPDATE"), "{keys:?}");
-        assert!(keys.iter().all(|k| allowed(k) || *k == DUMP), "something outside the allowlist reached the child: {keys:?}");
+        // `__CF_USER_TEXT_ENCODING` is added by macOS to every process, not by us.
+        assert!(
+            keys.iter().all(|k| allowed(k) || *k == DUMP || k.starts_with("__CF")),
+            "something outside the allowlist reached the child: {keys:?}"
+        );
+        assert!(std::env::vars().any(|(k, _)| !allowed(&k)), "the test process has no non-allowlisted variable, so this proves nothing");
     }
 }
