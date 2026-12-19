@@ -5,7 +5,10 @@
 //! file. Instead, we drop `export` from the derives and write the file
 //! ourselves by composing each type's `decl()` into a single output.
 
-use claude_conductor_lib::accounts::{Account, AccountKind, ApiCreditStatus, EndpointAuth, EndpointConfig, EndpointPreset, OauthAccountInfo};
+use claude_conductor_lib::accounts::{
+    Account, AccountKind, ApiCreditStatus, EndpointAuth, EndpointConfig, EndpointPreset, HarnessConfig, HarnessModel, HarnessProvider,
+    OauthAccountInfo,
+};
 use claude_conductor_lib::chat::history::TranscriptStats;
 use claude_conductor_lib::daemon::provider_usage::{ProviderUsage, ProviderUsageView, UsageBalance, UsageSpend, UsageWindow};
 use claude_conductor_lib::tokens::account_usage::{AccountTokens, TokenSums};
@@ -141,6 +144,9 @@ fn emit_ipc_types() {
     out.push_str(&decl::<EndpointConfig>());
     out.push_str(&decl::<EndpointAuth>());
     out.push_str(&decl::<EndpointPreset>());
+    out.push_str(&decl::<HarnessProvider>());
+    out.push_str(&decl::<HarnessModel>());
+    out.push_str(&decl::<HarnessConfig>());
     out.push_str(&decl::<Account>());
     out.push_str(&decl::<ApiCreditStatus>());
     // provider usage (Endpoint accounts' balances and the tokens Conductor counted)

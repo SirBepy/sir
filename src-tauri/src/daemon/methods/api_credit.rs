@@ -124,7 +124,7 @@ mod tests {
     use std::cell::RefCell;
 
     fn account() -> Account {
-        Account {
+        Account { harness: None,
             id: "api-1".into(),
             label: "API credit".into(),
             colour: "#fff".into(),

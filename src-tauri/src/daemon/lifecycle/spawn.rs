@@ -112,6 +112,14 @@ async fn spawn_session_inner(
         crate::accounts::AccountResolveError::NoDefault => LifecycleError::NoDefault,
         crate::accounts::AccountResolveError::NotFound(id) => LifecycleError::AccountNotFound(id),
     })?;
+    // A Harness chat never runs the `claude` CLI: the drift and credentials
+    // checks below read a Claude login it does not have.
+    if account.is_harness() {
+        return Err(LifecycleError::InvalidConfig(
+            "a Google account".to_string(),
+            "its chats are not started yet".to_string(),
+        ));
+    }
     let api_credit = account.is_api_credit();
     let endpoint = account.is_endpoint();
     if api_credit {
@@ -694,7 +702,7 @@ mod tests {
     use crate::types::Settings;
 
     fn api_account() -> crate::accounts::Account {
-        crate::accounts::Account {
+        crate::accounts::Account { harness: None,
             id: "api-1".into(),
             label: "API credit".into(),
             colour: "#fff".into(),
@@ -757,6 +765,40 @@ mod tests {
         let claude = api_account();
         assert!(is_valid_model_for("claude-opus-4-8", &claude));
         assert!(!is_valid_model_for("deepseek-v4-pro", &claude), "a Claude account keeps the family check");
+    }
+
+    #[tokio::test]
+    async fn a_harness_account_never_spawns_claude() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let mut g = api_account();
+        g.id = "g-1".into();
+        g.label = "Google".into();
+        g.kind = crate::accounts::AccountKind::Harness;
+        g.harness = Some(Default::default());
+        crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[g]).unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let params: StartSessionParams = serde_json::from_value(serde_json::json!({
+            "cwd": cwd.path(), "model": "gemini-4-hydrogen", "effort": "high", "account_id": "g-1"
+        }))
+        .unwrap();
+        // `Arc<Session>` is not Debug, so no `unwrap_err`.
+        match spawn_session_inner(&test_state(), params, None).await {
+            Err(LifecycleError::InvalidConfig(model, why)) => {
+                assert!(model.contains("Google") && why.contains("not started"), "{model} {why}");
+            }
+            Err(other) => panic!("wrong error: {other}"),
+            Ok(_) => panic!("a Harness account must not start a chat yet"),
+        }
+    }
+
+    #[test]
+    fn the_model_gate_takes_a_harness_accounts_own_ids() {
+        use crate::daemon::lifecycle::is_valid_model_for;
+        let mut g = api_account();
+        g.kind = crate::accounts::AccountKind::Harness;
+        assert!(is_valid_model_for("gemini-4-neon-high", &g));
+        assert!(!is_valid_model_for("--flag", &g));
+        assert!(!is_valid_model_for("a b", &g));
     }
 
     #[test]

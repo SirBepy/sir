@@ -392,7 +392,7 @@ pub async fn add_account_finalize(
         );
     }
 
-    let account = Account {
+    let account = Account { harness: None,
         id: session.account_id,
         label,
         colour,

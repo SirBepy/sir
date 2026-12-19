@@ -653,7 +653,7 @@ mod tests {
     use std::cell::RefCell;
 
     fn account(id: &str, kind: AccountKind) -> Account {
-        Account {
+        Account { harness: None,
             id: id.into(),
             label: id.into(),
             colour: "#fff".into(),

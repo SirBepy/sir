@@ -71,7 +71,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn acct() -> Account {
-        Account {
+        Account { harness: None,
             id: "id-1".into(),
             label: "Work".into(),
             colour: "#fff".into(),

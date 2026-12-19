@@ -97,7 +97,7 @@ mod tests {
     use tempfile::tempdir;
 
     fn acct(id: &str, org_uuid: &str, email: &str, config_dir: &str) -> Account {
-        Account {
+        Account { harness: None,
             id: id.into(),
             label: id.into(),
             colour: "#fff".into(),

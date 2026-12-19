@@ -8,6 +8,7 @@ pub mod model;
 pub mod api_credit;
 pub mod api_credit_status;
 pub mod endpoint;
+pub mod harness;
 pub mod store;
 pub mod identity;
 pub mod keychain;
@@ -69,7 +70,9 @@ fn pick_account(
     if accounts.is_empty() {
         return Err(AccountResolveError::NoAccounts);
     }
-    let default_account_id = default_account_id.filter(|id| !is_api_credit_id(accounts, id));
+    // A Harness account is never what an unattributed spawn falls through to:
+    // every Claude helper resolves the default, and none can run on it.
+    let default_account_id = default_account_id.filter(|id| !is_api_credit_id(accounts, id) && !is_harness_id(accounts, id));
     let want = account_id
         .or(default_account_id)
         .ok_or(AccountResolveError::NoDefault)?;
@@ -89,6 +92,10 @@ fn pick_account(
 
 fn is_api_credit_id(accounts: &[model::Account], id: &str) -> bool {
     accounts.iter().any(|a| a.id == id && a.is_api_credit())
+}
+
+fn is_harness_id(accounts: &[model::Account], id: &str) -> bool {
+    accounts.iter().any(|a| a.id == id && a.is_harness())
 }
 
 /// `id` unchanged unless it names an `ApiCredit` account in the registry, in
@@ -111,6 +118,10 @@ pub fn validate_default_account(accounts: &[model::Account], id: &str) -> Result
         None => Err(format!("no account with id {id}")),
         Some(a) if a.is_api_credit() => Err(format!(
             "\"{}\" is an API-credit account and cannot be the default: chats only use it when picked explicitly",
+            a.label
+        )),
+        Some(a) if a.is_harness() => Err(format!(
+            "\"{}\" is a Google account and cannot be the default: the app's own Claude helpers resolve the default",
             a.label
         )),
         Some(_) => Ok(()),
@@ -140,6 +151,12 @@ pub fn validate_fleet_eligible(account: &model::Account) -> Result<(), String> {
             account.label
         ));
     }
+    if account.is_harness() {
+        return Err(format!(
+            "\"{}\" is a Google account and cannot be fleet-eligible: fleet workers run Claude",
+            account.label
+        ));
+    }
     Ok(())
 }
 
@@ -151,6 +168,9 @@ pub fn refuse_non_subscription(account: &model::Account, what: &str) -> Result<(
         model::AccountKind::Subscription => return Ok(()),
         model::AccountKind::ApiCredit => "API-credit",
         model::AccountKind::Endpoint => "endpoint",
+        // The app's own Claude helpers (voice, Ask, publish, probes) never run
+        // on a non-Claude CLI's account: no Claude login exists there.
+        model::AccountKind::Harness => "Google",
     };
     Err(format!(
         "{what} cannot run on the {kind} account \"{}\": it only runs on subscription accounts",
@@ -193,12 +213,12 @@ pub fn resolve_default_account() -> Result<model::Account, AccountResolveError> 
 fn eligible_pool(accounts: &[model::Account], default_account_id: Option<&str>) -> Vec<model::Account> {
     let mut pool: Vec<model::Account> = accounts
         .iter()
-        .filter(|a| a.fleet_eligible && !a.is_api_credit())
+        .filter(|a| a.fleet_eligible && !a.is_api_credit() && !a.is_harness())
         .cloned()
         .collect();
     if let Some(default_id) = default_account_id {
         if !pool.iter().any(|a| a.id == default_id) {
-            if let Some(default_acct) = accounts.iter().find(|a| a.id == default_id && !a.is_api_credit()) {
+            if let Some(default_acct) = accounts.iter().find(|a| a.id == default_id && !a.is_api_credit() && !a.is_harness()) {
                 pool.push(default_acct.clone());
             }
         }
@@ -265,7 +285,7 @@ mod tests {
     use super::*;
 
     fn acct(id: &str) -> model::Account {
-        model::Account {
+        model::Account { harness: None,
             id: id.into(),
             label: id.into(),
             colour: "#fff".into(),
@@ -535,6 +555,43 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(p.payment_group, None);
+    }
+
+    fn harness_acct(id: &str) -> model::Account {
+        let mut a = acct(id);
+        a.kind = model::AccountKind::Harness;
+        a.harness = Some(model::HarnessConfig::default());
+        a
+    }
+
+    #[test]
+    fn a_harness_account_is_refused_by_every_non_chat_claude_spawn() {
+        let err = refuse_non_subscription(&harness_acct("g"), "dictation cleanup").unwrap_err();
+        assert!(err.contains("dictation cleanup") && err.contains("Google account"), "{err}");
+    }
+
+    #[test]
+    fn a_harness_default_is_ignored_and_never_a_stale_id_fallback() {
+        let accounts = vec![acct("a"), harness_acct("g")];
+        // The default points at it: treated as unset, like an API-credit default.
+        assert_eq!(pick_account(&accounts, None, Some("g")), Err(AccountResolveError::NoDefault));
+        // A stale explicit id falls to a Subscription default, never to a Harness one.
+        assert_eq!(pick_account(&accounts, Some("ghost"), Some("g")), Err(AccountResolveError::NotFound("ghost".into())));
+        // Picked explicitly, it resolves.
+        assert_eq!(pick_account(&accounts, Some("g"), Some("a")).unwrap().id, "g");
+        assert!(validate_default_account(&accounts, "g").is_err());
+        assert!(validate_default_account(&accounts, "a").is_ok());
+    }
+
+    #[test]
+    fn a_harness_account_may_be_bound_to_a_project_but_never_fleet_eligible() {
+        let accounts = vec![acct("a"), harness_acct("g")];
+        assert!(validate_project_binding(&accounts, "g").is_ok());
+        assert!(validate_fleet_eligible(&accounts[1]).is_err());
+        let mut opted = harness_acct("g");
+        opted.fleet_eligible = true;
+        assert!(eligible_pool(&[opted.clone()], None).is_empty());
+        assert!(eligible_pool(&[opted], Some("g")).is_empty());
     }
 
     #[test]

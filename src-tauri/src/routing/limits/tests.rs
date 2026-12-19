@@ -7,7 +7,7 @@ const NOW: i64 = 1_800_000_000;
 const POLL: i64 = 600;
 
 fn account(kind: AccountKind) -> Account {
-    Account {
+    Account { harness: None,
         id: "a".into(),
         label: "a".into(),
         colour: String::new(),
@@ -110,6 +110,7 @@ fn only_a_subscription_reads_the_usage_snapshot() {
     let s = signals(Some(snap(60, 100.0, NOW + 3600, 100.0, NOW + 3600)), None);
     assert_eq!(at_limit(&account(AccountKind::Endpoint), &s), None);
     assert_eq!(at_limit(&account(AccountKind::ApiCredit), &s), None);
+    assert_eq!(at_limit(&account(AccountKind::Harness), &s), None);
 }
 
 #[test]

@@ -288,7 +288,7 @@ pub fn register_usage(router: &mut Router, state: Arc<DaemonState>) {
                 for account in accounts {
                     // An endpoint account has no claude.ai cookie, so it is neither
                     // logged in nor in need of a login.
-                    if account.is_endpoint() {
+                    if account.is_endpoint() || account.is_harness() {
                         continue;
                     }
                     let Ok(path) = crate::settings::paths::account_session_file(&account.id)

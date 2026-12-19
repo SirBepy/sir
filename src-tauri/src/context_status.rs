@@ -500,7 +500,7 @@ mod tests {
     }
 
     fn endpoint_acct(preset: crate::accounts::EndpointPreset) -> crate::accounts::Account {
-        crate::accounts::Account {
+        crate::accounts::Account { harness: None,
             id: "ep".into(),
             label: "Endpoint".into(),
             colour: "#fff".into(),

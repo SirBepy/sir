@@ -6,7 +6,7 @@
 
 import { escapeHtml } from "./escape-html";
 
-export type AccountKindLite = "subscription" | "api_credit" | "endpoint";
+export type AccountKindLite = "subscription" | "api_credit" | "endpoint" | "harness";
 
 export interface AccountChipInfo {
   icon: string;

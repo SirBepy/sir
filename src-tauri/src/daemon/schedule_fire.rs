@@ -464,7 +464,7 @@ mod tests {
     }
 
     fn account(id: &str, kind: crate::accounts::AccountKind) -> crate::accounts::Account {
-        crate::accounts::Account {
+        crate::accounts::Account { harness: None,
             id: id.into(),
             label: id.into(),
             colour: "#fff".into(),

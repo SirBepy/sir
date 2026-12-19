@@ -267,7 +267,8 @@ pub(crate) fn is_valid_model(model: &str) -> bool {
 /// serves model ids no Claude family name appears in (`deepseek-v4-pro`), so it
 /// takes any safe id, while every other kind keeps the family check.
 pub(crate) fn is_valid_model_for(model: &str, account: &crate::accounts::Account) -> bool {
-    if account.is_endpoint() {
+    if account.is_endpoint() || account.is_harness() {
+        // A Harness account's ids come from the CLI's own model list, never a Claude family.
         crate::accounts::is_valid_endpoint_model(model)
     } else {
         is_valid_model(model)

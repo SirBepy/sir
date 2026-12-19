@@ -16,7 +16,7 @@ fn usage(id: &str, pct: Option<f64>) -> ProviderUsage {
 }
 
 fn account(preset: EndpointPreset, base_url: &str) -> Account {
-    Account {
+    Account { harness: None,
         id: "ep".into(),
         label: "ep".into(),
         colour: String::new(),
@@ -31,6 +31,18 @@ fn account(preset: EndpointPreset, base_url: &str) -> Account {
         kind: AccountKind::Endpoint,
         endpoint: Some(EndpointConfig { preset, base_url: base_url.into(), ..Default::default() }),
     }
+}
+
+#[test]
+fn a_harness_account_is_never_fetched_even_with_a_stray_endpoint_block() {
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let mut harness = account(EndpointPreset::Deepseek, "https://api.deepseek.com");
+    harness.id = "g1".into();
+    harness.kind = AccountKind::Harness;
+    let endpoint = account(EndpointPreset::Deepseek, "https://api.deepseek.com");
+    crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[harness, endpoint]).unwrap();
+    let ids: Vec<String> = fetchable_accounts().into_iter().map(|(a, _)| a.id).collect();
+    assert_eq!(ids, vec!["ep".to_string()]);
 }
 
 #[test]

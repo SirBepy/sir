@@ -243,7 +243,7 @@ mod tests {
     }
 
     fn credit_account(id: &str, kind: crate::accounts::AccountKind) -> Account {
-        Account {
+        Account { harness: None,
             id: id.into(),
             label: id.into(),
             colour: "#fff".into(),

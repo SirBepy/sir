@@ -12,7 +12,7 @@ fn ident(email: &str, org: &str) -> OauthAccountInfo {
 }
 
 fn acct(id: &str, org: &str, email: &str, dir: &str) -> Account {
-    Account {
+    Account { harness: None,
         id: id.into(),
         label: format!("label-{id}"),
         colour: "#fff".into(),

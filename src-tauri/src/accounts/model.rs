@@ -22,6 +22,49 @@ pub enum AccountKind {
     Subscription,
     ApiCredit,
     Endpoint,
+    /// A non-Claude CLI run under its own subscription login (Google's `agy`
+    /// today). Settings in [`Account::harness`]; no OAuth login of ours, no
+    /// claude.ai usage, never a Claude helper's account. Machine-local.
+    Harness,
+}
+
+/// Which CLI a Harness account drives.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub enum HarnessProvider {
+    #[default]
+    Antigravity,
+}
+
+/// One model a Harness account reported, with the efforts it offers. Read from
+/// the CLI's own `configOptions`, never a hardcoded list.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq, ts_rs::TS)]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub struct HarnessModel {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub efforts: Vec<String>,
+}
+
+/// What a Harness account runs. Every field is defaulted so a trimmed entry
+/// cannot fail the whole registry's parse.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq, ts_rs::TS)]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub struct HarnessConfig {
+    #[serde(default)]
+    pub provider: HarnessProvider,
+    #[serde(default)]
+    pub models: Vec<HarnessModel>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub default_model: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub tier: Option<String>,
 }
 
 /// Which vendor an Endpoint account was set up from. Only a label for the UI
@@ -156,9 +199,18 @@ pub struct Account {
     #[serde(default)]
     #[ts(optional)]
     pub endpoint: Option<EndpointConfig>,
+    /// Present on a `Harness` account only; `None` on every account written
+    /// before this field existed.
+    #[serde(default)]
+    #[ts(optional)]
+    pub harness: Option<HarnessConfig>,
 }
 
 impl Account {
+    pub fn is_harness(&self) -> bool {
+        self.kind == AccountKind::Harness
+    }
+
     pub fn is_api_credit(&self) -> bool {
         self.kind == AccountKind::ApiCredit
     }
@@ -214,7 +266,7 @@ mod tests {
 
     #[test]
     fn account_roundtrips_json() {
-        let a = Account {
+        let a = Account { harness: None,
             id: "id-1".into(),
             label: "Personal".into(),
             colour: "#ff0000".into(),
@@ -281,5 +333,43 @@ mod tests {
         assert_eq!(serde_json::to_string(&AccountKind::ApiCredit).unwrap(), "\"api_credit\"");
         assert_eq!(serde_json::to_string(&AccountKind::Subscription).unwrap(), "\"subscription\"");
         assert_eq!(serde_json::to_string(&AccountKind::Endpoint).unwrap(), "\"endpoint\"");
+        assert_eq!(serde_json::to_string(&AccountKind::Harness).unwrap(), "\"harness\"");
+    }
+
+    #[test]
+    fn an_old_accounts_file_with_no_harness_field_loads_with_none() {
+        // Written before `harness` existed, with every older field present.
+        let raw = r##"{"id":"id-1","label":"Personal","colour":"#fff","icon":"user",
+            "config_dir":"C:/home/.claude-personal","chrome_profile_dir":"C:/x/id-1",
+            "email":"a@example.com","org_uuid":"org-1","created_at":"2026-07-07T00:00:00Z","kind":"endpoint"}"##;
+        let a: Account = serde_json::from_str(raw).unwrap();
+        assert_eq!(a.harness, None);
+        assert!(!a.is_harness());
+    }
+
+    #[test]
+    fn a_harness_account_roundtrips_and_a_trimmed_config_still_loads() {
+        let raw = r##"{"id":"g1","label":"Google","config_dir":"C:/d/harness/g1","chrome_profile_dir":"C:/x/g1",
+            "email":"","org_uuid":"","created_at":"2026-12-19T00:00:00Z","kind":"harness",
+            "harness":{"provider":"antigravity","models":[{"id":"gemini-4-hydrogen","label":"Hydrogen","efforts":["low","high"]}],
+            "default_model":"gemini-4-hydrogen","tier":"free-tier"}}"##;
+        let a: Account = serde_json::from_str(raw).unwrap();
+        assert!(a.is_harness());
+        assert!(!a.is_endpoint() && !a.is_api_credit());
+        let cfg = a.harness.clone().unwrap();
+        assert_eq!(cfg.provider, HarnessProvider::Antigravity);
+        assert_eq!(cfg.models[0].efforts, vec!["low".to_string(), "high".to_string()]);
+        let back: Account = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+        assert_eq!(a, back);
+        // A present-but-incomplete harness object (and an incomplete model row) must not drop the account.
+        let trimmed = r##"{"id":"g1","label":"Google","config_dir":"C:/d/harness/g1","chrome_profile_dir":"C:/x/g1",
+            "email":"","org_uuid":"","created_at":"2026-12-19T00:00:00Z","kind":"harness","harness":{"models":[{"id":"m"}]}}"##;
+        let t: Account = serde_json::from_str(trimmed).unwrap();
+        let cfg = t.harness.unwrap();
+        assert_eq!(cfg.provider, HarnessProvider::Antigravity);
+        assert_eq!(cfg.models[0].id, "m");
+        assert_eq!((cfg.default_model, cfg.tier), (None, None));
+        let empty: Account = serde_json::from_str(&trimmed.replace(r#""models":[{"id":"m"}]"#, "")).unwrap();
+        assert_eq!(empty.harness, Some(HarnessConfig::default()));
     }
 }

@@ -104,6 +104,7 @@ fn delete_project_removes_entry() {
 
 fn account(id: &str, kind: AccountKind) -> Account {
     Account {
+        harness: None,
         id: id.into(),
         label: id.into(),
         colour: "#fff".into(),

@@ -1138,7 +1138,7 @@ mod tests {
         use crate::accounts::{Account, AccountKind};
         let st = state();
         row(&st, "main");
-        let api = Account {
+        let api = Account { harness: None,
             id: "api-1".into(),
             label: "api".into(),
             colour: "#fff".into(),

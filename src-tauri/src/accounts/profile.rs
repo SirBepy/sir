@@ -125,6 +125,26 @@ fn fill_missing_links(home_claude_dir: &Path, config_dir: &Path) -> Result<(), P
     Ok(())
 }
 
+/// Junctions only `projects/` from `home_claude_dir` into `config_dir`, creating
+/// `config_dir` first. For a Harness account: the transcript readers look only in
+/// `~/.claude/projects`, so the shim writing under `<config_dir>/projects` lands
+/// there; skills, settings and rules are NOT linked, because the other CLI reads
+/// none of them and a stray `settings.json` link would only mislead.
+pub fn link_projects_only(home_claude_dir: &Path, config_dir: &Path) -> Result<(), ProfileError> {
+    std::fs::create_dir_all(config_dir)?;
+    let target = home_claude_dir.join("projects");
+    let link = config_dir.join("projects");
+    std::fs::create_dir_all(&target)?;
+    if link_entry_exists(&link) {
+        if is_link(&link) {
+            return Ok(());
+        }
+        crate::settings::paths::copy_missing_recursive(&link, &target);
+        std::fs::remove_dir_all(&link)?;
+    }
+    create_dir_junction(&target, &link)
+}
+
 fn append_ext(path: &Path, suffix: &str) -> String {
     match path.extension().and_then(|e| e.to_str()) {
         Some(ext) => format!("{ext}.{suffix}"),

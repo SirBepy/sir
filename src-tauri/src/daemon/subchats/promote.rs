@@ -823,7 +823,7 @@ mod tests {
         let st = state();
         scratch_family(&st, "pj-credit");
         st.registry.set_account("pj-credit", "credit");
-        let account = |kind| Account {
+        let account = |kind| Account { harness: None,
             id: "credit".into(),
             label: "credit".into(),
             colour: "#fff".into(),

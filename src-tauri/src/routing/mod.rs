@@ -200,7 +200,8 @@ fn apply_fallback<'a>(
             None
         }
         RouteFallback::Account { account_id } => {
-            let target = find(account_id).filter(|a| a.kind != AccountKind::ApiCredit && a.id != current.id);
+            // Never a Harness account: a fallback moves a Claude job, and no Claude helper runs there.
+            let target = find(account_id).filter(|a| a.kind != AccountKind::ApiCredit && a.kind != AccountKind::Harness && a.id != current.id);
             match target {
                 Some(t) if limits(t).is_none() => {
                     notes.push(format!("{name} is at {}; using {}", limit.describe(), t.label));
@@ -248,10 +249,13 @@ pub fn resolve_with(
         for (src, rule) in rules {
             let Some(id) = rule.and_then(|r| blank(r.account_id.as_deref())) else { continue };
             match find(id) {
-                Some(a) if a.kind != AccountKind::ApiCredit => {
+                Some(a) if a.kind != AccountKind::ApiCredit && a.kind != AccountKind::Harness => {
                     account_id = Some(id.to_string());
                     account_src = src;
                     break;
+                }
+                Some(a) if a.kind == AccountKind::Harness => {
+                    log::warn!("[routing] the {kind} rule names account {id}, a Google account no rule may use yet; falling through")
                 }
                 Some(_) => log::warn!("[routing] the {kind} rule names account {id}, an API-credit account no rule may use; falling through"),
                 None => log::warn!("[routing] the {kind} rule names account {id}, which no longer exists; falling through"),

@@ -70,7 +70,7 @@ async fn a_fork_with_subchats_on_is_not_refused_as_a_resume() {
 #[tokio::test]
 async fn an_api_credit_account_with_subchats_on_is_refused_and_writes_nothing() {
     let _data = TempDataDir::new();
-    let account = Account {
+    let account = Account { harness: None,
         id: "api-1".into(),
         label: "api-1".into(),
         colour: "#fff".into(),

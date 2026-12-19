@@ -72,7 +72,7 @@ pub fn create_api_credit_account_in(
     // created. Bail without touching it: the abort path below deletes the dir.
     require_new_dir(&outcome)?;
 
-    let account = Account {
+    let account = Account { harness: None,
         id: id.to_string(),
         label: label.trim().to_string(),
         colour: "#d97706".to_string(),
@@ -264,7 +264,7 @@ mod tests {
     }
 
     fn acct(id: &str, kind: AccountKind) -> Account {
-        Account {
+        Account { harness: None,
             id: id.into(),
             label: id.into(),
             colour: "#fff".into(),

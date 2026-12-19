@@ -5,7 +5,7 @@ use crate::types::{RouteFallback, RoutingConfig};
 use std::path::PathBuf;
 
 fn account(id: &str, kind: AccountKind, models: &[&str]) -> Account {
-    Account {
+    Account { harness: None,
         id: id.into(),
         label: id.into(),
         colour: "#fff".into(),
@@ -193,6 +193,15 @@ fn a_rule_naming_a_deleted_or_api_credit_account_falls_through() {
     // An API-credit account is never routable.
     let s = settings(&[("personal", &[("build", rule(Some("credit"), None, None))])]);
     assert_eq!(run(&s, None, "build", Explicit::default()).account_id, None);
+}
+
+#[test]
+fn a_rule_naming_a_harness_account_falls_through() {
+    let mut accts = accounts();
+    accts.push(account("g1", AccountKind::Harness, &[]));
+    let s = settings(&[("personal", &[("build", rule(Some("g1"), None, None))])]);
+    let r = resolve(&s, None, &accts, "build", Some("max-1"), Explicit::default());
+    assert_eq!(r.account_id, None);
 }
 
 #[test]

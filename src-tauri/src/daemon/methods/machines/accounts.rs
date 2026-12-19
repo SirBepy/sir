@@ -29,6 +29,10 @@ const KIND_API_CREDIT: &str = "api_credit";
 /// the account; the base URL and models stay behind (`ACCOUNT_FIELDS`).
 const KIND_ENDPOINT: &str = "endpoint";
 
+fn is_harness_id(registry: &[Account], id: &str) -> bool {
+    registry.iter().any(|a| a.id == id && a.is_harness())
+}
+
 fn redact_account(a: &Account) -> Value {
     json!({
         "id": a.id,
@@ -63,8 +67,12 @@ fn picker_data(
     // binding that points at one is reported as unset.
     let project_account = crate::accounts::without_api_credit_in(registry, project_account);
     let default_account = crate::accounts::without_api_credit_in(registry, settings.default_account_id.clone());
+    // A Harness account is machine-local: an older peer decodes no such kind, and
+    // its login lives on this PC only. It never leaves, nor does a binding to it.
+    let project_account = project_account.filter(|id| !is_harness_id(registry, id));
+    let default_account = default_account.filter(|id| !is_harness_id(registry, id));
     json!({
-        "accounts": registry.iter().map(redact_account).collect::<Vec<_>>(),
+        "accounts": registry.iter().filter(|a| !a.is_harness()).map(redact_account).collect::<Vec<_>>(),
         "default_account_id": default_account,
         "project_account_id": project_account,
     })
@@ -128,6 +136,9 @@ fn bind_account(
             "\"{}\" is an API-credit account and cannot be bound to a project",
             account.label
         )));
+    }
+    if account.is_harness() {
+        return Err(RpcError::invalid_params(format!("account {account_id} not found in the registry")));
     }
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     if !state.settings.bind_project_account(std::path::Path::new(cwd), account_id, &now) {
@@ -258,7 +269,7 @@ mod tests {
     use tempfile::tempdir;
 
     fn account(id: &str, label: &str) -> Account {
-        Account {
+        Account { harness: None,
             id: id.into(),
             label: label.into(),
             colour: "#112233".into(),
@@ -622,6 +633,32 @@ mod tests {
         // A subscription account in the same registry still binds.
         bind_account(&state, &registry, &cwd, "sub").unwrap();
         assert_eq!(state.settings.snapshot().projects[0].preferred_account_id.as_deref(), Some("sub"));
+    }
+
+    fn harness_account(id: &str) -> Account {
+        let mut a = account(id, "Google");
+        a.kind = crate::accounts::AccountKind::Harness;
+        a.harness = Some(Default::default());
+        a
+    }
+
+    #[test]
+    fn a_harness_account_is_machine_local_never_listed_to_a_peer_nor_bound() {
+        let proj_dir = tempdir().unwrap();
+        let mut settings = Settings::default();
+        settings.projects.push(project_at(proj_dir.path(), None));
+        let state = state_with(settings);
+        let cwd = proj_dir.path().to_string_lossy().into_owned();
+        let registry = [account("sub", "Sub"), harness_account("g1")];
+
+        let out = picker_data(&state, &registry, Some(&cwd));
+        let ids: Vec<&str> = out["accounts"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, vec!["sub"]);
+        assert!(!out.to_string().contains("g1"), "{out}");
+
+        let err = bind_account(&state, &registry, &cwd, "g1").unwrap_err();
+        assert!(err.message.contains("g1"), "{}", err.message);
+        assert_eq!(state.settings.snapshot().projects[0].preferred_account_id, None);
     }
 
     #[test]

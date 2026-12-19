@@ -74,7 +74,7 @@ mod tests {
     const NOW: i64 = 1_786_120_000_000;
 
     fn acct() -> Account {
-        Account {
+        Account { harness: None,
             id: "id-1".into(),
             label: "personal".into(),
             colour: "#fff".into(),

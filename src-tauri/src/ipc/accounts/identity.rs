@@ -46,7 +46,7 @@ pub async fn get_account_identity(account_id: String) -> Result<AccountIdentity,
     let refresh_token_expires_at = identity::read_refresh_token_expires_at(&account.config_dir);
     // An endpoint account has no OAuth login to drift from.
     let (is_drift, drift_message) = match drift::compare(account, oauth_account.as_ref(), token_expires_at.is_some()) {
-        _ if account.is_endpoint() => (false, None),
+        _ if account.is_endpoint() || account.is_harness() => (false, None),
         Ok(()) => (false, None),
         Err(e) => (true, Some(e.to_string())),
     };
@@ -79,6 +79,9 @@ pub async fn reauth_account(account_id: String) -> Result<(), String> {
     if account.is_endpoint() {
         return Err("An endpoint account signs in with its key, not a Claude login".to_string());
     }
+    if account.is_harness() {
+        return Err("A Google account signs in through agy in a terminal, not a Claude login".to_string());
+    }
     login_step::spawn_login_terminal(&account.config_dir, &account.label).map_err(|e| e.to_string())
 }
 
@@ -98,6 +101,9 @@ pub async fn recapture_account_cookie(account_id: String, app: AppHandle) -> Res
             .ok_or_else(|| format!("no account with id {account_id}"))?;
         if account.is_endpoint() {
             return Err("An endpoint account has no claude.ai cookie to capture".to_string());
+        }
+        if account.is_harness() {
+            return Err("A Google account has no claude.ai cookie to capture".to_string());
         }
         (account.chrome_profile_dir.clone(), account.org_uuid.clone())
     };

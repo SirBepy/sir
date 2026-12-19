@@ -93,6 +93,7 @@ async fn per_account_spawn_sets_config_dir_and_scrubs_auth_env() {
     std::fs::create_dir_all(&cwd).unwrap();
 
     let account = Account {
+        harness: None,
         id: "e2e-test-account".into(),
         label: "E2E Test".into(),
         colour: "#123456".into(),

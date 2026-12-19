@@ -29,7 +29,8 @@ fn config_dir_from_resolution(
         // login, which an API-credit account does not have. Fail open, like
         // "no account", instead of reporting it as needing re-login.
         // Same for an endpoint account: its provider key is not an Anthropic login.
-        Ok(account) if account.is_api_credit() || account.is_endpoint() => None,
+        // A Harness account's login is the other CLI's, not an Anthropic one.
+        Ok(account) if account.is_api_credit() || account.is_endpoint() || account.is_harness() => None,
         Ok(account) => Some(account.config_dir),
         Err(AccountResolveError::NoAccounts) => home_claude_dir(),
         Err(_) => None,
@@ -43,7 +44,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn acct() -> Account {
-        Account {
+        Account { harness: None,
             id: "acct-work".into(),
             label: "Work".into(),
             colour: "#fff".into(),

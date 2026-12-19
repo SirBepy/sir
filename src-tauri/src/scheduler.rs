@@ -249,9 +249,10 @@ async fn do_poll(app: &AppHandle, account_filter: Option<&str>) -> Result<UsageS
 /// True if a registered account has a stored, non-empty web sessionKey
 /// cookie. Accounts without one stay on the legacy poll path until their
 /// cookie is captured (migration bridge - `03-per-account-usage.md`).
-fn account_has_cookie(account: &Account) -> bool {
+pub(crate) fn account_has_cookie(account: &Account) -> bool {
     // An endpoint account has no claude.ai login to poll usage with.
-    if account.is_endpoint() {
+    // Same for a Harness account: no claude.ai login at all.
+    if account.is_endpoint() || account.is_harness() {
         return false;
     }
     paths::account_session_file(&account.id)
@@ -410,7 +411,7 @@ mod tests {
     use crate::types::{UsageSnapshot, WindowUsage};
 
     fn acct(id: &str) -> Account {
-        Account {
+        Account { harness: None,
             id: id.into(),
             label: id.into(),
             colour: "#fff".into(),

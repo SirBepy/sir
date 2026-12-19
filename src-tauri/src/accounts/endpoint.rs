@@ -114,7 +114,7 @@ pub fn create_endpoint_account_in(
         .map_err(|e| anyhow!("creating the profile folder: {e}"))?;
     require_new_dir(&outcome)?;
 
-    let account = Account {
+    let account = Account { harness: None,
         id: id.to_string(),
         label: label.trim().to_string(),
         colour: "#0ea5e9".to_string(),
