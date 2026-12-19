@@ -15,6 +15,8 @@ pub(crate) mod endpoint_trim;
 mod gc;
 mod hook_settings;
 mod mcp_config;
+#[cfg(test)]
+mod spawn_pin_tests;
 
 pub(crate) use args::{
     append_system_prompt, base_claude_args, turn_nonce, PRETRUSTED_TOOLS, SUBCHATS_MAIN_OFF_NOTE, SUBCHATS_MAIN_PROMPT,
