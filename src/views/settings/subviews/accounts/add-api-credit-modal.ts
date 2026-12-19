@@ -31,7 +31,7 @@ function keyFieldHtml(id: string, value: string, onInput: (value: string) => voi
     </div>`;
 }
 
-interface KeyModalSpec<T> {
+export interface KeyModalSpec<T> {
   ariaLabel: string;
   headerHtml: TemplateResult;
   /** Class on the primary button; `syncSave` finds it by this. */
@@ -56,7 +56,7 @@ interface KeyModalSpec<T> {
  * save is in flight Escape, the backdrop and Cancel are ignored: closing then
  * would report "cancelled" to the caller while the request still lands, leaving
  * a key replaced (or an account created) with no toast and no refresh. */
-function openKeyModal<T>(spec: KeyModalSpec<T>): Promise<T> {
+export function openKeyModal<T>(spec: KeyModalSpec<T>): Promise<T> {
   return new Promise<T>((resolve) => {
     let saving = false;
     let error: string | null = null;

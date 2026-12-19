@@ -10,6 +10,8 @@ import {
   resolveDefaultChoice,
   readDefaultFlags,
   modelsForAccount,
+  effortsForAccount,
+  openingModelForAccount,
 } from "../../shared/effort-presets";
 
 export interface ModelEffortResolvedData {
@@ -96,10 +98,16 @@ export async function resolveModelEffortData(
   // family default (sonnet) would reach the endpoint unnamed and get swapped
   // for whatever the provider currently serves.
 
+  const opening = openingModelForAccount(account);
+  const model = opening ?? initial.model;
+  // A Google chat's efforts are the account's own; the Claude default (high) may not be one.
+  const efforts = effortsForAccount(account, model);
+  const effort = efforts.includes(initial.effort) ? initial.effort : efforts[0] ?? initial.effort;
+
   return {
     models,
-    model: account?.kind === "endpoint" && models.length > 0 ? models[0]! : initial.model,
-    effort: initial.effort,
+    model,
+    effort,
     autoAccept: defaultFlags.autoAccept,
     projectId,
     preferredAccountId,

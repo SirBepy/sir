@@ -1,4 +1,5 @@
 import { modelLabel } from "./model-name";
+import { listCachedAccounts } from "./accounts-cache";
 
 export interface SessionConfig {
   model: string;
@@ -99,6 +100,10 @@ export function latestIdForFamily(family: string): string | null {
  * persists families everywhere; this resolves the latest id only for display.
  */
 export function modelDisplayLabel(model: string): string {
+  // A Google model is named by its account (its ids are not Claude ids, and the Claude
+  // prettifier would turn "a-b-c" into "A.b.c").
+  const own = listCachedAccounts().flatMap((a) => (a.kind === "harness" ? a.harness?.models ?? [] : [])).find((m) => m.id === model);
+  if (own) return own.label || own.id;
   return modelLabel(latestIdForFamily(model) ?? model);
 }
 
@@ -155,11 +160,42 @@ export function readModels(settings: Record<string, unknown>): string[] {
  * nothing.
  */
 export function modelsForAccount(
-  account: { kind?: string; endpoint?: { models?: string[] } } | null | undefined,
+  account: AccountWithLists | null | undefined,
   settings: Record<string, unknown>,
 ): string[] {
-  const models = account?.kind === "endpoint" ? account.endpoint?.models : undefined;
+  const models = account?.kind === "endpoint"
+    ? account.endpoint?.models
+    : account?.kind === "harness"
+      ? account.harness?.models?.map((m) => m.id)
+      : undefined;
   return models && models.length > 0 ? models : readModels(settings);
+}
+
+type AccountWithLists = {
+  kind?: string;
+  endpoint?: { models?: string[] } | null;
+  harness?: { models?: { id: string; efforts?: string[] }[]; default_model?: string | null } | null;
+};
+
+/** The efforts a chat on `account` can pick between. A Google (Harness) account
+ *  serves the list its own `thought_level` option reported (never our ladder); every
+ *  other kind keeps the fixed Claude ladder. */
+export function effortsForAccount(
+  account: AccountWithLists | null | undefined,
+  model?: string | null,
+): readonly string[] {
+  if (account?.kind !== "harness") return EFFORTS;
+  const models = account.harness?.models ?? [];
+  const own = models.find((m) => m.id === model) ?? models.find((m) => m.id === account.harness?.default_model) ?? models[0];
+  return own?.efforts && own.efforts.length > 0 ? own.efforts : EFFORTS;
+}
+
+/** The model a new chat on `account` opens on: an Endpoint's first model, a Google
+ *  account's default (Neon when it offers one), else null (the Claude default). */
+export function openingModelForAccount(account: AccountWithLists | null | undefined): string | null {
+  if (account?.kind === "endpoint") return account.endpoint?.models?.[0] ?? null;
+  if (account?.kind === "harness") return account.harness?.default_model ?? account.harness?.models?.[0]?.id ?? null;
+  return null;
 }
 
 function parseUserModels(settings: Record<string, unknown>): string[] {

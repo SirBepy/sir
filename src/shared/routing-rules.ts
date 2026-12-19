@@ -59,9 +59,9 @@ export function writeRule(routing: RoutingConfig | undefined, group: string, kin
   return { ...routing, groups };
 }
 
-/** Whether a rule can name this account: every kind except API credit (the daemon refuses it). */
+/** Whether a rule can name this account: every kind except API credit (the daemon refuses it) and a Google account (its model and effort lists are its own, not a rule's to pick). */
 export function isRoutableAccount(a: { kind?: string }): boolean {
-  return a.kind !== "api_credit";
+  return a.kind !== "api_credit" && a.kind !== "harness";
 }
 
 export function isEndpoint(a: { kind?: string } | undefined): boolean {

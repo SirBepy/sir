@@ -313,3 +313,4 @@ test("on the phone a chat with a waiting switch reads as the project's main chat
 
 // Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.
+// S1f: re-checked, a Google (Harness) account changes none of this spec's contract.

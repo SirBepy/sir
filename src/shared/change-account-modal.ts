@@ -20,7 +20,7 @@ import type { ProviderUsageMap } from "./provider-usage-watch";
 import { buildOverlayRow } from "../views/overlay/overlay-logic";
 import type { ApiCreditStatus } from "../types/ipc.generated";
 import type { AccountLite } from "./account-chip";
-import { accountChipHtml, accountIconBadgeHtml, apiCreditLinkedName, attachChipKeyboardActivation, isApiCreditAccount, isEndpointAccount, isPlanAccount, linkedPlanAccount } from "./account-chip";
+import { accountChipHtml, accountIconBadgeHtml, apiCreditLinkedName, attachChipKeyboardActivation, isApiCreditAccount, isEndpointAccount, isHarnessAccount, isPlanAccount, linkedPlanAccount } from "./account-chip";
 import { lockInputToHost, registerSelectableOptions } from "./modal-input-lock";
 
 /** Tooltip naming the plan an API-credit chip draws on ("API credit · personal");
@@ -57,6 +57,8 @@ function limitTextHtml(limit: AccountLimitStatus): string {
  * the picker never waits on the usage poller to open. */
 export function limitSlotHtml(a: AccountLite, data: AccountLimitData | null): string {
   if (!data) return "";
+  // A Google account reports no usage figures at all: the row is just its name.
+  if (isHarnessAccount(a)) return "";
   // An Endpoint account has no plan usage or credit balance: it shows what its provider
   // reports (or "Usage unknown"), and no dial since there is no fraction to draw.
   if (isEndpointAccount(a)) {
@@ -87,7 +89,7 @@ function groupedRowsHtml(
     accountChipHtml(a, a.id === currentId, `data-acc-id="${escapeHtml(a.id)}"${creditTitleAttr(a, accounts)}`, limitSlotHtml(a, limits), { row: "cam-row", name: "cam-row-name" });
   const subs = accounts.filter(isPlanAccount);
   const credit = accounts.filter(isApiCreditAccount);
-  const endpoints = accounts.filter(isEndpointAccount);
+  const endpoints = accounts.filter((a) => isEndpointAccount(a) || isHarnessAccount(a));
   const label = (text: string) => ([subs, credit, endpoints].filter((g) => g.length).length > 1 ? `<div class="cam-group-label">${text}</div>` : "");
   return (subs.length ? label("Subscriptions") + subs.map(row).join("") : "")
     + (credit.length ? label("API credit") + credit.map(row).join("") : "")

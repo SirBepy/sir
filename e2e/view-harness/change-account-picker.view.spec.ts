@@ -185,3 +185,4 @@ test.describe("view-harness / Change account picker (B trimmed)", () => {
     await capture(card, "change-account-picker-phone");
   });
 });
+// S1f: re-checked, a Google (Harness) account changes none of this spec's contract.

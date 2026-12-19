@@ -62,3 +62,4 @@ test("the banner's Switch account opens the picker and moves the main chat and i
   ]);
 });
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
+// S1f: re-checked, a Google (Harness) account changes none of this spec's contract.

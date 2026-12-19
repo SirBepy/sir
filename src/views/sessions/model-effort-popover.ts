@@ -16,6 +16,8 @@ export interface ModelEffortOpenCtx {
   model: string;
   models: string[];
   effort: string;
+  /** The effort ladder: the account's own for a Google chat, else the Claude one. */
+  efforts?: readonly string[];
   /** False for an external (read-only) session: its effort is shown, not set. */
   effortEditable: boolean;
   sessionId: string | null;
@@ -56,7 +58,8 @@ export class ModelEffortPopover {
     const modelRow = modelEditable
       ? segmentsHtml("model", ctx.models.map(modelDisplayLabel), ctx.models.indexOf(modelFamilyFromId(ctx.model)))
       : "";
-    const effortRow = effortEditable ? segmentsHtml("effort", EFFORTS, EFFORTS.indexOf(ctx.effort as typeof EFFORTS[number])) : "";
+    const efforts = ctx.efforts ?? EFFORTS;
+    const effortRow = effortEditable ? segmentsHtml("effort", efforts, efforts.indexOf(ctx.effort)) : "";
     const html = [
       this.sectionHtml("model", "Model", modelName, modelRow),
       ctx.effort ? this.sectionHtml("effort", "Effort", ctx.effort, effortRow) : "",
@@ -83,7 +86,7 @@ export class ModelEffortPopover {
           paramName: "model",
           onCommit: ctx.onModelCommit,
         });
-        this.wireSection(el, "effort", EFFORTS, (e) => e, (e) => e, {
+        this.wireSection(el, "effort", efforts, (e) => e, (e) => e, {
           onChange: ctx.onEffortChange,
           sessionId: ctx.sessionId,
           invokeCmd: "set_session_effort",

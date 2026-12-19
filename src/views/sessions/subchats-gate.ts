@@ -4,10 +4,13 @@
 // only keeps the menu from offering what the daemon would refuse.
 
 import { getCachedAccount } from "../../shared/accounts-cache";
-import { isApiCreditAccount } from "../../shared/account-chip";
+import { isApiCreditAccount, isHarnessAccount } from "../../shared/account-chip";
 
 export const SUBCHATS_API_CREDIT_REASON =
   "Subchats are not available on an API-credit account, since every sub would spend its credit. Switch this chat to a subscription account first.";
+
+export const SUBCHATS_GOOGLE_REASON =
+  "Subchats are not available on a Google account yet: a sub cannot be started under it. Switch this chat to a Claude account to use them.";
 
 /** The model and effort a main chat runs on: its own model always, its own
  *  effort when already high or better, else high. Twin of `subchats::main_launch`
@@ -26,5 +29,7 @@ export function mainChatLaunch(model: string, effort: string): { model: string; 
  *  (not loaded yet, or a peer's) passes: unknown never blocks, and the daemon
  *  decides on the real flip. */
 export function subchatsBlockedReason(accountId: string | null | undefined): string | undefined {
-  return isApiCreditAccount(getCachedAccount(accountId ?? null)) ? SUBCHATS_API_CREDIT_REASON : undefined;
+  const account = getCachedAccount(accountId ?? null);
+  if (isApiCreditAccount(account)) return SUBCHATS_API_CREDIT_REASON;
+  return isHarnessAccount(account) ? SUBCHATS_GOOGLE_REASON : undefined;
 }

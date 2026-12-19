@@ -21,7 +21,7 @@ import {
 } from "./sessions-helpers";
 import { showToast } from "../../shared/toast";
 import { state } from "./state";
-import { modelsForAccount } from "../../shared/effort-presets";
+import { modelsForAccount, effortsForAccount } from "../../shared/effort-presets";
 import { getCachedAccount } from "../../shared/accounts-cache";
 import { changeCharacterForSession, changeAccountForSession } from "./active-session-account";
 import { sendWithFailureRecovery } from "./send-with-failure-recovery";
@@ -482,6 +482,7 @@ export function buildSubCardItems(ctx: SubCardMenuCtx): ItemDesc[] {
             const { EffortPopover } = await import("./effort-popover");
             new EffortPopover().open(ctx.anchor, {
               effort: ctx.effort,
+              efforts: effortsForAccount(getCachedAccount(state.sessions.find((s) => s.session_id === id)?.account_id ?? null), ctx.model),
               sessionId: id,
               onEffortChange: null,
               onCommit: () => ctx.onAfterAction?.(),

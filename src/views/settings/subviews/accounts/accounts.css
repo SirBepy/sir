@@ -230,3 +230,13 @@
   .acm-add-row:hover { border-color: var(--acc, var(--color-primary)); background: var(--color-surface-alt); color: var(--color-text); }
 }
 .acc-terminal-row .acc-sub strong { color: var(--color-text); }
+.mp-exp {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  color: var(--sb-muted);
+  vertical-align: middle;
+}

@@ -201,3 +201,4 @@ test.describe("view-harness / modal-open must swallow every keystroke (every cal
     await assertKeySwallowed(page, composer);
   });
 });
+// S1f: re-checked, a Google (Harness) account changes none of this spec's contract.

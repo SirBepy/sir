@@ -16,6 +16,11 @@ export function hostOf(url: string): string {
 
 function statusLine(a: Account): string {
   if (a.kind === "api_credit") return "Chats bill the Max plan's monthly API credit";
+  if (a.kind === "harness") {
+    const n = a.harness?.models.length ?? 0;
+    const tier = a.harness?.tier ? ` · ${a.harness.tier}` : "";
+    return `Signed in through agy · ${n} model${n === 1 ? "" : "s"}${tier}`;
+  }
   if (a.kind === "endpoint") {
     const cfg = a.endpoint;
     const n = cfg?.models.length ?? 0;
@@ -28,6 +33,8 @@ function statusLine(a: Account): string {
 function menuItems(a: Account): string {
   const item = (act: string, icon: string, text: string, danger = false): string =>
     `<button class="menu-item${danger ? " danger" : ""}" data-act="${act}" data-id="${escapeHtml(a.id)}"><i class="ph ${icon}"></i> ${text}</button>`;
+  // A Google account has nothing of ours to edit (no key, URL or model list of our own): it is removed and added again.
+  if (a.kind === "harness") return item("remove", "ph-trash", "Remove", true);
   const edit = item("edit", "ph-pencil-simple", "Edit");
   if (a.kind === "endpoint" || a.kind === "api_credit") {
     return `${edit}${item("key", "ph-key", "Replace API key")}<div class="menu-sep"></div>${item("remove", "ph-trash", "Remove", true)}`;

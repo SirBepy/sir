@@ -189,7 +189,7 @@ export interface MachineAccount {
   email: string;
   subscription_tier: string;
   /** Absent from a peer that predates API-credit accounts: a subscription. */
-  kind?: "subscription" | "api_credit" | "endpoint";
+  kind?: "subscription" | "api_credit" | "endpoint" | "harness";
 }
 /** `list_machine_accounts`: that machine's accounts, its default account id and
  * its own binding for the project asked about (null when it has none). */
@@ -769,6 +769,13 @@ export const api = {
   }): Promise<Account> => invoke("update_endpoint_account", a),
   replaceEndpointKey: (accountId: string, apiKey: string): Promise<void> =>
     invoke("replace_endpoint_key", { accountId, apiKey }),
+  // --- Accounts (Harness kind: Google through `agy`, signed in by agy itself) ---
+  // Desktop-pipe only: no credential crosses here, and a phone or peer never adds one.
+  /** True when the `agy` program is on this machine; the Add Google row shows only then. */
+  harnessAgyInstalled: (): Promise<boolean> => invoke("harness_agy_installed"),
+  /** Starts agy once, reads the models and efforts the account reports and saves the one Google account. Rejects with a plain message. */
+  harnessAddGoogle: (): Promise<Account> => invoke("harness_add_google"),
+  harnessRemoveGoogle: (): Promise<void> => invoke("harness_remove_google"),
   /** Opens a browser login on platform.claude.com and resolves with the
    * balance read through the captured session; the figures' `error` says so
    * when the login did not take. */

@@ -7,7 +7,7 @@
 
 import type { Account, EndpointAuth, EndpointPreset } from "../types/ipc.generated";
 
-export type ProviderId = "claude" | "api_credit" | EndpointPreset;
+export type ProviderId = "claude" | "api_credit" | "google" | EndpointPreset;
 /** The three ways a chat is billed. A flat fee with limits set by the provider is one label whether it is a Claude plan or Kimi Code. */
 export type AccountBadge = "Subscription" | "Included credit" | "Pay per token";
 
@@ -47,6 +47,7 @@ export interface ProviderMeta {
 export const PROVIDER_META: Readonly<Record<ProviderId, ProviderMeta>> = {
   claude: { id: "claude", label: "Claude subscription", icon: "ph-fill ph-sparkle", colour: "#d97757", badge: "Subscription" },
   api_credit: { id: "api_credit", label: "API credit", icon: "ph ph-key", colour: "#10b981", badge: "Included credit" },
+  google: { id: "google", label: "Google", icon: "ph ph-google-logo", colour: "#4285f4", badge: "Subscription" },
   kimi_code: { id: "kimi_code", label: "Kimi Code", icon: "ph-fill ph-moon-stars", colour: "#4ea1ff", badge: "Subscription" },
   deepseek: { id: "deepseek", label: "DeepSeek", icon: "ph-fill ph-fish", colour: "#6f86ff", badge: "Pay per token" },
   openrouter: { id: "openrouter", label: "OpenRouter", icon: "ph-fill ph-shuffle", colour: "#9a7dfc", badge: "Pay per token" },
@@ -71,6 +72,7 @@ export const ENDPOINT_PRESETS: Readonly<Record<Exclude<EndpointPreset, "custom">
 export function providerIdOf(a: Pick<Account, "kind" | "endpoint"> | { kind?: string; endpoint?: { preset?: EndpointPreset } | null }): ProviderId {
   if (a.kind === "api_credit") return "api_credit";
   if (a.kind === "endpoint") return a.endpoint?.preset ?? "custom";
+  if (a.kind === "harness") return "google";
   return "claude";
 }
 

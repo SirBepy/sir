@@ -10,8 +10,9 @@ import { afterPaint } from "../../../../shared/after-paint";
 import { escapeHtml } from "../../../../shared/escape-html";
 import { api } from "../../../../shared/api";
 import type { Account, AccountIdentity, AuthState, OauthAccountInfo } from "../../../../shared/api";
-import { accountIconBadgeHtml, isApiCreditAccount, isEndpointAccount } from "../../../../shared/account-chip";
+import { accountIconBadgeHtml, isApiCreditAccount, isEndpointAccount, isHarnessAccount } from "../../../../shared/account-chip";
 import { openAddAccountFlow } from "./add-account-flow";
+import { openAddGoogleModal } from "./add-google-modal";
 import { openEditAccountModal } from "./edit-account-modal";
 import { apiCreditRowHtml, ensureCreditWatch, resetCreditRows, wireConnectConsoleLink, wireCreditRowMenus } from "./api-credit-rows";
 import { askConfirm } from "../../../../shared/confirm";
@@ -60,7 +61,7 @@ let reauthPollers: Map<string, () => void> = new Map();
 // page rather than a one-off terminal-row copy.
 const TERMINAL_FALLBACK_ICON_HTML = accountIconBadgeHtml({ icon: "terminal-window", colour: "var(--sb-muted)", label: "" });
 
-const isPlan = (a: Account): boolean => !isApiCreditAccount(a) && !isEndpointAccount(a);
+const isPlan = (a: Account): boolean => !isApiCreditAccount(a) && !isEndpointAccount(a) && !isHarnessAccount(a);
 
 function accountRowHtml(account: Account, defaultAccountId: string | null, surface: ReturnType<typeof buildIdentitySurface>): string {
   const isDefault = account.id === defaultAccountId;
@@ -142,6 +143,8 @@ async function refreshList(root: HTMLElement): Promise<void> {
     list.querySelector<HTMLButtonElement>("#acc-retry-btn")?.addEventListener("click", () => void refreshList(root));
     return;
   }
+  // The Add Google row appears only where the agy program is installed (or a Google account already exists, so it can be removed).
+  const agyInstalled = isRemote() ? false : await api.harnessAgyInstalled().catch(() => false);
   hasLoadedOnce = true;
   lastAccounts = accounts;
   lastSurfaces = Object.fromEntries(
@@ -152,8 +155,9 @@ async function refreshList(root: HTMLElement): Promise<void> {
 
   // The phone has no Endpoint path (the key never crosses that transport), so it
   // never lists one even when the PC has some.
-  const shown = isRemote() ? accounts.filter((a) => !isEndpointAccount(a)) : accounts;
+  const shown = isRemote() ? accounts.filter((a) => !isEndpointAccount(a) && !isHarnessAccount(a)) : accounts;
   const rowsOf = (pick: (a: Account) => boolean, draw: (a: Account) => string): string[] => shown.filter(pick).map(draw);
+  const googleRows = rowsOf(isHarnessAccount, endpointRowHtml);
   list.innerHTML = legendHtml(isRemote())
     + sectionHtml({
       target: "anthropic",
@@ -166,7 +170,9 @@ async function refreshList(root: HTMLElement): Promise<void> {
     + (isRemote() ? "" : ENDPOINT_COMPANIES.map((preset) => sectionHtml({
       target: preset,
       rows: rowsOf((a) => isEndpointAccount(a) && (a.endpoint?.preset ?? "custom") === preset, endpointRowHtml),
-    })).join("") + codexSectionHtml());
+    })).join("")
+      + (agyInstalled || googleRows.length > 0 ? sectionHtml({ target: "google", rows: googleRows, oneOnly: true }) : "")
+      + codexSectionHtml());
   ensureCreditWatch(root, accounts);
   if (!isRemote()) ensureProviderUsage(root, accounts);
   paintTerminal(root);
@@ -375,6 +381,11 @@ async function runEndpointAction(root: HTMLElement, act: string, account: Accoun
       if (await openEditEndpointModal(account)) await refreshList(root);
     } else if (act === "key") {
       if (await openReplaceEndpointKeyModal(account)) showToast("API key replaced.");
+    } else if (act === "remove" && isHarnessAccount(account)) {
+      const text = `Remove ${account.label}? Chats on it can no longer be started. Your Antigravity sign-in stays as it is.`;
+      if (!(await askConfirm(text, { confirmLabel: "Remove" }))) return;
+      await api.harnessRemoveGoogle();
+      await refreshList(root);
     } else if (act === "remove") {
       const text = `Remove ${account.label}? Its stored key is deleted. A role that uses it goes back to the default.`;
       if (!(await askConfirm(text, { confirmLabel: "Remove" }))) return;
@@ -390,7 +401,9 @@ async function runEndpointAction(root: HTMLElement, act: string, account: Accoun
 /** Opens the add flow of one company: Anthropic's kind card, or that provider's own form. */
 async function addFor(root: HTMLElement, target: AddTarget): Promise<void> {
   const existing = await api.listAccounts();
-  const created = target === "anthropic" ? await openAddAccountFlow(existing) : await openAddEndpointModal(target);
+  const created = target === "anthropic"
+    ? await openAddAccountFlow(existing)
+    : target === "google" ? await openAddGoogleModal() : await openAddEndpointModal(target);
   if (created) await refreshList(root);
 }
 

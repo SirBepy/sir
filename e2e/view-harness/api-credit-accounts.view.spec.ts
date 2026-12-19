@@ -303,3 +303,4 @@ test.describe("view-harness / API-credit accounts", () => {
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 // pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.
+// S1f: re-checked, a Google (Harness) account changes none of this spec's contract.

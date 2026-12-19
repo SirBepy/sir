@@ -44,10 +44,16 @@ export function isEndpointAccount(a: { kind?: AccountKindLite } | null | undefin
   return a?.kind === "endpoint";
 }
 
+/** A Google (Antigravity) account: a chat that runs `agy` under its own login. It
+ * has no Claude plan, no 5h/7d usage and no OAuth login of ours. */
+export function isHarnessAccount(a: { kind?: AccountKindLite } | null | undefined): boolean {
+  return a?.kind === "harness";
+}
+
 /** A Claude plan account: the only kind with 5h/7d usage to show and a plan to
  * switch to when one is full. Absent `kind` is a subscription (older daemons). */
 export function isPlanAccount(a: { kind?: AccountKindLite } | null | undefined): boolean {
-  return !isApiCreditAccount(a) && !isEndpointAccount(a);
+  return !isApiCreditAccount(a) && !isEndpointAccount(a) && !isHarnessAccount(a);
 }
 
 /** The plan (subscription) account an API-credit account belongs to, or null.
@@ -101,7 +107,8 @@ export function apiCreditLinkedName(
 export function accountIconBadgeHtml(a: AccountChipInfo): string {
   // The key marks the billing kind everywhere an account is drawn, whatever
   // icon the account row stores.
-  const icon = isApiCreditAccount(a) ? "key" : a.icon;
+  // A Google account always wears the Google mark (its stored icon is the generic default).
+  const icon = isApiCreditAccount(a) ? "key" : isHarnessAccount(a) ? "google-logo" : a.icon;
   return `<span class="account-icon-badge" style="--acc:${escapeHtml(a.colour)}"><i class="ph ph-${escapeHtml(icon)}"></i></span>`;
 }
 

@@ -189,3 +189,4 @@ test.describe("view-harness / project payment group", () => {
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
 // Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
+// S1f: re-checked, a Google (Harness) account changes none of this spec's contract.

@@ -1,0 +1,163 @@
+//! Desktop IPC for the Google (Antigravity) account: add and remove. Read
+//! docs/architecture/harness-adapter.md first.
+//!
+//! Desktop-only commands like `ipc::endpoint`: there is no daemon method and no
+//! `TRANSPORT_TABLE` row, so a phone or a peer machine can never add one. Adding
+//! starts `agy acp` once in a scratch folder, reads the models and efforts the
+//! account itself reports (never a list of ours), and saves one `Harness`
+//! account. `agy` keeps its own login; nothing here reads or stores a credential.
+
+use crate::accounts::harness::{create_harness_account_in, HarnessPaths};
+use crate::accounts::model::{Account, HarnessConfig, HarnessModel};
+use crate::accounts::{profile, store};
+use crate::harness::acp::wire::{PermissionOutcome, SessionSetup};
+use crate::harness::acp::{AcpClient, AcpError, AcpErrorKind, PermissionFuture, PermissionHandler, Timeouts};
+use crate::harness::shim::error_text;
+use crate::settings::paths;
+use crate::state::AppState;
+use std::path::Path;
+use std::sync::Arc;
+use tauri::{AppHandle, State};
+
+/// What an add says when nobody is signed in to `agy`.
+pub const SIGN_IN_FIRST: &str = "Run `agy` in a terminal and sign in with your Google account, then add it again.";
+/// What a second add says: one Google account per machine.
+pub const ALREADY_ADDED: &str = "A Google account is already added. Remove it first to add another.";
+
+/// The account's own model and effort lists, read from `session/new`'s
+/// `configOptions` (`model` and `thought_level`). The default is the first model,
+/// preferring one whose id names Neon; no model id is hardcoded here.
+pub fn config_from_setup(setup: &SessionSetup) -> Result<HarnessConfig, String> {
+    let model_opt = setup.config_option("model").ok_or("Antigravity did not list any models for this account.")?;
+    let efforts: Vec<String> = setup
+        .config_option("thought_level")
+        .map(|o| o.choices().into_iter().map(|c| c.value).collect())
+        .unwrap_or_default();
+    let models: Vec<HarnessModel> = model_opt
+        .choices()
+        .into_iter()
+        .map(|c| HarnessModel {
+            label: if c.name.trim().is_empty() { c.value.clone() } else { c.name.clone() },
+            id: c.value,
+            efforts: efforts.clone(),
+        })
+        .collect();
+    if models.is_empty() {
+        return Err("Antigravity did not list any models for this account.".into());
+    }
+    let default_model = models
+        .iter()
+        .find(|m| m.id.to_lowercase().contains("neon"))
+        .or_else(|| models.first())
+        .map(|m| m.id.clone());
+    let tier = setup
+        .meta
+        .get("antigravity")
+        .and_then(|a| a.get("tier"))
+        .and_then(|t| t.as_str())
+        .filter(|t| !t.is_empty())
+        .map(str::to_string);
+    Ok(HarnessConfig { models, default_model, tier, ..HarnessConfig::default() })
+}
+
+fn add_error_text(e: &AcpError) -> String {
+    match e.kind {
+        AcpErrorKind::AuthRequired => SIGN_IN_FIRST.to_string(),
+        _ => error_text(e),
+    }
+}
+
+/// Starts the agent from `cmd` (ready-built: the caller owns argv, env and cwd),
+/// runs `initialize` and `session/new`, and reads the account's config from the
+/// answer. Every permission request is declined: nothing here runs a tool.
+pub async fn probe_account(cmd: tokio::process::Command, cwd: &Path, timeouts: Timeouts) -> Result<HarnessConfig, String> {
+    let handler: PermissionHandler = Arc::new(|_| -> PermissionFuture { Box::pin(async { PermissionOutcome::Cancelled }) });
+    let (client, _updates) = AcpClient::spawn(cmd, handler, timeouts)
+        .map_err(|e| format!("Could not start Antigravity (agy): {e}. Is it installed?"))?;
+    let outcome = async {
+        client.initialize().await.map_err(|e| add_error_text(&e))?;
+        let setup = client.new_session(&cwd.to_string_lossy(), &[], None).await.map_err(|e| add_error_text(&e))?;
+        config_from_setup(&setup)
+    }
+    .await;
+    client.kill().await;
+    outcome
+}
+
+/// Saves the one Google account. A second add is refused before anything is made.
+pub fn save_google_account(p: &HarnessPaths, config: HarnessConfig) -> Result<Account, String> {
+    if store::load(&p.accounts_file).iter().any(Account::is_harness) {
+        return Err(ALREADY_ADDED.to_string());
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    create_harness_account_in(p, &id, "Google", config).map_err(|e| format!("{e:#}"))
+}
+
+/// Drops the Google account: its folder first (the junction is unlinked, the shared
+/// transcripts are never touched), then the registry row, so a locked folder keeps
+/// the account visible instead of leaving a row-less folder behind.
+pub fn remove_google_in(accounts_file: &Path) -> Result<(), String> {
+    let mut accounts = store::load(accounts_file);
+    let idx = accounts.iter().position(Account::is_harness).ok_or("No Google account to remove.")?;
+    profile::delete_profile_dir(&accounts[idx].config_dir)
+        .map_err(|e| format!("could not delete the account folder {}: {e}", accounts[idx].config_dir.display()))?;
+    accounts.remove(idx);
+    store::save(accounts_file, &accounts).map_err(|e| format!("{e:#}"))
+}
+
+fn google_paths(id_hint: &str) -> Result<HarnessPaths, String> {
+    let home = dirs::home_dir().ok_or("could not resolve the home folder")?;
+    Ok(HarnessPaths {
+        home_claude_dir: home.join(".claude"),
+        accounts_file: paths::accounts_file().map_err(|e| e.to_string())?,
+        data_dir: paths::data_dir().map_err(|e| e.to_string())?,
+        chrome_profile_dir: paths::account_chrome_profile_dir(id_hint).map_err(|e| e.to_string())?,
+    })
+}
+
+/// Whether the `agy` program is on this machine: the Settings row to add a Google
+/// account is drawn only when it is.
+#[tauri::command]
+pub async fn harness_agy_installed() -> bool {
+    crate::util::agy_bin::resolve().is_ok()
+}
+
+/// Adds the Google account: one `agy acp` run in a scratch folder, the subscription
+/// guard first (so a metered variable or setting refuses before agy starts).
+#[tauri::command]
+pub async fn harness_add_google(state: State<'_, AppState>, app: AppHandle) -> Result<Account, String> {
+    let paths = google_paths("google")?;
+    if store::load(&paths.accounts_file).iter().any(Account::is_harness) {
+        return Err(ALREADY_ADDED.to_string());
+    }
+    let bin = crate::util::agy_bin::resolve().map_err(|_| "Antigravity (agy) is not installed.".to_string())?;
+    let scratch = paths.data_dir.join("harness").join("probe");
+    std::fs::create_dir_all(&scratch).map_err(|e| format!("could not make the scratch folder: {e}"))?;
+    let ambient = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()));
+    let child_env = crate::chat::billing::harness_child_env(ambient, &[]);
+    let home = dirs::home_dir().unwrap_or_default();
+    crate::chat::billing::guard_before_spawn(&home, &scratch, &child_env)?;
+    let mut std_cmd = crate::chat::billing::agent_command(&bin, &["acp"], &child_env);
+    std_cmd.current_dir(&scratch);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std_cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let config = probe_account(tokio::process::Command::from(std_cmd), &scratch, Timeouts::default()).await?;
+    let account = save_google_account(&paths, config)?;
+    super::api_credit::emit_settings_changed(&state, &app);
+    Ok(account)
+}
+
+/// Removes the Google account (not `agy`'s own login, which is `agy`'s).
+#[tauri::command]
+pub async fn harness_remove_google(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
+    let file = paths::accounts_file().map_err(|e| e.to_string())?;
+    remove_google_in(&file)?;
+    super::api_credit::emit_settings_changed(&state, &app);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

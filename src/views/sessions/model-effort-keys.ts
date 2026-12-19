@@ -21,11 +21,11 @@ export function modelKeyTarget(models: readonly string[], current: string | null
   return { next, dir: at === -1 || slot > at ? 1 : -1 };
 }
 
-/** One step along EFFORTS; an unknown current value starts from "high". */
-export function effortStepTarget(current: string, step: 1 | -1): KeyTarget {
-  const at = EFFORTS.indexOf(current as typeof EFFORTS[number]);
-  const from = at === -1 ? EFFORTS.indexOf("high") : at;
-  const next = EFFORTS[from + step];
+/** One step along the effort ladder (EFFORTS unless the account has its own); an unknown current value starts from "high". */
+export function effortStepTarget(current: string, step: 1 | -1, efforts: readonly string[] = EFFORTS): KeyTarget {
+  const at = efforts.indexOf(current);
+  const from = at === -1 ? Math.max(0, efforts.indexOf("high")) : at;
+  const next = efforts[from + step];
   if (next === undefined) return { next: null, dir: 0 };
   return { next, dir: step };
 }

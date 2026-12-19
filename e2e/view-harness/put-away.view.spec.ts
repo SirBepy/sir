@@ -300,3 +300,4 @@ test.describe("view-harness / put away (phone: close wording)", () => {
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
+// S1f: re-checked, a Google (Harness) account changes none of this spec's contract.

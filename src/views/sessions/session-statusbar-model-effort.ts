@@ -12,7 +12,7 @@ import { EffortPopover } from "./effort-popover";
 import { ModelEffortPopover } from "./model-effort-popover";
 import { commitChoice } from "./statusbar-popover-shell";
 import { modelKeyTarget, effortStepTarget } from "./model-effort-keys";
-import { modelsForAccount } from "../../shared/effort-presets";
+import { modelsForAccount, effortsForAccount } from "../../shared/effort-presets";
 import { getCachedAccount } from "../../shared/accounts-cache";
 import type { BumpDirection } from "./config-bump";
 
@@ -56,6 +56,11 @@ export class ModelEffortState {
    *  account's configured list when it has one, else the Claude families. */
   private modelList(): string[] {
     return modelsForAccount(getCachedAccount(this.accountId), {});
+  }
+
+  /** The effort ladder for this chat's account and model (a Google account has its own). */
+  private effortList(): readonly string[] {
+    return effortsForAccount(getCachedAccount(this.accountId), this.sessionModel);
   }
 
   /** Follows the account chip (session-statusbar.setAccountId). */
@@ -108,6 +113,7 @@ export class ModelEffortState {
     this.effortAnchor = anchor;
     this.effortPopover.open(anchor, {
       effort: this.effort,
+      efforts: this.effortList(),
       sessionId,
       onEffortChange: this.onEffortChange,
       onCommit: (next) => { this.effort = next; this.effortPopover.close(); rerender(); },
@@ -130,6 +136,7 @@ export class ModelEffortState {
       model: this.sessionModel ?? fallbackModel ?? "",
       models: this.modelList(),
       effort: this.effort,
+      efforts: this.effortList(),
       effortEditable: !this.readOnlyEffort,
       sessionId,
       onModelChange: this.onModelChange,
@@ -167,7 +174,7 @@ export class ModelEffortState {
   async stepEffort(step: 1 | -1, sessionId: string | null, rerender: () => void): Promise<BumpDirection | null> {
     if (this.readOnlyEffort) return null;
     if (!this.onEffortChange && !sessionId) return null;
-    const target = effortStepTarget(this.effort, step);
+    const target = effortStepTarget(this.effort, step, this.effortList());
     if (target.next === null) return target.dir;
     const ok = await commitChoice(target.next, {
       onChange: this.onEffortChange,

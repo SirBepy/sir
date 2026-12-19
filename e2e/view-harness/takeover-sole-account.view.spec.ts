@@ -34,3 +34,4 @@ test("Take Over with a single account goes straight to takeover_manual, no accou
     .toEqual([{ manualPid: 4242, accountId: "acc-1" }]);
   await expect(page.locator(".cam-modal-card")).toHaveCount(0);
 });
+// S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
