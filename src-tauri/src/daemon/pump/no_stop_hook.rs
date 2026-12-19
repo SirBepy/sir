@@ -15,10 +15,12 @@ pub(crate) fn settle(session: &Session, awaiting: Option<String>, result_line: &
     if awaiting.is_some() || !ended_cleanly || !session.no_stop_hook.load(std::sync::atomic::Ordering::SeqCst) {
         return awaiting;
     }
-    // The shim writes `is_error: true` on a failed turn (an ACP error, a refused chat).
-    let failed = serde_json::from_str::<serde_json::Value>(result_line)
+    // The shim's result line always carries `is_error` (`out_stream::result_line`), true on a
+    // failed turn (an ACP error, a refused chat). Only an explicit false is a success: a line
+    // that does not parse or lacks the key settles nothing.
+    let ok = serde_json::from_str::<serde_json::Value>(result_line)
         .ok()
         .and_then(|v| v.get("is_error").and_then(|e| e.as_bool()))
-        .unwrap_or(false);
-    (!failed).then(|| "done".to_string())
+        == Some(false);
+    ok.then(|| "done".to_string())
 }

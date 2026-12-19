@@ -29,6 +29,14 @@ pub(super) const SHIM_ARGV_ENV: &str = "CC_TEST_SHIM_ARGV";
 #[test]
 fn shim_child() {
     let Ok(raw) = std::env::var(SHIM_ARGV_ENV) else { return };
+    // The daemon strips every metered variable from the shim's own env (`scrub_metered_env`);
+    // `Rig` sets canaries in the daemon's env, so a missing strip stops every turn here.
+    for name in crate::chat::billing_harness::NEVER_IN_CHILD {
+        if std::env::var_os(name).is_some() {
+            eprintln!("the shim inherited {name}");
+            std::process::exit(97);
+        }
+    }
     let argv: Vec<String> = serde_json::from_str(&raw).unwrap();
     let scenario = std::env::var(FAKE_SCENARIO_ENV).unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -115,6 +123,9 @@ impl Rig {
         let data = crate::daemon::subchats::TempDataDir::new();
         let config = tempfile::tempdir().unwrap();
         crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[google_account(config.path())]).unwrap();
+        // Canaries for `shim_child`'s check that the daemon strips metered variables.
+        std::env::set_var("ANTHROPIC_API_KEY", "canary");
+        std::env::set_var("ANTHROPIC_AUTH_TOKEN", "canary");
         Rig { state: test_state(), cwd: FreshCwd::new(), config, scenarios: tempfile::tempdir().unwrap(), _data: data }
     }
 
@@ -189,6 +200,8 @@ impl Rig {
 impl Drop for Rig {
     fn drop(&mut self) {
         std::env::remove_var(FAKE_SCENARIO_ENV);
+        std::env::remove_var("ANTHROPIC_API_KEY");
+        std::env::remove_var("ANTHROPIC_AUTH_TOKEN");
         let _ = &self.config;
     }
 }
@@ -436,5 +449,7 @@ async fn only_a_chat_with_no_stop_hook_is_settled_by_the_pump() {
     assert_eq!(settle(&session, Some("question".into()), ok, true).as_deref(), Some("question"), "a reported verdict wins");
     assert_eq!(settle(&session, None, r#"{"type":"result","is_error":true}"#, true), None, "a failed turn");
     assert_eq!(settle(&session, None, ok, false), None, "an interrupted or rejected turn");
+    assert_eq!(settle(&session, None, r#"{"type":"result"}"#, true), None, "no is_error key is no proof of success");
+    assert_eq!(settle(&session, None, "not json", true), None, "an unreadable line is no proof of success");
     let _ = child.start_kill();
 }

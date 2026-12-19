@@ -154,6 +154,12 @@ pub(super) async fn spawn_harness(
     );
     // No Stop hook ever rules on its turns, so the pump supplies the verdict.
     session.no_stop_hook.store(true, std::sync::atomic::Ordering::SeqCst);
+    map.insert(session_id.clone(), Arc::clone(&session));
+    let drain = tokio::spawn(super::spawn::drain_stderr(stderr, Arc::clone(&session)));
+    *session.stderr_drain.lock().await = Some(drain);
+    // The row appears only after the session is in the map, as a Claude chat's does (its
+    // SessionStart hook runs later): a send that sees the row must find the live session
+    // and never respawn a second shim.
     register_without_session_start(state, &session_id, &params.cwd, pid, &account.config_dir);
     // What the hook's background step does: the chat's title from its first prompt, which
     // the shim writes to the transcript.
@@ -162,9 +168,6 @@ pub(super) async fn spawn_harness(
         session_id.clone(),
         transcript_path(&account.config_dir, &params.cwd, &session_id),
     ));
-    map.insert(session_id.clone(), Arc::clone(&session));
-    let drain = tokio::spawn(super::spawn::drain_stderr(stderr, Arc::clone(&session)));
-    *session.stderr_drain.lock().await = Some(drain);
     state.registry.bump_channel_epoch(&session_id);
     log::info!("daemon: google session {} live (shim pid={}, resume={})", session_id, pid, params.resume_id.is_some());
 
