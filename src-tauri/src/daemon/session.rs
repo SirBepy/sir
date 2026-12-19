@@ -129,6 +129,9 @@ pub struct Session {
     /// A running process's argv can't change, so a mid-chat flip reaches the
     /// model only as a note appended to the next message.
     pub subchats_told: std::sync::atomic::AtomicBool,
+    /// A Google chat (`lifecycle::spawn_harness`): no Stop hook ever rules on its turns,
+    /// so the pump settles a turn that reported nothing as "done" itself.
+    pub no_stop_hook: std::sync::atomic::AtomicBool,
     /// The interrupts `cancel_turn` has written and the pump has not consumed.
     /// A `--resume` child whose turn is interrupted before its first
     /// `stream_event` answers with an eventless `result`, which the pump's replay
@@ -263,6 +266,7 @@ impl Session {
             stderr_drain: tokio::sync::Mutex::new(None),
             expected_exit: std::sync::atomic::AtomicBool::new(false),
             subchats_told: std::sync::atomic::AtomicBool::new(false),
+            no_stop_hook: std::sync::atomic::AtomicBool::new(false),
             interrupt_sent: InterruptFlag::default(),
             open_tools: std::sync::Mutex::new(std::collections::HashSet::new()),
         })

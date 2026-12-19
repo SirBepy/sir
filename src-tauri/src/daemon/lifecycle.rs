@@ -9,6 +9,9 @@ use thiserror::Error;
 
 pub(crate) mod broker_env;
 mod spawn;
+mod spawn_harness;
+#[cfg(test)]
+mod spawn_harness_tests;
 mod stall;
 mod teardown;
 pub use spawn::*;

@@ -115,10 +115,7 @@ async fn spawn_session_inner(
     // A Harness chat never runs the `claude` CLI: the drift and credentials
     // checks below read a Claude login it does not have.
     if account.is_harness() {
-        return Err(LifecycleError::InvalidConfig(
-            "a Google account".to_string(),
-            "its chats are not started yet".to_string(),
-        ));
+        return super::spawn_harness::spawn_harness(state, params, account, sub_parent).await;
     }
     let api_credit = account.is_api_credit();
     let endpoint = account.is_endpoint();
@@ -432,7 +429,7 @@ async fn spawn_session_inner(
 /// Read the child's stderr to EOF, logging each line and keeping a tail on the
 /// Session. Draining is not optional: the pipe has a finite OS buffer, so an
 /// unread stderr eventually blocks the child mid-write.
-async fn drain_stderr(stderr: tokio::process::ChildStderr, session: Arc<Session>) {
+pub(super) async fn drain_stderr(stderr: tokio::process::ChildStderr, session: Arc<Session>) {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut lines = BufReader::new(stderr).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -630,7 +627,7 @@ fn account_compact_window(env: &crate::accounts::env::SpawnEnv) -> Option<u64> {
 /// priority is inherited by the child's whole tree (cargo, node, rustc, bash),
 /// so Joe's own apps win the CPU when the fleet runs many builds at once.
 #[cfg(windows)]
-fn claude_creation_flags() -> u32 {
+pub(super) fn claude_creation_flags() -> u32 {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
     CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
@@ -765,30 +762,6 @@ mod tests {
         let claude = api_account();
         assert!(is_valid_model_for("claude-opus-4-8", &claude));
         assert!(!is_valid_model_for("deepseek-v4-pro", &claude), "a Claude account keeps the family check");
-    }
-
-    #[tokio::test]
-    async fn a_harness_account_never_spawns_claude() {
-        let _data = crate::daemon::subchats::TempDataDir::new();
-        let mut g = api_account();
-        g.id = "g-1".into();
-        g.label = "Google".into();
-        g.kind = crate::accounts::AccountKind::Harness;
-        g.harness = Some(Default::default());
-        crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[g]).unwrap();
-        let cwd = tempfile::tempdir().unwrap();
-        let params: StartSessionParams = serde_json::from_value(serde_json::json!({
-            "cwd": cwd.path(), "model": "gemini-4-hydrogen", "effort": "high", "account_id": "g-1"
-        }))
-        .unwrap();
-        // `Arc<Session>` is not Debug, so no `unwrap_err`.
-        match spawn_session_inner(&test_state(), params, None).await {
-            Err(LifecycleError::InvalidConfig(model, why)) => {
-                assert!(model.contains("Google") && why.contains("not started"), "{model} {why}");
-            }
-            Err(other) => panic!("wrong error: {other}"),
-            Ok(_) => panic!("a Harness account must not start a chat yet"),
-        }
     }
 
     #[test]

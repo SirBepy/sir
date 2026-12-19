@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 pub(crate) mod close;
 mod exit;
 mod last_action;
+pub(crate) mod no_stop_hook;
 pub(crate) mod turn_boundary;
 use close::finalize_close;
 use exit::run_pump_exit;
@@ -335,6 +336,11 @@ pub(crate) async fn run_stdout_pump(
                                 }
                                 let awaiting = if live_turn {
                                     taken_report.map(|r| r.status).or(awaiting)
+                                } else {
+                                    awaiting
+                                };
+                                let awaiting = if live_turn {
+                                    no_stop_hook::settle(&pump_session, awaiting, &String::from_utf8_lossy(&line_buf), !interrupted && !turn_was_rejected)
                                 } else {
                                     awaiting
                                 };

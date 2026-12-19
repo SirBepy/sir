@@ -1,0 +1,240 @@
+//! The spawn branch of a Google (`AccountKind::Harness`) chat. Instead of
+//! `claude` the daemon starts its own executable in the hidden `--acp-shim`
+//! mode (`harness::shim`), which speaks Claude's stream-json on the outside and
+//! `agy acp` inside, so `Session::new`, the session map, `drain_stderr` and
+//! `run_stdout_pump` run unchanged. Read docs/architecture/harness-adapter.md
+//! ("Round S1e2") before editing.
+//!
+//! What a Claude spawn has and this one leaves out on purpose: no hook settings
+//! file (a Google chat has no hooks), no claude.ai connectors or project MCP
+//! servers (only the `cc_conductor` server), no broker token, no browser tools,
+//! no auto-compact env, no compaction bookkeeping, and only the plain role.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::process::Command;
+
+use crate::accounts::Account;
+use crate::daemon::claude_config::{endpoint_trim, write_mcp_config};
+use crate::daemon::pump::run_stdout_pump;
+use crate::daemon::session::Session;
+use crate::daemon::state::DaemonState;
+use crate::sessions::kinds::InstanceKind;
+use crate::sessions::registry::RegisterInput;
+
+use super::{LifecycleError, StartSessionParams};
+
+const NO_SUBCHATS: &str = "A Google chat cannot use subchats yet: it cannot be a main chat or a sub. Start a Claude chat for that.";
+const NO_FORK: &str = "A Google chat cannot be forked yet. Start a new chat instead.";
+
+/// The argv after the executable: `--acp-shim` FIRST (`harness::entry::is_acp_shim`
+/// only honours it there), then the Claude-style flags the shim reads
+/// (`harness::shim::args`; every flag it does not know is skipped).
+pub(super) fn shim_argv(claude_style: Vec<String>, mcp_config: &Path) -> Vec<String> {
+    let mut argv = vec!["--acp-shim".to_string()];
+    argv.extend(claude_style);
+    argv.push("--mcp-config".to_string());
+    argv.push(mcp_config.to_string_lossy().into_owned());
+    argv
+}
+
+/// The command that runs the shim with `argv` (from [`shim_argv`]).
+#[cfg(not(test))]
+fn shim_command(argv: &[String]) -> Result<Command, LifecycleError> {
+    let exe = std::env::current_exe()?;
+    let mut cmd = Command::new(exe);
+    cmd.args(argv);
+    Ok(cmd)
+}
+
+/// In a lib test the current executable is the libtest binary, which cannot
+/// take `--acp-shim`; it is re-run into the test that plays the shim, with the
+/// real argv handed over in the environment.
+#[cfg(test)]
+fn shim_command(argv: &[String]) -> Result<Command, LifecycleError> {
+    let mut cmd = Command::new(std::env::current_exe()?);
+    cmd.args(["--exact", super::spawn_harness_tests::SHIM_CHILD_TEST, "--nocapture", "--test-threads=1"])
+        .env(super::spawn_harness_tests::SHIM_ARGV_ENV, serde_json::to_string(argv).unwrap_or_default());
+    Ok(cmd)
+}
+
+/// Starts the shim for `account` and wires the child into the session map and the
+/// stdout pump. The caller (`spawn_session_inner`) already validated the model,
+/// effort and cwd and resolved the account.
+pub(super) async fn spawn_harness(
+    state: &Arc<DaemonState>,
+    params: StartSessionParams,
+    account: Account,
+    sub_parent: Option<&str>,
+) -> Result<Arc<Session>, LifecycleError> {
+    let map = &state.sessions;
+    // The shim refuses a fork too, but a refusal here never starts a child.
+    if params.fork {
+        return Err(LifecycleError::ProviderRefused(NO_FORK.to_string()));
+    }
+    let session_id = match &params.resume_id {
+        Some(id) => id.clone(),
+        None => params.new_session_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+    };
+    // Before the id builds a path or an env value.
+    crate::ipc::chat::attachments::validate_session_id(&session_id).map_err(LifecycleError::InvalidSessionId)?;
+    if map.contains_key(&session_id) {
+        return Err(LifecycleError::AlreadyExists(session_id));
+    }
+    // The role is always plain: a Google chat is neither a sub nor a main chat. The
+    // toggle may already be on (set before the spawn), so it is read here. Before the
+    // frozen check, which can wake an idle-frozen row: a refused spawn changes nothing.
+    let role = crate::daemon::subchats::role_launch(state, &session_id, sub_parent);
+    if role.is_sub() || role.is_main() {
+        return Err(LifecycleError::ProviderRefused(NO_SUBCHATS.to_string()));
+    }
+    super::spawn::refuse_if_frozen(state, &session_id)?;
+
+    let turn_id = format!("{session_id}-{}", crate::daemon::claude_config::turn_nonce());
+    // No browser tools and no connectors; `approval_prompt` is unlisted because the
+    // shim raises the permission cards itself and a Gemini model must not be able to.
+    let mcp_config_path = write_mcp_config(&turn_id, &session_id, false, false, false, false, true, Default::default())
+        .ok_or_else(|| LifecycleError::ProviderRefused("could not write the chat's MCP config".to_string()))?;
+    let claude_style = endpoint_trim::chat_args(
+        params.resume_id.as_deref(),
+        &session_id,
+        &params.model,
+        &params.effort,
+        false,
+        false,
+        false,
+    );
+    let mut cmd = match shim_command(&shim_argv(claude_style, &mcp_config_path)) {
+        Ok(cmd) => cmd,
+        Err(e) => {
+            let _ = std::fs::remove_file(&mcp_config_path);
+            return Err(e);
+        }
+    };
+    scrub_metered_env(&mut cmd);
+    cmd.current_dir(&params.cwd)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        // The shim reads these two; it builds the env `agy` gets from an empty one itself
+        // (`chat::billing_harness`), so the rest of the daemon's env stops there.
+        .env("CLAUDE_CONFIG_DIR", &account.config_dir)
+        .env("CC_SESSION_ID", &session_id);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(super::spawn::claude_creation_flags());
+    }
+    // Same orphan guard as a `claude` child: the pump task owns it for the chat's life.
+    cmd.kill_on_drop(true);
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            let _ = std::fs::remove_file(&mcp_config_path);
+            return Err(e.into());
+        }
+    };
+    crate::util::process::guard_orphan_tree(&child);
+    let pid = child.id().expect("pid");
+    let stdin = child.stdin.take().expect("piped stdin");
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
+
+    let session = Session::new(
+        session_id.clone(),
+        params.cwd.clone(),
+        params.model.clone(),
+        params.effort.clone(),
+        pid,
+        stdin,
+        Some(mcp_config_path),
+        // No hook settings file: nothing of a Google chat runs a Claude hook.
+        None,
+        account.id.clone(),
+    );
+    // No Stop hook ever rules on its turns, so the pump supplies the verdict.
+    session.no_stop_hook.store(true, std::sync::atomic::Ordering::SeqCst);
+    register_without_session_start(state, &session_id, &params.cwd, pid, &account.config_dir);
+    // What the hook's background step does: the chat's title from its first prompt, which
+    // the shim writes to the transcript.
+    tokio::spawn(name_from_first_prompt(
+        Arc::clone(state),
+        session_id.clone(),
+        transcript_path(&account.config_dir, &params.cwd, &session_id),
+    ));
+    map.insert(session_id.clone(), Arc::clone(&session));
+    let drain = tokio::spawn(super::spawn::drain_stderr(stderr, Arc::clone(&session)));
+    *session.stderr_drain.lock().await = Some(drain);
+    state.registry.bump_channel_epoch(&session_id);
+    log::info!("daemon: google session {} live (shim pid={}, resume={})", session_id, pid, params.resume_id.is_some());
+
+    tokio::spawn(run_stdout_pump(
+        child,
+        stdout,
+        Arc::clone(&session),
+        Arc::clone(map),
+        Arc::clone(state),
+        params.resume_id.is_some(),
+    ));
+    Ok(session)
+}
+
+/// What Claude's `SessionStart` hook does for a chat (`hooks_server/lifecycle.rs`
+/// `on_session_start`): the cwd's project, the registry row with its pid and its
+/// transcript path. A Google chat runs no hook, so the spawn does it. Idempotent:
+/// an existing row keeps what it has and only gets the new pid.
+fn register_without_session_start(state: &DaemonState, session_id: &str, cwd: &Path, pid: u32, config_dir: &Path) {
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    crate::daemon::session_registration::register_project(state, cwd, &now);
+    // Taken AFTER the project exists, so `register` finds it.
+    let settings = std::sync::Mutex::new(state.settings.snapshot());
+    state.registry.register(
+        RegisterInput {
+            session_id: session_id.to_string(),
+            cwd: cwd.to_path_buf(),
+            pid,
+            kind: InstanceKind::Interactive,
+            is_remote: false,
+            transcript_path: Some(transcript_path(config_dir, cwd, session_id)),
+            started_at: now.clone(),
+        },
+        &settings,
+        &now,
+    );
+    state.registry.set_pid(session_id, pid);
+    crate::daemon::machines::publish_instances_changed(state);
+}
+
+/// The shim runs with the daemon's env (it builds `agy`'s own from an empty one, S1e1),
+/// but the daemon still strips every metered-route variable from the shim itself, as a
+/// Claude spawn scrubs its own: a second layer, so no secret reaches the shim process.
+pub(super) fn scrub_metered_env(cmd: &mut Command) {
+    for name in crate::chat::billing_harness::NEVER_IN_CHILD {
+        cmd.env_remove(name);
+    }
+}
+
+/// The hook's `poll_first_user_prompt` + `set_name`: wait up to 30 s for the shim to write the
+/// first user line, then name the chat from it (never a name already fixed).
+async fn name_from_first_prompt(state: Arc<DaemonState>, session_id: String, transcript: PathBuf) {
+    for _ in 0..30 {
+        let path = transcript.clone();
+        let found = tokio::task::spawn_blocking(move || crate::tokens::first_user_prompt(&path, 60)).await.ok().flatten();
+        if let Some(name) = found {
+            if !crate::daemon::subchats::name_is_fixed(&state.registry, &session_id) && state.registry.set_name(&session_id, name) {
+                crate::daemon::machines::publish_instances_changed(&state);
+            }
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+    }
+}
+
+/// Where the shim writes the chat's transcript (`harness::shim::transcript`):
+/// `<CLAUDE_CONFIG_DIR>/projects/<slug>/<session>.jsonl`.
+pub(super) fn transcript_path(config_dir: &Path, cwd: &Path, session_id: &str) -> PathBuf {
+    config_dir
+        .join("projects")
+        .join(crate::tokens::encode_cwd_as_project_dir(cwd))
+        .join(format!("{session_id}.jsonl"))
+}
