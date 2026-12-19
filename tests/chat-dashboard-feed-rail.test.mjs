@@ -12,6 +12,7 @@ import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
 const { resetTransportForTests } = await import("../src/shared/transport.ts");
+const { teardownGlobalStream } = await import("../src/shared/global-stream.ts");
 const { setSettings } = await import("../src/shared/state.ts");
 const { ChatDashboard } = await import("../src/views/sessions/chat-dashboard/chat-dashboard.ts");
 const { thinkingBarHtml } = await import("../src/views/sessions/session-thinking-bar.ts");
@@ -51,6 +52,8 @@ beforeEach(() => {
   setAnswersApi({ async load() { return { store: emptyStore(), threads: [] }; }, async mark() { return emptyStore(); }, async rewrite() { return emptyStore(); }, async prewarm() {}, async send() { throw new Error("no"); } });
 });
 afterEach(() => {
+  // A mounted dashboard opens the global stream; its reconnect timer would fire after jsdom is torn down (ReferenceError: location is not defined).
+  teardownGlobalStream();
   setFeedApi(null);
   setAnswersApi(null);
   delete window.matchMedia;
