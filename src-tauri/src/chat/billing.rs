@@ -13,7 +13,7 @@ pub enum BillingError {
 
 // The Google (Harness) guard lives beside this one: an allowlisted child env and a
 // settings-file check, never a deny list over the daemon's env.
-pub use super::billing_harness::{check_agy_settings_in, check_metered_billing_harness, guard_before_spawn, harness_child_env};
+pub use super::billing_harness::{agent_command, check_agy_settings_in, check_metered_billing_harness, guard_before_spawn, harness_child_env};
 
 /// Env vars whose presence routes claude to metered billing instead of the
 /// Pro/Max subscription. Per https://code.claude.com/docs/en/authentication

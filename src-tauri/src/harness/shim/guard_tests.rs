@@ -85,7 +85,9 @@ fn production_sources() -> Vec<(PathBuf, String)> {
                 continue;
             }
             let name = path.file_name().unwrap().to_string_lossy().to_string();
-            if path.extension().is_some_and(|e| e == "rs") && !name.contains("test") && name != "fake_agent.rs" {
+            // Exact test-file shapes only: a production file with "test" inside its name stays scanned.
+            let is_test_file = name == "tests.rs" || name.ends_with("_tests.rs") || name == "fake_agent.rs";
+            if path.extension().is_some_and(|e| e == "rs") && !is_test_file {
                 let text = std::fs::read_to_string(&path).unwrap();
                 out.push((path, text));
             }

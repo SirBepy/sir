@@ -127,8 +127,16 @@ pub fn agy_settings_paths(home: &Path) -> [PathBuf; 2] {
     [home.join(".gemini").join("antigravity-cli").join("settings.json"), home.join(".gemini").join("settings.json")]
 }
 
-/// `security.auth.selectedType` values that bill an API key, a Cloud project or ADC.
-const METERED_AUTH_TYPES: &[&str] = &["gemini-api-key", "vertex-ai", "compute-default-credentials", "agent-platform"];
+/// The one `security.auth.selectedType` that is the Google plan's own login. Every other
+/// value (an API key, Vertex, ADC, Cloud Shell, one nobody listed yet) is refused: an
+/// allowlist, because the set of metered values is not ours to enumerate.
+const PLAN_AUTH_TYPE: &str = "oauth-personal";
+
+/// An env name Google's CLIs read for a key, a project, an endpoint or a login mode.
+fn is_google_env_name(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    ["GEMINI_", "GOOGLE_", "AGY_", "GCLOUD_", "CLOUDSDK_"].iter().any(|p| n.starts_with(p))
+}
 
 fn truthy(v: &Value) -> bool {
     match v {
@@ -151,8 +159,10 @@ fn metered_route(v: &Value) -> Option<&'static str> {
     if v.pointer("/gcp/project").is_some_and(truthy) {
         return Some("gcp.project");
     }
-    if v.pointer("/security/auth/selectedType").and_then(Value::as_str).is_some_and(|t| METERED_AUTH_TYPES.contains(&t)) {
-        return Some("security.auth.selectedType");
+    for (pointer, name) in [("/security/auth/selectedType", "security.auth.selectedType"), ("/selectedAuthType", "selectedAuthType")] {
+        if v.pointer(pointer).is_some_and(|t| !t.is_null() && t.as_str() != Some(PLAN_AUTH_TYPE)) {
+            return Some(name);
+        }
     }
     None
 }
@@ -181,8 +191,12 @@ pub fn check_agy_settings(files: &[(PathBuf, Option<String>)]) -> Result<(), Bil
 
 /// The guard before a spawn: reads both settings files under `home`.
 pub fn check_agy_settings_in(home: &Path) -> Result<(), BillingError> {
+    read_and_check(&agy_settings_paths(home))
+}
+
+fn read_and_check(paths: &[PathBuf]) -> Result<(), BillingError> {
     let mut files = Vec::new();
-    for path in agy_settings_paths(home) {
+    for path in paths.iter().cloned() {
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => Some(t),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -198,10 +212,69 @@ pub fn check_agy_settings_in(home: &Path) -> Result<(), BillingError> {
     check_agy_settings(&files)
 }
 
-/// Both parts, in the order a spawn needs them. The text is the error the chat shows.
-pub fn guard_before_spawn(home: &Path, child_env: &BTreeMap<String, String>) -> Result<(), String> {
+/// The Gemini CLI lineage `agy` descends from also reads a workspace `.gemini/settings.json`
+/// and `.env` files (the working folder and every parent, `.gemini/.env`, `~/.env`). Whether
+/// `agy` does is UNVERIFIED (S1g checks it live), so a file that would route to a key,
+/// project or endpoint refuses rather than being trusted to be ignored.
+pub fn check_workspace(cwd: &Path, home: &Path) -> Result<(), BillingError> {
+    read_and_check(&[
+        cwd.join(".gemini").join("antigravity-cli").join("settings.json"),
+        cwd.join(".gemini").join("settings.json"),
+    ])?;
+    let mut env_files: Vec<PathBuf> = Vec::new();
+    for dir in cwd.ancestors().chain(std::iter::once(home)) {
+        env_files.push(dir.join(".env"));
+        env_files.push(dir.join(".gemini").join(".env"));
+    }
+    for path in env_files {
+        // A missing or unreadable `.env` (a folder named so, no permission) names nothing.
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        if let Some(name) = google_names_in_env_file(&text) {
+            return Err(BillingError::HarnessConfig(format!(
+                "{} sets {name}, which Antigravity may read and bill to a Google API key or Cloud project instead of your Google plan. Remove it from that file to use the subscription.",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The first Google env name a dotenv text gives a non-empty value. Names only, never the value.
+fn google_names_in_env_file(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let line = line.trim().strip_prefix("export ").unwrap_or(line.trim());
+        let (name, value) = line.split_once('=')?;
+        let name = name.trim();
+        let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
+        (is_google_env_name(name) && !value.is_empty()).then(|| name.to_string())
+    })
+}
+
+/// The home `agy` will use: the child's own `USERPROFILE`/`HOME`, which node-style
+/// `os.homedir()` reads, so a home handed to the child is the one that gets checked.
+fn child_home(child_env: &BTreeMap<String, String>) -> Option<PathBuf> {
+    ["USERPROFILE", "HOME"]
+        .iter()
+        .find_map(|k| child_env.iter().find(|(have, v)| have.eq_ignore_ascii_case(k) && !v.is_empty()).map(|(_, v)| PathBuf::from(v)))
+}
+
+/// All parts, in the order a spawn needs them: the env, then the settings under the OS home and
+/// under the child's home when it differs, then the workspace. The text is the error the chat shows.
+pub fn guard_before_spawn(home: &Path, cwd: &Path, child_env: &BTreeMap<String, String>) -> Result<(), String> {
     check_metered_billing_harness(child_env).map_err(|e| e.to_string())?;
-    check_agy_settings_in(home).map_err(|e| e.to_string())
+    check_agy_settings_in(home).map_err(|e| e.to_string())?;
+    if let Some(h) = child_home(child_env).filter(|h| h != home) {
+        check_agy_settings_in(&h).map_err(|e| e.to_string())?;
+    }
+    check_workspace(cwd, home).map_err(|e| e.to_string())
+}
+
+/// The `agy` command: `args` after the program, an EMPTY env, then exactly `child_env`.
+/// One function so a test can run the real thing and look at what the child sees.
+pub fn agent_command(bin: &std::ffi::OsStr, args: &[&str], child_env: &BTreeMap<String, String>) -> std::process::Command {
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args(args).env_clear().envs(child_env);
+    cmd
 }
 
 #[cfg(test)]
@@ -357,16 +430,119 @@ mod tests {
     }
 
     #[test]
-    fn guard_before_spawn_runs_both_parts() {
+    fn guard_before_spawn_runs_every_part() {
         let home = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
         let ok = harness_child_env(pairs(&[("PATH", "/bin")]), &[]);
-        assert!(guard_before_spawn(home.path(), &ok).is_ok());
+        assert!(guard_before_spawn(home.path(), cwd.path(), &ok).is_ok());
         let mut bad_env = ok.clone();
         bad_env.insert("GEMINI_API_KEY".into(), "k".into());
-        assert!(guard_before_spawn(home.path(), &bad_env).unwrap_err().contains("GEMINI_API_KEY"));
+        assert!(guard_before_spawn(home.path(), cwd.path(), &bad_env).unwrap_err().contains("GEMINI_API_KEY"));
         let p = home.path().join(".gemini/settings.json");
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, r#"{"modelProvider":{"a":1}}"#).unwrap();
-        assert!(guard_before_spawn(home.path(), &ok).unwrap_err().contains("modelProvider"));
+        assert!(guard_before_spawn(home.path(), cwd.path(), &ok).unwrap_err().contains("modelProvider"));
+    }
+
+    /// Only the plan login passes: a value nobody listed (an API key, Vertex, ADC, one added
+    /// next year) refuses, for the new and the legacy key alike.
+    #[test]
+    fn only_the_plan_login_selected_type_passes() {
+        for t in ["gemini-api-key", "vertex-ai", "compute-default-credentials", "cloud-shell", "some-future-type", ""] {
+            refused_for(&format!(r#"{{"security":{{"auth":{{"selectedType":"{t}"}}}}}}"#), "security.auth.selectedType");
+            refused_for(&format!(r#"{{"selectedAuthType":"{t}"}}"#), "selectedAuthType");
+        }
+        refused_for(r#"{"security":{"auth":{"selectedType":7}}}"#, "security.auth.selectedType");
+        assert!(check_agy_settings(&file(r#"{"selectedAuthType":"oauth-personal"}"#)).is_ok());
+        assert!(check_agy_settings(&file(r#"{"security":{"auth":{"selectedType":null}}}"#)).is_ok());
+    }
+
+    fn write(root: &Path, rel: &str, text: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn a_workspace_settings_file_that_routes_to_a_metered_provider_refuses() {
+        let home = tempfile::tempdir().unwrap();
+        for rel in [".gemini/settings.json", ".gemini/antigravity-cli/settings.json"] {
+            let cwd = tempfile::tempdir().unwrap();
+            write(cwd.path(), rel, r#"{"gcp":{"project":"p"}}"#);
+            let err = check_workspace(cwd.path(), home.path()).unwrap_err().to_string();
+            assert!(err.contains("gcp.project"), "{rel}: {err}");
+        }
+        let clean = tempfile::tempdir().unwrap();
+        write(clean.path(), ".gemini/settings.json", r#"{"model":"x"}"#);
+        assert!(check_workspace(clean.path(), home.path()).is_ok());
+    }
+
+    /// A parent folder's `.env` counts, and so do `.gemini/.env` and the one in home.
+    #[test]
+    fn a_dotenv_file_that_names_a_google_key_or_project_refuses_without_leaking_the_value() {
+        let home = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let cwd = root.path().join("a").join("b");
+        std::fs::create_dir_all(&cwd).unwrap();
+        for (dir, rel, line) in [
+            (root.path(), ".env", "GEMINI_API_KEY=sk-secret-1"),
+            (root.path(), ".gemini/.env", "export GOOGLE_CLOUD_PROJECT=\"proj-secret\""),
+            (home.path(), ".env", "AGY_ACP_CCPA_PROJECT = proj-secret"),
+            (home.path(), ".gemini/.env", "GOOGLE_GENAI_USE_VERTEXAI=true"),
+        ] {
+            write(dir, rel, &format!("# comment\nOTHER=1\n{line}\n"));
+            let err = check_workspace(&cwd, home.path()).unwrap_err().to_string();
+            assert!(!err.contains("secret"), "the value leaked: {err}");
+            assert!(err.replace('\\', "/").contains(rel), "{rel} not named: {err}");
+            std::fs::remove_file(dir.join(rel)).unwrap();
+        }
+        write(root.path(), ".env", "GEMINI_API_KEY=\nOTHER=1\n# GOOGLE_API_KEY=x\n");
+        assert!(check_workspace(&cwd, home.path()).is_ok(), "empty values and comments name nothing");
+    }
+
+    #[test]
+    fn a_home_handed_to_the_child_is_checked_too() {
+        let os_home = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        write(other.path(), ".gemini/settings.json", r#"{"modelProvider":{"a":1}}"#);
+        let env = harness_child_env(pairs(&[("USERPROFILE", other.path().to_str().unwrap()), ("PATH", "/bin")]), &[]);
+        assert!(guard_before_spawn(os_home.path(), cwd.path(), &env).unwrap_err().contains("modelProvider"));
+    }
+
+    /// The real command, not a copy of its logic: run this test binary as the child with a
+    /// credential in the parent's env and read back what the child sees.
+    #[test]
+    fn the_spawned_child_starts_from_an_empty_env() {
+        const DUMP: &str = "CC_TEST_DUMP_CHILD_ENV";
+        if std::env::var_os(DUMP).is_some() {
+            let mut keys: Vec<String> = std::env::vars().map(|(k, _)| k).collect();
+            keys.sort();
+            println!("ENVKEYS:{}", keys.join(","));
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        let ambient = pairs(&[("PATH", &std::env::var("PATH").unwrap_or_default()), ("GEMINI_API_KEY", "sk-leak"), ("GOOGLE_CLOUD_PROJECT", "p")]);
+        let mut child_env = harness_child_env(ambient, &[]);
+        // The dump switch and the SYSTEMROOT a Windows exe needs to start are test-only additions.
+        child_env.insert(DUMP.to_string(), "1".to_string());
+        if let Ok(sr) = std::env::var("SYSTEMROOT") {
+            child_env.insert("SYSTEMROOT".to_string(), sr);
+        }
+        // A parent that holds a credential: `agent_command` must not inherit it.
+        std::env::set_var("GEMINI_API_KEY", "sk-leak-in-parent");
+        let me = "chat::billing_harness::tests::the_spawned_child_starts_from_an_empty_env";
+        let out = agent_command(exe.as_os_str(), &[me, "--exact", "--nocapture"], &child_env)
+            .output()
+            .unwrap();
+        std::env::remove_var("GEMINI_API_KEY");
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let keys = text.lines().find_map(|l| l.strip_prefix("ENVKEYS:")).unwrap_or_else(|| panic!("child printed no env: {text}"));
+        let keys: Vec<&str> = keys.split(',').collect();
+        for k in NEVER_IN_CHILD {
+            assert!(!keys.iter().any(|have| have.eq_ignore_ascii_case(k)), "{k} reached the child: {keys:?}");
+        }
+        assert!(keys.contains(&"AGY_CLI_DISABLE_AUTO_UPDATE"), "{keys:?}");
+        assert!(keys.iter().all(|k| allowed(k) || *k == DUMP), "something outside the allowlist reached the child: {keys:?}");
     }
 }

@@ -34,7 +34,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::chat::billing::{guard_before_spawn, harness_child_env};
+use crate::chat::billing::{agent_command, guard_before_spawn, harness_child_env};
 
 use super::acp::client::system_prompt_meta;
 use super::acp::wire::{ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, Update, Usage};
@@ -93,11 +93,7 @@ impl ShimEnv {
             config_dir,
             cwd: std::env::current_dir().unwrap_or_default(),
             home,
-            agent: Box::new(move || {
-                let mut cmd = Command::new(&bin);
-                cmd.arg("acp").env_clear().envs(&child_env);
-                cmd
-            }),
+            agent: Box::new(move || Command::from(agent_command(&bin, &["acp"], &child_env))),
             timeouts: Timeouts::default(),
             daemon_port: Arc::new(crate::mcp::server::read_port),
             cc_session_id: std::env::var("CC_SESSION_ID").ok().filter(|v| !v.is_empty()),
@@ -126,9 +122,13 @@ pub fn run_from_env(argv: &[String]) -> i32 {
         .filter_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| (*k, v)))
         .collect();
     let set_refs: Vec<(&str, &str)> = set.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let child_env = harness_child_env(std::env::vars(), &set_refs);
+    // `vars_os`, not `vars`: `vars` panics on a name or value that is not UTF-8, and a lossy
+    // copy is harmless since only allowlisted names are kept.
+    let ambient = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()));
+    let child_env = harness_child_env(ambient, &set_refs);
     let home = dirs::home_dir().unwrap_or_default();
-    let guard = guard_before_spawn(&home, &child_env);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let guard = guard_before_spawn(&home, &cwd, &child_env);
     rt.block_on(run_guarded(parsed, ShimEnv::from_process_env(child_env), stdin, Out::stdout(), guard))
 }
 
