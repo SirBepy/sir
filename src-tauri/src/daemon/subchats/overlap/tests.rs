@@ -172,7 +172,7 @@ fn a_hit_adds_overlaps_and_a_note_and_no_hit_leaves_the_body_byte_identical() {
     let before = body.to_string();
     attach(&mut body, &[]);
     assert_eq!(body.to_string(), before);
-    let hit = Hit { id: "i".into(), name: "plan-card-r2".into(), state: "working", files: vec!["a/b.ts".into()] };
+    let hit = Hit { id: "i".into(), name: "plan-card-r2".into(), state: "working", files: vec!["a/b.ts".into()], from: "brief" };
     attach(&mut body, &[hit]);
     assert_eq!(body["ok"], true, "a hit never turns ok false");
     assert_eq!(body["overlaps"][0], json!({"sub": "plan-card-r2", "state": "working", "from": "brief", "files": ["a/b.ts"]}));
@@ -182,8 +182,100 @@ fn a_hit_adds_overlaps_and_a_note_and_no_hit_leaves_the_body_byte_identical() {
 #[test]
 fn the_first_message_block_lands_only_on_a_hit() {
     assert_eq!(sub_block(&[]), None);
-    let hit = Hit { id: "i".into(), name: "header".into(), state: "queued", files: (0..8).map(|n| format!("f{n}.ts")).collect() };
+    let hit = Hit { id: "i".into(), name: "header".into(), state: "queued", files: (0..8).map(|n| format!("f{n}.ts")).collect(), from: "brief" };
     let block = sub_block(&[hit]).unwrap();
     assert!(block.contains("\"header\" (queued): f0.ts, f1.ts, f2.ts, f3.ts, f4.ts, f5.ts, and 2 more"), "{block}");
     assert!(block.contains("siblings with action wait") && block.contains("agree with it who builds the piece"), "{block}");
+}
+
+/// A repo on `master` with a branch `feat` that committed `src/a.ts`, edited `base.txt`
+/// without committing, and left `src/new.ts` untracked.
+fn branch_repo() -> (tempfile::TempDir, std::path::PathBuf) {
+    use crate::daemon::subchats::git::test_repo::{git, init};
+    let (dir, root) = init();
+    git(&root, &["branch", "-M", "master"]);
+    git(&root, &["checkout", "-q", "-b", "feat"]);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/a.ts"), "a\n").unwrap();
+    git(&root, &["add", "src/a.ts"]);
+    git(&root, &["commit", "-q", "-m", "a"]);
+    std::fs::write(root.join("base.txt"), "changed\n").unwrap();
+    std::fs::write(root.join("src/new.ts"), "n\n").unwrap();
+    (dir, root)
+}
+
+fn with_tree(id: &str, root: &std::path::Path, target: &str) {
+    let mut b = brief_of(id).unwrap();
+    b.worktree_at = Some(
+        serde_json::from_value(serde_json::json!({"cwd": root.to_string_lossy(), "path": root.to_string_lossy(), "branch": "feat", "target": target})).unwrap(),
+    );
+    crate::sessions::chat_config::set_subchat(id, Some(b));
+}
+
+#[test]
+fn branch_changes_lists_committed_dirty_and_untracked_files_and_a_git_error_gives_none() {
+    let (_dir, root) = branch_repo();
+    let got = branch_changes(&root.to_string_lossy(), "master").unwrap();
+    assert_eq!(got, vec!["base.txt", "src/a.ts", "src/new.ts"]);
+    assert!(branch_changes(&root.to_string_lossy(), "no-such-branch").is_none(), "a bad target is a git error");
+    let plain = tempfile::tempdir().unwrap();
+    assert!(branch_changes(&plain.path().to_string_lossy(), "master").is_none(), "no repo is a git error");
+}
+
+#[tokio::test]
+async fn a_writer_that_drifted_onto_the_new_subs_files_is_found_from_its_branch() {
+    let _data = TempDataDir::new();
+    let st = state();
+    main_chat(&st, "C:/work/repo");
+    let (_dir, root) = branch_repo();
+    // Its brief names other files; its branch changed src/a.ts and src/new.ts.
+    sub(&st, "ov-main", "ov-drift", "drifter", true, &["docs/other.md"]);
+    with_tree("ov-drift", &root, "master");
+    // Declared and changed both meet: one hit, from the brief, branch file added.
+    sub(&st, "ov-main", "ov-both", "both", true, &["src/new.ts"]);
+    with_tree("ov-both", &root, "master");
+    let brief = new_brief(true, &["src/a.ts", "src/new.ts", "src/untouched.ts"]);
+    assert!(find_for(&st, "ov-main", &brief, None, None).iter().all(|h| h.name != "drifter"), "the declared check alone cannot see it");
+
+    let hits = find_all_for(&st, "ov-main", &brief, None, None).await;
+    let drift = hits.iter().find(|h| h.name == "drifter").unwrap();
+    assert_eq!(drift.from, "branch");
+    assert_eq!(drift.files, vec!["src/a.ts", "src/new.ts"]);
+    let both = hits.iter().find(|h| h.name == "both").unwrap();
+    assert_eq!(both.from, "brief");
+    assert_eq!(both.files, vec!["src/new.ts", "src/a.ts"]);
+    assert_eq!(hits.len(), 2);
+}
+
+#[tokio::test]
+async fn a_git_error_or_a_missing_tree_adds_no_branch_hit_and_the_declared_hits_stay() {
+    let _data = TempDataDir::new();
+    let st = state();
+    main_chat(&st, "C:/work/repo");
+    let plain = tempfile::tempdir().unwrap();
+    sub(&st, "ov-main", "ov-nogit", "nogit", true, &["docs/other.md"]);
+    with_tree("ov-nogit", plain.path(), "master");
+    sub(&st, "ov-main", "ov-gone", "gone", true, &["docs/other.md"]);
+    with_tree("ov-gone", std::path::Path::new("C:/no/such/tree"), "master");
+    sub(&st, "ov-main", "ov-decl", "declared", true, &["src/a.ts"]);
+    with_tree("ov-decl", plain.path(), "master");
+    let hits = find_all_for(&st, "ov-main", &new_brief(true, &["src/a.ts"]), None, None).await;
+    assert_eq!(names(&hits), vec!["declared"], "a git error never refuses or removes a declared hit");
+    assert_eq!(hits[0].from, "brief");
+}
+
+#[test]
+fn git_named_files_keep_spaces_and_stars_and_still_skip_noise() {
+    assert_eq!(branch_pat("docs/My Notes.md").unwrap().key.to_lowercase(), "docs/my notes.md");
+    let star = branch_pat("a/b/x*y.ts").unwrap();
+    assert!(!meets(&star, &pat("a/b/other.ts").unwrap()), "a star in a git name is not a glob");
+    assert!(branch_pat("src-tauri/Cargo.lock").is_none());
+    assert!(branch_pat("a\nb.ts").is_none());
+}
+
+#[test]
+fn a_branch_hit_reads_from_branch_in_the_result() {
+    let mut body = json!({"ok": true});
+    attach(&mut body, &[Hit { id: "i".into(), name: "n".into(), state: "working", files: vec!["a.ts".into()], from: "branch" }]);
+    assert_eq!(body["overlaps"][0]["from"], "branch");
 }

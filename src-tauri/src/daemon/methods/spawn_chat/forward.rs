@@ -105,8 +105,11 @@ const PROMPT_REQUIRED: &str = "prompt is required: it is the new chat's first me
 /// The other writers whose declared files meet this new sub's, with the block that
 /// tells the sub added to its first message. Warns only: the spawn goes on exactly as
 /// without it, and no hit changes nothing.
-fn note_overlaps(state: &DaemonState, plan: &mut Option<SubPlan>) -> Vec<overlap::Hit> {
-    let hits = plan.as_ref().map(|p| overlap::find(state, p)).unwrap_or_default();
+async fn note_overlaps(state: &DaemonState, plan: &mut Option<SubPlan>) -> Vec<overlap::Hit> {
+    let hits = match plan.as_ref() {
+        Some(p) => overlap::find(state, p).await,
+        None => Vec::new(),
+    };
     if let (Some(p), Some(block)) = (plan.as_mut(), overlap::sub_block(&hits)) {
         p.first_message = format!("{}\n\n{block}", p.first_message);
     }
@@ -126,7 +129,7 @@ async fn spawn_here(
     respawn: bool,
     mut plan: Option<SubPlan>,
 ) -> Value {
-    let overlaps = note_overlaps(state, &mut plan);
+    let overlaps = note_overlaps(state, &mut plan).await;
     let queued_behind = plan.as_ref().and_then(|p| p.hold.as_ref()).map(|h| h.names_display());
     let mut routed = None;
     let spawned = spawn_chat_routed(state, caller_session_id, cwd, prompt, model, effort, name, respawn, plan, &mut routed).await;
@@ -524,8 +527,8 @@ mod tests {
 
     /// A running writer that names the same files warns the new sub and the result; a
     /// writer on other files changes nothing (the first message stays what it was).
-    #[test]
-    fn a_new_writer_meeting_a_running_writers_files_is_warned_and_otherwise_untouched() {
+    #[tokio::test]
+    async fn a_new_writer_meeting_a_running_writers_files_is_warned_and_otherwise_untouched() {
         let _data = crate::daemon::subchats::TempDataDir::new();
         let state = test_state();
         caller_in(&state, "ov-main", std::path::Path::new("."));
@@ -540,11 +543,11 @@ mod tests {
 
         let mut apart = writer_plan(&state, &["src/other/area.ts"]);
         let plain = apart.as_ref().unwrap().first_message.clone();
-        assert!(note_overlaps(&state, &mut apart).is_empty());
+        assert!(note_overlaps(&state, &mut apart).await.is_empty());
         assert_eq!(apart.unwrap().first_message, plain, "no hit leaves the first message alone");
 
         let mut near = writer_plan(&state, &["src/views/chat-dashboard/features-model.ts"]);
-        let hits = note_overlaps(&state, &mut near);
+        let hits = note_overlaps(&state, &mut near).await;
         assert_eq!(hits.len(), 1);
         let msg = near.unwrap().first_message;
         assert!(msg.contains("\"plan-card-r2\"") && msg.contains("features-model.ts") && msg.contains("siblings with action wait"), "{msg}");
