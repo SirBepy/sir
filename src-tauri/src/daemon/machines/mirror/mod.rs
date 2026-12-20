@@ -434,7 +434,8 @@ fn scrub_reason(why: &str) -> String {
         out.push_str(&rest[..i + "token=".len()]);
         out.push_str("<hidden>");
         let tail = &rest[i + "token=".len()..];
-        rest = tail.find(|c: char| !(c.is_ascii_alphanumeric() || "-_.~%".contains(c))).map_or("", |n| &tail[n..]);
+        // Up to the URL's own delimiters, so a token with `+`, `/` or `=` is cut whole.
+        rest = tail.find(|c: char| c.is_whitespace() || "&\"'<>)#".contains(c)).map_or("", |n| &tail[n..]);
     }
     out.push_str(rest);
     out.chars().take(240).collect()
@@ -452,6 +453,8 @@ mod tests {
         let why = m.link_down_reason("mach-b").unwrap();
         assert!(!why.contains("abc123"), "{why}");
         assert!(why.contains("token=<hidden>&x=1 failed"), "{why}");
+        m.note_link_down("mach-b", "dial https://h/s?token=ab+cd/ef==&y=2 failed");
+        assert_eq!(m.link_down_reason("mach-b").unwrap(), "dial https://h/s?token=<hidden>&y=2 failed");
         m.note_link_down("mach-b", &"x".repeat(1000));
         assert_eq!(m.link_down_reason("mach-b").unwrap().chars().count(), 240);
     }
