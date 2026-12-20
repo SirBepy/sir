@@ -212,6 +212,8 @@ The app needs a Chromium-based browser (Google Chrome, Chromium, or Brave) insta
 
 **API token broker:** chats call Shortcut, Linear, Trello, Figma, Clockify and Hubstaff through the daemon (`api_read`, `api_write`), which adds your token and masks its exact value (in the common encodings) from results, so a chat has no reason to read a token file; tokens go in Windows DPAPI or the macOS Keychain (Hubstaff is Windows only), `~/.claude/.env` stays a fallback until retired, and it does not defend against code running as your own user. The limits are in [docs/architecture/api-broker.md](docs/architecture/api-broker.md).
 
+**Providers (experimental):** besides Claude, a chat can run on Google's Gemini through Antigravity's `agy`. It needs `agy` installed and signed in on the same PC, and a Google plan that includes it; then Settings, Accounts shows a Google section with one **Add Google account** button (desktop only, one Google account per machine). It uses your plan only, never a paid API key, and the app refuses to start it if a key for a paid route is set. Not there yet: Gemini sub-chats, main chats and gates, your hook rules (a Gemini chat can run `git commit`), brain notes, usage or quota numbers, skills in the slash list, images, steering a running turn and changing the model mid-chat. The checked results and the full gap list are in [docs/architecture/harness-adapter.md](docs/architecture/harness-adapter.md).
+
 <details>
 <summary><b>🌳 Subchats</b></summary>
 

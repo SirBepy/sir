@@ -13,6 +13,7 @@
 // not a commit: group related changes into one card and list them in `details`
 // (one plain sentence each), which is what opens when the card is clicked.
 
+import googleAccount from "./img/0.2.176/google-account.png";
 import draftClosed from "./img/0.2.175/draft-closed.png";
 import planOneList from "./img/0.2.174/plan-one-list.png";
 import sendAfterCheck from "./img/0.2.174/send-after-check.png";
@@ -141,6 +142,37 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.176",
+    date: "2026-12-20",
+    items: [
+      {
+        icon: "ph-google-logo",
+        title: "Chat with Gemini",
+        caption: "Add your Google account and talk to Gemini like any other chat. Experimental.",
+        image: googleAccount,
+        alt: "Settings, Accounts, showing a Google account signed in through agy with its models",
+        details: [
+          "Settings, Accounts has a Google section once Antigravity (agy) is installed and signed in; one click adds your Google account.",
+          "A Gemini chat reads and edits files, runs commands and asks questions, and each of those asks you first, like a Claude chat.",
+          "The model and effort pickers list only what your Google plan offers.",
+          "The context meter measures a Gemini chat against its own window, not a Claude one.",
+          "A Gemini chat runs on your Google plan only and never on a paid key.",
+        ],
+      },
+      {
+        icon: "ph-warning",
+        title: "Gemini: not there yet",
+        caption: "Gemini chats are a first version, so some things are still missing.",
+        details: [
+          "Gemini chats cannot start sub-chats, and cannot be a main chat or a gate.",
+          "Your hook rules do not apply to a Gemini chat, so it can run a git commit on its own.",
+          "No usage numbers, no images, no skills in the slash list and no changing the model in the middle of a chat.",
+          "Only one Google account per PC, and it is added on the desktop, not the phone.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.175",
     date: "2026-12-18",

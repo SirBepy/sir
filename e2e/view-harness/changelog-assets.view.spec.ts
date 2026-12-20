@@ -2441,6 +2441,43 @@ const V171 = "0.2.171";
     await alone(page, ["#session-pane .cdash-left .cdash-feed"]);
     await shoot(page, feed, V175, "draft-closed", 16);
   });
+
+  // ---- 0.2.176 ---------------------------------------------------------------------------------
+  const V176 = "0.2.176";
+
+  test("0.2.176 a Google account in Settings, Accounts", async ({ page }) => {
+    const sub = {
+      id: "acct-sub", label: "Personal", colour: "#8b5cf6", icon: "user", config_dir: "", chrome_profile_dir: "",
+      email: "joe@example.com", org_uuid: "org-1", subscription_tier: "claude_max", created_at: "2026-01-01T00:00:00Z",
+      fleet_eligible: false, kind: "subscription",
+    };
+    const google = {
+      id: "acct-google", label: "Google", colour: "#4285f4", icon: "user", config_dir: "", chrome_profile_dir: "",
+      email: "", org_uuid: "", subscription_tier: "", created_at: "2026-12-19T00:00:00Z", fleet_eligible: false, kind: "harness",
+      harness: {
+        provider: "google",
+        models: ["gemini-4-neon", "gemini-4-carbon", "gemini-4-helium", "gemini-4-hydrogen"].map((id) => ({ id, label: id, efforts: ["low", "medium", "high", "xhigh"] })),
+        default_model: "gemini-4-neon",
+      },
+    };
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "settings-accounts",
+      invoke: {
+        list_accounts: [sub, google],
+        get_settings: { theme: "void", default_account_id: "acct-sub" },
+        get_auth_state_map: {}, get_terminal_identity: null, list_api_keys: [], get_api_credit_status: {},
+        list_provider_usage: {}, get_usage_map: {}, list_auto_accept: [], list_subchats_on: [],
+        get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
+        harness_agy_installed: true,
+      },
+    });
+    const section = page.locator('.acm-prov[data-company="google"]');
+    await section.waitFor();
+    await section.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    await shoot(page, section, V176, "google-account", 40);
+  });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
