@@ -1,3 +1,4 @@
+// Reviewed 2026-12-20 (0.2.176 entry gained the Feed draft tabs card): its capture test was added and run alone (-g 0.2.176).
 // Reviewed 2026-12-18 (0.2.174 entry): its capture tests were added and run alone (-g 0.2.174).
 // Reviewed 2026-12-14 (the 0.2.171 entry is regrouped into themed cards with detail lists and the What's new view got a version list instead of chips): capture-only, its pictures are unchanged and its one What's new click case predates 0.2.163, so not run.
 // Reviewed 2026-12-10 (the question card's Next arrow, footer Next and fullscreen Next work on an unanswered question; only the last position stops them): what this spec asserts is unchanged, and it passes.
@@ -2477,6 +2478,50 @@ const V171 = "0.2.171";
     await section.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
     await shoot(page, section, V176, "google-account", 40);
+  });
+
+  test("0.2.176 a Feed draft and its note are one card with Draft and Note tabs", async ({ page }) => {
+    const sess = sessionInstance();
+    const draft = {
+      id: "t1", topic: "Reply to Tena", brief: "", receipts: [], state: "needs-you", origin_session_id: sess.session_id, origin_label: "",
+      created_at: "", updated_at: "2026-12-18T09:00:00Z", seen_by_origin: true, turn: 4,
+      variants: [{
+        recipient: "Tena Golem", handle_n: 1, current: 1, person: null, platform: "Slack", sent: false, target: null, person_name: "Tena Golem",
+        versions: [{ n: 1, body: "Hi Tena, thanks for the nudge. The Revenue and Funnel design is in review and I will post the link in the thread today.", author: "ai", note: "First wording", created_at: "" }],
+      }],
+    };
+    const text = "Draft for Tena is ready: it answers her question about the Revenue and Funnel design nudge.";
+    const history = [
+      { type: "user_message", content: [{ type: "text", text: "answer tena about the nudge" }], timestamp: 0 },
+      { type: "tool_use", tool_name: "mcp__cc_conductor__send_message", input: { kind: "answer", verdict: "Draft ready", text }, id: "s1", timestamp: 0, parent_tool_use_id: null },
+      { type: "tool_result", tool_use_id: "s1", output: { type: "text", text: JSON.stringify({ ok: true, message: 1, turn: 4 }) }, is_error: false, timestamp: 0 },
+      { type: "tool_use", tool_name: "mcp__cc_conductor__write_draft", input: { action: "add", topic: "Reply to Tena", recipient: "Tena Golem", body: "Hi Tena" }, id: "w1", timestamp: 0, parent_tool_use_id: null },
+      { type: "tool_result", tool_use_id: "w1", output: { type: "text", text: JSON.stringify({ ok: true, draft }) }, is_error: false, timestamp: 0 },
+      { type: "tool_use", tool_name: "mcp__cc_conductor__report_turn_status", input: { status: "done" }, id: "st1", timestamp: 0, parent_tool_use_id: null },
+      { type: "tool_result", tool_use_id: "st1", output: { type: "text", text: JSON.stringify({ ok: true }) }, is_error: false, timestamp: 0 },
+    ];
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, {
+      view: "sessions", chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [sess], get_active_sessions: [sess],
+        load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
+        ask_list_threads: [], list_previews: [], list_message_drafts: { drafts: [draft] },
+      },
+    });
+    await installFeedMarks(page);
+    await page.locator(`#sessions-list li[data-session-id="${sess.session_id}"]`).click();
+    const feed = page.locator("#session-pane .cdash-left .cdash-feed");
+    const card = feed.locator(".fd-row[data-kind='draft']");
+    await card.waitFor();
+    await card.locator(".fd-dr-text").first().click();
+    await expect(card.locator(".fd-ctabs .fd-tab")).toHaveText(["Draft", "Note"]);
+    await page.waitForTimeout(700);
+    await page.addStyleTag({ content: ".fd-tray { display: none !important; }" });
+    await alone(page, ["#session-pane .cdash-left .cdash-feed"]);
+    await shoot(page, feed, V176, "draft-note-tabs", 16);
   });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.

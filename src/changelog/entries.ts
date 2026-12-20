@@ -14,6 +14,7 @@
 // (one plain sentence each), which is what opens when the card is clicked.
 
 import googleAccount from "./img/0.2.176/google-account.png";
+import draftNoteTabs from "./img/0.2.176/draft-note-tabs.png";
 import draftClosed from "./img/0.2.175/draft-closed.png";
 import planOneList from "./img/0.2.174/plan-one-list.png";
 import sendAfterCheck from "./img/0.2.174/send-after-check.png";
@@ -158,6 +159,18 @@ export const ENTRIES: ChangelogEntry[] = [
           "The model and effort pickers list only what your Google plan offers.",
           "The context meter measures a Gemini chat against its own window, not a Claude one.",
           "A Gemini chat runs on your Google plan only and never on a paid key.",
+        ],
+      },
+      {
+        icon: "ph-note-pencil",
+        title: "A draft and its note, one card",
+        caption: "A draft and the note Claude sent with it are now one Feed card with a Draft and a Note tab.",
+        image: draftNoteTabs,
+        alt: "An open Feed draft card with a Draft tab and a Note tab, the Note tab marked unread",
+        details: [
+          "Open the card to see the Draft and Note tabs; a closed card is the plain draft.",
+          "A small dot on Note means you have not read it yet.",
+          "Draft keeps Send, Check, Copy and editing; Note shows only Claude's words.",
         ],
       },
       {
