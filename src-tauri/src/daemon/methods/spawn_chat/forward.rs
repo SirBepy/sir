@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 use super::spawn_chat_routed;
-use crate::daemon::subchats::sibling_spawn;
+use crate::daemon::subchats::{overlap, sibling_spawn};
 use crate::daemon::subchats::spawn::SubPlan;
 use crate::daemon::subchats::SubchatArgs;
 
@@ -102,6 +102,17 @@ pub(crate) async fn spawn_chat_for_peer(
 /// brief fields instead; every other spawn still has to carry one.
 const PROMPT_REQUIRED: &str = "prompt is required: it is the new chat's first message. Only a chat with Use subchats on may leave it out, by filling in task, goal, done_when and writes instead.";
 
+/// The other writers whose declared files meet this new sub's, with the block that
+/// tells the sub added to its first message. Warns only: the spawn goes on exactly as
+/// without it, and no hit changes nothing.
+fn note_overlaps(state: &DaemonState, plan: &mut Option<SubPlan>) -> Vec<overlap::Hit> {
+    let hits = plan.as_ref().map(|p| overlap::find(state, p)).unwrap_or_default();
+    if let (Some(p), Some(block)) = (plan.as_mut(), overlap::sub_block(&hits)) {
+        p.first_message = format!("{}\n\n{block}", p.first_message);
+    }
+    hits
+}
+
 /// A local spawn for `caller_session_id` and the body its tool call answers with.
 #[allow(clippy::too_many_arguments)]
 async fn spawn_here(
@@ -113,8 +124,9 @@ async fn spawn_here(
     effort: Option<&str>,
     name: Option<&str>,
     respawn: bool,
-    plan: Option<SubPlan>,
+    mut plan: Option<SubPlan>,
 ) -> Value {
+    let overlaps = note_overlaps(state, &mut plan);
     let queued_behind = plan.as_ref().and_then(|p| p.hold.as_ref()).map(|h| h.names_display());
     let mut routed = None;
     let spawned = spawn_chat_routed(state, caller_session_id, cwd, prompt, model, effort, name, respawn, plan, &mut routed).await;
@@ -145,6 +157,9 @@ async fn spawn_here(
     };
     if let Some(applied) = routed.filter(|_| body["ok"] == true) {
         applied.attach(&mut body);
+    }
+    if body["ok"] == true {
+        overlap::attach(&mut body, &overlaps);
     }
     body
 }
@@ -492,6 +507,51 @@ mod tests {
         let r = spawn_as(&state, "unasked-sub", &dir, &full_brief(), false, Some("Anywhere"), Some("n"), "go").await;
         assert!(r["error"].as_str().unwrap().contains("only a sibling sub on this machine"), "{r:?}");
         assert_eq!(state.registry.list().len(), 2, "no row was made");
+    }
+
+    fn writer_plan(state: &Arc<DaemonState>, files: &[&str]) -> Option<SubPlan> {
+        let cfg = crate::sessions::chat_config::ChatConfig { subchats_on: true, ..Default::default() };
+        let args = SubchatArgs {
+            task: Some("t".into()),
+            goal: Some("g".into()),
+            done_when: Some("d".into()),
+            writes: Some(true),
+            files: Some(files.iter().map(|f| f.to_string()).collect()),
+            ..Default::default()
+        };
+        crate::daemon::subchats::spawn::plan(state, "ov-main", &cfg, ".", None, None, None, Some("newcomer"), &args, &[]).unwrap()
+    }
+
+    /// A running writer that names the same files warns the new sub and the result; a
+    /// writer on other files changes nothing (the first message stays what it was).
+    #[test]
+    fn a_new_writer_meeting_a_running_writers_files_is_warned_and_otherwise_untouched() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = test_state();
+        caller_in(&state, "ov-main", std::path::Path::new("."));
+        state.registry.upsert_interactive("ov-run", std::path::Path::new("."), "proj-x", "2026-12-20T00:00:00Z");
+        state.registry.set_name("ov-run", "plan-card-r2".to_string());
+        state.registry.set_subchat_of("ov-run", Some("ov-main".into()));
+        crate::daemon::subchats::store_sub_brief("ov-run", "ov-main");
+        let mut b = crate::sessions::chat_config::get("ov-run").unwrap().subchat.unwrap();
+        b.writes = true;
+        b.files = vec!["src/views/chat-dashboard/features-model.ts".into()];
+        crate::sessions::chat_config::set_subchat("ov-run", Some(b));
+
+        let mut apart = writer_plan(&state, &["src/other/area.ts"]);
+        let plain = apart.as_ref().unwrap().first_message.clone();
+        assert!(note_overlaps(&state, &mut apart).is_empty());
+        assert_eq!(apart.unwrap().first_message, plain, "no hit leaves the first message alone");
+
+        let mut near = writer_plan(&state, &["src/views/chat-dashboard/features-model.ts"]);
+        let hits = note_overlaps(&state, &mut near);
+        assert_eq!(hits.len(), 1);
+        let msg = near.unwrap().first_message;
+        assert!(msg.contains("\"plan-card-r2\"") && msg.contains("features-model.ts") && msg.contains("siblings with action wait"), "{msg}");
+        let mut body = json!({"ok": true, "session_id": "x"});
+        overlap::attach(&mut body, &hits);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["overlaps"][0]["sub"], "plan-card-r2");
     }
 
     fn gate_only() -> SubchatArgs {
