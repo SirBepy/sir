@@ -792,6 +792,67 @@ mod tests {
         rpc.assert_async().await;
     }
 
+    /// An idle machine whose link connected but whose snapshot never arrived (no mirror rows
+    /// at all) is online, and a spawn aimed at it reaches the peer's own `spawn_chat`.
+    #[tokio::test]
+    async fn a_spawn_reaches_a_machine_that_only_connected_and_sent_no_snapshot() {
+        let (state, mut server) = forwarding_fixture().await;
+        state.mirror.remove("peer-id");
+        assert!(!state.mirror.is_online("peer-id"), "no entry, so offline until the link or a probe says otherwise");
+        state.mirror.mark_reachable("peer-id", "Mac Mini");
+        let rpc = server
+            .mock("POST", "/api/rpc")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(json!({"ok": true, "session_id": "peer-sess"}).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        let result =
+            spawn_chat_or_forward(&state, "sess-fwd", ".", "carry on", None, None, None, false, Some("Mac Mini"), &Default::default()).await;
+        assert_eq!(result["ok"], true, "{result:?}");
+        rpc.assert_async().await;
+    }
+
+    /// A machine that holds a stream open to this one is running, so a refusal says this
+    /// machine cannot reach it, with the link's own reason, instead of that it is off. One
+    /// that holds none keeps the plain "is offline".
+    #[tokio::test]
+    async fn a_refusal_names_a_running_machine_this_one_cannot_dial() {
+        let state = test_state();
+        state.init_machines(tempfile::tempdir().unwrap().path().to_path_buf());
+        state.machines.get().unwrap().ensure_self();
+        for (id, label) in [("mac-id", "Mac Mini"), ("pi-id", "Pi")] {
+            state.machines.get().unwrap().upsert_peer(PeerMachine {
+                machine_id: id.into(),
+                label: label.into(),
+                os: "macos".into(),
+                iroh_id: None,
+                direct_url: None,
+                token: "tok".into(),
+                reverse_device_id: None,
+                added_at: 0,
+                icon: None,
+            });
+        }
+        state.registry.upsert_interactive("sess-r", std::path::Path::new("."), "proj-x", "2026-12-20T00:00:00Z");
+        state.mirror.note_link_down("mac-id", "no answer within 30s");
+        state.mirror.inbound_opened("mac-id");
+        let go = |label: &'static str| {
+            let state = state.clone();
+            async move {
+                spawn_chat_or_forward(&state, "sess-r", ".", "carry on", None, None, None, false, Some(label), &Default::default()).await
+            }
+        };
+        let r = go("Mac Mini").await;
+        let err = r["error"].as_str().unwrap();
+        assert!(err.starts_with("Mac Mini is offline from this machine"), "{err}");
+        assert!(err.contains("its app is running") && err.contains("no answer within 30s"), "{err}");
+        assert_eq!(r["code"], json!(crate::daemon::machines::forward::ERR_MACHINE_OFFLINE));
+        let r = go("Pi").await;
+        assert_eq!(r["error"], "Pi is offline", "{r:?}");
+    }
+
     #[tokio::test]
     async fn a_forwarded_spawn_with_explicit_model_and_effort_sends_exactly_those() {
         let (state, mut server) = forwarding_fixture().await;

@@ -55,6 +55,15 @@ pub struct MirrorState {
     main_chats: Mutex<HashMap<String, Vec<String>>>,
     /// Persisted `machine_id -> hosted session ids`; see `ownership.rs`.
     ownership: Mutex<Ownership>,
+    /// Why this machine's own link to a peer is down, as that link last saw it
+    /// (a failed dial, a refused handshake, a dropped socket). Cleared when the
+    /// link connects; only ever shown to an agent, never acted on.
+    link_down: Mutex<HashMap<String, String>>,
+    /// How many `/api/global/stream` sockets each paired peer holds open TO this
+    /// daemon right now. A peer that dials us is running even when this daemon
+    /// cannot dial it back (a Mac behind a path only one side can open), which
+    /// `online` (our own outbound link) cannot say.
+    inbound: Mutex<HashMap<String, usize>>,
 }
 
 impl MirrorState {
@@ -65,6 +74,8 @@ impl MirrorState {
             hidden: Mutex::new(HashMap::new()),
             main_chats: Mutex::new(HashMap::new()),
             ownership: Mutex::new(Ownership::default()),
+            link_down: Mutex::new(HashMap::new()),
+            inbound: Mutex::new(HashMap::new()),
         }
     }
 
@@ -283,6 +294,59 @@ impl MirrorState {
         guard.get(machine_id).map(|p| p.online).unwrap_or(false)
     }
 
+    /// Marks a peer online because its link just connected or a health probe just
+    /// answered, which is the proof it runs: it needs no chat and no parsed
+    /// snapshot. A peer with no entry yet gets an empty one (`set_online` alone
+    /// does nothing for it, and a peer that has no chats, or whose first frame
+    /// this daemon cannot read, would otherwise never appear). Rows already
+    /// cached are kept, and recorded ownership is not touched: only a snapshot
+    /// says what a peer hosts. Returns whether the online flag changed.
+    pub fn mark_reachable(&self, machine_id: &str, label: &str) -> bool {
+        self.link_down.lock().unwrap_or_else(|e| e.into_inner()).remove(machine_id);
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.get_mut(machine_id) {
+            Some(peer) => !std::mem::replace(&mut peer.online, true),
+            None => {
+                guard.insert(
+                    machine_id.to_string(),
+                    MirroredPeer { label: label.to_string(), online: true, instances: Vec::new(), prompts: Vec::new() },
+                );
+                true
+            }
+        }
+    }
+
+    /// Records why this machine's link to `machine_id` is down (see `link_down`).
+    pub fn note_link_down(&self, machine_id: &str, why: &str) {
+        self.link_down.lock().unwrap_or_else(|e| e.into_inner()).insert(machine_id.to_string(), scrub_reason(why));
+    }
+
+    /// Why the link to `machine_id` is down, if it has failed since it last connected.
+    pub fn link_down_reason(&self, machine_id: &str) -> Option<String> {
+        self.link_down.lock().unwrap_or_else(|e| e.into_inner()).get(machine_id).cloned()
+    }
+
+    /// A paired peer opened a stream to this daemon.
+    pub fn inbound_opened(&self, machine_id: &str) {
+        *self.inbound.lock().unwrap_or_else(|e| e.into_inner()).entry(machine_id.to_string()).or_insert(0) += 1;
+    }
+
+    /// One of that peer's streams to this daemon ended.
+    pub fn inbound_closed(&self, machine_id: &str) {
+        let mut guard = self.inbound.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = guard.get_mut(machine_id) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                guard.remove(machine_id);
+            }
+        }
+    }
+
+    /// Whether the peer holds a stream open to this daemon right now.
+    pub fn has_inbound(&self, machine_id: &str) -> bool {
+        self.inbound.lock().unwrap_or_else(|e| e.into_inner()).contains_key(machine_id)
+    }
+
     /// Drops a peer entirely - called on unpair, so a removed peer's rows
     /// (and its prompt cache) vanish immediately instead of lingering
     /// "offline" forever. Also drops any pending-owner entry still naming
@@ -294,6 +358,7 @@ impl MirrorState {
         guard.remove(machine_id);
         drop(guard);
         self.hidden.lock().unwrap_or_else(|e| e.into_inner()).remove(machine_id);
+        self.link_down.lock().unwrap_or_else(|e| e.into_inner()).remove(machine_id);
         self.main_chats.lock().unwrap_or_else(|e| e.into_inner()).remove(machine_id);
         self.ownership.lock().unwrap_or_else(|e| e.into_inner()).forget(machine_id);
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
@@ -359,10 +424,37 @@ impl Default for MirrorState {
     fn default() -> Self { Self::new() }
 }
 
+/// A link failure's text goes to an agent (`list_peers`, a refusal), and a connect error can
+/// echo the dialled URL, whose query carries the peer's token: cut any `token=` value and
+/// bound the length.
+fn scrub_reason(why: &str) -> String {
+    let mut out = String::with_capacity(why.len().min(240));
+    let mut rest = why;
+    while let Some(i) = rest.find("token=") {
+        out.push_str(&rest[..i + "token=".len()]);
+        out.push_str("<hidden>");
+        let tail = &rest[i + "token=".len()..];
+        rest = tail.find(|c: char| !(c.is_ascii_alphanumeric() || "-_.~%".contains(c))).map_or("", |n| &tail[n..]);
+    }
+    out.push_str(rest);
+    out.chars().take(240).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::ownership::{ownership_path, OwnershipFile};
     use super::*;
+
+    #[test]
+    fn a_link_failure_reason_never_carries_the_peers_token() {
+        let m = MirrorState::new();
+        m.note_link_down("mach-b", "connect to ws://127.0.0.1:9/api/global/stream?token=abc123-XYZ&x=1 failed");
+        let why = m.link_down_reason("mach-b").unwrap();
+        assert!(!why.contains("abc123"), "{why}");
+        assert!(why.contains("token=<hidden>&x=1 failed"), "{why}");
+        m.note_link_down("mach-b", &"x".repeat(1000));
+        assert_eq!(m.link_down_reason("mach-b").unwrap().chars().count(), 240);
+    }
     use crate::sessions::kinds::InstanceKind;
 
     fn fixture(session_id: &str, machine: Option<MachineRef>) -> Instance {
@@ -577,6 +669,56 @@ mod tests {
         let rows = m.instances();
         assert_eq!(rows.len(), 1, "a peer's own mirrored copy of a third machine must not re-mirror");
         assert_eq!(rows[0].session_id, "s1");
+    }
+
+    /// A peer with no chat, or whose first snapshot was never read, has no entry:
+    /// `set_online` skips it, so only `mark_reachable` can make it show as online.
+    #[test]
+    fn mark_reachable_makes_a_peer_with_no_entry_online_and_keeps_cached_rows() {
+        let m = MirrorState::new();
+        m.set_online("mach-b", true);
+        assert!(!m.is_online("mach-b"), "set_online alone cannot create the entry");
+
+        assert!(m.mark_reachable("mach-b", "Mac Mini"), "a new entry is a change");
+        assert!(m.is_online("mach-b"));
+        assert!(m.instances().is_empty(), "an idle peer mirrors no rows");
+        assert!(!m.mark_reachable("mach-b", "Mac Mini"), "already online is no change");
+
+        m.set_instances("mach-c", "Studio", vec![fixture("s1", None)]);
+        m.set_online("mach-c", false);
+        assert!(m.mark_reachable("mach-c", "Studio"), "offline to online is a change");
+        assert!(m.is_online("mach-c"));
+        assert_eq!(m.instances().len(), 1, "the cached row stays");
+    }
+
+    /// Reachable means online, and a link that failed afterwards says so: the same entry
+    /// goes back offline and its reason is kept until the link connects again.
+    #[test]
+    fn a_gone_peer_reads_offline_with_a_reason_until_it_is_reachable_again() {
+        let m = MirrorState::new();
+        m.mark_reachable("mach-b", "Mac Mini");
+        m.note_link_down("mach-b", "no answer within 30s");
+        m.set_online("mach-b", false);
+        assert!(!m.is_online("mach-b"));
+        assert_eq!(m.link_down_reason("mach-b").as_deref(), Some("no answer within 30s"));
+
+        m.mark_reachable("mach-b", "Mac Mini");
+        assert!(m.is_online("mach-b"));
+        assert_eq!(m.link_down_reason("mach-b"), None, "a connected link has no failure to show");
+    }
+
+    #[test]
+    fn inbound_streams_are_counted_and_end_with_the_last_one() {
+        let m = MirrorState::new();
+        assert!(!m.has_inbound("mach-b"));
+        m.inbound_opened("mach-b");
+        m.inbound_opened("mach-b");
+        m.inbound_closed("mach-b");
+        assert!(m.has_inbound("mach-b"), "one stream is still open");
+        m.inbound_closed("mach-b");
+        assert!(!m.has_inbound("mach-b"));
+        m.inbound_closed("mach-b");
+        assert!(!m.has_inbound("mach-b"), "a stray close never goes negative");
     }
 
     #[test]

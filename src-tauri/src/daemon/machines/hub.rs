@@ -134,7 +134,9 @@ impl MachineHub {
                     let retire = RetireProbe { state: state.clone(), machine_id: peer.machine_id.clone() };
                     let outcome = Self::probe(&state, &peer).await;
                     if outcome.is_ok() {
-                        state.mirror.set_online(&peer.machine_id, true);
+                        // `mark_reachable`, not `set_online`: a peer that never delivered a
+                        // snapshot has no entry, and `set_online` skips it.
+                        state.mirror.mark_reachable(&peer.machine_id, &peer.label);
                         super::publish_instances_changed(&state);
                         state.hub.wake(&peer.machine_id);
                     }
@@ -267,6 +269,31 @@ mod tests {
         // Re-running must not spawn a second link for the same peer.
         MachineHub::sync_links(&state);
         assert_eq!(state.hub.links.lock().unwrap().len(), 1);
+    }
+
+    /// A peer that never delivered a snapshot has no mirror entry; a probe that gets its
+    /// health answer must still make it online (`set_online` skips a missing entry).
+    #[tokio::test]
+    async fn an_answered_probe_marks_a_peer_with_no_mirror_entry_online() {
+        let mut server = mockito::Server::new_async().await;
+        let health = server
+            .mock("GET", "/api/health")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body("{}")
+            .create_async()
+            .await;
+        let dir = tempdir().unwrap();
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        state.init_machines(dir.path().to_path_buf());
+        let mut peer = mk_peer("mach-b");
+        peer.direct_url = Some(server.url());
+        assert!(!state.mirror.is_online("mach-b"));
+
+        MachineHub::probe_offline_peer(&state, &peer).await.expect("the peer answered");
+
+        assert!(state.mirror.is_online("mach-b"));
+        health.assert_async().await;
     }
 
     #[tokio::test]

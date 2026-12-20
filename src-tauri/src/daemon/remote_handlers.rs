@@ -519,7 +519,7 @@ pub(super) async fn global_stream_ws(
 ) -> Response {
     // The upgraded socket runs outside auth_mw's TRANSPORT scope, so the
     // device kind is resolved here from the query token instead.
-    let (kind, _machine_id, device_id) = match super::remote_server::authenticate_token(&ctx, q.token).await {
+    let (kind, machine_id, device_id) = match super::remote_server::authenticate_token(&ctx, q.token).await {
         Ok(v) => v,
         Err(resp) => return resp,
     };
@@ -531,7 +531,31 @@ pub(super) async fn global_stream_ws(
         instances_delta: q.delta.as_deref() == Some("1"),
     };
     let state = ctx.state.clone();
-    super::remote_server::limited_ws(ws).on_upgrade(move |socket| pump_global_events(socket, state, keep_jarvis, opts))
+    super::remote_server::limited_ws(ws).on_upgrade(move |socket| async move {
+        // A paired machine's stream says it is running, whatever this machine can dial.
+        let _inbound = machine_id.filter(|_| matches!(kind, DeviceKind::Machine)).map(|id| InboundStream::open(&state, id));
+        pump_global_events(socket, state, keep_jarvis, opts).await
+    })
+}
+
+/// A paired machine's open global stream, counted in `MirrorState` until dropped (a
+/// panic or an aborted task included).
+struct InboundStream {
+    state: Arc<super::state::DaemonState>,
+    machine_id: String,
+}
+
+impl InboundStream {
+    fn open(state: &Arc<super::state::DaemonState>, machine_id: String) -> Self {
+        state.mirror.inbound_opened(&machine_id);
+        Self { state: state.clone(), machine_id }
+    }
+}
+
+impl Drop for InboundStream {
+    fn drop(&mut self) {
+        self.state.mirror.inbound_closed(&self.machine_id);
+    }
 }
 
 #[cfg(test)]

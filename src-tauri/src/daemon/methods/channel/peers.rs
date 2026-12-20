@@ -73,15 +73,26 @@ fn paired_machines(state: &Arc<DaemonState>) -> Option<Value> {
             .iter()
             .filter(|i| visible_for_peers(i) && i.machine.as_ref().is_some_and(|m| m.id == peer.machine_id))
             .count();
-        machines.push(json!({
+        let online = state.mirror.is_online(&peer.machine_id);
+        let mut row = json!({
             "label": peer.label,
             "machine_id": peer.machine_id,
             "os": peer.os,
             "this_machine": false,
-            "online": state.mirror.is_online(&peer.machine_id),
+            "online": online,
             "chats": chats,
             "they_can_drive_here": registry.can_drive(&peer.machine_id),
-        }));
+        });
+        // `online` is whether THIS machine can reach the peer. These two say why it is
+        // not and whether the peer's app is running anyway: a peer holding a stream open
+        // to this machine is up even when this machine cannot dial it back.
+        if !online {
+            row["connected_to_us"] = json!(state.mirror.has_inbound(&peer.machine_id));
+            if let Some(why) = state.mirror.link_down_reason(&peer.machine_id) {
+                row["offline_reason"] = json!(why);
+            }
+        }
+        machines.push(row);
     }
     Some(json!(machines))
 }
@@ -549,6 +560,46 @@ mod tests {
         assert_eq!((mac["online"].clone(), mac["chats"].clone(), mac["they_can_drive_here"].clone()), (json!(false), json!(1), json!(false)));
         let pi = machines.iter().find(|m| m["label"] == "Pi").unwrap();
         assert_eq!(pi["online"], false);
+    }
+
+    /// A peer whose link answered but delivered no snapshot (no chat, or one this daemon
+    /// cannot read) has no rows to hang `online` on: reaching it is enough.
+    #[test]
+    fn a_reachable_machine_with_no_snapshot_is_listed_online() {
+        let state = state_with_caller();
+        pair(&state, "mac-id", "Mac Mini");
+        state.mirror.mark_reachable("mac-id", "Mac Mini");
+        let v = list_peers(&state, "s1", None).unwrap();
+        let mac = v["machines"].as_array().unwrap().iter().find(|m| m["label"] == "Mac Mini").unwrap().clone();
+        assert_eq!((mac["online"].clone(), mac["chats"].clone()), (json!(true), json!(0)));
+        assert!(mac.get("offline_reason").is_none() && mac.get("connected_to_us").is_none(), "an online machine needs no excuse: {mac}");
+    }
+
+    /// The reported day: the Mac's app ran (it held a stream open to this PC) while this PC
+    /// could not dial it. `online` stays false, because the PC cannot drive it, but the row
+    /// says the app is up and why the PC cannot reach it; a gone machine says neither.
+    #[test]
+    fn an_offline_machine_says_whether_its_app_is_connected_to_us_and_why_we_cannot_reach_it() {
+        let state = state_with_caller();
+        pair(&state, "mac-id", "Mac Mini");
+        pair(&state, "pi-id", "Pi");
+        state.mirror.note_link_down("mac-id", "could not reach that machine over iroh: no answer within 30s");
+        state.mirror.inbound_opened("mac-id");
+
+        let v = list_peers(&state, "s1", None).unwrap();
+        let machines = v["machines"].as_array().unwrap();
+        let mac = machines.iter().find(|m| m["label"] == "Mac Mini").unwrap();
+        assert_eq!(mac["online"], false);
+        assert_eq!(mac["connected_to_us"], true);
+        assert!(mac["offline_reason"].as_str().unwrap().contains("no answer within 30s"), "{mac}");
+        let pi = machines.iter().find(|m| m["label"] == "Pi").unwrap();
+        assert_eq!((pi["online"].clone(), pi["connected_to_us"].clone()), (json!(false), json!(false)));
+        assert!(pi.get("offline_reason").is_none(), "{pi}");
+
+        state.mirror.inbound_closed("mac-id");
+        let v = list_peers(&state, "s1", None).unwrap();
+        let mac = v["machines"].as_array().unwrap().iter().find(|m| m["label"] == "Mac Mini").unwrap().clone();
+        assert_eq!(mac["connected_to_us"], false, "its stream ended with the app");
     }
 
     #[test]

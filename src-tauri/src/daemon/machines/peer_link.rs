@@ -56,7 +56,7 @@ async fn run_link(state: Arc<DaemonState>, peer: PeerMachine) {
             Ok(u) => u,
             Err(e) => {
                 log::debug!("peer_link: {machine_id} unreachable: {e}");
-                mark_offline(&state, &machine_id);
+                mark_offline(&state, &machine_id, &e.to_string());
                 backoff = pause(&wake, backoff).await;
                 continue;
             }
@@ -66,12 +66,19 @@ async fn run_link(state: Arc<DaemonState>, peer: PeerMachine) {
         match connected {
             Ok(Ok((stream, _resp))) => {
                 backoff = RECONNECT_MIN; // a clean connect resets the ladder
+                // A socket the peer's daemon accepted is the proof it runs. Presence
+                // does not wait for the first snapshot (which needs the fetches in
+                // `read_until_dead` first, and rows this daemon can parse) and does
+                // not need the peer to host any chat.
+                if state.mirror.mark_reachable(&machine_id, &peer.label) {
+                    publish_instances_changed(&state);
+                }
                 sync_profile(&state, &machine_id, &base_url).await;
                 // Whatever waited in the outbox for this machine goes now, and a gap in
                 // hearing from a sub it hosts ends.
                 crate::daemon::subchats::remote::watch::on_peer_connected(&state, &machine_id);
                 read_until_dead(&state, &peer, stream).await;
-                mark_offline(&state, &machine_id);
+                mark_offline(&state, &machine_id, "its link to this machine dropped");
                 backoff = pause(&wake, backoff).await;
             }
             Ok(Err(e)) if handshake_was_revoked(&e) => {
@@ -79,8 +86,12 @@ async fn run_link(state: Arc<DaemonState>, peer: PeerMachine) {
                 publish_instances_changed(&state);
                 tokio::time::sleep(REVOKED_BACKOFF).await;
             }
-            Ok(Err(_)) | Err(_) => {
-                mark_offline(&state, &machine_id);
+            Ok(Err(e)) => {
+                mark_offline(&state, &machine_id, &format!("the connection was refused: {e}"));
+                backoff = pause(&wake, backoff).await;
+            }
+            Err(_) => {
+                mark_offline(&state, &machine_id, &format!("no answer within {}s", CONNECT_TIMEOUT.as_secs()));
                 backoff = pause(&wake, backoff).await;
             }
         }
@@ -108,7 +119,8 @@ async fn pause(wake: &tokio::sync::Notify, backoff: Duration) -> Duration {
     }
 }
 
-fn mark_offline(state: &Arc<DaemonState>, machine_id: &str) {
+fn mark_offline(state: &Arc<DaemonState>, machine_id: &str, why: &str) {
+    state.mirror.note_link_down(machine_id, why);
     state.mirror.set_online(machine_id, false);
     publish_instances_changed(state);
 }
@@ -152,6 +164,11 @@ async fn read_until_dead(state: &Arc<DaemonState>, peer: &PeerMachine, mut strea
     // The three fetches above can take longer than the dead-link window on a cold dial
     // and nothing is read meanwhile, so the window starts here.
     let mut deadline = tokio::time::Instant::now() + FRAME_DEAD_AFTER;
+    // The connect already marked the peer online and going offline cleared its prompt
+    // cache, so a snapshot of rows identical to the cached ones reports no change; the
+    // first frame of every link checks for prompts anyway or a pending card would stay
+    // hidden after a reconnect until some row changed.
+    let mut first_frame = true;
     loop {
         tokio::select! {
             frame = stream.next() => {
@@ -186,7 +203,7 @@ async fn read_until_dead(state: &Arc<DaemonState>, peer: &PeerMachine, mut strea
                         if super::main_chats::is_change_frame(&txt) {
                             super::main_chats::fetch_peer(state, peer).await;
                         }
-                        if changed {
+                        if std::mem::take(&mut first_frame) || changed {
                             maybe_refresh_prompts_after_frame(state, peer).await;
                         }
                     }
@@ -930,6 +947,125 @@ mod tests {
 
         a_serve.kill();
         b_serve.kill();
+    }
+
+    fn peer_for(machine_id: &str, label: &str, port: u16, token: String) -> PeerMachine {
+        PeerMachine {
+            machine_id: machine_id.into(),
+            label: label.into(),
+            os: "test".into(),
+            iroh_id: None,
+            direct_url: Some(format!("http://127.0.0.1:{port}")),
+            token,
+            reverse_device_id: None,
+            added_at: 0,
+            icon: None,
+        }
+    }
+
+    /// The reported case: a paired machine whose app runs and which hosts NO chat. Over a
+    /// real loopback link it reads online with nothing mirrored, and the daemon it dials sees
+    /// it as connected; when its server goes away it reads offline with the link's reason and
+    /// its stream is no longer counted.
+    #[tokio::test]
+    async fn an_idle_peer_is_online_with_no_chats_and_a_gone_peer_is_offline_with_a_reason() {
+        use crate::daemon::device_registry::DeviceRegistry;
+        use crate::daemon::rpc::Router;
+        use crate::daemon::session::new_session_map;
+        use crate::daemon::settings_cache::SettingsCache;
+        use crate::types::Settings;
+        use tempfile::tempdir;
+
+        let (a_dir, b_dir) = (tempdir().unwrap(), tempdir().unwrap());
+        let a_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let b_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let (_a_stt, _a_port, a_serve) =
+            crate::daemon::remote_server::spawn_on(a_state.clone(), a_dir.path().to_path_buf(), Router::new(), 0);
+        let (_b_stt, b_port, b_serve) =
+            crate::daemon::remote_server::spawn_on(b_state.clone(), b_dir.path().to_path_buf(), Router::new(), 0);
+        let a_id = a_state.machines.get().unwrap().self_machine().unwrap().machine_id;
+        let b_id = b_state.machines.get().unwrap().self_machine().unwrap().machine_id;
+        assert!(b_state.registry.list().is_empty(), "B hosts no chat at all");
+
+        let (token_for_a, _) = DeviceRegistry::add_machine_device("A", &a_id, b_dir.path()).unwrap();
+        a_state.machines.get().unwrap().upsert_peer(peer_for(&b_id, "B", b_port, token_for_a));
+        crate::daemon::machines::MachineHub::sync_links(&a_state);
+
+        let wait = |what: &'static str, ok: Box<dyn Fn() -> bool>| async move {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+            while !ok() {
+                assert!(tokio::time::Instant::now() < deadline, "{what}: not met within 8s");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let (a, b, id, aid) = (a_state.clone(), b_state.clone(), b_id.clone(), a_id.clone());
+        wait("idle peer online", Box::new({
+            let (a, id) = (a.clone(), id.clone());
+            move || a.mirror.is_online(&id)
+        }))
+        .await;
+        assert!(a.mirror.instances().is_empty(), "nothing is mirrored from an idle peer");
+        assert_eq!(a.mirror.link_down_reason(&id), None);
+        wait("B sees A's stream", Box::new({
+            let (b, aid) = (b.clone(), aid.clone());
+            move || b.mirror.has_inbound(&aid)
+        }))
+        .await;
+
+        b_serve.kill();
+        wait("gone peer offline", Box::new({
+            let (a, id) = (a.clone(), id.clone());
+            move || !a.mirror.is_online(&id)
+        }))
+        .await;
+        assert!(a.mirror.link_down_reason(&id).is_some(), "a gone peer says why");
+        wait("its stream is no longer counted", Box::new(move || !b.mirror.has_inbound(&aid))).await;
+        a_serve.kill();
+    }
+
+    /// A daemon that accepts the socket and says nothing readable (here an `instances_changed`
+    /// whose row this version cannot parse) is still a running daemon: the link shows it online
+    /// at once, not never. Before presence moved to the connect, such a peer never got a mirror
+    /// entry and read offline for as long as it stayed up.
+    #[tokio::test]
+    async fn a_peer_that_accepts_the_socket_but_sends_nothing_readable_is_online() {
+        use crate::daemon::session::new_session_map;
+        use crate::daemon::settings_cache::SettingsCache;
+        use crate::types::Settings;
+        use futures_util::SinkExt;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((tcp, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    // Plain HTTP calls (health, rpc) fail the handshake and end here.
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(tcp).await else { return };
+                    let bad = serde_json::json!({
+                        "jsonrpc": "2.0", "method": "instances_changed",
+                        "params": {"instances": [{"not": "an instance"}]},
+                    });
+                    let _ = ws.send(Message::Text(bad.to_string())).await;
+                    std::future::pending::<()>().await;
+                });
+            }
+        });
+
+        let a_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let a_dir = tempfile::tempdir().unwrap();
+        a_state.init_machines(a_dir.path().to_path_buf());
+        a_state.machines.get().unwrap().ensure_self();
+        a_state.machines.get().unwrap().upsert_peer(peer_for("mach-quiet", "Quiet", port, "tok".into()));
+        crate::daemon::machines::MachineHub::sync_links(&a_state);
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        while !a_state.mirror.is_online("mach-quiet") {
+            assert!(tokio::time::Instant::now() < deadline, "a connected peer never showed online");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(a_state.mirror.instances().is_empty());
+        server.abort();
     }
 
     fn preview_frame(session_id: Option<&str>) -> String {

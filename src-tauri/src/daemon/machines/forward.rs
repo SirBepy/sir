@@ -362,6 +362,21 @@ pub(crate) async fn resolve_peer_client(
 /// when the probe fails, or has not answered within the few seconds a caller
 /// waits for it (`PROBE_WAIT` in hub.rs): the probe then finishes on its own
 /// and marks a peer that did answer online for the next call.
+/// What a refused caller reads. Always starts "<label> is offline". A peer that holds a
+/// stream open to this daemon is running, so the text says this machine cannot reach it
+/// rather than that its app is off: Joe's Mac with Sir open and no chat read as "offline"
+/// for a whole day while its own link to this PC was up (2026-12-20).
+fn offline_message(state: &DaemonState, peer: &super::PeerMachine, probe_why: &str) -> String {
+    if !state.mirror.has_inbound(&peer.machine_id) {
+        return format!("{} is offline", peer.label);
+    }
+    let why = state.mirror.link_down_reason(&peer.machine_id).unwrap_or_else(|| probe_why.to_string());
+    format!(
+        "{} is offline from this machine: its app is running (it is connected to this one), but this machine cannot open a connection to it ({why})",
+        peer.label
+    )
+}
+
 pub(crate) async fn require_online(state: &Arc<DaemonState>, peer: &super::PeerMachine) -> Result<(), RpcError> {
     if state.mirror.is_online(&peer.machine_id) {
         return Ok(());
@@ -370,7 +385,7 @@ pub(crate) async fn require_online(state: &Arc<DaemonState>, peer: &super::PeerM
         Ok(()) => Ok(()),
         Err(why) => {
             log::debug!("forward: {} marked offline and the probe failed: {why}", peer.machine_id);
-            Err(RpcError { code: ERR_MACHINE_OFFLINE, message: format!("{} is offline", peer.label), data: None })
+            Err(RpcError { code: ERR_MACHINE_OFFLINE, message: offline_message(state, peer, &why), data: None })
         }
     }
 }
@@ -1232,6 +1247,77 @@ Connection: close
             a_state.mirror.prompts().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect();
         assert!(ids.contains(&"mirrored-1".to_string()), "expected mirrored-1 among {ids:?}");
 
+        b_serve.kill();
+    }
+
+    /// A reconnect: this daemon already holds B's rows (online, identical, prompts cleared
+    /// when the old link dropped), so B's first snapshot reports no change. The pending
+    /// card must still come back with the link, not wait for some row to change.
+    #[tokio::test]
+    async fn a_pending_prompt_returns_after_a_reconnect_whose_rows_are_unchanged() {
+        use crate::daemon::methods::register_responders;
+        use crate::sessions::kinds::InstanceKind;
+        use crate::sessions::registry::RegisterInput;
+
+        let b_dir = tempdir().unwrap();
+        let b_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let settings = std::sync::Mutex::new(Settings::default());
+        b_state.registry.register(
+            RegisterInput {
+                session_id: "b-session-1".into(),
+                cwd: std::path::PathBuf::from("C:/b-repo"),
+                pid: 4242,
+                kind: InstanceKind::Interactive,
+                is_remote: false,
+                transcript_path: None,
+                started_at: "2026-09-05T00:00:00Z".into(),
+            },
+            &settings,
+            "2026-09-05T00:00:00Z",
+        );
+        b_state.registry.set_awaiting("b-session-1", Some("question".into()));
+        b_state.add_prompt("mirrored-1", "question-requested", json!({"session_id": "b-session-1"}), true).await;
+        let mut b_router = Router::new();
+        register_responders(&mut b_router, b_state.clone());
+        let (_b_stt, b_port, b_serve) =
+            crate::daemon::remote_server::spawn_on(b_state.clone(), b_dir.path().to_path_buf(), b_router, 0);
+        let b_id = b_state.machines.get().unwrap().self_machine().unwrap().machine_id;
+
+        // B's own rows exactly as a link would have cached them.
+        let rows: Vec<crate::types::Instance> = b_state
+            .registry
+            .list()
+            .into_iter()
+            .filter(|i| i.session_id == "b-session-1")
+            .collect();
+        assert_eq!(rows.len(), 1);
+
+        let a_dir = tempdir().unwrap();
+        let a_state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        a_state.init_machines(a_dir.path().to_path_buf());
+        let a_id = a_state.machines.get().unwrap().ensure_self().machine_id;
+        let (token, _device_id) = DeviceRegistry::add_machine_device("A", &a_id, b_dir.path()).unwrap();
+        a_state.machines.get().unwrap().upsert_peer(PeerMachine {
+            machine_id: b_id.clone(),
+            label: "B".into(),
+            os: "test".into(),
+            iroh_id: None,
+            direct_url: Some(format!("http://127.0.0.1:{b_port}")),
+            token,
+            reverse_device_id: None,
+            added_at: 0,
+            icon: None,
+        });
+        a_state.mirror.set_instances(&b_id, "B", rows);
+        assert!(!a_state.mirror.has_cached_prompts(&b_id), "the state a dropped link leaves");
+
+        crate::daemon::machines::MachineHub::sync_links(&a_state);
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !a_state.mirror.has_cached_prompts(&b_id) {
+            assert!(tokio::time::Instant::now() < deadline, "the pending prompt never came back after the reconnect");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         b_serve.kill();
     }
 
