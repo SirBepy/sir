@@ -45,6 +45,15 @@ export function midHtml(bodyHtml: string, slotHtml = EMPTY_SLOT): string {
   return bodyHtml || slotHtml !== EMPTY_SLOT ? `<div class="fd-mid">${bodyHtml}${slotHtml}</div>` : "";
 }
 
+/** The Draft | Note switch of a draft card that carries its same-turn note: the app's own `.fd-tab` buttons, Draft first.
+ *  An unread dot sits on Note until it has been opened (the dot is a cue, never a count). */
+export function cardTabsHtml(notes: number, noteOn: boolean, unread: boolean): string {
+  const one = (id: "draft" | "note", word: string, label: string, dot: boolean): string =>
+    `<button type="button" class="pf-tab fd-tab" data-act="fd-ctab" data-ctab="${id}" aria-pressed="${(id === "note") === noteOn}" aria-label="${label}"><span>${word}</span>${dot ? `<i class="fd-ctab-dot" aria-hidden="true"></i>` : ""}</button>`;
+  const word = notes > 1 ? "Notes" : "Note";
+  return `<span class="pf-tabs fd-tabs fd-ctabs" role="group" aria-label="Draft or note">${one("draft", "Draft", "Draft", false)}${one("note", word, unread ? `${word}, unread` : word, unread)}</span>`;
+}
+
 /** The fold of a card's other messages: "N updates", closed until clicked. `entries` is only built while it is open. */
 export function updatesHtml(row: FeedRow, open: boolean, entries: string): string {
   const n = (row.members?.length ?? 0) - 1;

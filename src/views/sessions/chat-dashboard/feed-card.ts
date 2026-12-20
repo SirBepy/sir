@@ -77,6 +77,9 @@ export class FeedCard {
   private readonly ctxOpen = new Set<string>();
   /** Cards whose "N updates" fold is open. */
   private readonly updOpen = new Set<string>();
+  /** Draft cards on their Note tab, and the ones whose Note Joe has opened (the unread dot): in memory, per chat, like the folds. */
+  private readonly noteTab = new Set<string>();
+  private readonly noteRead = new Set<string>();
   /** Cards whose charts are opened under the body. */
   private readonly visOpen = new Set<string>();
   private readonly ctx = new Map<string, FeedCtx>();
@@ -114,7 +117,7 @@ export class FeedCard {
   });
   /** Opening a row, its Context fold and its N updates fold (feed-card-folds.ts). */
   private readonly folds = new FeedFolds({
-    open: this.open, ctxOpen: this.ctxOpen, updOpen: this.updOpen, visOpen: this.visOpen, ctx: this.ctx, rail: this.rail,
+    open: this.open, ctxOpen: this.ctxOpen, updOpen: this.updOpen, noteTab: this.noteTab, noteRead: this.noteRead, visOpen: this.visOpen, ctx: this.ctx, rail: this.rail,
     row: (key) => this.rows.get(key), item: (key) => this.nodes.item(key), build: (html) => buildNode(html), hctx: () => this.hctx(),
     cache: (key, html) => { this.htmls.set(key, html); }, decorate: (root) => this.deps.decorate(root),
     sessionId: () => this.deps.sessionId(), epoch: () => this.epoch,
@@ -284,6 +287,8 @@ export class FeedCard {
     this.open.clear();
     this.ctxOpen.clear();
     this.updOpen.clear();
+    this.noteTab.clear();
+    this.noteRead.clear();
     this.visOpen.clear();
     this.ctx.clear();
     this.rows.clear();
@@ -371,7 +376,7 @@ export class FeedCard {
   private hctx(): FeedHtmlCtx {
     const drafts = draftsById(this.deps.drafts());
     return {
-      sessionId: this.deps.sessionId(), open: this.open, updOpen: this.updOpen, visOpen: this.visOpen, ctxOpen: this.ctxOpen, ctx: this.ctx,
+      sessionId: this.deps.sessionId(), open: this.open, updOpen: this.updOpen, noteTab: this.noteTab, noteRead: this.noteRead, visOpen: this.visOpen, ctxOpen: this.ctxOpen, ctx: this.ctx,
       task: (id) => this.deps.task(id), previews: this.deps.previews(), now: Date.now(),
       details: this.rail.keys(), inline: this.rail.inline(),
       draft: (row) => draftCardOf(row, drafts),
@@ -698,6 +703,7 @@ export class FeedCard {
       case "fd-tab": this.setTab(el.dataset.tab === "history" ? "history" : "feed"); break;
       case "fd-ctx": this.folds.toggleCtx(key); break;
       case "fd-upd": this.folds.toggleUpdates(key); break;
+      case "fd-ctab": this.folds.setCardTab(key, el.dataset.ctab === "note"); break;
       case "fd-vis": this.folds.toggleVisuals(key); break;
       case "fd-earlier": void this.folds.loadCtx(key, true); break;
       case "fd-from": this.deps.openSub(el.dataset.sub ?? ""); break;

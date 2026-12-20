@@ -20,7 +20,7 @@ import type { PreviewMeta } from "../../../types/ipc.generated";
 import type { FeedContextData, FeedContextMessage } from "./feed-api";
 import { topicKindOf } from "../../../shared/chat/dashboard/topic-kind";
 import { textWithoutSteps } from "../../../shared/chat/dashboard/topic-clearing";
-import { kindMarkHtml, midHtml, updatesHtml } from "./feed-card-anatomy";
+import { cardTabsHtml, kindMarkHtml, midHtml, updatesHtml } from "./feed-card-anatomy";
 import { visualFoldHtml, visualSlotHtml } from "./feed-visual-slot";
 import { checklistHtml } from "./feed-checklist";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
@@ -65,6 +65,10 @@ export interface FeedHtmlCtx {
   open: ReadonlySet<string>;
   /** Keys of the cards whose "N updates" fold is open. */
   updOpen?: ReadonlySet<string>;
+  /** Keys of the draft cards showing their Note tab (a card is on its Draft tab until Joe presses Note). */
+  noteTab?: ReadonlySet<string>;
+  /** Keys of the draft cards whose Note tab Joe has opened: the unread dot on the tab goes. */
+  noteRead?: ReadonlySet<string>;
   /** Keys of the cards whose visuals are opened under the body (the slot on the right was tapped). */
   visOpen?: ReadonlySet<string>;
   /** Keys whose Context fold is open. */
@@ -286,6 +290,23 @@ function updateEntriesHtml(row: FeedRow, h: FeedHtmlCtx): string {
   }).join("");
 }
 
+/** The same-turn notes a draft card carries (dashboard-feed.ts `joinSameTurnNotes`), oldest first: they are drawn under the
+ *  card's Note tab. Only a draft card has any. */
+export function joinedNotes(row: FeedRow): FeedRow[] {
+  if (row.kind !== "draft" || row.sources) return [];
+  return (row.members ?? []).filter((m) => m.joinsDraft && m.key !== row.headKey).reverse();
+}
+
+/** The Note tab's pane: only Claude's words (the tab is the title, so the note's own title and time are not repeated). */
+function notePaneHtml(notes: readonly FeedRow[], h: FeedHtmlCtx): string {
+  const parts = notes.map((m) => {
+    const { verdict, body } = split(m);
+    const text = body.trim() ? body : verdict;
+    return `<div class="fd-cnote-text">${linkDetails(renderMarkdown(text), { ...m, details: [] }, h.details)}</div>`;
+  }).join("");
+  return `<div class="fd-cnote">${parts}</div>`;
+}
+
 /** One row. The edge colour is the kind. A cleared topic is a History line (feed-history.ts), never a row. */
 export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const { verdict, body: said } = split(row);
@@ -304,7 +325,12 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const close = row.live ? "" : `<button type="button" class="fd-act fd-x" data-act="fd-x" title="Close" aria-label="Close"><i class="ph ph-x"></i></button>`;
   const act = reply + close;
   const spin = row.live ? `<i class="ph ph-circle-notch fd-spin" title="Checking" aria-label="Checking"></i>` : "";
-  const earlier = row.earlier > 0 ? `<div class="fd-earlier">+${row.earlier} earlier from this turn</div>` : "";
+  const notes = joinedNotes(row);
+  const noteOn = notes.length > 0 && !!h.noteTab?.has(row.key);
+  // The "N updates" fold keeps whatever else the card holds: a joined note is the Note tab, not an update.
+  const rest = notes.length ? { ...row, members: (row.members ?? []).filter((m) => !notes.includes(m)) } : row;
+  // A joined note is the Note tab, so the "earlier from this turn" count does not say it a second time.
+  const earlier = row.earlier > 0 && notes.length === 0 ? `<div class="fd-earlier">+${row.earlier} earlier from this turn</div>` : "";
   // A draft card draws its own body (feed-draft-html.ts): who it is for, the wording and its buttons, or the editor's place.
   const isDraft = row.kind === "draft" && !row.sources;
   const dcard = isDraft ? h.draft?.(row) ?? null : null;
@@ -318,9 +344,10 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const tone = row.tone;
   const topicKind = row.topicKind ?? topicKindOf(row);
   // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
-  return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
+  return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${noteOn ? ` data-ctab="note"` : ""}${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
     + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}${draftSentMetaHtml(dcard)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>`
-    + `${isDraft ? draftBodyHtml(row, dcard, open, plainOf) : midHtml(textHtml, visualSlotHtml(row.visuals, !!h.visOpen?.has(row.key)))}${isDraft ? "" : visualFoldHtml(row.visuals, !!h.visOpen?.has(row.key))}${isDraft ? "" : checklistHtml(row.checklist)}${updatesHtml(row, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(row, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}${yesNoHtml(row)}${reminderHtml(row)}`
+    + (notes.length ? cardTabsHtml(notes.length, noteOn, !h.noteRead?.has(row.key)) : "")
+    + `${isDraft ? draftBodyHtml(row, dcard, open, plainOf) : midHtml(textHtml, visualSlotHtml(row.visuals, !!h.visOpen?.has(row.key)))}${isDraft ? "" : visualFoldHtml(row.visuals, !!h.visOpen?.has(row.key))}${isDraft ? "" : checklistHtml(row.checklist)}${notes.length ? notePaneHtml(notes, h) : ""}${updatesHtml(rest, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(rest, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}${yesNoHtml(row)}${reminderHtml(row)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`
       + `<div class="fd-ctx-w"><div class="fd-ctx-in">${ctxOpen ? ctxBodyHtml(row, h.ctx.get(row.key), h) : ""}</div></div></div>`)
     + `</div>${trayHtml(row)}</div>`;

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-keys.ts, src/shared/chat/chat-draft-card.ts, src/shared/chat/chat-event-handler-tools.ts, src/shared/chat/chat-pagination.ts
 
-// One card per draft (Joe, 2026-12-18): a note a chat sends in the same turn as its write_draft is a member of the draft's
-// card (the "1 update" fold), never a card of its own. The link is two numbers the daemon stamped: the `turn` of the
+// One card per draft (Joe, 2026-12-18, variant T 2026-12-20): a note a chat sends in the same turn as its write_draft is a member of the draft's
+// card (drawn under its Note tab), never a card of its own. The link is two numbers the daemon stamped: the `turn` of the
 // send_message reply and the `turn` on the draft. Fixtures are real transcripts through ChatRenderer, and the OLD shape
 // (no turn on either) must still draw two cards as before.
 
@@ -15,6 +15,9 @@ const { feedCandidates } = await import("../src/shared/chat/dashboard/dashboard-
 const { buildTopics } = await import("../src/shared/chat/dashboard/topic-model.ts");
 const { topicKeyOf } = await import("../src/shared/chat/dashboard/topic-keys.ts");
 const { sendResultTurnOf, draftResultFieldsOf } = await import("../src/shared/chat/chat-draft-card.ts");
+const { deriveDashboard } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
+const { rowHtml } = await import("../src/views/sessions/chat-dashboard/feed-html.ts");
+const { drawnState } = await import("../src/shared/chat/dashboard/topic-feed.ts");
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -56,8 +59,7 @@ function chat() {
       return api;
     },
     cands(extra = {}) {
-      // The join is switched off in the product (JOIN_DRAFT_NOTES); these cases run the join itself, so they turn it on.
-      // Pass `joinDraftNotes: undefined` to get what the Feed really draws.
+      // `joinDraftNotes: true` is what the Feed really draws (JOIN_DRAFT_NOTES); a case passes `false` to see the unjoined shape.
       const input = { messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, sessionId: "main", joinDraftNotes: true, ...extra };
       return feedCandidates({ input, lastJoe: r.messages.map((m) => m.kind === "user").lastIndexOf(true) });
     },
@@ -92,21 +94,24 @@ describe("the turn the daemon stamps", () => {
   });
 });
 
-describe("the Feed as shipped draws a note and its draft as two cards (variant B is off)", () => {
-  const real = { joinDraftNotes: undefined };
+describe("the Feed as shipped joins a note and its draft into one card (variant T is on)", () => {
+  it("is on in the product: no override is needed to join", () => {
+    const c = chat().note("answer", 4).draft("dr1", 4).done();
+    const { feed } = c.topics({ joinDraftNotes: undefined });
+    expect(feed.map((x) => x.key)).toEqual(["draft:dr1"]);
+  });
 
-  it("keeps the same-turn note and the draft apart, whichever came first", () => {
+  it("the switch off still gives two cards, whichever came first", () => {
     for (const c of [chat().note("answer", 4).draft("dr1", 4).done(), chat().draft("dr1", 4).note("answer", 4).done()]) {
-      expect(NOTE(c.cands(real)).joinsDraft).toBeUndefined();
-      const { feed } = c.topics(real);
-      expect(feed.map((x) => x.key).sort()).toEqual(["draft:dr1", "own:answer"]);
-      expect(feed.find((x) => x.key === "draft:dr1").members).toHaveLength(1);
+      const off = { joinDraftNotes: false };
+      expect(NOTE(c.cands(off)).joinsDraft).toBeUndefined();
+      expect(c.topics(off).feed.map((x) => x.key).sort()).toEqual(["draft:dr1", "own:answer"]);
     }
   });
 });
 
 describe("a note and a draft of the same turn are one card (the join itself, switched on)", () => {
-  it("folds the note into the draft's card as its one update, the draft leading", () => {
+  it("folds the note into the draft's card as its one joined note, the draft leading", () => {
     const c = chat().note("answer", 4).draft("dr1", 4).done();
     const cands = c.cands();
     expect(NOTE(cands).joinsDraft).toBe("dr1");
@@ -198,5 +203,47 @@ describe("the note leaves with its draft", () => {
     const { feed, history } = c.topics({ draftStore: store });
     expect(feed).toHaveLength(0);
     expect(history.map((x) => x.key)).toEqual(["draft:dr1"]);
+  });
+});
+
+describe("the card's markup: Draft and Note tabs", () => {
+  const ctx = (extra = {}) => ({ open: new Set(), ctx: new Map(), ctxOpen: new Set(), details: new Set(), previews: [], sessionId: "main", now: 0, inline: false, ...extra });
+  /** The Feed's live draft row, drawn by the real rowHtml, parsed. */
+  function drawn(c, extra = {}) {
+    const d = deriveDashboard({ messages: c.r.messages, plans: c.r.dashPlans, subCards: c.r.subCardPool, sessionId: "main" });
+    const feed = [...d.left, ...d.right].find((z) => z.id === "feed").state;
+    const row = drawnState(feed).live.find((x) => x.kind === "draft");
+    const root = document.createElement("div");
+    root.innerHTML = rowHtml(row, ctx(extra));
+    return root;
+  }
+  const pressed = (root) => [...root.querySelectorAll(".fd-ctabs .fd-tab")].map((b) => `${b.textContent}:${b.getAttribute("aria-pressed")}`);
+
+  it("a joined note draws a Draft tab (pressed) and a Note tab with an unread dot, the note in its own pane", () => {
+    const root = drawn(chat().note("answer", 4).draft("dr1", 4).done());
+    expect(pressed(root)).toEqual(["Draft:true", "Note:false"]);
+    expect(root.querySelectorAll(".fd-ctab-dot")).toHaveLength(1);
+    expect(root.querySelector(".fd-cnote").textContent).toContain("The draft for Tena is ready.");
+    expect(root.querySelector(".fd-row").hasAttribute("data-ctab")).toBe(false);
+    // the fold this replaces is gone, and so is the earlier-from-this-turn count the note would repeat
+    expect(root.querySelector(".fd-upd")).toBeNull();
+    expect(root.querySelector(".fd-earlier")).toBeNull();
+    // the draft keeps its own parts
+    expect(root.querySelector(".fd-dr-text, .fd-dr-for, .fd-dr-acts")).not.toBeNull();
+  });
+
+  it("the Note tab pressed is the card's state, and a note Joe opened has no dot", () => {
+    const root = drawn(chat().note("answer", 4).draft("dr1", 4).done(), { noteTab: new Set(["draft:dr1"]), noteRead: new Set(["draft:dr1"]) });
+    expect(pressed(root)).toEqual(["Draft:false", "Note:true"]);
+    expect(root.querySelector(".fd-row").getAttribute("data-ctab")).toBe("note");
+    expect(root.querySelectorAll(".fd-ctab-dot")).toHaveLength(0);
+  });
+
+  it("a draft with no same-turn note, and an old draft with no turn stamp, draw no tabs", () => {
+    for (const c of [chat().draft("dr1", 4).done(), chat().note("answer", undefined).draft("dr1", undefined).done()]) {
+      const root = drawn(c);
+      expect(root.querySelector(".fd-ctabs")).toBeNull();
+      expect(root.querySelector(".fd-cnote")).toBeNull();
+    }
   });
 });

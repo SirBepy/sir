@@ -1,10 +1,11 @@
-// asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-keys.ts, src/shared/chat/chat-draft-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts
+// asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-keys.ts, src/shared/chat/chat-draft-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-card-folds.ts, src/views/sessions/chat-dashboard/feed-card.css
 import { test, expect, type Page } from "@playwright/test";
 import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
-// Variant B (docs/design/feed-draft-one-card/: the same-turn note as the draft card's "1 update") is switched off by
-// JOIN_DRAFT_NOTES in dashboard-feed.ts after Joe rejected the look, so a note and its draft are two cards, stamped
-// turn or not. The join itself is still covered on the function in tests/chat-dashboard-feed-draft-one-card.test.mjs.
+// Variant T (docs/design/feed-draft-one-card-tabs/): a note a chat sends in the same turn as its draft is ONE Feed card with a
+// Draft tab and a Note tab, the Draft tab showing. An old reply or draft without the daemon's turn stamp, a note of another
+// turn and a note that needs Joe stay their own cards. The join itself is covered on the function in
+// tests/chat-dashboard-feed-draft-one-card.test.mjs.
 
 const DRAFT_TOOL = "mcp__cc_conductor__write_draft";
 const SEND_TOOL = "mcp__cc_conductor__send_message";
@@ -25,11 +26,11 @@ const use = (tool: string, input: Record<string, unknown>, id: string) => ({ typ
 const res = (id: string, out: unknown) => ({ type: "tool_result", tool_use_id: id, output: { type: "text", text: JSON.stringify(out) }, is_error: false, timestamp: 0 });
 
 /** One turn: the note first, then the draft, then the turn's end. `noteTurn` and `draftTurn` are what the daemon stamped. */
-function history(session: string, noteTurn: number | undefined, draftTurn: number | undefined) {
+function history(session: string, noteTurn: number | undefined, draftTurn: number | undefined, kind = "answer") {
   const draft = draftOf(session, draftTurn);
   return [
     user("answer tena about the nudge"),
-    use(SEND_TOOL, { kind: "answer", verdict: "Draft ready", text: NOTE }, "s1"),
+    use(SEND_TOOL, { kind, verdict: "Draft ready", text: NOTE, ...(kind === "do_this" ? { copy: "x" } : {}) }, "s1"),
     res("s1", noteTurn === undefined ? { ok: true, message: 1 } : { ok: true, message: 1, turn: noteTurn }),
     use(DRAFT_TOOL, { action: "add", topic: "Reply to Tena", recipient: "Tena Golem", body: "Hi Tena" }, "w1"),
     res("w1", { ok: true, draft }),
@@ -42,8 +43,8 @@ const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed
 const rows = (page: Page) => feed(page).locator(".fd-row");
 
 const DESKTOP = sessionInstance();
-async function openDesktop(page: Page, noteTurn: number | undefined, draftTurn: number | undefined): Promise<void> {
-  const events = history(DESKTOP.session_id, noteTurn, draftTurn);
+async function openDesktop(page: Page, noteTurn: number | undefined, draftTurn: number | undefined, kind = "answer"): Promise<void> {
+  const events = history(DESKTOP.session_id, noteTurn, draftTurn, kind);
   await mountView(page, {
     view: "sessions", chatView: "dashboard",
     invoke: {
@@ -63,35 +64,100 @@ async function openDesktop(page: Page, noteTurn: number | undefined, draftTurn: 
   }, `chat:${DESKTOP.session_id}`);
 }
 
-test.describe("Feed: a draft and its note are one card, on a desktop", () => {
+const draftCard = (page: Page) => feed(page).locator(".fd-row[data-kind='draft']");
+const tab = (page: Page, which: "draft" | "note") => draftCard(page).locator(`.fd-ctabs .fd-tab[data-ctab="${which}"]`);
+const press = (page: Page, which: "draft" | "note", touch: boolean) => (touch ? tab(page, which).tap() : tab(page, which).click());
+
+/** The card is one card: Draft tab showing (Send or Copy and the wording), the note out of sight, an unread dot on Note. */
+async function expectOneCardOnDraft(page: Page): Promise<void> {
+  await expect(rows(page)).toHaveCount(1);
+  await expect(draftCard(page)).toHaveCount(1);
+  await expect(draftCard(page).locator(".fd-ctabs .fd-tab")).toHaveText(["Draft", "Note"]);
+  await expect(tab(page, "draft")).toHaveAttribute("aria-pressed", "true");
+  await expect(tab(page, "note")).toHaveAttribute("aria-pressed", "false");
+  await expect(tab(page, "note").locator(".fd-ctab-dot")).toHaveCount(1);
+  await expect(draftCard(page).locator(".fd-dr-text").first()).toBeVisible();
+  await expect(draftCard(page).locator(".fd-cnote")).toBeHidden();
+  await expect(draftCard(page).locator(".fd-upd-t")).toHaveCount(0);
+}
+
+/** Note tab: only Claude's words, the draft's wording and buttons out of sight, and the dot gone for good. */
+async function expectNoteTab(page: Page): Promise<void> {
+  await expect(tab(page, "note")).toHaveAttribute("aria-pressed", "true");
+  await expect(draftCard(page).locator(".fd-cnote")).toBeVisible();
+  await expect(draftCard(page).locator(".fd-cnote")).toContainText(NOTE);
+  await expect(draftCard(page).locator(".fd-dr-text")).toBeHidden();
+  await expect(tab(page, "note").locator(".fd-ctab-dot")).toHaveCount(0);
+}
+
+test.describe("Feed: a draft and its note are one card with a Draft and a Note tab, on a desktop", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1280, height: 860 }); });
 
-  test("the note sent in the same turn stays its own card beside the draft (variant B is off)", async ({ page }) => {
+  test("the note sent in the same turn is the draft card's Note tab, the Draft tab showing", async ({ page }) => {
     await openDesktop(page, 4, 4);
-    await expect(rows(page)).toHaveCount(2);
-    await expect(feed(page).locator(".fd-row[data-kind='draft']")).toHaveCount(1);
-    await expect(feed(page).locator(".fd-upd-t")).toHaveCount(0);
-    await expect(feed(page).locator(".fd-row[data-kind='draft']")).not.toContainText(NOTE);
+    await expectOneCardOnDraft(page);
+    await expect(draftCard(page).locator(".fd-cnote")).toHaveText(NOTE);
   });
 
-  test("a note and a draft with no turn (the old shape) are two cards as before", async ({ page }) => {
+  test("Note shows only Claude's words, Draft brings the wording and its buttons back, and the dot stays gone", async ({ page }) => {
+    await openDesktop(page, 4, 4);
+    await press(page, "note", false);
+    await expectNoteTab(page);
+    await press(page, "draft", false);
+    await expect(tab(page, "draft")).toHaveAttribute("aria-pressed", "true");
+    await expect(draftCard(page).locator(".fd-dr-text").first()).toBeVisible();
+    await expect(draftCard(page).locator(".fd-cnote")).toBeHidden();
+    await expect(tab(page, "note").locator(".fd-ctab-dot")).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(1);
+  });
+
+  test("pressing a tab does not open or close the card", async ({ page }) => {
+    await openDesktop(page, 4, 4);
+    await press(page, "note", false);
+    await expect(draftCard(page)).not.toHaveClass(/is-open/);
+    await press(page, "draft", false);
+    await expect(draftCard(page)).not.toHaveClass(/is-open/);
+  });
+
+  test("an opened card keeps the draft's Copy on the Draft tab and hides it on the Note tab", async ({ page }) => {
+    await openDesktop(page, 4, 4);
+    await draftCard(page).locator(".fd-dr-text").first().click();
+    await expect(draftCard(page).locator(".fd-dr-ed")).toHaveCount(1);
+    await press(page, "note", false);
+    await expect(draftCard(page).locator(".fd-dr-ed")).toBeHidden();
+    await expect(draftCard(page).locator(".fd-cnote")).toBeVisible();
+    await press(page, "draft", false);
+    await expect(draftCard(page).locator(".fd-dr-ed")).toBeVisible();
+    await expect(draftCard(page).locator(".fd-dr-btn", { hasText: "Copy" })).toBeVisible();
+  });
+
+  test("a note and a draft with no turn (the old shape) are two cards and no tabs", async ({ page }) => {
     await openDesktop(page, undefined, undefined);
     await expect(rows(page)).toHaveCount(2);
-    await expect(feed(page).locator(".fd-row[data-kind='draft']")).toHaveCount(1);
-    await expect(feed(page).locator(".fd-upd-t")).toHaveCount(0);
+    await expect(draftCard(page)).toHaveCount(1);
+    await expect(feed(page).locator(".fd-ctabs")).toHaveCount(0);
   });
 
   test("a note of another turn stays its own card beside the draft", async ({ page }) => {
     await openDesktop(page, 3, 4);
     await expect(rows(page)).toHaveCount(2);
+    await expect(feed(page).locator(".fd-ctabs")).toHaveCount(0);
+  });
+
+  test("an only-you-can-do note sent in the same turn never hides behind the draft", async ({ page }) => {
+    // An only-you note draws in its own zone, not as a Feed row: what matters is the draft card carries no Note tab for it.
+    await openDesktop(page, 4, 4, "do_this");
+    await expect(draftCard(page)).toHaveCount(1);
+    await expect(feed(page).locator(".fd-ctabs")).toHaveCount(0);
+    await expect(draftCard(page).locator(".fd-cnote")).toHaveCount(0);
   });
 });
 
-test.describe("Feed: a draft and its note are one card, on a phone", () => {
+test.describe("Feed: a draft and its note are one card with a Draft and a Note tab, on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
 
-  test("the note and the draft are two cards and both fit (variant B is off)", async ({ page }) => {
+  test("one card with both tabs that fits the phone, Note opens by a touch", async ({ page }) => {
     const events = history("main", 4, 4);
     await mountViewPhone(page, {
       view: "sessions",
@@ -106,13 +172,16 @@ test.describe("Feed: a draft and its note are one card, on a phone", () => {
     });
     await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
     await page.locator("#session-pane .session-composer").waitFor();
-    await expect(rows(page)).toHaveCount(2);
-    await expect(feed(page).locator(".fd-row[data-kind='draft']")).toHaveCount(1);
-    await expect(feed(page).locator(".fd-upd-t")).toHaveCount(0);
-    for (const card of await rows(page).all()) {
-      const box = (await card.boundingBox())!;
+    await expectOneCardOnDraft(page);
+    for (const which of ["note", "draft"] as const) {
+      await press(page, which, true);
+      const box = (await draftCard(page).boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(390);
+      const strip = (await draftCard(page).locator(".fd-ctabs").boundingBox())!;
+      expect(strip.x + strip.width).toBeLessThanOrEqual(390);
+      if (which === "note") await expectNoteTab(page);
     }
+    await expect(draftCard(page).locator(".fd-dr-text").first()).toBeVisible();
   });
 });

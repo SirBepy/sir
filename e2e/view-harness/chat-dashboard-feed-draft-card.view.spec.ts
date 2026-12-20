@@ -908,3 +908,4 @@ test.describe("Feed draft card Send on a phone", () => {
 // Reviewed 2026-12-17 (the tiny yes/no card lost its inline reply field, Reply plus the bottom box answers it; chat-dashboard.ts and feed-card.ts gained an answer callback): the contract this spec asserts still holds, run after it.
 
 // Reviewed 2026-12-18 (draft card D4: the opened card's bottom row, Send split with a caret menu, Check, send after a check): new cases added above, run after it.
+// Reviewed when a draft card gained its Draft and Note tabs (docs/design/feed-draft-one-card-tabs/): the contract asserted here still holds.

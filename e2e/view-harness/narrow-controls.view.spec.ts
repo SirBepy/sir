@@ -89,3 +89,4 @@ test.describe("narrow window with a finger", () => {
     expect(chip).toBe(34);
   });
 });
+// Reviewed when a draft card gained its Draft and Note tabs (docs/design/feed-draft-one-card-tabs/): the contract asserted here still holds.

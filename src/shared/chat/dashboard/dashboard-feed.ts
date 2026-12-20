@@ -486,16 +486,16 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   return applyPlacement((input.joinDraftNotes ?? JOIN_DRAFT_NOTES) ? joinSameTurnNotes(cands, input) : cands, input.feedKinds);
 }
 
-/** Off: Joe rejected variant B (the note inside the draft card's "1 update", 2026-12-19), so a note and a draft are two
- *  Feed cards again until the one-card look he picks (C or T) is built on `joinSameTurnNotes`. */
-export const JOIN_DRAFT_NOTES = false;
+/** On: a note and its draft are ONE Feed card with a Draft tab and a Note tab (variant T, Joe 2026-12-20, docs/design/
+ *  feed-draft-one-card-tabs/). Variant B (the note in the card's "1 update" fold) was rejected on 2026-12-19. */
+export const JOIN_DRAFT_NOTES = true;
 
 /** The kinds of a note that folds into a draft's card. A blocker and an only-you-can-do wait on Joe and a page is its
  *  own card (a preview), so none of them hides behind a draft. */
 const JOINABLE_NOTE_KINDS: ReadonlySet<string> = new Set(["answer", "report", "other"]);
 
 /** One card per draft (Joe, 2026-12-18): a note this chat sent in the same turn as one of its drafts is a member of that
- *  draft's card, drawn under "N updates". The link is two numbers the daemon stamped, never a guess from the words: the
+ *  draft's card, drawn under its Note tab (feed-html.ts `joinedNotes`). The link is two numbers the daemon stamped, never a guess from the words: the
  *  turn a `send_message` went out in (`RenderedMessage.sentTurn`, its reply) and the turn the draft was first written in
  *  (`draftTurn`, off the write_draft result), the pair also in one transcript turn. A draft written alone, a draft from
  *  before the daemon stamped it and a note without a turn keep their own cards. A note takes its draft's "cleared" when the draft has one

@@ -456,6 +456,47 @@
   margin-top: 6px;
 }
 
+/* A draft card's Draft | Note tabs (feed-card-anatomy.ts `cardTabsHtml`; docs/design/feed-draft-one-card-tabs/). The strip is the
+   app's own `.fd-tab` pair, right under the title row. The pane that is not showing is display:none, so it is out of the
+   tab order and the reading order. The draft's own parts are the row's direct children (feed-card-nodes.ts keeps its editor
+   node across a redraw), so the Note view hides every child but the title row, the strip, the note and the Context fold. */
+.fd-ctabs {
+  align-self: flex-start;
+  margin: 2px 0 8px -2px;
+}
+.fd-ctab-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.fd-cnote {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+.fd-row[data-ctab="note"] > .fd-cnote {
+  display: flex;
+}
+.fd-row[data-ctab="note"] > :not(.fd-top, .fd-ctabs, .fd-cnote, .fd-ctx) {
+  display: none;
+}
+.fd-cnote-text {
+  min-width: 0;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.fd-cnote-text > :first-child {
+  margin-top: 0;
+}
+.fd-cnote-text > :last-child {
+  margin-bottom: 0;
+}
+
 /* A resolved sub message Joe has not dismissed: dimmed well below a standing row, at full strength while
    he points at it, focuses it or has it open. */
 .fd-row.is-resolved:not(.is-open, :focus-within) {

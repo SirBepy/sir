@@ -35,7 +35,7 @@ Content:
 - Below it ONE text (the message's text): two lines while closed, all of it once open. Every row starts closed. Click toggles.
 - A pending hand-off shows a spinner next to its time and cannot be dismissed while live. It is labelled Checking.
 - The time sits at the row's right edge. Hover or keyboard focus fades it out and shows Reply and x in its place, so the hidden buttons keep no space (2026-12-04); a clicked row's time comes back when the pointer leaves. On touch both show beside the time, and so does a dismissed row's restore arrow. Keyboard on a focused row: R replies, Delete dismisses.
-- A draft and the note its chat sends in the same turn are one card: the draft leads and the note is its "1 update" fold (2026-12-18, `docs/design/feed-draft-one-card/`; the link is the `turn` the daemon stamps on both, see docs/architecture/chat-dashboard.md).
+- A draft and the note its chat sends in the same turn are one card: the draft leads (its tab is the default) and the note is its Note tab (2026-12-20, `docs/design/feed-draft-one-card-tabs/`; the link is the `turn` the daemon stamps on both, see docs/architecture/chat-dashboard.md).
 - A draft row is a question card that is edited where it stands (the Drafts panel and its Open in Drafts button are gone, round 10 of the topic cards; docs/architecture/chat-dashboard.md).
 - A preview row draws the page that chat wants Joe to see as a miniature; a click opens it in the preview panel.
 - One row per turn. Earlier sends of the same turn fold into the row as "+N earlier from this turn". A sub's blocker waiting on Joe never folds: each keeps its own row.

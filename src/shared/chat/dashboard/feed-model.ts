@@ -46,7 +46,7 @@ export interface FeedCandidate {
   /** Only a draft row: its id in the drafts store, to find the wording. */
   draftId?: string | null;
   /** Only a note of this chat that went out in the same turn as the draft with this id (dashboard-feed.ts
-   *  `joinSameTurnNotes`): `topicKeyOf` puts it in that draft's topic, so it is one card, the note under "N updates". */
+   *  `joinSameTurnNotes`): `topicKeyOf` puts it in that draft's topic, so it is one card, the note under the card's Note tab. */
   joinsDraft?: string;
   /** Only a draft row: who it goes to and the wording itself, for a legacy card's button and messages. */
   draftRecipient?: string;

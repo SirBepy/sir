@@ -60,3 +60,4 @@ test.describe("shipped release card, phone", () => {
     await capture(page.locator("#session-pane"), "feed-release-open-phone");
   });
 });
+// Reviewed when a draft card gained its Draft and Note tabs (docs/design/feed-draft-one-card-tabs/): the contract asserted here still holds.

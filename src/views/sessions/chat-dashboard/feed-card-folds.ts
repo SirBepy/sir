@@ -18,6 +18,8 @@ export interface FoldHost {
   readonly open: Set<string>;
   readonly ctxOpen: Set<string>;
   readonly updOpen: Set<string>;
+  readonly noteTab: Set<string>;
+  readonly noteRead: Set<string>;
   readonly visOpen: Set<string>;
   readonly ctx: Map<string, FeedCtx>;
   readonly rail: FeedRail;
@@ -34,11 +36,13 @@ export interface FoldHost {
 }
 
 /** The element's height moves from what it was to what its new content needs. */
-export function growFrom(el: HTMLElement, was: number): void {
+export function growFrom(el: HTMLElement, was: number, clip = false): void {
   const to = el.offsetHeight;
   if (was <= 0 || to === was || typeof el.animate !== "function") return;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  el.animate([{ height: `${was}px` }, { height: `${to}px` }], { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  // A whole card clips while it grows: its content is taller or shorter than the box mid-move.
+  const clipped = clip ? { overflow: "hidden" } : {};
+  el.animate([{ height: `${was}px`, ...clipped }, { height: `${to}px`, ...clipped }], { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
 }
 
 export class FeedFolds {
@@ -118,6 +122,25 @@ export class FeedFolds {
     void fold.offsetHeight;
     fold.classList.toggle("is-open", open);
     fold.querySelector(".fd-upd-t")?.setAttribute("aria-expanded", String(open));
+    h.cache(key, rowHtml(row, h.hctx()));
+  }
+
+  /** Moves a draft card between its Draft and Note tabs in place: the pressed button, the card's `data-ctab` (CSS shows the one
+   *  pane) and the card's height, which animates because the two panes differ. Opening Note clears its unread dot for good. */
+  setCardTab(key: string, note: boolean): void {
+    const { h } = this;
+    const row = h.row(key);
+    const el = h.item(key)?.querySelector<HTMLElement>(".fd-row");
+    if (!row || !el || h.noteTab.has(key) === note) return;
+    const was = el.offsetHeight;
+    if (note) { h.noteTab.add(key); h.noteRead.add(key); } else h.noteTab.delete(key);
+    if (note) el.dataset.ctab = "note"; else delete el.dataset.ctab;
+    for (const b of el.querySelectorAll<HTMLElement>(".fd-ctabs .fd-tab")) b.setAttribute("aria-pressed", String((b.dataset.ctab === "note") === note));
+    if (note) {
+      el.querySelector(".fd-ctab-dot")?.remove();
+      el.querySelector<HTMLElement>(".fd-ctabs .fd-tab[data-ctab='note']")?.setAttribute("aria-label", "Note");
+    }
+    growFrom(el, was, true);
     h.cache(key, rowHtml(row, h.hctx()));
   }
 
