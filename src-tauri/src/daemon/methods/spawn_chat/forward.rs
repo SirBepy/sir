@@ -102,8 +102,9 @@ pub(crate) async fn spawn_chat_for_peer(
 /// brief fields instead; every other spawn still has to carry one.
 const PROMPT_REQUIRED: &str = "prompt is required: it is the new chat's first message. Only a chat with Use subchats on may leave it out, by filling in task, goal, done_when and writes instead.";
 
-/// The other writers whose declared files meet this new sub's, with the block that
-/// tells the sub added to its first message. Warns only: the spawn goes on exactly as
+/// The other writers whose declared files, or files their branch already changed (a
+/// bounded git read), meet this new sub's, with the block that tells the sub added to
+/// its first message. Warns only: the spawn goes on exactly as
 /// without it, and no hit changes nothing.
 async fn note_overlaps(state: &DaemonState, plan: &mut Option<SubPlan>) -> Vec<overlap::Hit> {
     let hits = match plan.as_ref() {
