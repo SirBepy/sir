@@ -695,3 +695,53 @@ async fn an_add_or_create_that_is_refused_shows_no_run_so_it_swallows_no_wake() 
     let (_, fresh) = super::advance::advance_in(&root, MAIN, &table).expect("s3 became ready and no result showed it");
     assert_eq!(fresh, vec!["ready:s3".to_string()]);
 }
+
+// ---- overlap warning (R3) ----
+
+fn writer_lane(id: &str, after: &[&str], files: &[&str]) -> Value {
+    json!({
+        "id": id, "title": id, "after": after,
+        "spawn": {"name": id, "task": "t", "goal": "g", "done_when": "d", "writes": true, "files": files},
+    })
+}
+
+#[tokio::test]
+async fn create_warns_of_writer_steps_that_share_files_with_no_after_path_and_still_starts_both() {
+    let (_d, st, calls, probes) = fixtures();
+    let args = json!({"action": "create", "title": "t", "goal": "\"g\"", "steps": [
+        writer_lane("one", &[], &["src/shared/model.ts", "src/one.ts"]),
+        writer_lane("two", &[], &["src/shared/model.ts"]),
+    ]});
+    let out = call(&st, MAIN, args, &calls, &probes).await;
+    assert_eq!(out["ok"], json!(true), "a warning never refuses: {out}");
+    assert_eq!(calls.lock().unwrap().len(), 2, "both lanes were registered");
+    assert_eq!(out["overlaps"], json!([{"steps": ["one", "two"], "files": ["src/shared/model.ts"]}]), "{out}");
+    assert!(out["overlap_note"].as_str().unwrap().contains("after"));
+}
+
+#[tokio::test]
+async fn create_with_an_after_path_between_the_writers_reports_nothing() {
+    let (_d, st, calls, probes) = fixtures();
+    let args = json!({"action": "create", "title": "t", "goal": "\"g\"", "steps": [
+        writer_lane("piece", &[], &["src/shared/model.ts"]),
+        writer_lane("user", &["piece"], &["src/shared/model.ts"]),
+    ]});
+    let out = call(&st, MAIN, args, &calls, &probes).await;
+    assert_eq!(out["ok"], json!(true), "{out}");
+    assert!(out.get("overlaps").is_none() && out.get("overlap_note").is_none(), "{out}");
+}
+
+#[tokio::test]
+async fn add_warns_of_a_new_writer_that_meets_one_the_run_already_holds_and_not_of_old_pairs() {
+    let (_d, st, calls, probes) = fixtures();
+    let first = json!({"action": "create", "title": "t", "goal": "\"g\"", "steps": [
+        writer_lane("one", &[], &["src/a.ts"]),
+        writer_lane("two", &[], &["src/a.ts"]),
+    ]});
+    assert!(call(&st, MAIN, first, &calls, &probes).await.get("overlaps").is_some());
+    let unrelated = call(&st, MAIN, json!({"action": "add", "steps": [writer_lane("three", &[], &["src/c.ts"])]}), &calls, &probes).await;
+    assert!(unrelated.get("overlaps").is_none(), "the one-two pair was already reported: {unrelated}");
+    let meets = call(&st, MAIN, json!({"action": "add", "steps": [writer_lane("four", &[], &["src/c.ts"])]}), &calls, &probes).await;
+    assert_eq!(meets["ok"], json!(true), "{meets}");
+    assert_eq!(meets["overlaps"], json!([{"steps": ["three", "four"], "files": ["src/c.ts"]}]), "{meets}");
+}

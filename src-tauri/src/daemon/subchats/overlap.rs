@@ -208,5 +208,8 @@ pub fn sub_block(hits: &[Hit]) -> Option<String> {
     Some(out)
 }
 
+/// The same check across a run plan's own steps (R3).
+pub mod plan;
+
 #[cfg(test)]
 mod tests;

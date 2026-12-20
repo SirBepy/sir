@@ -551,7 +551,16 @@ impl Cx<'_> {
             return refusal(format!("the lanes were registered but the run plan could not be saved: {e}. Read them with subchat list."));
         }
         announce(self.state, self.caller, Some(&run));
-        outcome(&run, failed, "created")
+        let new_ids = run.steps.iter().map(|s| s.id.clone()).collect();
+        self.with_overlaps(outcome(&run, failed, "created"), &run, &new_ids)
+    }
+
+    /// `body` plus the plan's overlap warning: writer steps that share files with no `after`
+    /// path between them. It only warns, so a plan with a pair is stored and its lanes started.
+    fn with_overlaps(&self, mut body: Value, run: &Run, new_ids: &std::collections::HashSet<String>) -> Value {
+        let roots = [self.cwd.clone()];
+        crate::daemon::subchats::overlap::plan::attach(&mut body, &crate::daemon::subchats::overlap::plan::find_pairs(&run.steps, new_ids, &roots));
+        body
     }
 
     async fn add<F, Fut>(&self, args: &Value, spawn: &F) -> Value
@@ -583,6 +592,7 @@ impl Cx<'_> {
         if kept.is_empty() {
             return refusal(failed.map(|(why, _)| why).unwrap_or_else(|| "no step could be registered".to_string()));
         }
+        let new_ids: std::collections::HashSet<String> = kept.iter().map(|s| s.id.clone()).collect();
         match self.update(|run| {
             if run.status == RunStatus::Stopped {
                 return Err(format!("run {} was stopped while its lanes were being registered; the new lanes still run, read them with subchat list", run.id));
@@ -590,7 +600,7 @@ impl Cx<'_> {
             run.steps.extend(kept);
             Ok(())
         }) {
-            Ok(((), run)) => outcome(&run, failed, "added"),
+            Ok(((), run)) => self.with_overlaps(outcome(&run, failed, "added"), &run, &new_ids),
             Err(e) => refusal(format!("the new lanes were started but the run plan could not take them: {e}")),
         }
     }
