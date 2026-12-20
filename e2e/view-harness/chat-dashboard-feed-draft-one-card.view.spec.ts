@@ -68,17 +68,25 @@ const draftCard = (page: Page) => feed(page).locator(".fd-row[data-kind='draft']
 const tab = (page: Page, which: "draft" | "note") => draftCard(page).locator(`.fd-ctabs .fd-tab[data-ctab="${which}"]`);
 const press = (page: Page, which: "draft" | "note", touch: boolean) => (touch ? tab(page, which).tap() : tab(page, which).click());
 
-/** The card is one card: Draft tab showing (Send or Copy and the wording), the note out of sight, an unread dot on Note. */
-async function expectOneCardOnDraft(page: Page): Promise<void> {
+/** The closed card is the plain draft: one card, the wording showing, the tab strip and the note out of sight. */
+async function expectClosedCard(page: Page): Promise<void> {
   await expect(rows(page)).toHaveCount(1);
   await expect(draftCard(page)).toHaveCount(1);
-  await expect(draftCard(page).locator(".fd-ctabs .fd-tab")).toHaveText(["Draft", "Note"]);
-  await expect(tab(page, "draft")).toHaveAttribute("aria-pressed", "true");
-  await expect(tab(page, "note")).toHaveAttribute("aria-pressed", "false");
-  await expect(tab(page, "note").locator(".fd-ctab-dot")).toHaveCount(1);
+  await expect(draftCard(page)).not.toHaveClass(/is-open/);
+  await expect(draftCard(page).locator(".fd-ctabs")).toBeHidden();
   await expect(draftCard(page).locator(".fd-dr-text").first()).toBeVisible();
   await expect(draftCard(page).locator(".fd-cnote")).toBeHidden();
   await expect(draftCard(page).locator(".fd-upd-t")).toHaveCount(0);
+}
+
+/** Opening the card (the wording is the control) shows the strip: Draft pressed, an unread dot on Note. */
+async function openCard(page: Page, touch: boolean): Promise<void> {
+  const words = draftCard(page).locator(".fd-dr-text").first();
+  await (touch ? words.tap() : words.click());
+  await expect(draftCard(page)).toHaveClass(/is-open/);
+  await expect(draftCard(page).locator(".fd-ctabs .fd-tab")).toHaveText(["Draft", "Note"]);
+  await expect(tab(page, "draft")).toHaveAttribute("aria-pressed", "true");
+  await expect(tab(page, "note")).toHaveAttribute("aria-pressed", "false");
 }
 
 /** Note tab: only Claude's words, the draft's wording and buttons out of sight, and the dot gone for good. */
@@ -93,35 +101,45 @@ async function expectNoteTab(page: Page): Promise<void> {
 test.describe("Feed: a draft and its note are one card with a Draft and a Note tab, on a desktop", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1280, height: 860 }); });
 
-  test("the note sent in the same turn is the draft card's Note tab, the Draft tab showing", async ({ page }) => {
+  test("the note sent in the same turn is one card: closed it is the plain draft with no tabs, open it shows Draft and Note", async ({ page }) => {
     await openDesktop(page, 4, 4);
-    await expectOneCardOnDraft(page);
+    await expectClosedCard(page);
     await expect(draftCard(page).locator(".fd-cnote")).toHaveText(NOTE);
+    await openCard(page, false);
+    await expect(tab(page, "note").locator(".fd-ctab-dot")).toHaveCount(1);
   });
 
   test("Note shows only Claude's words, Draft brings the wording and its buttons back, and the dot stays gone", async ({ page }) => {
     await openDesktop(page, 4, 4);
+    await openCard(page, false);
     await press(page, "note", false);
     await expectNoteTab(page);
     await press(page, "draft", false);
     await expect(tab(page, "draft")).toHaveAttribute("aria-pressed", "true");
-    await expect(draftCard(page).locator(".fd-dr-text").first()).toBeVisible();
+    await expect(draftCard(page).locator(".fd-dr-ed")).toBeVisible();
     await expect(draftCard(page).locator(".fd-cnote")).toBeHidden();
     await expect(tab(page, "note").locator(".fd-ctab-dot")).toHaveCount(0);
     await expect(rows(page)).toHaveCount(1);
   });
 
-  test("pressing a tab does not open or close the card", async ({ page }) => {
+  test("pressing a tab does not close the open card, and a card closed on its Note tab is the plain draft again", async ({ page }) => {
     await openDesktop(page, 4, 4);
+    await openCard(page, false);
     await press(page, "note", false);
-    await expect(draftCard(page)).not.toHaveClass(/is-open/);
+    await expect(draftCard(page)).toHaveClass(/is-open/);
     await press(page, "draft", false);
+    await expect(draftCard(page)).toHaveClass(/is-open/);
+    await press(page, "note", false);
+    await draftCard(page).locator(".fd-top").click({ position: { x: 300, y: 12 } });
     await expect(draftCard(page)).not.toHaveClass(/is-open/);
+    await expect(draftCard(page).locator(".fd-ctabs")).toBeHidden();
+    await expect(draftCard(page).locator(".fd-cnote")).toBeHidden();
+    await expect(draftCard(page).locator(".fd-dr-text").first()).toBeVisible();
   });
 
   test("an opened card keeps the draft's Copy on the Draft tab and hides it on the Note tab", async ({ page }) => {
     await openDesktop(page, 4, 4);
-    await draftCard(page).locator(".fd-dr-text").first().click();
+    await openCard(page, false);
     await expect(draftCard(page).locator(".fd-dr-ed")).toHaveCount(1);
     await press(page, "note", false);
     await expect(draftCard(page).locator(".fd-dr-ed")).toBeHidden();
@@ -172,7 +190,9 @@ test.describe("Feed: a draft and its note are one card with a Draft and a Note t
     });
     await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
     await page.locator("#session-pane .session-composer").waitFor();
-    await expectOneCardOnDraft(page);
+    await expectClosedCard(page);
+    await openCard(page, true);
+    await expect(tab(page, "note").locator(".fd-ctab-dot")).toHaveCount(1);
     for (const which of ["note", "draft"] as const) {
       await press(page, which, true);
       const box = (await draftCard(page).boundingBox())!;
@@ -182,6 +202,6 @@ test.describe("Feed: a draft and its note are one card with a Draft and a Note t
       expect(strip.x + strip.width).toBeLessThanOrEqual(390);
       if (which === "note") await expectNoteTab(page);
     }
-    await expect(draftCard(page).locator(".fd-dr-text").first()).toBeVisible();
+    await expect(draftCard(page).locator(".fd-dr-ed")).toBeVisible();
   });
 });
