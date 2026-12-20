@@ -16,8 +16,10 @@ use serde_json::{json, Value};
 
 /// Files named per hit in the result and the first message.
 const FILES_SHOWN: usize = 6;
+const FILE_CAP: usize = 80;
 
 /// Files every job touches, so sharing one says nothing about the same chunk of work.
+const NOISE_NAMES: &[&str] = &["cargo.lock", "pnpm-lock.yaml", "claude.md", "readme.md"];
 const NOISE_FILES: &[&str] =
     &["cargo.lock", "pnpm-lock.yaml", "claude.md", "readme.md", "src/changelog/entries.ts", "src/types/ipc.generated.ts"];
 const NOISE_DIRS: &[&str] = &[".for_bepy"];
@@ -50,7 +52,9 @@ fn is_absolute(key: &str) -> bool {
 /// path may sit under, already through `path_key`.
 fn pattern(raw: &str, roots: &[String]) -> Option<Pat> {
     let raw = raw.trim();
-    if raw.is_empty() {
+    // A sibling's brief is a sub's text: a line break or control character never reaches
+    // another sub's first message.
+    if raw.is_empty() || raw.chars().any(char::is_control) {
         return None;
     }
     // `path_key` drops a trailing slash, so a folder entry is read from the raw text.
@@ -70,12 +74,15 @@ fn pattern(raw: &str, roots: &[String]) -> Option<Pat> {
         dir = true;
     }
     let key = key.trim_end_matches('/').to_string();
-    if key.is_empty() || (dir && !key.contains('/')) {
+    // A name with no slash and no dot is a top folder written without its slash.
+    if key.is_empty() || (dir && !key.contains('/')) || (!key.contains('/') && !key.contains('.')) {
         return None;
     }
     // Lowercased only for this check: `path_key` keeps case off Windows.
     let low = key.to_lowercase();
-    let noise = NOISE_FILES.contains(&low.as_str()) || NOISE_DIRS.iter().any(|d| low == *d || low.starts_with(&format!("{d}/")));
+    // Lockfiles, README and CLAUDE.md are noise at any depth (`src-tauri/Cargo.lock`).
+    let base = low.rsplit('/').next().unwrap_or(&low);
+    let noise = NOISE_FILES.contains(&low.as_str()) || NOISE_NAMES.contains(&base) || NOISE_DIRS.iter().any(|d| low == *d || low.starts_with(&format!("{d}/")));
     (!noise).then_some(Pat { key, dir })
 }
 
@@ -165,7 +172,7 @@ fn find_for(state: &DaemonState, parent: &str, brief: &SubchatBrief, hold: Optio
 }
 
 fn shown(files: &[String]) -> String {
-    let mut out: Vec<String> = files.iter().take(FILES_SHOWN).cloned().collect();
+    let mut out: Vec<String> = files.iter().take(FILES_SHOWN).map(|f| crate::util::text::flat_clip(f, FILE_CAP)).collect();
     if files.len() > FILES_SHOWN {
         out.push(format!("and {} more", files.len() - FILES_SHOWN));
     }
@@ -181,7 +188,7 @@ pub fn attach(body: &mut Value, hits: &[Hit]) {
     let Some(obj) = body.as_object_mut() else { return };
     let rows: Vec<Value> = hits
         .iter()
-        .map(|h| json!({"sub": h.name, "state": h.state, "from": "brief", "files": h.files.iter().take(FILES_SHOWN).collect::<Vec<_>>()}))
+        .map(|h| json!({"sub": h.name, "state": h.state, "from": "brief", "files": h.files.iter().take(FILES_SHOWN).map(|f| crate::util::text::flat_clip(f, FILE_CAP)).collect::<Vec<_>>()}))
         .collect();
     obj.insert("overlaps".to_string(), json!(rows));
     obj.insert("overlap_note".to_string(), json!(NOTE));
