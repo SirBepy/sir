@@ -251,6 +251,7 @@ async fn read_branches(trees: Vec<(String, String, String)>) -> std::collections
     });
     // The outer timeout also covers one slow git read; that thread ends when git returns.
     let _ = tokio::time::timeout(BRANCH_BUDGET, work).await;
+    // Bound to a local so the guard drops before `done` does (a tail expression would hold it past that).
     let out = done.lock().map(|m| m.clone()).unwrap_or_default();
     out
 }

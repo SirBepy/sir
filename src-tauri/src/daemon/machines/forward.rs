@@ -353,15 +353,6 @@ pub(crate) async fn resolve_peer_client(
     client_for(state, &peer).await.map_err(map_peer_err)
 }
 
-/// Refuses an action on a peer only after trying to reach it. The mirror's
-/// `online` flag goes false when the peer's link drops and stays false through
-/// the link's backoff (up to 30s) and any cold re-dial, so trusting it alone
-/// refused the first action after a long idle even when the peer had just come
-/// back. An offline-marked peer is probed (`MachineHub::probe_offline_peer`:
-/// bounded, shared between concurrent callers) and the refusal is kept only
-/// when the probe fails, or has not answered within the few seconds a caller
-/// waits for it (`PROBE_WAIT` in hub.rs): the probe then finishes on its own
-/// and marks a peer that did answer online for the next call.
 /// What a refused caller reads. Always starts "<label> is offline". A peer that holds a
 /// stream open to this daemon is running, so the text says this machine cannot reach it
 /// rather than that its app is off: Joe's Mac with Sir open and no chat read as "offline"
@@ -377,6 +368,15 @@ fn offline_message(state: &DaemonState, peer: &super::PeerMachine, probe_why: &s
     )
 }
 
+/// Refuses an action on a peer only after trying to reach it. The mirror's
+/// `online` flag goes false when the peer's link drops and stays false through
+/// the link's backoff (up to 30s) and any cold re-dial, so trusting it alone
+/// refused the first action after a long idle even when the peer had just come
+/// back. An offline-marked peer is probed (`MachineHub::probe_offline_peer`:
+/// bounded, shared between concurrent callers) and the refusal is kept only
+/// when the probe fails, or has not answered within the few seconds a caller
+/// waits for it (`PROBE_WAIT` in hub.rs): the probe then finishes on its own
+/// and marks a peer that did answer online for the next call.
 pub(crate) async fn require_online(state: &Arc<DaemonState>, peer: &super::PeerMachine) -> Result<(), RpcError> {
     if state.mirror.is_online(&peer.machine_id) {
         return Ok(());
