@@ -1,3 +1,4 @@
+// Reworked 2026-12-20 (an entry splits by its own data: cards with a picture are preview tiles on top, cards without one are a quiet list of rows below, no empty tile, labels only when both sections exist): the tile case is replaced and the split cases are new, desktop and phone.
 // Reviewed 2026-12-20 (0.2.176 What's new entry, two cards): what this spec asserts is unchanged, and it passes.
 // Reworked 2026-12-15 (the version picker is a cc-select, the app's own dropdown, not a native select: this spec opens its list and clicks a row, and Escape closes only the list).
 // Reworked 2026-12-15 (round 4: three columns stay beside the open pane when the width fits them) (round 3: a card's changes open in a side pane beside the cards, the hint line is hidden while the panel is open, an opened change's picture has its height before it loads) (What's new: one quiet version picker (a native select showing the version and its day) instead of the chips or a list, no X, three columns, a card's detail list whose changes open to more text and pictures): the chip and Close cases now use the picker and Escape, and the wide case is new.
@@ -13,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, waitForPaneSettled } from "./harness";
 
 // The empty session screen's "What's new": a button at rest, the panel opened
 // by it, and opened by itself on the first launch after an update. The update
@@ -58,6 +59,9 @@ const choose = async (page: Page, version: string): Promise<void> => {
 };
 
 test.describe("What's new on the empty session screen", () => {
+  // The phone case taps: it needs a touch screen.
+  test.use({ hasTouch: true });
+
   test("no update: a What's new button, and the button opens a picture grid that Close puts away", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountEmpty(page, { lastSeen: LATEST, running: LATEST });
@@ -207,11 +211,8 @@ test.describe("What's new on the empty session screen", () => {
     expect(boxes[2]!.left).toBeGreaterThan(boxes[1]!.left);
     expect(boxes[3]!.top).toBeGreaterThan(boxes[0]!.bottom - 1);
 
-    // A card with no picture draws its icon centred on a tile of the picture's size, both ways.
-    const tile = panel(page).locator(".wn-tile").first();
-    const [tb, ib] = await Promise.all([tile.boundingBox(), tile.locator("i").boundingBox()]);
-    expect(Math.abs((tb!.x + tb!.width / 2) - (ib!.x + ib!.width / 2))).toBeLessThan(1.5);
-    expect(Math.abs((tb!.y + tb!.height / 2) - (ib!.y + ib!.height / 2))).toBeLessThan(1.5);
+    // No empty placeholder tile anywhere: a card without a picture is a row, never a tile.
+    await expect(panel(page).locator(".wn-tile")).toHaveCount(0);
 
     // A card with changes opens them in a side pane beside the cards, which keep three columns at this width.
     const withDetails = panel(page).locator(".wn-card", { has: page.locator(".wn-card-more") }).first();
@@ -260,6 +261,111 @@ test.describe("What's new on the empty session screen", () => {
 
     await pane.locator(".wn-pane-close").click();
     await expect(panel(page).locator(".wn-pane")).toHaveCount(0);
+  });
+
+  test("an entry with both kinds: picture tiles on top under one label, plain rows below under another, no empty tile", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountEmpty(page, { lastSeen: LATEST, running: LATEST });
+    await button(page).click();
+    await choose(page, "0.2.175");
+    await expect(panel(page).locator(".wn-sec-label")).toHaveText(["You can see these", "Also in this version"]);
+    await waitForPaneSettled(page);
+    const tiles = panel(page).locator(".wn-grid .wn-card");
+    const rows = panel(page).locator(".wn-list .wn-item");
+    expect(await tiles.count()).toBe(1);
+    expect(await rows.count()).toBe(2);
+    await expect(panel(page).locator(".wn-tile, .wn-item img, .wn-item .wn-shot")).toHaveCount(0);
+    await expect(panel(page).locator(".wn-card.is-plain")).toHaveCount(0);
+
+    const [labelA, grid, labelB, list] = await Promise.all([
+      panel(page).locator(".wn-sec-label").nth(0).boundingBox(),
+      panel(page).locator(".wn-grid").boundingBox(),
+      panel(page).locator(".wn-sec-label").nth(1).boundingBox(),
+      panel(page).locator(".wn-list").boundingBox(),
+    ]);
+    // Top to bottom: label, picture tiles, label, rows; the two sections share a left edge.
+    expect(grid!.y).toBeGreaterThan(labelA!.y + labelA!.height - 1);
+    expect(labelB!.y).toBeGreaterThan(grid!.y + grid!.height - 1);
+    expect(list!.y).toBeGreaterThan(labelB!.y + labelB!.height - 1);
+    expect(Math.abs(grid!.x - list!.x)).toBeLessThan(1);
+    expect(Math.abs(grid!.x - labelA!.x)).toBeLessThan(1);
+
+    // A row is compact (far under a card), its rows stack with a gap, and its parts line up on one centre line.
+    const rowBoxes = await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
+    const tileBox = (await tiles.first().boundingBox())!;
+    expect(rowBoxes[0]!.height).toBeLessThan(tileBox.height / 3);
+    expect(Math.abs(rowBoxes[1]!.top - rowBoxes[0]!.bottom - 8)).toBeLessThan(1.5);
+    for (const row of await rows.all()) {
+      const [rb, ib, mb, tb] = await Promise.all([row.boundingBox(), row.locator(".wn-item-icon").boundingBox(), row.locator(".wn-card-more").boundingBox(), row.locator(".wn-item-text").boundingBox()]);
+      const mid = rb!.y + rb!.height / 2;
+      expect(Math.abs(ib!.y + ib!.height / 2 - mid)).toBeLessThan(1.5);
+      expect(Math.abs(mb!.y + mb!.height / 2 - mid)).toBeLessThan(1.5);
+      expect(Math.abs(tb!.y + tb!.height / 2 - mid)).toBeLessThan(1.5);
+      // The count sits at the row's end, the text between the icon and it.
+      expect(rb!.x + rb!.width - (mb!.x + mb!.width)).toBeLessThan(20);
+      expect(tb!.x).toBeGreaterThan(ib!.x + ib!.width);
+      expect(mb!.x).toBeGreaterThan(tb!.x + tb!.width - 1);
+    }
+
+    // A row opens its changes in the side pane, like a card, and shows as the selected one.
+    const first = rows.first();
+    const title = await first.locator(".wn-item-title").innerText();
+    await first.click();
+    await expect(panel(page).locator(".wn-pane .wn-detail-title")).toHaveText(title);
+    await expect(first).toHaveClass(/is-selected/);
+    await expect(first).toHaveAttribute("aria-expanded", "true");
+    expect(await first.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe(await rows.nth(1).evaluate((el) => getComputedStyle(el).borderTopColor));
+    await page.waitForTimeout(700);
+    await capture(page, "whats-new-4-sections");
+  });
+
+  test("an entry with no picture card draws only the list, one with no plain card only the grid, neither has a label", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountEmpty(page, { lastSeen: LATEST, running: LATEST });
+    await button(page).click();
+    await choose(page, "0.2.173");
+    await expect(panel(page).locator(".wn-item").first()).toBeVisible();
+    await expect(panel(page).locator(".wn-grid, .wn-card, .wn-sec-label, .wn-tile")).toHaveCount(0);
+    expect(await panel(page).locator(".wn-item").count()).toBe(6);
+
+    await choose(page, "0.2.169");
+    await expect(panel(page).locator(".wn-grid")).toBeVisible();
+    await expect(panel(page).locator(".wn-list, .wn-item, .wn-sec-label")).toHaveCount(0);
+    expect(await panel(page).locator(".wn-card").count()).toBe(9);
+  });
+
+  test("phone, real touch: the same two sections, a row taps open to its changes and the cards come back", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await mountViewPhone(page, { view: "sessions", invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [], get_active_sessions: [], is_daemon_connected: true, get_app_version: LATEST } });
+    await page.locator(".view-sessions").evaluate((el) => el.setAttribute("data-mobile-pane", "chat"));
+    await expect(page.locator("#session-pane .session-empty--home")).toBeVisible();
+    await button(page).tap();
+    await expect(panel(page)).toBeVisible();
+    await pickerButton(page).tap();
+    const row = page.locator(".ccs-sheet .ccs-row").nth(VERSIONS.indexOf("0.2.175"));
+    await row.waitFor();
+    await page.waitForTimeout(400);
+    await row.tap();
+    await expect(panel(page).locator(".wn-sec-label")).toHaveText(["You can see these", "Also in this version"]);
+    await waitForPaneSettled(page);
+    const items = panel(page).locator(".wn-list .wn-item");
+    expect(await items.count()).toBe(2);
+    await expect(panel(page).locator(".wn-tile, .wn-item img")).toHaveCount(0);
+    // Everything stays inside the phone's width, the rows as wide as the tile above them.
+    const [tile, r0, r1] = await Promise.all([panel(page).locator(".wn-grid .wn-card").first().boundingBox(), items.nth(0).boundingBox(), items.nth(1).boundingBox()]);
+    expect(Math.abs(tile!.x - r0!.x)).toBeLessThan(1);
+    expect(Math.abs(tile!.width - r0!.width)).toBeLessThan(1);
+    expect(r0!.x + r0!.width).toBeLessThanOrEqual(390);
+    expect(r1!.y).toBeGreaterThan(r0!.y + r0!.height - 1);
+    await page.waitForTimeout(700);
+    await capture(page, "whats-new-5-phone-sections");
+
+    await items.first().tap();
+    await expect(panel(page).locator(".wn-pane")).toBeVisible();
+    await expect(panel(page).locator(".wn-grid")).toBeHidden();
+    await panel(page).locator(".wn-pane-close").tap();
+    await expect(panel(page).locator(".wn-grid")).toBeVisible();
+    await expect(items.first()).toBeVisible();
   });
 
   test("narrow pane: one picture per row", async ({ page }) => {

@@ -12,6 +12,11 @@
 // and a real screenshot. No release-note prose, no internals. A card is a theme,
 // not a commit: group related changes into one card and list them in `details`
 // (one plain sentence each), which is what opens when the card is clicked.
+//
+// A card with a picture is drawn as a preview tile in the top section; a card with
+// no picture is a quiet row in the section below, with no placeholder tile. The
+// split reads only `image`, so a change nobody can see in the UI (a fix, a
+// "not there yet" list) is simply a card without one.
 
 import googleAccount from "./img/0.2.176/google-account.png";
 import draftNoteTabs from "./img/0.2.176/draft-note-tabs.png";

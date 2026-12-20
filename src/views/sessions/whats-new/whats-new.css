@@ -268,21 +268,81 @@
   font-size: 0.8rem;
 }
 
-/* A card without a picture shows its icon on a tile of the picture's size, the icon
-   centred both ways, so the cards of a row line up. */
-.wn-tile {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 10;
-  background: var(--color-surface-alt);
-  border-bottom: 1px solid var(--color-border);
+/* The two sections of an entry: the cards with a picture (the grid), then the changes with
+   nothing to look at as a quiet list. A label only exists when both sections do. */
+.wn-sec + .wn-sec {
+  margin-top: 20px;
 }
 
-.wn-tile i {
+.wn-sec-label {
+  margin: 0 0 10px;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.wn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* One compact row: icon, title over its one line, and "N changes >" at the end.
+   No preview tile, so it takes a line or two instead of a card's height. */
+.wn-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.wn-item.is-openable {
+  cursor: pointer;
+  transition: border-color var(--motion-fast) ease;
+}
+
+@media (hover: hover) {
+  .wn-item.is-openable:hover {
+    border-color: var(--color-primary);
+  }
+}
+
+.wn-item.is-selected {
+  border-color: var(--color-primary);
+}
+
+.wn-item.is-openable:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.wn-item-icon {
   color: var(--color-primary);
-  font-size: 2.6rem;
-  line-height: 1;
-  opacity: 0.75;
+  font-size: 1.2rem;
+}
+
+.wn-item-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.wn-item-caption {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.wn-item .wn-card-more {
+  grid-column: auto;
+  margin-top: 0;
+  white-space: nowrap;
 }
 
 /* The side pane: the opened card's changes, beside the cards. It stays in view while

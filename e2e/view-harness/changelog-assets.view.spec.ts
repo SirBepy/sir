@@ -1,3 +1,4 @@
+// Reviewed 2026-12-20 (entries.ts comment about the picture and no-picture sections): capture-only, nothing this spec asserts changed, not run.
 // Reviewed 2026-12-20 (0.2.176 entry gained the Feed draft tabs card): its capture test was added and run alone (-g 0.2.176).
 // Reviewed 2026-12-18 (0.2.174 entry): its capture tests were added and run alone (-g 0.2.174).
 // Reviewed 2026-12-14 (the 0.2.171 entry is regrouped into themed cards with detail lists and the What's new view got a version list instead of chips): capture-only, its pictures are unchanged and its one What's new click case predates 0.2.163, so not run.

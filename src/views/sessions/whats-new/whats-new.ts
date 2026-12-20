@@ -1,6 +1,8 @@
 // The "What's new" block on the empty session screen: a button, and under it
 // (open) the chosen release's card grid with a quiet version picker (a cc-select
-// showing the version and the day it came out). A card that carries a
+// showing the version and the day it came out). The entry's cards split by their
+// own data: a card with a picture is a preview tile in the top section, a card
+// without one is a quiet row in the section below (no empty tile). A card that carries a
 // detail list opens it in a side pane beside the cards, and a change in that list
 // can open to say more and show a picture; a card with only a picture opens the
 // picture in the lightbox. Part of paneEmptyStateHtml, so every surface that draws the empty
@@ -66,28 +68,45 @@ function picturesOf(item: ChangelogItem): PicturedItem[] {
 
 const hasDetails = (item: ChangelogItem): boolean => (item.details?.length ?? 0) > 0;
 
-/** The card is a button: it opens its detail list, or (a picture-only card) its picture in the lightbox. */
-function cardHtml(item: ChangelogItem, index: number): string {
+/** The attributes that make a card or a row a button: it opens its detail list, or (a picture-only card) its picture in the lightbox. */
+function openAttrs(item: ChangelogItem, index: number): { attrs: string; selected: boolean } {
   const details = hasDetails(item);
   const selected = details && detailIdx === index;
   // A card with changes is a disclosure of the side pane; a picture-only one opens a dialog.
   const popup = details ? ` aria-expanded="${selected}" aria-controls="${PANE_ID}"` : ` aria-haspopup="dialog"`;
   const label = details ? `Open ${item.title}` : `View ${item.title} fullscreen`;
-  const open = ` data-wn="card" data-wn-idx="${index}" role="button" tabindex="0"${popup} aria-label="${escapeHtml(label)}"`;
-  // A card with no picture gets a tile of its icon in the picture's place, so a row of cards stays one height.
-  const shot = item.image
-    ? `<img class="wn-shot" src="${escapeHtml(item.image)}" alt="${escapeHtml(item.alt ?? item.title)}" loading="lazy">`
-    : `<div class="wn-tile" aria-hidden="true"><i class="ph ${escapeHtml(item.icon)}"></i></div>`;
+  return { attrs: ` data-wn="card" data-wn-idx="${index}" role="button" tabindex="0"${popup} aria-label="${escapeHtml(label)}"`, selected };
+}
+
+const moreHtml = (item: ChangelogItem): string => {
   const count = item.details?.length ?? 0;
-  const more = details ? `<span class="wn-card-more">${count} ${count === 1 ? "change" : "changes"}<i class="ph ph-caret-right"></i></span>` : "";
-  return `<article class="wn-card is-openable${item.image ? "" : " is-plain"}${selected ? " is-selected" : ""}"${open}>
-    ${shot}
+  return count ? `<span class="wn-card-more">${count} ${count === 1 ? "change" : "changes"}<i class="ph ph-caret-right"></i></span>` : "";
+};
+
+/** A visual change: a preview tile over its icon, title and caption. */
+function cardHtml(item: ChangelogItem, index: number): string {
+  const { attrs, selected } = openAttrs(item, index);
+  return `<article class="wn-card is-openable${selected ? " is-selected" : ""}"${attrs}>
+    <img class="wn-shot" src="${escapeHtml(item.image ?? "")}" alt="${escapeHtml(item.alt ?? item.title)}" loading="lazy">
     <div class="wn-card-body">
       <i class="ph ${escapeHtml(item.icon)} wn-card-icon"></i>
       <h3 class="wn-card-title">${escapeHtml(item.title)}</h3>
       <p class="wn-card-caption">${escapeHtml(item.caption)}</p>
-      ${more}
+      ${moreHtml(item)}
     </div>
+  </article>`;
+}
+
+/** A change with nothing to look at: one compact row, no preview tile. */
+function itemHtml(item: ChangelogItem, index: number): string {
+  const { attrs, selected } = openAttrs(item, index);
+  return `<article class="wn-item is-openable${selected ? " is-selected" : ""}"${attrs}>
+    <i class="ph ${escapeHtml(item.icon)} wn-item-icon"></i>
+    <div class="wn-item-text">
+      <h3 class="wn-item-title">${escapeHtml(item.title)}</h3>
+      <p class="wn-item-caption">${escapeHtml(item.caption)}</p>
+    </div>
+    ${moreHtml(item)}
   </article>`;
 }
 
@@ -126,11 +145,21 @@ function paneHtml(item: ChangelogItem): string {
 const PANEL_ID = "wn-panel";
 const PANE_ID = "wn-pane";
 
-/** Card positions, those with a picture first, each group in the entry's own order.
- *  Positions (not items) so `data-wn-idx` and the side pane keep pointing at `entry.items`. */
-export function imageFirstOrder(items: ChangelogItem[]): number[] {
+/** Card positions split by the entry's own data: a card with a picture is visual, one without is plain.
+ *  Each group keeps the entry's order. Positions (not items) so `data-wn-idx` and the side pane keep pointing at `entry.items`. */
+export function splitByPicture(items: ChangelogItem[]): { visual: number[]; plain: number[] } {
   const at = items.map((_, i) => i);
-  return [...at.filter((i) => items[i]!.image), ...at.filter((i) => !items[i]!.image)];
+  return { visual: at.filter((i) => items[i]!.image), plain: at.filter((i) => !items[i]!.image) };
+}
+
+/** The two sections of an entry. A section with nothing in it is not drawn, and the labels
+ *  only appear when there are two sections to tell apart. */
+function sectionsHtml(entry: ChangelogEntry): string {
+  const { visual, plain } = splitByPicture(entry.items);
+  const label = (text: string): string => (visual.length && plain.length ? `<p class="wn-sec-label">${text}</p>` : "");
+  const tiles = visual.length ? `<div class="wn-sec">${label("You can see these")}<div class="wn-grid">${visual.map((i) => cardHtml(entry.items[i]!, i)).join("")}</div></div>` : "";
+  const rows = plain.length ? `<div class="wn-sec">${label("Also in this version")}<div class="wn-list">${plain.map((i) => itemHtml(entry.items[i]!, i)).join("")}</div></div>` : "";
+  return tiles + rows;
 }
 
 function panelHtml(entry: ChangelogEntry, entries: ChangelogEntry[]): string {
@@ -144,7 +173,7 @@ function panelHtml(entry: ChangelogEntry, entries: ChangelogEntry[]): string {
     : `<span class="wn-pick wn-pick-one">v${escapeHtml(entry.version)} \u00b7 ${escapeHtml(dateLabel(entry.date, false))}</span>`;
   const item = detailIdx !== null ? entry.items[detailIdx] : undefined;
   const pane = item && hasDetails(item) ? paneHtml(item) : "";
-  const inner = `<div class="wn-split${pane ? " has-pane" : ""}"><div class="wn-cards"><div class="wn-grid">${imageFirstOrder(entry.items).map((i) => cardHtml(entry.items[i]!, i)).join("")}</div></div>${pane}</div>`;
+  const inner = `<div class="wn-split${pane ? " has-pane" : ""}"><div class="wn-cards">${sectionsHtml(entry)}</div>${pane}</div>`;
   return `<section class="wn-panel${opening ? " is-opening" : ""}" id="${PANEL_ID}" aria-label="What's new">
     <header class="wn-head">
       <div class="wn-title"><i class="ph ph-sparkle"></i><h2>What's new</h2></div>
@@ -224,7 +253,7 @@ function refreshHosts(refocus?: { host: HTMLElement; target: FocusTarget }): voi
   });
   if (!refocus || !refocus.host.isConnected) return;
   const t = refocus.target;
-  const sel = t === "close" ? ".wn-pane-close" : t === "open" ? ".wn-btn" : t === "pick" ? ".wn-pick cc-select" : `.wn-card[data-wn-idx="${t.card}"]`;
+  const sel = t === "close" ? ".wn-pane-close" : t === "open" ? ".wn-btn" : t === "pick" ? ".wn-pick cc-select" : `[data-wn="card"][data-wn-idx="${t.card}"]`;
   refocus.host.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
 }
 
@@ -291,7 +320,7 @@ export function setupWhatsNew(): void {
     const from = e.target instanceof Element ? e.target : null;
     const host = from?.closest<HTMLElement>(".wn-host") ?? null;
     if (!from || !host) return;
-    const card = from.closest<HTMLElement>(".wn-card[data-wn='card']");
+    const card = from.closest<HTMLElement>("[data-wn='card']");
     if (card && from === card && (e.key === "Enter" || e.key === " ")) {
       // Space would otherwise scroll the pane, and the composer's stray-input relay would type it.
       e.preventDefault();
