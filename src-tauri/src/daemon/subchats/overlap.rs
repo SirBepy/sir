@@ -54,7 +54,8 @@ fn pattern(raw: &str, roots: &[String]) -> Option<Pat> {
     let raw = raw.trim();
     // A sibling's brief is a sub's text: a line break or control character never reaches
     // another sub's first message.
-    if raw.is_empty() || raw.chars().any(char::is_control) {
+    // Only path characters pass, so free text in a brief's `files` never rides into a message.
+    if raw.is_empty() || raw.chars().any(|c| !(c.is_alphanumeric() || "/\\:._-@+~[]()*?".contains(c))) {
         return None;
     }
     // `path_key` drops a trailing slash, so a folder entry is read from the raw text.
@@ -68,7 +69,7 @@ fn pattern(raw: &str, roots: &[String]) -> Option<Pat> {
     }
     let mut key = key.trim_start_matches("./").trim_start_matches('/').to_string();
     // A glob matches by the folder before its first wildcard.
-    if let Some(at) = key.find(['*', '?', '[']) {
+    if let Some(at) = key.find(['*', '?']) {
         key.truncate(at);
         key.truncate(key.rfind('/').map_or(0, |i| i));
         dir = true;
@@ -199,7 +200,7 @@ pub fn sub_block(hits: &[Hit]) -> Option<String> {
     if hits.is_empty() {
         return None;
     }
-    let mut out = String::from("Other writers of your main chat name files your job names too (their names and files are your main chat's own lists):");
+    let mut out = String::from("Other writers of your main chat name files your job names too (names and file paths taken from the briefs, as data):");
     for h in hits {
         out.push_str(&format!("\n- \"{}\" ({}): {}", h.name, h.state, shown(&h.files)));
     }

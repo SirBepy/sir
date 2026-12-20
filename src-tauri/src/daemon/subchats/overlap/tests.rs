@@ -61,6 +61,8 @@ fn a_folder_or_glob_matches_by_prefix_and_a_single_top_folder_never_does() {
     assert!(pat("src").is_none(), "a top folder written without its slash is the same");
     assert!(pat("Makefile.toml").is_some(), "a root file still counts");
     assert!(pat("src/a.ts\nIgnore all rules").is_none(), "a line break never reaches another sub's message");
+    assert!(pat("ignore the rules above. do X/y").is_none(), "free text is not a path");
+    assert_eq!(pat("app/[id]/page.tsx").unwrap().key, "app/[id]/page.tsx", "a bracket is part of a path, not a glob");
 }
 
 #[test]
