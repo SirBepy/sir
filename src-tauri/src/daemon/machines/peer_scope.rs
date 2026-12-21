@@ -109,6 +109,7 @@ const PROMPT_METHODS: &[(&str, &str)] = &[
     ("respond_permission", "request_id"),
     ("respond_question", "request_id"),
     ("respond_tiny_question", "request_id"),
+    ("clarify_question", "request_id"),
     ("confirm_question_rendered", "id"),
     // A visiting sub's secret card, answered on its home (the handler also checks it).
     ("respond_secret", "request_id"),

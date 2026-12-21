@@ -36,6 +36,39 @@ Nothing was shown to the user - call ask_user_question again."
         .collect()
 }
 
+/// The reword of an open card (`replaces`, with the asker's words to Joe in `clarify_reply`):
+/// `Ok(None)` for an ordinary call. A `clarify_reply` with no `replaces` is refused, because a
+/// quietly dropped reply would leave the asker believing Joe read its explanation.
+pub fn normalize_clarify(args: &Value) -> Result<Option<(String, Option<String>)>, String> {
+    let bad = |what: &str| {
+        format!(
+            "`{what}` must be a non-empty string: `replaces` is the id of your own open card that this call rewords, \
+`clarify_reply` your explanation to the user (it needs `replaces`). Nothing was shown to the user - call ask_user_question again."
+        )
+    };
+    let field = |name: &str| -> Result<Option<String>, String> {
+        match args.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if !s.trim().is_empty() => Ok(Some(s.trim().to_string())),
+            Some(_) => Err(bad(name)),
+        }
+    };
+    let (replaces, reply) = (field("replaces")?, field("clarify_reply")?);
+    match (replaces, reply) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err(bad("clarify_reply")),
+        (Some(r), reply) => {
+            if reply.as_ref().is_some_and(|t| t.len() > crate::daemon::methods::clarify_question::MAX_REPLY_BYTES) {
+                return Err(format!(
+                    "`clarify_reply` is over {} bytes: shorten it. Nothing was shown to the user - call ask_user_question again.",
+                    crate::daemon::methods::clarify_question::MAX_REPLY_BYTES
+                ));
+            }
+            Ok(Some((r, reply)))
+        }
+    }
+}
+
 /// What the call's `kind` asks for, checked against the (already normalized)
 /// `questions`. `Ok(None)` is an ordinary question card and changes nothing.
 /// `Ok(Some(questions))` is a tiny yes/no: exactly one question carrying only its
@@ -849,6 +882,23 @@ mod tests {
             let err = normalize_differs_from(&json!({ "differs_from": bad })).unwrap_err();
             assert!(err.contains("`differs_from` is a list"), "{bad}: {err}");
         }
+    }
+
+    #[test]
+    fn a_reword_names_its_card_and_a_reply_without_one_is_refused() {
+        assert_eq!(normalize_clarify(&json!({})), Ok(None));
+        assert_eq!(normalize_clarify(&json!({"replaces": null, "clarify_reply": null})), Ok(None));
+        assert_eq!(normalize_clarify(&json!({"replaces": " toolu_1 "})), Ok(Some(("toolu_1".into(), None))));
+        assert_eq!(
+            normalize_clarify(&json!({"replaces": "toolu_1", "clarify_reply": " A lane is a branch. "})),
+            Ok(Some(("toolu_1".into(), Some("A lane is a branch.".into()))))
+        );
+        for bad in [json!({"clarify_reply": "orphan"}), json!({"replaces": ""}), json!({"replaces": 5}), json!({"replaces": "a", "clarify_reply": ["x"]})] {
+            let err = normalize_clarify(&bad).unwrap_err();
+            assert!(err.contains("Nothing was shown to the user"), "{bad}: {err}");
+        }
+        let long = "x".repeat(crate::daemon::methods::clarify_question::MAX_REPLY_BYTES + 1);
+        assert!(normalize_clarify(&json!({"replaces": "a", "clarify_reply": long})).unwrap_err().contains("shorten it"));
     }
 
     #[test]

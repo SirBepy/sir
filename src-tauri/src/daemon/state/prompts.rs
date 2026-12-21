@@ -177,6 +177,22 @@ impl DaemonState {
             .map(|v| v["payload"].clone())
     }
 
+    /// Edits the payload of a still-open prompt in place and keeps a durable question's
+    /// persisted copy in step. Returns whether the prompt was open. `methods::clarify_question`
+    /// uses it to grow a card's thread.
+    pub async fn update_prompt_payload(&self, id: &str, edit: impl FnOnce(&mut Value)) -> bool {
+        let persist = {
+            let mut prompts = self.pending_prompts.lock().await;
+            let Some(record) = prompts.get_mut(id) else { return false };
+            edit(&mut record["payload"]);
+            pending_questions::is_durable_question(record)
+        };
+        if persist {
+            self.persist_pending_questions().await;
+        }
+        true
+    }
+
     /// The recorded `event` kind for a still-open prompt (`"permission-requested"`
     /// or `"question-requested"`), if any. `jarvis::respond_worker_prompt` uses
     /// this to answer only permission prompts and refuse questions, which stay

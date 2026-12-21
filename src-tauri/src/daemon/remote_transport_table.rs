@@ -76,6 +76,14 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // or over-long answer. PM for the reason `respond_question` is: a phone answers cards, and a peer
     // machine forwards the answer of a chat it mirrors to the host that holds the card.
     ("respond_tiny_question", PM),
+    // Write: Joe's line in the chat column of a question card ("I do not understand this"). Strictly
+    // weaker than `respond_question`: it only appends a line to the open card's own thread and hands
+    // back the message the client sends to the asking chat through the ordinary, already gated
+    // `send_message`; it answers and settles nothing. It refuses a card of another chat, a tiny or a
+    // daemon card, an empty or over-long line. PM for the reason `respond_question` is: a phone
+    // answers cards, and a peer machine forwards the line of a chat it mirrors to the host that holds
+    // the card (`machines/peer_scope.rs` keys it on the card's own `request_id`).
+    ("clarify_question", PM),
     // A correction of an answered card, from the same surfaces that may answer one. It writes only
     // to the decisions log of the window's own chat, for that chat or a sub of it.
     ("correct_card_answer", PM),

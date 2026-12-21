@@ -135,6 +135,16 @@ fn prompt_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 Ok(ids) => body["differs_from"] = json!(ids),
                 Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
             }
+            match question_args::normalize_clarify(&ctx.args) {
+                Ok(None) => {}
+                Ok(Some((replaces, reply))) => {
+                    body["replaces"] = json!(replaces);
+                    if let Some(reply) = reply {
+                        body["clarify_reply"] = json!(reply);
+                    }
+                }
+                Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
+            }
             // Only sent when set, so an ordinary question's body is unchanged.
             match question_args::normalize_reply(&ctx.args["reply"], &questions) {
                 Ok(Some(reply)) => body["reply"] = reply,

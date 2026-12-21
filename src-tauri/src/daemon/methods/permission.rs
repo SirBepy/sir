@@ -347,6 +347,7 @@ fn announce_auto_answer(state: &Arc<DaemonState>, payload: &serde_json::Value, a
 
 pub fn register_responders(router: &mut Router, state: Arc<DaemonState>) {
     super::tiny_question::register(router, state.clone());
+    super::clarify_question::register(router, state.clone());
     {
         let state = state.clone();
         router.register("respond_permission", move |params, _ctx| {

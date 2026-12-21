@@ -657,6 +657,26 @@ mod tests {
         assert_eq!(POSTED_BODIES.with(|b| b.borrow().len()), 3, "a refused call posts nothing");
     }
 
+    /// A reword reaches the daemon with its two fields, only when set; a reply with no card to
+    /// replace is refused before anything is posted.
+    #[test]
+    fn a_rewording_call_carries_replaces_and_the_reply_to_the_daemon() {
+        use super::super::dispatch::dispatch_tool_meta;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        POSTED_BODIES.with(|b| b.borrow_mut().clear());
+        let q = json!([{"question": "q?"}]);
+        for args in [json!({"questions": q}), json!({"questions": q, "replaces": "c1", "clarify_reply": "It is a branch."})] {
+            dispatch_tool_meta(&rt, &json!(1), TOOL_QUESTION, &args, None, "s1", 1234, fake_http_post);
+        }
+        let bodies = POSTED_BODIES.with(|b| b.borrow().clone());
+        assert!(bodies[0].get("replaces").is_none() && bodies[0].get("clarify_reply").is_none(), "an ordinary body is unchanged");
+        assert_eq!(bodies[1]["replaces"], json!("c1"));
+        assert_eq!(bodies[1]["clarify_reply"], json!("It is a branch."));
+        let refused = dispatch_tool_meta(&rt, &json!(2), TOOL_QUESTION, &json!({"questions": q, "clarify_reply": "orphan"}), None, "s1", 1234, fake_http_post);
+        assert_eq!(refused["result"]["isError"], json!(true));
+        assert_eq!(POSTED_BODIES.with(|b| b.borrow().len()), 2, "a refused call posts nothing");
+    }
+
     #[test]
     fn a_daemon_refusal_of_close_session_reaches_the_model_as_an_error() {
         fn refusing_post(_rt: &tokio::runtime::Runtime, _url: &str, _body: Value) -> Result<Value, String> {

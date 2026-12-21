@@ -78,6 +78,13 @@ pub(super) struct QuestRequestBody {
     /// repeat of; see `ask_dedupe_gate`.
     #[serde(default)]
     differs_from: Vec<String>,
+    /// The open card of this asker that this call rewords: the new card takes its place
+    /// and its thread (`methods::clarify_question`).
+    #[serde(default)]
+    replaces: Option<String>,
+    /// The asker's words to Joe in the chat column of the card it rewords.
+    #[serde(default)]
+    clarify_reply: Option<String>,
 }
 
 /// True if `input` is a well-formed AskUserQuestion-shaped tool call (used by
@@ -105,7 +112,11 @@ on this task - end your turn now with at most a brief acknowledgement. The \
 user will reply in a separate follow-up message when they're ready, and that \
 reply resumes the work in a fresh turn. If they send something unrelated \
 instead, deal with that, but the card stays open on their screen until they \
-answer or skip it, so do not ask the same question again."
+answer or skip it, so do not ask the same question again. If their message \
+begins \"About your open question card <id>:\" they did not understand the \
+card and are asking you about it: answer by calling {tool_label} again with the \
+question reworded so it needs no explanation, `replaces` set to that id and \
+`clarify_reply` holding your explanation to them, then end your turn."
     )
 }
 
@@ -276,6 +287,16 @@ pub(super) async fn on_question_request(
             crate::daemon::subchats::card_log::on_reply(&ctx.state, sid, &body.id, reply);
         }
     }
+    // A reworded card takes the replaced card's thread and its place: the old one is taken down
+    // BEFORE the post, so the new card is not drawn as a second, older-pending question.
+    if let Some(old) = body.replaces.as_deref().filter(|r| !r.is_empty() && *r != body.id) {
+        let reply = body.clarify_reply.as_deref();
+        if let Some(took) =
+            crate::daemon::methods::clarify_question::take_over(&ctx.state, &mut payload, old, body.session_id.as_deref(), reply).await
+        {
+            crate::daemon::methods::clarify_question::retract(&ctx.state, &took.old_id).await;
+        }
+    }
     // Registered BEFORE the post so a confirmation that races in fast (a
     // client already polling) can never land before there's a waiter to hit.
     // A tiny yes/no is never rendered by a client, so no confirmation could come.
@@ -381,6 +402,8 @@ pub(super) async fn ask_question_decision(ctx: &Arc<HookCtx>, body: Value) -> Va
 
 #[cfg(test)]
 mod dedupe_tests;
+#[cfg(test)]
+mod replace_tests;
 
 #[cfg(test)]
 mod tests {

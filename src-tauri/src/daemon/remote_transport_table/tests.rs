@@ -516,6 +516,16 @@
         assert!(allowed("respond_tiny_question", &Transport::PeerMachine("x".into())));
     }
 
+    /// The card's chat column works on every surface that answers a card: the phone, and a paired
+    /// machine that forwards the line of a chat it mirrors to the host holding the card.
+    #[test]
+    fn the_question_cards_chat_column_is_open_where_answering_a_card_is() {
+        let (_, mask) = TRANSPORT_TABLE.iter().find(|(n, _)| *n == "clarify_question").expect("row exists");
+        assert!(mask.phone && mask.machine);
+        assert!(allowed("clarify_question", &Transport::Phone));
+        assert!(allowed("clarify_question", &Transport::PeerMachine("x".into())));
+    }
+
     /// The gallery reader that takes an id naming a file stays phone-only: a paired machine
     /// reads a sub's image only through `sub_gallery_image`, which checks the id against the
     /// sub's own transcript.
