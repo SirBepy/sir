@@ -31,6 +31,8 @@ export interface KindSource {
   kind: FeedKind;
   tone: FeedTone;
   asks?: boolean;
+  /** A report that lists a move of Joe's or work left undone: it waits on him, so it is no done card. */
+  needsJoe?: boolean;
   /** Set by a source that has a tiny yes/no (tiny-model.ts) or a reminder (reminder-model.ts). */
   topicKind?: TopicKind;
 }
@@ -45,7 +47,7 @@ export function topicKindOf(s: KindSource): TopicKind {
     case "do_this": return "only_you";
     case "draft": return "draft";
     case "preview": return "look";
-    case "report": return "done";
+    case "report": return s.needsJoe === true ? "only_you" : "done";
     case "answer": return "answer";
     default: return "note";
   }

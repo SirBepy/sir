@@ -222,7 +222,9 @@ describe("chat dashboard layout", () => {
     ]);
     const right = pane.querySelector(".cdash-right");
     await settled(() => expect(pane.querySelector(".cdash-left .fd-row[data-kind='report'] .fd-verdict")?.textContent).toBe("Built, not pushed"));
-    expect(pane.querySelector(".cdash-left .fd-row[data-kind='report']").dataset.tone).toBe("success");
+    // The report lists a move for Joe, so it is amber like an only-you card and not the green done one (pc-2011).
+    expect(pane.querySelector(".cdash-left .fd-row[data-kind='report']").dataset.tone).toBe("warning");
+    expect(pane.querySelector(".cdash-left .fd-row[data-kind='report']").dataset.topicKind).toBe("only_you");
     // The steps stay open on the Plan card, apart from the report.
     const card = right.querySelector(".cdash-plan");
     expect(card.querySelector(".cdash-h").textContent).toBe("Plan");

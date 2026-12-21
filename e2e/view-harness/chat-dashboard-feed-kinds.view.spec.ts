@@ -1,4 +1,4 @@
-// asserts: src/shared/chat/dashboard/topic-kind.ts, src/shared/chat/dashboard/topic-model.ts, src/shared/chat/dashboard/topic-feed.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css
+// asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-kind.ts,src/shared/chat/dashboard/topic-model.ts, src/shared/chat/dashboard/topic-feed.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css
 // Reviewed 2026-12-11 (FeedRow gains an optional `muted`; the kinds are unchanged).
 import { test, expect, type Page } from "@playwright/test";
 import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
@@ -28,6 +28,13 @@ const HISTORY = [
   ...tool(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal." }, NOW - 380_000),
   ...tool(SEND, { kind: "report", verdict: "Trello is in", tone: "good", text: "Trello works next to Shortcut and Linear.", done: ["Board id per project"] }, NOW - 370_000),
   ...tool(SEND, { kind: "blocker", verdict: "Stuck on auth", tone: "bad", text: "No token for the board." }, NOW - 60_000),
+  ...tool(STATUS, { status: "done" }, NOW - 59_000),
+];
+
+/** A finish that still lists a move for Joe. */
+const REPORT_WITH_MOVE = [
+  user("how did the build go?", NOW - 600_000),
+  ...tool(SEND, { kind: "report", verdict: "Built", tone: "good", text: "Done.\n\n**Your move**\n- Check it on the phone", your_move: ["Check it on the phone"] }, NOW - 60_000),
   ...tool(STATUS, { status: "done" }, NOW - 59_000),
 ];
 
@@ -82,6 +89,20 @@ test.describe("Feed card kinds, desktop", () => {
     // No progress card and no status word anywhere.
     await expect(feed(page)).not.toContainText(/\b(Progress|Unread|Pending|steps)\b/i);
     await capture(feed(page), "feed-kinds-desktop");
+  });
+
+  test("a report that still lists a move for Joe is an amber only-you card, never the done check", async ({ page }) => {
+    await open(page, REPORT_WITH_MOVE, 1);
+    expect(await kinds(page)).toEqual(["only_you"]);
+    const report = '.fd-row[data-kind="report"]';
+    // The amber of a real only-you card (the first test pins it as different from stuck and done), the
+    // hand mark and its words, never the done check.
+    const row = feed(page).locator(report);
+    const amber = await row.evaluate((e) => getComputedStyle(e).borderLeftColor);
+    expect(amber).toBe("rgb(229, 160, 64)");
+    await expect(feed(page).locator(`${report} .fd-top > .fd-kind`)).toHaveAttribute("title", "Only you can do this");
+    await expect(feed(page).locator(`${report} .fd-top .fd-kind .ph`)).toHaveClass(/ph-hand-pointing/);
+    await expect(feed(page).locator(report)).toContainText("Your move: Check it on the phone");
   });
 
   test("a blocker that waits on someone else is the quiet waiting card, grey, not stuck", async ({ page }) => {

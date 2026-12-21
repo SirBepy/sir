@@ -205,3 +205,4 @@ test.describe("Feed: a draft and its note are one card with a Draft and a Note t
     await expect(draftCard(page).locator(".fd-dr-ed")).toBeVisible();
   });
 });
+// Reviewed 2026-12-21 (a report that lists a move for Joe is an amber only-you card, plainOf keeps a section label's colon, a page thumbnail fixture): the contract this spec asserts still holds, run green.

@@ -14,6 +14,14 @@ describe("plainOf", () => {
     expect(plainOf("a__b and TRELLO_API_KEY")).toBe("a__b and TRELLO_API_KEY");
   });
 
+  it("keeps a finish's section label apart from its first item with a colon", () => {
+    expect(plainOf("Done.\n\n**Your move**\n- Check it on the phone")).toBe("Done. Your move: Check it on the phone");
+    expect(plainOf("**Your move**\n- one\n- two\n\n**Not done**\n- three")).toBe("Your move: one two Not done: three");
+    // A label that already ends a sentence takes no second mark, and bold inside a line is only emphasis.
+    expect(plainOf("**Done.**\nAll merged")).toBe("Done. All merged");
+    expect(plainOf("It is **really** done")).toBe("It is really done");
+  });
+
   it("still drops emphasis marks, links and list bullets", () => {
     expect(plainOf("_soft_ and *bold* and __strong__")).toBe("soft and bold and strong");
     expect(plainOf("- one\n- [two](https://x.y)\n> three")).toBe("one two three");

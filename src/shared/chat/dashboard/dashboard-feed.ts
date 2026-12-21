@@ -430,9 +430,11 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
         const cleared = i < typed ? "You replied" : i < newestReport ? "Replaced" : restatesPlan(m, input) ? FINISH_CLEAN : null;
         // A report that lists a move of Joe's or work left undone brings back a topic he closed; a plain one is news.
         const open = m.card ? openCounts(m.card) : null;
+        const waits = !!open && open.yours + open.notDone > 0;
+        // A report that still waits on Joe is drawn like an only-you-can-do card (amber), never as the green done check.
         cands.push({
-          ...base(m, i, key), kind: k === "report" ? "report" : "other", tone: k === "report" ? "success" : "border", verdict, text, cleared,
-          ...(open && open.yours + open.notDone > 0 ? { needsJoe: true } : {}),
+          ...base(m, i, key), kind: k === "report" ? "report" : "other", tone: k === "report" ? (waits ? "warning" : "success") : "border", verdict, text, cleared,
+          ...(waits ? { needsJoe: true } : {}),
         });
       }
     } else if (m.subCard?.kind === "blocker" && m.kind === "message" && !m.failed && !m.retracted && !isGoodNews(m.subCard)) {

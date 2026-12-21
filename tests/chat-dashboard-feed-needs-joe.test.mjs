@@ -184,6 +184,15 @@ describe("a topic Joe closed", () => {
     expect(liveKeys(feedWith({ reports: [plain], marks: marks({ gone: goneOwn }) }))).not.toContain("r3");
   });
 
+  it("draws the chat's own report that lists work left as an amber only-you card, not the green done one", () => {
+    const withLeft = { id: "r2", text: "x", verdict: "Tests failed", tone: "bad", not_done: ["Fix the red specs"] };
+    const plain = { id: "r3", text: "x", verdict: "Built", done: ["a"] };
+    const left = liveCards(feedWith({ reports: [withLeft] })).find((x) => (x.memberKeys ?? [x.key]).includes("r2"));
+    expect([left.topicKind, left.tone]).toEqual(["only_you", "warning"]);
+    const done = liveCards(feedWith({ reports: [plain] })).find((x) => (x.memberKeys ?? [x.key]).includes("r3"));
+    expect([done.topicKind, done.tone]).toEqual(["done", "success"]);
+  });
+
   it("never fades a card that needs him once he has seen it", () => {
     const left = card("left", { not_done: ["Push"] });
     const f = feedWith({ cards: [left], marks: { ...marks(), seen: { "sub:sub-left": NOW } } });

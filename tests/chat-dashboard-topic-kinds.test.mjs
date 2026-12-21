@@ -36,6 +36,11 @@ describe("topicKindOf", () => {
     expect(topicKindOf({ kind: "other", tone: "border", topicKind: "yes_no" })).toBe("yes_no");
   });
 
+  it("draws a report that still waits on Joe as an only-you card, never the done check", () => {
+    expect(topicKindOf({ kind: "report", tone: "warning", needsJoe: true })).toBe("only_you");
+    expect(topicKindOf({ kind: "report", tone: "success", needsJoe: false })).toBe("done");
+  });
+
   it("never draws a stuck blocker as done, and has no progress kind", () => {
     expect(topicKindOf({ kind: "blocker", tone: "danger" })).not.toBe("done");
     expect(TOPIC_KINDS).toHaveLength(10);

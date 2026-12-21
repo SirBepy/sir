@@ -800,6 +800,9 @@ const STATUS_ICON: Scene = {
 
 const KIND_T = NOW - 3 * MIN;
 const MAIN_ID = MAIN.session_id;
+/** The page the `page` state's card shows, and the document its thumbnail stages. */
+const PAGE_PREVIEW = { id: "pv1", slug: "header-variants", title: "Header options", source: "chat", session_id: MAIN_ID, version: 1, created_at: new Date(KIND_T).toISOString() };
+const PAGE_HTML = `<main style="padding:28px"><h1 style="margin:0 0 12px;font-size:34px">Header options</h1><p style="font-size:22px">Three header variants to compare.</p><div style="display:flex;gap:16px;margin-top:20px"><div style="flex:1;height:120px;border-radius:10px;background:#2a2a3a"></div><div style="flex:1;height:120px;border-radius:10px;background:#3a2a4a"></div><div style="flex:1;height:120px;border-radius:10px;background:#2a3a4a"></div></div></main>`;
 /** One fixture per kind the Feed can draw today. release_failed, app_problem, self_fixed and voice_filed have no source in
  *  the page yet (only `feedKind` on a candidate names them and nothing sets it but release_shipped), so they have no state. */
 const KIND_FIXTURES: Record<string, { description: string; open: MainOpts; history?: boolean }> = {
@@ -842,7 +845,8 @@ const KIND_FIXTURES: Record<string, { description: string; open: MainOpts; histo
   page: {
     description: "page: a page the chat shows, with its Open button",
     open: { history: [user("show me header options", KIND_T - 60_000), ...tool(SEND, { kind: "artifact", verdict: "Header options", text: "Three header variants to compare.", preview: "header-variants" }, KIND_T, "k-g1"), ...tool(STATUS, { status: "done" }, KIND_T + 1000, "k-g1s")],
-      invoke: { list_previews: [{ id: "pv1", slug: "header-variants", title: "Header options", source: "chat", session_id: MAIN_ID, version: 1, created_at: new Date(KIND_T).toISOString() }], ask_list_threads: [] } },
+      // The card's thumbnail stages the page's document (get_preview, then render_preview_doc): without those two answers it draws a white blank.
+      invoke: { list_previews: [PAGE_PREVIEW], get_preview: { ...PAGE_PREVIEW, html: PAGE_HTML }, render_preview_doc: `data:text/html;charset=utf-8,${encodeURIComponent(`<body style="margin:0;background:#15151e;color:#e0e0e0;font-family:system-ui">${PAGE_HTML}</body>`)}`, ask_list_threads: [] } },
   },
   sub_clean: {
     description: "sub_clean: a clean finish is never a Feed card, it sits in the History tab",
