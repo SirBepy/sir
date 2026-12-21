@@ -39,6 +39,8 @@ import { FeedFolds, growFrom } from "./feed-card-folds";
 import { focusNeighbour, handleRowKey, isReplyKey, type KeyHost } from "./feed-card-keys";
 import { clearableCards } from "./feed-clear-all";
 import { isAnyModalOpen } from "../../../shared/modal-input-lock";
+import { stopKindFor, stopShowing } from "./feed-stop";
+import { attachTooltips } from "../../../shared/row-tooltip";
 import { closeFeedMenu, contextMenuFromKey, feedMenuOpen, feedMenuItems, openFeedMenu, type FeedMenuId } from "./feed-menu";
 import { captureTops, daysShown, pinSignature, playFlip } from "./feed-pins";
 import { FeedSwipe } from "./feed-swipe";
@@ -310,7 +312,7 @@ export class FeedCard {
     if (!row || row.reason || !this.nodes.item(key)) return;
     openFeedMenu({
       anchor, fromKeyboard, at,
-      items: feedMenuItems(row),
+      items: feedMenuItems(row, stopKindFor(row, this.deps.projectId())),
       restore: () => this.nodes.item(key)?.querySelector<HTMLElement>("[data-fd-key]") ?? anchor,
       pick: (id) => this.pickMenu(id, key, fromKeyboard),
     });
@@ -321,6 +323,12 @@ export class FeedCard {
       case "reply": this.replyTo(key); break;
       case "pin": this.clearing.togglePin(key); break;
       case "mute": this.clearing.toggleMute(key); break;
+      case "stop-all":
+      case "stop-here": {
+        const row = this.rows.get(key);
+        if (row) void stopShowing(row, id === "stop-all" ? "all" : "here", this.deps.projectId()).catch((err) => console.error("[feed] stopping a kind failed", err));
+        break;
+      }
       case "ask": {
         // The draft card's own note box: the card opens first when it is closed.
         if (!this.open.has(key)) this.toggleOpen(key);
@@ -346,6 +354,8 @@ export class FeedCard {
     host.innerHTML = `<div class="fd-card"></div>`;
     const card = host.firstElementChild as HTMLElement;
     card.innerHTML = frameHtml();
+    // The kind marks' hover tips (feed-kind-marks.ts): one delegated listener for the live list and History alike.
+    attachTooltips(card, { placement: "below" });
     this.headEl = card.querySelector<HTMLElement>(".fd-head");
     this.listEl = card.querySelector<HTMLElement>(".fd-list");
     this.histEl = card.querySelector<HTMLElement>(".fd-hist");

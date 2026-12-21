@@ -6,6 +6,8 @@ import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../type
 
 export interface FeedDeps {
   sessionId(): string | null;
+  /** The project this chat belongs to: its own Feed choices beat Joe's all-projects ones, and "this project only" in the card menu writes there. */
+  projectId(): string | null;
   /** The first line of a chat's task, "" until its brief was read (sub-kinds.ts). */
   task(chatId: string): string;
   /** The family's previews, for a preview row's miniature. */

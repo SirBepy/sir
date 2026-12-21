@@ -54,3 +54,25 @@
   z-index: 2800;
 }
 
+/* A Feed kind mark's tip (row-tooltip.ts "below"): the name, what it means, one real example. Wider than the plain box so
+   a sentence does not wrap into a tall column. */
+.cc-row-tip.is-rich {
+  width: 240px;
+  display: none;
+}
+
+.cc-row-tip.is-rich .tip-name {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.cc-row-tip.is-rich .tip-meaning {
+  color: var(--color-text-muted);
+}
+
+.cc-row-tip.is-rich .tip-example {
+  margin-top: 4px;
+  font-style: italic;
+  color: var(--color-text-muted);
+}
+

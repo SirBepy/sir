@@ -204,7 +204,7 @@ where
         .collect())
 }
 
-fn deserialize_lenient_feed_kinds<'de, D>(d: D) -> Result<std::collections::BTreeMap<String, String>, D::Error>
+pub(super) fn deserialize_lenient_feed_kinds<'de, D>(d: D) -> Result<std::collections::BTreeMap<String, String>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {

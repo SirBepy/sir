@@ -52,13 +52,14 @@ const kinds = async (page: Page): Promise<string[]> =>
 test.describe("Feed card kinds, desktop", () => {
   const SESSION = sessionInstance();
 
-  async function open(page: Page, history: unknown[], count: number): Promise<void> {
+  async function open(page: Page, history: unknown[], count: number, settings?: Record<string, unknown>): Promise<void> {
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountView(page, {
       view: "sessions",
       chatView: "dashboard",
       invoke: {
         ...SESSIONS_BASE_INVOKE,
+        ...(settings ? { get_settings: { theme: "void", ...settings } } : {}),
         list_instances: [SESSION],
         get_active_sessions: [SESSION],
         load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
@@ -75,7 +76,8 @@ test.describe("Feed card kinds, desktop", () => {
     const words: Record<string, string> = { answer: "Answer", done: "Done", only_you: "Only you can do this", stuck: "Stuck" };
     for (const [kind, word] of Object.entries(words)) {
       const row = feed(page).locator(`.fd-row[data-topic-kind="${kind}"]`);
-      await expect(row.locator(".fd-top > .fd-kind")).toHaveAttribute("title", word);
+      await expect(row.locator(".fd-top > .fd-kind")).toHaveAttribute("data-tip-name", word);
+      await expect(row.locator(".fd-top > .fd-kind")).not.toHaveAttribute("title", /./);
     }
     // The stuck card is the blocker, and the done card is the report: the two never swap.
     await expect(feed(page).locator('.fd-row[data-topic-kind="stuck"]')).toHaveAttribute("data-kind", "blocker");
@@ -100,20 +102,39 @@ test.describe("Feed card kinds, desktop", () => {
     const row = feed(page).locator(report);
     const amber = await row.evaluate((e) => getComputedStyle(e).borderLeftColor);
     expect(amber).toBe("rgb(229, 160, 64)");
-    await expect(feed(page).locator(`${report} .fd-top > .fd-kind`)).toHaveAttribute("title", "Only you can do this");
+    await expect(feed(page).locator(`${report} .fd-top > .fd-kind`)).toHaveAttribute("data-tip-name", "Only you can do this");
     await expect(feed(page).locator(`${report} .fd-top .fd-kind .ph`)).toHaveClass(/ph-hand-pointing/);
     await expect(feed(page).locator(report)).toContainText("Your move: Check it on the phone");
   });
 
   test("a blocker that waits on someone else is the quiet waiting card, grey, not stuck", async ({ page }) => {
-    await open(page, WAITING, 1);
+    // A waiting blocker is a "note from a chat", History's by default: Joe chose the Feed for the kind here so the card is drawn.
+    await open(page, WAITING, 1, { feed_kinds: { update: "feed" } });
     expect(await kinds(page)).toEqual(["waiting"]);
     const row = feed(page).locator(".fd-row");
-    await expect(row.locator(".fd-top > .fd-kind")).toHaveAttribute("title", "Waiting on someone else");
+    await expect(row.locator(".fd-top > .fd-kind")).toHaveAttribute("data-tip-name", "Waiting on someone else");
     const [edge, border] = await row.evaluate((e) => [getComputedStyle(e).borderLeftColor, getComputedStyle(document.body).getPropertyValue("--color-border")]);
     expect(edge).not.toBe("rgb(229, 160, 64)");
     expect(border).not.toBe("");
     await capture(feed(page), "feed-kinds-waiting");
+  });
+
+  test("hovering a kind mark opens the app's own tip under it: the name, what it means and a real example, never a native title", async ({ page }) => {
+    await open(page, HISTORY, 4);
+    const mark = feed(page).locator('.fd-row[data-topic-kind="done"] .fd-top > .fd-kind');
+    await mark.hover();
+    const tip = page.locator(".cc-row-tip.is-rich");
+    await expect(tip).toBeVisible();
+    await expect(tip.locator(".tip-name")).toHaveText("Done");
+    await expect(tip.locator(".tip-meaning")).toHaveText("A chat reports finished work.");
+    await expect(tip.locator(".tip-example")).toContainText("For example");
+    // Under the mark, left edges aligned, so it never covers the card's own title beside the mark.
+    const [m, t] = await Promise.all([mark.boundingBox(), tip.boundingBox()]);
+    expect(t!.y).toBeGreaterThanOrEqual(m!.y + m!.height);
+    expect(Math.abs(t!.x - m!.x)).toBeLessThan(2);
+    await capture(page, "feed-kinds-tooltip-desktop");
+    await page.mouse.move(2, 2);
+    await expect(tip).toBeHidden();
   });
 });
 
@@ -143,6 +164,15 @@ test.describe("Feed card kinds, phone", () => {
       expect(geo.scroll).toBeLessThanOrEqual(1);
     }
     await capture(page.locator("#session-pane"), "feed-kinds-phone");
+    // A tap on a kind mark opens its tip, and the tip stays inside the 390px screen.
+    await rows.filter({ has: page.locator('.fd-kind[data-tip-name="Done"]') }).locator(".fd-top > .fd-kind").tap();
+    const tip = page.locator(".cc-row-tip.is-rich");
+    await expect(tip).toBeVisible();
+    await expect(tip.locator(".tip-name")).toHaveText("Done");
+    const t = (await tip.boundingBox())!;
+    expect(t.x).toBeGreaterThanOrEqual(0);
+    expect(t.x + t.width).toBeLessThanOrEqual(390);
+    await capture(page, "feed-kinds-tooltip-phone");
   });
 });
 

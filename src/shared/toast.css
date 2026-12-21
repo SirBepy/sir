@@ -82,6 +82,39 @@ button.toast-msg {
 .toast--action:active:not(:has(.toast-close:active)) {
   background: var(--color-surface-alt);
 }
+/* A named action beside the text (an Undo): a quiet text button in the primary colour, never a filled one. */
+.toast-act {
+  align-self: center;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) ease;
+}
+.toast-act:active {
+  transform: scale(0.96);
+}
+.toast-act:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .toast-act:hover {
+    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  }
+}
+@media (pointer: coarse) {
+  .toast-act {
+    min-height: 40px;
+  }
+}
 .toast-close {
   align-self: flex-start;
   display: grid;

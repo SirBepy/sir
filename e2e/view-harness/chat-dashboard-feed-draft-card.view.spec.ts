@@ -910,3 +910,4 @@ test.describe("Feed draft card Send on a phone", () => {
 // Reviewed 2026-12-18 (draft card D4: the opened card's bottom row, Send split with a caret menu, Check, send after a check): new cases added above, run after it.
 // Reviewed when a draft card gained its Draft and Note tabs (docs/design/feed-draft-one-card-tabs/): the contract asserted here still holds.
 // Reviewed 2026-12-21 (a report that lists a move for Joe is an amber only-you card, plainOf keeps a section label's colon, a page thumbnail fixture): the contract this spec asserts still holds, run green.
+// Reviewed 2026-12-21 (Feed kind icons: a card's mark carries a rich tip, a finish that only lists work left is a History note, Stop showing cards like this in the card menu): the contract this spec asserts still holds, run green.

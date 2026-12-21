@@ -93,9 +93,15 @@ describe("the shipped release card", () => {
   });
 
   it("a release finish that names trouble is a problem card, never the quiet one", () => {
-    const trouble = cardsOf(feedOf({ ...FINISH, not_done: ["The macOS build failed"] }));
+    const trouble = cardsOf(feedOf({ ...FINISH, not_done: ["The macOS build failed"], facts: { merged: false } }));
     expect(shipped(trouble.live)).toHaveLength(0);
     expect(trouble.live).toHaveLength(1);
+  });
+
+  it("a release finish that only lists a caveat is still the quiet shipped card, not a loose or a notes card", () => {
+    const withCaveat = cardsOf(feedOf({ ...FINISH, not_done: ["The Mac build is not checked"] }));
+    expect(shipped(withCaveat.live)).toHaveLength(1);
+    expect(withCaveat.live).toHaveLength(1);
   });
 
   it("opens onto that version's What's new lines, and shows the sub's own words while closed", () => {

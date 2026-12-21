@@ -339,20 +339,79 @@ pub(super) fn handle_chat_heads_order_set(app: &tauri::AppHandle, params: serde_
 /// Feed redraws.
 pub(super) fn handle_feed_kind_set(app: &tauri::AppHandle, params: serde_json::Value) {
     use tauri::{Emitter, Manager};
-    let (Some(kind), Some(value)) = (
-        params.get("kind").and_then(|v| v.as_str()),
-        params.get("value").and_then(|v| v.as_str()),
-    ) else {
-        return;
-    };
     let state = app.state::<crate::state::AppState>();
     let mut settings_guard = state.settings.lock().unwrap();
-    settings_guard.feed_kinds.insert(kind.to_string(), value.to_string());
+    if !merge_feed_kind(&mut settings_guard, &params) {
+        return;
+    }
     settings_guard.bump_generation();
     let snapshot = settings_guard.clone();
     drop(settings_guard);
     crate::settings::persist(app, &snapshot);
     let _ = app.emit("settings-changed", snapshot);
+}
+
+/// Applies one `feed_kind_set` event to the settings: the all-projects map, or with a `project`
+/// id that project's own map, where a null `value` clears the entry (the daemon's `inherit`).
+/// False when the event names nothing to change (a missing kind, or a project this PC lacks).
+fn merge_feed_kind(settings: &mut crate::types::Settings, params: &serde_json::Value) -> bool {
+    let Some(kind) = params.get("kind").and_then(|v| v.as_str()) else { return false };
+    let value = params.get("value").and_then(|v| v.as_str());
+    match params.get("project").and_then(|v| v.as_str()) {
+        None => match value {
+            Some(v) => { settings.feed_kinds.insert(kind.to_string(), v.to_string()); true }
+            None => false,
+        },
+        Some(id) => {
+            let Some(p) = settings.projects.iter_mut().find(|p| p.id == id) else { return false };
+            match value {
+                Some(v) => { p.feed_kinds.insert(kind.to_string(), v.to_string()); }
+                None => { p.feed_kinds.remove(kind); }
+            }
+            true
+        }
+    }
+}
+
+#[cfg(test)]
+mod feed_kind_merge_tests {
+    use super::merge_feed_kind;
+    use crate::types::Settings;
+    use serde_json::json;
+
+    fn settings_with_project() -> Settings {
+        let mut s = Settings::default();
+        let (id, _) = crate::settings::upsert_project_for_cwd(&mut s, std::path::Path::new(env!("CARGO_MANIFEST_DIR")), "2026-11-12T00:00:00Z");
+        s.projects.iter_mut().find(|p| p.id == id).unwrap().id = "p1".into();
+        s
+    }
+
+    #[test]
+    fn an_event_without_a_project_sets_the_all_projects_map() {
+        let mut s = settings_with_project();
+        assert!(merge_feed_kind(&mut s, &json!({ "kind": "report", "value": "history", "project": null })));
+        assert_eq!(s.feed_kinds.get("report").map(String::as_str), Some("history"));
+        assert!(s.projects[0].feed_kinds.is_empty());
+    }
+
+    #[test]
+    fn an_event_with_a_project_sets_or_clears_that_projects_own_entry() {
+        let mut s = settings_with_project();
+        assert!(merge_feed_kind(&mut s, &json!({ "kind": "finish_notes", "value": "hidden", "project": "p1" })));
+        assert_eq!(s.projects[0].feed_kinds.get("finish_notes").map(String::as_str), Some("hidden"));
+        assert!(s.feed_kinds.is_empty());
+        assert!(merge_feed_kind(&mut s, &json!({ "kind": "finish_notes", "value": null, "project": "p1" })));
+        assert!(s.projects[0].feed_kinds.is_empty());
+    }
+
+    #[test]
+    fn an_event_for_a_project_this_pc_lacks_or_with_no_kind_changes_nothing() {
+        let mut s = settings_with_project();
+        assert!(!merge_feed_kind(&mut s, &json!({ "kind": "page", "value": "hidden", "project": "nope" })));
+        assert!(!merge_feed_kind(&mut s, &json!({ "value": "hidden" })));
+        assert!(!merge_feed_kind(&mut s, &json!({ "kind": "page", "value": null })));
+        assert!(s.feed_kinds.is_empty() && s.projects[0].feed_kinds.is_empty());
+    }
 }
 
 /// A paired peer's personal-settings changes, handed over by the daemon

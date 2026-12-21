@@ -80,7 +80,7 @@ test.describe("Feed reminder card on a desktop", () => {
     const c = card(page);
     await expect(c).toHaveCount(1);
     await expect(c.locator(".fd-verdict")).toHaveText(TEXT);
-    await expect(c.locator(".fd-kind")).toHaveAttribute("title", "Reminder");
+    await expect(c.locator(".fd-kind")).toHaveAttribute("data-tip-name", "Reminder");
     await expect(c).toContainText("About the Stripe invoice.");
     await expect(c.locator("[data-act]").filter({ hasText: /Done|Snooze/ })).toHaveText(["Done", "Snooze"]);
     const box = (await c.boundingBox())!;

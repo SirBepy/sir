@@ -707,9 +707,12 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     ("set_chat_heads_order", P),
     // Write: sets one entry of `Settings.feed_kinds` (where a kind of Feed card sits) and
     // nothing else, so the phone can use Settings > Feed without `save_settings`. The kind
-    // must be one of the six quiet kinds and the value one of the places that kind offers
-    // (a needs-Joe kind has none), never a free-form patch. P, never M: the placement is
-    // this daemon's own settings, a peer has no phone UI here.
+    // must be one of the eight quiet kinds and the value one of the places that kind offers
+    // (a needs-Joe kind has none), never a free-form patch. An optional `project` (an id
+    // already in this daemon's project list, else refused) scopes the entry to that
+    // project's own map, and `inherit` there removes it: the same one-entry write, never a
+    // path or a command. P, never M: the placement is this daemon's own settings, a peer
+    // has no phone UI here.
     ("set_feed_kind", P),
     // Write: stores one number (the daemon's own clock, never one from params) in the
     // chat's own `chat-config.json` entry: "Joe had this chat on screen now". It only

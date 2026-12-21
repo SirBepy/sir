@@ -72,13 +72,61 @@ function placeAbove(a: DOMRect, t: DOMRect): { left: number; top: number } {
   return { left, top };
 }
 
-function show(anchor: HTMLElement, text: string, placement: "side" | "above"): void {
+// Under the anchor, left edges aligned (the Feed's kind marks: the card's own title sits to the right of the mark, so a box
+// below it never covers the words it explains); flips above when the bottom edge has no room.
+function placeBelow(a: DOMRect, t: DOMRect, after: DOMRect | null): { left: number; top: number } {
+  // A settings row names its kind right beside the mark: a box under the mark would cover the rows below it, so when there is
+  // room it sits after that name, level with the row. Too narrow (a phone) falls through to the box under the mark.
+  if (after && after.right + PAD_SIDE + t.width <= window.innerWidth - PAD_ABOVE) {
+    const top = Math.min(Math.max(PAD_ABOVE, a.top - PAD_ABOVE), window.innerHeight - PAD_ABOVE - t.height);
+    return { left: after.right + PAD_SIDE, top };
+  }
+  let left = a.left;
+  if (left + t.width > window.innerWidth - PAD_ABOVE) left = window.innerWidth - PAD_ABOVE - t.width;
+  if (left < PAD_ABOVE) left = PAD_ABOVE;
+  let top = a.bottom + PAD_ABOVE;
+  if (top + t.height > window.innerHeight - PAD_ABOVE) top = Math.max(PAD_ABOVE, a.top - t.height - PAD_ABOVE);
+  return { left, top };
+}
+
+/** A rich tip: the kind's name, what it means and one real example (feed-kind-marks.ts). Built with textContent only. */
+function fillRich(el: HTMLElement, anchor: HTMLElement): void {
+  el.replaceChildren();
+  el.classList.add("is-rich");
+  const line = (cls: string, text: string): void => {
+    const p = document.createElement("div");
+    p.className = cls;
+    p.textContent = text;
+    el.appendChild(p);
+  };
+  line("tip-name", anchor.dataset.tipName ?? "");
+  const meaning = anchor.dataset.tipMeaning;
+  if (meaning) line("tip-meaning", meaning);
+  const example = anchor.dataset.tipExample;
+  if (example) line("tip-example", `For example: “${example}”`);
+}
+
+function show(anchor: HTMLElement, text: string, placement: "side" | "above" | "below"): void {
   const el = ensureBox();
-  el.textContent = text;
+  el.classList.remove("is-rich");
+  if (placement === "below") fillRich(el, anchor);
+  else el.textContent = text;
   el.style.display = "block";
   const a = anchor.getBoundingClientRect();
   const t = el.getBoundingClientRect();
-  const { left, top } = placement === "above" ? placeAbove(a, t) : placeSide(a, t);
+  const afterSel = anchor.dataset.tipAfter;
+  // The words of every such name in the list, not their boxes: a settings label stretches to the control, so its box ends far
+  // past the words. The longest name sets the edge, so the box covers no row's name above or below.
+  let after: DOMRect | null = null;
+  if (placement === "below" && afterSel) {
+    for (const named of (anchor.closest("[data-tip-list]") ?? anchor.parentElement)?.querySelectorAll(afterSel) ?? []) {
+      const range = document.createRange();
+      range.selectNodeContents(named);
+      const r = range.getBoundingClientRect();
+      if (!after || r.right > after.right) after = r;
+    }
+  }
+  const { left, top } = placement === "above" ? placeAbove(a, t) : placement === "below" ? placeBelow(a, t, after) : placeSide(a, t);
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
   currentAnchor = anchor;
@@ -89,8 +137,11 @@ function show(anchor: HTMLElement, text: string, placement: "side" | "above"): v
 
 export interface TooltipOpts {
   /** "side" (default): anchor + text via `[data-tip]`. "above": anchor is
-   *  `.info-icon`, text read from the sibling `.info-tooltip` in `.info-wrap`. */
-  placement?: "side" | "above";
+   *  `.info-icon`, text read from the sibling `.info-tooltip` in `.info-wrap`.
+   *  "below": a rich tip for a Feed kind mark, anchor + pieces via `[data-tip-name]`,
+   *  `data-tip-meaning`, `data-tip-example`; an optional `data-tip-after` (a selector, searched in the anchor's nearest
+ *  `[data-tip-list]`) puts the box after the longest of those names when it fits. */
+  placement?: "side" | "above" | "below";
 }
 
 /** Wire delegated hover tooltips for every anchor inside `root`. Safe to call
@@ -99,12 +150,12 @@ export function attachTooltips(root: HTMLElement, opts?: TooltipOpts): void {
   if (root.dataset.tipWired === "1") return;
   root.dataset.tipWired = "1";
   const placement = opts?.placement ?? "side";
-  const selector = placement === "above" ? ".info-icon" : "[data-tip]";
+  const selector = placement === "above" ? ".info-icon" : placement === "below" ? "[data-tip-name]" : "[data-tip]";
 
   const textOf = (anchor: HTMLElement): string | undefined =>
     placement === "above"
       ? anchor.closest(".info-wrap")?.querySelector(".info-tooltip")?.textContent ?? undefined
-      : anchor.dataset.tip;
+      : placement === "below" ? anchor.dataset.tipName : anchor.dataset.tip;
 
   root.addEventListener("mouseover", (e) => {
     const anchor = (e.target as HTMLElement).closest<HTMLElement>(selector);

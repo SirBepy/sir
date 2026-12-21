@@ -4,7 +4,7 @@
 
 // The Feed contract as a property (pc-2006 round 2): whatever stream of events reaches the Feed, whatever Joe does to it and
 // whatever his Feed settings say, nothing that needs him is ever invisible. A seeded generator written here builds 3000 streams of
-// 1 to 30 steps over all fourteen kinds (several fact variants each), Joe's acts and a random `feed_kinds` map (bad keys, bad
+// 1 to 30 steps over all sixteen kinds (several fact variants each), Joe's acts and a random `feed_kinds` map (bad keys, bad
 // values, Hidden on locked kinds). Every event's class, topic and coverage is written in THIS file from how the event was built,
 // never read back from the code under test; the code is asked only for the final cards.
 //
@@ -26,7 +26,7 @@ const { asksJoe } = await import("../src/shared/chat/dashboard/topic-model.ts");
 // ---- what the contract says, written out again (docs/architecture/chat-dashboard.md "Feed contract") -----------------------
 
 const ALL = ["question", "answer", "do_this", "draft", "reminder", "problem", "release_failed", "app_problem",
-  "sub_clean", "release_shipped", "update", "page", "self_fixed", "voice_filed"];
+  "sub_clean", "finish_notes", "release_shipped", "report", "update", "page", "self_fixed", "voice_filed"];
 const LOCKED = new Set(ALL.slice(0, 8));
 // Locked kinds that wait for an act of Joe's. An answer and a reminder are locked too but only inform him: a new one never
 // reopens a card he closed (Joe, 2026-12-16).
@@ -36,8 +36,11 @@ const INFORMS = new Set(["answer", "reminder"]);
 // locked kinds are the news Joe's mute hides (Joe, 2026-12-11).
 const MUTE_HIDES = new Set(["answer", "do_this", "draft", "reminder"]);
 // Joe typing after an own message covers these (an own blocker, report, call or do_this); a sub's row is in the sub's chat.
-const TYPING_COVERS = new Set(["update", "do_this", "problem"]);
-const DEFAULT = { sub_clean: "history", release_shipped: "feed", update: "feed", page: "feed", self_fixed: "history", voice_filed: "history" };
+const TYPING_COVERS = new Set(["report", "update", "do_this", "problem"]);
+const DEFAULT = {
+  sub_clean: "history", finish_notes: "history", release_shipped: "feed", report: "feed", update: "history", page: "feed",
+  self_fixed: "history", voice_filed: "history",
+};
 const CHOICES = { sub_clean: ["history", "hidden"] };
 const ANY = ["feed", "history", "hidden"];
 
@@ -94,11 +97,16 @@ const VARIANTS = {
   release_shipped: [
     (k) => ({ cand: base({ kind: "other", tone: "success", feedKind: "release_shipped", writer: sub(k) }), topic: `sub:s${k}`, own: false }),
   ],
-  update: [
+  finish_notes: [
+    (k) => ({ cand: base({ kind: "other", tone: "border", feedKind: "finish_notes", writer: sub(k) }), topic: `sub:s${k}`, own: false }),
+  ],
+  report: [
     () => ({ cand: base({ kind: "report", tone: "success", writer: OWN }), topic: "own:report", own: true }),
+    (k) => ({ cand: base({ kind: "report", tone: "success", writer: sub(k) }), topic: `sub:s${k}`, own: false }),
+  ],
+  update: [
     () => ({ cand: base({ kind: "blocker", tone: "border", writer: OWN }), topic: "own:blocker", own: true }),
     () => ({ cand: base({ kind: "other", tone: "border", writer: OWN }), topic: "own:other", own: true }),
-    (k) => ({ cand: base({ kind: "report", tone: "success", writer: sub(k) }), topic: `sub:s${k}`, own: false }),
   ],
   page: [
     () => ({ cand: base({ kind: "preview", previewSlug: "p", writer: OWN }), topic: "own:preview", own: true }),
@@ -305,7 +313,7 @@ function firstFailure(from, count) {
 }
 
 describe("the Feed contract property", () => {
-  it(`holds I1 to I5 for ${STREAMS} seeded streams over all fourteen kinds, Joe's acts and random feed_kinds maps`, () => {
+  it(`holds I1 to I5 for ${STREAMS} seeded streams over all sixteen kinds, Joe's acts and random feed_kinds maps`, () => {
     const failure = firstFailure(BASE_SEED, STREAMS);
     expect(failure, failure ?? "").toBeNull();
   });

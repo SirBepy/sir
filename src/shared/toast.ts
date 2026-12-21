@@ -6,6 +6,8 @@ import { prefersReducedMotion } from "./reduced-motion";
 interface ToastOptions {
   onClick?: () => void;
   ttlMs?: number;
+  /** A named button beside the text (an Undo). Pressing it runs `onClick` and closes the toast; the toast itself stays plain text. */
+  action?: { label: string; onClick: () => void };
 }
 
 // Matches toast.css's leave transition; the fallback for a window that gets no transitionend.
@@ -70,7 +72,19 @@ export function showToast(text: string, opts?: ToastOptions): () => void {
     toast.classList.add("toast--action");
     toast.onclick = opts.onClick;
   }
-  toast.append(msg, close);
+  if (opts?.action) {
+    const act = document.createElement("button");
+    act.type = "button";
+    act.className = "toast-act";
+    act.textContent = opts.action.label;
+    const run = opts.action.onClick;
+    act.addEventListener("click", (e) => {
+      e.stopPropagation();
+      dismiss(toast);
+      run();
+    });
+    toast.append(msg, act, close);
+  } else toast.append(msg, close);
   reflow(stack, () => {
     stack.appendChild(toast);
     stack.scrollTop = stack.scrollHeight;

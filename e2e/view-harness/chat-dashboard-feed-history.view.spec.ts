@@ -85,8 +85,8 @@ test.describe("Feed History tab, desktop", () => {
     await expect(lines(page)).toHaveCount(2);
     await expect(lines(page).locator(".fd-hl-t")).toHaveText(["Add the Trello key", "Yes, per project"]);
     // The kind is the icon (a plain-word tooltip), the reason is the line's tooltip, and no word says either.
-    await expect(lines(page).nth(0).locator(".fd-hl-mark")).toHaveAttribute("title", "Only you can do this");
-    await expect(lines(page).nth(1).locator(".fd-hl-mark")).toHaveAttribute("title", "Answer");
+    await expect(lines(page).nth(0).locator(".fd-hl-mark")).toHaveAttribute("data-tip-name", "Only you can do this");
+    await expect(lines(page).nth(1).locator(".fd-hl-mark")).toHaveAttribute("data-tip-name", "Answer");
     await expect(lines(page).nth(0)).toHaveAttribute("title", "Dismissed");
     await expect(lines(page).nth(0).locator(".fd-hl-top")).not.toContainText(/Dismissed|Read|Resolved/);
     // Nothing fades here: a line is as bright as any text.

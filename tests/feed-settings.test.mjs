@@ -36,9 +36,9 @@ describe("the page's wording", () => {
     }
   });
 
-  it("lists eight locked kinds and six that Joe chooses", () => {
+  it("lists eight locked kinds and eight that Joe chooses", () => {
     expect(FEED_KINDS.filter((k) => LOCKED.has(k))).toHaveLength(8);
-    expect(FEED_KINDS.filter((k) => !LOCKED.has(k))).toHaveLength(6);
+    expect(FEED_KINDS.filter((k) => !LOCKED.has(k))).toHaveLength(8);
   });
 });
 
@@ -50,7 +50,9 @@ describe("the dashboard reads feed_kinds with its snapshot", () => {
 
   it("the page saves into feed_kinds and redraws the open dashboard", () => {
     const src = readFileSync("src/views/settings/subviews/feed/feed.ts", "utf8");
-    expect(src).toMatch(/feed_kinds: \{ \.\.\.\(feedKindsOf\(fresh\)/);
-    expect(src).toContain("CHAT_VIEW_CHANGED");
+    expect(src).toContain("writeFeedKind(kind");
+    const write = readFileSync("src/views/sessions/chat-dashboard/feed-kind-write.ts", "utf8");
+    expect(write).toMatch(/feed_kinds: withKind\(feedKindsOf\(s\)/);
+    expect(write).toContain("CHAT_VIEW_CHANGED");
   });
 });

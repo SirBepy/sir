@@ -161,6 +161,7 @@ mod tests {
             browser: None,
             payment_group: None,
             routing_overrides: Default::default(),
+            feed_kinds: Default::default(),
         }
     }
 

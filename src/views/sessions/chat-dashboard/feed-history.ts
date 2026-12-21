@@ -15,7 +15,8 @@ import { renderMarkdown } from "../../../shared/chat/chat-transforms";
 import { dayLabel, spansDays, type FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { historyMarkOf, historyOrder, historyWindow } from "../../../shared/chat/dashboard/history-lines";
 import { topicKindOf } from "../../../shared/chat/dashboard/topic-kind";
-import { kindIcon, kindWord } from "./feed-card-anatomy";
+import { tipAttrs } from "../../../shared/chat/dashboard/feed-kind-marks";
+import { kindIcon } from "./feed-card-anatomy";
 import { applyFilter, type HistoryFilter } from "../../../shared/chat/dashboard/history-filter";
 import { HistoryFilterBar } from "./feed-history-filter";
 import { enterItem, exitItem } from "./feed-motion";
@@ -68,7 +69,7 @@ export function historyLineHtml(row: FeedRow, open: boolean, sessionId: string |
   const title = rowVerdict(row) || "Message";
   return `<div class="fd-item fd-hi" data-fd-item="${escapeHtml(row.key)}"><div class="fd-hl${open ? " is-open" : ""}" role="listitem" tabindex="0" data-hl="${escapeHtml(row.key)}" data-mark="${mark}" data-topic-kind="${kind}"`
     + `${reason ? ` title="${escapeHtml(reason)}"` : ""} aria-expanded="${open}" aria-label="${escapeHtml(title)}"${chatMenuAttr(chat)}>`
-    + `<div class="fd-hl-top"><span class="fd-hl-mark" title="${escapeHtml(kindWord(kind))}" aria-hidden="true"><i class="ph ${kindIcon(kind)}"></i></span>`
+    + `<div class="fd-hl-top"><span class="fd-hl-mark" ${tipAttrs(kind, escapeHtml)} aria-hidden="true"><i class="ph ${kindIcon(kind)}"></i></span>`
     + `<span class="fd-hl-t">${escapeHtml(title)}</span>`
     + `<span class="fd-hl-meta"><time class="fd-hl-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time>`
     + `<button type="button" class="fd-hl-undo" data-act="hl-restore" title="Put back in the Feed" aria-label="Put back in the Feed"><i class="ph ph-arrow-counter-clockwise"></i></button></span></div>`

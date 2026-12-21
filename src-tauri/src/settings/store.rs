@@ -202,6 +202,7 @@ pub fn upsert_project_for_cwd(
         browser: None,
         payment_group: None,
         routing_overrides: Default::default(),
+        feed_kinds: Default::default(),
     });
     settings.bump_generation();
     (id, true)
@@ -258,6 +259,7 @@ pub fn upsert_project_with_id_for_cwd(
         browser: None,
         payment_group: None,
         routing_overrides: Default::default(),
+        feed_kinds: Default::default(),
     });
     settings.bump_generation();
 }
@@ -871,6 +873,28 @@ mod tests {
 
         let back = serde_json::to_value(&partial).unwrap();
         assert_eq!(back["feed_kinds"], serde_json::json!({"page":"history"}));
+    }
+
+    /// A project's own `feed_kinds` arrived after project entries existed: an OLD entry without it
+    /// loads with an empty map, an odd value costs only itself, and a saved one round-trips.
+    #[test]
+    fn a_project_entry_without_feed_kinds_or_with_an_odd_one_still_loads() {
+        let old = r#"{"id":"p1","path":"C:/a","name":"a","created_at":"2026-01-01T00:00:00Z"}"#;
+        let p: crate::types::ProjectConfig = serde_json::from_str(old).unwrap();
+        assert!(p.feed_kinds.is_empty());
+
+        let odd = r#"{"id":"p1","path":"C:/a","name":"a","created_at":"2026-01-01T00:00:00Z","feed_kinds":{"finish_notes":"hidden","report":7,"page":null}}"#;
+        let p: crate::types::ProjectConfig = serde_json::from_str(odd).unwrap();
+        assert_eq!(p.feed_kinds.len(), 1, "only a string entry is kept");
+        assert_eq!(p.feed_kinds.get("finish_notes").map(String::as_str), Some("hidden"));
+
+        let list = r#"{"id":"p1","path":"C:/a","name":"a","created_at":"2026-01-01T00:00:00Z","feed_kinds":["x"]}"#;
+        assert!(serde_json::from_str::<crate::types::ProjectConfig>(list).unwrap().feed_kinds.is_empty());
+
+        let s: Settings = serde_json::from_str(&format!(r#"{{"poll_interval_secs":900,"projects":[{old},{odd}]}}"#)).unwrap();
+        assert_eq!(s.projects.len(), 2, "no project entry is dropped for the new field");
+        let back = serde_json::to_value(&s.projects[1]).unwrap();
+        assert_eq!(back["feed_kinds"], serde_json::json!({"finish_notes":"hidden"}));
     }
 
     #[test]

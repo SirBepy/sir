@@ -120,7 +120,8 @@ describe("an opener waiting on subs", () => {
   it("clears the chat's own waiting blocker in the derive once its subs finished, and keeps it while one still works", () => {
     const c = chat().joe("go").send({ kind: "blocker", verdict: "Waiting on the writer", text: "Cannot ship until it is in.", waiting_on: ["phone-ime"] });
     const at = c.r.messages.at(-1).ts ?? 0;
-    const waiting = (subs) => c.cands({ subs }).find((x) => x.kind === "blocker");
+    // A waiting blocker is an `update`, History by default; the clearing is tested where Joe keeps updates in the Feed.
+    const waiting = (subs) => c.cands({ subs, feedKinds: { update: "feed" } }).find((x) => x.kind === "blocker");
     expect(waiting([subItem("s1", "phone-ime", "working")]).cleared).toBeNull();
     expect(waiting([subItem("s1", "phone-ime", "finished", { finishedAt: Date.now() + 60_000 })]).cleared).toBe(CLEAR_WORDS.opened);
     expect(at).toBeGreaterThanOrEqual(0);

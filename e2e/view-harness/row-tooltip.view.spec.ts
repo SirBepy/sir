@@ -53,3 +53,4 @@ test.describe("view-harness / sidebar row tooltip tap dismiss (todo 471)", () =>
     await expect(tip).toBeHidden();
   });
 });
+// Reviewed 2026-12-21 (Feed kind icons: a card's mark carries a rich tip, a finish that only lists work left is a History note, Stop showing cards like this in the card menu): the contract this spec asserts still holds, run green.

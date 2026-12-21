@@ -13,7 +13,7 @@ import { QUESTION_LINE_PREFIX } from "./plan-card";
 import { cardQuestionTexts } from "../../../shared/chat/question-texts";
 import { AUQ_SKIPPED_TEXT } from "../../../shared/chat/chat-event-to-message";
 import { flushRenderNow } from "../../../shared/chat/flush-scheduler";
-import { feedKindsOf } from "../../../shared/chat/dashboard/feed-contract";
+import { feedKindsOf, projectFeedKindsOf } from "../../../shared/chat/dashboard/feed-contract";
 import { attachTabOf, deriveDashboard, deriveStrip, isOpenQuestion, sectionOn, type DashboardInput, type DashboardState, type ZoneId } from "../../../shared/chat/dashboard/dashboard-model";
 import { HistoryPrefixSource } from "./history-prefix-source";
 import { chatSheetOn } from "./chat-sheet-gate";
@@ -241,6 +241,7 @@ export class ChatDashboard {
       tiny: this.tiny,
       reminders: this.reminders,
       sessionId: () => renderer.sessionId ?? null,
+      projectId: () => state.sessions.find((s) => s.session_id === renderer.sessionId)?.project_id ?? null,
       task: (id) => this.subKinds.tasks.get(id) ?? "",
       previews: () => this.previews.list,
       openSub: async (subId) => {
@@ -522,6 +523,7 @@ export class ChatDashboard {
       sections: readSections(getSettings()),
       // Read with the same cached settings as `sections`, so the Feed's first draw already has Joe's placement.
       feedKinds: feedKindsOf(getSettings()),
+      projectFeedKinds: projectFeedKindsOf(getSettings(), state.sessions.find((s) => s.session_id === this.renderer.sessionId)?.project_id),
       openCard: this.renderer.sessionId ? activeCardFor(this.renderer.sessionId) : null,
       feed: this.feed.marks(),
       subCards: this.renderer.subCardPool,

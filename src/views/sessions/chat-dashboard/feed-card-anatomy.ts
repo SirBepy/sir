@@ -7,37 +7,24 @@
 import { escapeHtml } from "../../../shared/escape-html";
 import type { FeedRow, FeedTone } from "../../../shared/chat/dashboard/feed-model";
 import type { TopicKind } from "../../../shared/chat/dashboard/topic-kind";
+import { markOf, tipAttrs } from "../../../shared/chat/dashboard/feed-kind-marks";
 import { EMPTY_SLOT } from "./feed-visual-slot";
-
-/** The kind mark: a Phosphor icon and the plain words its tooltip says, one per kind of q3-kinds-fade.png. */
-const KIND_MARKS: Readonly<Record<TopicKind, { icon: string; word: string }>> = {
-  yes_no: { icon: "ph-question", word: "Yes or no" },
-  question: { icon: "ph-chat-circle-dots", word: "Question" },
-  draft: { icon: "ph-paper-plane-tilt", word: "Draft to send" },
-  only_you: { icon: "ph-hand-pointing", word: "Only you can do this" },
-  look: { icon: "ph-monitor-play", word: "Something to look at" },
-  stuck: { icon: "ph-warning-octagon", word: "Stuck" },
-  done: { icon: "ph-check-circle", word: "Done" },
-  answer: { icon: "ph-chat-circle-text", word: "Answer" },
-  waiting: { icon: "ph-hourglass", word: "Waiting on someone else" },
-  reminder: { icon: "ph-alarm", word: "Reminder" },
-  note: { icon: "ph-chat-teardrop", word: "Message" },
-};
 
 /** The kind's words, for a tooltip or a label. */
 export function kindWord(kind: TopicKind): string {
-  return (KIND_MARKS[kind] ?? KIND_MARKS.note).word;
+  return markOf(kind).word;
 }
 
 /** The kind's Phosphor class, for a mark drawn somewhere other than a card (the History line's icon). */
 export function kindIcon(kind: TopicKind): string {
-  return (KIND_MARKS[kind] ?? KIND_MARKS.note).icon;
+  return markOf(kind).icon;
 }
 
-/** (1) The mark before the title: it carries the kind at a glance, in the tone's colour. Decorative: the row's own label names it. */
+/** (1) The mark before the title: it carries the kind at a glance, in the tone's colour. Its hover tip (row-tooltip.ts "below",
+ *  wired on the Feed host) names the kind, says what it means and gives one real example. The row's own label names it for a
+ *  screen reader, so the mark itself stays decorative. */
 export function kindMarkHtml(kind: TopicKind, tone: FeedTone): string {
-  const m = KIND_MARKS[kind] ?? KIND_MARKS.note;
-  return `<span class="fd-kind" data-tone="${tone}" title="${escapeHtml(m.word)}" aria-hidden="true"><i class="ph ${m.icon}"></i></span>`;
+  return `<span class="fd-kind" data-tone="${tone}" ${tipAttrs(kind, escapeHtml)} aria-hidden="true"><i class="ph ${markOf(kind).icon}"></i></span>`;
 }
 
 /** The body (2, 3) and the slot (4) beside it (feed-visual-slot.ts: empty, and so no room, unless the card has visuals), as one block. A card with no text and no visuals has neither. */

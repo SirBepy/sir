@@ -320,6 +320,7 @@ mod tests {
             browser: None,
             payment_group: None,
             routing_overrides: Default::default(),
+            feed_kinds: Default::default(),
         };
         p.preferred_account_id = preferred.map(str::to_string);
         p

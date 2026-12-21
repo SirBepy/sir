@@ -24,8 +24,10 @@ function fixtures() {
   });
   const cards = [
     card("left", T + 1000, "finish", {
-      verdict: "Gate passed, push left", text: "All checks are green.", not_done: ["Push to origin: the network was down"], facts: { merged: true, uncommitted: 0 },
+      verdict: "Gate passed, push left", text: "All checks are green.", not_done: ["Push to origin: the network was down"], your_move: ["Push it once the network is back"], facts: { merged: true, uncommitted: 0 },
     }),
+    // Work left with no move named for Joe is only a note: History, never a card (Joe, 2026-12-21: "build committed, not pushed").
+    card("notes", T + 3000, "finish", { verdict: "Built, committed, not pushed", text: "Done.", not_done: ["Push"], facts: { merged: true, uncommitted: 0 } }),
     card("look", T + 2000, "finish", { verdict: "Split done, committed", text: "Done.", your_move: ["Look at it"], facts: { merged: true, uncommitted: 0 } }),
   ];
   return { dead, cards };
@@ -57,8 +59,9 @@ test.describe("Feed shows what needs Joe", () => {
     await expect(rows.filter({ hasText: "Gate passed, push left" })).toContainText("Push to origin");
     await capture(page.locator("#session-pane .cdash-feed"), "feed-needs-joe-desktop");
     await page.locator('#session-pane .cdash-feed .fd-tab[data-tab="history"]').click();
-    await expect(page.locator("#session-pane .cdash-feed .fd-hl")).toHaveCount(1);
-    await expect(page.locator("#session-pane .cdash-feed .fd-hl")).toContainText("Split done");
+    await expect(page.locator("#session-pane .cdash-feed .fd-hl")).toHaveCount(2);
+    await expect(page.locator("#session-pane .cdash-feed .fd-hl").filter({ hasText: "Split done" })).toHaveCount(1);
+    await expect(page.locator("#session-pane .cdash-feed .fd-hl").filter({ hasText: "Built, committed, not pushed" })).toHaveCount(1);
   });
 });
 

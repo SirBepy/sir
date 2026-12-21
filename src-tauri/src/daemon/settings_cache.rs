@@ -184,6 +184,19 @@ impl SettingsCache {
         g.feed_kinds.insert(kind.to_string(), value.to_string());
     }
 
+    /// Sets (`Some(value)`) or clears (`None`) one entry of a project's own `feed_kinds` and
+    /// nothing else; false when no project has that id. The caller publishes `feed_kind_set`
+    /// so the app process persists the same change.
+    pub fn set_project_feed_kind(&self, project: &str, kind: &str, value: Option<&str>) -> bool {
+        let mut g = self.inner.lock().unwrap();
+        let Some(p) = g.projects.iter_mut().find(|p| p.id == project) else { return false };
+        match value {
+            Some(v) => { p.feed_kinds.insert(kind.to_string(), v.to_string()); }
+            None => { p.feed_kinds.remove(kind); }
+        }
+        true
+    }
+
     /// Same as `set_extra_bool` for any JSON value; the caller validates it.
     pub fn set_extra_value(&self, key: &str, value: serde_json::Value) {
         let mut g = self.inner.lock().unwrap();

@@ -178,6 +178,77 @@ test.describe("Feed round 7 on a desktop", () => {
   });
 });
 
+// "Stop showing cards like this" (docs/design/feed-kind-icons/decisions.md): a card of a kind Joe may place offers two items under a
+// hairline, a locked kind offers neither, and the toast that follows carries an Undo.
+const PROJECT_SESSION = sessionInstance({ project_id: "p-cc" });
+const STOP_INVOKE = {
+  ...INVOKE,
+  list_instances: [PROJECT_SESSION],
+  get_active_sessions: [PROJECT_SESSION],
+  get_settings: { theme: "void", feed_kinds: {}, projects: [{ id: "p-cc", name: "Conductor" }] },
+  save_settings: null,
+};
+
+test.describe("Feed stop showing, on a desktop", () => {
+  async function openProject(page: Page): Promise<void> {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: STOP_INVOKE });
+    await installFeedMarks(page, {});
+    await page.locator(`#sessions-list li[data-session-id="${PROJECT_SESSION.session_id}"]`).click();
+    await waitStream(page);
+  }
+  const savedMaps = async (page: Page) =>
+    (await invokeCalls(page)).filter((c) => c.cmd === "save_settings").map((c) => (c.args as { updated?: { feed_kinds?: Record<string, string>; projects?: { id: string; feed_kinds?: Record<string, string> }[] } }).updated);
+
+  test("a report card offers both stop items under a hairline, and a question, a problem or an answer offers none", async ({ page }) => {
+    await openProject(page);
+    await openMenuOn(byVerdict(page, "Trello is in"));
+    await expect(menu(page).locator(".fd-menu-item span")).toContainText([
+      "Reply", "Pin to top", "Mute this topic", "Stop showing finished-work cards in every project", "Stop showing them in this project only",
+    ]);
+    await expect(menu(page).locator('.fd-menu-item[data-id="stop-all"]')).toHaveClass(/is-apart/);
+    await expect(menu(page).locator('.fd-menu-item[data-id="stop-all"] .ph')).toHaveClass(/ph-eye-slash/);
+    await expect(menu(page).locator('.fd-menu-item[data-id="stop-here"] .ph')).toHaveClass(/ph-selection/);
+    await animationsDone(menu(page));
+    await capture(page, "feed-stop-menu-desktop");
+    await menuInside(page);
+    await page.keyboard.press("Escape");
+    // A question, a problem and an answer need Joe or inform him: no way to stop them.
+    for (const text of ["Yes, per project", "Stuck on the hook", "Add the Trello key"]) {
+      await openMenuOn(byVerdict(page, text));
+      await expect(menu(page).locator('.fd-menu-item[data-id^="stop-"]')).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(menu(page)).toHaveCount(0);
+    }
+  });
+
+  test("stopping for every project writes the kind to History, says so with an Undo, and the Undo puts it back", async ({ page }) => {
+    await openProject(page);
+    await openMenuOn(byVerdict(page, "Trello is in"));
+    await menu(page).locator('.fd-menu-item[data-id="stop-all"]').click();
+    await expect.poll(async () => (await savedMaps(page)).at(-1)?.feed_kinds).toMatchObject({ report: "history" });
+    const toast = page.locator("#toastStack .toast").last();
+    await expect(toast.locator(".toast-msg")).toHaveText("Cards for finished work a chat reports now go to History, in every project. Change it in Settings > Feed.");
+    await expect(toast.locator(".toast-act")).toHaveText("Undo");
+    await expect(toast.locator(".toast-close")).toBeVisible();
+    await animationsDone(toast);
+    await capture(page, "feed-stop-toast-desktop");
+    await toast.locator(".toast-act").click();
+    await expect.poll(async () => (await savedMaps(page)).at(-1)?.feed_kinds).toMatchObject({ report: "feed" });
+  });
+
+  test("stopping for this project only writes that project's own map and leaves the all-projects one alone", async ({ page }) => {
+    await openProject(page);
+    await openMenuOn(byVerdict(page, "Trello is in"));
+    await menu(page).locator('.fd-menu-item[data-id="stop-here"]').click();
+    await expect.poll(async () => (await savedMaps(page)).at(-1)?.projects?.find((p) => p.id === "p-cc")?.feed_kinds).toMatchObject({ report: "history" });
+    expect((await savedMaps(page)).at(-1)?.feed_kinds ?? {}).not.toHaveProperty("report");
+    await expect(page.locator("#toastStack .toast .toast-msg").last()).toContainText("in this project");
+    await page.locator("#toastStack .toast .toast-act").last().click();
+    await expect.poll(async () => (await savedMaps(page)).at(-1)?.projects?.find((p) => p.id === "p-cc")?.feed_kinds).toEqual({});
+  });
+});
+
 test.describe("Feed round 7 on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
@@ -215,7 +286,10 @@ test.describe("Feed round 7 on a phone", () => {
     const main = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
     await mountViewPhone(page, {
       view: "sessions",
-      invoke: { ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null },
+      invoke: {
+        ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        get_settings: { theme: "void", feed_kinds: {}, projects: [{ id: "p-cc", name: "Conductor" }] }, set_feed_kind: { ok: true },
+      },
     });
     phone = await phoneMarks(page);
     await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
@@ -425,6 +499,48 @@ test.describe("Feed round 7 on a phone", () => {
     // 24px over on the Pin side.
     expect(held.x).toBeLessThan(box.x - 10);
     await nudge.release();
+  });
+
+  test("a long press opens the card menu inside the screen with the stop items, and a tap on one sends the narrow write and shows Undo", async ({ page }) => {
+    await openPhone(page);
+    const sent: { method: string; params?: Record<string, unknown> }[] = [];
+    await page.route("**/api/rpc", async (route) => {
+      const body = route.request().postDataJSON() as { method: string; params?: Record<string, unknown> };
+      if (body.method === "set_feed_kind") sent.push(body);
+      await route.fallback();
+    });
+    const row = card(page, "Trello is in");
+    await row.scrollIntoViewIfNeeded();
+    const box = (await row.boundingBox())!;
+    // A finger held still on the card. A phone's own engine (Android WebView) answers the hold with a `contextmenu` event;
+    // desktop Chromium under touch emulation never does, so the spec sends the event the phone would at the finger's point,
+    // while the finger is down. The card's menu code is the same for both, and the taps on the menu below are real touches.
+    const cdp = await page.context().newCDPSession(page);
+    const fx = Math.round(box.x + 140);
+    const fy = Math.round(box.y + 20);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: fx, y: fy }] });
+    await page.waitForTimeout(500);
+    await page.evaluate(([x, y]) => {
+      document.elementFromPoint(x!, y!)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x!, clientY: y! }));
+    }, [fx, fy]);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).locator('.fd-menu-item[data-id="stop-all"]')).toBeVisible();
+    await expect(menu(page).locator('.fd-menu-item[data-id="stop-here"]')).toBeVisible();
+    await animationsDone(menu(page));
+    // The whole menu, the last item included, is on the screen: a long menu from a card low on the page is moved up or scrolls.
+    await menuInside(page);
+    const last = (await menu(page).locator(".fd-menu-item").last().boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(800);
+    await capture(page, "feed-stop-menu-phone");
+    await finger(page, menu(page).locator('.fd-menu-item[data-id="stop-all"]'));
+    await expect.poll(() => sent.at(-1)?.params).toMatchObject({ kind: "report", value: "history" });
+    const toast = page.locator("#toastStack .toast").last();
+    await expect(toast.locator(".toast-act")).toHaveText("Undo");
+    await animationsDone(toast);
+    await capture(page, "feed-stop-toast-phone");
+    await finger(page, toast.locator(".toast-act"));
+    await expect.poll(() => sent.at(-1)?.params).toMatchObject({ kind: "report", value: "feed" });
   });
 
   test("a long swipe dismisses the card toward the left, and a mostly vertical drag still scrolls", async ({ page }) => {

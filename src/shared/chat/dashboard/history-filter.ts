@@ -21,7 +21,7 @@ export const WRITER_IDS = ["writer:chat", "writer:sub"] as const;
 
 export const kindOptionId = (k: TopicKind): string => `${KIND_PREFIX}${k}`;
 
-/** The ten kinds, as option ids in the frame's order. */
+/** Every drawn kind (topic-kind.ts `TOPIC_KINDS`), as option ids in the filter's order. */
 export const KIND_OPTION_IDS: readonly string[] = TOPIC_KINDS.map(kindOptionId);
 
 /** A new filter with `id` switched on or off. */

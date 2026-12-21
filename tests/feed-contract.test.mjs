@@ -3,7 +3,7 @@
 // asserts: src/shared/chat/dashboard/dashboard-feed.ts
 // asserts: src/shared/chat/dashboard/topic-model.ts
 
-// The Feed contract (pc-2006): fourteen kinds, eight locked to the Feed. One named case per kind: classify maps a sample to it,
+// The Feed contract (pc-2006): sixteen kinds (finish_notes and report added with the Feed kind icons), eight locked to the Feed. One named case per kind: classify maps a sample to it,
 // its default placement, each choice Joe may make, and that a locked kind ignores a stored History or Hidden. Then the two bugs
 // the contract fixed: a report cleared by Joe answering some OTHER card (B3), and a do_this dropped while an older question was
 // open (B4).
@@ -32,16 +32,18 @@ const SAMPLES = {
   app_problem: [row("other", "danger", { feedKind: "app_problem" }), "feed"],
   sub_clean: [row("other", "border", { cleared: FINISH_CLEAN }), "history"],
   release_shipped: [row("other", "success", { feedKind: "release_shipped" }), "feed"],
-  update: [row("report", "success"), "feed"],
+  finish_notes: [row("other", "border", { feedKind: "finish_notes" }), "history"],
+  report: [row("report", "success"), "feed"],
+  update: [row("other", "primary"), "history"],
   page: [row("preview", "primary"), "feed"],
   self_fixed: [row("other", "border", { feedKind: "self_fixed" }), "history"],
   voice_filed: [row("other", "primary", { feedKind: "voice_filed" }), "history"],
 };
 
-describe("the fourteen kinds", () => {
-  it("are the fourteen in the table, eight of them locked", () => {
+describe("the sixteen kinds", () => {
+  it("are the sixteen in the table, eight of them locked", () => {
     expect([...FEED_KINDS].sort()).toEqual(Object.keys(SAMPLES).sort());
-    expect(FEED_KINDS).toHaveLength(14);
+    expect(FEED_KINDS).toHaveLength(16);
     expect([...LOCKED].sort()).toEqual(["answer", "app_problem", "do_this", "draft", "problem", "question", "release_failed", "reminder"]);
   });
 

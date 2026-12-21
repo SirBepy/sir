@@ -142,6 +142,12 @@ pub struct ProjectConfig {
     /// (`routing::resolve`). Kinds are plain strings; an unknown one has no rule.
     #[serde(default)]
     pub routing_overrides: std::collections::HashMap<String, super::routing::RouteRule>,
+    /// Where Joe put each quiet kind of Feed card in THIS project only ("feed", "history" or
+    /// "hidden"), by kind name. An entry beats `Settings.feed_kinds` for this project's chats;
+    /// no entry follows it. Lenient like that map: an entry that is not a string is dropped, so
+    /// one odd value never costs the whole project entry.
+    #[serde(default, deserialize_with = "super::notifications::deserialize_lenient_feed_kinds")]
+    pub feed_kinds: std::collections::BTreeMap<String, String>,
 }
 
 /// Project setting "Check a sub's work". `FactsAndReviewer` is the default:
@@ -622,6 +628,7 @@ mod tests {
             browser: None,
             payment_group: None,
             routing_overrides: Default::default(),
+            feed_kinds: Default::default(),
         };
         let raw = serde_json::to_string(&p).unwrap();
         assert!(raw.contains(r#""subchat_check":"facts_only""#) && raw.contains(r#""subchat_writers":"worktree_each""#));

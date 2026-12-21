@@ -178,7 +178,8 @@ test.describe("chat dashboard", () => {
     const left = dash(page).locator(".cdash-left");
     const report = left.locator(".fd-row[data-kind='report']");
     await expect(report.locator(".fd-verdict")).toHaveText("Trello is in");
-    await expect(report).toHaveAttribute("data-tone", "success");
+    // The report lists a move for Joe ("Try a tr- link in a chat"), so it is the amber only-you card, not the green done check (67511ebed).
+    await expect(report).toHaveAttribute("data-tone", "warning");
     // Joe wrote after the blocker, so it no longer waits on him: it sits behind the eye, not in the list.
     await expect(left.locator(".fd-row[data-kind='blocker']")).toHaveCount(0);
     await expect(left.locator(".fd-hl")).toHaveCount(1);

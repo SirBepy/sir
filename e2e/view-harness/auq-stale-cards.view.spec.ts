@@ -268,3 +268,4 @@ test.describe("view-harness / stale and doubled question cards", () => {
 // Reviewed against the queued sub's box (plan under Steps, first message under Chat, Starts after foot): this spec's contract is unchanged.
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
+// Reviewed 2026-12-21 (Feed kind icons: a card's mark carries a rich tip, a finish that only lists work left is a History note, Stop showing cards like this in the card menu): the contract this spec asserts still holds, run green.

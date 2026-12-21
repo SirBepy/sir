@@ -15,6 +15,7 @@ const { deriveDashboard } = await import("../src/shared/chat/dashboard/dashboard
 const { subCardEvent } = await import("../src/shared/chat/subchat-cards.ts");
 const { finishNeedsJoe, FINISH_CLEAN } = await import("../src/shared/chat/dashboard/dashboard-feed.ts");
 const { drawnState } = await import("../src/shared/chat/dashboard/topic-feed.ts");
+const { PLACED_HISTORY } = await import("../src/shared/chat/dashboard/feed-contract.ts");
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -43,12 +44,34 @@ const liveKeys = (f) => (f ? drawnState(f).live.flatMap((x) => x.memberKeys ?? [
 const historyOf = (f, id) => (f ? drawnState(f).hidden.find((x) => (x.memberKeys ?? [x.key]).includes(id)) : undefined);
 
 describe("a sub's clean finish in the Feed", () => {
-  it("is no unread row when it only names a move of Joe's, a History line; work left undone is a live row (chat-dashboard-feed-needs-joe.test.mjs)", () => {
+  it("is no unread row when it only names a move of Joe's or only lists what it left: both are History lines (a move plus work left undone is a live row, chat-dashboard-feed-needs-joe.test.mjs)", () => {
     const moves = card("f1", { your_move: ["Open the app and look"] });
     const f = feedWith([moves]);
     expect(liveKeys(f)).toEqual([]);
     expect(historyOf(f, moves.id)?.reason).toBe(FINISH_CLEAN);
-    expect(liveKeys(feedWith([card("f2", { not_done: ["The phone check"] })]))).toEqual(["f2"]);
+    // "Built, committed, not pushed": the caveat-only finish is its own quiet kind, History by default (Joe, 2026-12-21).
+    const caveat = feedWith([card("f2", { not_done: ["The phone check"] })]);
+    expect(liveKeys(caveat)).toEqual([]);
+    expect(historyOf(caveat, "f2")?.reason).toBe(PLACED_HISTORY);
+    expect(historyOf(caveat, "f2")?.feedKind).toBe("finish_notes");
+    expect(liveKeys(feedWith([card("f3", { not_done: ["Push"], your_move: ["Say if it ships"] })]))).toEqual(["f3"]);
+  });
+
+  it("puts the caveat-only finish back in the Feed when Joe's Feed settings say so, and hides it when he hides the kind", () => {
+    const withKinds = (feedKinds) => {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const r = new ChatRenderer(container);
+      r.handleEvent(userEvent("go"));
+      r.handleEvent(subCardEvent(card("f2", { not_done: ["The phone check"] })));
+      const zones = deriveDashboard({ messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, feedKinds });
+      const zone = [...zones.left, ...zones.right].find((z) => z.id === "feed");
+      return zone ? drawnState(zone.state) : { live: [], hidden: [] };
+    };
+    expect(withKinds({ finish_notes: "feed" }).live.map((x) => x.key)).toEqual(["sub:sub-f2"]);
+    const hidden = withKinds({ finish_notes: "hidden" });
+    expect(hidden.live).toEqual([]);
+    expect(hidden.hidden).toEqual([]);
   });
 
   it("reads the stored shape from before facts existed as clean, so an old move-only card never comes up unread", () => {
@@ -68,7 +91,8 @@ describe("a sub's clean finish in the Feed", () => {
     expect(liveKeys(f).sort()).toEqual(["m", "u"]);
     expect(finishNeedsJoe(refused)).toBe(true);
     expect(finishNeedsJoe(card("ok", { facts: { merged: true, uncommitted: 0 } }))).toBe(false);
-    expect(finishNeedsJoe(card("left", { not_done: ["Push"], facts: { merged: true, uncommitted: 0 } }))).toBe(true);
+    expect(finishNeedsJoe(card("left", { not_done: ["Push"], facts: { merged: true, uncommitted: 0 } }))).toBe(false);
+    expect(finishNeedsJoe(card("both", { not_done: ["Push"], your_move: ["Say yes"], facts: { merged: true, uncommitted: 0 } }))).toBe(true);
   });
 
   it("stays a live row when its test run was red, and clean when it passed", () => {
@@ -89,13 +113,16 @@ describe("a sub's clean finish in the Feed", () => {
     expect(historyOf(f, "plain")).toBeUndefined();
   });
 
-  it("still draws a finish that carries Joe's question, a sub's blocker, do_this and correction", () => {
+  it("still draws a finish that carries Joe's question, a sub's blocker and do_this; a correction is a chat note, History by default", () => {
     const ask = card("q", { question: "Which one?", your_move: ["Pick"] });
     const blocker = card("b", { kind: "blocker", tone: "bad", verdict: "Stuck", text: "Needs a decision" });
     const doThis = card("d", { kind: "do_this", verdict: "Paste it", text: "In settings." });
     const fix = card("c", { kind: "correction", verdict: "Wrong earlier", text: "It was X." });
-    const live = liveKeys(feedWith([ask, blocker, doThis, fix]));
-    for (const id of ["q", "b", "d", "c"]) expect(live).toContain(id);
+    const f = feedWith([ask, blocker, doThis, fix]);
+    const live = liveKeys(f);
+    for (const id of ["q", "b", "d"]) expect(live).toContain(id);
+    expect(live).not.toContain("c");
+    expect(historyOf(f, "c")?.reason).toBe(PLACED_HISTORY);
   });
 
   it("lets Joe's dismissal of a trouble row move it to History as before", () => {

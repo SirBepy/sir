@@ -36,6 +36,8 @@ export interface DashboardInput {
   subs?: SubCardItem[];
   /** Joe's per-kind Feed placement (`Settings.feed_kinds`, feed-contract.ts `placement`); any key or value may be wrong. */
   feedKinds?: FeedKindSettings;
+  /** The chat's own project's per-kind choices (`ProjectConfig.feed_kinds`): they beat `feedKinds` for this chat's Feed. */
+  projectFeedKinds?: FeedKindSettings;
   /** Clock for the derive; tests pass their own. */
   now?: number;
   /** The family's previews (list_previews scoped to the main chat: it and its

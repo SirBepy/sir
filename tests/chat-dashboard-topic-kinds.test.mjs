@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // asserts: src/shared/chat/dashboard/topic-kind.ts, src/shared/chat/dashboard/topic-model.ts, src/shared/chat/dashboard/topic-feed.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts
 
-// The ten kinds of a Feed card (PLAN-topic-cards.md round 4): each source the Feed has today maps to
+// The kinds of a Feed card (PLAN-topic-cards.md round 4, grown to 19 with the Feed kind icons): each source the Feed has today maps to
 // one kind, a stuck card is never a done one, a card that waits on someone else is quiet news and not
 // a thing Joe must act on, and no "progress with steps" kind exists.
 
@@ -43,7 +43,7 @@ describe("topicKindOf", () => {
 
   it("never draws a stuck blocker as done, and has no progress kind", () => {
     expect(topicKindOf({ kind: "blocker", tone: "danger" })).not.toBe("done");
-    expect(TOPIC_KINDS).toHaveLength(10);
+    expect(TOPIC_KINDS).toHaveLength(19);
     expect(TOPIC_KINDS.join(" ")).not.toMatch(/progress|steps/);
   });
 
@@ -89,6 +89,7 @@ describe("the kind mark", () => {
       expect(kindWord(k)).toBeTruthy();
       expect(kindWord(k)).not.toMatch(/\b(unread|pending|new)\b/i);
     }
-    expect(new Set(TOPIC_KINDS.map((k) => kindMarkHtml(k, "border"))).size).toBe(10);
+    // Every kind has its own icon (Feed kind icons design, 2026-12-21), so no two marks read alike.
+    expect(new Set(TOPIC_KINDS.map((k) => kindMarkHtml(k, "border"))).size).toBe(19);
   });
 });

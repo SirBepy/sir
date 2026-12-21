@@ -61,21 +61,26 @@ const histOf = (f, id) => (f ? f.hidden.find((x) => (x.memberKeys ?? [x.key]).in
 const marks = (o = {}) => ({ dismissed: new Set(o.dismissed ?? []), restored: new Set(), gone: o.gone ?? {} });
 
 describe("a finish that lists work left undone", () => {
-  it("is a live row even with clean facts, and a History line only when it names nothing undone", () => {
+  it("is a live row when it lists work left AND a move of Joe's, with clean facts; work left alone is the finished-with-notes kind in History (Joe, 2026-12-21)", () => {
+    const both = card("both", { not_done: ["Push to develop"], your_move: ["Say if it ships"], facts: { merged: true, uncommitted: 0 } });
     const left = card("left", { not_done: ["Push to develop"], facts: { merged: true, uncommitted: 0 } });
     const move = card("move", { your_move: ["Open the app and look"], facts: { merged: true, uncommitted: 0 } });
-    const f = feedWith({ cards: [left, move] });
-    expect(liveKeys(f)).toEqual(["left"]);
+    const f = feedWith({ cards: [both, left, move] });
+    expect(liveKeys(f)).toEqual(["both"]);
     expect(histOf(f, "move")?.reason).toBe(FINISH_CLEAN);
-    expect(finishNeedsJoe(left)).toBe(true);
+    expect(histOf(f, "left")?.reason).toBe("Set to History");
+    expect(histOf(f, "left")?.feedKind).toBe("finish_notes");
+    expect(finishNeedsJoe(both)).toBe(true);
+    expect(finishNeedsJoe(left)).toBe(false);
     expect(finishNeedsJoe(move)).toBe(false);
   });
 
-  it("reads the old stored shape with no facts and a not_done row as live too", () => {
-    const old = card("old", { not_done: ["The phone check"] });
+  it("reads the old stored shape with no facts and a not_done plus move row as live too, and not_done alone as a History line", () => {
+    const old = card("old", { not_done: ["The phone check"], your_move: ["Look"] });
     expect("facts" in old).toBe(false);
     expect(liveKeys(feedWith({ cards: [old] }))).toEqual(["old"]);
-    expect(liveKeys(feedWith({ cards: [card("nul", { not_done: ["x"], facts: null })] }))).toEqual(["nul"]);
+    expect(liveKeys(feedWith({ cards: [card("nul", { not_done: ["x"], your_move: ["y"], facts: null })] }))).toEqual(["nul"]);
+    expect(liveKeys(feedWith({ cards: [card("oldleft", { not_done: ["The phone check"] })] }))).toEqual([]);
   });
 
   it("is a live row for a refused merge, a red run or uncommitted files even when the sub listed nothing", () => {
@@ -153,7 +158,7 @@ describe("a topic Joe closed", () => {
   const newer = (id, over) => card(id, { sub_id: "w1", sub_name: "sc-57021 build", ts: 1796040697134, ...over });
 
   it("reopens for a finish that lists work left undone, a refused merge, a red run or uncommitted files", () => {
-    for (const over of [{ not_done: ["Push"] }, { facts: { merged: false } }, { facts: { test: { state: "failed" } } }, { facts: { uncommitted: 3 } }]) {
+    for (const over of [{ not_done: ["Push"], your_move: ["Say yes"] }, { facts: { merged: false } }, { facts: { test: { state: "failed" } } }, { facts: { uncommitted: 3 } }]) {
       const f = feedWith({ cards: [old, newer("n", over)], marks: marks({ dismissed: ["old"], gone }) });
       expect(liveKeys(f)).toContain("n");
     }
@@ -194,14 +199,14 @@ describe("a topic Joe closed", () => {
   });
 
   it("never fades a card that needs him once he has seen it", () => {
-    const left = card("left", { not_done: ["Push"] });
+    const left = card("left", { not_done: ["Push"], your_move: ["Say yes"] });
     const f = feedWith({ cards: [left], marks: { ...marks(), seen: { "sub:sub-left": NOW } } });
     expect(liveCards(f)[0].faded).toBeFalsy();
   });
 });
 
 describe("a blocker whose waiting_on names Joe", () => {
-  it("is his to read (stuck, danger), while a wait on a sub stays the quiet waiting kind", () => {
+  it("is his to read (stuck, danger), while a wait on a sub stays the quiet waiting kind, an update that sits in History", () => {
     const joe = card("j", { kind: "blocker", tone: "bad", verdict: "Needs approval", waiting_on: ["Joe's approval"] });
     const you = card("y", { kind: "blocker", tone: "bad", verdict: "Needs you", waiting_on: ["a sub", "you to merge"] });
     const subWait = card("s", { kind: "blocker", tone: "bad", verdict: "Waiting", waiting_on: ["header"] });
@@ -209,14 +214,15 @@ describe("a blocker whose waiting_on names Joe", () => {
     const by = (id) => liveCards(f).find((x) => (x.memberKeys ?? [x.key]).includes(id));
     expect(by("j").topicKind).toBe("stuck");
     expect(by("y").topicKind).toBe("stuck");
-    expect(by("s").topicKind).toBe("waiting");
+    expect(by("s")).toBeUndefined();
+    expect(histOf(f, "s")?.topicKind).toBe("waiting");
   });
 });
 
 describe("an item that arrives after the baseline pass", () => {
   it("is live: marks are by id, so only a card with a mark is read", () => {
-    const seen = card("seen", { not_done: ["x"] });
-    const fresh = card("fresh", { not_done: ["y"], ts: 1796040697134 + 500 });
+    const seen = card("seen", { not_done: ["x"], your_move: ["a"] });
+    const fresh = card("fresh", { not_done: ["y"], your_move: ["b"], ts: 1796040697134 + 500 });
     const f = feedWith({ cards: [seen, fresh], marks: marks({ dismissed: ["seen"] }) });
     expect(liveKeys(f)).toEqual(["fresh"]);
     expect(histOf(f, "seen")?.reason).toBe("Dismissed");

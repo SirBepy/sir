@@ -8,7 +8,7 @@ import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { positionDropdown } from "../position-dropdown";
 import "../session-ctx-menu.css";
 
-export type FeedMenuId = "reply" | "ask" | "pin" | "mute" | "dismiss";
+export type FeedMenuId = "reply" | "ask" | "pin" | "mute" | "stop-all" | "stop-here" | "dismiss";
 
 export interface FeedMenuItem {
   id: FeedMenuId;
@@ -20,8 +20,19 @@ export interface FeedMenuItem {
   apart?: boolean;
 }
 
-/** What the card offers: a card still being checked cannot be dismissed. */
-export function feedMenuItems(row: Pick<FeedRow, "live" | "pinned" | "muted"> & { kind?: FeedRow["kind"]; rodgeId?: string | null; sources?: unknown }): FeedMenuItem[] {
+/** The kind a card may be stopped by (docs/design/feed-kind-icons/decisions.md): `noun` names it in the item ("finished-with-notes"),
+ *  `here` says whether this chat has a project of its own to stop it in. Only a card whose kind Joe may choose gets one. */
+export interface StopKind {
+  noun: string;
+  here: boolean;
+}
+
+/** What the card offers: a card still being checked cannot be dismissed. A card of a kind Joe may place also offers the two
+ *  "stop showing cards like this" items (every project, or this project only), under their own hairline. */
+export function feedMenuItems(
+  row: Pick<FeedRow, "live" | "pinned" | "muted"> & { kind?: FeedRow["kind"]; rodgeId?: string | null; sources?: unknown },
+  stop?: StopKind | null,
+): FeedMenuItem[] {
   const items: FeedMenuItem[] = [
     { id: "reply", icon: "ph-arrow-bend-up-left", label: "Reply", hint: "R" },
     row.pinned ? { id: "pin", icon: "ph-push-pin-slash", label: "Unpin" } : { id: "pin", icon: "ph-push-pin", label: "Pin to top" },
@@ -29,6 +40,10 @@ export function feedMenuItems(row: Pick<FeedRow, "live" | "pinned" | "muted"> & 
   ];
   // A draft of the drafts store (not rodge's Gmail one, nor a legacy recap card) can be sent back to the chat that wrote it.
   if (row.kind === "draft" && !row.rodgeId && !row.sources) items.splice(1, 0, { id: "ask", icon: "ph-arrows-clockwise", label: "Ask Claude to look again" });
+  if (stop) {
+    items.push({ id: "stop-all", icon: "ph-eye-slash", label: `Stop showing ${stop.noun} cards in every project`, apart: true });
+    if (stop.here) items.push({ id: "stop-here", icon: "ph-selection", label: "Stop showing them in this project only" });
+  }
   if (!row.live) items.push({ id: "dismiss", icon: "ph-x", label: "Dismiss", hint: "Del", apart: true });
   return items;
 }
