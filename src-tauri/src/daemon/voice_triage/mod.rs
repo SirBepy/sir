@@ -10,11 +10,13 @@
 //! run). Nothing starts it by itself, so a cadence is a later caller of `run::run`.
 
 mod lean;
-mod notes;
-mod projects;
-mod prompt;
+// The rules `voice_inbox` reuses so a voice sub's report is held to the same checks and written
+// the same way as this pass's.
+pub(crate) mod notes;
+pub(crate) mod projects;
+pub(crate) mod prompt;
 mod run;
-mod todos;
+pub(crate) mod todos;
 #[cfg(test)]
 mod tests;
 

@@ -55,6 +55,13 @@ fn call_refused(tool: &str, no_approval_tool: bool) -> bool {
     no_approval_tool && tool == super::tool_schemas::TOOL_APPROVAL
 }
 
+/// A voice sub's child answers `voice_report` and nothing else; every other child refuses
+/// `voice_report`, which no other chat is ever shown.
+fn voice_call_refused(tool: &str, voice: bool) -> bool {
+    let is_report = tool == super::tool_schemas_voice::TOOL_VOICE_REPORT;
+    if voice { !is_report } else { is_report }
+}
+
 pub(super) fn mcp_error(id: &Value, code: i64, message: &str) -> Value {
     json!({
         "jsonrpc": "2.0",
@@ -141,6 +148,8 @@ pub fn run_stdio() {
     let browser_script = std::env::var("CC_BROWSER_SCRIPT").is_ok();
     let subchat_sub = std::env::var(crate::daemon::subchats::SUB_ENV).is_ok();
     let no_approval_tool = std::env::var(NO_APPROVAL_ENV).is_ok_and(|v| v == "1");
+    // A voice-notes sub's child serves one tool and refuses every other name.
+    let voice = std::env::var(crate::daemon::claude_config::voice_lock::VOICE_ENV).is_ok_and(|v| v == "1");
 
     announce_attached(port, session_id.clone());
 
@@ -176,13 +185,14 @@ pub fn run_stdio() {
                 }
             }),
             "notifications/initialized" => continue,
+            "tools/list" if voice => super::tool_schemas_voice::voice_list_response(&id),
             "tools/list" => tool_list_response(&id, is_jarvis, browser, browser_script, subchat_sub, no_approval_tool),
             "tools/call" => {
                 let name = req["params"]["name"].as_str().unwrap_or("");
                 let arguments = req["params"]["arguments"].clone();
                 let tool_use_id = req["params"]["_meta"]["claudecode/toolUseId"].as_str();
 
-                if call_refused(name, no_approval_tool) {
+                if call_refused(name, no_approval_tool) || voice_call_refused(name, voice) {
                     mcp_error(&id, -32601, "unknown tool")
                 } else if port == 0 {
                     tool_error_result(&id, "hooks server port unavailable")
@@ -934,5 +944,16 @@ mod tests {
         let bad = dispatch_tool_with(&rt, &id, TOOL_PR_PREVIEW, &json!({"title": "  "}), "s", 1234, fake_http_post);
         assert_eq!(bad["result"]["isError"], true);
         assert!(POSTED_URLS.with(|u| u.borrow().is_empty()), "nothing relayed");
+    }
+
+    #[test]
+    fn a_voice_child_answers_voice_report_alone_and_no_other_child_does() {
+        let report = crate::mcp::tool_schemas_voice::TOOL_VOICE_REPORT;
+        assert!(!voice_call_refused(report, true));
+        for other in ["Bash", "spawn_chat", "write_draft", "send_message", "ask_user_question", "finish_subchat", ""] {
+            assert!(voice_call_refused(other, true), "a voice sub's child must refuse {other:?}");
+            assert!(!voice_call_refused(other, false), "{other:?} is untouched for every other chat");
+        }
+        assert!(voice_call_refused(report, false), "no other chat is ever shown voice_report");
     }
 }

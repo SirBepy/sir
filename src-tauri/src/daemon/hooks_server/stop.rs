@@ -387,6 +387,10 @@ async fn sub_stop(
     if asks::is_answering(sub_id) {
         return None;
     }
+    // A voice-notes sub has no `finish_subchat`: the daemon ends it once `voice_report` arrived.
+    if crate::daemon::subchats::is_voice(sub_id) {
+        return None;
+    }
     let rt = runtime();
     let background = has_background_work(activity);
     // A finish accepted earlier this turn is dropped if background work has

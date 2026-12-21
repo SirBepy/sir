@@ -29,6 +29,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+mod daemon_sub;
 mod forward;
 mod remote_end;
 mod route;
@@ -37,6 +38,7 @@ pub(crate) use forward::{resolve_machine, spawn_chat_or_forward};
 pub(crate) use remote_end::end_remote_chat;
 pub(crate) use route::{plain_kind, route_plain, route_started, PlainRoute};
 pub use todo::register_todo_chat_rpc;
+pub(crate) use daemon_sub::spawn_daemon_sub;
 
 /// Used only when no explicit value, inherited respawn value, or project or
 /// Settings default exists.

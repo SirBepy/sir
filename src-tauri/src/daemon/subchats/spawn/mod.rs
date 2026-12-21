@@ -187,6 +187,41 @@ pub fn plan_remote(
     plan_at(state, caller_id, inherited, Place::Machine, prompt, model, effort, name, args, accounts)
 }
 
+/// The plan for a sub the daemon starts itself, with no main chat's `spawn_chat` call behind it
+/// (`voice_inbox`). It goes through [`plan_at`], so every rule a main chat's spawn meets applies
+/// unchanged: a put-away main chat starts nothing, the main chat's mode must be on, an API-credit
+/// or Google account is refused, the brief is validated, the name is unique, the tier and the
+/// routing rule are resolved and a cap slot is held. The one difference: the plan's brief is
+/// marked `voice`, the lock `claude_config::voice_lock` reads at every launch. `prompt` is
+/// context the daemon wrote, never text a model or a transcript wrote.
+pub fn plan_for_daemon(
+    state: &DaemonState,
+    main_id: &str,
+    name: &str,
+    args: &SubchatArgs,
+    prompt: &str,
+    accounts: &[crate::accounts::Account],
+) -> Result<SubPlan, String> {
+    let inherited = crate::sessions::chat_config::get(main_id).unwrap_or_default();
+    let Some(main) = state.registry.get(main_id) else { return Err(format!("main chat {main_id} is not running")) };
+    let cwd = main.cwd.to_string_lossy().into_owned();
+    let planned = plan_at(
+        state,
+        main_id,
+        &inherited,
+        Place::Here(&cwd),
+        Some(prompt),
+        Some(DEFAULT_MODEL),
+        Some(DEFAULT_EFFORT),
+        Some(name),
+        args,
+        accounts,
+    )?;
+    let Some(mut plan) = planned else { return Err(format!("main chat {main_id} has Use subchats off")) };
+    plan.brief.voice = true;
+    Ok(plan)
+}
+
 fn plan_at(
     state: &DaemonState,
     caller_id: &str,
@@ -1420,5 +1455,60 @@ mod tests {
         let p = plan_as(&st, "af3-main", &on(), Some("x"), &after_args("  ")).unwrap().unwrap();
         assert!(p.hold.is_none() && p.brief.after.is_none());
         assert!(plan_for(&st, &ChatConfig::default(), Some("x"), &after_args("ghost")).unwrap().is_none());
+    }
+
+    // ---- plan_for_daemon: a sub the daemon starts itself (voice_inbox) ----------------------
+
+    fn daemon_plan(st: &DaemonState, main: &str) -> Result<SubPlan, String> {
+        plan_for_daemon(st, main, "voice-notes-1", &complete(), "The notes are in C:/batch/1.", &[])
+    }
+
+    #[test]
+    fn a_daemon_started_sub_is_marked_voice_runs_sonnet_medium_and_stores_that_brief() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let st = state();
+        row(&st, "dm1");
+        row(&st, "dm1-sub");
+        crate::sessions::chat_config::set_subchats_on("dm1", true);
+        let mut p = daemon_plan(&st, "dm1").expect("planned");
+        assert!(p.brief.voice, "the lock reads this flag at every launch");
+        assert_eq!((p.parent.as_str(), p.model.as_str(), p.effort.as_str()), ("dm1", "sonnet", "medium"));
+        assert!(!p.brief.writes);
+        assert!(p.first_message.contains("The notes are in C:/batch/1."));
+        mark_as_sub(&st, "dm1-sub", &mut p);
+        assert!(crate::daemon::subchats::is_voice("dm1-sub"), "stored with the flag, so every relaunch is locked too");
+        // A sub a main chat plans through spawn_chat is never voice.
+        let plain = plan_as(&st, "dm1", &on(), Some("plain"), &complete()).unwrap().unwrap();
+        assert!(!plain.brief.voice);
+    }
+
+    #[test]
+    fn a_daemon_started_sub_meets_every_rule_a_main_chats_spawn_meets() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let st = state();
+        let gone = daemon_plan(&st, "no-such-main").err().expect("refused");
+        assert!(gone.contains("not running"), "{gone}");
+
+        row(&st, "dm2");
+        let off = daemon_plan(&st, "dm2").err().expect("refused");
+        assert!(off.contains("Use subchats off"), "{off}");
+
+        crate::sessions::chat_config::set_subchats_on("dm2", true);
+        crate::daemon::subchats::put_away::put_away(&st, "dm2", Vec::new(), "2026-12-21T10:00:00Z").unwrap();
+        let away = daemon_plan(&st, "dm2").err().expect("a put-away main chat starts nothing");
+        assert!(!away.is_empty());
+    }
+
+    #[test]
+    fn a_daemon_started_sub_counts_against_the_main_chats_cap() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let st = state();
+        row(&st, "dm3");
+        crate::sessions::chat_config::set_subchats_on("dm3", true);
+        let mut held = Vec::new();
+        for _ in 0..MAX_RUNNING {
+            held.push(daemon_plan(&st, "dm3").expect("a slot is free"));
+        }
+        assert!(daemon_plan(&st, "dm3").is_err(), "the cap is the same one a main chat's spawn meets");
     }
 }

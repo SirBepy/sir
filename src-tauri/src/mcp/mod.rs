@@ -13,6 +13,7 @@ mod tool_schemas_jarvis;
 mod tool_schemas_picks;
 mod tool_schemas_retro;
 mod tool_schemas_subchat;
+mod tool_schemas_voice;
 pub(crate) mod tool_schemas_workflow;
 
 /// The tool names an MCP child lists for a chat whose child env does (`sub`) or does not

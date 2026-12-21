@@ -78,6 +78,10 @@ fn write_mcp_config_inner(
     if no_approval_tool {
         env[crate::mcp::server::NO_APPROVAL_ENV] = serde_json::json!("1");
     }
+    // Read off the stored brief like every role flag, so a relaunched voice sub keeps its lock.
+    if crate::daemon::subchats::is_voice(tracking_id) {
+        env[super::voice_lock::VOICE_ENV] = serde_json::json!("1");
+    }
     if browser {
         env["CC_BROWSER"] = serde_json::json!("1");
         if browser_script {

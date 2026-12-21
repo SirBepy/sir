@@ -37,6 +37,11 @@ pub(super) fn decide(ctx: &HookCtx, body: &Value) -> Value {
     let tool = body.get("tool_name").and_then(Value::as_str).unwrap_or("");
     // Unidentifiable callers pass: this guard never blocks a chat it cannot place.
     let Some(session_id) = body.get("session_id").and_then(Value::as_str) else { return json!({}) };
+    // A voice-notes sub reaches Read and Grep in its batch folder and `voice_report`, nothing else.
+    if crate::daemon::subchats::is_voice(session_id) {
+        let input = body.get("tool_input").unwrap_or(&Value::Null);
+        return super::voice_guard::decide(&crate::daemon::voice_inbox::batch_dir(session_id), tool, input);
+    }
     // A finished sub woken to answer a sibling may read and answer, nothing else.
     // Its hook is registered for every tool (`write_hook_settings`).
     if asks::is_answering(session_id) && !ANSWER_ROUND_TOOLS.contains(&tool) {

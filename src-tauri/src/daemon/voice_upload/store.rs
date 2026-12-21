@@ -274,6 +274,11 @@ impl UploadStore {
     }
 
     fn receipts_in(&self, states: &[&str]) -> Vec<Received> {
+        self.receipts_where(|r| states.iter().any(|s| r["transcription"].as_str() == Some(*s)))
+    }
+
+    /// Every verified recording whose receipt `keep` accepts, oldest recording first.
+    pub fn receipts_where(&self, keep: impl Fn(&Value) -> bool) -> Vec<Received> {
         let mut out = Vec::new();
         let Ok(devices) = fs::read_dir(&self.root) else { return out };
         for device in devices.flatten() {
@@ -285,7 +290,7 @@ impl UploadStore {
                     continue;
                 }
                 let Some(r) = read_json::<Value>(&path) else { continue };
-                if !states.iter().any(|s| r["transcription"].as_str() == Some(*s)) {
+                if !keep(&r) {
                     continue;
                 }
                 let audio = path.with_extension("opus");

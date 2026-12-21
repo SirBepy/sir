@@ -129,6 +129,13 @@ pub fn is_gate(sub_id: &str) -> bool {
     crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat).is_some_and(|b| b.gate)
 }
 
+/// Whether `sub_id` is a voice-notes sub (`voice_inbox`): a read-only reader of transcripts whose
+/// launch, MCP tool list and hook gate are locked to `Read`, `Grep` and `voice_report`. Read from
+/// its stored brief, which only `spawn::plan_for_daemon` sets.
+pub fn is_voice(sub_id: &str) -> bool {
+    crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat).is_some_and(|b| b.voice)
+}
+
 /// Whether `sub_id` is a sub visiting this machine from a main chat on another
 /// one (its stored brief carries a `home`). Its parent is not in this machine's
 /// registry, so every sweep that treats a missing parent as a reason to settle or
@@ -483,6 +490,9 @@ pub struct RoleLaunch {
     main_prompt: bool,
     parent_label: Option<String>,
     gate: bool,
+    /// A voice-notes sub: its argv is locked (`claude_config::voice_lock`) and it gets its own
+    /// system prompt in place of the generic sub's.
+    pub voice: bool,
     /// A sub in its own git worktree: said at every launch, so a sub continued
     /// after finishing is reminded too, not only the first spawn.
     worktree_note: Option<String>,
@@ -523,6 +533,13 @@ impl RoleLaunch {
     pub fn append_prompts(&self, args: &mut [String]) {
         if self.main_prompt {
             append_system_prompt(args, SUBCHATS_MAIN_PROMPT);
+        }
+        if self.voice {
+            // The generic sub prompt names `finish_subchat` and a worktree this sub has not got.
+            if !args.iter().any(|a| a.contains(crate::daemon::claude_config::voice_lock::SYSTEM_PROMPT)) {
+                append_system_prompt(args, crate::daemon::claude_config::voice_lock::SYSTEM_PROMPT);
+            }
+            return;
         }
         if let Some(label) = &self.parent_label {
             if self.gate {
@@ -577,6 +594,7 @@ pub fn role_launch(state: &DaemonState, session_id: &str, explicit_parent: Optio
     // A gate's brief is stored before its first launch (`spawn_chat` does it),
     // so the first spawn and every relaunch read the same record.
     let gate = sub_parent.is_some() && config.subchat.as_ref().is_some_and(|b| b.gate);
+    let voice = sub_parent.is_some() && config.subchat.as_ref().is_some_and(|b| b.voice);
     let home = config.subchat.as_ref().and_then(|b| b.home.as_ref());
     let parent_label = sub_parent.as_deref().map(|parent| parent_label_of(state, parent, home));
     // Set only once the tree exists (`spawn_chat` records it in the brief before the
@@ -587,7 +605,7 @@ pub fn role_launch(state: &DaemonState, session_id: &str, explicit_parent: Optio
         .and_then(|b| b.worktree_at.as_ref())
         .map(worktree_note);
     let answer_only = asks::is_answering(session_id);
-    RoleLaunch { sub_parent, main_prompt, parent_label, gate, worktree_note, answer_only }
+    RoleLaunch { sub_parent, main_prompt, parent_label, gate, voice, worktree_note, answer_only }
 }
 
 /// How a sub's prompt names its main chat: the chat's title, else its folder
@@ -636,6 +654,10 @@ impl TempDataDir {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("CC_DATA_DIR", dir.path());
         Self { _guard: guard, _dir: dir }
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        self._dir.path()
     }
 }
 
@@ -1159,5 +1181,41 @@ mod tests {
         crate::sessions::chat_config::set_subchats_on("flip-chat", false);
         publish_mode_changed(&st);
         assert_eq!(pointer(&st), None, "a chat that is no longer a main chat is not pointed at");
+    }
+
+    #[test]
+    fn a_voice_launch_needs_both_a_parent_and_a_stored_voice_brief_and_gets_its_own_prompt() {
+        let _data = TempDataDir::new();
+        let st = state();
+        for id in ["vmain", "vsub", "plainsub", "orphan"] {
+            chat(&st, id, None, "sonnet", "medium");
+        }
+        let voice_brief = |parent: &str| -> brief::SubchatBrief {
+            serde_json::from_str(&format!(r#"{{"parent":"{parent}","task":"t","goal":"g","done_when":"d","voice":true}}"#)).unwrap()
+        };
+        st.registry.set_subchat_of("vsub", Some("vmain".into()));
+        crate::sessions::chat_config::set_subchat("vsub", Some(voice_brief("vmain")));
+        st.registry.set_subchat_of("plainsub", Some("vmain".into()));
+        store_sub_brief("plainsub", "vmain");
+        // A brief that says voice on a chat with no parent link: not a sub, so no lock to apply
+        // (and no way for a stray flag to change a main chat's own launch).
+        crate::sessions::chat_config::set_subchat("orphan", Some(voice_brief("vmain")));
+
+        assert!(is_voice("vsub") && !is_voice("plainsub") && !is_voice("vmain"));
+        assert!(role_launch(&st, "vsub", None).voice);
+        assert!(!role_launch(&st, "plainsub", None).voice);
+        assert!(!role_launch(&st, "orphan", None).voice);
+
+        let base = || vec!["--append-system-prompt".to_string(), "base".to_string()];
+        let mut voice_args = base();
+        role_launch(&st, "vsub", None).append_prompts(&mut voice_args);
+        assert!(voice_args[1].contains(crate::daemon::claude_config::voice_lock::SYSTEM_PROMPT));
+        assert!(!voice_args[1].contains("finish_subchat"), "the generic sub prompt is not added: {}", voice_args[1]);
+        role_launch(&st, "vsub", None).append_prompts(&mut voice_args);
+        assert_eq!(voice_args[1].matches(crate::daemon::claude_config::voice_lock::SYSTEM_PROMPT).count(), 1, "a relaunch adds it once");
+
+        let mut plain_args = base();
+        role_launch(&st, "plainsub", None).append_prompts(&mut plain_args);
+        assert!(!plain_args[1].contains(crate::daemon::claude_config::voice_lock::SYSTEM_PROMPT));
     }
 }

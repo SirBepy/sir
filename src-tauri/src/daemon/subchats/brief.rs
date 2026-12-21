@@ -182,6 +182,12 @@ pub struct SubchatBrief {
     /// reviewer requirement. Read it through `subchats::is_gate`.
     #[serde(default)]
     pub gate: bool,
+    /// A voice-notes sub (`voice_inbox`): a read-only reader of transcripts whose launch is
+    /// locked to `Read`, `Grep` and the one `voice_report` tool (`claude_config::voice_lock`).
+    /// Set only by `spawn::plan_for_daemon`, never from a tool call's arguments. Read it
+    /// through `subchats::is_voice`.
+    #[serde(default)]
+    pub voice: bool,
     /// What the repo's upstream (`@{u}`) pointed at when the gate started, so its
     /// finish card can say from git whether the upstream moved. Gate subs only.
     #[serde(default)]
@@ -443,6 +449,7 @@ pub fn validate(name: Option<&str>, args: &SubchatArgs, parent: &str) -> Result<
         carries_on: None,
         plan_line: None,
         planned_steps,
+        voice: false,
     })
 }
 
@@ -490,6 +497,7 @@ pub fn gate_brief(prompt: Option<&str>, parent: &str) -> Result<SubchatBrief, St
         carries_on: None,
         plan_line: None,
         planned_steps: None,
+        voice: false,
     })
 }
 

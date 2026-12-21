@@ -279,7 +279,8 @@ async fn spawn_session_inner(
         let user_plugins = tokio::task::spawn_blocking(crate::slash::scope::user_enabled_plugins).await.unwrap_or_default();
         crate::daemon::brain::is_on(&settings, &skills, &user_plugins)
     };
-    let hook_settings_path = write_hook_settings(&turn_id, &session_id, skills, role.is_sub(), role.answer_only, auto_memory_off);
+    // A voice-notes sub's guard sees every tool, MCP ones included: it is the third layer of its lock.
+    let hook_settings_path = write_hook_settings(&turn_id, &session_id, skills, role.is_sub(), role.answer_only || role.voice, auto_memory_off);
 
     let claude = crate::util::claude_bin::resolve()
         .map_err(|e| LifecycleError::ClaudeNotFound(e.to_string()))?;
@@ -319,15 +320,21 @@ async fn spawn_session_inner(
         crate::sessions::chat_config::set_subchats_told(&session_id, true);
     }
     role.append_prompts(&mut args);
+    if role.voice {
+        crate::daemon::claude_config::voice_lock::lock_args(&mut args, &crate::daemon::voice_inbox::batch_dir(&session_id));
+    }
     crate::daemon::subchats::group::append_note(&state.settings.snapshot(), &mut args, role.is_main(), &params.cwd);
     // Also true when the toggle is now off but a resumed history still holds
     // the ON prompt, so the next message retracts it.
     let subchats_at_spawn = chat_cfg.subchats_told_at_spawn();
     cmd.args(args);
     if let Some(ref mcp_path) = mcp_config_path {
-        cmd.arg("--permission-prompt-tool")
-           .arg("mcp__cc_conductor__approval_prompt")
-           .arg("--mcp-config")
+        // A voice-notes sub lists no `approval_prompt` (its MCP child lists `voice_report` alone),
+        // so it has no permission relay: anything that would ask is refused instead.
+        if !role.voice {
+            cmd.arg("--permission-prompt-tool").arg("mcp__cc_conductor__approval_prompt");
+        }
+        cmd.arg("--mcp-config")
            .arg(mcp_path)
            // todo 867: unmerged from account connectors, whose auth failures
            // took MCP init down and left the turn with no approval_prompt.

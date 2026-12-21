@@ -36,6 +36,9 @@ const CALLERS: &[(&str, usize, Source)] = &[
     ("daemon/subchats/remote/after.rs", 1, Source::Question),
     // Two calls on one line: the quiet and the loud card of a stall.
     ("daemon/subchats/stall.rs", 2, Source::Alert),
+    // The voice-notes confirm card: Joe files the todos or not. Not persisted; the driver raises it
+    // again from the stored report, so a restart or a closed chat never loses it.
+    ("daemon/voice_inbox/card.rs", 1, Source::Question),
 ];
 
 const CALLS: [&str; 4] = ["raise_card(", "raise_card_with(", "raise_quiet_card(", "raise_tiny_card("];

@@ -16,6 +16,7 @@ mod gc;
 pub(crate) mod harness_prompts;
 mod hook_settings;
 mod mcp_config;
+pub(crate) mod voice_lock;
 #[cfg(test)]
 mod spawn_pin_tests;
 

@@ -268,7 +268,10 @@ pub fn spawn_worker(
                     }
                     parked.push(r);
                 }
-                Step::Exported(p) => log::info!("voice transcribe: {} -> {}", r.recording_id, p.display()),
+                Step::Exported(p) => {
+                    log::info!("voice transcribe: {} -> {}", r.recording_id, p.display());
+                    crate::daemon::voice_inbox::on_exported(&r, &p);
+                }
                 _ => {}
             }
         }
