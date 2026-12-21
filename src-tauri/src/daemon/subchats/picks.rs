@@ -311,9 +311,14 @@ pub fn review(state: &DaemonState, owner: &str, id: &str, action: &Review) -> Re
             p.instead = None;
         }
         Review::Overrule(text) => {
-            let instead: String = text.trim().chars().take(INSTEAD_CAP).collect();
+            // Refused, never cut: a silently shortened overrule would tell the chat to
+            // apply half of what Joe wrote.
+            let instead = text.trim().to_string();
             if instead.is_empty() {
                 return Err("say what you want instead".to_string());
+            }
+            if instead.chars().count() > INSTEAD_CAP {
+                return Err(format!("what you want instead is over {INSTEAD_CAP} characters, so nothing was recorded: shorten it"));
             }
             p.status = Status::Overruled;
             p.instead = Some(instead.clone());
@@ -504,6 +509,22 @@ mod tests {
         assert_eq!(over.instead.as_deref(), Some(message.as_str()));
         let log = decisions::read_log("i-main").unwrap();
         assert!(!log.contains(&"x".repeat(700)), "the decisions log keeps its short line");
+    }
+
+    #[test]
+    fn an_overrule_past_the_cap_is_refused_naming_the_cap_and_changes_nothing() {
+        let _data = super::super::TempDataDir::new();
+        let s = state();
+        chat(&s, "k-main");
+        s.registry.set_autopilot("k-main", true);
+        record(&s, "k-main", &input()).unwrap();
+
+        let err = review(&s, "k-main", "P1", &Review::Overrule("x".repeat(INSTEAD_CAP + 1))).unwrap_err();
+        assert!(err.contains(&INSTEAD_CAP.to_string()), "{err}");
+        assert_eq!(load_in(&decisions::data_root().unwrap(), "k-main")[0].status, Status::Unreviewed);
+        // Exactly at the cap still goes through, whole.
+        let ok = review(&s, "k-main", "P1", &Review::Overrule("y".repeat(INSTEAD_CAP))).unwrap();
+        assert_eq!(ok.instead.as_deref().map(|t| t.chars().count()), Some(INSTEAD_CAP));
     }
 
     #[test]
