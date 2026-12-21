@@ -63,6 +63,14 @@ describe("resolveGroupGit on the phone", () => {
     expect((await resolveGroupGit(MAIN, [MAIN]))?.name).toBe("Zirtue");
   });
 
+  it("a settings reply with no repo_groups is a failed read, asked again at the next open", async () => {
+    state.settings = { theme: "void" };
+    expect(await resolveGroupGit(MAIN, [MAIN])).toBeNull();
+    state.settings = { repo_groups: [GROUP] };
+    expect((await resolveGroupGit(MAIN, [MAIN]))?.name).toBe("Zirtue");
+    expect(state.calls).toEqual(["get_settings", "get_settings"]);
+  });
+
   it("the desktop still reads list_repo_groups", async () => {
     state.remote = false;
     const spec = await resolveGroupGit(MAIN, [MAIN]);

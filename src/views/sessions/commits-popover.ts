@@ -33,6 +33,10 @@ export class CommitsPopover {
 
   close(): void {
     this.shell.close();
+    this.reset();
+  }
+
+  private reset(): void {
     this.anchor = null;
     this.pane.close();
   }
@@ -47,7 +51,8 @@ export class CommitsPopover {
     // A session switch can detach the chip mid-fetch; placing against a
     // detached node parks the popover in the window's top-left corner.
     if (!this.anchor.isConnected) { this.close(); return; }
-    this.shell.open(this.anchor, html, { className: "cp-popover", wire });
+    // A dismissal by outside click or Escape also ends the read, so a page landing later cannot reopen it.
+    this.shell.open(this.anchor, html, { className: "cp-popover", wire, onClose: () => this.reset() });
   }
 
   private header(cwd: string): string {

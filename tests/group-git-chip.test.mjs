@@ -154,6 +154,8 @@ describe("group git chip", () => {
     const row = document.querySelector(".gg-main .cp-row");
     expect(row.classList.contains("is-static")).toBe(true);
     expect(row.getAttribute("role")).toBeNull();
+    // Not a tab stop either: only the copy buttons are focusable.
+    expect(row.getAttribute("tabindex")).toBeNull();
     row.click();
     expect(openInCodeMode).not.toHaveBeenCalled();
     expect(document.querySelector(".gg-popover")).not.toBeNull();
@@ -185,13 +187,27 @@ describe("group git chip", () => {
     await settle();
     const list = document.querySelector(".gg-main .cp-list");
     expect(list).not.toBeNull();
+    // The repo list is rebuilt on a refresh, so a focused row must land on the new one.
+    document.querySelector('.gg-rrow[data-repo="p2"]').focus();
+    const API = REPOS[1].path;
+    const before = document.querySelector('.gg-rrow[data-repo="p2"]');
+    gitInfoCache.clear();
+    wire({ ...GIT, [API]: { ...GIT[API], ahead: 5, behind: 0 } });
     sb.refreshGit();
     await settle();
     expect(document.querySelector(".gg-main .cp-list")).toBe(list);
     expect(document.querySelector(".gg-rrow.is-on .gg-repo").textContent).toBe("zng-api");
-    expect(historyCalls.map((c) => c.cwd)).toEqual([REPOS[0].path, REPOS[1].path]);
+    // The counts are the new ones, in the row and under the commits' header.
+    expect(document.querySelector('.gg-rrow[data-repo="p2"] .gg-rn').textContent).toBe("↑5");
+    expect(document.querySelector(".gg-main .gg-hsub").textContent).toBe("↑5");
+    const after = document.querySelector('.gg-rrow[data-repo="p2"]');
+    expect(after).not.toBe(before);
+    expect(document.activeElement).toBe(after);
+    // The wire() above reset the call log; the list was not read again.
+    expect(historyCalls).toEqual([]);
     sb.destroy();
   });
+
 
   it("leaves a chat that is not a group's main chat on the single-repo chip", async () => {
     const sb = mount(null);

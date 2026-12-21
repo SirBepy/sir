@@ -168,8 +168,8 @@ export class CommitsPane {
     const age = hasTime ? timeAgo(new Date(ms).toISOString()) : "";
     const abs = hasTime ? new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
     const mark = c.pushed ? "Pushed to upstream" : "Not pushed yet";
-    // A row that opens something is a button; one that only reads is not announced as one.
-    const press = this.hooks.onOpen ? ` role="button" tabindex="0"` : ` tabindex="0"`;
+    // A row that opens something is a button; one that only reads is neither announced nor a tab stop.
+    const press = this.hooks.onOpen ? ` role="button" tabindex="0"` : "";
     return `<div class="cp-row ${state}${this.hooks.onOpen ? "" : " is-static"}"${press} data-sha="${escapeHtml(c.short_sha)}" data-title="${escapeHtml(c.message)}">`
       + `<i class="ph ${icon} cp-mark" title="${mark}"></i>`
       + `<span class="cp-sha">${escapeHtml(c.short_sha)}</span>`

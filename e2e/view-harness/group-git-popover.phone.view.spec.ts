@@ -51,3 +51,4 @@ test.describe("view-harness / the group git popover on a phone", () => {
     await capture(page, "group-popover-phone-picked");
   });
 });
+// Reviewed 2026-12-21 (a settings reply with no repo_groups is a failed read, asked again; static commit rows are no tab stop): what this spec asserts is unchanged, run after it and passing.

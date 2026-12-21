@@ -40,7 +40,10 @@ export function resetGroupGitResolveForTest(): void {
  *  carries the same `repo_groups` the daemon holds, so the groups still come from the daemon. */
 async function loadGroupsForPhone(): Promise<void> {
   const settings = (await api.getSettings()) as { repo_groups?: RepoGroup[] } | null;
-  setCachedRepoGroups(settings?.repo_groups ?? []);
+  // A settings reply with no list is a failed read, not "no groups": the next chat open asks again.
+  const groups = settings?.repo_groups;
+  if (!Array.isArray(groups)) throw new Error("get_settings carried no repo_groups");
+  setCachedRepoGroups(groups);
 }
 
 /** The chip's spec for the chat on screen. Null for a chat on a paired machine (its disk is

@@ -70,7 +70,8 @@ export class GroupGitPopover {
       this.patch();
       return;
     }
-    this.shell.open(anchor, this.frameHtml(view), { className: "gg-popover gg-split", wire: (el) => this.wire(el) });
+    // An outside click or Escape closes the shell alone; the state goes with it so the next open starts fresh.
+    this.shell.open(anchor, this.frameHtml(view), { className: "gg-popover gg-split", wire: (el) => this.wire(el), onClose: () => this.reset() });
     this.pickFolder();
   }
 
@@ -80,6 +81,10 @@ export class GroupGitPopover {
 
   close(): void {
     this.shell.close();
+    this.reset();
+  }
+
+  private reset(): void {
     this.pane.close();
     this.anchor = null;
     this.view = null;

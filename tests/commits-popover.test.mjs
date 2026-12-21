@@ -64,6 +64,22 @@ describe("CommitsPopover", () => {
     expect(pop.isOpen).toBe(false);
   });
 
+  it("a popover dismissed by an outside click stays closed when its first page lands later", async () => {
+    let release;
+    ipcMock.impl = () => new Promise((res) => { release = () => res({ entries: entries(), has_more: false, has_upstream: true }); });
+    const pop = new CommitsPopover();
+    pop.open(anchor, CWD);
+    await settle();
+    expect(document.querySelector(".cp-popover")).not.toBeNull();
+    // The shell's outside-click listener attaches on a timer: settle() above let it.
+    document.body.click();
+    expect(pop.isOpen).toBe(false);
+    release();
+    await settle();
+    expect(document.querySelector(".cp-popover")).toBeNull();
+    expect(pop.isOpen).toBe(false);
+  });
+
   it("a copy button copies its text and does not open the commit", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

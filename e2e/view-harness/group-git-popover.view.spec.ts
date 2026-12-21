@@ -58,3 +58,4 @@ test.describe("view-harness / the group git popover", () => {
     await capture(page, "group-popover-picked");
   });
 });
+// Reviewed 2026-12-21 (a popover dismissed by outside click ends its read; static commit rows are no tab stop): what this spec asserts is unchanged, run after it and passing.
