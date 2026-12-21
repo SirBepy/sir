@@ -15,6 +15,7 @@ import { isLinkError } from "../../../shared/link-error";
 import { isPromptClosedError } from "../../../shared/prompt-closed-error";
 import { dropKeptQuestion, isUnconfirmedRestore } from "./question-store";
 import { forgetQuestion } from "./question-preload";
+import { withYesNoDefaults } from "./question-state";
 import {
   displayIdOf,
   isLatestQuestion,
@@ -169,9 +170,9 @@ export async function showQuestionCard(
     });
     return;
   }
-  const questions: Question[] = Array.isArray(payload.questions)
+  const questions: Question[] = withYesNoDefaults(Array.isArray(payload.questions)
     ? payload.questions
-    : [payload.questions];
+    : [payload.questions]);
 
   // Priority: in-memory snapshot (switch-away/back, always freshest), then
   // whichever of daemon/localStorage is NEWER by timestamp. The phone does not

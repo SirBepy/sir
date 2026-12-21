@@ -22,6 +22,7 @@ import {
   clearActiveCardIfCurrent,
   announceActiveCard,
   NO_ANSWER_TEXT,
+  withYesNoDefaults,
 } from "./question-state";
 import { flushAuqPush, cancelAuqPush, pollRemoteAuqChange } from "./auq-draft-sync";
 import { serializeQuestionDraft } from "./draft-persistence";
@@ -64,7 +65,7 @@ export function renderQuestionUI(opts: QuestionUIOpts): void {
   // same chat, so another prompt's draft can land here - and its activeTab
   // opened this card on the review panel, with no options to answer (todo 718).
   const initialDraft = isDraftForPrompt(opts.initialDraft, opts.id) ? opts.initialDraft : undefined;
-  const questions: Question[] = opts.questions.map((q) => {
+  const questions: Question[] = withYesNoDefaults(opts.questions).map((q) => {
     // An ordered question is a multi-select whose Set order is the rank, so every
     // multiSelect path below (picks, drafts, keyboard) serves it. It has no
     // "None of the above": an empty order is simply nothing placed.

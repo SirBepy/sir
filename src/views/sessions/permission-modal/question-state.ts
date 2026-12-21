@@ -190,6 +190,36 @@ export function dedupeSharedPreview(q: Question): Question {
   };
 }
 
+/** The two choices a yes/no question shows. The same labels the daemon fills in for a
+ *  `kind: "yes_no"` call (`mcp/server/question_args.rs`), so every answer reads alike. */
+const YES_NO_OPTIONS = [{ label: "Yes" }, { label: "No" }];
+
+/** True when a paragraph of the question ends in a question mark (a closing `*`, quote or
+ *  bracket after it is fine). Any paragraph, not the last: the asker may put the ask first and
+ *  the explanation after it, as the sc-52132 card did. */
+function asksAQuestion(question: string): boolean {
+  return withoutPictureLines(question).split(/\n\s*\n/).some((p) => /[?？][\s*_`"')\]]*$/.test(p.trim()));
+}
+
+/** A question that names no options but ends in "?" is a yes/no, so it shows Yes and No
+ *  instead of a bare "Type your own answer" box (Joe, 2026-12-21, sc-52132: "Post the
+ *  approved draft as the description ...?" arrived with `options` absent and no `kind`).
+ *  The typed box stays under them, so a question that was really open can still be answered
+ *  in words. Done here rather than at the daemon because cards stored before the daemon
+ *  knew of it carry the same option-less shape. A multi-select or ordered question without
+ *  options is not a yes/no and is left as asked. Idempotent: once the options are there a
+ *  second pass changes nothing, so every path that draws or scores a card may apply it. */
+function withYesNoWhenAsked(q: Question): Question {
+  if (q.options?.length || q.multiSelect || q.ordered) return q;
+  return asksAQuestion(q.question) ? { ...q, options: YES_NO_OPTIONS.map((o) => ({ ...o })) } : q;
+}
+
+/** `withYesNoWhenAsked` over a card's questions. The card reads `payload.questions` raw (not
+ *  through `extractQuestions`), so the card mount and its progress ring both apply this. */
+export function withYesNoDefaults(questions: Question[]): Question[] {
+  return questions.map(withYesNoWhenAsked);
+}
+
 /**
  * If `input` looks like an AskUserQuestion payload (`{questions: [...]}` with
  * at least one well-formed question), return the normalized array. Otherwise
@@ -205,7 +235,7 @@ export function extractQuestions(input: unknown): Question[] | null {
     if (!item || typeof item !== "object") return null;
     const q = item as Record<string, unknown>;
     if (typeof q.question !== "string") return null;
-    out.push(dedupeSharedPreview({
+    out.push(withYesNoWhenAsked(dedupeSharedPreview({
       question: q.question,
       header: typeof q.header === "string" ? q.header : undefined,
       domain: DOMAINS.has(q.domain as string) ? (q.domain as QuestionDomain) : undefined,
@@ -227,7 +257,7 @@ export function extractQuestions(input: unknown): Question[] | null {
             }];
           })
         : undefined,
-    }));
+    })));
   }
   return out;
 }
