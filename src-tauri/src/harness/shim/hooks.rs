@@ -13,6 +13,7 @@
 //! restart between two prompts gets a new one.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -66,13 +67,17 @@ pub struct HookBridge {
     port: PortFn,
     /// Shared with the permission relay, which takes the lock; the turn gives it back.
     held: Arc<Mutex<Vec<HeldLock>>>,
+    /// Counts the prompt rounds that have ended (`release_all` ends one). A lock request is
+    /// answered on the relay's task, up to two minutes after it started, so one asked in a
+    /// round that has since ended must give its lock straight back instead of holding it.
+    round: Arc<AtomicU64>,
 }
 
 impl HookBridge {
     pub fn new(session_id: String, cwd: String, transcript: PathBuf, is_sub: bool, port: PortFn) -> Self {
         // Lossy: `json!` of a non-UTF-8 `PathBuf` would panic.
         let transcript = transcript.to_string_lossy().into_owned();
-        Self { session_id, cwd, transcript, is_sub, port, held: Arc::new(Mutex::new(Vec::new())) }
+        Self { session_id, cwd, transcript, is_sub, port, held: Arc::new(Mutex::new(Vec::new())), round: Arc::new(AtomicU64::new(0)) }
     }
 
     /// `UserPromptSubmit`: the riders the daemon wants in front of this prompt
@@ -146,6 +151,7 @@ impl HookBridge {
             return Ok(());
         }
         let body = self.tool_body(tool, input, call_id);
+        let asked_in = self.round.load(Ordering::SeqCst);
         let unreachable = |why: String| format!("the commit lock could not be asked ({why}), so the git call was refused");
         let (status, text) = self.post("/hooks/commit-lock-request", &[], &body, COMMIT_LOCK_REQUEST).await.map_err(unreachable)?;
         if status != 200 {
@@ -155,8 +161,23 @@ impl HookBridge {
         if let Some(reason) = denial(&answer) {
             return Err(reason);
         }
-        // Held from here: the daemon may have taken a lock for this call.
-        self.held.lock().unwrap_or_else(|e| e.into_inner()).push(HeldLock { call_id: call_id.to_string(), input: input.clone() });
+        // Held from here: the daemon may have taken a lock for this call. The round check and
+        // the push share the `held` lock with `release_all`'s take, so a round that ends
+        // between them is seen by one side or the other.
+        let held = HeldLock { call_id: call_id.to_string(), input: input.clone() };
+        let stale = {
+            let mut all = self.held.lock().unwrap_or_else(|e| e.into_inner());
+            if self.round.load(Ordering::SeqCst) == asked_in {
+                all.push(held);
+                None
+            } else {
+                Some(held)
+            }
+        };
+        if let Some(held) = stale {
+            self.post_release(held).await;
+            return Err("the turn ended while the commit lock was being asked, so the git call was refused".to_string());
+        }
         Ok(())
     }
 
@@ -174,6 +195,7 @@ impl HookBridge {
 
     /// Every lock still held: the turn is over, so no call of it is running.
     pub async fn release_all(&self) {
+        self.round.fetch_add(1, Ordering::SeqCst);
         let all = std::mem::take(&mut *self.held.lock().unwrap_or_else(|e| e.into_inner()));
         for h in all {
             self.post_release(h).await;

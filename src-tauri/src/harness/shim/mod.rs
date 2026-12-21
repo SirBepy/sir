@@ -639,6 +639,7 @@ impl Shim {
         let mut reply = self.run_prompt(&prompt, &mut st, &model, lines, &mut cancelled).await;
         // What an earlier round of this turn used: a Stop block makes a second prompt.
         let mut earlier = TurnTokens::default();
+        let mut followed_up = false;
         // Stop is not asked of a turn that was interrupted, failed, or that ends the chat
         // (the CLI's Stop hook does not fire for those either).
         let first_tokens = reply.as_ref().ok().map(|r| tokens_of(&r.usage));
@@ -647,6 +648,7 @@ impl Shim {
                 // Before the `result` line: the pump reads the verdict this records.
                 if let Some(reason) = self.hooks.stop(false).await {
                     earlier = first;
+                    followed_up = true;
                     Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model }
                         .emit_segment(&mut st, earlier);
                     self.out.line(&out_stream::message_start());
@@ -689,15 +691,20 @@ impl Shim {
                 if let Some(event) = quota_event(&e, chrono::Utc::now().timestamp()) {
                     self.out.line(&event);
                 }
-                self.out.line(&out_stream::result_line(&self.session_id, &error_text(&e), true, TurnTokens::default(), ms));
+                // What an earlier round used was still spent when a Stop follow-up fails.
+                self.out.line(&out_stream::result_line(&self.session_id, &error_text(&e), true, earlier, ms));
                 if e.kind == AcpErrorKind::Died || e.timed_out {
                     // The open flag stays set: agy lost this turn's partial answer.
                     self.client.kill().await;
                     return false;
                 }
                 // A retry resends the user message: the note and the riders it carried go with it.
-                self.pending_note = note;
-                self.pending_rider = rider;
+                // Only when the failed prompt was the first: after a Stop follow-up the riders
+                // and note were already delivered by round 1, and a retry would repeat them.
+                if !followed_up {
+                    self.pending_note = note;
+                    self.pending_rider = rider;
+                }
                 self.record.turn_open = false;
                 self.save_record();
                 true

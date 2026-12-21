@@ -409,5 +409,8 @@ A Google chat has no hook settings file, so the shim posts the daemon's own hook
 - **Known limits and UNVERIFIED.**
   - Nothing here ran against the real handlers of a live daemon with a real Google chat; the shim side is mockito. What `/hooks/stop` demands of a Google chat (it may block until `report_turn_status` or `send_message` was called; the MCP tools are listed to it) is UNVERIFIED live.
   - A sub is recognised by `CC_SUBCHAT=1` in the shim's env (`ShimEnv.is_sub`). The spawn does not set it yet, because a Google sub is refused at spawn (`spawn_harness.rs`); whoever lifts that refusal (G6a) must pass it. Until then the sub guard is unreachable in production.
+  - The guard is keyed on the Claude tool name the shim maps a call to (`mapped.name`), so a write-capable agy tool that `map_call` leaves under its free-text title skips it: fail-closed covers the daemon being unreachable, not an unmapped tool. Unreachable today (no Google sub).
+  - While a hook post is in flight (prompt-submit up to 15 s, Stop up to 60 s, a release up to 10 s) the shim does not read stdin, so an interrupt sent in that window is acked late and a Stop already in flight is not marked cancelled.
+  - A lock request still waiting (up to 130 s) when its round ends gets the lock and is refused and released at once (`HookBridge.round`); a Stop follow-up that fails does not re-queue the riders (round 1 already delivered them) and keeps round 1's usage in the error result.
   - The guard's matcher is the Claude one for a writing sub. An answer-only sub (the daemon uses `*` for it) would need the guard on every tool; unreachable today.
   - Joe's own global hook rules (em dash, testing floor, commit marker) are not run: that is H1.

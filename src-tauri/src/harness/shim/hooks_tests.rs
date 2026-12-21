@@ -210,7 +210,7 @@ async fn stop_is_asked_once_and_before_the_result_line() {
     let code = run_watched(&rig, json!(steps), port_of(&server), &[&user("go")], &buf).await;
     assert_eq!(code, 0, "{:?}", buf.lines());
     stop.assert_async().await;
-    assert_eq!(*results_seen.lock().unwrap(), Some(0), "the result line was already out when Stop was asked");
+    assert_eq!(*results_seen.lock().unwrap(), Some(0), "no result line may be out yet when Stop is asked");
     assert_eq!(results(&buf.lines()).len(), 1);
 }
 
@@ -371,6 +371,40 @@ fn git_done() -> Value {
 
 fn lock_body() -> Value {
     json!({"session_id": "cc-chat", "tool_name": "Bash", "tool_use_id": "c1", "tool_input": {"command": "git commit -m x"}})
+}
+
+/// A lock request is answered up to two minutes after it was asked, on the relay's task. When
+/// the round it was asked in ended meanwhile (an interrupt), the lock it just got goes straight
+/// back and the call is refused: nothing else would ever give it back, and a cancelled turn
+/// posts no Stop.
+#[tokio::test]
+async fn a_lock_granted_after_its_round_ended_is_given_straight_back() {
+    let mut server = Server::new_async().await;
+    let _request = server
+        .mock("POST", "/hooks/commit-lock-request")
+        .with_status(200)
+        .with_body_from_request(|_| {
+            // Answers late, from the server's own thread.
+            std::thread::sleep(Duration::from_millis(400));
+            HOOK_ALLOW.as_bytes().to_vec()
+        })
+        .create_async()
+        .await;
+    let release = hook(&mut server, "/hooks/commit-lock-release", lock_body(), 200, "{}", 1).await;
+    let bridge = HookBridge::new("cc-chat".to_string(), "/p".to_string(), std::path::PathBuf::from("/t.jsonl"), false, port_of(&server));
+    let input = json!({"command": "git commit -m x"});
+    let ender = {
+        let bridge = bridge.clone();
+        async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            bridge.release_all().await;
+        }
+    };
+    let (answer, ()) = tokio::join!(bridge.commit_lock("Bash", &input, "c1"), ender);
+    assert!(answer.is_err(), "the call must be refused: {answer:?}");
+    release.assert_async().await;
+    // Nothing is left for the next round to find.
+    bridge.release_all().await;
 }
 
 /// A git call takes the lock before the card and gives it back the moment the call ends,
