@@ -19,6 +19,10 @@ const LOOSE_CWD = "C:/Projects/not-a-project";
 /** `loose` opens the draft on a folder that sits in a group but is no registered project. */
 async function openDraft(page: Page, width: number, loose = false): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
+  // The split reads the switch once, when it is built, so flipping it after the mount left the strip without its
+  // Todos tab. The page's own copy of the switch file says "shown" before anything boots.
+  await page.route(/user-todos-switch\.json/, (route) =>
+    route.fulfill({ contentType: "text/javascript", body: `export default { "shown": true };` }));
   const group = {
     kind: "group" as const, id: "g-loose", name: "loose",
     repos: [

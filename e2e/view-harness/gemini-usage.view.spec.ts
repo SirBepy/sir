@@ -1,3 +1,4 @@
+// Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/views/overlay/overlay.css, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/dashboard.ts, src/views/dashboard/dashboard.css, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/sessions/sessions.css, src/views/settings/subviews/models-providers/provider-usage-rows.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";

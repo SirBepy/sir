@@ -1,3 +1,4 @@
+// Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-18 (the preview menu gained a File group, Open in browser writes a stable file): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-17 (the split hides the chat's floating parts while a panel covers it and a Preview with no pictures is not selectable): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.

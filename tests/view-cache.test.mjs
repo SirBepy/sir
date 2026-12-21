@@ -66,6 +66,22 @@ describe("view cache (stale-while-revalidate)", () => {
     expect(reads).toBe(1);
   });
 
+  it("a read the caller does not trust is handed back but never held, and drops what was held", async () => {
+    const empty = await loadView("k", async () => [], { keep: (v) => v.length > 0 }).settled;
+    expect(empty).toMatchObject({ ok: true, value: [], fetched: true });
+    expect(peekView("k")).toBeUndefined();
+    // The next load reads again instead of serving the empty answer as fresh.
+    let reads = 0;
+    const next = loadView("k", async () => { reads++; return [1]; }, { freshMs: 5_000, keep: (v) => v.length > 0 });
+    expect(next.state).toBe("empty");
+    await next.settled;
+    expect(reads).toBe(1);
+    expect(peekView("k")).toEqual([1]);
+    // An untrusted answer after good data does not leave the old good data standing as if still true.
+    await loadView("k", async () => [], { keep: (v) => v.length > 0 }).settled;
+    expect(peekView("k")).toBeUndefined();
+  });
+
   it("dropping a key empties it", () => {
     putView("a", 1);
     putView("b", 2);

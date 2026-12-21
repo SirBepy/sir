@@ -1,3 +1,4 @@
+// Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-11-25: the Settings rows moved onto the merged Accounts & models page (Add lives on the Anthropic section's own button, `.acm-add[data-add="anthropic"]`, and the credit row carries an "Included credit" chip); the Endpoint provider-figures rows do not change what this spec asserts.
 // Reviewed 2026-11-23: Endpoint accounts and the Models & providers page do not change what this spec asserts.

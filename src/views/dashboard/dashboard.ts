@@ -46,7 +46,7 @@ import type { WidgetLayoutHandle } from "./widget-layout";
 import { failedWidgetIds } from "./widgets/load-failed";
 import { APP_NAME } from "../../shared/app-name";
 import { loadView } from "../../shared/view-cache";
-import { DASH_DATA_KEY, readDashboard, type DashReads } from "./dashboard-reads";
+import { DASH_DATA_KEY, keepDashReads, readDashboard, type DashReads } from "./dashboard-reads";
 import { isViewHidden, onViewVisibility } from "../../shared/view-visibility";
 
 let refreshBusy = false;
@@ -820,7 +820,7 @@ function adoptSettings(): void {
 async function runFullRefresh(container: HTMLElement): Promise<void> {
   adoptSettings();
   // Nothing drawn here yet and a read held: draw it now, then revalidate (stale-while-revalidate).
-  const loaded = loadView(DASH_DATA_KEY, () => readDashboard());
+  const loaded = loadView(DASH_DATA_KEY, () => readDashboard(), { keep: keepDashReads });
   if (loaded.value && lastShell?.container !== container && getHistory()) {
     applyReads(loaded.value);
     drawFromState(container);

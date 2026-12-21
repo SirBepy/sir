@@ -55,7 +55,10 @@ export function dropView(key?: string): void {
   else entries.delete(key);
 }
 
-export function loadView<T>(key: string, read: () => Promise<T>, opts: { freshMs?: number } = {}): Loaded<T> {
+/** `keep` decides whether a read's value is worth holding: a read that swallows its own error and answers empty
+ *  (the api layer's list reads) must not be cached as if it were data, or the screen stays empty until a remount. A
+ *  value that is not kept still reaches `settled`, and drops what was held so the next load reads again. */
+export function loadView<T>(key: string, read: () => Promise<T>, opts: { freshMs?: number; keep?: (value: T) => boolean } = {}): Loaded<T> {
   const held = entries.get(key) as Entry<T> | undefined;
   const freshMs = opts.freshMs ?? 0;
   if (held && clock() - held.at < freshMs) {
@@ -66,7 +69,8 @@ export function loadView<T>(key: string, read: () => Promise<T>, opts: { freshMs
     run = (async (): Promise<Settled<T>> => {
       try {
         const value = await read();
-        entries.set(key, { value, at: clock() });
+        if (opts.keep && !opts.keep(value)) entries.delete(key);
+        else entries.set(key, { value, at: clock() });
         return { ok: true, value, fetched: true };
       } catch (error) {
         return { ok: false, value: (entries.get(key) as Entry<T> | undefined)?.value, fetched: false, error };

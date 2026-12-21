@@ -32,6 +32,9 @@ interface Hold {
   version: number;
   /** The ticket key the card showed: the daemon refuses to post if the draft's target is another one by then. */
   ticket: string;
+  /** The wording Joe saw, so an edit that keeps the version number (an in-place change) still cancels the hold. Null
+   *  until a draw shows the pressed version: a press from the open card names the version before the store read has caught up. */
+  body: string | null;
   /** One per press, so a repeated call for the same press posts once (the daemon dedupes on it). */
   msgId: string;
   deadline: number;
@@ -67,7 +70,7 @@ export class DraftSends {
     if (!card?.canSend || !sid) return;
     const hold: Hold = {
       sid, draftId: card.draft.id, recipient: card.variant.recipient, version: version ?? card.version, ticket: card.ticket,
-      msgId: newMsgId(), deadline: Date.now() + SEND_HOLD_MS, phase: "hold", timer: null,
+      body: version === undefined || card.version === version ? card.body : null, msgId: newMsgId(), deadline: Date.now() + SEND_HOLD_MS, phase: "hold", timer: null,
     };
     hold.timer = setInterval(() => this.onTick(itemKey), TICK_MS);
     this.holds.set(itemKey, hold);
@@ -84,7 +87,8 @@ export class DraftSends {
       }
       const card = this.host.card(key);
       const item = this.itemOf(key);
-      if (!card || card.sent || card.version !== hold.version || card.ticket !== hold.ticket) this.cancel(key, "Send cancelled: the draft changed.");
+      if (card && hold.body === null && card.version === hold.version) hold.body = card.body;
+      if (!card || (hold.body !== null && card.body !== hold.body) || card.sent || card.version !== hold.version || card.ticket !== hold.ticket) this.cancel(key, "Send cancelled: the draft changed.");
       // A hold with no Undo on screen (the card left the list under it) must not fire unseen.
       else if (list && !item) this.cancel(key, "Send cancelled: the card is no longer on screen.");
       else if (item?.querySelector(".fd-dr-ed")) this.cancel(key, "Send cancelled: the draft is open for editing.");

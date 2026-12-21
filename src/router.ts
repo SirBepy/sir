@@ -113,6 +113,8 @@ type DocWithTransition = Document & { startViewTransition?: (cb: () => void) => 
 
 /** A screen reached by a swipe has already slid in under the finger: its visit swaps at once. */
 let skipSlideTo: string | null = null;
+/** Counts started slide transitions; only the newest one may clear the root's direction. */
+let slideRun = 0;
 
 /** Runs a screen swap inside a view transition when both screens are bar screens on the phone: a
  *  slide whose direction follows the bar order. The bar keeps still (its own transition name) and
@@ -133,7 +135,10 @@ function swapWithSlide(from: string | undefined, to: string, apply: () => void):
   }
   const root = document.documentElement;
   root.dataset.slide = b > a ? "forward" : "back";
-  const clear = (): void => { delete root.dataset.slide; };
+  // A second swap that starts inside the first's transition aborts it: the first's `finished` then settles while the
+  // second still runs, and must not take the second's direction off the root.
+  const mine = ++slideRun;
+  const clear = (): void => { if (slideRun === mine) delete root.dataset.slide; };
   try {
     doc.startViewTransition(apply).finished.then(clear, clear);
   } catch {
@@ -261,9 +266,13 @@ export function beginPaging(toName: string): Pager | null {
       if (!live()) { release(); return; }
       if (commit) {
         skipSlideTo = toName;
-        try { await navigateTo(toName); } finally { if (skipSlideTo === toName) skipSlideTo = null; }
-        // The visit may have been refused or queued behind another: nothing may stay half drawn.
-        release();
+        try {
+          await navigateTo(toName);
+        } finally {
+          if (skipSlideTo === toName) skipSlideTo = null;
+          // The visit may have been refused, queued behind another or thrown: nothing may stay half drawn.
+          release();
+        }
       } else {
         release();
       }

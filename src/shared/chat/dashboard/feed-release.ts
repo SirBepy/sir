@@ -13,7 +13,24 @@ export function releaseVersionOf(card: SubCardEntry): string | null {
   if (card.kind !== "finish" || card.facts?.pushed !== true) return null;
   const said = `${card.verdict}\n${card.text}`;
   if (!RELEASE_WORDS_RE.test(`${card.sub_name ?? ""} ${card.verdict}`)) return null;
-  return VERSION_RE.exec(said)?.[1] ?? null;
+  // A release finish often names the version it rebased onto beside the one it published: the newest is the release.
+  let best: string | null = null;
+  for (const m of said.matchAll(VERSION_RE_ALL)) {
+    const v = m[1];
+    if (v !== undefined && (best === null || cmpVersion(v, best) > 0)) best = v;
+  }
+  return best;
+}
+
+const VERSION_RE_ALL = new RegExp(VERSION_RE.source, "g");
+
+function cmpVersion(a: string, b: string): number {
+  const [x, y] = [a.split(".").map(Number), b.split(".").map(Number)];
+  for (let i = 0; i < 3; i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
 }
 
 /** Midnight of the local day `ms` falls on. */

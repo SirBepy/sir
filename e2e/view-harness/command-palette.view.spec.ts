@@ -69,7 +69,9 @@ test("Ctrl+Shift+P lists the open chat's actions, other chats, projects, shortcu
   await capture(page, "command-palette-search-account");
 
   await page.locator(`${OVERLAY} .cp-input`).fill("release");
-  await expect(page.locator(".cp-row .cp-title")).toHaveText(["Write release notes"]);
+  // The chat leads; the Feed settings page also answers "release" (its release_shipped row).
+  await expect(page.locator(".cp-row .cp-title").first()).toHaveText("Write release notes");
+  await expect(page.locator(".cp-row .cp-title").filter({ hasNotText: /^(Write release notes|Settings: )/ })).toHaveCount(0);
 
   // One "New chat in <project>" row per project drowned the other results (pc-1744).
   await page.locator(`${OVERLAY} .cp-input`).fill("new chat in");

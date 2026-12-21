@@ -1,3 +1,4 @@
+// Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/router.ts, src/shared/view-slots.css, src/shared/view-visibility.ts, src/shared/view-cache.ts, src/views/dashboard/dashboard.ts, src/views/sessions/sessions.ts, src/views/sessions/sessions-initial-load.ts, src/views/sessions/sidebar.ts, src/views/sessions/sidebar-anim.ts, src/shared/phone-nav.css
 import { test, expect, type Page } from "@playwright/test";
 import { assistantMsg, capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";

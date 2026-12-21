@@ -101,6 +101,22 @@ describe("opening a line", () => {
     expect(q(".pf-card")?.classList.contains("is-open") ?? false).toBe(false);
   });
 
+  it("an open line that finishes shuts the chat card", () => {
+    const section = mount();
+    const c = card();
+    c.update(section, feature(item("a", "pc-9 build", "working", 1)));
+    openLine(c);
+    expect(document.querySelectorAll(".pf-feat.is-open")).toHaveLength(1);
+    expect(q(".pf-card.is-open")).not.toBeNull();
+    // The line is gone from the running ones and is not among the Done lines drawn: nothing is left to hold the box open.
+    c.update(section, { rows: [], done: [], olderDone: false });
+    expect(document.querySelectorAll(".pf-feat.is-open")).toHaveLength(0);
+    expect(q(".pf-card.is-open")).toBeNull();
+    // A line that comes back is drawn shut, not reopened by the earlier open.
+    c.update(section, feature(item("a", "pc-9 build", "working", 1)));
+    expect(document.querySelectorAll(".pf-feat.is-open")).toHaveLength(0);
+  });
+
   it("opens the chat whose trail icon was clicked", () => {
     const section = mount();
     const c = card();

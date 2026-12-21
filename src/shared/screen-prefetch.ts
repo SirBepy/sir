@@ -13,7 +13,7 @@
 
 import { isRemote } from "./transport";
 import { loadView } from "./view-cache";
-import { DASH_DATA_KEY, readDashboard } from "../views/dashboard/dashboard-reads";
+import { DASH_DATA_KEY, keepDashReads, readDashboard } from "../views/dashboard/dashboard-reads";
 
 /** Pause between two steps so the link is never saturated by this alone. */
 export const STEP_GAP_MS = 300;
@@ -97,7 +97,7 @@ export function dataSteps(): PrefetchStep[] {
   return [
     {
       id: "data:dashboard",
-      run: async () => { await loadView(DASH_DATA_KEY, () => readDashboard(true), { freshMs: DATA_FRESH_MS }).settled; },
+      run: async () => { await loadView(DASH_DATA_KEY, () => readDashboard(true), { freshMs: DATA_FRESH_MS, keep: keepDashReads }).settled; },
     },
   ];
 }

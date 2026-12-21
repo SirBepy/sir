@@ -124,6 +124,14 @@ describe("draft card Send", () => {
     expect(sends()).toHaveLength(0);
   });
 
+  it("an in-place edit that keeps the version number cancels the hold too", async () => {
+    drafts.send(KEY);
+    stored = draftOf({ versions: [version(1, "Fixed, then touched up.")] });
+    draw();
+    await vi.advanceTimersByTimeAsync(SEND_HOLD_MS + 300);
+    expect(sends()).toHaveLength(0);
+  });
+
   it("a hold whose card left the list, or whose ticket changed, is cancelled instead of firing unseen", async () => {
     drafts.send(KEY);
     list.innerHTML = "";

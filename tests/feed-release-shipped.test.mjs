@@ -68,6 +68,13 @@ describe("the shipped release card", () => {
     expect(releaseVersionOf({ ...FINISH, verdict: "Published", text: "No number here." })).toBeNull();
   });
 
+  it("names the newest version when the finish mentions two, whichever comes first", () => {
+    const said = (text) => releaseVersionOf({ ...FINISH, verdict: "Published", text });
+    expect(said("Rebased onto 0.2.175, then published 0.2.176.")).toBe("0.2.176");
+    expect(said("Published 0.2.176 (the build before it was 0.2.175).")).toBe("0.2.176");
+    expect(said("Replaces 0.2.9 with 0.2.10.")).toBe("0.2.10");
+  });
+
   it("is a live Feed card of kind release_shipped by default, quiet and not asking Joe", () => {
     const rows = shipped(cardsOf(feedOf(FINISH)).live);
     expect(rows).toHaveLength(1);
