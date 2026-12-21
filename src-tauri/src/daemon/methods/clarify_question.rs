@@ -150,10 +150,17 @@ pub(crate) async fn take_over(
         // Two chat-less calls must not count as the same asker (None == None).
         || session_id.is_none()
         || old["session_id"].as_str() != session_id
+        // The cards clarify_question refuses to hold a column for are not taken down by it either:
+        // a sub's final-stamp card and a yes/no must stay until Joe answers them.
+        || !old["final_stamp"].is_null()
+        || crate::daemon::hooks_server::tiny_question::payload_is_tiny(&old)
+        || crate::daemon::hooks_server::tiny_question::payload_is_tiny(payload)
     {
         return None;
     }
     let mut thread = thread_of(&old);
+    // The MCP tool caps the reply, but the loopback route does not pass through it.
+    let reply = reply.map(|r| &r[..r.floor_char_boundary(MAX_REPLY_BYTES)]);
     if let Some(reply) = reply.map(str::trim).filter(|r| !r.is_empty()) {
         push_line(&mut thread, "claude", reply);
     }
@@ -309,6 +316,20 @@ mod tests {
         assert!(take_over(&st, &mut fresh, "answered-long-ago", Some("cq-asker"), Some("x")).await.is_none());
         assert!(fresh.get("replaces").is_none() && fresh.get("clarify_thread").is_none(), "an ordinary card stays ordinary");
         assert!(st.prompt_payload("theirs").await.is_some(), "the other chat's card is untouched");
+    }
+
+    #[tokio::test]
+    async fn a_final_stamp_card_and_a_yes_no_are_not_taken_down_and_a_huge_reply_is_cut() {
+        let st = world();
+        st.add_prompt("stamp", "question-requested", json!({"id": "stamp", "session_id": "cq-asker", "final_stamp": {"facts": {}}, "questions": [{"question": "Good?"}]}), true).await;
+        st.add_prompt("yn", "question-requested", json!({"id": "yn", "session_id": "cq-asker", "tiny": true, "kind": "yes_no", "questions": [{"question": "Ok?"}]}), true).await;
+        let mut fresh = json!({"id": "new", "session_id": "cq-asker", "questions": []});
+        assert!(take_over(&st, &mut fresh, "stamp", Some("cq-asker"), Some("x")).await.is_none());
+        assert!(take_over(&st, &mut fresh, "yn", Some("cq-asker"), Some("x")).await.is_none());
+        card(&st, "old", "cq-asker").await;
+        let huge = "é".repeat(MAX_REPLY_BYTES);
+        take_over(&st, &mut fresh, "old", Some("cq-asker"), Some(&huge)).await.expect("takes over");
+        assert!(fresh["clarify_thread"][0]["text"].as_str().unwrap().len() <= MAX_REPLY_BYTES);
     }
 
     #[tokio::test]
