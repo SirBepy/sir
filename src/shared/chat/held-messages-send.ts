@@ -209,13 +209,26 @@ export class HeldMessagesSend {
    *  page that slept through that still holds its copy. Only an id the PC reports
    *  as sent is dropped. Null when the PC did not answer. */
   async claimUnsent(sid: string, items: HeldItem[]): Promise<HeldItem[] | null> {
-    const claim = await this.host.sync.claimAll(sid, items);
-    if (!claim) return null;
+    // Settled first, so a failed add has marked its item before the marks below are read.
+    await this.host.sync.addsSettled();
+    const wasUnsynced = new Set(items.filter((i) => this.host.sync.isUnsynced(i)));
+    const marked = items.filter((i) => !wasUnsynced.has(i));
+    // The claim empties the PC's list before it answers; a reload in that gap would read
+    // an unmarked item as already sent by the PC and drop it. The claim still names these
+    // items (and by the id they have when it runs: an add may swap it), as it did unmarked.
+    this.host.sync.keepLocal(marked);
+    const named = items.map((i) => ({ get id() { return i.id; }, unsynced: wasUnsynced.has(i) }));
+    const claim = await this.host.sync.claimAll(sid, named);
+    if (!claim) {
+      // Nothing was taken off the PC, so the items are the PC's copies again.
+      this.host.sync.unmark(marked);
+      return null;
+    }
     const removed = new Set(claim.removed);
     // An item staged while the claim waited on its adds was cleared with the rest.
     this.repushHeld(sid, (i) => !items.includes(i) && removed.has(i.id));
     if (!claim.injected) return items;
     const sent = new Set(claim.injected);
-    return items.filter((i) => this.host.sync.isUnsynced(i) || removed.has(i.id) || !sent.has(i.id));
+    return items.filter((i) => wasUnsynced.has(i) || removed.has(i.id) || !sent.has(i.id));
   }
 }

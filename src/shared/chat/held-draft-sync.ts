@@ -54,6 +54,12 @@ export class HeldDraftSync {
     this.persist();
   }
 
+  /** Lifts a `keepLocal` mark when the claim that asked for it took nothing off the daemon. */
+  unmark(items: { unsynced?: boolean }[]): void {
+    for (const item of items) delete item.unsynced;
+    this.persist();
+  }
+
   /** Resolves once every in-flight add_held_message has finished, so a snapshot
    *  requested afterwards already includes those items. */
   async addsSettled(): Promise<void> {

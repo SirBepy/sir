@@ -841,11 +841,15 @@ describe("HeldMessages - a background flush after the PC sent for a sleeping pag
 });
 
 describe("HeldMessages - a message only the page holds survives a reload", () => {
+  // Every saved copy: another controller left over from an earlier test can overwrite the
+  // stored one at any time, so the mark is asserted on what was written, not on what is left.
+  let writes;
   beforeEach(() => {
     const stored = new Map();
+    writes = [];
     vi.stubGlobal("localStorage", {
       getItem: (k) => stored.get(k) ?? null,
-      setItem: (k, v) => stored.set(k, String(v)),
+      setItem: (k, v) => { writes.push(String(v)); stored.set(k, String(v)); },
       removeItem: (k) => stored.delete(k),
     });
   });
@@ -884,6 +888,42 @@ describe("HeldMessages - a message only the page holds survives a reload", () =>
     expect(await afterReload(attach, "sess-B")).toEqual([textBlocks("not yet")]);
     state.busy = false;
     await run;
+  });
+
+  it("keeps what a background flush is still asking the PC to hand over", async () => {
+    let answer;
+    addHeldMessage.mockResolvedValue({ id: 41, updated_at: "t" });
+    clearHeldMessages.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    const { held } = makeHarness();
+    held.stageFor("sess-B", textBlocks("in the claim"));
+    await held.sync.addsSettled();
+    const send = vi.fn(async () => {});
+    const flushing = held.flushBackground("sess-B", send, { pcSendsToo: true });
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    // A page reloaded now reads the saved copy; with the PC's list already empty, only
+    // the page-only mark stops its reconcile from dropping the item as sent by the PC.
+    expect(held.map.get("sess-B")[0].unsynced).toBe(true);
+    expect(writes.some((w) => w.includes('"unsynced":true'))).toBe(true);
+    // Marked, the item must still be named: the claim takes it off the PC by its id.
+    expect(clearHeldMessages).toHaveBeenCalledWith("sess-B", [41], expect.anything());
+    answer({ updated_at: "t", removed_ids: [41], injected_ids: [] });
+    await flushing;
+    expect(send).toHaveBeenCalledWith(textBlocks("in the claim"));
+  });
+
+  it("lifts the mark again when the PC could not be asked", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    addHeldMessage.mockResolvedValue({ id: 41, updated_at: "t" });
+    clearHeldMessages.mockRejectedValue(new Error("link down"));
+    const { held } = makeHarness();
+    held.stageFor("sess-B", textBlocks("still the PC's"));
+    await held.sync.addsSettled();
+    await held.flushBackground("sess-B", vi.fn(), { pcSendsToo: true });
+    // Marked for the claim's wait, so the only thing that can lift it is the failed claim.
+    expect(writes.some((w) => w.includes('"unsynced":true'))).toBe(true);
+    // Still the PC's copy: a stale mark would make a reload list it twice.
+    expect(held.map.get("sess-B")[0].unsynced).toBeUndefined();
+    expect(writes.filter((w) => w.includes("still the PC's")).at(-1)).not.toContain('"unsynced"');
   });
 
   it.each([
