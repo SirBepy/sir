@@ -1,0 +1,37 @@
+"""Refuses `git push` for a chat run through a harness (Gemini). A PreToolUse hook:
+the Claude-shaped payload arrives on stdin, exit 2 plus stderr refuses the call.
+
+A push needs a Claude chat's test pipeline and Joe's own hand, so no harness chat
+pushes. Written by Conductor next to the account's files; edit the copy in the app,
+not this one."""
+import json
+import re
+import sys
+
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+
+if data.get("tool_name") not in ("Bash", "PowerShell"):
+    sys.exit(0)
+command = (data.get("tool_input") or {}).get("command") or ""
+
+# `git`, any run of global options (`-C dir`, `-c k=v`, `--no-pager`, `-P`), then `push`.
+PUSH = re.compile(
+    r"(?:^|[;&|(`'\"\s])(?:\S*[\\/])?git(?:\.exe)?"
+    r"(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-\S+))*"
+    r"\s+push(?:\s|$)"
+)
+# Text inside quotes is data (a commit message that says "git push"), unless the quote
+# is the body of a nested shell.
+STRIPPED = re.sub(r"\"[^\"]*\"|'[^']*'", '""', command)
+NESTED_SHELL = re.compile(r"\b(?:ba|z|da)?sh\b.*\s-c\b|powershell|pwsh|cmd(?:\.exe)?\s+/c|Invoke-Expression|\biex\b|\beval\b", re.I)
+
+if PUSH.search(STRIPPED) or (NESTED_SHELL.search(command) and PUSH.search(command)):
+    sys.stderr.write(
+        "git push is refused in this chat. Commit your own files through the commit script and "
+        "stop there: Joe pushes.\n"
+    )
+    sys.exit(2)
+sys.exit(0)

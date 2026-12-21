@@ -9,13 +9,14 @@
 //! chosen: a persistent allow would make agy stop asking, and every later call
 //! would skip the relay.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::hooks::HookBridge;
 use super::tools::map_call;
+use crate::harness::rules::{Decision, Rules};
 use crate::harness::acp::wire::{PermissionKind, PermissionOutcome, PermissionRequest, ToolCall};
 use crate::harness::tool_names::mcp_call;
 use crate::harness::acp::PermissionHandler;
@@ -39,6 +40,11 @@ pub struct PermissionRelay {
     pub notes: UnboundedSender<String>,
     /// The hook routes a call asks before the card: the sub write guard and the commit lock.
     pub hooks: HookBridge,
+    /// Joe's own hook rules (`harness::rules`), asked first of all.
+    pub rules: Arc<Rules>,
+    /// The calls Joe's rules refused this turn, with the reason and the remedy: agy's
+    /// reject option carries no text, so the turn's one follow-up prompt tells the model.
+    pub refusals: Arc<Mutex<Vec<String>>>,
 }
 
 impl PermissionRelay {
@@ -56,35 +62,62 @@ impl PermissionRelay {
         let reject = option_of(&req, PermissionKind::RejectOnce);
         let refuse = || reject.clone().map_or(PermissionOutcome::Cancelled, PermissionOutcome::Selected);
 
-        // Both ahead of the card, as a Claude `PreToolUse` hook runs ahead of the permission
-        // prompt: a call the guard or the lock refuses never reaches Joe.
+        // Joe's hook rules, then the daemon's guard and lock, all ahead of the card and the
+        // pre-trust answer, as a Claude `PreToolUse` hook runs ahead of the permission prompt:
+        // a call a rule refuses never reaches Joe, and a pre-trusted tool still meets its guard.
         let call_id = req.tool_call.tool_call_id.as_str();
+        let verdict = self.rules.pre_tool(&mapped.name, &mapped.input, call_id).await;
+        for n in &verdict.notes {
+            self.note(n.clone());
+        }
+        let mut force_card = false;
+        match verdict.decision {
+            Decision::Deny(why) => {
+                self.note(format!("{} was refused by a rule: {why}", mapped.name));
+                let mut told = format!("{} was refused: {}", mapped.name, why.trim());
+                for r in &verdict.remedies {
+                    told.push_str(&format!("\nWhat to do instead: {r}"));
+                }
+                self.refusals.lock().unwrap_or_else(|e| e.into_inner()).push(told);
+                return refuse();
+            }
+            // A hook that asks wants Joe to see the call, even a pre-trusted one.
+            Decision::Ask(why) => {
+                self.note(format!("{}: a rule asks Joe first: {why}", mapped.name));
+                force_card = true;
+            }
+            Decision::None => {}
+        }
         if let Err(why) = self.hooks.guard(&mapped.name, &mapped.input, call_id).await {
             self.note(format!("{} was refused: {why}", mapped.name));
+            self.rules.forget_call(call_id);
             return refuse();
         }
         if let Err(why) = self.hooks.commit_lock(&mapped.name, &mapped.input, call_id).await {
             self.note(format!("{} was refused: {why}", mapped.name));
+            self.rules.forget_call(call_id);
             return refuse();
         }
         let allow_id = allow.clone();
-        let outcome = self.ask(&req, &mapped, allow, refuse).await;
+        let outcome = self.ask(&req, &mapped, allow, force_card, refuse).await;
         // A call that is not going to run takes nothing: no update will come to give the lock back.
         if !matches!(&outcome, PermissionOutcome::Selected(id) if allow_id.as_deref() == Some(id.as_str())) {
             self.hooks.release(call_id).await;
+            self.rules.forget_call(call_id);
         }
         outcome
     }
 
-    /// The pre-trust shortcut, then the daemon's card.
+    /// The pre-trust shortcut (unless a rule asked for the card), then the daemon's card.
     async fn ask(
         &self,
         req: &PermissionRequest,
         mapped: &super::tools::Mapped,
         allow: Option<String>,
+        force_card: bool,
         refuse: impl Fn() -> PermissionOutcome,
     ) -> PermissionOutcome {
-        if self.is_pretrusted(&req.tool_call, &mapped.name) {
+        if !force_card && self.is_pretrusted(&req.tool_call, &mapped.name) {
             return allow.map_or(PermissionOutcome::Cancelled, PermissionOutcome::Selected);
         }
         let Some(port) = (self.port)() else {

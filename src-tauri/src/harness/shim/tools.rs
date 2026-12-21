@@ -143,6 +143,22 @@ fn strip_summary(input: &Value) -> Value {
 /// (a denial) or an object with `output`; a read, an edit, an MCP call and a
 /// web search complete with no text at all (S1-0), so the card says what ran.
 pub fn result_text(call: &ToolCall, mapped: &Mapped) -> String {
+    if let Some(t) = reported_text(call) {
+        return t;
+    }
+    let failed = call.status == Some(ToolStatus::Failed);
+    let file = mapped.input.get("file_path").and_then(Value::as_str).unwrap_or("");
+    match (mapped.name.as_str(), failed) {
+        ("Read", false) => format!("Read {file}"),
+        ("Edit", false) => format!("The file {file} has been updated."),
+        ("Write", false) => format!("The file {file} has been written."),
+        (_, false) => "Done.".to_string(),
+        (_, true) => "The tool call failed.".to_string(),
+    }
+}
+
+/// What agy itself reported as the call's output, `None` when it said nothing.
+pub fn reported_text(call: &ToolCall) -> Option<String> {
     let from_raw = match &call.raw_output {
         Some(Value::String(s)) => Some(s.clone()),
         Some(v) => v.get("output").and_then(Value::as_str).map(str::to_string),
@@ -159,18 +175,7 @@ pub fn result_text(call: &ToolCall, mapped: &Mapped) -> String {
             .collect();
         (!parts.is_empty()).then(|| parts.join("\n"))
     };
-    if let Some(t) = from_raw.filter(|t| !t.trim().is_empty()).or_else(from_content) {
-        return t;
-    }
-    let failed = call.status == Some(ToolStatus::Failed);
-    let file = mapped.input.get("file_path").and_then(Value::as_str).unwrap_or("");
-    match (mapped.name.as_str(), failed) {
-        ("Read", false) => format!("Read {file}"),
-        ("Edit", false) => format!("The file {file} has been updated."),
-        ("Write", false) => format!("The file {file} has been written."),
-        (_, false) => "Done.".to_string(),
-        (_, true) => "The tool call failed.".to_string(),
-    }
+    from_raw.filter(|t| !t.trim().is_empty()).or_else(from_content)
 }
 
 /// A `tool_use` line to write.

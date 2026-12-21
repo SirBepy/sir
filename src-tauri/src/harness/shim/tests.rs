@@ -319,7 +319,8 @@ async fn a_new_session_gets_the_rules_the_daemon_text_and_the_harness_note() {
     std::fs::create_dir_all(rig.home.path().join(".claude")).unwrap();
     let rules_file = rig.home.path().join(".claude").join("CLAUDE.md");
     std::fs::write(&rules_file, "GLOBAL RULE").unwrap();
-    let append = format!("# Rules from {}\n\nGLOBAL RULE\n\nDAEMON TEXT\n\n{HARNESS_NOTE}", rules_file.display());
+    let in_force = rules_tests::in_force_text(&rig);
+    let append = format!("# Rules from {}\n\nGLOBAL RULE\n\n{in_force}\n\nDAEMON TEXT\n\n{HARNESS_NOTE}", rules_file.display());
     let mut steps = init_steps();
     steps.push(json!({"expect": "session/new",
         "expect_params": {"cwd": rig.cwd_str(), "_meta": {"antigravity": {"systemPrompt": {"append": append}}}},
@@ -359,7 +360,8 @@ async fn a_resume_resends_the_system_prompt_only_when_it_changed() {
     std::fs::create_dir_all(rig.home.path().join(".claude")).unwrap();
     let rules_file = rig.home.path().join(".claude").join("CLAUDE.md");
     std::fs::write(&rules_file, "NEW RULE").unwrap();
-    let append = format!("# Rules from {}\n\nNEW RULE\n\n{HARNESS_NOTE}", rules_file.display());
+    let in_force = rules_tests::in_force_text(&rig);
+    let append = format!("# Rules from {}\n\nNEW RULE\n\n{in_force}\n\n{HARNESS_NOTE}", rules_file.display());
     let meta = json!({"sessionId": "agy-1", "_meta": {"antigravity": {"systemPrompt": {"append": append}}}});
     let (code, lines) = rig.run(resume_args(), resume(meta), &[&user("two")]).await;
     assert_eq!(code, 0, "{lines:?}");
@@ -669,6 +671,9 @@ mod permission_tests;
 
 #[path = "hooks_tests.rs"]
 mod hooks_tests;
+
+#[path = "rules_tests.rs"]
+mod rules_tests;
 
 #[allow(dead_code)]
 fn _unused(_: &Path) {}

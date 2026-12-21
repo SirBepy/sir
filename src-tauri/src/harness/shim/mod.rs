@@ -31,7 +31,7 @@ mod tests;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use serde_json::Value;
@@ -44,6 +44,7 @@ use crate::chat::billing::{agent_command, guard_before_spawn, harness_child_env}
 use super::acp::client::system_prompt_meta;
 use super::acp::wire::{ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, ToolStatus, Update, Usage};
 use super::acp::{AcpClient, AcpError, AcpErrorKind, Timeouts};
+use super::rules::{Rules, RunCtx};
 use args::ShimArgs;
 use hooks::{frame_context, HookBridge};
 use out_stream::{Out, TurnTokens};
@@ -379,6 +380,29 @@ struct Shim {
     /// The riders of a turn whose prompt failed: the retry carries them again, since some
     /// (a held message, a wake) are handed over once.
     pending_rider: Option<String>,
+    /// Joe's own hooks (`harness::rules`).
+    rules: Arc<Rules>,
+    /// What his `PreToolUse` rules refused this turn, to be told to the model in the follow-up.
+    refusals: Arc<Mutex<Vec<String>>>,
+    /// What his `SessionStart` hooks said: goes in front of the first prompt, once.
+    session_ctx: Option<String>,
+}
+
+/// The one follow-up prompt of a turn: the daemon's and Joe's Stop blocks as the CLI's
+/// `Stop hook feedback`, then what his rules refused. `None` when nothing asks for one.
+fn follow_up_prompt(daemon_block: Option<String>, local_block: Option<String>, refused: &[String]) -> Option<String> {
+    let reasons = [daemon_block, local_block].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let mut parts = Vec::new();
+    if !reasons.is_empty() {
+        parts.push(HookBridge::stop_feedback(&reasons));
+    }
+    if !refused.is_empty() {
+        parts.push(format!(
+            "Conductor refused these tool calls this turn. Follow what each says and try again only if the task still needs it:\n{}",
+            refused.join("\n")
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 /// The id of a tool call that has just ended, from the update that says so.
@@ -387,6 +411,14 @@ fn finished_call(u: &SessionUpdate) -> Option<String> {
         Update::ToolCallUpdate(call) if matches!(call.status, Some(ToolStatus::Completed | ToolStatus::Failed)) => {
             Some(call.tool_call_id.clone())
         }
+        _ => None,
+    }
+}
+
+/// What a call that completed reported, for the after-tool hooks. `None` for a failed or still running call.
+fn completed_output(u: &SessionUpdate) -> Option<String> {
+    match &u.update {
+        Update::ToolCallUpdate(call) if call.status == Some(ToolStatus::Completed) => Some(tools::reported_text(call).unwrap_or_default()),
         _ => None,
     }
 }
@@ -496,23 +528,43 @@ type StartError = (Out, String);
 
 impl Shim {
     async fn start(args: ShimArgs, env: ShimEnv, session_id: String, cwd: String, out: Out) -> Result<Shim, StartError> {
-        let rules = rules_text::build(&env.home, &env.config_dir, &env.cwd);
-        let append = system_append(&rules, args.append_system_prompt.as_deref());
+        // The daemon's own chat id (`CC_SESSION_ID`): the one its cards and hooks are keyed by.
+        let cc_session_id = env.cc_session_id.clone().unwrap_or_else(|| session_id.clone());
+        let transcript = Transcript::open(&env.config_dir, &cwd, &session_id);
+        // Joe's hook rules: the list, what a Google chat can run of it, and the generated files.
+        let rules = Arc::new(Rules::load(
+            &env.home,
+            &env.config_dir,
+            RunCtx {
+                session_id: cc_session_id.clone(),
+                cwd: cwd.clone(),
+                transcript: transcript.path().to_string_lossy().into_owned(),
+                source: if args.is_plain_resume() { "resume" } else { "startup" },
+            },
+        ));
+        // The rules text, then what the hooks will refuse and what to do instead: the model
+        // cannot read a refusal's reason, so it is told ahead.
+        let rules_text = [rules_text::build(&env.home, &env.config_dir, &env.cwd), rules.rules_in_force()]
+            .into_iter()
+            .filter(|s| !s.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let append = system_append(&rules_text, args.append_system_prompt.as_deref());
         let hash = session_map::fingerprint(&append);
 
         let mcp = mcp_servers::from_config(args.mcp_config.as_deref(), &env.own_env);
         let servers = tools::server_names(args.mcp_config.as_deref());
         let (notes_tx, notes) = tokio::sync::mpsc::unbounded_channel();
-        // The daemon's own chat id (`CC_SESSION_ID`): the one its cards and hooks are keyed by.
-        let cc_session_id = env.cc_session_id.clone().unwrap_or_else(|| session_id.clone());
-        let transcript = Transcript::open(&env.config_dir, &cwd, &session_id);
         let hooks = HookBridge::new(cc_session_id.clone(), cwd.clone(), transcript.path().to_path_buf(), env.is_sub, env.daemon_port.clone());
+        let refusals = Arc::new(Mutex::new(Vec::new()));
         let handler = PermissionRelay {
             session_id: cc_session_id,
             servers: servers.clone(),
             port: env.daemon_port.clone(),
             notes: notes_tx,
             hooks: hooks.clone(),
+            rules: rules.clone(),
+            refusals: refusals.clone(),
         }
         .handler();
         let (client, mut updates) = match AcpClient::spawn((env.agent)(), handler, env.timeouts) {
@@ -569,9 +621,11 @@ impl Shim {
             log::warn!("acp shim: cannot save the session map: {e}");
         }
 
+        // Joe's startup hooks (lessons index, ...): their context goes in front of the first prompt.
+        let session_ctx = rules.session_start().await;
         let mut shim = Shim {
             args, env, session_id, client, updates, agy_session_id, record, transcript, out, pending_note, used: None, servers,
-            notes, queued: VecDeque::new(), hooks, pending_rider: None,
+            notes, queued: VecDeque::new(), hooks, pending_rider: None, rules, refusals, session_ctx,
         };
         shim.apply_config(&options).await;
         Ok(shim)
@@ -619,7 +673,7 @@ impl Shim {
         // history would show them as something Joe typed). A failed fetch is no riders.
         let rider = match self.pending_rider.take() {
             Some(r) => Some(r),
-            None => self.hooks.prompt_context(user_text).await,
+            None => self.riders(user_text).await,
         };
         let mut prompt = note.as_ref().map(|n| format!("[{n}]\n\n")).unwrap_or_default();
         if let Some(r) = &rider {
@@ -643,20 +697,27 @@ impl Shim {
         // Stop is not asked of a turn that was interrupted, failed, or that ends the chat
         // (the CLI's Stop hook does not fire for those either).
         let first_tokens = reply.as_ref().ok().map(|r| tokens_of(&r.usage));
+        // The calls Joe's rules refused this turn, told to the model once the turn ends: agy's
+        // refusal carries no reason. Taken whether or not a follow-up follows, so a refusal of
+        // an interrupted turn does not leak into the next one.
+        let refused = std::mem::take(&mut *self.refusals.lock().unwrap_or_else(|e| e.into_inner()));
         if let Some(first) = first_tokens {
             if !cancelled && st.mode_drift.is_none() {
                 // Before the `result` line: the pump reads the verdict this records.
-                if let Some(reason) = self.hooks.stop(false).await {
+                let daemon_block = self.hooks.stop(false).await;
+                let local_block = self.rules.stop(false, &st.segment).await;
+                if let Some(follow_up) = follow_up_prompt(daemon_block, local_block, &refused) {
                     earlier = first;
                     followed_up = true;
                     Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model }
                         .emit_segment(&mut st, earlier);
                     self.out.line(&out_stream::message_start());
-                    reply = self.run_prompt(&HookBridge::stop_feedback(&reason), &mut st, &model, lines, &mut cancelled).await;
+                    reply = self.run_prompt(&follow_up, &mut st, &model, lines, &mut cancelled).await;
                     // The CLI's loop guard: the Stop after a block is told so, and the daemon
                     // never blocks it, so its answer is not read.
                     if reply.is_ok() && !cancelled && st.mode_drift.is_none() {
                         let _ = self.hooks.stop(true).await;
+                        let _ = self.rules.stop(true, &st.segment).await;
                     }
                 }
             }
@@ -712,6 +773,14 @@ impl Shim {
         }
     }
 
+    /// What goes in front of a prompt as the app's own context: Joe's startup hooks (first
+    /// prompt only), his prompt hooks, then the daemon's riders. `None` when there are none.
+    async fn riders(&mut self, user_text: &str) -> Option<String> {
+        let parts = [self.session_ctx.take(), self.rules.prompt_context(user_text).await, self.hooks.prompt_context(user_text).await];
+        let joined = parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+        (!joined.is_empty()).then_some(joined)
+    }
+
     /// One prompt to agy and everything it sends back until it answers: the
     /// updates become lines, the permission notes become note lines, stdin is
     /// watched for an interrupt, and the turn's message is closed.
@@ -735,10 +804,16 @@ impl Shim {
                 r = &mut fut => break r,
                 Some(u) = self.updates.recv() => {
                     let ended = finished_call(&u);
+                    // Joe's after-tool hooks read what the call reported, only for a call that worked.
+                    let worked = completed_output(&u);
                     on_update(&mut sink, st, u);
                     // The call is over, so a commit lock it took is given back now and not at the turn's end.
                     if let Some(id) = ended {
                         self.hooks.release(&id).await;
+                        match worked {
+                            Some(text) => self.rules.post_tool(&id, &text).await,
+                            None => self.rules.forget_call(&id),
+                        }
                     }
                     // Cancelling would leave agy 15 s to ignore us while its calls skip
                     // the relay: the chat ends either way, so stop the process now.
