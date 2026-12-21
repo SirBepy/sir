@@ -145,6 +145,25 @@ describe("a line sent from the column", () => {
   });
 });
 
+describe("a look in flight when a line goes out", () => {
+  it("never erases the line: the older answer is dropped", async () => {
+    let releaseLook;
+    invokeMock.mockImplementation((name, args) => {
+      if (name !== "clarify_question") return Promise.resolve([]);
+      if (args.text) return Promise.resolve({ ok: true, gone: false, thread: [{ from: "joe", text: args.text }], message: "About your open question card c1: x" });
+      return new Promise((res) => { releaseLook = () => res({ ok: true, gone: false, thread: [] }); });
+    });
+    card();
+    $('[data-act="clarify"]').click();
+    await flush();
+    await typeAndSend("what is a lane?");
+    releaseLook();
+    await flush();
+    expect($$all(".pcl-msg--joe")).toEqual(["what is a lane?"]);
+    expect($(".pcl-line--working")).not.toBeNull();
+  });
+});
+
 function $$all(sel) {
   return [...document.querySelectorAll(sel)].map((e) => e.textContent.trim());
 }

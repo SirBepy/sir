@@ -111,13 +111,17 @@ pub(crate) async fn clarify_question(
         return json!({ "ok": true, "gone": true, "thread": thread_of(&payload) });
     }
     let line = text.to_string();
-    state
+    let kept = state
         .update_prompt_payload(request_id, |p| {
             let mut thread = thread_of(p);
             push_line(&mut thread, "joe", &line);
             p["clarify_thread"] = Value::Array(thread);
         })
         .await;
+    // Joe answered or skipped the card between the read above and this write: nothing to send about.
+    if !kept {
+        return refused(format!("the question card {request_id:?} was answered or withdrawn a moment ago, so the line was not sent"));
+    }
     let thread = state.prompt_payload(request_id).await.map(|p| thread_of(&p)).unwrap_or_default();
     json!({ "ok": true, "gone": false, "thread": thread, "message": message_for(request_id, text) })
 }
@@ -143,6 +147,8 @@ pub(crate) async fn take_over(
     let old = state.prompt_payload(replaces).await?;
     if state.prompt_event(replaces).await.as_deref() != Some("question-requested")
         || old["daemon_card"].as_bool() == Some(true)
+        // Two chat-less calls must not count as the same asker (None == None).
+        || session_id.is_none()
         || old["session_id"].as_str() != session_id
     {
         return None;
@@ -303,5 +309,14 @@ mod tests {
         assert!(take_over(&st, &mut fresh, "answered-long-ago", Some("cq-asker"), Some("x")).await.is_none());
         assert!(fresh.get("replaces").is_none() && fresh.get("clarify_thread").is_none(), "an ordinary card stays ordinary");
         assert!(st.prompt_payload("theirs").await.is_some(), "the other chat's card is untouched");
+    }
+
+    #[tokio::test]
+    async fn two_chat_less_calls_are_not_the_same_asker() {
+        let st = world();
+        st.add_prompt("anon", "question-requested", json!({"id": "anon", "questions": [{"question": "Q?"}]}), true).await;
+        let mut fresh = json!({"id": "new", "questions": []});
+        assert!(take_over(&st, &mut fresh, "anon", None, Some("x")).await.is_none(), "None == None must not pass as one chat");
+        assert!(st.prompt_payload("anon").await.is_some());
     }
 }

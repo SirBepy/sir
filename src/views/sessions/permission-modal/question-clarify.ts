@@ -110,10 +110,15 @@ export function createClarify(init: ClarifyInit): ClarifyColumn {
     if (gone) working = false;
   }
 
+  // A look that was in flight when a line went out holds the thread from before it: a send bumps
+  // this, and the look then drops its answer instead of erasing Joe's line.
+  let epoch = 0;
+
   async function look(): Promise<void> {
+    const mine = epoch;
     try {
       const r = await invoke<ClarifyReply>("clarify_question", { id: init.promptId, sessionId: init.sessionId });
-      if (disposed || !r?.ok) return;
+      if (disposed || mine !== epoch || !r?.ok) return;
       adopt(r);
       paintThread();
     } catch (e) {
@@ -126,6 +131,7 @@ export function createClarify(init: ClarifyInit): ClarifyColumn {
     const line = text.trim();
     if (!line || gone) return false;
     note = false;
+    epoch++;
     try {
       const r = await invoke<ClarifyReply>("clarify_question", { id: init.promptId, sessionId: init.sessionId, text: line });
       if (!r?.ok) {
