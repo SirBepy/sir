@@ -29,11 +29,17 @@ pub(crate) struct PlainRoute {
 /// `resolve_model_effort` and nothing else, and the accounts file is read only
 /// when the inherited account is an Endpoint one - its model must come from the
 /// account's own list, never the Claude tier default (pc-1836).
+///
+/// `explicit_account` is an account the caller picked by hand (the new-chat picker):
+/// it beats a rule, where `inherited.account_id` is only what the chat would run on
+/// anyway. A rule never moves a chat onto an API-credit or Google account, so a
+/// routed chat stays on a subscription or an Endpoint account (`routing::drop_unroutable`).
 pub(crate) fn route_plain(
     state: &Arc<DaemonState>,
     cwd: &std::path::Path,
     kind: &str,
     inherited: &ChatConfig,
+    explicit_account: Option<&str>,
     model: Option<&str>,
     effort: Option<&str>,
     respawn: bool,
@@ -68,10 +74,32 @@ pub(crate) fn route_plain(
     let (m, e) = (own(model, &inherited.model), own(effort, &inherited.effort));
     let base = nonblank(&inherited.account_id);
     let probe = routing::limits::prober(state, settings.poll_interval_secs);
-    let r = routing::resolve_with(&settings, project, &accounts, kind, base, Explicit { account_id: None, model: m.as_deref(), effort: e.as_deref() }, &probe);
+    let mut r = routing::resolve_with(&settings, project, &accounts, kind, base, Explicit { account_id: explicit_account, model: m.as_deref(), effort: e.as_deref() }, &probe);
+    routing::drop_unroutable(&mut r, &accounts);
     let (model, effort) = resolve_model_effort(state, cwd, r.model.as_deref(), r.effort.as_deref(), inherited, respawn);
     let applied = Applied::of(kind, &r, &model, &effort, Vec::new());
     PlainRoute { model, effort, account_id: r.account_id, applied }
+}
+
+/// [`route_plain`] for a chat the app starts itself (`start_session`'s new chat, "Turn
+/// into a project"): `None` when no rule exists for `kind`, so the caller keeps its own
+/// account, model and effort untouched, as it did before routing was wired in.
+pub(crate) fn route_started(
+    state: &Arc<DaemonState>,
+    cwd: &std::path::Path,
+    kind: &str,
+    inherited: &ChatConfig,
+    explicit_account: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+    respawn: bool,
+) -> Option<PlainRoute> {
+    let settings = state.settings.snapshot();
+    let project = routing::project_for(&settings, cwd);
+    if !routing::has_rules(&settings, project, kind) {
+        return None;
+    }
+    Some(route_plain(state, cwd, kind, inherited, explicit_account, model, effort, respawn))
 }
 
 #[cfg(test)]

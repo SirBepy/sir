@@ -344,11 +344,39 @@ pub fn resolve_with(
         clamp_explicit(range, effective, &mut model, &mut effort, &sources, kind, &mut notes);
     }
 
-    let rule_tier = [sources.account, sources.model, sources.effort]
+    Resolved { account_id, model, effort, sources, source: rule_tier(&sources), notes }
+}
+
+/// The best RULE tier among the fields' sources, `Default` when none came from a rule.
+fn rule_tier(sources: &FieldSources) -> Source {
+    [sources.account, sources.model, sources.effort]
         .into_iter()
         .filter(|s| matches!(s, Source::ProjectOverride | Source::GroupRule))
-        .min_by_key(|s| matches!(s, Source::GroupRule));
-    Resolved { account_id, model, effort, sources, source: rule_tier.unwrap_or(Source::Default), notes }
+        .min_by_key(|s| matches!(s, Source::GroupRule))
+        .unwrap_or(Source::Default)
+}
+
+/// Said when a routed account is one no rule may use.
+pub const UNROUTABLE_NOTE: &str =
+    "a routing rule never moves a chat onto an API-credit or Google account, so the account it named is not used";
+
+/// Backstop for the callers that start a chat the app picked an account for (`start_session`'s
+/// new chat, "Turn into a project", `spawn_chat`): an account a RULE chose that is an
+/// API-credit or Google (Harness) one is dropped, so the chat keeps the account it would
+/// have run on without a rule. `resolve_with` already skips those accounts, this holds the
+/// subscription-only guard if that ever changes. An account the caller picked by hand is
+/// left alone: that is Joe's choice, guarded where the chat spawns.
+pub fn drop_unroutable(r: &mut Resolved, accounts: &[Account]) {
+    if r.sources.account == Source::Explicit {
+        return;
+    }
+    let Some(id) = r.account_id.as_deref() else { return };
+    if accounts.iter().any(|a| a.id == id && (a.kind == AccountKind::ApiCredit || a.kind == AccountKind::Harness)) {
+        r.account_id = None;
+        r.sources.account = Source::Default;
+        r.source = rule_tier(&r.sources);
+        r.notes.push(UNROUTABLE_NOTE.to_string());
+    }
 }
 
 /// What a spawn did with a rule, for the spawn result.

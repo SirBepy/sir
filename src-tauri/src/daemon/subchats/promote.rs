@@ -328,16 +328,22 @@ async fn switch(
     waited: bool,
 ) -> Result<Switched, PromoteError> {
     let forked = forks(state, chat_id);
+    // Before anything is written, so a refusal leaves no mode or child behind.
+    let routed = route_successor(state, folder, &inherited, &inst, account.as_deref(), forked)?;
+    let account = routed.as_ref().and_then(|r| r.account_id.clone()).or(account);
     let new_id = uuid::Uuid::new_v4().to_string();
     // Before the child exists: spawn reads the mode when it builds argv, and a flip
     // made after would leave the successor without the main chat's prompt.
     crate::sessions::chat_config::set_subchats_on(&new_id, true);
     // An unrecorded pair falls back to the spawn default like every respawn does; the
     // spawn refuses an empty model.
-    let (model, effort) = super::main_launch(
-        &Some(pick(&inherited.model, &inst.model)).filter(|m| !m.is_empty()).unwrap_or_else(|| lifecycle::SPAWN_DEFAULT_MODEL.to_string()),
-        &pick(&inherited.effort, &inst.effort),
-    );
+    let (model, effort) = match routed {
+        Some(r) => super::main_launch(&r.model, &r.effort),
+        None => super::main_launch(
+            &Some(pick(&inherited.model, &inst.model)).filter(|m| !m.is_empty()).unwrap_or_else(|| lifecycle::SPAWN_DEFAULT_MODEL.to_string()),
+            &pick(&inherited.effort, &inst.effort),
+        ),
+    };
     let params = StartSessionParams {
         cwd: folder.to_path_buf(),
         model,
@@ -393,6 +399,43 @@ async fn switch(
         Err(PromoteError::Busy) => Ok(Switched::Busy),
         Err(e) => Err(e),
     }
+}
+
+/// The routing rules (`crate::routing`) for the successor, the same call `spawn_chat` makes
+/// for a main chat's successor (`route_started`, kind `main_chat`, a `respawn`'s shape: the
+/// chat's own model and effort are kept, a rule moves the account). `None` when no rule
+/// exists, or when the rule's account would strand the fork: the old transcript sits under
+/// the old account's config dir, so a different account could not resume it.
+///
+/// A main chat never runs on an API-credit account, and a rule never names a Google one
+/// (`routing::drop_unroutable`): the routed account passes the refusal `admit` applied to the
+/// chat's own, so the text is the same.
+fn route_successor(
+    state: &Arc<DaemonState>,
+    folder: &Path,
+    inherited: &crate::sessions::chat_config::ChatConfig,
+    inst: &crate::types::Instance,
+    account: Option<&str>,
+    forked: bool,
+) -> Result<Option<crate::daemon::methods::spawn_chat::PlainRoute>, PromoteError> {
+    let chat = crate::sessions::chat_config::ChatConfig {
+        model: pick(&inherited.model, &inst.model),
+        effort: pick(&inherited.effort, &inst.effort),
+        account_id: account.unwrap_or_default().to_string(),
+        ..inherited.clone()
+    };
+    let kind = crate::daemon::methods::spawn_chat::plain_kind(true);
+    let Some(routed) = crate::daemon::methods::spawn_chat::route_started(state, folder, kind, &chat, None, None, None, true) else {
+        return Ok(None);
+    };
+    let moved = routed.account_id.as_deref().is_some_and(|id| Some(id) != account);
+    if moved && forked {
+        return Ok(None);
+    }
+    if let Some(reason) = super::refusal_for_account(routed.account_id.as_deref(), &crate::accounts::load_registry()) {
+        return Err(refused(reason));
+    }
+    Ok(Some(routed))
 }
 
 /// The chat's own choice, else the registry row's.
@@ -994,6 +1037,55 @@ mod tests {
         assert!(recheck_after_spawn(&st, "pj-late", free.path()).is_ok());
         st.registry.mark_ended("pj-late", crate::types::EndReason::Manual, AT);
         assert!(recheck_after_spawn(&st, "pj-late", free.path()).is_err(), "a chat ended during the spawn refuses it too");
+    }
+
+    fn routed_state(rule: crate::types::RouteRule) -> Arc<DaemonState> {
+        let mut settings = Settings::default();
+        settings.routing = crate::types::RoutingConfig { groups: [("personal".to_string(), [("main_chat".to_string(), rule)].into())].into() };
+        DaemonState::new(new_session_map(), SettingsCache::new(settings))
+    }
+
+    fn save_accounts() {
+        let sub = |id: &str| {
+            let mut a = crate::daemon::lifecycle::provider_gate_tests::endpoint_account();
+            a.id = id.into();
+            a.kind = crate::accounts::AccountKind::Subscription;
+            a.endpoint = None;
+            a
+        };
+        crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[sub("max-1"), sub("max-2")]).unwrap();
+    }
+
+    /// The successor reads the `main_chat` rule like `spawn_chat`'s respawn does (todo pc-1993 b).
+    #[tokio::test]
+    async fn the_successor_follows_the_main_chat_rule_for_its_account_and_keeps_its_own_model() {
+        let _data = TempDataDir::new();
+        save_accounts();
+        let st = routed_state(crate::types::RouteRule { account_id: Some("max-2".into()), model: Some("haiku".into()), ..Default::default() });
+        scratch_family(&st, "pj-rule");
+        st.registry.set_account("pj-rule", "max-1");
+        let inst = st.registry.get("pj-rule").unwrap();
+        let inherited = crate::sessions::chat_config::ChatConfig { model: "opus".into(), effort: "high".into(), account_id: "max-1".into(), ..Default::default() };
+        let folder = non_ephemeral_tempdir();
+
+        let moved = route_successor(&st, folder.path(), &inherited, &inst, Some("max-1"), false).unwrap().expect("a rule applied");
+        assert_eq!(moved.account_id.as_deref(), Some("max-2"), "no transcript to fork: the rule's account is used");
+        assert_eq!(moved.model, "opus", "the chat keeps the model it was running, as a respawn does");
+        // A fork reads the old transcript under the old account's config dir.
+        assert!(route_successor(&st, folder.path(), &inherited, &inst, Some("max-1"), true).unwrap().is_none(), "a fork stays on its account");
+        // The rule's own account is no move: the fork may take it.
+        let same = crate::sessions::chat_config::ChatConfig { account_id: "max-2".into(), ..inherited.clone() };
+        assert!(route_successor(&st, folder.path(), &same, &inst, Some("max-2"), true).unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn with_no_main_chat_rule_the_successor_starts_as_it_always_did() {
+        let _data = TempDataDir::new();
+        let st = state();
+        scratch_family(&st, "pj-norule");
+        let inst = st.registry.get("pj-norule").unwrap();
+        let folder = non_ephemeral_tempdir();
+        assert!(route_successor(&st, folder.path(), &Default::default(), &inst, None, false).unwrap().is_none());
     }
 
     #[test]

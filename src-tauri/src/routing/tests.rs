@@ -320,3 +320,39 @@ fn old_settings_and_projects_load_unchanged_and_the_new_shapes_round_trip() {
     let wait: RouteRule = serde_json::from_str(r#"{"fallback": {"kind": "wait"}}"#).unwrap();
     assert_eq!(wait.fallback, Some(RouteFallback::Wait));
 }
+
+fn picked(account: &str, source: Source) -> Resolved {
+    Resolved {
+        account_id: Some(account.into()),
+        model: None,
+        effort: None,
+        sources: FieldSources { account: source, model: Source::Default, effort: Source::Default },
+        source: Source::Default,
+        notes: Vec::new(),
+    }
+}
+
+#[test]
+fn an_account_a_rule_picked_that_is_api_credit_or_google_is_dropped_with_a_note() {
+    let mut list = accounts();
+    list.push(account("g-1", AccountKind::Harness, &[]));
+    for id in ["credit", "g-1"] {
+        let mut r = picked(id, Source::GroupRule);
+        r.source = Source::GroupRule;
+        drop_unroutable(&mut r, &list);
+        assert_eq!((r.account_id, r.sources.account), (None, Source::Default), "{id}");
+        assert_eq!(r.notes, vec![UNROUTABLE_NOTE.to_string()], "{id}");
+        assert_eq!(r.source, Source::Default, "{id}: no field is left that a rule decided");
+    }
+    // A subscription and an Endpoint account stay.
+    for id in ["max-1", "ds"] {
+        let mut r = picked(id, Source::ProjectOverride);
+        drop_unroutable(&mut r, &list);
+        assert_eq!(r.account_id.as_deref(), Some(id));
+        assert!(r.notes.is_empty());
+    }
+    // Joe's own pick is not this guard's to judge: it is refused where the chat spawns.
+    let mut hand = picked("credit", Source::Explicit);
+    drop_unroutable(&mut hand, &list);
+    assert_eq!(hand.account_id.as_deref(), Some("credit"));
+}

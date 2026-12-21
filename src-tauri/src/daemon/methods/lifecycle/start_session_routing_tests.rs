@@ -1,0 +1,109 @@
+//! `start_session`'s new chat reads the routing rules like `spawn_chat` does
+//! (todo pc-1993 a). `route_new_chat` is driven directly: it runs before any child
+//! starts, so none of these needs the `claude` binary. Each holds the temp data dir,
+//! whose `accounts.json` is the account list.
+
+use super::start_session::route_new_chat;
+use crate::accounts::{Account, AccountKind};
+use crate::daemon::lifecycle::StartSessionParams;
+use crate::daemon::session::new_session_map;
+use crate::daemon::settings_cache::SettingsCache;
+use crate::daemon::state::DaemonState;
+use crate::daemon::subchats::TempDataDir;
+use crate::types::{RouteRule, RoutingConfig, Settings};
+use std::sync::Arc;
+
+fn account(id: &str, kind: AccountKind) -> Account {
+    let mut a = crate::daemon::lifecycle::provider_gate_tests::endpoint_account();
+    a.id = id.into();
+    a.label = id.into();
+    a.kind = kind;
+    if kind != AccountKind::Endpoint {
+        a.endpoint = None;
+    }
+    if kind == AccountKind::Harness {
+        a.harness = Some(Default::default());
+    }
+    a
+}
+
+fn state_with(rules: &[(&str, RouteRule)], accounts: &[Account]) -> Arc<DaemonState> {
+    crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), accounts).unwrap();
+    let settings = Settings {
+        routing: RoutingConfig { groups: [("personal".to_string(), rules.iter().map(|(k, r)| (k.to_string(), r.clone())).collect())].into() },
+        ..Settings::default()
+    };
+    DaemonState::new(new_session_map(), SettingsCache::new(settings))
+}
+
+fn on(account: &str) -> RouteRule {
+    RouteRule { account_id: Some(account.into()), effort: Some("low".into()), ..Default::default() }
+}
+
+fn params(account: Option<&str>, resume: Option<&str>) -> StartSessionParams {
+    StartSessionParams {
+        cwd: std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        model: "opus".into(),
+        effort: "high".into(),
+        resume_id: resume.map(Into::into),
+        account_id: account.map(Into::into),
+        fork: false,
+        new_session_id: None,
+    }
+}
+
+fn subs() -> Vec<Account> {
+    vec![account("max-1", AccountKind::Subscription), account("max-2", AccountKind::Subscription)]
+}
+
+#[test]
+fn a_new_chat_with_no_account_picked_takes_the_new_chat_rules_account() {
+    let _data = TempDataDir::new();
+    let st = state_with(&[("new_chat", on("max-2"))], &subs());
+    let mut p = params(None, None);
+    let applied = route_new_chat(&st, &mut p, false).expect("a rule applied");
+    assert_eq!(p.account_id.as_deref(), Some("max-2"));
+    assert_eq!(applied.kind, "new_chat");
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("opus", "high"), "what the picker sent is Joe's pick, the rule does not override it");
+}
+
+#[test]
+fn an_account_picked_by_hand_beats_the_rule() {
+    let _data = TempDataDir::new();
+    let st = state_with(&[("new_chat", on("max-2"))], &subs());
+    let mut p = params(Some("max-1"), None);
+    route_new_chat(&st, &mut p, false);
+    assert_eq!(p.account_id.as_deref(), Some("max-1"));
+}
+
+#[test]
+fn a_chat_that_starts_with_subchats_on_follows_the_main_chat_rule() {
+    let _data = TempDataDir::new();
+    let st = state_with(&[("new_chat", on("max-1")), ("main_chat", on("max-2"))], &subs());
+    let mut p = params(None, None);
+    let applied = route_new_chat(&st, &mut p, true).expect("a rule applied");
+    assert_eq!((p.account_id.as_deref(), applied.kind.as_str()), (Some("max-2"), "main_chat"));
+}
+
+#[test]
+fn a_resume_and_a_kind_with_no_rule_are_left_exactly_as_sent() {
+    let _data = TempDataDir::new();
+    let st = state_with(&[("new_chat", on("max-2"))], &subs());
+    let mut resumed = params(None, Some("old-chat"));
+    assert!(route_new_chat(&st, &mut resumed, false).is_none());
+    assert_eq!(resumed.account_id, None, "a resume continues a chat, no rule moves it");
+    let mut plain = params(None, None);
+    assert!(route_new_chat(&st, &mut plain, true).is_none(), "no main_chat rule here");
+    assert_eq!((plain.account_id, plain.model.as_str(), plain.effort.as_str()), (None, "opus", "high"));
+}
+
+#[test]
+fn a_rule_naming_an_api_credit_or_google_account_never_moves_the_chat_there() {
+    let _data = TempDataDir::new();
+    for kind in [AccountKind::ApiCredit, AccountKind::Harness] {
+        let st = state_with(&[("new_chat", on("odd"))], &[account("odd", kind), account("max-1", AccountKind::Subscription)]);
+        let mut p = params(None, None);
+        route_new_chat(&st, &mut p, false);
+        assert_eq!(p.account_id, None, "{kind:?}: the chat stays on the account it would have run on");
+    }
+}

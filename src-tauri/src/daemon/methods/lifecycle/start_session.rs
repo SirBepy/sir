@@ -93,6 +93,29 @@ pub(super) fn bind_remote_resume_account(state: &DaemonState, transport: &Transp
     }
 }
 
+/// The routing rules (`crate::routing`) for a chat Joe starts in the app, the same call
+/// `spawn_chat` makes for a chat a chat starts: kind `new_chat`, or `main_chat` when it
+/// starts with Use subchats on. What the picker named (the account, and the model and
+/// effort it always sends) beats a rule; a rule fills what was left open and clamps a pick
+/// to the range set for the kind. A resume continues an existing chat and is never routed.
+/// With no rule for the kind `p` stays exactly as it came.
+pub(super) fn route_new_chat(state: &Arc<DaemonState>, p: &mut StartSessionParams, subchats_on: bool) -> Option<crate::routing::Applied> {
+    if p.resume_id.is_some() {
+        return None;
+    }
+    let named = Some(p.model.as_str()).filter(|m| !m.trim().is_empty());
+    let effort = Some(p.effort.as_str()).filter(|e| !e.trim().is_empty());
+    let inherited = crate::sessions::chat_config::ChatConfig { account_id: p.account_id.clone().unwrap_or_default(), ..Default::default() };
+    let kind = crate::daemon::methods::spawn_chat::plain_kind(subchats_on);
+    let routed = crate::daemon::methods::spawn_chat::route_started(state, &p.cwd, kind, &inherited, p.account_id.as_deref(), named, effort, false)?;
+    p.model = routed.model;
+    p.effort = routed.effort;
+    if routed.account_id.is_some() {
+        p.account_id = routed.account_id;
+    }
+    routed.applied
+}
+
 pub(super) async fn start_session(
     state: Arc<DaemonState>,
     params: Option<Value>,
@@ -147,6 +170,7 @@ pub(super) async fn start_session(
         return Err(RpcError::invalid_params("unknown cwd".to_string()));
     }
     bind_remote_resume_account(&state, &ctx.transport, &mut p);
+    let routed = route_new_chat(&state, &mut p, subchats_on);
     let cwd = p.cwd.clone();
     let model = p.model.clone();
     let effort = p.effort.clone();
@@ -222,5 +246,9 @@ pub(super) async fn start_session(
     crate::daemon::subchats::main_pointer::reconcile(&state);
     crate::daemon::machines::publish_instances_changed(&state);
     crate::sessions::persistence::save_snapshot_default(&state.registry);
-    Ok(json!({"session_id": sid}))
+    let mut result = json!({"session_id": sid});
+    if let Some(applied) = routed {
+        applied.attach(&mut result);
+    }
+    Ok(result)
 }

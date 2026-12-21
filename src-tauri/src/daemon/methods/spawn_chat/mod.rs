@@ -35,7 +35,7 @@ mod route;
 mod todo;
 pub(crate) use forward::{resolve_machine, spawn_chat_or_forward};
 pub(crate) use remote_end::end_remote_chat;
-pub(crate) use route::{plain_kind, route_plain};
+pub(crate) use route::{plain_kind, route_plain, route_started, PlainRoute};
 pub use todo::register_todo_chat_rpc;
 
 /// Used only when no explicit value, inherited respawn value, or project or
@@ -220,7 +220,7 @@ pub(crate) async fn spawn_chat_routed(
         }
         None => {
             let kind = plain_kind(respawn && inherited.subchats_on);
-            let r = route_plain(state, &target_cwd, kind, &inherited, model, effort, respawn);
+            let r = route_plain(state, &target_cwd, kind, &inherited, None, model, effort, respawn);
             *routed = r.applied;
             (r.model, r.effort, r.account_id)
         }

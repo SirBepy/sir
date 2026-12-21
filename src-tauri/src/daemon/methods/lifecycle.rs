@@ -19,6 +19,8 @@ mod machine_target_tests;
 #[cfg(test)]
 mod put_away_tests;
 #[cfg(test)]
+mod start_session_routing_tests;
+#[cfg(test)]
 mod start_session_subchats_tests;
 
 use crate::daemon::lifecycle::LifecycleError;
