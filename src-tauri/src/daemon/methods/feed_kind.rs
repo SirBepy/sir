@@ -4,9 +4,8 @@
 //! one entry of that project's own `ProjectConfig.feed_kinds` (the id may also ride on the value
 //! as `<place>@<id>`: the phone's transport forwards only `kind` and `value`), and nothing else.
 //! Both maps persist across restarts (settings.json): the card menu's "Stop showing cards like this"
-//! is a rule Joe expects to still hold tomorrow. Kind and place
-//! are checked against the contract (`src/shared/chat/dashboard/feed-contract.ts`): a needs-Joe
-//! kind has no entry to set.
+//! is a rule Joe expects to still hold tomorrow. Kind and place are checked against the contract
+//! (`src/shared/chat/dashboard/feed-contract.ts`): a needs-Joe kind has no entry to set.
 
 use crate::daemon::rpc::{Router, RpcError};
 use crate::daemon::state::DaemonState;

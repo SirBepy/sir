@@ -203,9 +203,10 @@ export { FINISH_CLEAN };
 
 /** A sub's card the Feed has no row for yet, as that row: its `do_this` (something only Joe can do) and
  *  `correction` stand until Joe dismisses them. A finish that names a move of Joe's or work left undone is
- *  a Feed row when its facts show trouble or it lists work left undone (`finishNeedsJoe`), and then also stands until he
+ *  a Feed row when its facts show trouble or it lists work left undone AND names a move of his (`finishNeedsJoe`), and then also stands until he
  *  dismisses it (except a list that a newer finish of the same sub replaced); one that only names a move of his, with clean facts, is a row of History
- *  (`FINISH_CLEAN`), read from the start, so the cards an older build stored with no mark are not unread.
+ *  (`FINISH_CLEAN`), read from the start, so the cards an older build stored with no mark are not unread. One that only lists
+ *  work left, with clean facts, is the quiet `finish_notes` kind (History by default).
  *  A finish that answers a question is the answer row instead (answers-model.ts). Null for any other card. */
 function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[], now: number): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared" | "steps" | "needsJoe" | "feedKind" | "topicKind" | "releaseVersion"> | null {
   const card = m.subCard;
