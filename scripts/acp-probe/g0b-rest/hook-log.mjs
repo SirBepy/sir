@@ -1,6 +1,6 @@
 // A hook command for the G0b-rest check "does agy acp run hooks.json": it appends one line per call to HOOK_LOG
 // (default C:/tmp/acp-g0b/hooklog/hooks.jsonl) with the event name, the payload keys, the tool name and the cwd, and answers
-// the way a policy hook would: deny for an ask_question call when HOOK_DENY_ASK is set in the file name below, else `{}`.
+// the way a policy hook would: deny for an ask_question call when the command line carries the argument `deny-ask`, else `{}`.
 // Usage in hooks.json: "command": "node <this file> [deny-ask]"
 import { appendFileSync, readFileSync } from "node:fs";
 
