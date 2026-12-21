@@ -334,8 +334,14 @@ impl Bridge {
         self.send_chat(key, msg);
     }
 
+    /// The chat's ops lock. A chat the model no longer knows (a late `tabs.onCreated` task for a chat
+    /// that ended) gets a lock nobody else holds and no entry: nothing would ever remove one made for it.
     fn chat_ops(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
-        self.lock().chat_ops.entry(key.to_string()).or_default().clone()
+        let mut i = self.lock();
+        if !i.model.chats.contains_key(key) {
+            return Arc::default();
+        }
+        i.chat_ops.entry(key.to_string()).or_default().clone()
     }
 }
 

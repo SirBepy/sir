@@ -82,6 +82,9 @@ pub struct Tab {
     /// Flat child sessions (out-of-process iframes, workers) Chrome attached
     /// under this tab; commands naming one go to this tab with that session.
     pub children: HashSet<String>,
+    /// Which child session announced each grandchild session (an iframe's own
+    /// worker), so a detached parent takes its descendants out of `children` too.
+    pub parents: HashMap<String, String>,
     /// Opened by the chat itself (`Target.createTarget`), as opposed to by a
     /// page (a popup, a `target=_blank` link).
     pub chat_opened: bool,
@@ -95,6 +98,18 @@ pub struct Tab {
     /// The commands that rebuild this session's state, recorded as the chat
     /// sends them, so a re-attach can replay them (`replay.rs`).
     pub setup: Vec<(String, Value)>,
+}
+
+impl Tab {
+    /// A child session went away: so did every session that hung under it.
+    fn forget_child(&mut self, child: &str) {
+        let mut gone = vec![child.to_string()];
+        while let Some(session) = gone.pop() {
+            self.children.remove(&session);
+            self.parents.remove(&session);
+            gone.extend(self.parents.iter().filter(|(_, p)| **p == session).map(|(c, _)| c.clone()));
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -378,10 +393,12 @@ impl Model {
             match method {
                 "Target.attachedToTarget" => {
                     t.children.insert(child.to_string());
+                    // A session that is not the tab's own announced it: the new one hangs under it.
+                    if let Some(parent) = source["sessionId"].as_str() {
+                        t.parents.insert(child.to_string(), parent.to_string());
+                    }
                 }
-                "Target.detachedFromTarget" => {
-                    t.children.remove(child);
-                }
+                "Target.detachedFromTarget" => t.forget_child(child),
                 _ => {}
             }
         }
@@ -429,6 +446,7 @@ impl Model {
         let t = self.tab_mut(ext, tab)?;
         t.state = TabState::Reattaching;
         t.redetached = false;
+        t.parents.clear();
         let session = t.session_id.clone();
         Some(t.children.drain().map(|c| json!({ "sessionId": session, "method": "Target.detachedFromTarget", "params": { "sessionId": c } })).collect())
     }
@@ -512,6 +530,35 @@ impl Model {
         for t in tabs {
             self.closing.remove(&(ext, *t));
         }
+    }
+
+    /// Settles an attach whose browser calls ran outside the lock: the tab joins the chat in the same
+    /// lock hold that checks it is still the chat's, so a tab that closed in between (its owner entry
+    /// is gone) is never listed as a ghost page. Returns the target id and the attach event for the chat.
+    /// A failure frees the owner entry only while it is still this chat's: a tab that closed and was
+    /// taken by another chat meanwhile is not that other chat's to lose.
+    pub fn settle_attach(&mut self, ext: ExtId, tab: TabId, key: &str, attached: Result<Value, String>, origin: Origin) -> Result<(String, Value), String> {
+        let still_ours = self.owners.get(&(ext, tab)).is_some_and(|o| o == key);
+        let info = match attached {
+            Ok(info) if still_ours && self.chats.contains_key(key) => info,
+            other => {
+                let e = match other {
+                    Ok(_) => if still_ours { "chat closed" } else { "tab closed while attaching" }.to_string(),
+                    Err(e) => e,
+                };
+                if still_ours {
+                    self.owners.remove(&(ext, tab));
+                }
+                return Err(e);
+            }
+        };
+        let target_id = info["targetId"].as_str().unwrap_or_default().to_string();
+        let t = Tab { session_id: self.new_session_id(), target_info: info, chat_opened: origin == Origin::Chat, adopted: origin == Origin::Adopted, ..Default::default() };
+        let event = Self::attached_event(&t);
+        if let Some(chat) = self.chats.get_mut(key) {
+            chat.tabs.insert(tab, t);
+        }
+        Ok((target_id, event))
     }
 
     /// Forgets a tab (closed, or its debugger detached) and returns the chat
@@ -962,5 +1009,51 @@ mod tests {
         m.exts.insert(3, profile_ext("Profile 8"));
         assert!(matches!(route(&mut m, "a", "Browser.getVersion", json!({}), None).0, Route::Reply(_)));
         assert_eq!(m.chats["a"].ext, Some(3));
+    }
+
+    #[test]
+    fn a_failed_attach_frees_only_its_own_owner_entry() {
+        let mut m = model_with_chat("a");
+        m.chats.insert("b".into(), Chat { want: brave(None), ext: Some(1), window_id: Some(11), tabs: HashMap::new(), auto_attach: false, reconnect: None, parked: None });
+        // "a" was attaching tab 5, it closed, and "b" took the same id before the attach call returned.
+        m.owners.insert((1, 5), "b".into());
+        let err = m.settle_attach(1, 5, "a", Ok(json!({ "targetId": "T5" })), Origin::Chat).unwrap_err();
+        assert_eq!(err, "tab closed while attaching");
+        assert_eq!(m.owners.get(&(1, 5)).map(String::as_str), Some("b"), "b's tab is not a's to free");
+        m.owners.insert((1, 6), "a".into());
+        assert_eq!(m.settle_attach(1, 6, "a", Err("attach failed".into()), Origin::Chat).unwrap_err(), "attach failed");
+        assert!(!m.owners.contains_key(&(1, 6)), "its own entry is freed");
+    }
+
+    #[test]
+    fn a_tab_that_closed_while_it_attached_is_never_listed_as_a_ghost() {
+        let mut m = model_with_chat("a");
+        m.owners.insert((1, 5), "a".into());
+        // The extension reported the tab gone (drop_tab) after the attach calls succeeded.
+        assert!(m.drop_tab(1, 5).is_none(), "nothing joined the chat yet");
+        assert!(m.settle_attach(1, 5, "a", Ok(json!({ "targetId": "T5" })), Origin::Chat).is_err());
+        assert!(m.chats["a"].tabs.is_empty(), "no page for a tab that is gone");
+        m.owners.insert((1, 6), "a".into());
+        let (target, event) = m.settle_attach(1, 6, "a", Ok(json!({ "targetId": "T6", "type": "page" })), Origin::Chat).unwrap();
+        assert_eq!(target, "T6");
+        assert_eq!(event["method"], json!("Target.attachedToTarget"));
+        assert!(m.chats["a"].tabs[&6].chat_opened);
+    }
+
+    #[test]
+    fn a_detached_child_session_takes_its_grandchildren_with_it() {
+        let mut m = model_with_chat("a");
+        add_tab(&mut m, "a", 5, "T5");
+        let attach = |m: &mut Model, session: &str, parent: Option<&str>| {
+            let source = parent.map_or_else(|| json!({ "tabId": 5 }), |p| json!({ "tabId": 5, "sessionId": p }));
+            m.route_event(1, &source, "Target.attachedToTarget", &json!({ "sessionId": session }));
+        };
+        attach(&mut m, "iframe", None);
+        attach(&mut m, "worker", Some("iframe"));
+        attach(&mut m, "sibling", None);
+        m.route_event(1, &json!({ "tabId": 5 }), "Target.detachedFromTarget", &json!({ "sessionId": "iframe" }));
+        let tab = &m.chats["a"].tabs[&5];
+        assert_eq!(tab.children, HashSet::from(["sibling".to_string()]), "the worker went with its iframe");
+        assert!(tab.parents.is_empty());
     }
 }

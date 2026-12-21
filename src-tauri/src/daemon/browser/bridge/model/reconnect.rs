@@ -81,6 +81,7 @@ impl Model {
                     tab.state = TabState::Reattaching;
                     tab.redetached = false;
                     let session = tab.session_id.clone();
+                    tab.parents.clear();
                     // The debugger's child sessions are not trusted across the gap; the replayed auto-attach announces the live ones.
                     events.extend(tab.children.drain().map(|c| json!({ "sessionId": session, "method": "Target.detachedFromTarget", "params": { "sessionId": c } })));
                 }

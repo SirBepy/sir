@@ -88,6 +88,7 @@ impl Model {
             // one (or an old script twice) into a fresh Playwright would corrupt it.
             tab.setup.clear();
             tab.children.clear();
+            tab.parents.clear();
             if tab.state == TabState::Live && !waiting {
                 tab.state = TabState::Reattaching;
                 tab.redetached = false;

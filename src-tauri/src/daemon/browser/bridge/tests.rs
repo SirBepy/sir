@@ -312,6 +312,9 @@ async fn two_chats_share_one_browser_each_in_its_own_window() {
     let session73 = attached73["params"]["sessionId"].as_str().unwrap().to_string();
     let superseded = answer(&mut ext, "tabs.remove", json!({})).await;
     assert_eq!(superseded["args"], json!([[72]]), "the chat's one-tab-at-a-time rule still holds");
+    let check = recv(&mut ext).await;
+    assert_eq!((check["call"].as_str(), &check["args"]), (Some("tabs.get"), &json!([72])), "the bridge asks whether the tab really went");
+    send(&mut ext, json!({ "id": check["id"], "error": "No tab with id: 72." })).await;
     assert_eq!(recv(&mut a).await["id"], json!(16));
     send(&mut ext, json!({ "event": "tabs.onRemoved", "args": [72, { "windowId": 7, "isWindowClosing": false }] })).await;
     assert_eq!(recv(&mut a).await["method"], json!("Target.detachedFromTarget"));
@@ -455,8 +458,31 @@ async fn two_chats_share_one_browser_each_in_its_own_window() {
     assert_eq!(answer(&mut ext, "debugger.detach", Value::Null).await["args"], json!([{ "tabId": 55 }]));
     ending.await.unwrap();
     assert!(quiet(&mut ext, 200).await, "no windows.remove and no tabs.remove for a tab Joe opened");
+    // A close the browser answers but the tab survives (a beforeunload prompt keeps it open): the
+    // chat's own close is not the tab's end, so a later debugger detach is re-attached, not a close.
+    let (_, url_g) = b.register("chat-g", &brave(None)).unwrap();
+    let mut chat_g = connect(&url_g, None).await.unwrap();
+    open_in_new_window(&mut ext, &mut chat_g, 1, (11, 110)).await;
+    send(&mut chat_g, json!({ "id": 2, "method": "Target.closeTarget", "params": { "targetId": "T110" } })).await;
+    assert_eq!(answer(&mut ext, "tabs.remove", json!({})).await["args"], json!([[110]]));
+    answer(&mut ext, "tabs.get", json!({ "id": 110 })).await;
+    assert_eq!(recv(&mut chat_g).await, json!({ "id": 2, "result": { "success": true } }));
+    send(&mut ext, json!({ "event": "debugger.onDetach", "args": [{ "tabId": 110 }, "target_closed"] })).await;
+    let probe = recv(&mut ext).await;
+    assert_eq!(probe["call"], json!("tabs.get"), "the surviving tab is checked for a re-attach, not dropped");
+    send(&mut ext, json!({ "id": probe["id"], "error": "No tab with id: 110." })).await;
+    assert_eq!(recv(&mut chat_g).await["method"], json!("Target.detachedFromTarget"));
+    drop(chat_g);
+
     drop(chat_f);
     b.unregister(key_a);
+}
+
+#[test]
+fn a_late_task_for_a_chat_the_bridge_forgot_leaves_no_ops_entry_behind() {
+    let b = get();
+    let _ = b.chat_ops("a-chat-nobody-registered");
+    assert!(!b.lock().chat_ops.contains_key("a-chat-nobody-registered"), "nothing would ever remove it");
 }
 
 /// Waits for `ready`, up to two seconds.

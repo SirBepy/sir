@@ -6,7 +6,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
-use super::model::{Claim, ExtId, Held, Left, Model, Origin, Route, Tab, TabId, TabState};
+use super::model::{Claim, ExtId, Held, Left, Origin, Route, TabId, TabState};
 use super::{Bridge, ChatLink};
 
 /// A chat key is the path credential of its CDP socket, so logs carry only a prefix.
@@ -174,13 +174,8 @@ impl Bridge {
             }
             Route::CloseTab { ext, tab } => {
                 log::info!("browser bridge: chat {} asked to close tab {tab} (Target.closeTarget)", short(&key));
-                self.lock().model.mark_closing(ext, &[tab]);
                 tokio::spawn(async move {
-                    let removed = self.call(ext, "tabs.remove", json!([tab])).await;
-                    if removed.is_err() {
-                        self.lock().model.unmark_closing(ext, &[tab]);
-                    }
-                    let r = removed.map(|_| json!({ "success": true }));
+                    let r = self.close_tabs(ext, &[tab]).await.map(|()| json!({ "success": true }));
                     self.reply(&key, &id, session.as_deref(), r);
                 });
             }
@@ -249,12 +244,34 @@ impl Bridge {
         let stale = self.lock().model.superseded(key, tab);
         if !stale.is_empty() {
             log::info!("browser bridge: chat {} closes superseded tabs {stale:?} after opening tab {tab}", short(key));
-            self.lock().model.mark_closing(ext, &stale);
-            if self.call(ext, "tabs.remove", json!([&stale])).await.is_err() {
-                self.lock().model.unmark_closing(ext, &stale);
-            }
+            let _ = self.close_tabs(ext, &stale).await;
         }
         Ok(target)
+    }
+
+    /// Closes tabs the chat asked to close. The mark that keeps their detach from being re-attached
+    /// stays only while the tabs are really going: a failed close, or a tab still there after the
+    /// browser answered (a beforeunload prompt keeps it open), would otherwise leave the mark on a
+    /// live tab, and a later detach would drop it instead of re-attaching.
+    async fn close_tabs(&self, ext: ExtId, tabs: &[TabId]) -> Result<(), String> {
+        self.lock().model.mark_closing(ext, tabs);
+        let removed = self.call(ext, "tabs.remove", json!([tabs])).await;
+        let survivors = match &removed {
+            Ok(_) => {
+                let mut alive = Vec::new();
+                for tab in tabs {
+                    if self.call(ext, "tabs.get", json!([tab])).await.is_ok() {
+                        alive.push(*tab);
+                    }
+                }
+                alive
+            }
+            Err(_) => tabs.to_vec(),
+        };
+        if !survivors.is_empty() {
+            self.lock().model.unmark_closing(ext, &survivors);
+        }
+        removed.map(|_| ())
     }
 
     /// Attaches the debugger to `tab` for chat `key`; the caller holds the
@@ -282,42 +299,23 @@ impl Bridge {
             Ok::<Value, String>(info["targetInfo"].clone())
         }
         .await;
-        let outcome = {
+        // The tab joins the chat in the same lock hold that checks it is still the chat's (`settle_attach`).
+        let settled = {
             let mut i = self.lock();
-            // A tab that closed while the calls above were in flight lost its
-            // owner entry in `drop_tab`; adopting it now would list a dead page.
-            let still_ours = i.model.owners.get(&(ext, tab)).is_some_and(|o| o == key);
-            match attached {
-                Ok(info) if still_ours && i.model.chats.contains_key(key) => Ok(info),
-                Ok(_) => {
-                    i.model.owners.remove(&(ext, tab));
-                    Err(if still_ours { "chat closed" } else { "tab closed while attaching" }.to_string())
-                }
-                Err(e) => {
-                    i.model.owners.remove(&(ext, tab));
-                    Err(e)
-                }
+            let settled = i.model.settle_attach(ext, tab, key, attached, origin);
+            if let (Ok((_, event)), Some(link)) = (&settled, i.chat_tx.get(key)) {
+                let _ = link.tx.send(event.to_string());
             }
+            settled
         };
-        let info = match outcome {
-            Ok(info) => info,
+        match settled {
+            Ok((target_id, _)) => Ok(target_id),
             Err(e) => {
                 // Best effort: leaves no debugger banner on a tab nobody drives.
                 // Not awaited: the chat's ops lock is held, and a hung browser must not stall it.
                 drop(self.start_call(ext, "debugger.detach", json!([{ "tabId": tab }])));
-                return Err(e);
+                Err(e)
             }
-        };
-        let mut i = self.lock();
-        let target_id = info["targetId"].as_str().unwrap_or_default().to_string();
-        let t = Tab { session_id: i.model.new_session_id(), target_info: info, children: Default::default(), chat_opened: origin == Origin::Chat, adopted: origin == Origin::Adopted, ..Default::default() };
-        let event = Model::attached_event(&t);
-        if let Some(chat) = i.model.chats.get_mut(key) {
-            chat.tabs.insert(tab, t);
         }
-        if let Some(link) = i.chat_tx.get(key) {
-            let _ = link.tx.send(event.to_string());
-        }
-        Ok(target_id)
     }
 }
