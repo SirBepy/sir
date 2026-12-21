@@ -4,8 +4,8 @@
 
 import { api } from "../../shared/api";
 import { isRemote } from "../../shared/transport";
-import { groupOfProject, listCachedRepoGroups, refreshRepoGroups, reposOfGroup } from "../../shared/repo-groups";
-import type { Instance, ProjectConfig } from "../../types/ipc.generated";
+import { groupOfProject, listCachedRepoGroups, refreshRepoGroups, reposOfGroup, setCachedRepoGroups } from "../../shared/repo-groups";
+import type { Instance, ProjectConfig, RepoGroup } from "../../types/ipc.generated";
 import type { GroupGitSpec } from "./group-git";
 import { isPointedMainChat } from "./project-main-chats";
 
@@ -25,7 +25,9 @@ let groupsLoaded: Promise<unknown> | null = null;
 /** Reads the groups into the shared cache once per app run; whoever edits a group
  *  pushes the new list into the cache after that. */
 function ensureRepoGroupsLoaded(): Promise<unknown> {
-  groupsLoaded ??= refreshRepoGroups();
+  groupsLoaded ??= isRemote() ? loadGroupsForPhone() : refreshRepoGroups();
+  // A failed read must not stick: the next chat open asks again.
+  groupsLoaded.catch(() => { groupsLoaded = null; });
   return groupsLoaded;
 }
 
@@ -34,12 +36,18 @@ export function resetGroupGitResolveForTest(): void {
   groupsLoaded = null;
 }
 
+/** The phone's transport has no `list_repo_groups` row, but `get_settings` is open to it and
+ *  carries the same `repo_groups` the daemon holds, so the groups still come from the daemon. */
+async function loadGroupsForPhone(): Promise<void> {
+  const settings = (await api.getSettings()) as { repo_groups?: RepoGroup[] } | null;
+  setCachedRepoGroups(settings?.repo_groups ?? []);
+}
+
 /** The chip's spec for the chat on screen. Null for a chat on a paired machine (its disk is
- *  not this one's), on the phone (its transport has no group read yet), or that is not the
- *  pointed main chat of a group's home repo; the cheap checks come first so a plain chat
- *  reads nothing. */
+ *  not this one's) or that is not the pointed main chat of a group's home repo; the cheap
+ *  checks come first so a plain chat reads nothing. */
 export async function resolveGroupGit(sess: Instance, sessions: readonly Instance[]): Promise<GroupGitSpec | null> {
-  if (isRemote() || sess.machine || !isPointedMainChat(sess, sessions)) return null;
+  if (sess.machine || !isPointedMainChat(sess, sessions)) return null;
   try {
     await ensureRepoGroupsLoaded();
     if (!groupOfProject(listCachedRepoGroups(), sess.project_id)) return null;

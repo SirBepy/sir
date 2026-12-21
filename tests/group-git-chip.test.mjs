@@ -11,7 +11,11 @@ vi.mock("../src/shared/ipc.ts", () => ({
   invoke: vi.fn((cmd, args) => ipcMock.impl(cmd, args)),
 }));
 
+const openInCodeMode = vi.fn();
+vi.mock("../src/shared/chat/code-mode-bridge.ts", () => ({ openInCodeMode: (t) => openInCodeMode(t) }));
+
 const { SessionStatusbar } = await import("../src/views/sessions/session-statusbar.ts");
+const { initialRepoId } = await import("../src/views/sessions/group-git-popover.ts");
 const { gitInfoCache } = await import("../src/views/sessions/session-statusbar-helpers.ts");
 const { groupGitSpecFor } = await import("../src/views/sessions/group-git-resolve.ts");
 const { setCachedRepoGroups } = await import("../src/shared/repo-groups.ts");
@@ -33,11 +37,28 @@ const GIT = {
 };
 const DIRTY = { "C:\\Projects\\zng-app": ["a.ts", "b.ts"], "C:\\Projects\\zng-api": [], "C:\\Projects\\zng-admin": [] };
 
+let historyCalls = [];
+const SHORT = { "C:\\Projects\\zng-app": "app", "C:\\Projects\\zng-api": "api", "C:\\Projects\\zng-admin": "admin" };
+const TS = 1700000000n;
+
 function wire(git = GIT) {
+  historyCalls = [];
   ipcMock.impl = async (cmd, args) => {
     if (cmd === "get_git_info") return git[args.cwd] ?? null;
     if (cmd === "get_git_dirty") return DIRTY[args.cwd] ?? [];
     if (cmd === "session_live_cwd") return args.fallback;
+    if (cmd === "get_commit_history") {
+      historyCalls.push(args);
+      const p = SHORT[args.cwd];
+      return {
+        entries: [
+          { short_sha: `${p}0001`, message: `${p} newest`, pushed: p !== "app", timestamp: TS },
+          { short_sha: `${p}0002`, message: `${p} older`, pushed: true, timestamp: TS - 86400n },
+        ],
+        has_more: false,
+        has_upstream: true,
+      };
+    }
     return null;
   };
 }
@@ -78,25 +99,97 @@ describe("group git chip", () => {
     sb.destroy();
   });
 
-  it("opens a table with a row per repo: Repo, Branch, To push, To pull, Changed", async () => {
+  it("opens with the repos on the left and the commits of the repo to push on the right", async () => {
     const sb = mount(SPEC);
     await settle();
     document.querySelector(".sb-group-git-btn").click();
-    const heads = [...document.querySelectorAll(".gg-tbl th")].map((h) => h.textContent);
-    expect(heads).toEqual(["Repo", "Branch", "To push", "To pull", "Changed"]);
-    const rows = [...document.querySelectorAll(".gg-tbl tbody tr")].map((r) => [...r.children].map((c) => c.textContent.trim()));
-    expect(rows).toEqual([
-      ["zng-app", "develop", "\u21912", "-", "2"],
-      ["zng-api", "main", "\u21911", "\u21931", "-"],
-      ["zng-admin", "main", "-", "-", "-"],
+    await settle();
+    // A row per repo: the name, its counts, the branch under them.
+    const rows = [...document.querySelectorAll(".gg-split .gg-rrow")].map((r) => [
+      r.querySelector(".gg-repo").textContent,
+      r.querySelector(".gg-rn").textContent,
+      r.querySelector(".gg-rbr").textContent.trim(),
     ]);
-    // The three number columns are centered; a repo with nothing to do is muted, not hidden.
-    expect(document.querySelectorAll(".gg-tbl th.n")).toHaveLength(3);
-    expect(document.querySelectorAll(".gg-row.is-clean")).toHaveLength(1);
-    expect(document.querySelector(".gg-row.is-clean .gg-repo").textContent).toBe("zng-admin");
+    expect(rows).toEqual([
+      ["zng-app", "\u21912 \u00b7 2 changed", "develop"],
+      ["zng-api", "\u21911 \u00b7 \u21931", "main"],
+      ["zng-admin", "", "main"],
+    ]);
+    // A repo with nothing to do is muted, not hidden.
+    expect(document.querySelectorAll(".gg-rrow.is-clean")).toHaveLength(1);
+    expect(document.querySelector(".gg-rrow.is-clean .gg-repo").textContent).toBe("zng-admin");
+    // It opens on the first repo with something to push, and its commits fill the right side.
+    expect(document.querySelector(".gg-rrow.is-on .gg-repo").textContent).toBe("zng-app");
+    expect(document.querySelector(".gg-main .cp-header").textContent).toContain("Commits \u2014 zng-app");
+    expect(document.querySelector(".gg-main .cp-header .gg-hsub").textContent).toBe("\u21912 \u00b7 2 changed");
+    const commits = [...document.querySelectorAll(".gg-main .cp-row")].map((r) => [r.dataset.sha, r.classList.contains("unpushed")]);
+    expect(commits).toEqual([["app0001", true], ["app0002", false]]);
     // A second click closes it.
     document.querySelector(".sb-group-git-btn").click();
     expect(document.querySelector(".gg-popover")).toBeNull();
+    sb.destroy();
+  });
+
+  it("clicking another repo shows that repo's commits and keeps the others' counts", async () => {
+    const sb = mount(SPEC);
+    await settle();
+    document.querySelector(".sb-group-git-btn").click();
+    await settle();
+    document.querySelector('.gg-rrow[data-repo="p3"]').click();
+    await settle();
+    expect(document.querySelector(".gg-rrow.is-on .gg-repo").textContent).toBe("zng-admin");
+    expect(document.querySelector(".gg-main .cp-header").textContent).toContain("Commits \u2014 zng-admin");
+    expect([...document.querySelectorAll(".gg-main .cp-row")].map((r) => r.dataset.sha)).toEqual(["admin0001", "admin0002"]);
+    // The commit list asked the daemon for that repo's folder, nothing grouped on the client.
+    expect(historyCalls.map((c) => c.cwd)).toEqual([REPOS[0].path, REPOS[2].path]);
+    expect(document.querySelector('.gg-rrow[data-repo="p1"] .gg-rn').textContent).toBe("\u21912 \u00b7 2 changed");
+    sb.destroy();
+  });
+
+  it("a commit row of the group popover opens nothing, only its copy buttons act", async () => {
+    const sb = mount(SPEC);
+    await settle();
+    document.querySelector(".sb-group-git-btn").click();
+    await settle();
+    const row = document.querySelector(".gg-main .cp-row");
+    expect(row.classList.contains("is-static")).toBe(true);
+    expect(row.getAttribute("role")).toBeNull();
+    row.click();
+    expect(openInCodeMode).not.toHaveBeenCalled();
+    expect(document.querySelector(".gg-popover")).not.toBeNull();
+    sb.destroy();
+  });
+
+  it("opens on the first repo with changes when nothing is to push, else the first repo", async () => {
+    const quiet = (extra) => Object.fromEntries(Object.entries(GIT).map(([k, v]) => [k, { ...v, ahead: 0, behind: 0, ...(extra[k] ?? {}) }]));
+    expect(initialRepoId([{ id: "a", info: { ahead: 0, behind: 0 }, dirty: 0 }, { id: "b", info: { ahead: 0, behind: 2 }, dirty: 0 }])).toBe("b");
+    expect(initialRepoId([{ id: "a", info: { ahead: 0, behind: 0 }, dirty: 0 }, { id: "b", info: { ahead: 0, behind: 0 }, dirty: 0 }])).toBe("a");
+    expect(initialRepoId([{ id: "a", info: { ahead: 0, behind: 0 }, dirty: 1 }, { id: "b", info: { ahead: 3, behind: 0 }, dirty: 0 }])).toBe("b");
+    expect(initialRepoId([])).toBeNull();
+    wire(quiet({}));
+    const sb = mount(SPEC);
+    await settle();
+    document.querySelector(".sb-group-git-btn").click();
+    await settle();
+    // zng-app has two uncommitted files, so it is the first with changes.
+    expect(document.querySelector(".gg-rrow.is-on .gg-repo").textContent).toBe("zng-app");
+    sb.destroy();
+  });
+
+  it("a refresh while open patches the counts and keeps the picked repo and its list", async () => {
+    const sb = mount(SPEC);
+    await settle();
+    document.querySelector(".sb-group-git-btn").click();
+    await settle();
+    document.querySelector('.gg-rrow[data-repo="p2"]').click();
+    await settle();
+    const list = document.querySelector(".gg-main .cp-list");
+    expect(list).not.toBeNull();
+    sb.refreshGit();
+    await settle();
+    expect(document.querySelector(".gg-main .cp-list")).toBe(list);
+    expect(document.querySelector(".gg-rrow.is-on .gg-repo").textContent).toBe("zng-api");
+    expect(historyCalls.map((c) => c.cwd)).toEqual([REPOS[0].path, REPOS[1].path]);
     sb.destroy();
   });
 

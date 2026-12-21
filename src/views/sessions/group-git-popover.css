@@ -1,46 +1,65 @@
-/* The group git chip's table popover (group-git-popover.ts). The popover is only as
-   wide as its table and has no padding of its own: the cells carry the spacing.
-   One mono face at one size for repo, branch and numbers; the column heads are the
-   same face, smaller and muted. The three number columns are centered. */
+/* The group git chip's popover (group-git-popover.ts): the group's repos down the left,
+   the picked repo's commits on the right, 720px wide on a desktop. On a phone the shell
+   spans the screen and the two stack (repos above, commits below). One mono face; the
+   commit rows are the single-repo popover's own (commits-popover.css) with a smaller
+   subject, so the list and the repo column read as one window. */
 .gg-popover {
   font-family: var(--font-mono);
   font-size: 0.72rem;
   width: max-content;
 }
 
-.gg-tbl { border-collapse: collapse; width: 100%; }
+.gg-split {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  width: 720px;
+  max-width: calc(100vw - 16px);
+}
 
-.gg-tbl th {
+.gg-repos {
+  border-right: 1px solid var(--color-border);
+  padding-bottom: 6px;
+}
+
+.gg-rtitle {
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--color-text-muted);
-  text-align: left;
-  padding: 6px 10px 5px;
+  padding: 8px 12px 6px;
   border-bottom: 1px solid var(--color-border);
-  white-space: nowrap;
 }
 
-.gg-tbl td {
-  font-weight: 400;
-  padding: 5px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
-  white-space: nowrap;
+.gg-rrow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
 }
+.gg-rrow:hover { background: var(--color-surface-alt); }
+.gg-rrow:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.gg-rrow.is-on { background: var(--color-surface-alt); border-left-color: var(--color-primary); }
+/* Nothing to push, pull or commit: still listed, but quiet. The picked one stays plain. */
+.gg-rrow.is-clean:not(.is-on) { opacity: 0.55; }
 
-.gg-tbl tbody tr:last-child td { border-bottom: none; }
-.gg-tbl tbody tr:hover td { background: var(--color-surface-alt); }
-.gg-tbl .n { text-align: center; font-variant-numeric: tabular-nums; }
+.gg-rtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gg-rn, .gg-rbr { font-size: 0.66rem; color: var(--color-text-muted); white-space: nowrap; }
+.gg-rbr i { margin-right: 4px; }
 
-.gg-br { color: var(--color-text-muted); }
-.gg-br i { margin-right: 4px; }
 .gg-nil { color: var(--color-text-muted); opacity: 0.5; }
 .gg-up { color: #4ade80; }
 .gg-down { color: var(--color-warning); }
-
-/* Nothing to push, pull or commit: still listed, but quiet. */
-.gg-row.is-clean td { opacity: 0.55; }
 
 .gg-repo {
   display: inline-flex;
@@ -65,3 +84,30 @@
   border-radius: 2px;
   background: var(--gg-h, #888);
 }
+
+.gg-main { min-width: 0; }
+/* Joe's note: the subject reads smaller here, level with the repo column. */
+.gg-split .cp-list { max-height: 420px; }
+.gg-split .cp-msg { font-size: 0.7rem; }
+.gg-split :is(.cp-sha, .cp-age, .cp-abs) { font-size: 0.66rem; }
+/* A row that opens nothing is not a button: no pointer, no hover wash. */
+.gg-split .cp-row.is-static { cursor: default; }
+.gg-split .cp-row.is-static:not(.unpushed):hover { background: transparent; }
+.gg-head .gg-hsub { margin-left: auto; font-weight: 400; text-transform: none; letter-spacing: 0.02em; }
+.gg-head { text-transform: none; letter-spacing: 0.02em; }
+
+/* Picking a repo, or the first page landing, brings its commits in rather than snapping. */
+.gg-main > * { animation: gg-in var(--motion-fast) var(--motion-ease); }
+@keyframes gg-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .gg-main > * { animation: none; }
+  .gg-rrow { transition: none; }
+}
+
+/* Phone: repos stacked over the commits, a repo on one line. */
+.gg-split.sb-popover--full { grid-template-columns: 1fr; }
+.gg-split.sb-popover--full .gg-repos { border-right: none; border-bottom: 1px solid var(--color-border); }
+.gg-split.sb-popover--full .gg-rrow { flex-direction: row; align-items: center; justify-content: space-between; padding: 7px 12px; }
+.gg-split.sb-popover--full .gg-rtop { flex: 1; }
+.gg-split.sb-popover--full .gg-rbr { order: 3; min-width: 74px; text-align: right; }
+.gg-split.sb-popover--full .cp-list { max-height: 34vh; }
