@@ -13,6 +13,7 @@
 mod args;
 pub(crate) mod endpoint_trim;
 mod gc;
+pub(crate) mod harness_prompts;
 mod hook_settings;
 mod mcp_config;
 #[cfg(test)]

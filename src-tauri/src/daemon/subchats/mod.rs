@@ -12,6 +12,7 @@ pub mod spawn;
 pub use brief::{first_message, HomeRef, StartedBy, SubchatArgs, SubchatBrief, WorktreeInfo, QUESTION_MAX};
 
 use crate::accounts::Account;
+use crate::daemon::claude_config::harness_prompts::{HARNESS_MAIN_PROMPT, HARNESS_SUB_PROMPT};
 use crate::daemon::claude_config::{append_system_prompt, SUBCHATS_MAIN_PROMPT, SUBCHAT_GATE_PROMPT, SUBCHAT_SUB_PROMPT};
 use crate::daemon::rpc::RpcError;
 use crate::daemon::state::DaemonState;
@@ -536,6 +537,35 @@ impl RoleLaunch {
             }
         }
     }
+
+    /// [`Self::append_prompts`] for a chat on a Harness (Google) account: the harness
+    /// versions of the main and sub rules, which name no Claude-only tool. Read from
+    /// the same registry row and chat-config, so a resumed or continued sub keeps its sub
+    /// prompt however it is relaunched. A gate sub gets nothing: the gate stays on Claude
+    /// and a Harness spawn refuses it before this runs.
+    pub fn append_harness_prompts(&self, args: &mut [String]) {
+        if self.gate {
+            return;
+        }
+        if self.main_prompt && self.sub_parent.is_none() && !args.iter().any(|a| a.contains(HARNESS_MAIN_PROMPT)) {
+            append_system_prompt(args, HARNESS_MAIN_PROMPT);
+        }
+        if let Some(label) = &self.parent_label {
+            if !args.iter().any(|a| a.contains(HARNESS_SUB_PROMPT)) {
+                append_system_prompt(args, &harness_sub_prompt(label));
+            }
+        }
+        if let Some(note) = &self.worktree_note {
+            if !args.iter().any(|a| a.contains(note.as_str())) {
+                append_system_prompt(args, note);
+            }
+        }
+    }
+}
+
+/// [`sub_prompt`] for a Harness account's sub.
+pub fn harness_sub_prompt(parent_label: &str) -> String {
+    format!("{HARNESS_SUB_PROMPT} Your main chat is \"{parent_label}\".")
 }
 
 /// `explicit_parent` is the first spawn's parent, whose row does not exist yet
@@ -1033,6 +1063,79 @@ mod tests {
         plain.append_prompts(&mut plain_args);
         assert!(!plain.is_sub());
         assert_eq!(plain_args[1], "base", "mode off launches as today");
+    }
+
+    /// A Google chat gets the harness versions of the role prompts, never the Claude
+    /// ones, and a resumed or continued sub (no explicit parent, only the registry row)
+    /// keeps its sub prompt and its worktree note.
+    #[test]
+    fn a_harness_launch_gets_the_harness_role_prompts_and_a_resumed_sub_keeps_its_own() {
+        let _data = TempDataDir::new();
+        let st = state();
+        chat(&st, "h-main", None, "opus", "high");
+        st.registry.set_name("h-main", "CV redesign".into());
+        crate::sessions::chat_config::set_subchats_on("h-main", true);
+        chat(&st, "h-sub", None, "sonnet", "high");
+        st.registry.set_subchat_of("h-sub", Some("h-main".into()));
+        store_sub_brief("h-sub", "h-main");
+        let mut brief = crate::sessions::chat_config::get("h-sub").unwrap().subchat.unwrap();
+        brief.worktree_at = Some(WorktreeInfo {
+            cwd: "C:/repo-wt/sub".into(),
+            path: "C:/repo-wt/sub".into(),
+            branch: "cc-sub-h1".into(),
+            target: "master".into(),
+            repo: "C:/repo".into(),
+            base: None,
+        });
+        crate::sessions::chat_config::set_subchat("h-sub", Some(brief));
+        chat(&st, "h-plain", None, "sonnet", "high");
+
+        let prompt_of = |id: &str, explicit: Option<&str>| {
+            let mut args = vec!["--append-system-prompt".to_string(), "base".to_string()];
+            let role = role_launch(&st, id, explicit);
+            role.append_harness_prompts(&mut args);
+            // A respawn builds the argv again; nothing may double.
+            role.append_harness_prompts(&mut args);
+            args[1].clone()
+        };
+
+        // Resume or continue: no explicit parent, the row is the source.
+        let sub = prompt_of("h-sub", None);
+        assert!(sub.starts_with("base") && sub.contains(HARNESS_SUB_PROMPT), "{sub}");
+        assert!(sub.contains("Your main chat is \"CV redesign\"."), "{sub}");
+        assert!(sub.contains("\"cc-sub-h1\""), "the worktree note rides along");
+        assert_eq!(sub.matches(HARNESS_SUB_PROMPT).count(), 1);
+        assert_eq!(sub.matches("You are working in a git worktree").count(), 1);
+        assert!(!sub.contains(SUBCHAT_SUB_PROMPT) && !sub.contains(SUBCHATS_MAIN_PROMPT), "no Claude role text");
+        // The first launch names its parent explicitly: the same prompt.
+        assert_eq!(prompt_of("h-sub", Some("h-main")), sub);
+
+        let main = prompt_of("h-main", None);
+        assert!(main.contains(HARNESS_MAIN_PROMPT) && !main.contains(HARNESS_SUB_PROMPT), "{main}");
+        assert!(!main.contains(SUBCHATS_MAIN_PROMPT) && !main.contains(SUBCHAT_SUB_PROMPT));
+        assert_eq!(prompt_of("h-plain", None), "base", "a plain chat gets no role text");
+
+        // The Claude path of the very same rows is unchanged: it never names the harness text.
+        let mut claude = vec!["--append-system-prompt".to_string(), "base".to_string()];
+        role_launch(&st, "h-sub", None).append_prompts(&mut claude);
+        assert!(claude[1].contains(SUBCHAT_SUB_PROMPT) && !claude[1].contains(HARNESS_SUB_PROMPT));
+        let mut claude_main = vec!["--append-system-prompt".to_string(), "base".to_string()];
+        role_launch(&st, "h-main", None).append_prompts(&mut claude_main);
+        assert!(claude_main[1].contains(SUBCHATS_MAIN_PROMPT) && !claude_main[1].contains(HARNESS_MAIN_PROMPT));
+    }
+
+    /// The gate stays on Claude, so a launch that is somehow a gate adds no harness text.
+    #[test]
+    fn a_gate_sub_gets_no_harness_prompt() {
+        let _data = TempDataDir::new();
+        let st = state();
+        chat(&st, "hg-main", None, "opus", "high");
+        chat(&st, "hg-sub", None, "sonnet", "high");
+        st.registry.set_subchat_of("hg-sub", Some("hg-main".into()));
+        crate::sessions::chat_config::set_subchat("hg-sub", Some(brief::gate_brief(Some("push it"), "hg-main").unwrap()));
+        let mut args = vec!["--append-system-prompt".to_string(), "base".to_string()];
+        role_launch(&st, "hg-sub", None).append_harness_prompts(&mut args);
+        assert_eq!(args[1], "base");
     }
 
     /// The menu flip (and the `start_session` rollback) end in `publish_mode_changed`,

@@ -241,6 +241,24 @@ fn the_shim_argv_starts_with_the_hidden_mode_and_carries_the_chats_flags() {
     assert_eq!(parsed.mcp_config.as_deref(), Some(Path::new("C:/mcp/turn.json")));
 }
 
+/// A Google chat's argv carries the harness base prompt, which names no Claude-only tool;
+/// the Claude argv of the same builder keeps the Claude one.
+#[test]
+fn the_shim_argv_carries_the_harness_base_prompt_and_the_claude_argv_does_not() {
+    use crate::daemon::claude_config::harness_prompts::HARNESS_TURN_STATUS_PROMPT;
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let st = test_state();
+    let role = crate::daemon::subchats::role_launch(&st, "plain-h", None);
+    let build = || crate::daemon::claude_config::endpoint_trim::chat_args(None, "plain-h", "m", "low", false, false, false);
+    let value = |a: &[String]| a[a.iter().position(|x| x == "--append-system-prompt").unwrap() + 1].clone();
+    let claude = build();
+    assert!(value(&claude).contains("the CLI re-prompts a turn"), "the Claude argv keeps the Claude base prompt");
+    let mut harness = build();
+    super::spawn_harness::apply_harness_prompts(&mut harness, &role);
+    assert_eq!(value(&harness), HARNESS_TURN_STATUS_PROMPT, "a plain Google chat adds no role text");
+    assert_ne!(value(&harness), value(&claude));
+}
+
 #[test]
 fn the_transcript_path_is_where_the_shim_writes_it() {
     let p = transcript_path(Path::new("C:/cfg"), Path::new("C:/proj/x"), "sid");

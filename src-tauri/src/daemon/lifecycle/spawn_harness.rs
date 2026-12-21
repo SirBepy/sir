@@ -15,7 +15,7 @@ use std::sync::Arc;
 use tokio::process::Command;
 
 use crate::accounts::Account;
-use crate::daemon::claude_config::{endpoint_trim, write_mcp_config};
+use crate::daemon::claude_config::{endpoint_trim, harness_prompts, write_mcp_config};
 use crate::daemon::pump::run_stdout_pump;
 use crate::daemon::session::Session;
 use crate::daemon::state::DaemonState;
@@ -36,6 +36,15 @@ pub(super) fn shim_argv(claude_style: Vec<String>, mcp_config: &Path) -> Vec<Str
     argv.push("--mcp-config".to_string());
     argv.push(mcp_config.to_string_lossy().into_owned());
     argv
+}
+
+/// The Claude texts name tools a Gemini model lacks (a tool loader, a sub-agent tool, a
+/// commit skill), so the base prompt and the role rules in the argv are the harness
+/// versions. A sub or main role is refused by the caller today, so only the base prompt
+/// differs until G6a lifts that refusal.
+pub(super) fn apply_harness_prompts(claude_style: &mut [String], role: &crate::daemon::subchats::RoleLaunch) {
+    harness_prompts::use_harness_base_prompt(claude_style);
+    role.append_harness_prompts(claude_style);
 }
 
 /// The command that runs the shim with `argv` (from [`shim_argv`]).
@@ -97,7 +106,7 @@ pub(super) async fn spawn_harness(
     // shim raises the permission cards itself and a Gemini model must not be able to.
     let mcp_config_path = write_mcp_config(&turn_id, &session_id, false, false, false, false, true, Default::default())
         .ok_or_else(|| LifecycleError::ProviderRefused("could not write the chat's MCP config".to_string()))?;
-    let claude_style = endpoint_trim::chat_args(
+    let mut claude_style = endpoint_trim::chat_args(
         params.resume_id.as_deref(),
         &session_id,
         &params.model,
@@ -106,6 +115,7 @@ pub(super) async fn spawn_harness(
         false,
         false,
     );
+    apply_harness_prompts(&mut claude_style, &role);
     let mut cmd = match shim_command(&shim_argv(claude_style, &mcp_config_path)) {
         Ok(cmd) => cmd,
         Err(e) => {
