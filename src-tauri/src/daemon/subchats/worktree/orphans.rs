@@ -1,0 +1,164 @@
+//! Closed subs that sit on disk with no registry row: the hourly sweep walks registry rows,
+//! so a holder whose row is gone (or whose tree's `.git` link points at a gitdir that no
+//! longer exists, as every tree made under a repo folder's old name does) was never
+//! retried. 261 `closed` marks were on disk on 2026-12-20 while the log named about 3 stays
+//! per pass (pc-2013).
+//!
+//! Such a tree is judged against its own branch `sub/<id>`, never through `git -C <tree>`:
+//! with a broken link that silently reads the main repo instead. A throwaway index loaded
+//! from the branch says whether the tree differs from it, so a tracked edit, a file git
+//! does not ignore, a git-ignored file that is not regenerable or a submodule keeps the
+//! tree. Everything else is a copy of what the branch holds, and the whole holder goes with
+//! its junctions unlinked first. The branch itself is never touched.
+
+use super::*;
+
+/// The throwaway index's name, inside the holder and deleted with it.
+const SCRATCH_INDEX: &str = "cc-orphan-index";
+
+/// What happened to one holder, for the log.
+#[derive(Debug, PartialEq)]
+pub(in crate::daemon::subchats) enum Orphan {
+    Removed,
+    Kept(String),
+}
+
+/// Removes every closed, idle holder under each of `roots` that no registry row names.
+/// Only folders directly under a `.claude/worktrees` root are ever deleted.
+pub(in crate::daemon::subchats) fn sweep_orphans(state: &DaemonState, roots: &[PathBuf], now: std::time::SystemTime) {
+    let rows = state.registry.list();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else { continue };
+        for entry in entries.flatten() {
+            let holder = entry.path();
+            let Some(name) = holder.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
+            if !name.starts_with("sub-") || !holder.join(CLOSED_MARK).is_file() {
+                continue;
+            }
+            let aged = std::fs::metadata(holder.join(CLOSED_MARK))
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age >= TARGET_IDLE));
+            if !aged || named_by_a_row(&rows, &holder, &name) {
+                continue;
+            }
+            match remove_orphan(root, &holder) {
+                Orphan::Removed => log::info!("subchats: removed the closed worktree folder {} that no sub row names", holder.display()),
+                Orphan::Kept(why) => log::warn!("subchats: closed worktree folder {} stays: {why}", holder.display()),
+            }
+        }
+    }
+}
+
+/// Whether any chat row names `holder` (`sub-<id>`), by its id or by a folder inside it,
+/// or the daemon still holds or merges one: then the registry path owns it.
+fn named_by_a_row(rows: &[crate::types::Instance], holder: &Path, name: &str) -> bool {
+    let inside = format!("{}/", path_key(&holder.to_string_lossy()));
+    rows.iter().any(|i| {
+        format!("sub-{}", short_id(&i.session_id)) == name
+            || format!("{}/", path_key(&i.cwd.to_string_lossy())).starts_with(&inside)
+            || super::super::held::is_held(&i.session_id)
+            || super::super::pending_merges::contains(&i.session_id)
+    })
+}
+
+/// Removes `holder` when its tree holds nothing its branch lacks.
+pub(in crate::daemon::subchats) fn remove_orphan(root: &Path, holder: &Path) -> Orphan {
+    // The one guard on what may be deleted: a plain folder straight under the root.
+    let direct = holder.parent().is_some_and(|p| path_key(&p.to_string_lossy()) == path_key(&root.to_string_lossy()));
+    let plain = std::fs::symlink_metadata(holder).is_ok_and(|m| m.is_dir() && !is_link(&m));
+    if !direct || !plain || !path_key(&root.to_string_lossy()).ends_with(WORKTREES_DIR) {
+        return Orphan::Kept("it is not a plain folder under a worktrees folder".into());
+    }
+    let Some(repo) = root.parent().and_then(Path::parent).filter(|r| r.join(".git").exists()) else {
+        return Orphan::Kept("no repository sits above its worktrees folder".into());
+    };
+    let tree = holder.join(TREE_DIR);
+    let id = holder.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("sub-")).unwrap_or_default();
+    let lock = repo_lock(repo);
+    let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
+    if holder.join(".git").exists() {
+        return Orphan::Kept("it is a tree of the old layout, not a holder".into());
+    }
+    if std::fs::symlink_metadata(&tree).is_ok() {
+        if let Err(why) = tree_loses_nothing(repo, holder, &tree, &format!("sub/{id}")) {
+            return Orphan::Kept(why);
+        }
+    }
+    if let Err(why) = unlink_reparse_points(holder) {
+        return Orphan::Kept(format!("{why}, so the folder was not removed"));
+    }
+    if let Err(e) = std::fs::remove_dir_all(holder) {
+        return Orphan::Kept(format!("the folder could not be deleted: {e}"));
+    }
+    // Forgets the worktree git still lists when its link was fine; the branch stays.
+    let _ = run(repo, &["worktree", "prune"]);
+    Orphan::Removed
+}
+
+/// `Err(why)` unless removing `tree` loses nothing its branch `branch` does not hold.
+fn tree_loses_nothing(repo: &Path, holder: &Path, tree: &Path, branch: &str) -> Result<(), String> {
+    if !branch_exists(repo, branch) {
+        return Err(format!("branch {branch} is gone, so there is nothing to compare its tree with"));
+    }
+    let branch_ref = branch_ref(branch);
+    // A tree git still lists has a HEAD of its own: commits made on a detached HEAD are on no branch.
+    if is_registered(repo, &tree.to_string_lossy()) {
+        let head = run(tree, &["rev-parse", "HEAD"]);
+        if !head.ok || !is_ancestor(repo, head.out.trim(), &branch_ref) {
+            return Err(format!("its HEAD holds commits branch {branch} does not"));
+        }
+    }
+    let index = holder.join(SCRATCH_INDEX);
+    let git = |args: &[&str]| scratch_git(repo, tree, &index, args);
+    let loaded = git(&["read-tree", &branch_ref]);
+    if !loaded.ok {
+        return Err(format!("branch {branch} could not be read: {}", short(&loaded.err, 200)));
+    }
+    if git(&["ls-files", "-s"]).out.lines().any(|l| l.starts_with("160000")) {
+        return Err("it has a submodule, whose work is checked only by the normal removal".into());
+    }
+    let changed = git(&["-c", "core.quotepath=false", "diff", "--name-only"]);
+    if !changed.ok {
+        return Err(format!("it could not be compared with branch {branch}: {}", short(&changed.err, 200)));
+    }
+    if !changed.out.trim().is_empty() {
+        return Err(format!("it differs from branch {branch}: {}", listed(&changed.out)));
+    }
+    let loose = git(&["-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard"]);
+    if !loose.ok || !loose.out.trim().is_empty() {
+        return Err(format!("it has files git does not ignore: {}", if loose.ok { listed(&loose.out) } else { short(&loose.err, 200) }));
+    }
+    let ignored = git(&["-c", "core.quotepath=false", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory"]);
+    if !ignored.ok {
+        return Err(format!("its ignored files could not be listed: {}", short(&ignored.err, 200)));
+    }
+    let own = worktree_safety::own_ignored(tree, ignored.out.lines().map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect());
+    if !own.is_empty() {
+        return Err(format!("it has git-ignored files of its own: {}", own.iter().take(6).cloned().collect::<Vec<_>>().join(", ")));
+    }
+    Ok(())
+}
+
+fn listed(out: &str) -> String {
+    out.lines().take(6).collect::<Vec<_>>().join(", ")
+}
+
+/// git against `tree` as the work tree of `repo`'s git dir, with the index in `index`:
+/// the tree's own `.git` link, which may be broken, is never read.
+fn scratch_git(repo: &Path, tree: &Path, index: &Path, args: &[&str]) -> Out {
+    let mut cmd = std::process::Command::new("git");
+    // git rejects the verbatim prefix (backslash backslash question mark backslash) a
+    // canonicalized Windows path carries in these options.
+    let plain = |p: &Path| PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"));
+    cmd.arg("--git-dir").arg(plain(&repo.join(".git"))).arg("--work-tree").arg(plain(tree)).args(args);
+    cmd.env("GIT_INDEX_FILE", plain(index)).env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0");
+    crate::util::process::hide_console(&mut cmd);
+    match cmd.output() {
+        Ok(o) => Out {
+            ok: o.status.success(),
+            out: String::from_utf8_lossy(&o.stdout).trim_end_matches(['\n', '\r']).to_string(),
+            err: String::from_utf8_lossy(&o.stderr).trim().to_string(),
+        },
+        Err(e) => Out { ok: false, out: String::new(), err: format!("could not run git: {e}") },
+    }
+}

@@ -2,9 +2,10 @@
 //! (the update step lives in `worktree/update.rs`, the removal in `worktree/removal.rs`).
 //!
 //! - Ignored files: `git status` omits them and `git worktree remove` deletes
-//!   them, so a sub's output under a git-ignored path (`.for_bepy/screenshots`,
+//!   them, so a sub's output under a git-ignored path (`docs/notes/`,
 //!   `.claude/todos/*`) would go silently. [`ignored_work`] lists what is the
-//!   sub's and not build output or what the setup generated, and a removal that
+//!   sub's and not build output, [`REGENERABLE`] folders or `*.log` files, or what the
+//!   setup generated, and a removal that
 //!   finds any keeps the tree (the age sweep retries it until they are gone).
 //! - A detached `HEAD`: commits made there belong to no branch, so removing the
 //!   tree makes them unreachable ([`detached_risk`]).
@@ -53,6 +54,16 @@ const BUILD_OUTPUT: [&str; 15] = [
     ".cache",
 ];
 
+/// Git-ignored folders a sub's own tools refill, so a closed sub's tree never stays for
+/// them: screenshots and logs (`.for_bepy`), test runner output, Dart's analysis cache
+/// and the voice build's downloaded libraries. Matched on any path component. They kept
+/// closed trees on disk for days (daemon.log, last 400 sweep lines of 2026-12-20: 49
+/// stays for `.for_bepy/screenshots` and `test-results`, 22 for `.for_bepy` and
+/// `src-tauri/transcribe-libs`, 21 for `.dart_tool`), 187 GB under one repo's
+/// worktrees, so Joe chose to delete them with the tree (2026-12-20, pc-2013). This
+/// replaces the 2026-11-20 rule (pc-1788) that kept `.for_bepy` as work worth keeping.
+const REGENERABLE: [&str; 4] = [".for_bepy", "test-results", ".dart_tool", "transcribe-libs"];
+
 /// Inside the worktree's git dir, like the setup marker: what the ignored paths
 /// were when the setup finished. Removed with the worktree.
 const SETUP_IGNORED: &str = "cc-setup-ignored";
@@ -84,6 +95,10 @@ fn ignored_paths(wt: &Path) -> Result<Vec<String>, String> {
 fn is_build_output(wt: &Path, path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     let last = parts.len().saturating_sub(1);
+    // `*.log` is a file (a folder named `x.log` holds files that are judged by their own names).
+    if parts.iter().any(|p| REGENERABLE.contains(p)) || (parts.last().is_some_and(|f| f.ends_with(".log")) && !path.ends_with('/')) {
+        return true;
+    }
     // Narrow on purpose: a sub's own ignored file may sit under any other `gen`
     // folder or have `target-` in a file name, and must keep the tree.
     let owns_a_build = |i: usize| {
@@ -180,9 +195,15 @@ pub(super) fn ignored_work(wt: &Path) -> Vec<String> {
         Ok(p) => p,
         Err(why) => return vec![format!("(git could not list the ignored files: {why})")],
     };
+    own_ignored(wt, paths).into_iter().filter(|p| !known.contains(p)).collect()
+}
+
+/// The paths among `paths` (ignored, relative to `wt`) that are not build output and not
+/// a link into another folder: what a removal would delete that nothing regenerates.
+pub(super) fn own_ignored(wt: &Path, paths: Vec<String>) -> Vec<String> {
     paths
         .into_iter()
-        .filter(|p| !is_build_output(wt, p) && !known.contains(p))
+        .filter(|p| !is_build_output(wt, p))
         .filter(|p| !std::fs::symlink_metadata(wt.join(p.trim_end_matches('/'))).is_ok_and(|m| is_link(&m)))
         .collect()
 }

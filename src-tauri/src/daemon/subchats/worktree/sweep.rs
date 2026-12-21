@@ -7,7 +7,7 @@ use super::*;
 /// only: the sub's end already logged why it stayed, and `auto_close::tick` runs this
 /// again every hour, so a kept tree is retried until it is merged and clean.
 ///
-/// The same pass then frees the build folders of finished subs that sit idle
+/// The same pass then removes closed folders no row names (`sweep_orphans`), and frees the build folders of finished subs that sit idle
 /// (`sweep_targets`), on the same thread and after the removals, so the two never
 /// work on one folder at once. A sweep that starts while another of the same daemon
 /// still runs (the boot one is slow on a big tree, and the first hourly tick can land
@@ -72,6 +72,7 @@ pub(super) fn sweep_ended_at(state: &Arc<DaemonState>, now: std::time::SystemTim
                 Removal::Kept(why) | Removal::BuildLeft(why) => log::warn!("subchats: worktree of ended sub {id} at {} stays: {why}", info.path),
             }
         }
+        sweep_orphans(&state, &roots, now);
         sweep_targets(&state, &roots, now);
     };
     #[cfg(test)]

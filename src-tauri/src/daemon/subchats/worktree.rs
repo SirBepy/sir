@@ -24,8 +24,18 @@
 //!    A refusal draws a `blocker` card naming the cause and loses nothing.
 //! 5. End: [`on_ended`] removes the worktree, its branch and its build folder when
 //!    the commits are merged and nothing is uncommitted, and keeps it (with a
-//!    card) otherwise. [`restore`] retries that at boot for subs that ended while
-//!    the daemon was down or whose removal failed.
+//!    card) otherwise. Git-ignored files that a tool refills (`.for_bepy`,
+//!    `test-results`, `.dart_tool`, `transcribe-libs`, `*.log`, build output) never
+//!    keep a tree; a tracked edit, a file git does not ignore or any other ignored
+//!    file does. [`restore`] retries that at boot for subs that ended while the
+//!    daemon was down or whose removal failed, and the hourly [`sweep_ended`] does
+//!    again.
+//! 6. Left on disk: the same sweep also walks `<repo>/.claude/worktrees` itself
+//!    ([`sweep_orphans`], `worktree/orphans.rs`). A `sub-<id>` folder with a `closed`
+//!    mark older than the idle time that no registry row names is removed, junctions
+//!    unlinked first, when its tree equals its own branch `sub/<id>` (judged by a
+//!    throwaway index, so a broken `.git` link does not matter) and holds no file git
+//!    does not ignore. The branch stays.
 //!
 //! The main checkout belongs to Joe and to other chats. The merge never stashes,
 //! resets or checks out there: it asks git for `merge --ff-only`, after naming
@@ -48,6 +58,7 @@ mod setup;
 mod update;
 mod land;
 mod sweep;
+mod orphans;
 mod launch;
 mod leave;
 pub use create::*;
@@ -55,6 +66,7 @@ pub use setup::*;
 pub(crate) use update::*;
 pub use land::*;
 pub(super) use sweep::*;
+pub(super) use orphans::*;
 pub use launch::*;
 pub use leave::*;
 

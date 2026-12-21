@@ -1834,13 +1834,12 @@
         assert_eq!(land(&id, &info), Landing::Nothing);
         assert!(uncommitted_in(&wt).is_empty(), "precondition: git status calls the tree clean");
         let listed = worktree_safety::ignored_work(&wt).join(" ");
-        assert!(listed.contains(".for_bepy") && listed.contains("note.md") && !listed.contains("node_modules"), "{listed}");
+        assert!(listed.contains("note.md") && !listed.contains(".for_bepy") && !listed.contains("node_modules"), "{listed}");
         let Removal::Kept(why) = remove_if_safe(&info) else { panic!("the sub's own ignored files would be deleted silently") };
-        assert!(why.contains("git-ignored") && why.contains(".for_bepy") && why.contains("note.md"), "{why}");
+        assert!(why.contains("git-ignored") && why.contains("note.md") && !why.contains(".for_bepy"), "{why}");
         assert!(keeps_work(&why), "it is work the age sweep retries, not housekeeping");
-        assert!(wt.join(".for_bepy").join("screenshots").join("1").join("a.png").is_file(), "nothing was deleted");
+        assert!(wt.join(".claude").join("todos").join("note.md").is_file(), "nothing was deleted");
         assert!(branch_exists(&root, &info.branch));
-        std::fs::remove_dir_all(wt.join(".for_bepy")).unwrap();
         std::fs::remove_file(wt.join(".claude").join("todos").join("note.md")).unwrap();
         assert_eq!(remove_if_safe(&info), Removal::Removed, "only build output is left");
         assert!(!wt.exists());
@@ -2233,3 +2232,147 @@
         assert!(super::super::plumbing::current(&id).is_none(), "no start failure is recorded for the main chat");
         assert_eq!(wakes(&st, "endmid-main"), 0);
     }
+
+    // ---- closed trees that only hold regenerable files, and closed folders no row names (pc-2013) ----
+
+    const IGNORES: &str = ".for_bepy/
+test-results/
+node_modules/
+";
+
+    /// A closed sub's folder with a real tree and branch but no registry row.
+    fn closed_orphan(root: &Path) -> WorktreeInfo {
+        let sid = uuid::Uuid::new_v4().to_string();
+        let Ok(Prepare::Ready(p)) = prepare(root, &sid) else { panic!("a scratch repo can have a worktree") };
+        std::fs::write(holder_of(&p.info).unwrap().join(CLOSED_MARK), "").unwrap();
+        p.info
+    }
+
+    fn put(path: &Path, body: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+
+    fn later() -> std::time::SystemTime {
+        std::time::SystemTime::now() + TARGET_IDLE + Duration::from_secs(3600)
+    }
+
+    fn fill_regenerable(wt: &Path) {
+        put(&wt.join(".for_bepy").join("screenshots").join("1").join("a.png"), "png");
+        put(&wt.join(".for_bepy").join("run.log"), "log");
+        put(&wt.join("test-results").join("r.xml"), "xml");
+    }
+
+    /// Closed and clean, holding only files a tool refills: the hourly sweep takes the tree
+    /// (22 to 49 stays per pass for these on 2026-12-20), and the branch stays only when it is unmerged.
+    #[test]
+    fn a_closed_clean_tree_holding_only_regenerable_ignored_files_is_removed() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        commit_file(&root, ".gitignore", IGNORES);
+        let st = state();
+        let (id, info) = new_sub(&st, "regen", &root);
+        fill_regenerable(Path::new(&info.path));
+        std::fs::write(holder_of(&info).unwrap().join(CLOSED_MARK), "").unwrap();
+        st.registry.mark_ended(&id, crate::types::EndReason::Manual, "2026-11-17T00:00:00Z");
+        sweep_ended(&st);
+        assert!(!Path::new(&info.path).exists(), "only regenerable files were holding it");
+        assert!(!holder_of(&info).unwrap().exists());
+    }
+
+    #[test]
+    fn a_closed_tree_with_a_tracked_edit_is_kept_whatever_else_it_holds() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        commit_file(&root, ".gitignore", IGNORES);
+        let st = state();
+        let (id, info) = new_sub(&st, "regen-edit", &root);
+        fill_regenerable(Path::new(&info.path));
+        std::fs::write(Path::new(&info.path).join("base.txt"), "edited\n").unwrap();
+        std::fs::write(holder_of(&info).unwrap().join(CLOSED_MARK), "").unwrap();
+        st.registry.mark_ended(&id, crate::types::EndReason::Manual, "2026-11-17T00:00:00Z");
+        sweep_ended(&st);
+        assert_eq!(read(&Path::new(&info.path).join("base.txt")), "edited\n");
+        assert!(Path::new(&info.path).join(".for_bepy").is_dir(), "a kept tree keeps everything");
+    }
+
+    /// The old folder name of a repo is gone, so the tree's `.git` link points nowhere and
+    /// `git -C <tree>` would read the main repo instead. The tree is compared with its branch.
+    #[test]
+    fn a_closed_folder_no_row_names_with_a_broken_gitdir_link_and_a_clean_tree_is_removed_and_its_branch_stays() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        commit_file(&root, ".gitignore", IGNORES);
+        let info = closed_orphan(&root);
+        let holder = holder_of(&info).unwrap();
+        fill_regenerable(Path::new(&info.path));
+        put(&holder.join("target").join("debug").join("x.rlib"), "bin");
+        std::fs::remove_dir_all(root.join(".git").join("worktrees")).unwrap();
+        let st = state();
+        sweep_orphans(&st, &[root.join(".claude").join("worktrees")], std::time::SystemTime::now());
+        assert!(holder.is_dir(), "a mark younger than the idle time is left alone");
+        assert_eq!(remove_orphan(&root.join(".claude").join("worktrees"), &holder), Orphan::Removed);
+        assert!(!holder.exists(), "the whole holder, build folder included, is gone");
+        assert!(branch_exists(&root, &info.branch), "the branch is never deleted");
+    }
+
+    #[test]
+    fn a_closed_folder_no_row_names_with_an_untracked_file_is_kept() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        commit_file(&root, ".gitignore", &format!("{IGNORES}docs/\n"));
+        let info = closed_orphan(&root);
+        let (wt, wts) = (PathBuf::from(&info.path), root.join(".claude").join("worktrees"));
+        let holder = holder_of(&info).unwrap();
+        fill_regenerable(&wt);
+        put(&wt.join("notes.txt"), "mine\n");
+        std::fs::remove_dir_all(root.join(".git").join("worktrees")).unwrap();
+        let st = state();
+        sweep_orphans(&st, &[wts.clone()], later());
+        assert_eq!(read(&wt.join("notes.txt")), "mine\n", "the sweep left it");
+        assert!(matches!(remove_orphan(&wts, &holder), Orphan::Kept(why) if why.contains("notes.txt")));
+        // A tracked edit keeps it too.
+        std::fs::remove_file(wt.join("notes.txt")).unwrap();
+        std::fs::write(wt.join("base.txt"), "edited\n").unwrap();
+        assert!(matches!(remove_orphan(&wts, &holder), Orphan::Kept(why) if why.contains("base.txt")));
+        // And so does an ignored file that is not regenerable.
+        std::fs::write(wt.join("base.txt"), "base\n").unwrap();
+        put(&wt.join("docs").join("x.md"), "mine\n");
+        assert!(matches!(remove_orphan(&wts, &holder), Orphan::Kept(why) if why.contains("docs")));
+        std::fs::remove_dir_all(wt.join("docs")).unwrap();
+        assert_eq!(remove_orphan(&wts, &holder), Orphan::Removed, "once nothing of its own is left it goes");
+    }
+
+    /// A folder a live row names is the registry's, never the orphan sweep's.
+    #[test]
+    fn the_orphan_sweep_leaves_a_folder_a_live_row_names_and_the_hourly_pass_runs_it() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let st = state();
+        let (_live, live_info) = new_sub(&st, "orph-live", &root);
+        std::fs::write(holder_of(&live_info).unwrap().join(CLOSED_MARK), "").unwrap();
+        let orphan = closed_orphan(&root);
+        sweep_ended_at(&st, later());
+        assert!(Path::new(&live_info.path).is_dir(), "its row has not ended");
+        assert!(!holder_of(&orphan).unwrap().exists(), "the hourly pass walks the folder on disk");
+    }
+
+    /// Junctions inside a removed folder are unlinked, never followed.
+    #[cfg(windows)]
+    #[test]
+    fn removing_a_closed_folder_unlinks_junctions_and_leaves_their_target() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        commit_file(&root, ".gitignore", IGNORES);
+        let outside = tempfile::tempdir().unwrap();
+        put(&outside.path().join("pkg").join("index.js"), "module.exports = 1;\n");
+        let info = closed_orphan(&root);
+        let holder = holder_of(&info).unwrap();
+        make_junction(&Path::new(&info.path).join("node_modules"), outside.path()).unwrap();
+        make_junction(&holder.join("target-link"), outside.path()).unwrap();
+        let st = state();
+        sweep_orphans(&st, &[root.join(".claude").join("worktrees")], later());
+        assert!(!holder.exists());
+        assert_eq!(read(&outside.path().join("pkg").join("index.js")), "module.exports = 1;\n", "the link's target is untouched");
+    }
+
