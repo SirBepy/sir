@@ -14,6 +14,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::hooks::HookBridge;
 use super::tools::map_call;
 use crate::harness::acp::wire::{PermissionKind, PermissionOutcome, PermissionRequest, ToolCall};
 use crate::harness::tool_names::mcp_call;
@@ -36,6 +37,8 @@ pub struct PermissionRelay {
     /// What the shim tells the log about a refusal: agy's reject option carries
     /// no reason, so the daemon's message cannot reach the model.
     pub notes: UnboundedSender<String>,
+    /// The hook routes a call asks before the card: the sub write guard and the commit lock.
+    pub hooks: HookBridge,
 }
 
 impl PermissionRelay {
@@ -53,6 +56,34 @@ impl PermissionRelay {
         let reject = option_of(&req, PermissionKind::RejectOnce);
         let refuse = || reject.clone().map_or(PermissionOutcome::Cancelled, PermissionOutcome::Selected);
 
+        // Both ahead of the card, as a Claude `PreToolUse` hook runs ahead of the permission
+        // prompt: a call the guard or the lock refuses never reaches Joe.
+        let call_id = req.tool_call.tool_call_id.as_str();
+        if let Err(why) = self.hooks.guard(&mapped.name, &mapped.input, call_id).await {
+            self.note(format!("{} was refused: {why}", mapped.name));
+            return refuse();
+        }
+        if let Err(why) = self.hooks.commit_lock(&mapped.name, &mapped.input, call_id).await {
+            self.note(format!("{} was refused: {why}", mapped.name));
+            return refuse();
+        }
+        let allow_id = allow.clone();
+        let outcome = self.ask(&req, &mapped, allow, refuse).await;
+        // A call that is not going to run takes nothing: no update will come to give the lock back.
+        if !matches!(&outcome, PermissionOutcome::Selected(id) if allow_id.as_deref() == Some(id.as_str())) {
+            self.hooks.release(call_id).await;
+        }
+        outcome
+    }
+
+    /// The pre-trust shortcut, then the daemon's card.
+    async fn ask(
+        &self,
+        req: &PermissionRequest,
+        mapped: &super::tools::Mapped,
+        allow: Option<String>,
+        refuse: impl Fn() -> PermissionOutcome,
+    ) -> PermissionOutcome {
         if self.is_pretrusted(&req.tool_call, &mapped.name) {
             return allow.map_or(PermissionOutcome::Cancelled, PermissionOutcome::Selected);
         }

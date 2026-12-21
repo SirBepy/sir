@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use super::*;
 use crate::daemon::pump::turn_boundary::interrupt_ack;
 
-fn bash_call() -> Value {
+pub(super) fn bash_call() -> Value {
     json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "echo hi", "kind": "execute", "status": "pending",
            "rawInput": {"CommandLine": "echo hi", "toolSummary": "say hi"}})
 }
@@ -25,7 +25,7 @@ fn tool_failed() -> Value {
            "kind": "execute", "title": "echo hi", "rawOutput": "user denied permission to run command"}})
 }
 
-fn offered() -> Value {
+pub(super) fn offered() -> Value {
     json!([
         {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
         {"optionId": "always", "name": "Always", "kind": "allow_always"},
@@ -33,7 +33,7 @@ fn offered() -> Value {
     ])
 }
 
-fn selected(option: &str) -> Value {
+pub(super) fn selected(option: &str) -> Value {
     json!({"outcome": {"outcome": "selected", "optionId": option}})
 }
 
@@ -41,26 +41,26 @@ fn cancelled() -> Value {
     json!({"outcome": {"outcome": "cancelled"}})
 }
 
-fn ask(call: Value, options: Value, expect: Value) -> Value {
+pub(super) fn ask(call: Value, options: Value, expect: Value) -> Value {
     json!({"op": "permission", "id": 7, "tool_call": call, "options": options, "expect_outcome": expect})
 }
 
 /// A turn that raises one permission request and ends.
-fn turn_with(cwd: &str, ops: Vec<Value>) -> Value {
+pub(super) fn turn_with(cwd: &str, ops: Vec<Value>) -> Value {
     let mut steps = new_steps(cwd);
     steps.push(prompt_step("go", ops, end_turn()));
     json!(steps)
 }
 
-fn port_of(server: &ServerGuard) -> PortFn {
+pub(super) fn port_of(server: &ServerGuard) -> PortFn {
     let port = server.socket_address().port();
     Arc::new(move || Some(port))
 }
 
-type PortFn = crate::harness::shim::permission::PortFn;
+pub(super) type PortFn = crate::harness::shim::permission::PortFn;
 
 /// The daemon's answer to one request, matched on the body the relay must send.
-async fn daemon_answers(server: &mut ServerGuard, matching: Value, status: usize, body: &str) -> Mock {
+pub(super) async fn daemon_answers(server: &mut ServerGuard, matching: Value, status: usize, body: &str) -> Mock {
     server
         .mock("POST", "/permissions/request")
         .match_body(Matcher::PartialJson(matching))
@@ -78,7 +78,7 @@ async fn run_with_daemon(rig: &Rig, steps: Value, port: PortFn) -> (i32, Vec<Val
     rig.run_env(new_args(), env, format!("{}\n", user("go")).into_bytes()).await
 }
 
-fn note_texts(lines: &[Value]) -> Vec<String> {
+pub(super) fn note_texts(lines: &[Value]) -> Vec<String> {
     lines.iter().filter(|l| l["subtype"] == "permission_note").map(|l| l["text"].as_str().unwrap().to_string()).collect()
 }
 
@@ -179,18 +179,16 @@ async fn a_relay_that_cannot_answer_refuses_the_call() {
 #[tokio::test]
 async fn a_pretrusted_conductor_tool_is_allowed_without_asking_and_person_is_asked() {
     let rig = Rig::new();
-    let asked = Arc::new(AtomicU32::new(0));
-    let counter = asked.clone();
-    let port: PortFn = Arc::new(move || {
-        counter.fetch_add(1, Ordering::Relaxed);
-        None
-    });
+    // The relay's route is the proof: the port is also read by the hook routes now, so reading it proves nothing.
+    let mut relay = Server::new_async().await;
+    let asked = relay.mock("POST", "/permissions/request").with_status(200).with_body(r#"{"behavior":"allow"}"#).expect(0).create_async().await;
+    let port: PortFn = port_of(&relay);
     let mcp_call = |name: &str| json!({"sessionUpdate": "tool_call", "toolCallId": "m1", "name": name, "title": name, "kind": "other",
                                         "status": "pending", "rawInput": {}});
     let ops = vec![ask(mcp_call("mcp_cc_conductor_ask_user_question"), offered(), selected("allow"))];
     let (_, lines) = run_with_daemon(&rig, turn_with(&rig.cwd_str(), ops), port).await;
     assert_eq!(results(&lines)[0]["is_error"], false, "{lines:?}");
-    assert_eq!(asked.load(Ordering::Relaxed), 0, "a pre-trusted tool must not reach the relay");
+    asked.assert_async().await;
 
     let rig = Rig::new();
     let mut server = Server::new_async().await;

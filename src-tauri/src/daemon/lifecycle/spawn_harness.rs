@@ -6,7 +6,7 @@
 //! ("Round S1e2") before editing.
 //!
 //! What a Claude spawn has and this one leaves out on purpose: no hook settings
-//! file (a Google chat has no hooks), no claude.ai connectors or project MCP
+//! file (the shim posts the daemon's hook routes itself, `harness::shim::hooks`), no claude.ai connectors or project MCP
 //! servers (only the `cc_conductor` server), no broker token, no browser tools,
 //! no auto-compact env, no compaction bookkeeping, and only the plain role.
 
@@ -81,7 +81,9 @@ pub(super) async fn spawn_harness(
     if map.contains_key(&session_id) {
         return Err(LifecycleError::AlreadyExists(session_id));
     }
-    // The role is always plain: a Google chat is neither a sub nor a main chat. The
+    // The role is always plain: a Google chat is neither a sub nor a main chat. Lifting this
+    // refusal for a sub must also pass `CC_SUBCHAT=1` to the shim (`ShimEnv::is_sub`), or its
+    // write guard (`harness::shim::hooks`) never asks the daemon. The
     // toggle may already be on (set before the spawn), so it is read here. Before the
     // frozen check, which can wake an idle-frozen row: a refused spawn changes nothing.
     let role = crate::daemon::subchats::role_launch(state, &session_id, sub_parent);
@@ -152,7 +154,8 @@ pub(super) async fn spawn_harness(
         None,
         account.id.clone(),
     );
-    // No Stop hook ever rules on its turns, so the pump supplies the verdict.
+    // The shim posts `/hooks/stop` itself; the pump supplies "done" only for a turn whose
+    // post never arrived (`pump::no_stop_hook`).
     session.no_stop_hook.store(true, std::sync::atomic::Ordering::SeqCst);
     map.insert(session_id.clone(), Arc::clone(&session));
     let drain = tokio::spawn(super::spawn::drain_stderr(stderr, Arc::clone(&session)));

@@ -38,6 +38,7 @@ fn env_with(agent: Box<dyn Fn() -> Command + Send + Sync>) -> ShimEnv {
         daemon_port: Arc::new(|| None),
         cc_session_id: None,
         own_env: Vec::new(),
+        is_sub: false,
     }
 }
 

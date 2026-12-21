@@ -8,9 +8,13 @@
 //! lines (`tools.rs`), S1c2 the permission cards (`permission.rs`), the MCP
 //! servers (`mcp_servers.rs`) and the interrupt. Every permission request goes
 //! to the daemon's relay; a mode other than `default` ends the chat before any
-//! tool can run unasked.
+//! tool can run unasked. Round S2a (`hooks.rs`) has the shim call the daemon's
+//! hook routes where the Claude CLI would: the riders before a prompt, Stop
+//! before the `result` line, the sub write guard and the commit lock before a
+//! tool's card, session-end on exit.
 
 pub mod args;
+pub mod hooks;
 pub mod mcp_servers;
 pub mod out_stream;
 pub mod permission;
@@ -38,9 +42,10 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::chat::billing::{agent_command, guard_before_spawn, harness_child_env};
 
 use super::acp::client::system_prompt_meta;
-use super::acp::wire::{ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, Update, Usage};
+use super::acp::wire::{ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, ToolStatus, Update, Usage};
 use super::acp::{AcpClient, AcpError, AcpErrorKind, Timeouts};
 use args::ShimArgs;
+use hooks::{frame_context, HookBridge};
 use out_stream::{Out, TurnTokens};
 use permission::{PermissionRelay, PortFn};
 use session_map::SessionRecord;
@@ -50,7 +55,7 @@ use transcript::Transcript;
 /// Appended to every Google chat's system prompt after the rules text. agy's own
 /// `ask_question` cannot be switched off (S1-0 check 5) and raises no Conductor
 /// card, so the note points the model at the tool that does.
-pub const HARNESS_NOTE: &str = "You run inside Conductor through Antigravity. There are no Claude skills, no /commit skill and no hooks here; commit only when Joe asks. To ask Joe a question, call the ask_user_question tool of the cc_conductor MCP server, never the built-in ask_question tool: only the former reaches him.";
+pub const HARNESS_NOTE: &str = "You run inside Conductor through Antigravity. There are no Claude skills and no /commit skill here; commit only when Joe asks. Conductor may block the end of your turn or refuse a tool call and tell you why: follow what it says. To ask Joe a question, call the ask_user_question tool of the cc_conductor MCP server, never the built-in ask_question tool: only the former reaches him.";
 
 /// Told to the model at the start of the turn after a kill mid-turn: agy keeps
 /// the user's message but not the half answer (S1-0 check 6).
@@ -78,6 +83,8 @@ pub struct ShimEnv {
     pub cc_session_id: Option<String>,
     /// `CC_DATA_DIR` and `CC_DAEMON_INSTANCE`, handed on to the `cc_conductor` MCP child.
     pub own_env: Vec<(String, String)>,
+    /// `CC_SUBCHAT=1`, as the MCP child reads it: only a sub's calls ask the daemon's write guard.
+    pub is_sub: bool,
 }
 
 impl ShimEnv {
@@ -102,6 +109,7 @@ impl ShimEnv {
                 .iter()
                 .filter_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| (k.to_string(), v)))
                 .collect(),
+            is_sub: std::env::var("CC_SUBCHAT").is_ok_and(|v| v == "1"),
         }
     }
 }
@@ -366,6 +374,30 @@ struct Shim {
     notes: UnboundedReceiver<String>,
     /// User lines that arrived during a turn, sent as the next turns.
     queued: VecDeque<String>,
+    /// The daemon's hook routes (S2a).
+    hooks: HookBridge,
+    /// The riders of a turn whose prompt failed: the retry carries them again, since some
+    /// (a held message, a wake) are handed over once.
+    pending_rider: Option<String>,
+}
+
+/// The id of a tool call that has just ended, from the update that says so.
+fn finished_call(u: &SessionUpdate) -> Option<String> {
+    match &u.update {
+        Update::ToolCallUpdate(call) if matches!(call.status, Some(ToolStatus::Completed | ToolStatus::Failed)) => {
+            Some(call.tool_call_id.clone())
+        }
+        _ => None,
+    }
+}
+
+fn add_tokens(a: TurnTokens, b: TurnTokens) -> TurnTokens {
+    TurnTokens {
+        input: a.input + b.input,
+        output: a.output + b.output,
+        cache_read: a.cache_read + b.cache_read,
+        cache_write: a.cache_write + b.cache_write,
+    }
 }
 
 /// Stdin as JSON lines. One stray non-UTF-8 byte in a message must not read as
@@ -429,7 +461,7 @@ pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, input: R
         }
     };
     let mut lines = Lines::new(input);
-    loop {
+    let code = loop {
         // A line that came in during the last turn goes first, and stdin closing
         // during a turn ends the chat only once that turn has its result.
         let text = match shim.queued.pop_front() {
@@ -437,7 +469,7 @@ pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, input: R
             None => {
                 let Some(v) = lines.next().await else {
                     shim.client.kill().await;
-                    return 0;
+                    break 0;
                 };
                 // An interrupt with no turn running (the turn ended just before the
                 // daemon's stop reached us) has nothing to stop, but Claude answers
@@ -452,9 +484,12 @@ pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, input: R
             }
         };
         if !shim.turn(&text, &mut lines).await {
-            return 1;
+            break 1;
         }
-    }
+    };
+    // The chat's own SessionEnd, which `claude` fires as it exits.
+    shim.hooks.session_end().await;
+    code
 }
 
 type StartError = (Out, String);
@@ -468,12 +503,16 @@ impl Shim {
         let mcp = mcp_servers::from_config(args.mcp_config.as_deref(), &env.own_env);
         let servers = tools::server_names(args.mcp_config.as_deref());
         let (notes_tx, notes) = tokio::sync::mpsc::unbounded_channel();
+        // The daemon's own chat id (`CC_SESSION_ID`): the one its cards and hooks are keyed by.
+        let cc_session_id = env.cc_session_id.clone().unwrap_or_else(|| session_id.clone());
+        let transcript = Transcript::open(&env.config_dir, &cwd, &session_id);
+        let hooks = HookBridge::new(cc_session_id.clone(), cwd.clone(), transcript.path().to_path_buf(), env.is_sub, env.daemon_port.clone());
         let handler = PermissionRelay {
-            // The daemon's own chat id (`CC_SESSION_ID`): the one its card is raised for.
-            session_id: env.cc_session_id.clone().unwrap_or_else(|| session_id.clone()),
+            session_id: cc_session_id,
             servers: servers.clone(),
             port: env.daemon_port.clone(),
             notes: notes_tx,
+            hooks: hooks.clone(),
         }
         .handler();
         let (client, mut updates) = match AcpClient::spawn((env.agent)(), handler, env.timeouts) {
@@ -530,10 +569,9 @@ impl Shim {
             log::warn!("acp shim: cannot save the session map: {e}");
         }
 
-        let transcript = Transcript::open(&env.config_dir, &cwd, &session_id);
         let mut shim = Shim {
             args, env, session_id, client, updates, agy_session_id, record, transcript, out, pending_note, used: None, servers,
-            notes, queued: VecDeque::new(),
+            notes, queued: VecDeque::new(), hooks, pending_rider: None,
         };
         shim.apply_config(&options).await;
         Ok(shim)
@@ -577,10 +615,18 @@ impl Shim {
         self.out.line(&out_stream::message_start());
 
         let note = self.pending_note.take();
-        let prompt = match &note {
-            Some(note) => format!("[{note}]\n\n{user_text}"),
-            None => user_text.to_string(),
+        // The riders go in front of the user's words and never into the transcript (the
+        // history would show them as something Joe typed). A failed fetch is no riders.
+        let rider = match self.pending_rider.take() {
+            Some(r) => Some(r),
+            None => self.hooks.prompt_context(user_text).await,
         };
+        let mut prompt = note.as_ref().map(|n| format!("[{n}]\n\n")).unwrap_or_default();
+        if let Some(r) = &rider {
+            prompt.push_str(&frame_context(r));
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str(user_text);
         let mut st = TurnState {
             segment: String::new(),
             block_open: false,
@@ -589,61 +635,30 @@ impl Shim {
             mode_drift: None,
         };
         let model = self.args.model.clone().unwrap_or_default();
-        let reply = {
-            let mut sink = Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model };
-            let fut = self.client.prompt(&self.agy_session_id, &prompt);
-            tokio::pin!(fut);
-            let mut cancelled = false;
-            let mut killed = false;
-            let reply = loop {
-                // Biased: the prompt is polled first, so it is registered before
-                // any cancel (a cancel sent ahead of it starts no clock).
-                tokio::select! {
-                    biased;
-                    r = &mut fut => break r,
-                    Some(u) = self.updates.recv() => {
-                        on_update(&mut sink, &mut st, u);
-                        // Cancelling would leave agy 15 s to ignore us while its calls skip
-                        // the relay: the chat ends either way, so stop the process now.
-                        if st.mode_drift.is_some() && !killed {
-                            killed = true;
-                            self.client.kill().await;
-                        }
+        let mut cancelled = false;
+        let mut reply = self.run_prompt(&prompt, &mut st, &model, lines, &mut cancelled).await;
+        // What an earlier round of this turn used: a Stop block makes a second prompt.
+        let mut earlier = TurnTokens::default();
+        // Stop is not asked of a turn that was interrupted, failed, or that ends the chat
+        // (the CLI's Stop hook does not fire for those either).
+        let first_tokens = reply.as_ref().ok().map(|r| tokens_of(&r.usage));
+        if let Some(first) = first_tokens {
+            if !cancelled && st.mode_drift.is_none() {
+                // Before the `result` line: the pump reads the verdict this records.
+                if let Some(reason) = self.hooks.stop(false).await {
+                    earlier = first;
+                    Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model }
+                        .emit_segment(&mut st, earlier);
+                    self.out.line(&out_stream::message_start());
+                    reply = self.run_prompt(&HookBridge::stop_feedback(&reason), &mut st, &model, lines, &mut cancelled).await;
+                    // The CLI's loop guard: the Stop after a block is told so, and the daemon
+                    // never blocks it, so its answer is not read.
+                    if reply.is_ok() && !cancelled && st.mode_drift.is_none() {
+                        let _ = self.hooks.stop(true).await;
                     }
-                    Some(n) = self.notes.recv() => sink.out.line(&out_stream::note_line(sink.session_id, "permission_note", &n)),
-                    line = lines.next(), if !lines.eof => match line {
-                        Some(v) => {
-                            if let Some(request_id) = interrupt_request_id(&v) {
-                                // The pump reads the ack ahead of the `result` the stop causes.
-                                sink.out.line(&out_stream::interrupt_ack(&request_id));
-                                if !cancelled {
-                                    cancelled = true;
-                                    self.client.cancel(&self.agy_session_id);
-                                }
-                            } else if let Some(t) = user_line_text(&v) {
-                                self.queued.push_back(t);
-                            }
-                        }
-                        // Stdin closed: the turn still ends with its result; `run` exits after it.
-                        None => {}
-                    },
                 }
-            };
-            // Updates the agent sent before its reply are already queued.
-            while let Ok(u) = self.updates.try_recv() {
-                on_update(&mut sink, &mut st, u);
             }
-            while let Ok(n) = self.notes.try_recv() {
-                sink.out.line(&out_stream::note_line(sink.session_id, "permission_note", &n));
-            }
-            // A call that never ended must not leave its card spinning.
-            for r in st.tools.close_open() {
-                sink.tool_result(&r);
-            }
-            sink.close_block(&mut st);
-            sink.out.line(&out_stream::message_stop());
-            reply
-        };
+        }
         self.used = st.used;
 
         let ms = started.elapsed().as_millis() as u64;
@@ -664,7 +679,7 @@ impl Shim {
                 // The result carries the text after the last tool call only: the
                 // earlier text already has its own assistant line.
                 let last = sink.emit_segment(&mut st, tokens);
-                self.out.line(&out_stream::result_line(&self.session_id, &last, false, tokens, ms));
+                self.out.line(&out_stream::result_line(&self.session_id, &last, false, add_tokens(earlier, tokens), ms));
                 self.record.turn_open = false;
                 self.save_record();
                 true
@@ -680,13 +695,85 @@ impl Shim {
                     self.client.kill().await;
                     return false;
                 }
-                // A retry resends the user message: the note it carried goes with it.
+                // A retry resends the user message: the note and the riders it carried go with it.
                 self.pending_note = note;
+                self.pending_rider = rider;
                 self.record.turn_open = false;
                 self.save_record();
                 true
             }
         }
+    }
+
+    /// One prompt to agy and everything it sends back until it answers: the
+    /// updates become lines, the permission notes become note lines, stdin is
+    /// watched for an interrupt, and the turn's message is closed.
+    async fn run_prompt<R: AsyncBufRead + Unpin>(
+        &mut self,
+        prompt: &str,
+        st: &mut TurnState,
+        model: &str,
+        lines: &mut Lines<R>,
+        cancelled: &mut bool,
+    ) -> Result<PromptResult, AcpError> {
+        let mut sink = Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model };
+        let fut = self.client.prompt(&self.agy_session_id, prompt);
+        tokio::pin!(fut);
+        let mut killed = false;
+        let reply = loop {
+            // Biased: the prompt is polled first, so it is registered before
+            // any cancel (a cancel sent ahead of it starts no clock).
+            tokio::select! {
+                biased;
+                r = &mut fut => break r,
+                Some(u) = self.updates.recv() => {
+                    let ended = finished_call(&u);
+                    on_update(&mut sink, st, u);
+                    // The call is over, so a commit lock it took is given back now and not at the turn's end.
+                    if let Some(id) = ended {
+                        self.hooks.release(&id).await;
+                    }
+                    // Cancelling would leave agy 15 s to ignore us while its calls skip
+                    // the relay: the chat ends either way, so stop the process now.
+                    if st.mode_drift.is_some() && !killed {
+                        killed = true;
+                        self.client.kill().await;
+                    }
+                }
+                Some(n) = self.notes.recv() => sink.out.line(&out_stream::note_line(sink.session_id, "permission_note", &n)),
+                line = lines.next(), if !lines.eof => match line {
+                    Some(v) => {
+                        if let Some(request_id) = interrupt_request_id(&v) {
+                            // The pump reads the ack ahead of the `result` the stop causes.
+                            sink.out.line(&out_stream::interrupt_ack(&request_id));
+                            if !*cancelled {
+                                *cancelled = true;
+                                self.client.cancel(&self.agy_session_id);
+                            }
+                        } else if let Some(t) = user_line_text(&v) {
+                            self.queued.push_back(t);
+                        }
+                    }
+                    // Stdin closed: the turn still ends with its result; `run` exits after it.
+                    None => {}
+                },
+            }
+        };
+        // Updates the agent sent before its reply are already queued.
+        while let Ok(u) = self.updates.try_recv() {
+            on_update(&mut sink, st, u);
+        }
+        while let Ok(n) = self.notes.try_recv() {
+            sink.out.line(&out_stream::note_line(sink.session_id, "permission_note", &n));
+        }
+        // A call that never ended must not leave its card spinning, or its lock held.
+        for r in st.tools.close_open() {
+            sink.tool_result(&r);
+        }
+        self.hooks.release_all().await;
+        sink.close_block(st);
+        sink.out.line(&out_stream::message_stop());
+        reply
     }
 }
 

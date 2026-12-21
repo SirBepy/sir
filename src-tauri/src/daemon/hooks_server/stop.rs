@@ -66,7 +66,10 @@ pub(super) async fn on_stop(
 
     // Daemon-hosted chats only: this global hook also fires for the dev's own
     // terminal sessions, which must never be status-tracked or blocked.
-    if ctx.state.sessions.contains_key(&session_id) {
+    if let Some(session) = ctx.state.sessions.get(&session_id) {
+        // A Google chat's pump settles "done" itself only when this route was never reached.
+        session.stop_seen.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(session);
         // Record BEFORE returning: the CLI holds the `result` line until this
         // hook responds, so the pump's result-line handler always reads a
         // fresh verdict (see `daemon::lifecycle`'s awaiting override).
@@ -538,6 +541,29 @@ mod tests {
         let payload = StopPayload { session_id: Some("s1".to_string()), ..Default::default() };
         let _ = on_stop(AxState(ctx.clone()), Json(payload)).await;
         assert!(ctx.state.try_acquire_commit_lock("tree", "s2"));
+    }
+
+    /// A daemon-hosted chat's Stop marks the turn as ruled on, which keeps the pump's
+    /// fallback "done" (`pump::no_stop_hook`) off a Google chat whose shim did post; a
+    /// session the daemon does not host is left alone.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_stop_post_marks_a_hosted_session_as_ruled_on() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let ctx = announce_ctx();
+        let (mut child, session) =
+            crate::daemon::lifecycle::probe::live_session(&ctx.state, "hosted", ("opus", "high"), ("opus", "high"));
+        assert!(!session.stop_seen.load(SeqCst));
+        let post = |sid: &str| StopPayload {
+            session_id: Some(sid.to_string()),
+            transcript_path: Some("no-such-transcript.jsonl".to_string()),
+            ..Default::default()
+        };
+        let _ = on_stop(AxState(ctx.clone()), Json(post("someone-elses-terminal"))).await;
+        assert!(!session.stop_seen.load(SeqCst), "another session's Stop marks nothing");
+        let _ = on_stop(AxState(ctx.clone()), Json(post("hosted"))).await;
+        assert!(session.stop_seen.load(SeqCst));
+        let _ = child.start_kill();
     }
 
     #[tokio::test]

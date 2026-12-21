@@ -95,6 +95,7 @@ impl Rig {
             daemon_port: Arc::new(|| None),
             cc_session_id: Some("cc-chat".into()),
             own_env: Vec::new(),
+            is_sub: false,
         }
     }
 
@@ -665,6 +666,9 @@ mod tool_tests;
 
 #[path = "permission_tests.rs"]
 mod permission_tests;
+
+#[path = "hooks_tests.rs"]
+mod hooks_tests;
 
 #[allow(dead_code)]
 fn _unused(_: &Path) {}

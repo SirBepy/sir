@@ -54,6 +54,7 @@ fn shim_child() {
         daemon_port: Arc::new(|| None),
         cc_session_id: std::env::var("CC_SESSION_ID").ok(),
         own_env: Vec::new(),
+        is_sub: false,
     };
     // `argv` starts with `--acp-shim`, which the real entry point has already consumed.
     let args = ShimArgs::parse(&argv[1..]);
@@ -451,5 +452,27 @@ async fn only_a_chat_with_no_stop_hook_is_settled_by_the_pump() {
     assert_eq!(settle(&session, None, ok, false), None, "an interrupted or rejected turn");
     assert_eq!(settle(&session, None, r#"{"type":"result"}"#, true), None, "no is_error key is no proof of success");
     assert_eq!(settle(&session, None, "not json", true), None, "an unreadable line is no proof of success");
+    let _ = child.start_kill();
+}
+
+/// The shim posts `/hooks/stop` itself, so the pump's "done" is only the fallback for a turn
+/// whose post never arrived, and one turn's Stop never excuses the next turn.
+#[tokio::test]
+async fn a_turn_the_stop_route_ruled_on_is_not_settled_by_the_pump() {
+    use crate::daemon::pump::no_stop_hook::settle;
+    use std::sync::atomic::Ordering::SeqCst;
+    let (mut child, session) = {
+        let state = test_state();
+        crate::daemon::lifecycle::probe::live_session(&state, "g-stop", ("opus", "high"), ("opus", "high"))
+    };
+    session.no_stop_hook.store(true, SeqCst);
+    let ok = r#"{"type":"result","is_error":false}"#;
+    session.stop_seen.store(true, SeqCst);
+    assert_eq!(settle(&session, None, ok, true), None, "the route ruled: the pump adds nothing");
+    assert!(!session.stop_seen.load(SeqCst), "the mark is spent by the result line");
+    assert_eq!(settle(&session, None, ok, true).as_deref(), Some("done"), "next turn, no Stop reached: the fallback");
+    session.stop_seen.store(true, SeqCst);
+    assert_eq!(settle(&session, Some("question".into()), ok, true).as_deref(), Some("question"));
+    assert!(!session.stop_seen.load(SeqCst), "spent even when a verdict was already reported");
     let _ = child.start_kill();
 }
