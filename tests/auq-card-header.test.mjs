@@ -304,6 +304,8 @@ describe("two cards looking up their page at once", () => {
     invokeMock.mockImplementation((cmd) => (cmd === "list_previews" ? new Promise((r) => answers.push(r)) : Promise.resolve([])));
     const { withOpenableSlug } = await import("../src/views/sessions/permission-modal/linked-page.ts");
     card({ id: "second" });
+    // The card's own header button also asks list_previews while it renders; only the two lookups below count.
+    answers.length = 0;
     const first = vi.fn();
     const second = vi.fn();
     withOpenableSlug("asker", "own-page", first);
