@@ -20,6 +20,9 @@ describe("plainOf", () => {
     // A label that already ends a sentence takes no second mark, and bold inside a line is only emphasis.
     expect(plainOf("**Done.**\nAll merged")).toBe("Done. All merged");
     expect(plainOf("It is **really** done")).toBe("It is really done");
+    // A Windows line ending still keeps the label apart, and a bold list item is an item, not a label.
+    expect(plainOf("**Your move**\r\n- Check it")).toBe("Your move: Check it");
+    expect(plainOf("- **Fix A**\n- **Fix B**\n")).toBe("Fix A Fix B");
   });
 
   it("still drops emphasis marks, links and list bullets", () => {

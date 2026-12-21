@@ -91,9 +91,10 @@ export function plainOf(text: string): string {
   return text
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^#+\s*/gm, "")
+    // A bold line that stands alone is a section label (a finish's "Your move"): joined on one line it would glue to its first
+    // item. It keeps its newline so the bullet strip below still sees the next line's marker, and a bold list item never matches.
+    .replace(/^\*\*([^*\n]+?)\*\*[ \t\r]*\n/gm, (_, label: string) => (/[.:!?]$/.test(label) ? `${label}\n` : `${label}:\n`))
     .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
-    // A bold line that stands alone is a section label (a finish's "Your move"): joined on one line it would glue to its first item.
-    .replace(/^\*\*([^*\n]+?)\*\*[ \t]*\n/gm, (_, label: string) => (/[.:!?]$/.test(label) ? `${label} ` : `${label}: `))
     .replace(/[*`>]/g, "")
     // An underscore between two word characters is part of a name (TRELLO_API_KEY), not emphasis.
     .replace(/(?<![A-Za-z0-9_])_+|_+(?![A-Za-z0-9_])/g, "")
