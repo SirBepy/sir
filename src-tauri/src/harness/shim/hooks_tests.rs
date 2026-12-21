@@ -402,9 +402,10 @@ async fn a_lock_granted_after_its_round_ended_is_given_straight_back() {
     };
     let (answer, ()) = tokio::join!(bridge.commit_lock("Bash", &input, "c1"), ender);
     assert!(answer.is_err(), "the call must be refused: {answer:?}");
-    release.assert_async().await;
-    // Nothing is left for the next round to find.
+    // Nothing is left for the next round to find: a leaked lock would post a second release
+    // before the exactly-one expectation is checked.
     bridge.release_all().await;
+    release.assert_async().await;
 }
 
 /// A git call takes the lock before the card and gives it back the moment the call ends,
