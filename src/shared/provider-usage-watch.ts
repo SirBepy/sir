@@ -1,4 +1,4 @@
-// One live view of every Endpoint account's provider figures, shared by the
+// One live view of every Endpoint and Google account's provider figures, shared by the
 // Accounts rows, the Change account picker and the overlay: a
 // `get_provider_usage` read on start, then each `provider-usage-changed` event
 // replaces that account's entry. In memory only: the daemon owns the figures

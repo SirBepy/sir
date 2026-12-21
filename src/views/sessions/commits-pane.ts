@@ -137,7 +137,7 @@ export class CommitsPane {
       this.historyLoading = false;
       this.historyLoaded = true;
       this.historyMore = false;
-      console.error("[commits-popover] get_commit_history failed", err);
+      console.error("[commits-pane] get_commit_history failed", err);
       this.repaint();
     }
   }

@@ -1,6 +1,8 @@
 //! Daemon-side home of provider usage: what an Endpoint account (DeepSeek,
 //! OpenRouter, later Kimi Code and Z.ai) has left, read from the provider's own
-//! usage endpoint with the key Conductor already stores. Built like
+//! usage endpoint with the key Conductor already stores, and what a Google
+//! (Harness) account has left, read from `agy usage --json` (see `agy.rs`; no key,
+//! no provider endpoint, one run per `agy::MIN_GAP`). Built like
 //! `daemon::api_credit` (cache, poller, turn-end nudge, change event) but with
 //! no gate: provider usage never refuses a turn. Read
 //! docs/architecture/providers.md ("Provider usage") before editing.

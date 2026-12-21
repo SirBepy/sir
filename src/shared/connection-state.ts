@@ -29,6 +29,8 @@ export const BACKGROUND_READS: ReadonlySet<string> = new Set([
   // usage header re-render on a timer and on visibilitychange (views/sessions/usage-dials.ts)
   "get_usage_map",
   "list_accounts",
+  // Google accounts' figures, re-read by the same header render (views/sessions/usage-dials.ts)
+  "get_provider_usage",
   // servers chip poll every 8s (views/sessions/statusbar-data.ts, servers-popover.ts)
   "list_project_servers",
   // project face on a sidebar row or card (shared/projects.ts): decoration that

@@ -10,11 +10,10 @@ import {
 } from "./question-ui-templates";
 import { cardTypeAt, carryHead, headWhoHtml, pagerHtml, patchHead, patchProgress, progressHtml } from "./question-ui-header";
 import { createNumberList } from "./number-list";
-import { createLinkedPages } from "./linked-page";
+import { createLinkedPages, questionSlug } from "./linked-page";
 import { wireChatNameHover } from "./from-hover";
 import { openRelatedPreview } from "./related-preview";
 import { chatHasPreview, chatPreviewBtnHtml, openChatPreview } from "./chat-preview-button";
-import { questionSlug } from "./linked-page";
 import type { QuestionRenderState } from "./question-ui-templates";
 import { focusActivePanel } from "./question-keyboard";
 import { createAnswerBarSync } from "./question-ui-answer-bar";
