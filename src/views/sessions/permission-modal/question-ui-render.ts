@@ -13,6 +13,8 @@ import { createNumberList } from "./number-list";
 import { createLinkedPages } from "./linked-page";
 import { wireChatNameHover } from "./from-hover";
 import { openRelatedPreview } from "./related-preview";
+import { chatHasPreview, chatPreviewBtnHtml, openChatPreview } from "./chat-preview-button";
+import { questionSlug } from "./linked-page";
 import type { QuestionRenderState } from "./question-ui-templates";
 import { focusActivePanel } from "./question-keyboard";
 import { createAnswerBarSync } from "./question-ui-answer-bar";
@@ -121,6 +123,18 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     goToTab: (target) => goToTab(target),
   });
   const linkedPages = createLinkedPages(opts.sessionId);
+  // The card's own way to the preview panel, for a card whose questions name no page tile.
+  // Looked up once; the header gains the button when the lookup lands (never a rebuild
+  // while the card is minimized, which draws no header).
+  const namesAPage = questions.some((q) => questionSlug(q.preview_slug));
+  let chatPreview = false;
+  if (!namesAPage) {
+    void chatHasPreview(opts.sessionId).then((has) => {
+      if (!has || disposed) return;
+      chatPreview = true;
+      if (!minimized) render();
+    });
+  }
   // The reply's code blocks and tables carry the chat bubble's buttons. Loaded here, not at the
   // top: that module reaches the app's navigation, which needs a window just to be imported.
   if (opts.reply) {
@@ -346,7 +360,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
       // Same header on phone and desktop (Joe, 2026-10-26): minimize sits far
       // right on both, and Skip lives on the minimized bar (collapsedHtml).
       const whoHtml = headWhoHtml(cardTypeAt(state.activeTab, questions, opts.degradedBuiltin), subChip, opts.from?.task);
-      const headerHtml = `${whoHtml}<span class="prompt-head__spacer"></span>${opts.rightChipHtml ?? ""}${olderPendingBadge}${degradedBadge}${headerAskBtn}${pagerHtml(totalPanels, questions, answeredAt, state.activeTab, state.firstTab)}<span class="prompt-head__sep" aria-hidden="true"></span><button type="button" class="icon-btn-sq prompt-icon-btn" data-act="minimize" title="Minimize"><i class="ph ph-minus"></i></button>`;
+      const headerHtml = `${whoHtml}<span class="prompt-head__spacer"></span>${opts.rightChipHtml ?? ""}${olderPendingBadge}${degradedBadge}${chatPreview ? chatPreviewBtnHtml() : ""}${headerAskBtn}${pagerHtml(totalPanels, questions, answeredAt, state.activeTab, state.firstTab)}<span class="prompt-head__sep" aria-hidden="true"></span><button type="button" class="icon-btn-sq prompt-icon-btn" data-act="minimize" title="Minimize"><i class="ph ph-minus"></i></button>`;
       const replyHtml = slideReply ? replyPanelHtml(slideReply, state.activeTab, { sessionId: opts.sessionId, promptId: opts.id }) : "";
       const panelsHtml = replyHtml + questions.map((q, qi) => panelHtml(q, qi, state.activeTab, selections, noneLabel, opts, notes.get(qi), state.editingNote?.qi === qi ? state.editingNote.label : null, qi === 0 ? inlineReply : undefined)).join("")
         + (hasSummary ? summaryPanelHtml(questions, state.activeTab, answeredAt, answerPreview, auqAttachments, tickedNotes) : "");
@@ -404,6 +418,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
           if (slug) openRelatedPreview(slug);
         });
       });
+      host.querySelector<HTMLButtonElement>('[data-act="open-chat-preview"]')?.addEventListener("click", openChatPreview);
       host.querySelector<HTMLButtonElement>('[data-act="minimize"]')
         ?.addEventListener("click", () => { minimize(); });
       wireOptionNotes();

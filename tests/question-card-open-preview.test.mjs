@@ -92,6 +92,41 @@ describe("the question card's Open preview button", () => {
   });
 });
 
+describe("the question card's own Open preview button (a card that names no page)", () => {
+  const btn = () => document.querySelector('[data-act="open-chat-preview"]');
+
+  it("shows in the header when the chat has a preview, even though no question names a page", async () => {
+    card();
+    await vi.waitFor(() => expect(btn()).not.toBeNull());
+    expect(btn().tagName).toBe("BUTTON");
+    expect(btn().getAttribute("aria-label")).toBe("Open preview");
+    expect(btn().closest(".prompt-card__header")).not.toBeNull();
+    expect(btn().querySelector("i.ph-monitor-play")).not.toBeNull();
+  });
+
+  it("opens the chat's preview panel on a click (no page picked), as a user open, and leaves the card up", async () => {
+    card();
+    await vi.waitFor(() => expect(btn()).not.toBeNull());
+    btn().click();
+    expect(opened).toEqual([{ slug: "", background: false, chatId: undefined }]);
+    expect(document.querySelector(".prompt-card")).not.toBeNull();
+    expect(document.querySelector(".prompt-collapsed")).toBeNull();
+  });
+
+  it("is absent when the chat has no preview", async () => {
+    invokeMock.mockImplementation(async () => []);
+    card();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(btn()).toBeNull();
+  });
+
+  it("is absent when a question already carries its own page tile", async () => {
+    card({ questions: [QP] });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(btn()).toBeNull();
+  });
+});
+
 describe("opening the related preview by itself", () => {
   it("does nothing while the setting is off (the default)", () => {
     card({ questions: [QP] });
