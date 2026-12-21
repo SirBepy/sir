@@ -1,0 +1,12 @@
+{
+  "out": "s11a-kill-in-tool.out.jsonl",
+  "cwd": "work",
+  "sessionFile": "s11.session",
+  "steps": [
+    { "initialize": {} },
+    { "new": {} },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Use your shell tool to run exactly this command and wait for it to finish: ping -n 45 127.0.0.1   Then reply with the single word finished.", "permission": "allow", "killOnTool": "run_command", "killDelayMs": 4000, "timeoutMs": 120000 }
+  ]
+}

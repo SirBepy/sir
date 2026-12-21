@@ -1,0 +1,11 @@
+{
+  "out": "s6-mcp-timeout.out.jsonl",
+  "cwd": "work",
+  "steps": [
+    { "initialize": {} },
+    { "new": { "mcp": ["probe"], "meta": { "antigravity": { "eagerMcpServers": ["probe"] } } } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Call the probe_sleep tool of the probe MCP server with seconds 60 and tell me exactly what it answered.", "permission": "allow", "timeoutMs": 150000 },
+    { "prompt": "Call the probe_sleep tool of the probe MCP server with seconds 300 and tell me exactly what it answered or what error you got.", "permission": "allow", "timeoutMs": 420000 }
+  ]
+}

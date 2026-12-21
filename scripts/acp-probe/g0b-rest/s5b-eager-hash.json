@@ -1,0 +1,11 @@
+{
+  "out": "s5b-eager-hash.out.jsonl",
+  "cwd": "work",
+  "steps": [
+    { "initialize": {} },
+    { "new": { "as": "eager", "mcp": ["probe"], "meta": { "antigravity": { "eagerMcpServers": ["probe"] } } } },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Call the probe_echo tool from the probe MCP server with text eager-two, then reply with one short sentence.", "permission": "allow", "timeoutMs": 120000 }
+  ]
+}

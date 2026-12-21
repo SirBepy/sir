@@ -1,0 +1,17 @@
+{
+  "out": "s13-update-while-running.out.jsonl",
+  "cwd": "work",
+  "steps": [
+    { "initialize": {} },
+    { "new": {} },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Reply with exactly: before-update", "permission": "allow", "timeoutMs": 90000 },
+    { "prompt": "Write a 400 word story about a baker. Start with the words ONCE MORE.", "permission": "allow", "async": "story", "timeoutMs": 180000 },
+    { "wait": 1500 },
+    { "shell": { "cmd": "agy", "args": ["update"] } },
+    { "shell": { "cmd": "agy", "args": ["--version"] } },
+    { "await": "story" },
+    { "prompt": "Reply with exactly: after-update", "permission": "allow", "timeoutMs": 90000 }
+  ]
+}

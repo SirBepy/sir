@@ -1,0 +1,14 @@
+{
+  "out": "s9-compact.out.jsonl",
+  "cwd": "work",
+  "steps": [
+    { "initialize": {} },
+    { "new": {} },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Remember the code word ZEBRA-7. Reply with exactly: noted", "permission": "allow", "timeoutMs": 90000 },
+    { "prompt": "Count from 1 to 30 separated by spaces, nothing else.", "permission": "allow", "timeoutMs": 90000 },
+    { "prompt": "/compact", "permission": "allow", "timeoutMs": 180000 },
+    { "prompt": "What was the code word I gave you at the start? One word.", "permission": "allow", "timeoutMs": 90000 }
+  ]
+}

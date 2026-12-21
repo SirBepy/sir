@@ -1,0 +1,14 @@
+{
+  "out": "s3-steer.out.jsonl",
+  "cwd": "work",
+  "steps": [
+    { "initialize": {} },
+    { "new": {} },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Write a 700 word story about a lighthouse keeper. Start it with the words ONCE UPON.", "async": "A", "permission": "allow", "timeoutMs": 120000 },
+    { "wait": 5000 },
+    { "prompt": "STOP the story. Instead reply with exactly the single word BANANA and nothing else.", "permission": "allow", "timeoutMs": 90000 },
+    { "await": "A" },
+    { "prompt": "Which word did I tell you to reply with just now? One word.", "permission": "allow", "timeoutMs": 90000 }
+  ]
+}

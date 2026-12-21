@@ -1,0 +1,15 @@
+{
+  "out": "s5-eager-and-subagent.out.jsonl",
+  "cwd": "work",
+  "steps": [
+    { "initialize": {} },
+    { "new": { "as": "lazy", "mcp": ["probe"] } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Call the probe_echo tool from the probe MCP server with text lazy-one, then reply with one short sentence.", "permission": "allow", "timeoutMs": 120000 },
+    { "new": { "as": "eager", "mcp": ["probe"], "meta": { "antigravity": { "eagerMcpServers": ["probe"] } } } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Call the probe_echo tool from the probe MCP server with text eager-one, then reply with one short sentence.", "permission": "allow", "timeoutMs": 120000 },
+    { "use": "lazy" },
+    { "prompt": "Use your invoke_subagent tool to start one subagent with the prompt: what is 6 times 7? Answer with just the number. Wait for its answer and then quote the subagent's answer to me word for word.", "permission": "allow", "timeoutMs": 180000 }
+  ]
+}

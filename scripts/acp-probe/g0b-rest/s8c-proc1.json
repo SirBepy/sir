@@ -1,0 +1,13 @@
+{
+  "out": "s8c-proc1.out.jsonl",
+  "cwd": "work",
+  "steps": [
+    { "initialize": {} },
+    { "new": {} },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Reply with exactly: P1-ok", "permission": "allow", "timeoutMs": 90000 },
+    { "wait": 9000 },
+    { "rss": "two-processes-p1" }
+  ]
+}

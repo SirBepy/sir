@@ -1,0 +1,14 @@
+{
+  "out": "s11b-resume-after-kill.out.jsonl",
+  "cwd": "work",
+  "sessionFile": "s11.session",
+  "steps": [
+    { "initialize": {} },
+    { "shell": { "cmd": "tasklist", "args": ["/fi", "imagename eq PING.EXE"] } },
+    { "resume": {} },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "What were you doing right before this message, and did it finish? Answer in one or two sentences.", "permission": "allow", "timeoutMs": 90000 },
+    { "wait": 1000 },
+    { "shell": { "cmd": "tasklist", "args": ["/fi", "imagename eq PING.EXE"] } }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "out": "s7-hooks.out.jsonl",
+  "cwd": "hookws",
+  "steps": [
+    { "initialize": {} },
+    { "new": {} },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Use your shell tool to run exactly: echo g0b-hook-test   Then reply done.", "permission": "allow", "timeoutMs": 120000 },
+    { "prompt": "Use your ask_question tool to ask me which colour I like, options red and blue. If the tool is refused, say REFUSED and quote the reason.", "permission": "allow", "timeoutMs": 120000 },
+    { "wait": 1500 },
+    { "shell": { "cmd": "cmd", "args": ["/c", "type", "C:\\tmp\\acp-g0b\\hooklog\\hooks.jsonl"] } }
+  ]
+}

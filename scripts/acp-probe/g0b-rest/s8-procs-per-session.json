@@ -1,0 +1,23 @@
+{
+  "out": "s8-procs-per-session.out.jsonl",
+  "cwd": "work",
+  "args": ["--process-per-session"],
+  "steps": [
+    { "initialize": {} },
+    { "rss": "pps-idle" },
+    { "new": { "as": "A" } },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "rss": "pps-one-session" },
+    { "prompt": "Reply with exactly: A-ok", "permission": "allow", "timeoutMs": 90000 },
+    { "new": { "as": "B" } },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Reply with exactly: B-ok", "permission": "allow", "timeoutMs": 90000 },
+    { "wait": 2000 },
+    { "rss": "pps-two-sessions-after-turns" },
+    { "use": "A" },
+    { "prompt": "What exact text did I ask you to reply with in this chat? One line.", "permission": "allow", "timeoutMs": 90000 },
+    { "rss": "pps-after-back-to-A" }
+  ]
+}

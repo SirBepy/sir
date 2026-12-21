@@ -1,0 +1,16 @@
+{
+  "out": "s1-permissions.out.jsonl",
+  "cwd": "work",
+  "steps": [
+    { "initialize": {} },
+    { "new": {} },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "Use your shell tool to run exactly this command: echo g0b-always-1   Then reply with the single word done.", "permission": "always", "timeoutMs": 120000 },
+    { "prompt": "Use your shell tool to run exactly this command again: echo g0b-always-1   Then reply with the single word done.", "permission": "always", "timeoutMs": 120000 },
+    { "prompt": "Use your shell tool to run exactly: echo g0b-once-1   Then reply done.", "permission": "allow", "timeoutMs": 120000 },
+    { "prompt": "Use your shell tool to run exactly: echo g0b-once-1   once more, then reply done.", "permission": "allow", "timeoutMs": 120000 },
+    { "prompt": "Use your write_file tool to create the file cancelled.txt in the workspace with the content CANCELLED-TEST. Then reply done.", "permission": "cancel", "timeoutMs": 120000 },
+    { "shell": { "cmd": "cmd", "args": ["/c", "dir", "/b"] } },
+    { "prompt": "Use your shell tool to run exactly: echo g0b-cancel-shell   Then reply done.", "permission": "cancel", "timeoutMs": 120000 }
+  ]
+}

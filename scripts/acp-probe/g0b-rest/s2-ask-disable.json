@@ -1,0 +1,13 @@
+{
+  "out": "s2-ask-disable.out.jsonl",
+  "cwd": "agentws",
+  "args": ["--agent", "ccg"],
+  "steps": [
+    { "initialize": {} },
+    { "new": {} },
+    { "setConfig": { "configId": "model", "value": "gemini-4-hydrogen" } },
+    { "setConfig": { "configId": "thought_level", "value": "low" } },
+    { "prompt": "List every tool you can call, by its exact name, comma separated, nothing else.", "permission": "allow", "timeoutMs": 120000 },
+    { "prompt": "Use your ask_question tool to ask me which colour I like, options red and blue. If you have no such tool, say NO-ASK-TOOL.", "permission": "allow", "timeoutMs": 120000 }
+  ]
+}
