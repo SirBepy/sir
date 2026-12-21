@@ -52,7 +52,6 @@ const MULTI = [
 
 async function mountDesktopSession(page: Page): Promise<void> {
   await page.setViewportSize(DESKTOP);
-  await page.addInitScript(() => { (window as unknown as { __ccPrivateAsk?: boolean }).__ccPrivateAsk = true; }); // the private ask is off by default
   await mountView(page, {
     view: "sessions",
     // Dashboard view, where the card's Ask button shows (Messages view has none).
@@ -87,8 +86,8 @@ test.describe("view-harness / desktop question card in the phone layout", () => 
 
     const card = page.locator(".prompt-card");
     await expect(page.locator("#prompt-card-host")).toHaveClass(/prompt-card-host--composer/);
-    await expect(card.locator('.prompt-card__header [data-act="ask"]')).toBeHidden();
-    await expect(card.locator('[data-act="ask-inline"]')).toBeVisible();
+    await expect(card.locator('.prompt-card__header [data-act="clarify"]')).toBeVisible();
+    await expect(card.locator('[data-act="ask-inline"]')).toHaveCount(0);
     await expect(card.locator('.prompt-card__footer > [data-act="primary"]')).toBeHidden();
     const arrow = card.locator(".prompt-card__answer-bar .prompt-answer-send");
     await expect(arrow).toBeVisible();
@@ -204,3 +203,4 @@ test.describe("view-harness / desktop question card in the phone layout", () => 
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // Rechecked 2026-12-18: the fullscreen question page now ends at the desktop rail (permission-modal-shell.css), and this spec's contract still holds.
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

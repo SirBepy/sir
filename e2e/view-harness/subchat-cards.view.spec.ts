@@ -353,3 +353,4 @@ for (const [name, size] of [["desktop", { width: 1280, height: 900 }], ["phone",
   });
 }
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

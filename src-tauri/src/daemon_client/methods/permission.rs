@@ -93,6 +93,22 @@ impl PersistentClient {
         .await
     }
 
+    /// Joe's line on a question card's clarify column, or a look at its thread (`text` unset).
+    /// The daemon's `{ok, gone, thread, message?}` comes back whole: a refusal is `ok:false`
+    /// naming the fix, and `message` is what the client then sends to the asking chat.
+    pub async fn clarify_question(
+        &self,
+        request_id: &str,
+        text: Option<&str>,
+        session_id: Option<&str>,
+    ) -> Result<serde_json::Value, ClientError> {
+        self.call(
+            "clarify_question",
+            json!({ "request_id": request_id, "text": text, "session_id": session_id }),
+        )
+        .await
+    }
+
     /// [`Self::respond_question`] from the when-done engine: the daemon is told
     /// the answer is the machine's, not Joe's, so it keeps it out of the decisions
     /// log and says so in the main chat when a sub asked.

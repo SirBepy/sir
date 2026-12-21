@@ -21,7 +21,6 @@ const SESSION = sessionInstance();
 
 async function mountPhoneSession(page: Page, events: unknown[] = [], chatView: "messages" | "dashboard" = "messages"): Promise<void> {
   await page.setViewportSize(PHONE);
-  await page.addInitScript(() => { (window as unknown as { __ccPrivateAsk?: boolean }).__ccPrivateAsk = true; }); // the private ask is off by default
   await mountView(page, {
     view: "sessions",
     chatView,
@@ -269,10 +268,8 @@ test.describe("view-harness / mobile bottom-sheet card", () => {
   });
 
   // Joe, 2026-12-07: the header names the question's type ("Question" when it
-  // has no domain) and has no title. Joe, 2026-11-10: Ask
-  // opens a thread in the dashboard's Answers card, which the phone does not
-  // draw (it always shows Messages view), so the phone card has no Ask.
-  test("phone page: header has no title and the card has no Ask", async ({ page }) => {
+  // has no domain) and has no title. The clarify control sits in the header, Minimize's neighbour.
+  test("phone page: header has no title and carries the clarify control", async ({ page }) => {
     await mountPhoneSession(page);
     await openQuestionCard(page, [
       { question: "First?", options: [{ label: "A" }, { label: "B" }] },
@@ -280,27 +277,8 @@ test.describe("view-harness / mobile bottom-sheet card", () => {
     ]);
     await expect(page.locator(".prompt-card__header .prompt-card__title")).toHaveCount(0);
     await expect(page.locator(".prompt-card__header .prompt-who__type")).toHaveText("Question");
-    await expect(page.locator('.prompt-card__header [data-act="ask"]')).toBeHidden();
-    await expect(page.locator('.prompt-panel.is-active .prompt-zone--ask [data-act="ask-inline"]')).toBeHidden();
-  });
-
-  // In a wide-enough window the same page layout runs with the dashboard
-  // behind it, and there Ask sits on the active question's band.
-  test("phone page with the dashboard behind it: Ask sits on the active question's band", async ({ page }) => {
-    await mountPhoneSession(page, [], "dashboard");
-    await openQuestionCard(page, [
-      { question: "First?", options: [{ label: "A" }, { label: "B" }] },
-      { question: "Second?", options: [{ label: "C" }, { label: "D" }] },
-    ]);
-    const inline = page.locator('.prompt-panel.is-active .prompt-zone--ask [data-act="ask-inline"]');
-    await expect(inline).toBeVisible();
-    const band = (await page.locator(".prompt-panel.is-active .prompt-zone--ask").boundingBox())!;
-    const btn = (await inline.boundingBox())!;
-    // Pinned to the band's right end, inside its height. The full-width band's
-    // 30px side padding less the button's -6px margin leaves it 24px in.
-    expect(band.x + band.width - (btn.x + btn.width)).toBeLessThan(30);
-    expect(btn.y).toBeGreaterThanOrEqual(band.y);
-    expect(btn.y + btn.height).toBeLessThanOrEqual(band.y + band.height);
+    await expect(page.locator('.prompt-card__header [data-act="clarify"]')).toBeVisible();
+    await expect(page.locator('[data-act="ask-inline"]')).toHaveCount(0);
   });
 
   test("phone page: no full-height line at the left edge on a later question", async ({ page }) => {

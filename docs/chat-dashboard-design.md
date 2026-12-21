@@ -77,13 +77,9 @@ sub's finish card that carries a question is its answer, and the unread count on
 still comes from `answers-model.ts`. What did not: the History palette, the Got it walk, the thread
 and + question buttons.
 
-### Asking about a question card (switched off 2026-11-23, thread surface removed 2026-11-29)
+### Asking about a question card
 
-Ask on a question card used to minimize the card and open a private read-only thread in the Answers
-card. Joe found the private ask chat too complicated and switched it off (`privateAskEnabled()` in
-`private-ask.ts`); the Answers card that hosted the threads is gone, so the button draws nothing and
-`question-ask.ts` has no listener. It returns as a regular subchat (todo
-pc-1831-bring-back-the-ask-chat-as-a-regular-subchat). The Ask sidecar and its daemon RPCs stay.
+The old private read-only ask thread (Answers card) is gone. A question card has a header control that opens a chat column beside the card, where Joe asks the chat that asked and it rewords the card in place. Design: `docs/design/question-clarify-chat/`; mechanics: `docs/architecture/chat-dashboard.md`.
 
 ## Status, Plan, Done
 

@@ -110,3 +110,4 @@ test.describe("phone 360px", () => {
     await expect(page.locator(".prompt-card")).toBeVisible();
   });
 });
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

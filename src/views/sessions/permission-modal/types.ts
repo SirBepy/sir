@@ -1,5 +1,6 @@
 import type { CardReply } from "../../../shared/chat/question-texts";
 import type { SubFacts } from "../../../shared/chat/subchat-cards";
+import type { ClarifyInit, ClarifyLine } from "./question-clarify";
 /** Where a prompt's card shows, stamped by the daemon (subchats/routing.rs).
  *  `session_id` is always the asker and the answer target. For a hidden sub,
  *  `display_session_id` is its main chat, whose window shows the card. Absent
@@ -157,6 +158,10 @@ export interface QuestionRequestedPayload extends PromptRouting {
    *  the model circles back to later resurfaces with no hint that it isn't
    *  new, and reads as a duplicate of whatever was just answered. */
   has_older_pending?: boolean;
+  /** The card this one reworded (`ask_user_question`'s `replaces`): the old one is already taken down. */
+  replaces?: string;
+  /** What Joe and the asking chat said in the clarify column, oldest first; the daemon keeps it on the card. */
+  clarify_thread?: ClarifyLine[];
   /** Daemon-assigned monotonic order (`DaemonState::next_prompt_seq`) - lets
    *  `markLatestQuestion` tell a genuinely newer question apart from a stale
    *  one surfaced out of order (the prompt store's snapshot order is not
@@ -280,6 +285,8 @@ export interface QuestionUIOpts {
   daemonCard?: boolean;
   /** A sub's final stamp: the fact chips drawn under the question's picture. */
   finalStamp?: { facts: SubFacts };
+  /** Gives the card its clarify column (question-clarify.ts): the chat that asked answers there. */
+  clarify?: ClarifyInit;
   /** Who asks, drawn as the header chip: a hidden sub (its type icon and name, with
    *  its one-line job under the header), or the main chat. Unset for a plain chat. */
   from?: AskerFace;

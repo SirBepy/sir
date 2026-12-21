@@ -94,3 +94,4 @@ test("desktop: notes on ticked options ride in the answer; review submits from t
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // Rechecked 2026-12-18: the fullscreen question page now ends at the desktop rail (permission-modal-shell.css), and this spec's contract still holds.
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

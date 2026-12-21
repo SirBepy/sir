@@ -95,3 +95,4 @@ test("keyboard: Space on a focused option places it, like a tap", async ({ page 
 });
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-15 (a lone local <img> line in a question's text is drawn as the card's picture, not as the tag): what this spec asserts is unchanged, and it passes.
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

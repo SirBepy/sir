@@ -333,3 +333,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
     });
   });
 }
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

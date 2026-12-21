@@ -395,6 +395,17 @@ export async function showQuestionCard(
     supportsExtras: !daemonCard,
     daemonCard,
     finalStamp: payload.final_stamp,
+    // Only a card a chat is waiting on has someone to ask: a daemon card has no model behind it,
+    // and one rebuilt from the transcript has no daemon record to keep a thread on.
+    clarify: !daemonCard && !payload.from_transcript && payload.session_id
+      ? {
+          promptId: payload.id,
+          sessionId: payload.session_id,
+          cwd: resolveCwdForSession(payload.session_id) ?? null,
+          thread: payload.clarify_thread ?? [],
+          reworded: typeof payload.replaces === "string" && payload.replaces !== "",
+        }
+      : undefined,
     reply: payload.reply?.text?.trim() ? payload.reply : undefined,
     // Lives on the PROMPT PAYLOAD (question.rs), never the model's tool_use
     // input - the one place this is actually readable.

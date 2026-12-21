@@ -101,3 +101,4 @@ for (const [name, size] of [["desktop", { width: 1280, height: 700 }], ["phone",
 // Reviewed 2026-12-16 (the track height reads the panel's layout height, not a transformed rect): nothing this spec asserts changed, and it passes.
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // Rechecked 2026-12-18: the fullscreen question page now ends at the desktop rail (permission-modal-shell.css), and this spec's contract still holds.
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

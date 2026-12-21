@@ -372,6 +372,23 @@ pub async fn respond_tiny_question(
         .map_err(|e| e.to_string())
 }
 
+/// Joe's line in a question card's clarify column (or a look at its thread when `text` is unset).
+/// Returns the daemon's `{ok, gone, thread, message?}` untouched; the page sends `message` to the
+/// asking chat through the ordinary send path.
+#[tauri::command]
+pub async fn clarify_question(
+    id: String,
+    text: Option<String>,
+    session_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    client
+        .clarify_question(&id, text.as_deref(), session_id.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Resolves a pending `request_secret` prompt from the masked secret card:
 /// `value` on save, or `cancelled: true` on Cancel (mutually exclusive, same
 /// shape the daemon's `respond_secret` RPC expects). Never derives `Debug` on

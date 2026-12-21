@@ -29,8 +29,7 @@ import { createPreviewFullscreen } from "./preview-fullscreen";
 import { createCollapseController } from "./question-ui-collapse";
 import type { AuqAttachmentsController } from "./attachments";
 import type { AuqAnswerFields } from "./answer-field";
-import { askAboutQuestion } from "../question-ask";
-import { privateAskEnabled } from "../private-ask";
+import { createClarify } from "./question-clarify";
 import type { OptionNotes, Question, QuestionUIOpts, Selection } from "./types";
 
 export type { QuestionRenderState };
@@ -123,6 +122,8 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     goToTab: (target) => goToTab(target),
   });
   const linkedPages = createLinkedPages(opts.sessionId);
+  // The column beside the card where Joe asks the chat that asked; its element outlives every rebuild.
+  const clarify = opts.clarify ? createClarify(opts.clarify) : null;
   // The card's own way to the preview panel, for a card whose questions name no page tile.
   // Looked up once; the header gains the button when the lookup lands (never a rebuild
   // while the card is minimized, which draws no header).
@@ -353,10 +354,8 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
       // shows while it is the lone asker in this window.
       const chips = opts.askers?.() ?? null;
       const subChip = chips && chips.length > 1 ? "" : fromChipHtml(opts.from);
-      // Ask opens a private ask thread, which is switched off (private-ask.ts).
-      const headerAskBtn = privateAskEnabled()
-        ? `<button type="button" class="icon-btn-sq prompt-icon-btn" data-act="ask" title="Ask about this question"><i class="ph ph-chat-teardrop-dots"></i></button>`
-        : "";
+      // Opens the clarify column; only a card a chat is waiting on has one.
+      const headerAskBtn = clarify?.buttonHtml() ?? "";
       // Same header on phone and desktop (Joe, 2026-10-26): minimize sits far
       // right on both, and Skip lives on the minimized bar (collapsedHtml).
       const whoHtml = headWhoHtml(cardTypeAt(state.activeTab, questions, opts.degradedBuiltin), subChip, opts.from?.task);
@@ -374,6 +373,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
         });
       }));
       wireAskers();
+      clarify?.mount(host);
       linkedPages.mount(host);
       wireChatNameHover(host);
 
@@ -401,16 +401,6 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
         ?.addEventListener("click", () => goToTab(state.activeTab - 1));
       host.querySelector<HTMLButtonElement>('.prompt-pager [data-nav="1"]')
         ?.addEventListener("click", advance);
-      // A dashboard that takes the ask opens a thread about the question and the
-      // card drops to its bar; minimizing keeps a half-typed answer and the
-      // pending prompt, and the thread's Back opens the card again.
-      host.querySelectorAll<HTMLButtonElement>('[data-act="ask"], [data-act="ask-inline"]').forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const index = Math.max(0, Math.min(state.activeTab, questions.length - 1));
-          const q = questions[index];
-          if (q && askAboutQuestion(q, opts.id, index)) minimize();
-        });
-      });
       // A plain click, never a minimize: Joe looks at the page and comes back to the card.
       host.querySelectorAll<HTMLButtonElement>('[data-act="open-preview"]').forEach((tile) => {
         tile.addEventListener("click", () => {
@@ -555,6 +545,6 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     isMinimized: () => minimized, onViewportCrossing, answerBar,
     previewOpen: () => fullscreen.isOpen(),
     previewContains: (node) => fullscreen.contains(node),
-    dispose: () => { disposed = true; numberList.close(); fullscreen.close(); disposeLayout(); },
+    dispose: () => { disposed = true; clarify?.dispose(); numberList.close(); fullscreen.close(); disposeLayout(); },
   };
 }

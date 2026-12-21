@@ -385,6 +385,7 @@ pub fn run() {
             ipc::respond_permission,
             ipc::respond_question,
             ipc::respond_tiny_question,
+            ipc::clarify_question,
             ipc::correct_card_answer,
             ipc::respond_secret,
             ipc::respond_broker_card,

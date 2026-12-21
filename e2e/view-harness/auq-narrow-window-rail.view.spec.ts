@@ -162,3 +162,4 @@ test.describe("phone 360px: no rail, Send is visible and takes a real tap", () =
     expect(await landed).toBe(true);
   });
 });
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

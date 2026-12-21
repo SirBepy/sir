@@ -371,35 +371,6 @@
   font-size: 0.95rem;
 }
 
-/* Question cards, desktop and phone alike (Joe, 2026-10-27): Ask sits on the
- * question it asks about instead of in the header. The negative block margins
- * keep its --control-h box from growing the band past the text's one-line
- * height; the auto left margin pins it right, and after a domain chip (which
- * already takes the auto margin) it sits flush beside it. */
-.prompt-ask__btn {
-  display: none;
-}
-/* Ask opens a thread in the chat dashboard (question-ask.ts), so
- * a card with no dashboard behind it (Messages view, the phone) has no Ask. The
- * !important beats the per-layout display rules below, which would otherwise
- * show the button again by specificity alone. */
-#prompt-card-host:not(.session-pane[data-chat-view="dashboard"] *) :is([data-act="ask"], [data-act="ask-inline"]) {
-  display: none !important;
-}
-#prompt-card-host:not(.prompt-card-host--viewport) .prompt-card__header:has(.prompt-pager) [data-act="ask"] {
-  display: none;
-}
-#prompt-card-host:not(.prompt-card-host--viewport) .prompt-card:has(.prompt-card__header .prompt-pager) .prompt-ask__btn {
-  display: grid;
-  flex-shrink: 0;
-  width: var(--control-h);
-  height: var(--control-h);
-  /* Overhangs the header's 22px text line evenly top and bottom. */
-  margin: calc((22px - var(--control-h)) / 2) -6px calc((22px - var(--control-h)) / 2) auto;
-}
-#prompt-card-host:not(.prompt-card-host--viewport) .prompt-card:has(.prompt-card__header .prompt-pager) .prompt-ask__btn i {
-  font-size: 1.15rem;
-}
 /* The ask band and context block run edge to edge, flush under the header
  * (Joe, 2026-10-31; phone since 2026-10-28). The track viewport clips, so it
  * widens over the body's 14px side padding and each panel takes that padding
@@ -450,8 +421,7 @@
     box-shadow: none;
     animation: none;
   }
-  #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card:has(.prompt-card__header .prompt-pager) .prompt-card__handle,
-  #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card__header:has(.prompt-pager) [data-act="ask"] {
+  #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card:has(.prompt-card__header .prompt-pager) .prompt-card__handle {
     display: none;
   }
   #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card__header:has(.prompt-pager) {

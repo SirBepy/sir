@@ -34,7 +34,6 @@ const QUESTION = [{
 }];
 
 async function openChatWithCard(page: Page): Promise<void> {
-  await page.addInitScript(() => { (window as unknown as { __ccPrivateAsk?: boolean }).__ccPrivateAsk = true; }); // the private ask is off by default
   await mountView(page, {
     view: "sessions",
     // Dashboard view, where the card's Ask button shows (Messages view has none).
@@ -55,7 +54,7 @@ async function openChatWithCard(page: Page): Promise<void> {
     qm.handleQuestionRequested({ id: "q-1", session_id: "s1", questions: q as never });
   }, QUESTION);
   await page.locator(".prompt-card").waitFor();
-  await page.locator('.prompt-card [data-act="ask-inline"]').waitFor();
+  await page.locator('.prompt-card [data-act="clarify"]').waitFor();
 }
 
 test("desktop: every icon-only button has its glyph centred", async ({ page }) => {

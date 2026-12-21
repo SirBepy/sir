@@ -6,6 +6,7 @@ import "../permission-modal-zones.css";
 import "../permission-modal-track.css";
 import "../permission-modal-previews.css";
 import "../permission-modal-askers.css";
+import "../permission-modal-clarify.css";
 import "../permission-modal-broker.css";
 import "../permission-modal-header.css";
 import "../permission-modal-visuals.css";

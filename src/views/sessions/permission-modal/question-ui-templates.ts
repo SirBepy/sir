@@ -6,7 +6,6 @@ import { finalStampFactsSwitch } from "../../../shared/final-stamp-facts-switch"
 // every input the old closures read is now an explicit param.
 
 import { escapeHtml } from "../../../shared/escape-html";
-import { privateAskEnabled } from "../private-ask";
 import { renderMarkdown } from "../../../shared/chat/chat-transforms";
 import { composerFieldHtml } from "../../../shared/chat/composer-field";
 import { splitAsk } from "./question-state";
@@ -56,14 +55,9 @@ export function questionZonesHtml(q: Question): string {
   const ctxZone = context
     ? `<div class="prompt-zone prompt-zone--ctx"><div class="prompt-ctx__text prompt-q__context">${renderMarkdown(context)}</div></div>`
     : "";
-  // Ask opens a private ask thread, which is switched off (private-ask.ts).
-  const askBtn = privateAskEnabled()
-    ? `<button type="button" class="icon-btn-sq prompt-icon-btn prompt-ask__btn" data-act="ask-inline" title="Ask about this question"><i class="ph ph-chat-teardrop-dots"></i></button>`
-    : "";
   return `
     <div class="prompt-zone prompt-zone--ask">
       <div class="prompt-ask__text prompt-q__text">${renderMarkdown(ask)}</div>
-      ${askBtn}
     </div>
     ${ctxZone}
   `;

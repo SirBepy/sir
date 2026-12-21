@@ -636,6 +636,14 @@ export class HttpTransport implements Transport {
           session_id: args.sessionId ?? args.session_id ?? null,
           answer: args.answer,
         });
+      // A question card's clarify column: the daemon's `{ok, gone, thread, message?}` whole, since a
+      // refusal is `ok:false` text. session_id routes a mirrored chat's line to its owner.
+      case "clarify_question":
+        return this.rpc<T>("clarify_question", {
+          request_id: args.id,
+          session_id: args.sessionId ?? args.session_id ?? null,
+          text: args.text ?? null,
+        });
       case "list_subchat_cards":
         return this.rpc<T>("list_subchat_cards", { session_id: args.sessionId ?? args.session_id });
       case "list_done_history":

@@ -132,3 +132,4 @@ for (const theme of ["void", "void-light"]) {
 // Rechecked 2026-12-18: the fullscreen question page now ends at the desktop rail (permission-modal-shell.css), and this spec's contract still holds.
 
 // Reviewed 2026-12-18 (a Plan card line opens its sub as a float window or one box under the line, Settings > Chat defaults > Open a sub as; the list is 324px): what this spec asserts is unchanged; run alone after the change, passing.
+// Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.

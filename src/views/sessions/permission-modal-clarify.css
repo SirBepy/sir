@@ -1,0 +1,170 @@
+/* The clarify column on a question card (question-clarify.ts; agreed picture:
+ * docs/design/question-clarify-chat). Desktop: a 340px column on the card's right edge, inside the
+ * card's own border, with the card's header, body and footer narrowing to make room. Phone: a
+ * sheet rising from the bottom of the full-screen card. The column is the card's last child and
+ * stays display:none until the card carries `prompt-card--clarify`. */
+
+.prompt-clarify {
+  display: none;
+}
+
+.prompt-card--clarify {
+  position: relative;
+}
+
+.prompt-card--clarify > :not(.prompt-clarify) {
+  margin-right: 340px;
+}
+
+.prompt-card--clarify > .prompt-clarify {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+  animation: pcl-in var(--motion-base, 0.18s) ease-out;
+}
+
+.pcl-grab {
+  display: none;
+}
+
+.pcl-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 2px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--color-text);
+}
+.pcl-head > .ph {
+  color: var(--color-text-muted);
+}
+.pcl-close {
+  margin-left: auto;
+}
+.pcl-sub {
+  padding: 0 14px 10px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pcl-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pcl-msg {
+  max-width: 92%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.pcl-msg--joe {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface-alt));
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, transparent);
+  white-space: pre-wrap;
+}
+.pcl-msg--claude {
+  align-self: flex-start;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+}
+.pcl-msg--claude > :first-child {
+  margin-top: 0;
+}
+.pcl-msg--claude > :last-child {
+  margin-bottom: 0;
+}
+.pcl-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+.pcl-spin {
+  animation: pcl-spin 0.9s linear infinite;
+}
+@keyframes pcl-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes pcl-in {
+  from { opacity: 0; transform: translateX(12px); }
+}
+
+.pcl-foot {
+  padding: 10px 12px;
+  border-top: 1px solid var(--color-border);
+}
+.pcl-field--gone {
+  opacity: 0.5;
+}
+
+/* 768 mirrors MOBILE_BREAKPOINT in permission-modal/host.ts - keep both in sync. */
+@media (max-width: 768px) {
+  .prompt-card--clarify > :not(.prompt-clarify) {
+    margin-right: 0;
+  }
+  /* The sheet covers the card's bottom 64%, answer box included: its own field must not show
+     through under the sheet's. */
+  .prompt-card--clarify > .prompt-card__footer {
+    visibility: hidden;
+  }
+  .prompt-card--clarify > .prompt-clarify {
+    top: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 64%;
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+    animation: pcl-rise var(--motion-base, 0.22s) ease-out;
+  }
+  .pcl-grab {
+    display: block;
+    flex-shrink: 0;
+    width: 36px;
+    height: 4px;
+    margin: 8px auto 0;
+    border-radius: 2px;
+    background: var(--color-border);
+  }
+  .pcl-head {
+    padding-top: 8px;
+  }
+  .pcl-close {
+    width: 44px;
+    height: 44px;
+  }
+  .pcl-foot {
+    padding-bottom: calc(10px + var(--keyboard-inset, 0px));
+  }
+}
+@keyframes pcl-rise {
+  from { transform: translateY(24px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prompt-card--clarify > .prompt-clarify,
+  .pcl-spin {
+    animation: none;
+  }
+}
