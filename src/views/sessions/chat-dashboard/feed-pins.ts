@@ -5,6 +5,7 @@
 // places. Pure string builders plus one small FLIP helper, so feed-card.ts only calls.
 
 import { escapeHtml } from "../../../shared/escape-html";
+import { prefersReducedMotion } from "../../../shared/reduced-motion";
 import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { dayLabel } from "../../../shared/chat/dashboard/feed-model";
 
@@ -59,7 +60,7 @@ const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** After the draw: every item that changed place slides from where it was, so a pinned card travels to the
  *  top and the cards it passes make room instead of jumping. Items that arrived or left are not moved here. */
 export function playFlip(list: HTMLElement, before: ReadonlyMap<HTMLElement, number>): void {
-  if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (prefersReducedMotion()) return;
   for (const [el, top] of before) {
     if (!el.isConnected || el.classList.contains("is-leaving") || el.parentElement !== list) continue;
     const moved = top - el.getBoundingClientRect().top;

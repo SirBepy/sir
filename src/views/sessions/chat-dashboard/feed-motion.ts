@@ -3,6 +3,8 @@
 // open. Closing the item's own height is what slides the neighbours and resizes the card, so nothing
 // else is touched and two exits at once compose by layout alone.
 
+import { prefersReducedMotion as reducedMotion } from "../../../shared/reduced-motion";
+
 /** The same curve as `--motion-ease`. */
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** The list's row gap (`.fd-list` 8px, `.fd-hist` 0): a closed item takes its share back, or the list jumps by it on removal. */
@@ -23,10 +25,6 @@ const STAGGER_MAX_MS = 240;
 export const staggerMs = (i: number): number => Math.min(i * STAGGER_MS, STAGGER_MAX_MS);
 
 const running = new WeakMap<Element, Animation[]>();
-
-function reducedMotion(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 function play(el: Element, frames: Keyframe[], opts: KeyframeAnimationOptions): void {
   if (typeof (el as HTMLElement).animate !== "function") return;

@@ -7,6 +7,7 @@
 
 import { invoke } from "../../../shared/ipc";
 import { normalizeKind, type ChatKind } from "../../../shared/chat/chat-kinds";
+import { rememberSubKind } from "../chat-kind-glyph";
 
 interface BriefReply {
   brief: { task?: string; kind?: string; feature?: string | null; first_message?: string | null } | null;
@@ -65,7 +66,11 @@ export class SubKinds {
           if (!r?.brief) retry();
           if (!isLined) {
             const kind = normalizeKind(r?.brief?.kind);
-            if (kind) this.kinds.set(id, kind);
+            if (kind) {
+              this.kinds.set(id, kind);
+              // The glyphs elsewhere draw from the same brief: one read, not one per surface.
+              rememberSubKind(id, kind);
+            }
             const feature = (r?.brief?.feature ?? "").trim();
             if (feature) this.features.set(id, feature);
           }

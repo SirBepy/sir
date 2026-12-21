@@ -16,15 +16,21 @@ const asked = new Set<string>();
 
 const classFor = (icon: string): string => `ph ph-${icon} chat-kind-glyph`;
 
-/** Reads a sub's stored kind once, then repaints every glyph of that sub already in the page. */
-async function readKind(sessionId: string): Promise<void> {
-  const reply = await invoke<{ brief: { kind?: string } | null } | null>("get_sub_brief", { sessionId }, { background: true });
-  const kind = normalizeKind(reply?.brief?.kind);
-  if (!kind) return;
+/** Records a sub's stored kind and repaints every glyph of that sub already in the page. The Plan
+ *  card's own brief read (`SubKinds`) calls this too, so a sub it has read is never asked for again here. */
+export function rememberSubKind(sessionId: string, kind: ChatKind): void {
   stored.set(sessionId, kind);
+  asked.add(sessionId);
   for (const el of document.querySelectorAll<HTMLElement>("[data-kind-of]")) {
     if (el.dataset.kindOf === sessionId) el.className = classFor(CHAT_KIND_INFO[kind].icon);
   }
+}
+
+/** Reads a sub's stored kind once. */
+async function readKind(sessionId: string): Promise<void> {
+  const reply = await invoke<{ brief: { kind?: string } | null } | null>("get_sub_brief", { sessionId }, { background: true });
+  const kind = normalizeKind(reply?.brief?.kind);
+  if (kind) rememberSubKind(sessionId, kind);
 }
 
 /** The Phosphor icon name (without `ph-`) a chat draws right now. */

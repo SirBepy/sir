@@ -3,6 +3,7 @@
 // topic card. Each patches the card's own nodes in place, so a node keeps its identity and its running
 // transitions. The state (which cards are open) stays in FeedCard, which resets it per chat.
 
+import { prefersReducedMotion } from "../../../shared/reduced-motion";
 import { previewDocument } from "../permission-modal/option-preview-doc";
 import { inlineLocalImages, prefetchLocalImages } from "../permission-modal/option-preview-images";
 import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
@@ -39,7 +40,7 @@ export interface FoldHost {
 export function growFrom(el: HTMLElement, was: number, clip = false): void {
   const to = el.offsetHeight;
   if (was <= 0 || to === was || typeof el.animate !== "function") return;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  if (prefersReducedMotion()) return;
   // A whole card clips while it grows: its content is taller or shorter than the box mid-move.
   const clipped = clip ? { overflow: "hidden" } : {};
   el.animate([{ height: `${was}px`, ...clipped }, { height: `${to}px`, ...clipped }], { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });

@@ -14,7 +14,7 @@ vi.mock("../src/shared/ipc", () => ({ invoke }));
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 16);
 if (!globalThis.CSS) globalThis.CSS = window.CSS ?? { escape: (s) => s };
 
-const { chatKindGlyphHtml, chatKindIcon } = await import("../src/views/sessions/chat-kind-glyph.ts");
+const { chatKindGlyphHtml, chatKindIcon, rememberSubKind } = await import("../src/views/sessions/chat-kind-glyph.ts");
 const { buildHeadEntries } = await import("../src/views/sessions/chat-heads.ts");
 const { rowCardHtml } = await import("../src/views/sessions/sidebar-hover-card.ts");
 const { renderList } = await import("../src/views/history/history-render.ts");
@@ -50,6 +50,29 @@ describe("the chat type icon", () => {
     expect(glyphs[0].classList.contains("ph-briefcase")).toBe(true);
     await vi.waitFor(() => expect(glyphs.every((g) => g.classList.contains("ph-books"))).toBe(true));
     expect(chatKindIcon("briefed", "Footer", true)).toBe("books");
+  });
+});
+
+describe("a kind another surface already read", () => {
+  it("is drawn as it is and never read a second time", () => {
+    invoke.mockClear();
+    rememberSubKind("planned", "research");
+    document.body.innerHTML = chatKindGlyphHtml("planned", "Footer", true);
+    expect(document.body.querySelector("i").classList.contains("ph-books")).toBe(true);
+    expect(chatKindIcon("planned", "Footer", true)).toBe("books");
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("is what the Plan card's own brief read hands over", async () => {
+    invoke.mockClear();
+    const { SubKinds } = await import("../src/views/sessions/chat-dashboard/sub-kinds.ts");
+    const kinds = new SubKinds(() => {});
+    kinds.ensure(["briefed"]);
+    await vi.waitFor(() => expect(kinds.kinds.get("briefed")).toBe("research"));
+    invoke.mockClear();
+    expect(chatKindIcon("briefed", "Footer", true)).toBe("books");
+    expect(invoke).not.toHaveBeenCalled();
+    kinds.dispose();
   });
 });
 

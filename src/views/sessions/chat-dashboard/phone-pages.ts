@@ -6,6 +6,7 @@
 // node with all its listeners and spans both pages, so no card knows it was paged.
 
 import "./phone-pages.css";
+import { prefersReducedMotion } from "../../../shared/reduced-motion";
 
 export const PHONE_PAGE = { needs: 0, progress: 1 } as const;
 export type PhonePage = (typeof PHONE_PAGE)[keyof typeof PHONE_PAGE];
@@ -97,7 +98,7 @@ export class PhonePages {
 
   /** Scrolls to a page, as a tap on its tab does. */
   go(page: PhonePage, smooth = true): void {
-    const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = prefersReducedMotion();
     this.page = page;
     this.paintTabs(page);
     this.scroller.scrollTo?.({ left: page * this.scroller.clientWidth, behavior: smooth && !calm ? "smooth" : "auto" });
