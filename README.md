@@ -56,7 +56,7 @@
 <details>
 <summary><b>Every feature in detail</b></summary>
 
-- **Usage monitoring** (5h session + 7d weekly windows) polled from the `claude.ai` usage API with your session cookie - no browser involved after the one-time Chrome login flow.
+- **Usage monitoring** (5h session + 7d weekly windows) read through the `claude` CLI's own `get_usage` request, per account, cached for about five minutes - no cookie and no browser sign-in. An account Claude Code is not signed in for shows as unknown, never as a limit.
 - **Sessions** - a chat hub for live Claude Code sessions across all your projects. A background daemon runs a persistent `claude` process per session (sessions keep running when the app is closed); the app renders the streamed JSON output as a proper chat with markdown, syntax-highlighted code blocks, and clipboard image paste. Pop any session into its own window.
 - **Chat dashboard** - on the desktop a chat opens as a dashboard instead of a scrolling transcript: your latest message as a reminder under the title, Claude's newest answer and anything waiting on you (blockers, open questions) on the left, the plan with its live status on the right, and the result in the plan's spot once the job ends. The Answers card shows the newest unread answer to one of your questions: **Got it** marks it read (kept by the app, so it stays read after a restart) and shows the next one until you are all caught up; History searches every answer and its thread; the thread button asks a follow-up in place, and + asks a new question. Settings > Chat defaults > **Chat view** switches back to Messages, the full transcript. **Open a sub as** there picks what a click on a Plan card line does: Window (the default, a movable window, or one sheet on a phone) or Under its line (one box straight under the line). **Chat detail** there picks how a chat reads: Detailed (the default) shows what Claude types and hides the message cards that text already said, Normal shows the cards only, as the phone always does. On the phone a project's main chat opens as two swipe pages (Needs you, Progress) with the chat itself in a sheet that the icon in the message box opens (Android Back closes it), and every other chat shows Messages; the desktop's Chat defaults picks whether the latest-message card there is one line or two.
 - **Chat heads** - your chats are round heads stacked in the top-left corner of the chat view, not a list: the ring is the chat's state, the corner marks are its model, project and how many cards wait on you. The first head folds the stack away and, closed, shows the total waiting count. Hover (long-press on the phone) for the title, project, state and counts; right-click for the chat menu; drag a head to reorder (nothing re-sorts on its own); Ctrl+1..9 jump, hold Ctrl for the numbers, Ctrl+Up/Down walk them. Hide a chat from its menu and it moves behind the eye head. A chat that finished and sat for 30 minutes is frozen silently to save memory; opening it or sending to it wakes it.
@@ -135,7 +135,7 @@ flowchart LR
     App["🪟 Desktop app"] --- D(("Sir<br/>daemon"))
     D --- C["⚡ claude × N"]
   end
-  D -- "usage API" --> AI["claude.ai"]
+  D -- "usage via claude CLI" --> AI["claude.ai"]
   classDef core fill:#9d7dfc,stroke:#9d7dfc,color:#16151f
   classDef box fill:#1e1d2b,stroke:#2d2c44,color:#e2e0f0
   class D core
@@ -204,7 +204,7 @@ chmod +x Claude-Conductor_<version>_linux_x64.AppImage
 ./Claude-Conductor_<version>_linux_x64.AppImage
 ```
 
-The app needs a Chromium-based browser (Google Chrome, Chromium, or Brave) installed for the one-time login flow.
+A Chromium-based browser (Google Chrome, Chromium, or Brave) is only needed for the optional API-credit balance sign-in and the "Use browser login instead" step of the add-account wizard; plan limits need none.
 
 </details>
 
@@ -236,7 +236,7 @@ A main chat runs each job you name in a hidden child chat (a sub) with its own c
 
 The app can drive more than one Claude account (e.g. Personal, Work) side by side, each fully isolated for chats and usage tracking.
 
-- **Add an account** from Settings > Accounts & models. Each account needs two one-time logins: a terminal `/login` (the wizard opens a dedicated terminal window titled "Claude login - <name>" - run `/login` there, not in another terminal) and a browser usage login (the same Chrome-tab flow used for single-account usage tracking). If the account's profile folder already holds a valid CLI login, the wizard detects it and skips the terminal step entirely. The wizard confirms both logins belong to the same account before saving, and warns if a `/login` lands in a different profile (i.e. the wrong terminal window).
+- **Add an account** from Settings > Accounts & models. Each account needs one login: a terminal `/login` (the wizard opens a dedicated terminal window titled "Claude login - <name>" - run `/login` there, not in another terminal). Plan limits are read through that same login. If the account's profile folder already holds a valid CLI login, the wizard detects it and skips the terminal step entirely. The wizard warns if a `/login` lands in a different profile (i.e. the wrong terminal window).
 - **Chats and usage are per-account.** Starting a new chat lets you pick which account it runs under (a project can remember its usual account); the dashboard, tray, and the floating usage overlay all show every account's own 5h/weekly usage side by side.
 - **Your terminal's `~/.claude` is never touched by app chats.** Every account the app manages gets its own private profile folder; whatever account you're logged into in a plain terminal stays completely separate and unaffected.
 - **Upgrading from a single-account install:** your existing usage history keeps working exactly as before until you add your first account. Once you add an account whose login matches the one usage was already tracking, its history carries over automatically - nothing is lost.

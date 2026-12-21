@@ -134,12 +134,14 @@ function stepNumber(s: Step): number {
 }
 
 function stepsHtml(state: WizardState): string {
-  const order: { key: Step; label: string }[] = [
+  const all: { key: Step; label: string }[] = [
     { key: "create", label: "Create" },
     { key: "cookie", label: "Browser login" },
     { key: "login", label: "CLI login" },
     { key: "finalize", label: "Finalize" },
   ];
+  // The browser step is not drawn while it is skipped (the default now).
+  const order = state.browserSkipped ? all.filter((o) => o.key !== "cookie") : all;
   const curNum = stepNumber(state.step);
   return order
     .map((o, i) => {
@@ -147,7 +149,7 @@ function stepsHtml(state: WizardState): string {
       // The CLI step gets skipped entirely when credentials already exist -
       // render it as done once we're past it either way.
       const cls = n < curNum ? "done" : n === curNum ? "cur" : "";
-      const inner = n < curNum ? `<i class="ph ph-check"></i>` : String(n);
+      const inner = n < curNum ? `<i class="ph ph-check"></i>` : String(i + 1);
       const line = i < order.length - 1 ? `<span class="line"></span>` : "";
       return `<span class="st ${cls}"><span class="n">${inner}</span> ${escapeHtml(o.label)}</span>${line}`;
     })
@@ -182,6 +184,7 @@ function buildCallbacks(ctx: WizardCtx): WizardCallbacks {
     onBackToBrowser: () => {
       stopPolling(ctx);
       ctx.state.loginFailure = null;
+      ctx.state.browserSkipped = false;
       ctx.state.step = "cookie";
       render(ctx);
     },
@@ -230,8 +233,17 @@ async function doCreate(ctx: WizardCtx): Promise<void> {
     state.hasCredentials = session.has_credentials;
     state.configDir = String(session.config_dir);
     state.busy = false;
-    state.step = "cookie";
-    render(ctx);
+    // Plan limits are read through Claude Code's own login now (the CLI usage
+    // read), so the claude.ai cookie sign-in is no longer a step: it stays one
+    // click away ("Back to browser login") for one release.
+    state.browserSkipped = true;
+    if (state.hasCredentials) {
+      // The folder already holds a login: no terminal, just check it.
+      state.step = "login";
+      startPolling(ctx);
+    } else {
+      await gotoCliLogin(ctx);
+    }
   } catch (e) {
     state.busy = false;
     state.error = e instanceof Error ? e.message : String(e);

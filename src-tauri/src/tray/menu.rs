@@ -3,7 +3,7 @@
 use crate::tray::icon_render::{self as icon, IconCtx};
 use crate::tray::mute::select_mute;
 use crate::state::AppState;
-use crate::types::{AuthState, MuteChoice, Settings};
+use crate::types::{MuteChoice, Settings};
 use anyhow::Result;
 use std::sync::atomic::Ordering;
 use tauri::image::Image;
@@ -174,18 +174,9 @@ pub fn setup(app: &AppHandle) -> Result<()> {
 /// the right-click menu, which offers it only while no widget host is drawing
 /// our widget for us.
 fn on_left_click(app: AppHandle) {
-    let logged_in = matches!(
-        *app.state::<AppState>().auth_state.lock().unwrap(),
-        AuthState::LoggedIn
-    );
-    log::info!("tray: left-click received (logged_in={logged_in})");
-    if !logged_in {
-        // Not logged in, kick login. `start_login` exists in ipc.rs.
-        tauri::async_runtime::spawn(async move {
-            let _ = crate::ipc::start_login(app).await;
-        });
-        return;
-    }
+    // Never opens a sign-in window: plan limits come from the CLI's own login
+    // (`usage::cli_read`), so a click has nothing to sign in to.
+    log::info!("tray: left-click received");
     let _ = crate::ipc::open_chats_window(app);
 }
 

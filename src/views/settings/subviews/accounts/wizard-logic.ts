@@ -184,14 +184,11 @@ export interface IdentitySurfaceView {
   tokenExpiryLabel: string;
   refreshExpiryLabel: string;
   hasCookie: boolean;
-  /** True when a cookie file is on disk but `get_auth_state_map` says usage
-   * polling is failing with it (expired/revoked) - distinct from `!hasCookie`
-   * (never connected). Drives the row's warning text; "Connect usage" itself
-   * is always offered regardless (see accounts.ts), since this state only
-   * updates on the next scheduled poll tick and can lag a freshly-invalid
-   * cookie (ai_todo: dane 2026-10-20). */
+  /** True when `get_auth_state_map` says Claude Code has no usable login for
+   * this account, so its plan limits cannot be read (the limits come from the
+   * CLI's own login, not the claude.ai cookie). Drives the row's warning text. */
   usageNeedsLogin: boolean;
-  /** Non-null (drift, or usage tracking login expired) = show the red warning row. */
+  /** Non-null (drift, or no Claude Code login) = show the red warning row. */
   warningMessage: string | null;
 }
 
@@ -199,10 +196,8 @@ export interface IdentitySurfaceView {
  * the fetch resolves / on error) to the identity-surface row content. Falls
  * back to the registry's own `email`/`subscription_tier` when the live read
  * hasn't come back yet, so the row never shows blank fields while loading.
- * `usageAuthState` is this account's `get_auth_state_map` entry - the only
- * signal that a cookie already on disk (`identity.hasCookie`) has gone stale,
- * since `hasCookie` itself is just file-presence and never clears on its
- * own. */
+ * `usageAuthState` is this account's `get_auth_state_map` entry: whether Claude
+ * Code still has a usable login there. */
 export function buildIdentitySurface(
   account: Pick<Account, "email" | "subscription_tier">,
   identity: AccountIdentity | null,
@@ -221,6 +216,6 @@ export function buildIdentitySurface(
     usageNeedsLogin,
     warningMessage: identity?.drift
       ? (identity.driftMessage ?? "Identity mismatch - re-verify this account.")
-      : (hasCookie && usageNeedsLogin ? "Usage tracking login expired - click Connect usage to reconnect." : null),
+      : (usageNeedsLogin ? "Claude Code is not signed in for this account, so its limits cannot be read - use Reauth." : null),
   };
 }

@@ -13,13 +13,11 @@ use tauri::{AppHandle, Emitter, Manager};
 #[derive(Clone, Copy, Debug)]
 pub enum PollTrigger { Scheduled, Manual, Hook }
 
+#[allow(dead_code)] // only the kept cookie poll uses it
 const BASE_URL: &str = "https://claude.ai";
-const FAIL_STREAK_BEFORE_RELOGIN: u32 = 3;
-const RETRY_AFTER_LOGIN_SECS: u64 = 5;
 
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let mut fail_streak: u32 = 0;
         loop {
             let interval_secs = interval_for(&app);
 
@@ -31,7 +29,6 @@ pub fn spawn(app: AppHandle) {
 
             match poll_once(&app, PollTrigger::Scheduled).await {
                 Ok(snap) => {
-                    fail_streak = 0;
                     log::info!(
                         "poll ok: 5h={:.1}% 7d={:.1}%",
                         snap.five_hour.utilization,
@@ -45,31 +42,24 @@ pub fn spawn(app: AppHandle) {
                         sleep_until_next_target(interval_secs as i64).await;
                     }
                 }
+                // No login window opens from here any more: a plan read goes through the
+                // CLI's own login (`usage::cli_read`), and an account it cannot read is an
+                // unknown figure the account card says so about.
                 Err(PollErr::NoSession) => {
-                    log::info!("no session on disk - triggering login flow");
+                    log::info!("no Claude subscription account to read usage for");
                     let _ = app.emit(
                         "poll-failed",
                         serde_json::json!({"reason": "no-session"}),
                     );
-                    trigger_login(&app).await;
-                    log::info!("login flow returned; retrying poll in {}s", RETRY_AFTER_LOGIN_SECS);
-                    tokio::time::sleep(Duration::from_secs(RETRY_AFTER_LOGIN_SECS)).await;
+                    sleep_until_next_target(interval_secs as i64).await;
                 }
                 Err(PollErr::NeedsLogin) => {
-                    fail_streak += 1;
-                    log::warn!("poll unauthorized (streak={fail_streak}/{FAIL_STREAK_BEFORE_RELOGIN})");
+                    log::warn!("poll: no account could be read (not signed in?)");
                     let _ = app.emit(
                         "poll-failed",
                         serde_json::json!({"reason": "unauthorized"}),
                     );
-                    if fail_streak >= FAIL_STREAK_BEFORE_RELOGIN {
-                        log::info!("auth failure streak reached - triggering login flow");
-                        fail_streak = 0;
-                        trigger_login(&app).await;
-                        tokio::time::sleep(Duration::from_secs(RETRY_AFTER_LOGIN_SECS)).await;
-                    } else {
-                        sleep_until_next_target(interval_secs as i64).await;
-                    }
+                    sleep_until_next_target(interval_secs as i64).await;
                 }
                 Err(PollErr::Other(msg)) => {
                     log::warn!("poll failed (network or other): {msg}");
@@ -134,7 +124,10 @@ async fn sleep_until_next_target(interval_secs: i64) {
 }
 
 /// Runs the Chrome-CDP login flow, guarding against concurrent invocations
-/// by checking `AuthState::InProgress`.
+/// by checking `AuthState::InProgress`. Nothing calls it since the plan read
+/// moved to the CLI; it stays for one release with the rest of the cookie code
+/// (docs/architecture/claude-usage.md) and goes with it.
+#[allow(dead_code)]
 async fn trigger_login(app: &AppHandle) {
     {
         let state = app.state::<AppState>();
@@ -182,8 +175,7 @@ pub async fn poll_once_scoped(
     trigger: PollTrigger,
     account_id: Option<&str>,
 ) -> Result<UsageSnapshot, PollErr> {
-    let _ = trigger;
-    let result = do_poll(app, account_id).await;
+    let result = do_poll(app, account_id, trigger).await;
 
     crate::tray::render_tray_now(app);
     if let Ok(snap) = &result {
@@ -202,31 +194,32 @@ pub async fn poll_once_scoped(
     result
 }
 
-/// Orchestrates one poll tick, either legacy (single `session.txt`) or
-/// per-account, then applies the effects shared by both paths exactly once:
+/// The accounts a plan read covers: every Claude subscription account (an
+/// Endpoint, API-credit or Google account has no Claude plan to read), narrowed
+/// to `account_filter` when one is given. No cookie is needed.
+pub(crate) fn readable_accounts(accounts: Vec<Account>, account_filter: Option<&str>) -> Vec<Account> {
+    accounts
+        .into_iter()
+        .filter(|a| a.kind == crate::accounts::AccountKind::Subscription)
+        .filter(|a| account_filter.map_or(true, |id| a.id == id))
+        .collect()
+}
+
+/// Orchestrates one poll tick: reads every subscription account's plan limits
+/// through the CLI (`usage::read_account`), then applies the effects once:
 /// mirror the "representative" snapshot into the legacy state fields (tray,
 /// dashboard, and every other consumer not yet migrated to per-account reads
-/// - see `AppState::current_usage`'s doc comment) and prune retention. Each
-/// branch owns its own SQLite insert(s) since the per-account branch may
-/// write more than one row.
-async fn do_poll(app: &AppHandle, account_filter: Option<&str>) -> Result<UsageSnapshot, PollErr> {
-    let accounts = crate::accounts::load_registry();
-    let mut with_cookies: Vec<Account> = accounts.into_iter().filter(account_has_cookie).collect();
-    if let Some(id) = account_filter {
-        with_cookies.retain(|a| a.id == id);
-        if with_cookies.is_empty() {
-            // The requested account has no cookie to poll with - the legacy
-            // branch below ignores the filter entirely, so falling through to
-            // it would poll the wrong (or an arbitrary) account instead.
-            return Err(PollErr::NoSession);
-        }
+/// - see `AppState::current_usage`'s doc comment) and prune retention. The
+/// cookie polls (`do_poll_legacy`, `do_poll_accounts`) stay in this file for
+/// one release and are not called.
+async fn do_poll(app: &AppHandle, account_filter: Option<&str>, trigger: PollTrigger) -> Result<UsageSnapshot, PollErr> {
+    let accounts = readable_accounts(crate::accounts::load_registry(), account_filter);
+    if accounts.is_empty() {
+        // Nothing to read: no subscription account, or the requested one is not one.
+        return Err(PollErr::NoSession);
     }
 
-    let snap = if with_cookies.is_empty() {
-        do_poll_legacy(app).await?
-    } else {
-        do_poll_accounts(app, &with_cookies).await?
-    };
+    let snap = do_poll_cli(app, &accounts, trigger).await?;
 
     {
         let state = app.state::<AppState>();
@@ -249,6 +242,7 @@ async fn do_poll(app: &AppHandle, account_filter: Option<&str>) -> Result<UsageS
 /// True if a registered account has a stored, non-empty web sessionKey
 /// cookie. Accounts without one stay on the legacy poll path until their
 /// cookie is captured (migration bridge - `03-per-account-usage.md`).
+#[allow(dead_code)] // the cookie poll's gate, unused for one release; its tests pin the endpoint/harness skip
 pub(crate) fn account_has_cookie(account: &Account) -> bool {
     // An endpoint account has no claude.ai login to poll usage with.
     // Same for a Harness account: no claude.ai login at all.
@@ -265,6 +259,7 @@ pub(crate) fn account_has_cookie(account: &Account) -> bool {
 /// selection, one SQLite row tagged `account_id: None`. Kept byte-for-byte
 /// behaviorally identical to the original single-account implementation so
 /// nothing regresses for anyone who hasn't added an account yet.
+#[allow(dead_code)] // the cookie poll, unused for one release (docs/architecture/claude-usage.md)
 async fn do_poll_legacy(app: &AppHandle) -> Result<UsageSnapshot, PollErr> {
     let session_path = paths::session_file()
         .map_err(|e| PollErr::Other(format!("{e:#}")))?;
@@ -319,6 +314,7 @@ impl AccountPollErr {
 /// snapshot (`Settings.default_account_id`, falling back to the first
 /// success) as the tick's representative result for the shared legacy-state
 /// mirror in `do_poll`.
+#[allow(dead_code)] // the cookie poll, unused for one release (docs/architecture/claude-usage.md)
 async fn do_poll_accounts(
     app: &AppHandle,
     accounts: &[Account],
@@ -339,7 +335,48 @@ async fn do_poll_accounts(
         }
     })
     .await;
+    apply_account_outcomes(app, outcomes)
+}
 
+/// Reads every account's plan limits through the CLI, each independently (one
+/// account's failure never drops the others), then applies the outcomes. A read
+/// that finds no plan limits (`NotSignedIn`) marks that account `NeedsLogin`;
+/// any other failure leaves its auth state alone and keeps no figure for it.
+async fn do_poll_cli(app: &AppHandle, accounts: &[Account], trigger: PollTrigger) -> Result<UsageSnapshot, PollErr> {
+    let reason = read_reason(trigger);
+    let outcomes = poll_accounts_isolated(accounts, |account| async move {
+        crate::usage::read_account(&account, reason).await.map_err(account_poll_err)
+    })
+    .await;
+    apply_account_outcomes(app, outcomes)
+}
+
+/// Which cache window a poll's trigger gets: a tick or a turn's end may be
+/// answered from a recent read, a click reads again unless the last read was seconds ago.
+pub(crate) fn read_reason(trigger: PollTrigger) -> crate::usage::ReadReason {
+    use crate::usage::ReadReason;
+    match trigger {
+        PollTrigger::Scheduled => ReadReason::Scheduled,
+        PollTrigger::Hook => ReadReason::TurnEnd,
+        PollTrigger::Manual => ReadReason::Manual,
+    }
+}
+
+fn account_poll_err(e: crate::usage::ReadError) -> AccountPollErr {
+    match e {
+        crate::usage::ReadError::NotSignedIn => AccountPollErr::NeedsLogin(e.to_string()),
+        crate::usage::ReadError::Unavailable(_) => AccountPollErr::Other(e.to_string()),
+    }
+}
+
+/// The effects half of a per-account poll, shared by the CLI read and the
+/// kept cookie poll: per-account state maps, auth states, one SQLite row per
+/// good read, and the default account's snapshot (else the first success) as
+/// the tick's representative result.
+fn apply_account_outcomes(
+    app: &AppHandle,
+    outcomes: Vec<(String, Result<UsageSnapshot, AccountPollErr>)>,
+) -> Result<UsageSnapshot, PollErr> {
     let state = app.state::<AppState>();
     let default_account_id = state.settings.lock().unwrap().default_account_id.clone();
 
@@ -368,17 +405,31 @@ async fn do_poll_accounts(
                 if matches!(e, AccountPollErr::NeedsLogin(_)) {
                     state.auth_state_by_account.lock().unwrap().insert(account_id.clone(), AuthState::NeedsLogin);
                 }
+                forget_figure_if_signed_out(&mut state.current_usage_by_account.lock().unwrap(), account_id, e);
             }
         }
     }
 
     if !any_ok {
-        return Err(PollErr::Other("all accounts failed to poll".to_string()));
+        // Every account answered "not signed in": say so, so the tick reports
+        // an unknown figure as a sign-in state, not as a network problem.
+        let all_signed_out = !outcomes.is_empty() && outcomes.iter().all(|(_, r)| matches!(r, Err(AccountPollErr::NeedsLogin(_))));
+        return Err(if all_signed_out { PollErr::NeedsLogin } else { PollErr::Other("all accounts failed to poll".to_string()) });
     }
 
     Ok(default_snap
         .or_else(|| outcomes.iter().find_map(|(_, r)| r.as_ref().ok().cloned()))
         .expect("any_ok guarantees at least one successful outcome"))
+}
+
+/// An account the CLI says has no plan limits (signed out) keeps no figure: the
+/// last good one would otherwise stay on its card with no sign it is stale. A
+/// transient failure (`Other`) keeps the last figure, which carries its own
+/// `captured_at`.
+fn forget_figure_if_signed_out(by_account: &mut std::collections::HashMap<String, UsageSnapshot>, account_id: &str, err: &AccountPollErr) {
+    if matches!(err, AccountPollErr::NeedsLogin(_)) {
+        by_account.remove(account_id);
+    }
 }
 
 /// Runs `fetch` for every account in turn, collecting `(account_id, outcome)`
@@ -443,6 +494,61 @@ mod tests {
         }
         assert!(!super::account_has_cookie(&endpoint));
         assert!(super::account_has_cookie(&sub));
+    }
+
+    /// The plan read needs no cookie: a Claude subscription account with no
+    /// `session.txt` of any kind is still read, an endpoint or Google one never is.
+    #[test]
+    fn every_subscription_account_is_read_without_a_cookie() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let sub = acct("sub");
+        let other_sub = acct("other");
+        let mut endpoint = acct("ep");
+        endpoint.kind = crate::accounts::AccountKind::Endpoint;
+        let mut google = acct("g");
+        google.kind = crate::accounts::AccountKind::Harness;
+        let all = vec![sub, endpoint, other_sub, google];
+
+        let ids = |v: Vec<Account>| v.into_iter().map(|a| a.id).collect::<Vec<_>>();
+        assert_eq!(ids(super::readable_accounts(all.clone(), None)), ["sub", "other"]);
+        assert_eq!(ids(super::readable_accounts(all.clone(), Some("other"))), ["other"]);
+        assert!(super::readable_accounts(all, Some("ep")).is_empty(), "a refresh aimed at an endpoint account reads nothing");
+    }
+
+    /// A click must not be answered from a five-minute-old read, a tick may be.
+    #[test]
+    fn a_trigger_picks_how_old_an_answer_may_be() {
+        use crate::scheduler::PollTrigger;
+        use crate::usage::ReadReason;
+        assert_eq!(super::read_reason(PollTrigger::Scheduled), ReadReason::Scheduled);
+        assert_eq!(super::read_reason(PollTrigger::Hook), ReadReason::TurnEnd);
+        assert_eq!(super::read_reason(PollTrigger::Manual), ReadReason::Manual);
+        assert!(ReadReason::Manual.max_age() < ReadReason::TurnEnd.max_age());
+        assert!(ReadReason::TurnEnd.max_age() < ReadReason::Scheduled.max_age());
+        assert_eq!(ReadReason::Scheduled.max_age(), std::time::Duration::from_secs(300));
+    }
+
+    /// An account the CLI has no plan limits for becomes NeedsLogin (an unknown
+    /// figure the card words as "sign in"); any other failure leaves its login alone.
+    #[test]
+    fn a_read_that_found_no_plan_limits_marks_needs_login() {
+        use crate::usage::ReadError;
+        assert!(matches!(super::account_poll_err(ReadError::NotSignedIn), super::AccountPollErr::NeedsLogin(_)));
+        assert!(matches!(super::account_poll_err(ReadError::Unavailable("x".into())), super::AccountPollErr::Other(_)));
+    }
+
+    /// A signed-out account must not keep showing its last good figure; a
+    /// network-style miss keeps it (the figure carries its own timestamp).
+    #[test]
+    fn a_signed_out_account_loses_its_figure_but_a_transient_miss_keeps_it() {
+        let mut map = std::collections::HashMap::new();
+        map.insert("a".to_string(), snap_for("a"));
+        map.insert("b".to_string(), snap_for("b"));
+        super::forget_figure_if_signed_out(&mut map, "a", &super::AccountPollErr::Other("no answer".into()));
+        assert!(map.contains_key("a"), "a transient miss keeps the last figure");
+        super::forget_figure_if_signed_out(&mut map, "a", &super::AccountPollErr::NeedsLogin("signed out".into()));
+        assert!(!map.contains_key("a"), "signed out: unknown, not the old figure");
+        assert!(map.contains_key("b"), "another account is untouched");
     }
 
     fn snap_for(account_id: &str) -> UsageSnapshot {

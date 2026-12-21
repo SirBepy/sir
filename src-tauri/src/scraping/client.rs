@@ -275,19 +275,36 @@ pub async fn fetch_usage_for_org(base_url: &str, session_key: &str, org_uuid: Op
 
     let raw: RawUsage = usage_resp.json().await
         .context("parsing usage").map_err(ScrapeError::Other)?;
+    Ok(snapshot_from_raw(raw))
+}
 
+/// The snapshot for one usage answer. `account_id` stays `None`: the caller
+/// (scheduler) stamps it once it knows which registered account the read was
+/// for; neither the org uuid nor the CLI's own login knows the app-level id.
+fn snapshot_from_raw(raw: RawUsage) -> UsageSnapshot {
     let five_hour_limited = has_five_hour_limit(&raw.five_hour, &raw.limits);
-    Ok(UsageSnapshot {
+    UsageSnapshot {
         captured_at: chrono::Utc::now().to_rfc3339(),
         five_hour: raw.five_hour.unwrap_or_else(idle_window),
         five_hour_limited,
         seven_day: raw.seven_day.unwrap_or_else(idle_window),
         extra_usage: raw.extra_usage,
-        // The caller (scheduler) stamps `account_id` once it knows which
-        // registered account this fetch was for; `fetch_usage_for_org` only
-        // knows the org uuid used for selection, not the app-level account id.
         account_id: None,
-    })
+    }
+}
+
+/// The snapshot for a usage answer that is already JSON: the `rate_limits`
+/// block of the CLI's `get_usage` reply has the same shape as the claude.ai
+/// usage route's body (`five_hour`, `seven_day`, `extra_usage`, `limits`), so
+/// both read through one parser. `None` when the value is not that shape or
+/// carries neither window: an answer with no figures is unknown, and the
+/// caller must not turn it into "0% used".
+pub(crate) fn snapshot_from_usage_json(value: serde_json::Value) -> Option<UsageSnapshot> {
+    let raw: RawUsage = serde_json::from_value(value).ok()?;
+    if raw.five_hour.is_none() && raw.seven_day.is_none() {
+        return None;
+    }
+    Some(snapshot_from_raw(raw))
 }
 
 #[cfg(test)]

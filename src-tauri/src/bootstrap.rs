@@ -60,7 +60,8 @@ pub(crate) fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::
     crate::shutdown_guard::arm(handle.clone());
 
     watchdogs::spawn_heartbeat_watchdog(&handle);
-    trigger_auto_login_if_needed(&handle);
+    // No sign-in window opens at launch any more: plan limits are read through
+    // the CLI's own login (docs/architecture/claude-usage.md).
     Ok(())
 }
 
@@ -207,7 +208,10 @@ fn spawn_daemon_subscription(app: &tauri::AppHandle) {
     tauri::async_runtime::spawn(crate::daemon_link::run_app_subscription(app_handle));
 }
 
-/// Auto-trigger login if no session on first launch.
+/// The cookie sign-in window at launch. Nothing calls it since the plan read
+/// moved to the CLI; it stays for one release with the rest of the cookie code
+/// (docs/architecture/claude-usage.md) and goes with it.
+#[allow(dead_code)]
 fn trigger_auto_login_if_needed(app: &tauri::AppHandle) {
     use crate::types::AuthState;
     let needs_login = matches!(

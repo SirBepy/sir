@@ -128,7 +128,7 @@ describe("Add-account wizard (browser-first flow, 2026-07-08)", () => {
     await plan.click();
   }
 
-  it("opens from Settings > Accounts and shows the 4-step browser-first header", async () => {
+  it("opens from Settings > Accounts and shows the 4-step header on the first step", async () => {
     await browser.execute(() => window.showView("settings-accounts"));
     await openPlanWizard();
 
@@ -164,7 +164,7 @@ describe("Add-account wizard (browser-first flow, 2026-07-08)", () => {
     await browser.waitUntil(async () => !(await $(".aaw-overlay").isExisting()), { timeout: 5000 });
   });
 
-  it("advances to the browser-login step on Create and offers both routes", async () => {
+  it("advances to the CLI login step on Create and draws no browser login step", async () => {
     await openPlanWizard();
 
     const nameEl = await $("#aaw-name");
@@ -172,13 +172,19 @@ describe("Add-account wizard (browser-first flow, 2026-07-08)", () => {
     await nameEl.setValue(SLUG);
     await (await $("#aaw-create-btn")).click();
 
-    // Step 2 (Browser login): both the browser CTA and the CLI escape hatch
-    // exist; neither is clicked (real side effects).
-    const captureBtn = await $("#aaw-capture-btn");
-    await captureBtn.waitForExist({ timeout: 15000 });
-    await expect($("#aaw-skip-browser-btn")).toExist();
-    const cur = await $(".aaw-overlay .wz-steps .st.cur");
-    expect(await cur.getText()).toContain("Browser login");
+    // Plan limits are read through Claude Code's own login (the CLI usage
+    // read), so Create goes straight to the CLI login step (it opens the
+    // /login terminal for a fresh folder) and the claude.ai cookie step is
+    // neither current nor drawn in the header.
+    await (await $(".aaw-overlay .wz-steps .st.cur")).waitForExist({ timeout: 15000 });
+    await browser.waitUntil(
+      async () => (await (await $(".aaw-overlay .wz-steps .st.cur")).getText()).includes("CLI login"),
+      { timeout: 15000 },
+    );
+    await expect($("#aaw-capture-btn")).not.toExist();
+    const steps = await $$(".aaw-overlay .wz-steps .st");
+    const labels = await Promise.all([...steps].map((s) => s.getText()));
+    expect(labels.join(" | ")).not.toContain("Browser login");
   });
 
   it("X past step 1 asks for confirmation; 'Keep going' stays open", async () => {

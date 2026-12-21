@@ -245,21 +245,20 @@ describe("buildIdentitySurface", () => {
     expect(view.warningMessage).toBeNull();
   });
 
-  it("warns when a cookie is on disk but get_auth_state_map says it's expired", () => {
+  it("warns when get_auth_state_map says Claude Code has no usable login, cookie or not", () => {
     const identity = {
       oauthAccount: { emailAddress: "live@x.com", organizationUuid: "org-1", organizationType: "claude_max" },
       tokenExpiresAt: null,
-      hasCookie: true,
+      hasCookie: false,
       drift: false,
       driftMessage: null,
     };
     const view = buildIdentitySurface(account, identity, "needslogin");
-    expect(view.hasCookie).toBe(true);
     expect(view.usageNeedsLogin).toBe(true);
-    expect(view.warningMessage).toBe("Usage tracking login expired - click Connect usage to reconnect.");
+    expect(view.warningMessage).toBe("Claude Code is not signed in for this account, so its limits cannot be read - use Reauth.");
   });
 
-  it("stays quiet when the cookie is present and get_auth_state_map reports it logged in", () => {
+  it("stays quiet when get_auth_state_map reports a Claude Code login", () => {
     const identity = {
       oauthAccount: { emailAddress: "live@x.com", organizationUuid: "org-1", organizationType: "claude_max" },
       tokenExpiresAt: null,

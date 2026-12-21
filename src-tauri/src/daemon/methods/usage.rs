@@ -29,6 +29,22 @@ pub(crate) fn reduce_to_latest_per_account(
     map
 }
 
+/// Whether a Claude subscription account has a Claude Code login the CLI can
+/// still use: an OAuth record under its config dir (file or macOS Keychain)
+/// that `credentials::assess` does not call blanked or unrefreshable. This
+/// replaced the claude.ai cookie file as the sign, since the plan read no
+/// longer uses that cookie. An account with no record at all needs a login.
+pub(crate) fn subscription_auth_state(account: &crate::accounts::Account, now_ms: i64) -> crate::types::AuthState {
+    use crate::types::AuthState;
+    if crate::accounts::identity::read_oauth_record(&account.config_dir).is_none() {
+        return AuthState::NeedsLogin;
+    }
+    match crate::accounts::credentials::check(account, now_ms) {
+        Ok(()) => AuthState::LoggedIn,
+        Err(_) => AuthState::NeedsLogin,
+    }
+}
+
 /// The newest `captured_at` across every snapshot in the DB, used by
 /// `request_live_usage_refresh` to detect once the app's triggered poll has
 /// actually written a fresh row (called once for the baseline, then again on
@@ -201,8 +217,9 @@ pub fn register_usage(router: &mut Router, state: Arc<DaemonState>) {
         });
     }
     // Click-to-refresh from the remote/phone usage dials (ai_todo: live-poll
-    // refresh). The daemon itself can never do the cookie-authed HTTPS poll -
-    // that stays app-process-only, same reason `poll_now` isn't mirrored above.
+    // refresh). The plan read (`usage::read_account`, the CLI's `get_usage`) and
+    // its write into `companion.db` stay app-process-only, same reason `poll_now`
+    // isn't mirrored above.
     // Instead this asks the CONNECTED app process to do it: publish
     // "usage_poll_requested" over the same global notifier the app already
     // subscribes to (see daemon_link.rs's `handle_daemon_notification`), whose
@@ -265,41 +282,24 @@ pub fn register_usage(router: &mut Router, state: Arc<DaemonState>) {
     }
     // Mirrors `get_auth_state_map` (the desktop Tauri command in `ipc/usage.rs`)
     // -> HashMap<account_id, AuthState>. Desktop reads this from
-    // `AppState.auth_state_by_account`, which is populated ONLY by the app
-    // process's poll loop (`scheduler::do_poll_accounts`) and is never
-    // persisted to `companion.db`, `settings.json`, or any other file the
-    // daemon can read - so an exact mirror is not possible cross-process.
-    // Best available proxy on shared disk: whether each registered account's
-    // session-key cookie file (`settings::paths::account_session_file`, the
-    // SAME file `do_poll_accounts` itself reads via `auth::session::load`)
-    // exists and is non-empty. No file -> `NeedsLogin` (this exactly mirrors
-    // `do_poll_accounts`'s own "no session" failure branch). A present file is
-    // reported `LoggedIn`; the daemon cannot detect an already-expired-but-
-    // present cookie without itself performing a live network poll against
-    // claude.ai, which is out of scope for this read-only mirror (every other
-    // daemon RPC in this file is a pure disk/db read, never a live external
-    // call triggered by a read). `InProgress` is never returned - the daemon
-    // doesn't drive the CDP login flow.
+    // `AppState.auth_state_by_account`, which only the app process's poll loop
+    // fills and which is never persisted, so an exact mirror is not possible
+    // cross-process. Best proxy on shared disk: the account's own Claude Code
+    // login (`subscription_auth_state`), which is what the CLI usage read
+    // (`usage::cli_read`) signs in with. A pure disk read, never a live call.
+    // `InProgress` is never returned - the daemon drives no sign-in flow.
     router.register("get_auth_state_map", move |_params, _ctx| {
         async move {
             let accounts = crate::accounts::load_registry();
             let map = tokio::task::spawn_blocking(move || {
                 let mut map: HashMap<String, crate::types::AuthState> = HashMap::new();
                 for account in accounts {
-                    // An endpoint account has no claude.ai cookie, so it is neither
+                    // An endpoint account has no Claude plan login, so it is neither
                     // logged in nor in need of a login.
                     if account.is_endpoint() || account.is_harness() {
                         continue;
                     }
-                    let Ok(path) = crate::settings::paths::account_session_file(&account.id)
-                    else {
-                        continue;
-                    };
-                    let auth_state = if crate::auth::session::load(&path).is_some() {
-                        crate::types::AuthState::LoggedIn
-                    } else {
-                        crate::types::AuthState::NeedsLogin
-                    };
+                    let auth_state = subscription_auth_state(&account, chrono::Utc::now().timestamp_millis());
                     map.insert(account.id, auth_state);
                 }
                 map
@@ -328,5 +328,67 @@ pub fn register_usage(router: &mut Router, state: Arc<DaemonState>) {
                 Ok(json!({}))
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::subscription_auth_state;
+    use crate::types::AuthState;
+
+    fn account_in(dir: &std::path::Path) -> crate::accounts::Account {
+        crate::accounts::Account {
+            harness: None,
+            id: "a".into(),
+            label: "a".into(),
+            colour: "#fff".into(),
+            icon: "user".into(),
+            config_dir: dir.to_path_buf(),
+            chrome_profile_dir: dir.join("chrome"),
+            email: "a@example.com".into(),
+            org_uuid: "org".into(),
+            subscription_tier: "claude_max".into(),
+            created_at: "2026-12-21T00:00:00Z".into(),
+            fleet_eligible: false,
+            kind: crate::accounts::AccountKind::Subscription,
+            endpoint: None,
+        }
+    }
+
+    const NOW: i64 = 1_786_120_000_000;
+
+    fn with_credentials(json: &str) -> (tempfile::TempDir, crate::accounts::Account) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".credentials.json"), json).unwrap();
+        let acct = account_in(dir.path());
+        (dir, acct)
+    }
+
+    /// The signal is Claude Code's own login, not a claude.ai cookie file: an
+    /// account with a good OAuth record is LoggedIn though no `session.txt` exists.
+    #[test]
+    fn a_usable_claude_code_login_is_logged_in_with_no_cookie_file() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let (_dir, acct) = with_credentials(&format!(
+            r#"{{"claudeAiOauth":{{"accessToken":"t","refreshToken":"r","expiresAt":{}}}}}"#,
+            NOW + 3_600_000
+        ));
+        assert_eq!(subscription_auth_state(&acct, NOW), AuthState::LoggedIn);
+    }
+
+    #[test]
+    fn no_login_a_blanked_login_or_a_dead_refresh_needs_a_login() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(subscription_auth_state(&account_in(empty.path()), NOW), AuthState::NeedsLogin, "no record at all");
+
+        let (_d1, blanked) = with_credentials(r#"{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0}}"#);
+        assert_eq!(subscription_auth_state(&blanked, NOW), AuthState::NeedsLogin);
+
+        let (_d2, dead) = with_credentials(&format!(
+            r#"{{"claudeAiOauth":{{"accessToken":"t","refreshToken":"","expiresAt":{}}}}}"#,
+            NOW - 1
+        ));
+        assert_eq!(subscription_auth_state(&dead, NOW), AuthState::NeedsLogin);
     }
 }

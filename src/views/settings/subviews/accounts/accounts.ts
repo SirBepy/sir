@@ -87,7 +87,6 @@ function accountRowHtml(account: Account, defaultAccountId: string | null, surfa
             ${!isDefault ? `<button class="menu-item acc-menu-default" data-id="${id}"><i class="ph ph-star"></i> Set as default</button>` : ""}
             <button class="menu-item acc-menu-reauth" data-id="${id}"><i class="ph ph-arrow-clockwise"></i> Reauth</button>
             <div class="menu-sep"></div>
-            <button class="menu-item acc-menu-add-cookie" data-id="${id}"><i class="ph ph-link"></i> Connect usage</button>
             <button class="menu-item acc-menu-logout" data-id="${id}"><i class="ph ph-sign-out"></i> Log out</button>
             <button class="menu-item danger acc-menu-remove" data-id="${id}"><i class="ph ph-trash"></i> Remove</button>
           </div>
@@ -223,20 +222,6 @@ async function refreshList(root: HTMLElement): Promise<void> {
           startReauthPoll(root, id, before?.tokenExpiresAt ?? null);
         } catch (e) {
           console.error("[settings-accounts] reauthAccount failed", e);
-        }
-      })();
-    });
-  });
-
-  list.querySelectorAll<HTMLButtonElement>(".acc-menu-add-cookie").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = btn.dataset.id;
-      if (!id) return;
-      void (async () => {
-        try { await api.recaptureAccountCookie(id); await refreshList(root); }
-        catch (e) {
-          console.error("[settings-accounts] recaptureAccountCookie failed", e);
-          showToast(e instanceof Error ? e.message : "Connecting usage tracking failed - see the console.");
         }
       })();
     });

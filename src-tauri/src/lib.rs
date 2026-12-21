@@ -36,6 +36,7 @@ pub mod system_control;
 pub mod tokens;
 pub mod tray;
 pub mod types;
+pub mod usage;
 pub mod util;
 pub mod voice;
 pub mod when_done;

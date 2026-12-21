@@ -163,8 +163,9 @@ export function renderLoginStep(state: WizardState): string {
     ${notDetectedNote}
     <div class="aaw-waiting">
       <i class="ph ph-spinner aaw-spin"></i>
-      <div>Run <code>/login</code> in the terminal that just opened${state.terminalTitle ? ` (window titled "${escapeHtml(state.terminalTitle)}")` : ""}.</div>
-      <div>${targetLine}</div>
+      ${state.terminalTitle
+        ? `<div>Run <code>/login</code> in the terminal that just opened (window titled "${escapeHtml(state.terminalTitle)}").</div><div>${targetLine}</div>`
+        : `<div>Checking the login already stored in this account's folder.</div>`}
       <div class="muted">This finishes on its own once the login lands. Waiting... ${formatElapsed(state.elapsedMs)}</div>
     </div>
     <div class="wz-actions">

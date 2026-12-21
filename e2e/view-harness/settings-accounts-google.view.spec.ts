@@ -112,3 +112,5 @@ test.describe("view-harness / Settings > Accounts: Google account on the phone",
     await capture(page, "settings-google-phone");
   });
 });
+
+// CU1: accounts.ts no longer renders the cookie recapture row; contract rechecked and passing (2026-12-21).

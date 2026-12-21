@@ -489,3 +489,5 @@ test.describe("view-harness / Accounts & models clip", () => {
 // Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 // Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.
+
+// CU1: accounts.ts no longer renders the cookie recapture row; contract rechecked and passing (2026-12-21).
