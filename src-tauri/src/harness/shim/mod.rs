@@ -55,7 +55,7 @@ use transcript::Transcript;
 /// Appended to every Google chat's system prompt after the rules text. agy's own
 /// `ask_question` cannot be switched off (S1-0 check 5) and raises no Conductor
 /// card, so the note points the model at the tool that does.
-pub const HARNESS_NOTE: &str = "You run inside Conductor through Antigravity. There are no Claude skills and no /commit skill here; commit only when Joe asks. Conductor may block the end of your turn or refuse a tool call and tell you why: follow what it says. To ask Joe a question, call the ask_user_question tool of the cc_conductor MCP server, never the built-in ask_question tool: only the former reaches him.";
+pub const HARNESS_NOTE: &str = "You run inside Conductor through Antigravity. There are no Claude skills and no /commit skill here; commit only when Joe or your brief asks (a sub commits its own files through the commit script its rules name). Conductor may block the end of your turn or refuse a tool call and tell you why: follow what it says. To ask Joe a question, call the ask_user_question tool of the cc_conductor MCP server, never the built-in ask_question tool: only the former reaches him.";
 
 /// Told to the model at the start of the turn after a kill mid-turn: agy keeps
 /// the user's message but not the half answer (S1-0 check 6).

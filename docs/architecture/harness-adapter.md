@@ -427,6 +427,6 @@ A Google chat is told what it can really do. The Claude role texts in `daemon/cl
   - Nothing here ran against a live Gemini model, so whether it obeys the text is UNVERIFIED (G6a/G9b).
   - A sub or main role is still refused at spawn (`spawn_harness.rs`, G6a): only the plain base prompt and the index reach a real chat today. The sub prompt also needs `CC_SUBCHAT=1` in the shim's env, which G6a must pass.
   - The `commit-pathspec.sh` flags are copied from H0's reading of its header, not run by a Google chat; its foreign-hunk and marker needs are UNVERIFIED (H1 checks them). Until H1 runs Joe's hooks, a raw `git commit` is not denied for a Google chat, the prompt only asks.
-  - `HARNESS_NOTE` (shim) still says "commit only when Joe asks", which a sub's brief overrides in practice; it was not reworded here.
+  - `HARNESS_NOTE` (shim) says to commit only when Joe or the brief asks, so it no longer contradicts a sub's commit-script rule (it is appended last).
   - The index is part of the system prompt hash, so a changed `MEMORY.md` makes a resume re-send the whole append once as an addition (S1-0 check 3); the cwd of a sub in a worktree has no notes folder of its own, so a worktree sub gets the index only if that folder name exists.
   - Not run through `tools/red-check.ps1`: the new tests name new symbols (red by compile on HEAD), and the memory-index tests fail on HEAD because `build` adds nothing.
