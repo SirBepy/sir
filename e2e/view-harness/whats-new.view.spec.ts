@@ -394,3 +394,4 @@ test.describe("What's new on the empty session screen", () => {
 // Reviewed 2026-12-11 (round 7: the chat sheet is on for every desktop chat, no setting, the 0.2.171 What's new entry): what this spec asserts is unchanged, and it passes.
 
 // Reviewed 2026-12-11 (a 0.2.171 What's new item for the phone's removed message strip): what this spec asserts is unchanged, run after it and passing.
+// 0.2.177 entry added to src/changelog/entries.ts: contract unchanged (reviewed).

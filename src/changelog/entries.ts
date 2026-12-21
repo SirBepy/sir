@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import limitsTray from "./img/0.2.177/limits-tray.png";
+import geminiLimits from "./img/0.2.177/gemini-limits.png";
 import googleAccount from "./img/0.2.176/google-account.png";
 import draftNoteTabs from "./img/0.2.176/draft-note-tabs.png";
 import draftClosed from "./img/0.2.175/draft-closed.png";
@@ -148,6 +150,62 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.177",
+    date: "2026-12-21",
+    items: [
+      {
+        icon: "ph-gauge",
+        title: "Google plan limits",
+        caption: "Your Google plan's 5 hour and weekly limits now sit next to Claude's, grouped by provider.",
+        image: geminiLimits,
+        alt: "The dashboard account cards under a Claude and a Gemini heading, the Google card showing 5h and weekly rings for Gemini models and for Claude and GPT models",
+        details: [
+          "The dashboard cards and Settings, Accounts show your Google plan's limits, one card per subscription under its provider.",
+          "A Google chat stops at its limit instead of failing halfway through a turn.",
+          "The figures refresh about every five minutes.",
+        ],
+      },
+      {
+        icon: "ph-chart-donut",
+        title: "Limits in the tray and on the phone",
+        caption: "Each subscription is its own dial, with a hairline between Claude and Gemini.",
+        image: limitsTray,
+        alt: "The tray with a Claude dial, a hairline, and a Gemini dial, each with its provider name under it",
+        details: [
+          "Hover a dial in the tray for the used and safe-pace percents and the reset countdown.",
+          "The phone header shows the same dials split by a hairline, and a tap opens the card.",
+        ],
+      },
+      {
+        icon: "ph-git-branch",
+        title: "A group's commits in one window",
+        caption: "The git popover of a project group lists its repos on the left and the picked repo's commits on the right.",
+        details: [
+          "It opens on the repo you were last in, and Escape or a click outside closes it for good.",
+        ],
+      },
+      {
+        icon: "ph-question",
+        title: "Question card fixes",
+        caption: "Questions that ask for a page or a yes or no got easier to answer.",
+        details: [
+          "A question card gets an Open preview button in its header when its chat has a page to show.",
+          "A question with no options that ends in a question mark shows Yes and No above the typed box.",
+        ],
+      },
+      {
+        icon: "ph-hand-pointing",
+        title: "Feed fixes",
+        caption: "A chat's own finish that leaves a move for you now reads as yours to do.",
+        details: [
+          "A finish that lists a move for you or work left undone is an amber card with the hand mark, not a green check, and its one line reads \"Done. Your move: ...\".",
+          "Held messages you wrote before a reload are no longer lost while the PC is being asked.",
+          "A closed Feed line keeps a bold label apart with a colon on Windows too.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.176",
     date: "2026-12-20",
