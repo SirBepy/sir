@@ -7,7 +7,7 @@
 //! a missing signal can only ever leave a spawn where it would have been.
 
 use crate::accounts::{Account, AccountKind};
-use crate::daemon::provider_usage::ProviderUsage;
+use crate::daemon::provider_usage::{ProviderUsage, UsageWindow};
 use crate::daemon::state::DaemonState;
 use crate::types::{UsageSnapshot, WindowUsage};
 
@@ -69,23 +69,47 @@ fn window_limit(w: &WindowUsage, name: &'static str, now: i64) -> Option<Limit> 
 /// or whose window has no reset time says nothing: a balance running out has no
 /// reset, so it never moves a spawn, only the Accounts row says so.
 fn provider_limit(p: &ProviderUsage, now: i64) -> Option<Limit> {
+    full_window_limit(p, now, |_| true, |_| "plan")
+}
+
+/// A Google (Antigravity) account is at its limit when the Gemini group's 5h or
+/// weekly window is full with a reset still ahead (a chat's default model is a
+/// Gemini one). The "Claude and GPT models" group is another pool: it never
+/// blocks a Gemini chat, so a full one is not a limit here. `Limit.window` is
+/// `5h` or `weekly` from the window's own label.
+fn harness_limit(p: &ProviderUsage, now: i64) -> Option<Limit> {
+    full_window_limit(
+        p,
+        now,
+        |w| w.group.as_deref().is_some_and(|g| g.starts_with(crate::daemon::provider_usage::agy::GEMINI_GROUP_PREFIX)),
+        |w| if w.label.starts_with("5h") { "5h" } else { "weekly" },
+    )
+}
+
+fn full_window_limit(
+    p: &ProviderUsage,
+    now: i64,
+    counts: impl Fn(&UsageWindow) -> bool,
+    name: impl Fn(&UsageWindow) -> &'static str,
+) -> Option<Limit> {
     let max_age = crate::daemon::provider_usage::POLL_INTERVAL.as_secs() as i64 * STALE_POLL_INTERVALS;
     if p.error.is_some() || !p.is_fresh(now, max_age) {
         return None;
     }
-    p.windows.iter().find_map(|w| {
+    p.windows.iter().filter(|w| counts(w)).find_map(|w| {
         if w.used_pct.is_none_or(|pct| pct < 100.0) {
             return None;
         }
         let resets_at = chrono::DateTime::parse_from_rfc3339(w.resets_at.as_deref()?).ok()?.timestamp();
-        (resets_at > now).then_some(Limit { window: "plan", resets_at: Some(resets_at) })
+        (resets_at > now).then(|| Limit { window: name(w), resets_at: Some(resets_at) })
     })
 }
 
 /// The limit `account` is at, if any. A live rate-limit block with a future
 /// reset counts for every kind; the usage snapshot only for a Claude
 /// subscription, and the provider's own figures only for an Endpoint account
-/// (an API-credit account is never a rule's target and has its own cap gate).
+/// and a Google (Harness) account, whose `agy usage` Gemini group counts (an
+/// API-credit account is never a rule's target and has its own cap gate).
 pub fn at_limit(account: &Account, s: &Signals) -> Option<Limit> {
     if let Some((resets_at, window)) = &s.rate_limit {
         if *resets_at > s.now {
@@ -99,6 +123,9 @@ pub fn at_limit(account: &Account, s: &Signals) -> Option<Limit> {
     }
     if account.kind == AccountKind::Endpoint {
         return s.provider.as_ref().and_then(|p| provider_limit(p, s.now));
+    }
+    if account.kind == AccountKind::Harness {
+        return s.provider.as_ref().and_then(|p| harness_limit(p, s.now));
     }
     if account.kind != AccountKind::Subscription {
         return None;

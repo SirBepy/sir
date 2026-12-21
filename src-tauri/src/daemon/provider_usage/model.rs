@@ -20,6 +20,10 @@ pub struct UsageWindow {
     pub limit: Option<f64>,
     /// RFC 3339. `None` when the provider does not say when the window refills.
     pub resets_at: Option<String>,
+    /// The group of models the window belongs to (Antigravity: "Gemini Models",
+    /// "Claude and GPT models"). `None` for a provider whose windows are all one
+    /// pool; an older stored or peer-sent window has none either.
+    pub group: Option<String>,
 }
 
 /// One currency's remaining balance.

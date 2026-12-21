@@ -134,6 +134,33 @@
   box-shadow: 0 0 0 2px var(--acc, var(--color-primary, #6e8fff));
   background: color-mix(in srgb, var(--acc, var(--color-primary, #6e8fff)) 10%, var(--color-surface, #1f1f2c));
 }
+/* A Google (Antigravity) card: the plan card's look, not selectable (a click re-reads the limits). */
+.view-dashboard .dash-gcard {
+  background: var(--color-surface, #1f1f2c);
+  border: 1px solid var(--acc, var(--color-primary, #6e8fff));
+  border-radius: 10px;
+  padding: 12px 13px;
+  cursor: pointer;
+  transition: background var(--motion-fast, 120ms) var(--motion-ease, ease);
+}
+.view-dashboard .dash-gcard:hover { background: var(--color-surface-alt, #262637); }
+/* One small grey name per group of models inside a Google card. */
+.view-dashboard .dash-gname,
+.view-dashboard .dash-prov-h {
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sb-muted);
+}
+.view-dashboard .dash-gname { margin: 4px 0 8px; }
+.view-dashboard .dash-ring-row + .dash-gname { margin-top: 14px; }
+/* Providers side by side, each under its heading; a provider's cards keep their size and wrap. */
+.view-dashboard .dash-prov-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 28px; margin-bottom: 16px; }
+.view-dashboard .dash-prov { min-width: 0; max-width: 100%; }
+.view-dashboard .dash-prov-h { margin: 0 0 6px; }
+.view-dashboard .dash-prov .dash-sel-row { display: flex; flex-wrap: wrap; margin-bottom: 0; }
+.view-dashboard .dash-prov .dash-sel-row > * { max-width: 100%; }
 .view-dashboard .dash-ah { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .view-dashboard .dash-who { font-weight: 700; font-size: var(--fs-title); }
 

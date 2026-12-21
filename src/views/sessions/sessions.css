@@ -225,6 +225,11 @@
   font-size: 10px;
 }
 
+/* Claude's and Google's dials side by side (usage-dials.ts): a short hairline between the
+   groups, the same 2px gap inside each, no provider name (no room in the header). */
+.usage-dial-row .oc-prov-cells { gap: 2px; align-items: center; }
+.usage-dial-row .oc-prov-rule { height: 28px; margin: 0 8px; align-self: center; }
+
 /* Joe, 2026-10-18 (round 2): dim the HEADER dial itself (top-right of the
    screen) - not the tap-popover's card, which should stay full saturation.
    Covers both the ring svg and .oc-ic (nested inside .oc-dial) in one filter,

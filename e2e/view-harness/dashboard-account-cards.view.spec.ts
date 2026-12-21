@@ -91,3 +91,4 @@ test("in a 900px container two cards still share a row", async ({ page }) => {
   expect(a.ringOverflow).toBeLessThanOrEqual(0);
   expect(b.ringOverflow).toBeLessThanOrEqual(0);
 });
+// Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.

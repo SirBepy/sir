@@ -144,3 +144,4 @@ test.describe("view-harness / thinking bar (touch)", () => {
 
 // Reviewed 2026-12-16 (status icon hover lights the circle, the tip is two fixed rows, snapshot gained fields): the contract this spec asserts still holds; run green.
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
+// Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.

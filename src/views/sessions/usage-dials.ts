@@ -11,15 +11,16 @@
 // already-shipped home-screen component instead of a third custom one.
 
 import { api, type UsageRecord } from "../../shared/api";
-import type { Account } from "../../types/ipc.generated";
+import type { Account, ProviderUsage } from "../../types/ipc.generated";
+import { isHarnessAccount } from "../../shared/account-chip";
 import { getSettings } from "../../shared/state";
 import "../overlay/overlay.css";
 import "../dashboard/dashboard.css";
-import { cellHtml, tickOverlayResetPopups } from "../../shared/usage-dial";
-import { buildOverlayRows, type OverlayRow } from "../overlay/overlay-logic";
+import { cellHtml, providerGroupsHtml, tickOverlayResetPopups } from "../../shared/usage-dial";
+import { buildOverlayGoogleRows, buildOverlayRows, type OverlayRow } from "../overlay/overlay-logic";
 import { visibleInterval } from "../../shared/visible-interval";
 import { createMoreMenu } from "./more-menu-base";
-import { buildAccountCardsHTML, wireAccountCardClicks, tickAccountCardCountdowns } from "../dashboard/account-selector";
+import { buildAccountCardsHTML, buildGoogleCardsHTML, wireAccountCardClicks, wireGoogleCardClicks, tickAccountCardCountdowns } from "../dashboard/account-selector";
 
 const POLL_MS = 60_000;
 const RESET_TICK_MS = 1_000;
@@ -35,6 +36,8 @@ const DIALS_CACHE_KEY = "cc_usage_dials_v1";
 interface CachedDials {
   accounts: Account[];
   usageMap: Record<string, UsageRecord>;
+  /** Google accounts' `agy usage` figures; absent in a cache written before they were drawn. */
+  providerUsage?: Partial<Record<string, ProviderUsage>>;
 }
 
 function loadCachedDials(): CachedDials | null {
@@ -43,15 +46,15 @@ function loadCachedDials(): CachedDials | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CachedDials>;
     if (!Array.isArray(parsed.accounts) || !parsed.accounts.length || !parsed.usageMap) return null;
-    return { accounts: parsed.accounts, usageMap: parsed.usageMap };
+    return { accounts: parsed.accounts, usageMap: parsed.usageMap, providerUsage: parsed.providerUsage ?? {} };
   } catch {
     return null;
   }
 }
 
-function saveCachedDials(accounts: Account[], usageMap: Record<string, UsageRecord>): void {
+function saveCachedDials(accounts: Account[], usageMap: Record<string, UsageRecord>, providerUsage: Partial<Record<string, ProviderUsage>>): void {
   try {
-    localStorage.setItem(DIALS_CACHE_KEY, JSON.stringify({ accounts, usageMap }));
+    localStorage.setItem(DIALS_CACHE_KEY, JSON.stringify({ accounts, usageMap, providerUsage }));
   } catch {
     // Quota or private mode: the next mount just waits for the network.
   }
@@ -63,10 +66,19 @@ function saveCachedDials(accounts: Account[], usageMap: Record<string, UsageReco
  *  click dismiss, and Escape handling every other menu in this view already
  *  has. Clicking the card does the same live-refresh poll the dial itself
  *  used to do on tap (api.refreshUsageLive), via wireAccountCardClicks. */
-const usageDetailMenu = createMoreMenu<[Account, UsageRecord | undefined, () => Promise<void>]>({
+const usageDetailMenu = createMoreMenu<[Account, UsageRecord | undefined, ProviderUsage | undefined, () => Promise<void>]>({
   className: "session-more-menu usage-detail-menu",
-  build: (menu, close, account, usage, render) => {
+  build: (menu, close, account, usage, providerUsage, render) => {
     const settings = getSettings();
+    // A Google account's card holds its groups of models; a tap on it only reads the limits again.
+    if (isHarnessAccount(account)) {
+      menu.innerHTML = `<div class="view-dashboard">${buildGoogleCardsHTML([account], { [account.id]: providerUsage }, settings)}</div>`;
+      wireGoogleCardClicks(menu, () => {
+        close();
+        void render();
+      });
+      return;
+    }
     // dashboard.css's .dash-* rules are deliberately scoped under
     // .view-dashboard (not globally) so they can't leak into other views -
     // wrap in it here too, rather than ungating the real rules, to get the
@@ -87,14 +99,22 @@ const usageDetailMenu = createMoreMenu<[Account, UsageRecord | undefined, () => 
 export function mountUsageDials(host: HTMLElement): () => void {
   let lastAccounts: Account[] = [];
   let lastUsageMap: Record<string, UsageRecord> = {};
+  let lastProvider: Partial<Record<string, ProviderUsage>> = {};
 
-  const paint = (accounts: Account[], usageMap: Record<string, UsageRecord>): void => {
+  const paint = (accounts: Account[], usageMap: Record<string, UsageRecord>, providerUsage: Partial<Record<string, ProviderUsage>>): void => {
     lastAccounts = accounts;
     lastUsageMap = usageMap;
+    lastProvider = providerUsage;
     const settings = getSettings();
     const rows: OverlayRow[] = buildOverlayRows(accounts, usageMap);
-    host.innerHTML = rows.map((r) => cellHtml(r, settings, false, DIAL_SCALE, true)).join("");
-    host.hidden = rows.length === 0;
+    const googleRows: OverlayRow[] = buildOverlayGoogleRows(accounts, providerUsage);
+    const cellOf = (r: OverlayRow): string => cellHtml(r, settings, false, DIAL_SCALE, true);
+    // Google's dials follow Claude's behind a hairline; no provider name, a phone header has no room.
+    host.innerHTML = providerGroupsHtml([
+      { name: "Claude", cells: rows.map(cellOf).join("") },
+      { name: "Gemini", cells: googleRows.map(cellOf).join("") },
+    ], false);
+    host.hidden = rows.length + googleRows.length === 0;
   };
 
   const render = async (): Promise<void> => {
@@ -112,18 +132,25 @@ export function mountUsageDials(host: HTMLElement): () => void {
       host.hidden = true;
       return;
     }
-    paint(accounts, usageMap);
-    saveCachedDials(accounts, usageMap);
+    // Only a Google account makes the daemon read `agy usage`; a failed read keeps the last figures.
+    let providerUsage = lastProvider;
+    if (accounts.some(isHarnessAccount)) {
+      try {
+        providerUsage = (await api.getProviderUsage()).usage;
+      } catch { /* keep the figures already drawn */ }
+    }
+    paint(accounts, usageMap, providerUsage);
+    saveCachedDials(accounts, usageMap, providerUsage);
   };
   const cached = loadCachedDials();
-  if (cached) paint(cached.accounts, cached.usageMap);
+  if (cached) paint(cached.accounts, cached.usageMap, cached.providerUsage ?? {});
   void render();
 
   const onClick = (e: MouseEvent): void => {
     const cell = (e.target as HTMLElement | null)?.closest<HTMLElement>(".oc-cell[data-acc-id]");
     const id = cell?.dataset["accId"];
     const account = lastAccounts.find((a) => a.id === id);
-    if (cell && account) usageDetailMenu.toggle(cell, account, lastUsageMap[account.id], render);
+    if (cell && account) usageDetailMenu.toggle(cell, account, lastUsageMap[account.id], lastProvider[account.id], render);
   };
   host.addEventListener("click", onClick);
 

@@ -87,8 +87,8 @@ test.describe("view-harness / Settings > Accounts: Google account", () => {
     });
     const row = page.locator('.acc-row[data-id="acct-google"]');
     await expect(row.locator(".acc-label")).toContainText("Google");
-    await expect(row.locator(".acc-sub")).toContainText("Signed in through agy");
-    await expect(row.locator(".acc-sub")).toContainText("2 models");
+    await expect(row.locator(".acc-sub").first()).toContainText("Signed in through agy");
+    await expect(row.locator(".acc-sub").first()).toContainText("2 models");
     await expect(row.locator(".billing-chip, .mp-badge").first()).toHaveText("Subscription");
     await expect(page.locator('.acm-add[data-add="google"]')).toHaveCount(0);
     await row.locator(".acc-btn-kebab").click();

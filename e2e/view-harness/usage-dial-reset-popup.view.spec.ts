@@ -76,3 +76,4 @@ test.describe("view-harness / usage dial reset popup in the phone header", () =>
     await expect(page.locator(".oc-reset-pop")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.

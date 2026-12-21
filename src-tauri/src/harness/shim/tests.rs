@@ -15,7 +15,7 @@ use tokio::process::Command;
 use super::args::ShimArgs;
 use super::out_stream::Out;
 use super::session_map::{self, SessionRecord};
-use super::{error_text, run, user_line_text, ShimEnv, CUT_OFF_NOTE, FRESH_START_NOTE, HARNESS_NOTE};
+use super::{error_text, quota_event, run, user_line_text, ShimEnv, CUT_OFF_NOTE, FRESH_START_NOTE, HARNESS_NOTE};
 use crate::chat::history_page::read_page;
 use crate::chat::parser::ParserContext;
 use crate::harness::acp::{AcpError, AcpErrorKind, Timeouts};
@@ -610,6 +610,34 @@ fn the_error_texts_match_what_net_retry_and_rate_limit_parse() {
     for kind in [AcpErrorKind::Other, AcpErrorKind::Died] {
         let text = error_text(&AcpError::new(kind, "tool connection timed out"));
         assert!(!is_transient(&text), "{text}");
+    }
+}
+
+fn limit_error(reset: Option<&str>) -> AcpError {
+    AcpError::new(AcpErrorKind::UsageLimit { reset: reset.map(str::to_string) }, "quota")
+}
+
+#[test]
+fn a_usage_limit_with_a_reset_that_reads_gets_a_rate_limit_event_ahead_of_its_result() {
+    const NOW: i64 = 1_800_000_000;
+    let event = quota_event(&limit_error(Some("in 3h 20m")), NOW).expect("a reset that reads blocks the account");
+    assert_eq!(event["type"], "rate_limit_event");
+    assert_eq!(event["rate_limit_info"]["status"], "rejected");
+    assert_eq!(event["rate_limit_info"]["resetsAt"], NOW + 3 * 3600 + 20 * 60);
+    assert_eq!(event["rate_limit_info"]["rateLimitType"], "five_hour");
+
+    let week = quota_event(&limit_error(Some("in 4 days, 7 hours")), NOW).unwrap();
+    assert_eq!(week["rate_limit_info"]["rateLimitType"], "seven_day");
+}
+
+#[test]
+fn a_reset_that_does_not_read_or_another_error_makes_no_rate_limit_event() {
+    const NOW: i64 = 1_800_000_000;
+    assert!(quota_event(&limit_error(None), NOW).is_none(), "no reset text at all");
+    assert!(quota_event(&limit_error(Some("at 14:00")), NOW).is_none(), "a shape nobody has seen");
+    assert!(quota_event(&limit_error(Some("2001-01-01T00:00:00Z")), NOW).is_none(), "a reset already behind now");
+    for kind in [AcpErrorKind::Transient, AcpErrorKind::AuthRequired, AcpErrorKind::Other, AcpErrorKind::Died] {
+        assert!(quota_event(&AcpError::new(kind, "in 3h"), NOW).is_none());
     }
 }
 

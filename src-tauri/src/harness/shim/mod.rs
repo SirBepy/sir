@@ -14,6 +14,7 @@ pub mod args;
 pub mod mcp_servers;
 pub mod out_stream;
 pub mod permission;
+pub mod quota;
 pub mod rules_text;
 pub mod session_map;
 pub mod tools;
@@ -162,8 +163,10 @@ pub fn system_append(rules: &str, daemon_append: Option<&str>) -> String {
 /// The text of the `result` line for a failed turn. A transient failure is
 /// worded so `net_retry::classify` retries it; a usage limit carries words
 /// `classify` refuses to retry (the plan's quota would fail the same way again).
-/// agy's quota error shape is UNVERIFIED (S1g records the first real one), so no
-/// `rate_limit_event` with a reset epoch is made up from it.
+/// agy's quota error shape is UNVERIFIED (S1g records the first real one): a
+/// `rate_limit_event` goes with this line only when the reset text parses to a
+/// moment still ahead (`quota::reset_epoch`, see `quota_event`), else the plain
+/// line is all there is.
 pub fn error_text(e: &AcpError) -> String {
     let detail = clip(&e.message);
     match &e.kind {
@@ -189,6 +192,16 @@ pub fn error_text(e: &AcpError) -> String {
         AcpErrorKind::Died => no_retry_words(format!("The Antigravity process ended: {detail}"), "The Antigravity process ended."),
         AcpErrorKind::Other => no_retry_words(format!("Antigravity error: {detail}"), "Antigravity error."),
     }
+}
+
+/// The `rate_limit_event` line that goes ahead of a failed turn's `result` when the
+/// error is a usage limit whose reset text reads as a future moment: it is what
+/// blocks the Google account in the daemon until then. `None` for every other
+/// error and for a reset that does not read, which leaves only the plain line.
+pub fn quota_event(e: &AcpError, now: i64) -> Option<Value> {
+    let AcpErrorKind::UsageLimit { reset: Some(text) } = &e.kind else { return None };
+    let at = quota::reset_epoch(text, now)?;
+    Some(out_stream::rate_limit_event(quota::window_type(at, now), at))
 }
 
 /// The agent's own words ("connection", "timeout") must not make `net_retry`
@@ -658,6 +671,9 @@ impl Shim {
             }
             Err(e) => {
                 sink.emit_segment(&mut st, TurnTokens::default());
+                if let Some(event) = quota_event(&e, chrono::Utc::now().timestamp()) {
+                    self.out.line(&event);
+                }
                 self.out.line(&out_stream::result_line(&self.session_id, &error_text(&e), true, TurnTokens::default(), ms));
                 if e.kind == AcpErrorKind::Died || e.timed_out {
                     // The open flag stays set: agy lost this turn's partial answer.

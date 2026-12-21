@@ -199,3 +199,84 @@ async fn flipping_the_switch_publishes_the_account_as_unknown_or_read() {
     let frame = rx.try_recv().expect("turning it off clears the figures on every surface");
     assert_eq!(frame["params"]["usage"]["error"], SWITCH_OFF_NOTE);
 }
+
+// ---- Google (Antigravity) accounts: one `agy usage` run, at most one per gap ----
+
+const AGY_FIXTURE: &str = include_str!("../../../tests/fixtures/acp/usage-1.6.1.json");
+
+fn google_account(id: &str) -> Account {
+    let mut a = account(EndpointPreset::Deepseek, "https://api.deepseek.com");
+    a.id = id.into();
+    a.kind = AccountKind::Harness;
+    a.endpoint = None;
+    a
+}
+
+#[test]
+fn agy_usage_never_runs_twice_inside_the_gap() {
+    let hub = ProviderUsageHub::new();
+    let t0 = Instant::now();
+    assert!(hub.agy_run_due(t0));
+    assert!(!hub.agy_run_due(t0 + Duration::from_secs(1)), "a turn-end nudge right after the poll");
+    assert!(!hub.agy_run_due(t0 + agy::MIN_GAP - Duration::from_secs(1)));
+    assert!(hub.agy_run_due(t0 + agy::MIN_GAP), "the gap is five minutes");
+    assert!(!hub.agy_run_due(t0 + agy::MIN_GAP + Duration::from_secs(1)));
+}
+
+#[test]
+fn the_gap_is_five_minutes() {
+    assert_eq!(agy::MIN_GAP, Duration::from_secs(300));
+}
+
+#[tokio::test]
+async fn one_agy_run_fills_every_google_account_and_a_second_ask_inside_the_gap_runs_nothing() {
+    let state = Arc::new(DaemonState::new(new_session_map(), SettingsCache::new(Settings::default())));
+    let accounts = [google_account("g1"), google_account("g2")];
+    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = |runs: Arc<std::sync::atomic::AtomicUsize>| {
+        move || async move {
+            runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok::<String, String>(AGY_FIXTURE.to_string())
+        }
+    };
+    refresh_harness_with(&state, &accounts, counted(runs.clone())).await;
+    refresh_harness_with(&state, &accounts, counted(runs.clone())).await;
+    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1, "the second ask is inside the gap");
+    for id in ["g1", "g2"] {
+        let u = state.provider_usage.get(id).unwrap_or_else(|| panic!("no read for {id}"));
+        assert_eq!(u.account_id, id);
+        assert_eq!(u.windows.len(), 4);
+        assert!(u.error.is_none());
+    }
+}
+
+#[tokio::test]
+async fn no_google_account_means_no_agy_run() {
+    let state = Arc::new(DaemonState::new(new_session_map(), SettingsCache::new(Settings::default())));
+    let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = ran.clone();
+    refresh_harness_with(&state, &[], move || async move {
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok::<String, String>(String::new())
+    })
+    .await;
+    assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(state.provider_usage.agy_run_due(Instant::now()), "and it did not use up the gap");
+}
+
+#[tokio::test]
+async fn a_failed_agy_run_is_stored_as_an_unknown_read_that_blocks_nothing() {
+    let state = Arc::new(DaemonState::new(new_session_map(), SettingsCache::new(Settings::default())));
+    refresh_harness_with(&state, &[google_account("g1")], || async { Err::<String, String>("Antigravity is not installed".into()) }).await;
+    let u = state.provider_usage.get("g1").unwrap();
+    assert!(u.windows.is_empty());
+    assert_eq!(u.error.as_deref(), Some("Antigravity is not installed"));
+}
+
+#[test]
+fn a_window_stored_before_the_group_field_still_reads() {
+    let old = r#"{"account_id":"a","fetched_at":"t","windows":[{"label":"Weekly","used_pct":12.5}],"source":"deepseek"}"#;
+    let u: ProviderUsage = serde_json::from_str(old).unwrap();
+    assert_eq!(u.windows[0].group, None);
+    assert_eq!(u.windows[0].used_pct, Some(12.5));
+}

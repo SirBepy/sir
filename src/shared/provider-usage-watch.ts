@@ -6,7 +6,7 @@
 // that wants fresh ones calls `refresh()`.
 
 import { api } from "./api";
-import { isEndpointAccount, type AccountKindLite } from "./account-chip";
+import { isEndpointAccount, isHarnessAccount, type AccountKindLite } from "./account-chip";
 import type { AccountTokens, ProviderUsage } from "../types/ipc.generated";
 
 export interface ProviderUsageMap {
@@ -55,14 +55,14 @@ export function watchProviderUsage(onChange: (map: ProviderUsageMap) => void): P
   };
 }
 
-/** Starts the watch only once an Endpoint account exists, so a Claude-only
- * setup never asks the daemon for figures, and only once per holder: pass back
- * what the last call returned and it is returned untouched while one is live. */
+/** Starts the watch only once an Endpoint or a Google account exists, so a
+ * Claude-only setup never asks the daemon for figures, and only once per holder:
+ * pass back what the last call returned and it is returned untouched while one is live. */
 export function ensureProviderUsageWatch(
   current: ProviderUsageWatch | null,
   accounts: readonly { kind?: AccountKindLite }[],
   onChange: (map: ProviderUsageMap) => void,
 ): ProviderUsageWatch | null {
-  if (current || !accounts.some(isEndpointAccount)) return current;
+  if (current || !accounts.some((a) => isEndpointAccount(a) || isHarnessAccount(a))) return current;
   return watchProviderUsage(onChange);
 }

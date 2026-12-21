@@ -166,3 +166,65 @@ fn only_an_endpoint_account_reads_provider_figures() {
     assert_eq!(at_limit(&sub(), &s), None);
     assert_eq!(at_limit(&account(AccountKind::ApiCredit), &s), None);
 }
+
+// ---- a Google (Antigravity) account: the Gemini group of `agy usage` ----
+
+fn gw(group: &str, label: &str, pct: f64, reset: Option<i64>) -> crate::daemon::provider_usage::UsageWindow {
+    crate::daemon::provider_usage::UsageWindow {
+        label: label.into(),
+        used_pct: Some(pct),
+        resets_at: reset.map(rfc),
+        group: Some(group.into()),
+        ..Default::default()
+    }
+}
+
+fn google(windows: Vec<crate::daemon::provider_usage::UsageWindow>) -> Signals {
+    let mut p = provider(0, None, None);
+    p.windows = windows;
+    with_provider(p)
+}
+
+#[test]
+fn a_full_gemini_window_blocks_a_google_account_with_its_own_window_name() {
+    let acct = account(AccountKind::Harness);
+    let five = google(vec![gw("Gemini Models", "5h limit", 100.0, Some(NOW + 3600)), gw("Gemini Models", "Weekly limit", 21.0, Some(NOW + 9000))]);
+    assert_eq!(at_limit(&acct, &five), Some(Limit { window: "5h", resets_at: Some(NOW + 3600) }));
+    let week = google(vec![gw("Gemini Models", "5h limit", 5.0, Some(NOW + 3600)), gw("Gemini Models", "Weekly limit", 100.0, Some(NOW + 9000))]);
+    assert_eq!(at_limit(&acct, &week), Some(Limit { window: "weekly", resets_at: Some(NOW + 9000) }));
+}
+
+#[test]
+fn the_claude_and_gpt_group_never_blocks_a_google_account() {
+    let acct = account(AccountKind::Harness);
+    let s = google(vec![gw("Claude and GPT models", "Weekly limit", 100.0, Some(NOW + 9000)), gw("Gemini Models", "Weekly limit", 20.0, Some(NOW + 9000))]);
+    assert_eq!(at_limit(&acct, &s), None);
+}
+
+#[test]
+fn an_unknown_or_unstarted_google_figure_is_not_a_limit() {
+    let acct = account(AccountKind::Harness);
+    assert_eq!(at_limit(&acct, &signals(None, None)), None, "no read");
+    assert_eq!(at_limit(&acct, &google(vec![gw("Gemini Models", "5h limit", 100.0, None)])), None, "no reset time: a window nobody started");
+    assert_eq!(at_limit(&acct, &google(vec![gw("Gemini Models", "5h limit", 100.0, Some(NOW - 1))])), None, "already reset");
+    let mut stale = provider(crate::daemon::provider_usage::POLL_INTERVAL.as_secs() as i64 * 3 + 1, None, None);
+    stale.windows = vec![gw("Gemini Models", "5h limit", 100.0, Some(NOW + 60))];
+    assert_eq!(at_limit(&acct, &with_provider(stale)), None, "older than three polls");
+    let mut errored = provider(0, None, None);
+    errored.windows = vec![gw("Gemini Models", "5h limit", 100.0, Some(NOW + 60))];
+    errored.error = Some("agy failed".into());
+    assert_eq!(at_limit(&acct, &with_provider(errored)), None);
+}
+
+#[test]
+fn a_live_rate_limit_block_counts_for_a_google_account_too() {
+    let l = at_limit(&account(AccountKind::Harness), &signals(None, Some((NOW + 600, "five_hour")))).unwrap();
+    assert_eq!(l, Limit { window: "5h", resets_at: Some(NOW + 600) });
+}
+
+#[test]
+fn google_figures_never_move_another_kind() {
+    let s = google(vec![gw("Gemini Models", "5h limit", 100.0, Some(NOW + 3600))]);
+    assert_eq!(at_limit(&sub(), &s), None);
+    assert_eq!(at_limit(&account(AccountKind::ApiCredit), &s), None);
+}

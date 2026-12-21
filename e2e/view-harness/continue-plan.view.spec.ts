@@ -516,3 +516,4 @@ test.describe("view-harness / the project dashboard's Open main chat door", () =
 // checked 2026-12-10: still holds after sub-kinds retry, pickRepo heading and override-sheet Escape changes
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
+// Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.

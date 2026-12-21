@@ -14,7 +14,7 @@ import { api } from "../../shared/api";
 import { getSettings, setSettings } from "../../shared/state";
 import type { SettingsShape } from "../../shared/state";
 import { buildOverlayEntries } from "./overlay-logic";
-import { cellHtml, creditCellHtml, providerCellHtml, tickOverlayResetPopups } from "../../shared/usage-dial";
+import { cellHtml, creditCellHtml, providerCellHtml, providerGroupsHtml, tickOverlayResetPopups } from "../../shared/usage-dial";
 import { ensureApiCreditWatch, type ApiCreditStatusMap } from "../../shared/api-credit-watch";
 import { ensureProviderUsageWatch, type ProviderUsageMap, type ProviderUsageWatch } from "../../shared/provider-usage-watch";
 import { initOverlayDrag, resizeOverlayToContent } from "./overlay-drag";
@@ -147,11 +147,17 @@ export async function renderOverlay(root: HTMLElement): Promise<() => void> {
     }
     const cardMode = readBackgroundStyle(settings) === "card";
     rowsEl.classList.toggle("oc-card", cardMode);
-    rowsEl.innerHTML = rows
-      .map((e) => (e.kind === "credit" ? creditCellHtml(e.row, settings, !cardMode)
-        : e.kind === "provider" ? providerCellHtml(e.row, settings, !cardMode)
-        : cellHtml(e.row, settings, !cardMode)))
-      .join("");
+    const cellOf = (e: (typeof rows)[number]): string => (e.kind === "credit" ? creditCellHtml(e.row, settings, !cardMode)
+      : e.kind === "provider" ? providerCellHtml(e.row, settings, !cardMode)
+      // A Google dial's click re-reads the daemon's `agy usage` poll, like a provider dial's.
+      : e.kind === "google" ? cellHtml(e.row, settings, !cardMode, 1.2, false, "provider")
+      : cellHtml(e.row, settings, !cardMode));
+    // Claude's dials and Google's side by side, a hairline and a small grey name apart; one
+    // provider alone draws the row exactly as before.
+    rowsEl.innerHTML = providerGroupsHtml([
+      { name: "Claude", cells: rows.filter((e) => e.kind !== "google").map(cellOf).join("") },
+      { name: "Gemini", cells: rows.filter((e) => e.kind === "google").map(cellOf).join("") },
+    ], true);
     syncSize();
   }
 

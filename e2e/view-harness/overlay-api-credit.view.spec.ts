@@ -108,3 +108,4 @@ test.describe("view-harness / overlay API-credit dials", () => {
     expect(cmds).not.toContain("poll_now");
   });
 });
+// Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.

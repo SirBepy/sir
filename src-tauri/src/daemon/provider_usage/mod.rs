@@ -9,6 +9,7 @@
 //! it at spawn time and the daemon outlives the window. An unknown figure (no
 //! read yet, an error, a stale read) is never a limit.
 
+pub mod agy;
 pub mod fetch;
 pub mod model;
 mod switch;
@@ -40,6 +41,9 @@ pub struct ProviderUsageHub {
     last_try: Mutex<HashMap<String, Instant>>,
     /// "Show plan usage" per account; read by `read_account` before any call.
     switches: Mutex<switch::Switches>,
+    /// When `agy usage` last started. One login per machine, so one run serves
+    /// every Google account and one gap guards all of them.
+    agy_last_run: Mutex<Option<Instant>>,
 }
 
 impl ProviderUsageHub {
@@ -111,6 +115,51 @@ impl ProviderUsageHub {
         last.insert(account_id.to_string(), now);
         true
     }
+}
+
+impl ProviderUsageHub {
+    /// True when `agy usage` may run now (none ran in the last `agy::MIN_GAP`);
+    /// records `now`. The gate every Antigravity read passes, so the poll, a
+    /// turn-end nudge and a page's first read together cost one run per gap.
+    pub(crate) fn agy_run_due(&self, now: Instant) -> bool {
+        let mut last = self.agy_last_run.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| now.saturating_duration_since(t) < agy::MIN_GAP) {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+}
+
+/// The Google (Antigravity) accounts: they read `agy usage`, not a provider endpoint.
+fn harness_accounts() -> Vec<Account> {
+    crate::accounts::load_registry()
+        .into_iter()
+        .filter(|a| {
+            a.kind == crate::accounts::AccountKind::Harness
+                && a.harness.as_ref().is_some_and(|h| h.provider == crate::accounts::HarnessProvider::Antigravity)
+        })
+        .collect()
+}
+
+/// Reads `agy usage` once (when the gap allows) and stores the figures for every
+/// account in `accounts`. `run` is the command; a test hands a fixture.
+pub(crate) async fn refresh_harness_with<F, Fut>(state: &Arc<DaemonState>, accounts: &[Account], run: F)
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<String, String>>,
+{
+    if accounts.is_empty() || !state.provider_usage.agy_run_due(Instant::now()) {
+        return;
+    }
+    let read = agy::fetch("", run).await;
+    for account in accounts {
+        store(state, ProviderUsage { account_id: account.id.clone(), ..read.clone() });
+    }
+}
+
+async fn refresh_harness(state: &Arc<DaemonState>, accounts: &[Account]) {
+    refresh_harness_with(state, accounts, agy::run_usage_command).await;
 }
 
 /// The Endpoint accounts that have a fetcher, with it.
@@ -203,11 +252,13 @@ pub fn store(state: &DaemonState, usage: ProviderUsage) {
 
 async fn poll_all(state: &Arc<DaemonState>) {
     let accounts = fetchable_accounts();
-    let keep: HashSet<String> = accounts.iter().map(|(a, _)| a.id.clone()).collect();
+    let harness = harness_accounts();
+    let keep: HashSet<String> = accounts.iter().map(|(a, _)| a.id.clone()).chain(harness.iter().map(|a| a.id.clone())).collect();
     state.provider_usage.retain_accounts(&keep);
     for (account, fetcher) in &accounts {
         refresh_account(state, account, *fetcher).await;
     }
+    refresh_harness(state, &harness).await;
 }
 
 /// Starts the poll over every fetchable Endpoint account. The first tick runs
@@ -239,9 +290,10 @@ pub fn nudge_after_turn(state: &Arc<DaemonState>, account_id: &str) {
 /// Debounced per account.
 pub fn kick_missing(state: &Arc<DaemonState>) {
     let have = state.provider_usage.snapshot();
-    for (account, _) in fetchable_accounts() {
-        if !have.contains_key(&account.id) && state.provider_usage.try_due(&account.id, Instant::now()) {
-            refresh_in_background(state, &account.id);
+    let ids = fetchable_accounts().into_iter().map(|(a, _)| a.id).chain(harness_accounts().into_iter().map(|a| a.id));
+    for id in ids {
+        if !have.contains_key(&id) && state.provider_usage.try_due(&id, Instant::now()) {
+            refresh_in_background(state, &id);
         }
     }
 }
@@ -252,6 +304,9 @@ fn refresh_in_background(state: &Arc<DaemonState>, account_id: &str) {
     tokio::spawn(async move {
         if let Some((account, fetcher)) = fetchable_accounts().into_iter().find(|(a, _)| a.id == account_id) {
             refresh_account(&state, &account, fetcher).await;
+        } else if harness_accounts().iter().any(|a| a.id == account_id) {
+            // One `agy usage` run serves every Google account, behind the 5 minute gap.
+            refresh_harness(&state, &harness_accounts()).await;
         }
     });
 }

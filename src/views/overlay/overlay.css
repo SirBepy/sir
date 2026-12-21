@@ -237,6 +237,27 @@ body.oc-dragging #ocPanel { cursor: grabbing; }
 .oc-reset-rel.oc-reset-hot { color: #e05252; }
 .oc-reset-abs { color: var(--color-text-muted, #8a8aa0); opacity: 0.75; font-variant-numeric: tabular-nums; }
 
+/* More than one provider (Claude and Google): each provider's dials sit together,
+ * a hairline apart, with the provider's small grey name under them (agreed picture
+ * docs/design/gemini-usage/tray-B-1-rest.png). One provider alone draws no wrapper. */
+.oc-prov { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.oc-prov-cells { display: flex; align-items: flex-start; gap: 6px; }
+.oc-prov-name {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted, #8a8aa0);
+}
+.oc-prov-rule {
+  flex: none;
+  align-self: flex-start;
+  width: 1px;
+  height: 52px;
+  margin: 0 10px;
+  background: var(--color-border, #2e2e40);
+}
+
 /* Placeholder (loading / no accounts): give it a card look so it's legible
  * against the transparent window instead of floating text. */
 .oc-empty {

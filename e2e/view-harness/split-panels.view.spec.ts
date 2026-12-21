@@ -568,3 +568,4 @@ test("the dashboard's account cards stack in the 400px panel, with no ring past 
 
 // pc-2007 P6: re-checked against the bar-screen slide transition (router.ts, phone-nav.css); contract unchanged.
 // Reviewed 2026-12-17 (pc-2007 round 7: the router gains the swipe's mount-ahead and paging hooks): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.

@@ -10,6 +10,8 @@ import { accountIconBadgeHtml } from "../../shared/account-chip";
 import { fmtResetDisplay, valueColor, computeSafePacePct, formatRelativeMinutes, pctInForce, windowPctOrNull, SESSION_WINDOW_MS, WEEKLY_WINDOW_MS } from "../../shared/formatters";
 import type { ValueColorSettings } from "../../shared/formatters";
 import type { Account, AuthState, UsageRecord } from "../../shared/api";
+import { googleGroups, type GoogleGroup } from "../../shared/google-usage";
+import type { ProviderUsage } from "../../types/ipc.generated";
 import { navigateTo } from "../../router";
 import { formatElapsed } from "../../shared/time";
 
@@ -199,6 +201,62 @@ export function buildAccountCardsHTML(
   return `<div class="dash-sel-row">${accounts
     .map((a) => accountCardHtml(a, usageByAccount[a.id], a.id === selectedAccountId, settings, authStateByAccount[a.id]))
     .join("")}</div>`;
+}
+
+/** One Google (Antigravity) account's card: a pair of rings (5h, 7d) per group of models agy
+ * reports, each pair under the group's small grey name. Its own class, not `dash-acard`: a
+ * Google account is no plan account, so the plan cards' select handler never sees it (a click
+ * re-reads the figures instead, see `wireGoogleCardClicks`). A window nobody started reads 0%
+ * with no safe-pace line, never `--`. */
+export function googleCardHtml(account: Account, usage: ProviderUsage | undefined, settings: ValueColorSettings, now: number = Date.now()): string {
+  const groups = googleGroups(usage, now);
+  const ringsOf = (g: GoogleGroup): string => `<div class="dash-ring-row">
+      ${ringHtml("5h", g.five.pct, g.five.safePct, g.five.resetIso, settings)}
+      ${ringHtml("7d", g.week.pct, g.week.safePct, g.week.resetIso, settings)}
+    </div>`;
+  const body = groups.length
+    ? groups.map((g) => `<div class="dash-gname">${escapeHtml(g.name)}</div>${ringsOf(g)}`).join("")
+    : `<div class="dash-ring-empty">${usage?.error ? "Usage unknown" : "No data yet"}</div>`;
+  return `<div class="dash-gcard v-card v-focusable" role="button" tabindex="0" title="Click to read the limits again" data-g-id="${escapeHtml(account.id)}" style="--acc:${escapeHtml(account.colour)}">
+    <div class="dash-ah">${accountIconBadgeHtml(account)}<span class="dash-who">${escapeHtml(account.label)}</span></div>
+    ${body}
+  </div>`;
+}
+
+/** The Google accounts' cards in registry order: one card per subscription. Empty with no account. */
+export function buildGoogleCardsHTML(
+  accounts: readonly Account[],
+  usageByAccount: Partial<Record<string, ProviderUsage>>,
+  settings: ValueColorSettings,
+  now: number = Date.now(),
+): string {
+  if (!accounts.length) return "";
+  return `<div class="dash-sel-row">${accounts.map((a) => googleCardHtml(a, usageByAccount[a.id], settings, now)).join("")}</div>`;
+}
+
+/** Cards of several providers side by side, each under a small grey provider heading. Drawn only
+ * once a second provider exists: Claude alone keeps the plain row. */
+export function providerSectionsHtml(sections: readonly { name: string; html: string }[]): string {
+  const drawn = sections.filter((s) => s.html !== "");
+  return `<div class="dash-prov-row">${drawn
+    .map((s) => `<section class="dash-prov"><h3 class="dash-prov-h">${escapeHtml(s.name)}</h3>${s.html}</section>`)
+    .join("")}</div>`;
+}
+
+/** A Google card's click and Enter/Space re-read the daemon's figures (the daemon gates the actual `agy usage` run). */
+export function wireGoogleCardClicks(root: HTMLElement, onRefresh: (accountId: string) => void): void {
+  root.querySelectorAll<HTMLElement>(".dash-gcard").forEach((card) => {
+    const run = (): void => {
+      const id = card.dataset["gId"];
+      if (id) onRefresh(id);
+    };
+    card.onclick = run;
+    card.onkeydown = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      run();
+    };
+  });
 }
 
 export function wireAccountCardClicks(root: HTMLElement, onSelect: (accountId: string) => void): void {

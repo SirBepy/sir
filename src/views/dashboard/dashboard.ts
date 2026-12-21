@@ -9,8 +9,10 @@ import { updateSettings } from "../../shared/settings-update";
 import { isRemote } from "../../shared/transport";
 import type { Account, AuthState, UsageRecord } from "../../shared/api";
 import { setCachedAccounts, listCachedAccounts } from "../../shared/accounts-cache";
-import { isPlanAccount } from "../../shared/account-chip";
+import { isHarnessAccount, isPlanAccount } from "../../shared/account-chip";
 import { ensureApiCreditWatch, type ApiCreditStatusMap } from "../../shared/api-credit-watch";
+import { ensureProviderUsageWatch, type ProviderUsageMap, type ProviderUsageWatch } from "../../shared/provider-usage-watch";
+import { googleGroups } from "../../shared/google-usage";
 import { apiCreditMeterHtml } from "./api-credit-meter";
 import { loadTokenHistory } from "../../shared/token-history";
 import { navigateTo } from "../../router";
@@ -19,7 +21,10 @@ import { timeAgo } from "../../shared/time";
 import { showToast } from "../../shared/toast";
 import {
   buildAccountCardsHTML,
+  buildGoogleCardsHTML,
+  providerSectionsHtml,
   wireAccountCardClicks,
+  wireGoogleCardClicks,
   tickAccountCardCountdowns,
 } from "./account-selector";
 import { reconcileSelectedAccountId } from "./account-selector-logic";
@@ -58,6 +63,9 @@ let usageMapCache: Record<string, UsageRecord> = {};
 let authStateMapCache: Record<string, AuthState> = {};
 let creditStatusCache: ApiCreditStatusMap = {};
 let stopCreditWatch: (() => void) | null = null;
+// The Google accounts' `agy usage` figures, watched only once such an account exists.
+let providerUsageCache: ProviderUsageMap = { usage: {}, tokens: {} };
+let providerWatch: ProviderUsageWatch | null = null;
 let dashboardWidgets: DashboardWidgetEntry[] = [];
 let editMode = false;
 const widgetTeardowns = new Map<string, () => void>();
@@ -228,6 +236,9 @@ export async function renderDashboard(root: HTMLElement): Promise<() => void> {
     disposeWidgetLayout = null;
     stopCreditWatch?.();
     stopCreditWatch = null;
+    providerWatch?.stop();
+    providerWatch = null;
+    providerUsageCache = { usage: {}, tokens: {} };
     creditStatusCache = {};
     mountedContainer = null;
     lastShell = null;
@@ -387,9 +398,15 @@ function buildShellHtml(): string {
   const planAccounts = planUsageAccounts();
   // An API-credit account has no 5h/7d plan usage, so it gets the meter line
   // below the cards instead of a card full of "No data yet".
-  const cardsHtml = planAccounts.length > 0
+  const planCardsHtml = planAccounts.length > 0
     ? buildAccountCardsHTML(planAccounts, usageMapCache, selectedAccountId, getSettings(), authStateMapCache)
     : accountsCache.length === 0 ? legacyStatCardsHtml(history) : "";
+  // A Google account's card sits beside Claude's, each under its provider's heading; Claude alone
+  // keeps the plain row.
+  const googleCardsHtml = buildGoogleCardsHTML(googleAccounts(), providerUsageCache.usage, getSettings());
+  const cardsHtml = googleCardsHtml
+    ? providerSectionsHtml([{ name: "Claude", html: planCardsHtml }, { name: "Gemini", html: googleCardsHtml }])
+    : planCardsHtml;
 
   const enabled = dashboardWidgets.filter((e) => e.enabled && getWidget(e.id));
   const widgetsHtml = widgetsGridHtml(enabled, (e, i) => widgetShellHtml(e, i, enabled.length));
@@ -490,7 +507,15 @@ function shellKeyParts(): unknown[] {
     // The no-account cards draw the newest history row with clock text (relative reset, opacity, which
     // windows exist), so their own markup is the data; that case is rare and cheap.
     accounts.length === 0 ? legacyStatCardsHtml(getHistory() || []) : null,
+    // Last, so the slot numbers below stay valid.
+    googleKey(now),
   ];
+}
+
+/** What the Google cards draw, as numbers: the percents and safe-pace lines move with the clock, so
+ *  the key changes only when a drawn figure does. */
+function googleKey(now: number): unknown[] {
+  return googleAccounts().map((a) => [a.id, providerUsageCache.usage[a.id]?.error ?? null, googleGroups(providerUsageCache.usage[a.id], now)]);
 }
 
 // Slots of `shellKeyParts` that an in-place edit keeps current in the recorded build.
@@ -520,6 +545,7 @@ function renderShell(container: HTMLElement, parts: unknown[] = shellKeyParts())
   if (planAccounts.length > 0) {
     wireAccountCardClicks(container, (id) => onSelectAccount(container, id));
   }
+  wireGoogleCardClicks(container, () => { void providerWatch?.refresh(); });
   wireCreditMeter(container);
   wireRefreshErrorBanner(container);
   wireSetupBanner(container);
@@ -538,6 +564,19 @@ function renderShell(container: HTMLElement, parts: unknown[] = shellKeyParts())
 /** The accounts that have plan usage to show: Claude plan accounts only (API credit and Endpoint accounts have none). */
 function planUsageAccounts(): Account[] {
   return listCachedAccounts().filter(isPlanAccount);
+}
+
+/** The Google (Antigravity) accounts: they have `agy usage` figures, not claude.ai plan usage. */
+function googleAccounts(): Account[] {
+  return listCachedAccounts().filter(isHarnessAccount);
+}
+
+function ensureGoogleWatch(): void {
+  providerWatch = ensureProviderUsageWatch(providerWatch, googleAccounts(), (map) => {
+    providerUsageCache = map;
+    // The cards draw from this cache: a changed figure rebuilds the shell (drawFromState skips an unchanged one).
+    if (mountedContainer) drawFromState(mountedContainer);
+  });
 }
 
 function wireCreditMeter(container: HTMLElement): void {
@@ -806,6 +845,7 @@ async function runFullRefresh(container: HTMLElement): Promise<void> {
 /** Everything after the reads: credit watch, the selected account, then a rebuild only if the data changed. */
 function drawFromState(container: HTMLElement): void {
   ensureCreditWatch();
+  ensureGoogleWatch();
 
   const defaultAccountId = (getSettings()["default_account_id"] as string | null | undefined) ?? null;
   selectedAccountId = reconcileSelectedAccountId(selectedAccountId, defaultAccountId, planUsageAccounts());

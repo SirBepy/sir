@@ -116,6 +116,13 @@ pub fn result_line(session_id: &str, text: &str, is_error: bool, tokens: TurnTok
     })
 }
 
+/// The line `claude -p` writes when a turn is refused for a plan limit
+/// (`chat/parser` turns a `rejected` one into the `rate_limit` notification the
+/// daemon blocks the account on). `resets_at` is Unix seconds.
+pub fn rate_limit_event(rate_limit_type: &str, resets_at: i64) -> Value {
+    json!({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "rateLimitType": rate_limit_type, "resetsAt": resets_at}})
+}
+
 /// The answer to a stdin `control_request` interrupt. The pump reads it ahead of
 /// the `result` the interrupt causes (`daemon/pump/turn_boundary.rs` `interrupt_ack`),
 /// so it must be written first.
@@ -209,6 +216,21 @@ mod tests {
         let line = result_line("s1", "API Error: 503 Service Unavailable", true, TurnTokens::default(), 1);
         let text = crate::daemon::net_retry::classify::transient_from_result_line(format!("{line}").as_bytes());
         assert_eq!(text.as_deref(), Some("API Error: 503 Service Unavailable"));
+    }
+
+    #[test]
+    fn a_rate_limit_event_parses_to_the_notification_the_daemon_blocks_the_account_on() {
+        let (events, _) = feed(&[rate_limit_event("five_hour", 1_800_003_600)]);
+        let body = events
+            .iter()
+            .find_map(|e| match e {
+                ChatEvent::Notification { kind, body } if kind == "rate_limit" => Some(body.clone()),
+                _ => None,
+            })
+            .expect("a rate_limit notification");
+        let info: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(info["resetsAt"], 1_800_003_600);
+        assert_eq!(info["rateLimitType"], "five_hour");
     }
 
     #[test]

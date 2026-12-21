@@ -7,6 +7,7 @@ import type { Account } from "../../../../types/ipc.generated";
 import { api } from "../../../../shared/api";
 import { escapeHtml } from "../../../../shared/escape-html";
 import { providerLine } from "../../../../shared/provider-usage-format";
+import { googleLine } from "../../../../shared/google-usage";
 import { ensureProviderUsageWatch, type ProviderUsageMap, type ProviderUsageWatch } from "../../../../shared/provider-usage-watch";
 import "../../../../styles/toggle-switch.css";
 
@@ -17,7 +18,13 @@ let watch: ProviderUsageWatch | null = null;
 
 /** The slot's contents. An unknown figure reads "Usage unknown" in the muted tone;
  * the provider's error (already key-masked by the daemon) is its tooltip only. */
-export function providerUsageInnerHtml(id: string, map: ProviderUsageMap = latest): string {
+export function providerUsageInnerHtml(id: string, map: ProviderUsageMap = latest, kind: string = "endpoint"): string {
+  // A Google account's line is its Gemini models' windows; it has no balance, pill or token sums.
+  if (kind === "harness") {
+    const g = googleLine(map.usage[id]);
+    const tone = g.text === "Usage unknown" ? "is-unknown" : "is-ok";
+    return `<span class="mp-usage-fig ${tone}"${g.error ? ` title="${escapeHtml(g.error)}"` : ""}>${escapeHtml(g.text)}</span>`;
+  }
   const line = providerLine(map.usage[id], map.tokens[id]);
   const tone = line.atLimit ? "is-limit" : line.figures === null ? "is-unknown" : "is-ok";
   const fig = `<span class="mp-usage-fig ${tone}"${line.error ? ` title="${escapeHtml(line.error)}"` : ""}>${escapeHtml(line.text)}</span>`;
@@ -40,14 +47,14 @@ function planUsageSwitchHtml(a: Pick<Account, "id" | "endpoint">): string {
 /** The slot an Endpoint row carries (its figures, plus the plan-usage switch for a
  * Kimi Code row); empty markup for any other kind. */
 export function providerUsageSlotHtml(a: Pick<Account, "id" | "kind" | "endpoint">): string {
-  if (a.kind !== "endpoint") return "";
-  return `<span class="acc-sub mp-usage" data-usage-for="${escapeHtml(a.id)}">${providerUsageInnerHtml(a.id)}</span>${planUsageSwitchHtml(a)}`;
+  if (a.kind !== "endpoint" && a.kind !== "harness") return "";
+  return `<span class="acc-sub mp-usage" data-usage-for="${escapeHtml(a.id)}" data-usage-kind="${a.kind}">${providerUsageInnerHtml(a.id, latest, a.kind)}</span>${planUsageSwitchHtml(a)}`;
 }
 
 function paint(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>(".mp-usage[data-usage-for]").forEach((el) => {
     const id = el.dataset["usageFor"];
-    if (id) el.innerHTML = providerUsageInnerHtml(id);
+    if (id) el.innerHTML = providerUsageInnerHtml(id, latest, el.dataset["usageKind"] ?? "endpoint");
   });
   root.querySelectorAll<HTMLInputElement>("input[data-plan-usage]").forEach((input) => {
     // A switch mid-flight keeps what the click set until its own call settles.

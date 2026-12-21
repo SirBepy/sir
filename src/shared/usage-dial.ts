@@ -209,12 +209,28 @@ export function cellHtml(
   showDisc: boolean,
   scale = 1.2,
   compact = false,
+  /** `provider` for a Google account: its figures come from the daemon's own `agy usage` poll, not the claude.ai one a click would ask. */
+  dataKind = "",
 ): string {
-  return `<div class="oc-cell" data-acc-id="${escapeHtml(row.id)}">
+  const kind = dataKind ? ` data-kind="${escapeHtml(dataKind)}"` : "";
+  return `<div class="oc-cell" data-acc-id="${escapeHtml(row.id)}"${kind}>
     ${compact ? "" : resetPopupHtml(row)}
     ${dialHtml(row, settings, showDisc, scale)}
     ${infoHtml(row, settings)}
   </div>`;
+}
+
+/** One provider's dials, set apart from the next provider's by a hairline
+ * (agreed picture docs/design/gemini-usage, variant B). With a single group the
+ * cells come back as they were, so a Claude-only setup draws what it always did.
+ * `showNames` adds the small grey provider name under a group (the tray); the
+ * phone header leaves it out. */
+export function providerGroupsHtml(groups: ReadonlyArray<{ name: string; cells: string }>, showNames: boolean): string {
+  const filled = groups.filter((g) => g.cells !== "");
+  if (filled.length <= 1) return filled.map((g) => g.cells).join("");
+  return filled
+    .map((g) => `<div class="oc-prov" data-provider="${escapeHtml(g.name.toLowerCase())}"><div class="oc-prov-cells">${g.cells}</div>${showNames ? `<span class="oc-prov-name">${escapeHtml(g.name)}</span>` : ""}</div>`)
+    .join(`<div class="oc-prov-rule" aria-hidden="true"></div>`);
 }
 
 /** The overlay cell of an API-credit account: the credit dial, and on hover the
