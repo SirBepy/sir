@@ -234,9 +234,9 @@ mod removal;
 pub use removal::{remove_if_safe, Removal};
 pub(crate) use removal::remove_landed;
 pub(super) use removal::{is_link, unlink_reparse_points};
-use removal::remove_retrying;
+use removal::{is_registered, remove_retrying};
 #[cfg(test)]
-use removal::{is_registered, uncommitted_in};
+use removal::uncommitted_in;
 
 /// Whether a kept tree's reason is work that removing it would lose (unmerged or
 /// uncommitted commits and files, a submodule's commits). The reasons that are only
