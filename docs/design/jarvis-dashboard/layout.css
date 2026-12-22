@@ -392,6 +392,36 @@ body {
 .jd-info { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-alt); font-size: 12.5px; line-height: 1.45; }
 .jd-info > i { margin-top: 2px; color: var(--color-primary); font-size: 15px; }
 .jd-info .jd-marks { display: inline-flex; gap: 4px; vertical-align: middle; margin: 0 4px; }
+/* Round 7 (Joe picked N1 with a continuous divider, P1 and P3 as a setting, and a popup with no explaining text). The mode cards
+   explain themselves on hover (an info icon with a tooltip); the warning is a one-line summary that expands into a table. */
+.jd-nlist { position: relative; display: flex; flex-direction: column; gap: 10px; }
+.jd-nlist::before { content: ""; position: absolute; left: 44px; top: 4px; bottom: 4px; width: 1px; background: var(--color-border); }
+.jd-nlist .fd-row { border-left: 0; }
+.jd-nlist .jd-nrow { gap: 20px; }
+.jd-mode { position: relative; }
+.jd-mode .jd-inf { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; display: grid; place-items: center; font-size: 15px; color: var(--color-text-muted); }
+.jd-modal.is-big .jd-mode .jd-inf i, .jd-modal.is-big .jd-mode.is-on .jd-inf i { font-size: 16px; margin: 0; color: inherit; }
+.jd-mode .jd-tip { position: absolute; bottom: calc(100% + 8px); right: -6px; z-index: 2; width: 210px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-background); color: var(--color-text); font-size: 12px; line-height: 1.4; text-align: left; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+.jd-sumrow { display: flex; align-items: center; gap: 10px; }
+.jd-sumrow .jd-twist { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-muted); font-size: 12px; white-space: nowrap; }
+.jd-ptable { display: grid; grid-template-columns: 34px 1fr 1fr; align-items: center; gap: 8px 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--st-working) 30%, transparent); font-size: 12.5px; }
+.jd-ptable .jd-th { color: var(--color-text-muted); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.jd-ptable span.jd-c { display: inline-flex; align-items: center; gap: 6px; }
+.jd-ptable span.jd-c i { font-size: 14px; }
+.jd-ptable .jd-c.is-work i { color: var(--st-working); }
+.jd-ptable .jd-sub { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 4px; padding: 6px 0 4px 8px; border-left: 1px solid var(--color-border); color: var(--color-text-muted); }
+.jd-ptable .jd-sub span { display: inline-flex; align-items: center; gap: 6px; }
+.jd-ptable .jd-sub i { color: var(--st-working); font-size: 13px; }
+.jd-ptable .jd-sub i.is-q { color: var(--color-text-muted); }
+.jd-ptable .jd-pn { display: inline-flex; align-items: center; gap: 6px; }
+.jd-ptable .jd-pn i { color: var(--color-text-muted); font-size: 12px; }
+.jd-ptable .jd-pn.is-open i { color: var(--color-text); }
+.jd-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 46px; min-height: 12px; }
+.jd-dots b { width: 8px; height: 8px; border-radius: 50%; background: var(--color-text-muted); opacity: 0.55; }
+.jd-dots b.is-ask { background: var(--st-question); opacity: 1; }
+.jd-dots b.is-work { background: var(--st-working); opacity: 1; }
+.jd-dots b.is-done { background: var(--st-done); opacity: 1; }
+.jd-pbtn.is-dots { flex-direction: column; align-items: center; gap: 6px; padding: 4px 4px 6px; }
 /* C: inbox */
 .jd-inbox { max-width: 760px; margin: 0 auto; width: 100%; }
 .jd-inbox .fd-item + .fd-item { margin-top: 0; }
