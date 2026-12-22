@@ -763,6 +763,7 @@ mod tests {
                 assert!(e.contains("post_message"), "{kind} {text}: {e}");
             }
             assert!(validate_send(&kinded(kind, Some("Waits on main chat"), "The main chat holds the push gate.")).is_ok(), "{kind}");
+            assert!(validate_send(&kinded(kind, Some("Approve the relay change"), "The permission relay change needs your approval before anything else; the main chat is waiting on that decision.")).is_ok(), "{kind}: relay as a noun");
             assert!(validate_send(&kinded(kind, Some("Relay broke"), "The relay server is down.")).is_ok(), "{kind}: no main chat named");
         }
         assert!(validate_send(&kinded("report", Some("Done"), "Tell the main chat is not checked.")).is_ok());

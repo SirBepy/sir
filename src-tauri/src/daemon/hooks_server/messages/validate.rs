@@ -144,7 +144,7 @@ fn reads_as_progress(verdict: Option<&str>, text: &str) -> bool {
 /// needed ("main chat" plus a relaying word) so a blocker that only names the main chat as what
 /// it waits on is never refused.
 const RELAY_PHRASES: &[&str] = &[
-    "relay", "forward this", "forward it", "pass this on", "pass it on", "pass this to", "pass it to",
+    "relay to", "relay this", "relay it", "relay that", "relay a ", "forward this", "forward it", "pass this on", "pass it on", "pass this to", "pass it to",
     "tell the main chat", "tell your main chat", "ask the main chat", "ask your main chat",
     "send this to the main chat", "send it to the main chat", "send that to the main chat",
     "paste this into the main chat", "paste it into the main chat", "paste this in the main chat",
@@ -154,7 +154,13 @@ const RELAY_PHRASES: &[&str] = &[
 
 fn asks_joe_to_relay_to_main_chat(verdict: Option<&str>, text: &str) -> bool {
     let all = format!("{} {}", verdict.unwrap_or(""), text).to_lowercase();
-    all.contains("main chat") && RELAY_PHRASES.iter().any(|p| all.contains(p))
+    // The phrase must sit within 60 bytes of "main chat" so "relay" as a noun elsewhere in a long blocker never trips it.
+    all.match_indices("main chat").any(|(at, _)| {
+        let from = (at.saturating_sub(60)..=at).rev().find(|i| all.is_char_boundary(*i)).unwrap_or(0);
+        let to = ((at + 69).min(all.len())..=all.len()).find(|i| all.is_char_boundary(*i)).unwrap_or(all.len());
+        let near = &all[from..to];
+        RELAY_PHRASES.iter().any(|p| near.contains(p))
+    })
 }
 
 const MAX_PREVIEW_SLUG: usize = 80;
