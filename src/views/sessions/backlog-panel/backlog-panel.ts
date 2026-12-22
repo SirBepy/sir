@@ -104,6 +104,8 @@ class BacklogPanel implements BacklogPanelHandle {
   private lens: Lens = "all";
   /** The newest finished todos (`done/`), read for the Archived lens and its count. */
   private archivedList: ArchivedList | null = null;
+  /** The archived read failed, so the lens says so instead of loading forever. */
+  private archivedFailed = false;
   private readonly lensHost: HTMLElement;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private searchSeq = 0;
@@ -242,6 +244,7 @@ class BacklogPanel implements BacklogPanelHandle {
     this.filterCtl.reset();
     this.lens = "all";
     this.archivedList = null;
+    this.archivedFailed = false;
     this.menu.close();
     this.docs.clear();
     this.lastDoc.clear();
@@ -539,7 +542,7 @@ class BacklogPanel implements BacklogPanelHandle {
   }
 
   private archivedLensHtml(): string {
-    if (!this.archivedList) return `<p class="bl-quiet bl-nomatch">Loading…</p>`;
+    if (!this.archivedList) return `<p class="bl-quiet bl-nomatch">${this.archivedFailed ? "Could not read the archived todos." : "Loading…"}</p>`;
     const rows = this.archivedList.archived.map((d) => d.entry);
     const html = archivedGroupHtml(rows, this.archivedList.archived_truncated, this.selectedId());
     return html || `<p class="bl-quiet bl-nomatch">No archived todos.</p>`;
@@ -556,11 +559,13 @@ class BacklogPanel implements BacklogPanelHandle {
       const r = scope ? await listArchivedGroup(scope) : await invoke<ArchivedList>("list_archived_ai_todos", { cwd });
       if (epoch !== this.epoch) return;
       const archived = Array.isArray(r?.archived) ? r.archived : [];
+      this.archivedFailed = false;
       this.archivedList = { archived, archived_total: r?.archived_total ?? archived.length, archived_truncated: !!r?.archived_truncated };
       for (const d of archived) this.archivedDocs.set(todoKey(d.entry), d);
       this.renderList();
     } catch (err) {
       console.warn("[backlog-panel] list_archived_ai_todos failed", err);
+      if (epoch === this.epoch && !this.archivedList) { this.archivedFailed = true; this.renderList(); }
     }
   }
 
@@ -568,7 +573,8 @@ class BacklogPanel implements BacklogPanelHandle {
     if (next === this.lens) return;
     this.lens = next;
     if (next === "archived") void this.loadArchived();
-    this.ensureSelection();
+    // The archived rows are not the live list, so opening that lens keeps the open todo as it is.
+    else this.ensureSelection();
     this.render();
     this.loadDoc();
   }
@@ -677,6 +683,8 @@ class BacklogPanel implements BacklogPanelHandle {
     this.searchPending = false;
     this.searchResult = null;
     this.archivedDocs.clear();
+    // The archived lens's rows still need their docs for the reader.
+    for (const d of this.archivedList?.archived ?? []) this.archivedDocs.set(todoKey(d.entry), d);
   }
 
   private resetSearch(): void {

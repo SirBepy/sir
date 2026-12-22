@@ -37,8 +37,9 @@ export interface ArchivedList {
 
 /** Every member repo's finished todos as one list, newest first, each tagged by its repo. */
 export async function listArchivedGroup(scope: GroupScope): Promise<ArchivedList> {
+  // One repo that cannot be read leaves out its own rows only.
   const parts = await Promise.all(
-    scope.repos.map(async (repo) => ({ repo, r: await invoke<ArchivedList>("list_archived_ai_todos", { cwd: repo.cwd }) })),
+    scope.repos.map(async (repo) => ({ repo, r: await invoke<ArchivedList>("list_archived_ai_todos", { cwd: repo.cwd }).catch(() => null) })),
   );
   const tag = (repo: GroupRepo, e: AiTodoEntry): AiTodoEntry => ({ ...e, repoId: repo.id, repoName: repo.name, repoCwd: repo.cwd }) as RepoTodo;
   return {

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-22 (the Archived lens keeps its rows after a search is cleared and says when the read failed): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-22 (the Backlog gained a lens row: All, Needs input, Rated low, Archived): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-18 (the preview menu gained a File group, Open in browser writes a stable file): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-10 (backlog-panel.ts split into menu, notices, search, writes and filter-control modules): behavior unchanged, and it passes.

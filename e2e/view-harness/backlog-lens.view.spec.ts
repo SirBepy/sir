@@ -31,7 +31,7 @@ const lens = (page: Page, v: string) => page.locator(`.bl-lens[data-bl-v="${v}"]
 async function mountPanel(page: Page, phone: boolean): Promise<void> {
   const invoke = {
     list_slash_commands: [], list_previews: [], list_message_drafts: { drafts: [] },
-    list_ai_backlog: BACKLOG, list_archived_ai_todos: ARCHIVED, get_settings: { projects: [], repo_groups: [] },
+    list_ai_backlog: BACKLOG, list_archived_ai_todos: ARCHIVED, search_ai_todos: { live_ids: [], archived: [], archived_truncated: false }, read_ai_todo: null, get_settings: { projects: [], repo_groups: [] },
   };
   if (phone) await mountViewPhone(page, { invoke });
   else await mountView(page, { invoke });
@@ -59,14 +59,22 @@ test.describe("backlog lenses, desktop", () => {
     await lens(page, "low").click();
     // Worth 4 counts as low, a todo never scored is in neither bucket.
     expect(await ids(page)).toEqual(["pc-1002", "pc-1003"]);
+    await lens(page, "all").click();
+    expect((await ids(page)).length).toBe(5);
     await lens(page, "archived").click();
     await expect(page.locator('.bl-row[data-bl-id="pc-0900"]')).toBeVisible();
     await expect(lens(page, "archived")).toContainText("12");
     const calls = await page.evaluate(() => ((window as any).__ccInvokeCalls as { cmd: string; args: any }[]).filter((c) => c.cmd === "list_archived_ai_todos").map((c) => c.args));
     expect(calls[0]).toEqual({ cwd: "C:\\proj" });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "backlog-lens-archived-desktop.png") });
-    await lens(page, "all").click();
-    expect((await ids(page)).length).toBe(5);
+    // A search typed and cleared on this lens must not make an archived row unreadable (the reader cannot read done/).
+    await page.locator(".bl-search-input").fill("zzz");
+    await page.locator('[data-bl-act="search-clear"]').click();
+    await lens(page, "archived").click();
+    await page.locator('.bl-row[data-bl-id="pc-0900"]').click();
+    await expect(page.locator(".bl-reader, .bl-rtop").first()).not.toContainText("could not be read");
+    const reads = await page.evaluate(() => ((window as any).__ccInvokeCalls as { cmd: string; args?: any }[]).filter((c: any) => c.cmd === "read_ai_todo" && c.args?.id === "pc-0900").length);
+    expect(reads).toBe(0);
   });
 });
 

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-22 (the Archived lens keeps its rows after a search is cleared and says when the read failed): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-22 (the Backlog gained a lens row: All, Needs input, Rated low, Archived): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-18 (the preview menu gained a File group, Open in browser writes a stable file): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-17 (the split hides the chat's floating parts while a panel covers it and a Preview with no pictures is not selectable): what this spec asserts is unchanged, run after it and passing.
