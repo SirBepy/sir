@@ -60,6 +60,7 @@ struct Rig {
     home: TempDir,
     cwd: TempDir,
     scenarios: TempDir,
+    hub: TempDir,
 }
 
 impl Rig {
@@ -69,6 +70,7 @@ impl Rig {
             home: tempfile::tempdir().unwrap(),
             cwd: tempfile::tempdir().unwrap(),
             scenarios: tempfile::tempdir().unwrap(),
+            hub: tempfile::tempdir().unwrap(),
         }
     }
 
@@ -96,6 +98,7 @@ impl Rig {
             cc_session_id: Some("cc-chat".into()),
             own_env: Vec::new(),
             is_sub: false,
+            hub_dir: self.hub.path().to_path_buf(),
         }
     }
 

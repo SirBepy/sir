@@ -8,11 +8,11 @@ use std::path::Path;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use super::catalog::{self, NO_PUSH_REMEDY};
 use super::engine::{RunCtx, Rules};
-use super::entry::{HookEntry, Need, Provides, Unsupported};
-use super::import::{import_settings, script_path, stem_of};
 use super::report;
+use crate::harness::hub::catalog::{self, NO_PUSH_REMEDY};
+use crate::harness::hub::import::{import_settings, script_path, stem_of, with_script_check, Sources};
+use crate::harness::hub::{HookEntry, Need, Provides, Tokens, Unsupported};
 use super::runner::{context_of, matches, pre_decision, run_command, stop_block, Decision, HookResult};
 
 // ---- helpers --------------------------------------------------------------------------------
@@ -40,11 +40,12 @@ struct Machine {
     cfg: TempDir,
     home: TempDir,
     cwd: TempDir,
+    hub: TempDir,
 }
 
 impl Machine {
     fn new(claude_home: bool) -> Machine {
-        let m = Machine { cfg: tempfile::tempdir().unwrap(), home: tempfile::tempdir().unwrap(), cwd: tempfile::tempdir().unwrap() };
+        let m = Machine { cfg: tempfile::tempdir().unwrap(), home: tempfile::tempdir().unwrap(), cwd: tempfile::tempdir().unwrap(), hub: tempfile::tempdir().unwrap() };
         if claude_home {
             std::fs::create_dir_all(m.home.path().join(".claude")).unwrap();
         }
@@ -62,13 +63,29 @@ impl Machine {
     }
 
     fn rules(&self, hooks: &[(&str, Option<&str>, String)]) -> Rules {
-        std::fs::write(self.cfg.path().join("settings.json"), settings_of(hooks).to_string()).unwrap();
+        self.rules_of(&settings_of(hooks))
+    }
+
+    /// A chat's rules from a `settings.json`, in a hub that was never imported.
+    fn rules_of(&self, settings: &Value) -> Rules {
+        std::fs::write(self.cfg.path().join("settings.json"), settings.to_string()).unwrap();
+        let _ = std::fs::remove_dir_all(self.hub.path());
         self.load()
     }
 
     fn load(&self) -> Rules {
         let ctx = RunCtx { session_id: "s1".into(), cwd: self.cwd.path().to_string_lossy().into(), transcript: "T.jsonl".into(), source: "startup" };
-        Rules::load(self.home.path(), self.cfg.path(), ctx)
+        Rules::open(self.home.path(), self.cfg.path(), self.hub.path(), ctx)
+    }
+
+    /// A catalog text as the chat is told it.
+    fn told(&self, text: &str) -> String {
+        Tokens::new(&fwd(self.hub.path()), &fwd(&self.home.path().join(".claude").join("skills")), "antigravity").resolve(text)
+    }
+
+    /// What the importer makes of a settings value for this machine, no-push included.
+    fn imported(&self, settings: &Value) -> Vec<HookEntry> {
+        import_settings(settings, &Sources { dir: self.cfg.path(), home: self.home.path() }).change.hooks.unwrap()
     }
 
     fn out(&self, file: &str) -> Value {
@@ -88,9 +105,12 @@ fn plain_entry(command: &str, timeout_s: u64) -> HookEntry {
         matcher: None,
         command: command.into(),
         timeout_s,
+        os: vec![],
         needs: vec![],
         unsupported: Unsupported::Warn,
         remedy: None,
+        applies_to: vec![],
+        exclude: vec![],
         degraded: None,
     }
 }
@@ -203,8 +223,9 @@ fn outcome(e: &HookEntry, p: &Provides) -> Want {
 
 fn check_table(claude_home: bool) {
     let m = Machine::new(claude_home);
-    let entries = import_settings(&joes_settings(m.cfg.path()));
-    assert_eq!(entries.len(), JOES_HOOKS.len(), "every row of the list imports as one entry");
+    let entries = m.imported(&joes_settings(m.cfg.path()));
+    assert_eq!(entries.len(), JOES_HOOKS.len() + 1, "every row of the list imports as one entry, plus the hub's own no-push");
+    assert_eq!(entries.last().map(|e| e.id.as_str()), Some("no-push"));
     let provides = Provides::harness(m.home.path());
     for (event, stem, with_home, without) in JOES_HOOKS {
         let want = if claude_home { with_home } else { without };
@@ -243,11 +264,13 @@ fn a_hook_nobody_reviewed_is_claude_only_and_a_missing_script_never_runs() {
         ("PreToolUse", None, format!("python \"{}\"", fwd(&real))),
         ("PreToolUse", None, format!("python \"{}\"", fwd(&gone))),
     ]);
-    let entries = import_settings(&settings);
+    let entries = m.imported(&settings);
     let p = Provides::harness(m.home.path());
-    assert!(entries[0].needs.contains(&Need::Unreviewed) && !entries[0].runs_on(&p), "an unknown stem stays Claude only");
+    assert_eq!(entries[0].applies_to, vec!["claude".to_string()], "an unknown stem is limited to Claude until Joe widens it");
+    assert!(!entries[0].runs_on(&p));
     assert_eq!(entries[0].unsupported, Unsupported::Skip);
-    assert!(entries[1].needs.contains(&Need::ScriptMissing) && !entries[1].runs_on(&p), "a script that is not on the machine is not run");
+    let checked = with_script_check(entries[1].clone(), &entries[1].command);
+    assert!(checked.needs.contains(&Need::ScriptMissing) && !checked.runs_on(&p), "a script that is not on the machine is not run");
 }
 
 #[test]
@@ -258,13 +281,14 @@ fn the_importer_reads_ids_events_matchers_and_timeouts_and_finds_the_script() {
     assert_eq!(script_path("python \"C:/a b/x.py\"").unwrap().to_string_lossy(), "C:/a b/x.py");
     assert!(script_path("echo hi").is_none());
 
+    let m = Machine::new(false);
     let s = json!({"hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [
         {"type": "command", "command": "python \"/nope/commit-guard.py\"", "timeout": 7},
         {"type": "prompt", "prompt": "not a command"}]}]}});
-    let e = import_settings(&s);
-    assert_eq!(e.len(), 1, "only command hooks are read");
+    let e = m.imported(&s);
+    assert_eq!(e.len(), 2, "only command hooks are read, plus no-push");
     assert_eq!((e[0].id.as_str(), e[0].matcher.as_deref(), e[0].timeout_s), ("commit-guard", Some("Bash|PowerShell"), 7));
-    let none = import_settings(&json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python \"/nope/x.py\""}]}]}}));
+    let none = m.imported(&json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python \"/nope/x.py\""}]}]}}));
     assert_eq!(none[0].timeout_s, 60, "Claude's own default when a hook names none");
 }
 
@@ -474,27 +498,26 @@ async fn nothing_to_say_is_none_not_an_empty_context() {
 
 #[test]
 fn the_rules_in_force_text_holds_the_remedy_of_every_hook_that_runs_and_none_that_does_not() {
-    let m = Machine::new(true);
-    let settings = joes_settings(m.cfg.path());
-    let entries = import_settings(&settings);
-    let p = Provides::harness(m.home.path());
-    let text = report::rules_in_force(&entries, &p);
+    let with = Machine::new(true);
+    let text = with.rules_of(&joes_settings(with.cfg.path())).rules_in_force();
     assert!(text.starts_with("# Rules in force"), "{text}");
-    assert!(text.contains("Commit only through the commit script"), "commit-guard runs here: {text}");
+    assert!(text.contains("Commit only through the commit skill (read "), "commit-guard runs here and its skill token is resolved: {text}");
+    assert!(!text.contains("{{"), "no token is left in what the model reads: {text}");
     assert!(text.contains("Never write the em dash"), "{text}");
     assert_eq!(text.matches("Never write the em dash").count(), 1, "one line per distinct rule");
-    let none = report::rules_in_force(&import_settings(&joes_settings(Machine::new(false).cfg.path())), &Provides::harness(Machine::new(false).home.path()));
-    assert!(!none.contains("Commit only through the commit script"), "commit-guard cannot run without a Claude home: {none}");
-    assert_eq!(report::rules_in_force(&[], &p), "");
+    let without = Machine::new(false);
+    let none = without.rules_of(&joes_settings(without.cfg.path())).rules_in_force();
+    assert!(!none.contains("Commit only through"), "commit-guard cannot run without a Claude home: {none}");
+    let empty = Machine::new(false);
+    assert_eq!(report::rules_in_force(&[], &Provides::harness(empty.home.path())), "");
 }
 
 #[test]
 fn the_not_enforced_list_names_every_hook_that_cannot_run_and_each_reason() {
     let m = Machine::new(false);
-    let entries = import_settings(&joes_settings(m.cfg.path()));
+    let entries = m.imported(&joes_settings(m.cfg.path()));
     let p = Provides::harness(m.home.path());
-    let text = report::not_enforced(&entries, &p);
-    for e in entries.iter().filter(|e| !e.runs_on(&p)) {
+    let text = report::not_enforced(&entries, &p);    for e in entries.iter().filter(|e| !e.runs_on(&p)) {
         assert!(text.contains(&format!("`{}`", e.label())), "{} is missing from the list:\n{text}", e.label());
     }
     for e in entries.iter().filter(|e| e.runs_on(&p)) {
@@ -507,13 +530,15 @@ fn the_not_enforced_list_names_every_hook_that_cannot_run_and_each_reason() {
 }
 
 #[test]
-fn a_chat_writes_its_generated_files_next_to_the_account() {
+fn a_chat_opens_the_hub_and_writes_its_generated_files_into_it() {
     let m = Machine::new(true);
     let rules = m.rules(&[]);
-    let dir = m.cfg.path().join("harness-hooks");
-    assert!(std::fs::read_to_string(dir.join("no-push.py")).unwrap().contains("git push is refused"));
-    assert_eq!(std::fs::read_to_string(dir.join("NOT-ENFORCED.md")).unwrap(), rules.not_enforced());
-    assert!(rules.entries().iter().any(|e| e.id == "no-push"), "the shim's own refusal is always in the list");
+    let hub = m.hub.path();
+    assert!(std::fs::read_to_string(hub.join("hooks").join("scripts").join("no-push.py")).unwrap().contains("git push is refused"));
+    assert_eq!(std::fs::read_to_string(hub.join("NOT-ENFORCED.antigravity.md")).unwrap(), rules.not_enforced());
+    assert!(hub.join("hooks").join("hooks.json").is_file() && hub.join("hub.json").is_file());
+    assert!(rules.entries().iter().any(|e| e.id == "no-push"), "the hub's own refusal is always in the list");
+    assert!(!m.cfg.path().join("harness-hooks").exists(), "nothing is written beside the account any more");
 }
 
 // ---- no-push ------------------------------------------------------------------------------------
@@ -540,7 +565,7 @@ async fn a_git_push_is_refused_in_every_form_and_nothing_else_is() {
             let o = rules.pre_tool(tool, &json!({"command": command}), "c").await;
             let Decision::Deny(why) = &o.decision else { panic!("{tool}: {command} was not refused: {:?}", o.decision) };
             assert!(why.contains("git push is refused"), "{tool}: {command}: {why}");
-            assert!(o.remedies.iter().any(|r| r == NO_PUSH_REMEDY), "{command}");
+            assert!(o.remedies.iter().any(|r| *r == m.told(NO_PUSH_REMEDY)), "{command}");
         }
     }
     let fine = [
@@ -563,8 +588,9 @@ async fn a_git_push_is_refused_in_every_form_and_nothing_else_is() {
 #[tokio::test]
 async fn when_the_no_push_script_cannot_be_written_the_chat_says_the_rule_is_off() {
     let m = Machine::new(false);
-    // A file where the folder must go.
-    std::fs::write(m.cfg.path().join("harness-hooks"), "in the way").unwrap();
+    // A file where the scripts folder must go.
+    std::fs::create_dir_all(m.hub.path()).unwrap();
+    std::fs::write(m.hub.path().join("hooks"), "in the way").unwrap();
     let rules = m.load();
     let e = rules.entries().iter().find(|e| e.id == "no-push").unwrap();
     assert!(e.needs.contains(&Need::ScriptMissing));
@@ -577,7 +603,7 @@ async fn when_the_no_push_script_cannot_be_written_the_chat_says_the_rule_is_off
 fn provides_of_a_claude_chat_covers_every_need_a_hook_can_name_but_the_importers_marks() {
     let all = [
         Need::AgentTool, Need::ToolSearch, Need::ScheduleTool, Need::UpdatedInput, Need::PostResultEdit, Need::CompactEvent,
-        Need::NotificationEvent, Need::GroundCheck, Need::LiveToken, Need::ClaudeCodeOnly, Need::PostedByShim, Need::ClaudeHome, Need::Unreviewed,
+        Need::NotificationEvent, Need::GroundCheck, Need::LiveToken, Need::ClaudeCodeOnly, Need::PostedByShim, Need::ClaudeHome,
     ];
     let claude = Provides::claude();
     assert!(all.iter().all(|n| claude.has(*n)));

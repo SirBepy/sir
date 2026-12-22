@@ -3,7 +3,7 @@
 //! no reason, so the model cannot learn a rule from being refused), and the generated
 //! list of rules this chat does not enforce.
 
-use super::entry::{HookEntry, Provides, Unsupported};
+use crate::harness::hub::{HookEntry, Provides, Unsupported};
 
 /// One line per distinct remedy of a hook that runs here. Empty when there is none.
 pub fn rules_in_force(entries: &[HookEntry], provides: &Provides) -> String {
@@ -16,8 +16,9 @@ pub fn rules_in_force(entries: &[HookEntry], provides: &Provides) -> String {
     if lines.is_empty() {
         return String::new();
     }
-    let list: String = lines.iter().map(|l| format!("- {l}\n")).collect();
-    format!("# Rules in force\n\nConductor checks these rules on every tool call and at the end of every turn. A call that breaks one is refused (you only see \"user denied permission\"), and the reason comes back in the next message. Keep to them from the start:\n{list}")
+    let list: Vec<String> = lines.iter().map(|l| format!("- {l}")).collect();
+    // No trailing newline: the system prompt append trims each part it joins.
+    format!("# Rules in force\n\nConductor checks these rules on every tool call and at the end of every turn. A call that breaks one is refused (you only see \"user denied permission\"), and the reason comes back in the next message. Keep to them from the start:\n{}", list.join("\n"))
 }
 
 /// The generated NOT-ENFORCED list for a chat: every hook that cannot run here and
@@ -36,7 +37,7 @@ pub fn not_enforced(entries: &[HookEntry], provides: &Provides) -> String {
     };
     let off: Vec<&HookEntry> = entries.iter().filter(|e| !e.runs_on(provides)).collect();
     let row = |e: &&HookEntry| {
-        let why: Vec<&str> = e.missing(provides).iter().map(|n| n.why()).collect();
+        let why: Vec<&str> = e.blocks(provides).iter().map(|b| b.why()).collect();
         format!("`{}`: {}", e.label(), why.join("; "))
     };
     section("Not enforced, a note says so when a matching call is made", off.iter().filter(|e| e.unsupported == Unsupported::Warn).map(row).collect());

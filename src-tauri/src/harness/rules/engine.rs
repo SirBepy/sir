@@ -9,22 +9,18 @@
 //! `Stop` after the stop reason, a block becoming the turn's one follow-up prompt.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-use super::catalog::NO_PUSH_REMEDY;
-use super::entry::{HookEntry, Need, Provides, Unsupported};
-use super::import::import_settings;
 use super::report;
 use super::runner::{context_of, matches, pre_decision, run_command, stop_block, Decision, HookResult};
+use crate::harness::hub::import::with_script_check;
+use crate::harness::hub::{open_or_import, FileStore, HookEntry, Hub, HubChange, HubStore, Provides, Tokens, Unsupported};
 
-/// The script `no-push` runs, written next to the account's files so a hook command can name it.
-const NO_PUSH_PY: &str = include_str!("no_push.py");
-const NO_PUSH_FILE: &str = "no-push.py";
-/// Where the generated files go, inside the account's own folder.
-const OUT_DIR: &str = "harness-hooks";
+/// The report written into the hub for this provider.
+const NOT_ENFORCED_FILE: &str = "NOT-ENFORCED.antigravity.md";
 
 /// What the hooks are told about the chat they run for.
 #[derive(Clone, Debug)]
@@ -60,22 +56,44 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// Joe's hooks from the first readable `settings.json` (the account's own folder, then
-    /// `~/.claude`) plus the shim's `no-push`, for a chat on `home`. Writes the generated
-    /// files (the `no-push` script and the not-enforced report) under `<config_dir>/harness-hooks`.
-    pub fn load(home: &Path, config_dir: &Path, ctx: RunCtx) -> Rules {
-        let mut entries = read_settings(&[config_dir.join("settings.json"), home.join(".claude").join("settings.json")]);
+    /// The hub's hooks for a chat on `home` (`hub_dir` is the hub folder; the first chat on a
+    /// machine imports Joe's `settings.json` into it, see `hub::open_or_import`). Writes the
+    /// generated not-enforced list into the hub.
+    pub fn open(home: &Path, config_dir: &Path, hub_dir: &Path, ctx: RunCtx) -> Rules {
+        let store = FileStore::new(hub_dir);
+        let hub = open_or_import(&store, home, config_dir);
+        let rules = Rules::from_hub(&hub, &store.hub_ref(), home, ctx);
+        let change = HubChange { generated: vec![(NOT_ENFORCED_FILE.to_string(), rules.not_enforced())], ..HubChange::default() };
+        if let Err(e) = store.save(&change) {
+            log::warn!("harness rules: cannot write {NOT_ENFORCED_FILE}: {e}");
+        }
+        rules
+    }
+
+    /// The entries of `hub` as this chat runs them: tokens resolved, a script that is not on this
+    /// machine marked missing.
+    pub fn from_hub(hub: &Hub, hub_ref: &str, home: &Path, ctx: RunCtx) -> Rules {
         let provides = Provides::harness(home);
-        let out = config_dir.join(OUT_DIR);
-        entries.push(no_push_entry(&out));
+        // Skills are not in the hub yet (round R2): the commit skill a remedy names is Joe's own.
+        let tokens = Tokens::new(hub_ref, &home.join(".claude").join("skills").to_string_lossy(), provides.provider);
+        let entries = hub
+            .hooks
+            .iter()
+            .map(|e| {
+                let command = tokens.resolve(&e.command);
+                let mut e = with_script_check(e.clone(), &command);
+                e.command = command;
+                e.remedy = e.remedy.as_deref().map(|r| tokens.resolve(r));
+                e
+            })
+            .collect();
         let env = vec![
             ("CLAUDE_PROJECT_DIR".to_string(), ctx.cwd.clone()),
-            ("CC_PROVIDER".to_string(), "antigravity".to_string()),
+            ("CC_PROVIDER".to_string(), provides.provider.to_string()),
+            ("CC_HUB_DIR".to_string(), hub_ref.to_string()),
             ("CC_SESSION_ID".to_string(), ctx.session_id.clone()),
         ];
-        let rules = Rules { entries, provides, ctx, env, warned: Mutex::new(HashSet::new()), calls: Mutex::new(HashMap::new()) };
-        write_generated(&out.join("NOT-ENFORCED.md"), &rules.not_enforced());
-        rules
+        Rules { entries, provides, ctx, env, warned: Mutex::new(HashSet::new()), calls: Mutex::new(HashMap::new()) }
     }
 
     pub fn entries(&self) -> &[HookEntry] {
@@ -147,7 +165,7 @@ impl Rules {
         for e in unmet {
             match e.unsupported {
                 Unsupported::DenyTool => {
-                    let why = e.missing(&self.provides).first().map_or("", |n| n.why());
+                    let why = e.blocks(&self.provides).first().map_or("", |b| b.why());
                     outcome.decision = Decision::Deny(format!("{} cannot be checked in this chat ({why}), so {tool} is refused", e.label()));
                     if let Some(r) = &e.remedy {
                         outcome.remedies.push(r.clone());
@@ -239,52 +257,4 @@ impl Rules {
 fn join_context(results: Vec<(HookEntry, HookResult)>) -> Option<String> {
     let parts: Vec<String> = results.iter().filter_map(|(_, r)| context_of(r)).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
-}
-
-/// The hooks of the first `settings.json` that parses; an unreadable file is logged, never read as empty
-/// hooks silently.
-fn read_settings(candidates: &[PathBuf]) -> Vec<HookEntry> {
-    for path in candidates {
-        let Ok(text) = std::fs::read_to_string(path) else { continue };
-        return match serde_json::from_str::<Value>(&text) {
-            Ok(v) => import_settings(&v),
-            Err(e) => {
-                log::warn!("harness rules: {} is not JSON ({e}); none of Joe's hooks run in this chat", path.display());
-                Vec::new()
-            }
-        };
-    }
-    Vec::new()
-}
-
-/// `no-push`: the script is written when the chat starts and the entry names it.
-fn no_push_entry(out: &Path) -> HookEntry {
-    let path = out.join(NO_PUSH_FILE);
-    let written = std::fs::create_dir_all(out).and_then(|_| match std::fs::read_to_string(&path) {
-        Ok(old) if old == NO_PUSH_PY => Ok(()),
-        _ => std::fs::write(&path, NO_PUSH_PY),
-    });
-    let mut needs = Vec::new();
-    if let Err(e) = written {
-        log::error!("harness rules: cannot write {}: {e}; a git push is NOT refused in this chat", path.display());
-        needs.push(Need::ScriptMissing);
-    }
-    let py = if cfg!(windows) { "python" } else { "python3" };
-    HookEntry {
-        id: "no-push".to_string(),
-        event: "PreToolUse".to_string(),
-        matcher: Some("Bash|PowerShell".to_string()),
-        command: format!("{py} \"{}\"", path.to_string_lossy().replace('\\', "/")),
-        timeout_s: 20,
-        needs,
-        unsupported: Unsupported::Warn,
-        remedy: Some(NO_PUSH_REMEDY.to_string()),
-        degraded: None,
-    }
-}
-
-fn write_generated(path: &Path, text: &str) {
-    if let Err(e) = std::fs::write(path, text) {
-        log::warn!("harness rules: cannot write {}: {e}", path.display());
-    }
 }

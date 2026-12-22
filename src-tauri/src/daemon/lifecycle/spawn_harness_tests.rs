@@ -44,6 +44,7 @@ fn shim_child() {
         config_dir: std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap(),
         cwd: std::env::current_dir().unwrap(),
         home: home.path().to_path_buf(),
+        hub_dir: home.path().join("hub"),
         agent: Box::new(move || {
             let mut cmd = tokio::process::Command::new(std::env::current_exe().unwrap());
             cmd.args(["--exact", "harness::shim::tests::fake_agent_child", "--nocapture", "--test-threads=1"])

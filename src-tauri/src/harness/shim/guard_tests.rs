@@ -32,6 +32,7 @@ fn env_with(agent: Box<dyn Fn() -> Command + Send + Sync>) -> ShimEnv {
     ShimEnv {
         config_dir: dir.clone(),
         cwd: dir.clone(),
+        hub_dir: dir.join("hub"),
         home: dir,
         agent,
         timeouts: Timeouts { setup: Duration::from_secs(5), cancel: Duration::from_secs(2) },

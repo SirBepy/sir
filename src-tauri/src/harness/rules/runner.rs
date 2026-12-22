@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-use super::entry::HookEntry;
+use crate::harness::hub::HookEntry;
 
 /// What came back from one command.
 #[derive(Debug, Default, Clone)]

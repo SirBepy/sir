@@ -86,6 +86,8 @@ pub struct ShimEnv {
     pub own_env: Vec<(String, String)>,
     /// `CC_SUBCHAT=1`, as the MCP child reads it: only a sub's calls ask the daemon's write guard.
     pub is_sub: bool,
+    /// The hub folder (`harness::hub`): Joe's hook list and scripts. App-owned, never `~/.claude`.
+    pub hub_dir: PathBuf,
 }
 
 impl ShimEnv {
@@ -97,6 +99,11 @@ impl ShimEnv {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".claude"));
+        let hub_dir = std::env::var_os("CC_HUB_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| crate::settings::paths::data_dir().ok().map(|d| d.join("hub")))
+            .unwrap_or_else(|| config_dir.join("hub"));
         let bin = crate::util::agy_bin::resolve().unwrap_or_else(|_| "agy".into());
         ShimEnv {
             config_dir,
@@ -111,6 +118,7 @@ impl ShimEnv {
                 .filter_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| (k.to_string(), v)))
                 .collect(),
             is_sub: std::env::var("CC_SUBCHAT").is_ok_and(|v| v == "1"),
+            hub_dir,
         }
     }
 }
@@ -532,9 +540,10 @@ impl Shim {
         let cc_session_id = env.cc_session_id.clone().unwrap_or_else(|| session_id.clone());
         let transcript = Transcript::open(&env.config_dir, &cwd, &session_id);
         // Joe's hook rules: the list, what a Google chat can run of it, and the generated files.
-        let rules = Arc::new(Rules::load(
+        let rules = Arc::new(Rules::open(
             &env.home,
             &env.config_dir,
+            &env.hub_dir,
             RunCtx {
                 session_id: cc_session_id.clone(),
                 cwd: cwd.clone(),

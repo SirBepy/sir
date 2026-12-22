@@ -2,8 +2,8 @@
 the Claude-shaped payload arrives on stdin, exit 2 plus stderr refuses the call.
 
 A push needs a Claude chat's test pipeline and Joe's own hand, so no harness chat
-pushes. Written by Conductor next to the account's files; edit the copy in the app,
-not this one."""
+pushes. Written into the hub (hooks/scripts) by Conductor at every chat start; the
+copy in the app's source is the one to edit."""
 import json
 import re
 import sys
@@ -21,7 +21,7 @@ command = (data.get("tool_input") or {}).get("command") or ""
 PUSH = re.compile(
     r"(?:^|[;&|(`'\"\s])(?:\S*[\\/])?git(?:\.exe)?"
     r"(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-\S+))*"
-    r"\s+push(?:\s|$)"
+    r"\s+push(?:[\s;&|)\"'`]|$)"
 )
 # Text inside quotes is data (a commit message that says "git push"), unless the quote
 # is the body of a nested shell.

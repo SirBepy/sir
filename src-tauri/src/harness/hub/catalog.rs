@@ -1,7 +1,7 @@
 //! What each of Joe's hook scripts needs, built from the H0 inventory (docs/architecture/
 //! harness-adapter.md, "Round H0") and design.md section 3. The importer asks this table
-//! for every hook it reads, keyed by script stem and event; a script that is not here is
-//! `Unreviewed`, so it stays Claude only. The table is classification, not a rule table:
+//! for every hook it reads, keyed by script stem and event; a script that is not here gets
+//! `applies_to: ["claude"]`, so it stays Claude only until Joe widens it. The table is classification, not a rule table:
 //! what a rule enforces lives in Joe's own script, which the runner executes.
 
 use super::entry::{Need, Unsupported};
@@ -46,7 +46,7 @@ const EM_DASH: &str = "Never write the em dash character in anything you send, w
 const ROWS: &[Row] = &[
     // Landing guards.
     say(row("commit-guard", "PreToolUse", &[ClaudeHome], Warn),
-        "Commit only through the commit script your rules name (commit-pathspec.sh with --expect-branch, --expect-sha, -m and -- <your files>). A raw git commit, commit-tree or ref move is refused, and a commit message carries no AI attribution line."),
+        "Commit only through {{skill:commit}} and its commit-pathspec.sh (--expect-branch, --expect-sha, -m and -- <your files>). A raw git commit, commit-tree or ref move is refused, and a commit message carries no AI attribution line."),
     weak(row("push-gate", "PreToolUse", &[ClaudeHome], Warn), "a push is refused outright by no-push, so this gate is a second refusal"),
     weak(row("push-read-gate", "*", &[ClaudeHome], Warn), "a Read is seen after the fact, never blocked"),
     say(row("commit-window-guard", "PreToolUse", &[ClaudeHome], Warn),
@@ -125,7 +125,7 @@ pub fn classify(stem: &str, event: &str) -> Option<Class> {
 }
 
 /// The text of the rule the shim's own `no-push` entry carries.
-pub const NO_PUSH_REMEDY: &str = "Never run git push, in any form. Commit your own files through the commit script and stop there: Joe pushes.";
+pub const NO_PUSH_REMEDY: &str = "Never run git push, in any form. Commit your own files through {{skill:commit}} and stop there: Joe pushes.";
 
 /// Every `(stem, event)` pair the table names, for the not-enforced report's coverage test.
 #[cfg(test)]

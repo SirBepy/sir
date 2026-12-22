@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 
 use super::permission_tests::{daemon_answers, note_texts, offered, port_of, selected, turn_with, PortFn};
 use super::*;
-use crate::harness::rules::catalog::{classify, NO_PUSH_REMEDY};
+use crate::harness::hub::catalog::{classify, NO_PUSH_REMEDY};
+use crate::harness::hub::Tokens;
 use crate::harness::rules::{Rules, RunCtx};
 use crate::harness::shim::hooks::{frame_context, HookBridge};
 
@@ -19,7 +20,12 @@ const ALLOW: &str = r#"{"behavior":"allow","updatedInput":{}}"#;
 /// own `no-push` rule is always there.
 pub(super) fn in_force_text(rig: &Rig) -> String {
     let ctx = RunCtx { session_id: "cc-chat".into(), cwd: rig.cwd_str(), transcript: String::new(), source: "startup" };
-    Rules::load(rig.home.path(), rig.cfg.path(), ctx).rules_in_force()
+    Rules::open(rig.home.path(), rig.cfg.path(), rig.hub.path(), ctx).rules_in_force()
+}
+
+/// A catalog text as the chat is told it: the hub's tokens resolved for this rig.
+fn told(rig: &Rig, text: &str) -> String {
+    Tokens::new(&rig.hub.path().to_string_lossy(), &rig.home.path().join(".claude").join("skills").to_string_lossy(), "antigravity").resolve(text)
 }
 
 /// Joe's hooks for the rig: (event, matcher, script stem, script body). The stem picks the
@@ -88,7 +94,7 @@ async fn a_new_chat_is_told_the_rules_that_will_be_checked_and_only_those() {
     let text = in_force_text(&rig);
     assert!(text.starts_with("# Rules in force"), "{text}");
     assert!(text.contains("Do not start a dev server"), "a hook that runs here is told: {text}");
-    assert!(text.contains(NO_PUSH_REMEDY), "{text}");
+    assert!(text.contains(&told(&rig, NO_PUSH_REMEDY)), "{text}");
 
     let append = format!("{text}\n\n{HARNESS_NOTE}");
     let mut steps = init_steps();
@@ -111,20 +117,32 @@ async fn a_raw_git_push_is_refused_without_asking_joe_and_the_model_is_told_why(
     let rig = Rig::new();
     let mut server = Server::new_async().await;
     let asked = server.mock("POST", "/permissions/request").with_status(200).with_body(ALLOW).expect(0).create_async().await;
+    // A refused call must not reach the commit lock either: the lock answers "allow" here, so a
+    // refusal that fell through to it (and then the card) would be seen as a hit, not hidden by
+    // an unanswered route that happens to refuse by itself.
+    let lock = server
+        .mock("POST", "/hooks/commit-lock-request")
+        .with_status(200)
+        .with_body(r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#)
+        .expect(0)
+        .create_async()
+        .await;
     let ops = vec![permission(7, bash("c1", "git push origin master"), selected("deny"))];
     let mut steps = new_steps(&rig.cwd_str());
     steps.push(prompt_step("go", ops, end_turn()));
-    let told = format!(
+    let follow_up = format!(
         "Conductor refused these tool calls this turn. Follow what each says and try again only if the task still needs it:\n\
          Bash was refused: git push is refused in this chat. Commit your own files through the commit script and stop there: Joe pushes.\n\
-         What to do instead: {NO_PUSH_REMEDY}"
+         What to do instead: {}",
+        told(&rig, NO_PUSH_REMEDY)
     );
-    steps.push(prompt_step(&told, vec![chunk("understood")], end_turn()));
+    steps.push(prompt_step(&follow_up, vec![chunk("understood")], end_turn()));
     let (code, lines) = run_rules(&rig, json!(steps), port_of(&server), &[&user("go")]).await;
     assert_eq!(code, 0, "{lines:?}");
     let r = results(&lines);
     assert_eq!((r.len(), r[0]["is_error"].clone(), r[0]["result"].clone()), (1, json!(false), json!("understood")), "{lines:?}");
     asked.assert_async().await;
+    lock.assert_async().await;
     assert!(note_texts(&lines).iter().any(|n| n.contains("Bash was refused by a rule: git push is refused")), "{:?}", note_texts(&lines));
 }
 
@@ -141,12 +159,12 @@ async fn a_raw_commit_is_refused_and_the_commit_script_goes_through_to_joes_card
     let ops = vec![permission(7, bash("c1", "git commit -am 'x'"), selected("deny")), permission(8, bash("c2", script), selected("allow"))];
     let mut steps = new_steps(&rig.cwd_str());
     steps.push(prompt_step("go", ops, end_turn()));
-    let remedy = classify("commit-guard", "PreToolUse").unwrap().remedy.unwrap();
-    let told = format!(
+    let remedy = told(&rig, classify("commit-guard", "PreToolUse").unwrap().remedy.unwrap());
+    let follow_up = format!(
         "Conductor refused these tool calls this turn. Follow what each says and try again only if the task still needs it:\n\
          Bash was refused: raw commit refused\nWhat to do instead: {remedy}"
     );
-    steps.push(prompt_step(&told, vec![chunk("ok")], end_turn()));
+    steps.push(prompt_step(&follow_up, vec![chunk("ok")], end_turn()));
     let (code, lines) = run_rules(&rig, json!(steps), port_of(&server), &[&user("go")]).await;
     assert_eq!(code, 0, "{lines:?}");
     assert_eq!(results(&lines)[0]["is_error"], false, "{lines:?}");
