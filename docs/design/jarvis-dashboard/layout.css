@@ -201,6 +201,110 @@ body {
 }
 .jd-more { color: var(--color-text-muted); font-size: 12px; padding: 6px 4px 0; }
 .jd-tile .jd-list { gap: 6px; padding: 0; }
+/* Round 3 (Joe's tips on A): icon-only project marks with the name in a tooltip, a softer thinner side line, no time on the
+   row (it shows on hover), no mode or view or voice controls in the screen's own bar. .jd-mark is a drawn stand-in for the
+   project's own face (.proj-face, a detected tech logo or a monogram). */
+.jd-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: hsl(var(--h) 55% 55% / 0.22);
+  color: hsl(var(--h) 75% 74%);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.jd-mark.is-lg { width: 34px; height: 34px; border-radius: 9px; font-size: 15px; }
+.jd-calm .fd-row { border-left-width: 2px; border-left-color: color-mix(in srgb, var(--fd-tone) 45%, transparent); }
+.jd-calm .fd-verdict { display: inline-flex; align-items: center; gap: 8px; }
+.jd-pstrip { display: flex; align-items: center; gap: 12px; padding: 6px 4px 12px; flex-wrap: wrap; }
+.jd-pbtn {
+  position: relative;
+  display: inline-flex;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  padding: 3px;
+  background: none;
+}
+.jd-pbtn.is-on { border-color: var(--color-border); background: var(--color-surface-alt); }
+.jd-pbtn .jd-dot {
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 5px;
+  background: var(--st-question);
+  color: #1b1020;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+.jd-pbtn .jd-run {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--st-working);
+  border: 2px solid var(--color-surface);
+}
+.jd-pbtn .jd-fin {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--st-done);
+  color: #08210f;
+  font-size: 9px;
+  display: grid;
+  place-items: center;
+}
+.jd-link { margin-left: auto; color: var(--color-text-muted); font-size: 11.5px; }
+.jd-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+}
+.jd-panel { margin-top: 2px; padding-top: 6px; border-top: 1px solid var(--color-border); }
+.jd-panel-h { display: flex; align-items: center; gap: 8px; min-height: 30px; font-weight: 600; font-size: 13px; }
+.jd-sum { color: var(--color-text-muted); font-size: 12px; }
+.jd-sum b { color: var(--st-working); font-weight: 600; }
+/* F: quiet cumulative feed as chat bubbles */
+.jd-chat { display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 8px; }
+.jd-bub { display: flex; align-items: flex-start; gap: 10px; }
+.jd-bub .jd-mark { margin-top: 2px; }
+.jd-bubbody {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 4px 12px 12px 12px;
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-alt));
+  border: 1px solid color-mix(in srgb, var(--color-primary) 20%, transparent);
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+.jd-bubbody i { margin-top: 2px; font-size: 14px; }
+.jd-bubbody.is-ask i { color: var(--color-warning, #fbbf24); }
+.jd-bubbody.is-stuck i { color: var(--color-danger); }
+.jd-bubbody.is-note { background: none; border-color: var(--color-border); color: var(--color-text-muted); padding: 6px 10px; font-size: 12.5px; }
+.jd-bubbody.is-note i { color: var(--st-done); }
 /* C: inbox */
 .jd-inbox { max-width: 760px; margin: 0 auto; width: 100%; }
 .jd-inbox .fd-item + .fd-item { margin-top: 0; }

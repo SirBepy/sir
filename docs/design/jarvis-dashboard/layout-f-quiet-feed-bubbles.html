@@ -1,0 +1,37 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Jarvis dashboard, layout F: a quiet cumulative feed as chat bubbles with a project filter</title>
+<link rel="stylesheet" href="../phone-dashboard/mockup-phone-dashboard-phosphor.css">
+<link rel="stylesheet" href="../../../src/styles/base.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/chat-dashboard.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/features-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-history.css">
+<link rel="stylesheet" href="layout.css">
+</head><body>
+<div class="jd-win">
+  <div class="jd-top">
+    <span class="jd-name"><i class="ph ph-moon-stars"></i>Jarvis</span>
+    <span class="jd-sp"></span>
+    <span class="jd-sum"><b>3</b> projects running</span>
+  </div>
+  <div class="jd-body">
+    <section class="jd-card jd-inbox" aria-label="Everything">
+      <div class="jd-pstrip">
+        <span class="jd-pbtn is-on" title="All projects"><span class="jd-mark is-lg" style="--h:250"><i class="ph ph-stack"></i></span><span class="jd-dot">6</span></span>
+        <span class="jd-pbtn" title="Sir"><span class="jd-mark is-lg" style="--h:265">S</span><span class="jd-dot">1</span><span class="jd-run"></span></span>
+        <span class="jd-pbtn" title="zng-app"><span class="jd-mark is-lg" style="--h:165">Z</span><span class="jd-dot">3</span><span class="jd-run"></span></span>
+        <span class="jd-pbtn" title="rodge"><span class="jd-mark is-lg" style="--h:35">R</span><span class="jd-dot">2</span><span class="jd-run"></span></span>
+        <span class="jd-link">All projects</span>
+      </div>
+      <div class="jd-chat">
+        <div class="jd-bub"><span class="jd-mark" style="--h:265" title="Sir">S</span><div class="jd-bubbody is-ask"><i class="ph ph-seal-question"></i><span>8 vitest tests are red from the Feed icons commit. Fix first or ship?</span></div></div>
+        <div class="jd-bub"><span class="jd-mark" style="--h:165" title="zng-app">Z</span><div class="jd-bubbody is-stuck"><i class="ph ph-warning"></i><span>Staging login fails with 401, waits on you for the new key</span></div></div>
+        <div class="jd-bub"><span class="jd-mark" style="--h:165" title="zng-app">Z</span><div class="jd-bubbody is-ask"><i class="ph ph-seal-question"></i><span>Which ticket first, 41 or 44?</span></div></div>
+        <div class="jd-bub"><span class="jd-mark" style="--h:35" title="rodge">R</span><div class="jd-bubbody is-ask"><i class="ph ph-hand-pointing"></i><span>Sign in to the Console once so the balance reads</span></div></div>
+        <div class="jd-bub"><span class="jd-mark" style="--h:200" title="handy">H</span><div class="jd-bubbody is-note"><i class="ph ph-check"></i><span>Cleanup pass finished</span></div></div>
+      </div>
+    </section>
+  </div>
+</div>
+</body></html>

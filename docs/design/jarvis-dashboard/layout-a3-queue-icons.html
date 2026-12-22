@@ -1,0 +1,72 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Jarvis dashboard, layout A revised: icons only, calmer rows, project strip with a panel</title>
+<link rel="stylesheet" href="../phone-dashboard/mockup-phone-dashboard-phosphor.css">
+<link rel="stylesheet" href="../../../src/styles/base.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/chat-dashboard.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/features-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-history.css">
+<link rel="stylesheet" href="layout.css">
+</head><body>
+<div class="jd-win">
+  <div class="jd-top">
+    <span class="jd-name"><i class="ph ph-moon-stars"></i>Jarvis</span>
+    <span class="jd-sp"></span>
+    <span class="jd-sum"><b>3</b> projects running</span>
+  </div>
+  <div class="jd-body jd-2col jd-calm">
+
+    <section class="jd-card" aria-label="Needs you">
+      <div class="jd-h"><span>Needs you</span><span class="jd-n">6</span></div>
+      <div class="jd-list">
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" title="2m ago" data-tone="primary" data-kind="question" data-topic-kind="question">
+          <div class="fd-top"><span class="fd-kind" data-tone="primary"><i class="ph ph-seal-question"></i></span><span class="fd-verdict"><span class="jd-mark" style="--h:265" title="Sir">S</span>Release B gate</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">8 vitest tests are red from the Feed icons commit. Fix first or ship?</div></div></div>
+        </div></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" title="14m ago" data-tone="danger" data-kind="blocker" data-topic-kind="stuck">
+          <div class="fd-top"><span class="fd-kind" data-tone="danger"><i class="ph ph-warning"></i></span><span class="fd-verdict"><span class="jd-mark" style="--h:165" title="zng-app">Z</span>Day 2 build</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Staging login fails with 401, waits on you for the new key</div></div></div>
+        </div></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" title="22m ago" data-tone="primary" data-kind="question" data-topic-kind="question">
+          <div class="fd-top"><span class="fd-kind" data-tone="primary"><i class="ph ph-seal-question"></i></span><span class="fd-verdict"><span class="jd-mark" style="--h:165" title="zng-app">Z</span>Day 3 tickets</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Which ticket first, 41 or 44?</div></div></div>
+        </div></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" title="40m ago" data-tone="warning" data-kind="do_this" data-topic-kind="only_you">
+          <div class="fd-top"><span class="fd-kind" data-tone="warning"><i class="ph ph-hand-pointing"></i></span><span class="fd-verdict"><span class="jd-mark" style="--h:165" title="zng-app">Z</span>Client update</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Send the status note to the client yourself</div></div></div>
+        </div></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" title="1h ago" data-tone="warning" data-kind="do_this" data-topic-kind="only_you">
+          <div class="fd-top"><span class="fd-kind" data-tone="warning"><i class="ph ph-hand-pointing"></i></span><span class="fd-verdict"><span class="jd-mark" style="--h:35" title="rodge">R</span>Mail deep dives</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Sign in to the Console once so the balance reads</div></div></div>
+        </div></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" title="3h ago" data-tone="primary" data-kind="question" data-topic-kind="question">
+          <div class="fd-top"><span class="fd-kind" data-tone="primary"><i class="ph ph-seal-question"></i></span><span class="fd-verdict"><span class="jd-mark" style="--h:35" title="rodge">R</span>Brain</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Keep the old notes folder?</div></div></div>
+        </div></div>
+      </div>
+      <div class="jd-fold"><i class="ph ph-caret-down"></i>Waiting on others<span class="jd-n">2</span></div>
+      <div class="jd-fold"><i class="ph ph-caret-down"></i>Done today<span class="jd-n">11</span></div>
+    </section>
+
+    <section class="jd-card" aria-label="Projects">
+      <div class="jd-h"><span>Projects</span><span class="jd-link">All projects</span></div>
+      <div class="jd-pstrip">
+        <span class="jd-pbtn is-on" title="Sir"><span class="jd-mark is-lg" style="--h:265">S</span><span class="jd-dot">1</span><span class="jd-run"></span></span>
+        <span class="jd-pbtn" title="zng-app"><span class="jd-mark is-lg" style="--h:165">Z</span><span class="jd-dot">3</span><span class="jd-run"></span></span>
+        <span class="jd-pbtn" title="rodge"><span class="jd-mark is-lg" style="--h:35">R</span><span class="jd-dot">2</span><span class="jd-run"></span></span>
+        <span class="jd-pbtn" title="handy, finished"><span class="jd-mark is-lg" style="--h:200">H</span><span class="jd-fin"><i class="ph ph-check"></i></span></span>
+        <span class="jd-clear" title="Clear handy"><i class="ph ph-x"></i>Clear</span>
+      </div>
+      <div class="jd-panel">
+        <div class="jd-panel-h"><span class="jd-mark" style="--h:265">S</span>Sir</div>
+        <div class="pf-list" style="height:auto;max-height:none;overflow:visible;margin:0">
+          <div class="pf-row"><span class="pf-rmain"><span class="pf-title">Release B gate</span></span><span class="pf-trail"><button class="pf-ti" data-st="asking"><i class="ph ph-git-merge"></i></button><button class="pf-ti" data-st="working"><i class="ph ph-code"></i></button><button class="pf-ti" data-st="working"><i class="ph ph-flask"></i></button></span><span class="pf-when"><span class="pf-ago">now</span></span></div>
+          <div class="pf-row"><span class="pf-rmain"><span class="pf-title">Chat RAM plan</span></span><span class="pf-trail"><button class="pf-ti" data-st="working"><i class="ph ph-code"></i></button></span><span class="pf-when"><span class="pf-ago">12m</span></span></div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+</body></html>
