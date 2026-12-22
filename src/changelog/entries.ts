@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import mailDeepDives from "./img/0.2.179/mail-deep-dives.png";
+import optionBadges from "./img/0.2.179/option-badges.png";
 import feedKindIcons from "./img/0.2.178/feed-kind-icons.png";
 import stopShowingCards from "./img/0.2.178/stop-showing-cards.png";
 import limitsTray from "./img/0.2.177/limits-tray.png";
@@ -152,6 +154,69 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.179",
+    date: "2026-12-22",
+    items: [
+      {
+        icon: "ph-star",
+        title: "Best picks show on picture options",
+        caption: "A question with pictures now shows Recommended, Long-term best and Short-term best as chips on each option.",
+        image: optionBadges,
+        alt: "A question card on the phone with option B picked, its Long-term best and Short-term best chips under the name and small marks on the thumbnails",
+        details: [
+          "The chips sit under the option's name beside the picture, and on a phone each thumbnail carries a small mark.",
+          "An option with no badge looks the same as before.",
+        ],
+      },
+      {
+        icon: "ph-google-logo",
+        title: "Claude chats can start a Google sub",
+        caption: "A Claude main chat can hand a job to a Gemini sub, and a Google chat can be a main chat.",
+        details: [
+          "A Google chat never compacts, and a gate or a fork still refuses Google.",
+          "A sub started from a main chat on another machine runs on that machine's own first Google account.",
+        ],
+      },
+      {
+        icon: "ph-magnifying-glass",
+        title: "A risky Google sub gets a review first",
+        caption: "A Google sub with a risky change cannot finish until a read-only reviewer has looked at it.",
+        details: [
+          "The app starts the reviewer itself, up to three times per sub.",
+          "A review with findings keeps the sub open, and the next finish reviews again.",
+        ],
+      },
+      {
+        icon: "ph-folders",
+        title: "Groups open in VS Code, Backlog lenses",
+        caption: "A project group opens in VS Code as one saved workspace.",
+        details: [
+          "The Backlog gets Needs input, Rated low and Archived lenses.",
+        ],
+      },
+      {
+        icon: "ph-envelope",
+        title: "Mail deep dives in Settings",
+        caption: "Settings has a Mail deep dives page with a switch for the link and for the dives, and lookups and minutes per dive.",
+        image: mailDeepDives,
+        alt: "The Settings page Mail deep dives with a switch for urgent mail looked up in rodge on, a switch for deep dives on approved mail off, and two limits, 30 lookups and 10 minutes per dive",
+        details: [
+          "On the phone the page is read-only.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Smaller fixes",
+        caption: "Hooks import on Windows paths with a tilde, and waiting blockers stay in the Feed.",
+        details: [
+          "A blocker waiting on a sub or a ticket stays a Feed card until you pick a place for notes.",
+          "Undo of Stop showing cards like this no longer writes this project's place into the all-projects setting.",
+          "A stopped sub that already answered no longer raises a red Stopped card.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.178",
     date: "2026-12-22",
