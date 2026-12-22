@@ -2,7 +2,9 @@
 // Reviewed 2026-11-05: renderMessage gained a "passed" row kind (the quiet "Passed to X" line); every other kind renders as before - this spec's contract is unchanged and it passes.
 import { test, expect } from "@playwright/test";
 import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
-import { AUQ_EXTRA_SENTINEL } from "../../src/shared/chat/chat-transforms";
+// The sentinel is spelled out: a value import of chat-transforms pulls toast.css into Playwright's node-side loader, which
+// cannot parse CSS and aborts the whole suite (it matches AUQ_EXTRA_SENTINEL in chat-event-to-message.ts).
+const AUQ_EXTRA_SENTINEL = "<auq-extra/>";
 
 // The card's own "additional message" note now folds into the SAME question
 // card (see chat-question-card.ts's resolvePendingQuestionExtra) instead of
