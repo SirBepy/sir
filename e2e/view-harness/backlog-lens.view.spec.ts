@@ -1,3 +1,4 @@
+// Reviewed 2026-12-22 (ensureSelection leaves the open todo alone on the Archived lens, so a refetch there keeps it): the assertions here are unchanged and pass.
 // asserts: src/views/sessions/backlog-panel/backlog-lens.ts, src/views/sessions/backlog-panel/backlog-panel.ts, src/views/sessions/backlog-panel/backlog-search.ts, src/views/sessions/backlog-panel/backlog-panel.css
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";

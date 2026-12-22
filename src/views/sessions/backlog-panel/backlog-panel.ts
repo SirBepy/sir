@@ -419,6 +419,8 @@ class BacklogPanel implements BacklogPanelHandle {
 
   /** Keeps the remembered row while it still exists, else the first one shown. */
   private ensureSelection(): void {
+    // The Archived lens shows no live rows, so every refetch would otherwise null the open todo.
+    if (this.lens === "archived") return;
     const shown = this.shownBacklog();
     if (!shown) return;
     const cur = this.selectedId();
