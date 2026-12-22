@@ -1,3 +1,4 @@
+// Reviewed 2026-12-22 (the draft's Use subchats switch keeps a Google account's own model and effort): these specs use Claude accounts, so what this spec asserts is unchanged.
 // Reviewed 2026-12-06 (a chat waiting to become a main chat reads as one at once): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-06 (the phone hides its chat heads' buttons in a bottom bar): the phone test taps the Hidden eye there.
 // Reviewed 2026-12-04 (the chat card's Chat view holds its chat's live feed with the pane, pages its own pictures, and is skipped by the dashboard's row passes): what this spec asserts is unchanged, run after it and passing.

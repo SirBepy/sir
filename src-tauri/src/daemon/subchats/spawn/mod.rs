@@ -5,12 +5,13 @@
 mod cap;
 mod route;
 
-use super::brief::{feature_arg, first_message, gate_brief, validate, SubchatArgs};
+use super::brief::{feature_arg, first_message, gate_brief, provider_arg, validate, SubchatArgs};
 use crate::daemon::state::DaemonState;
 use crate::sessions::chat_config::ChatConfig;
 use crate::settings::identity::project_key;
 use crate::types::Instance;
 use cap::reserve;
+pub(in crate::daemon::subchats) use route::google_default_launch;
 pub use cap::{mark_as_sub, running_subs, started_subs, HoldPlan, SubPlan, MAX_RUNNING};
 
 /// A sub with no model named opens here. Joe 2026-11-17 (pc-1772): an omitted effort
@@ -137,6 +138,11 @@ pub fn refuse_sub_caller(state: &DaemonState, caller: &str) -> Result<(), String
         _ => Ok(()),
     }
 }
+
+/// Said when a Google sub is placed on a paired machine with a model or effort named: the host
+/// runs its own Google account's default, and a Claude tier there would only be refused.
+pub const REMOTE_GOOGLE_MODEL: &str =
+    "A Google sub on another machine runs that machine's own Google account on its default model: leave model and effort out.";
 
 /// Said when a gate is asked to run on another machine.
 pub const REMOTE_GATE_REFUSAL: &str =
@@ -277,6 +283,11 @@ fn plan_at(
     if let Some(reason) = super::refusal_for_account(account, accounts) {
         return Err(reason.to_string());
     }
+    // A bad provider is refused whether or not the brief is complete. A gate stays on Claude.
+    let provider = provider_arg(args.provider.as_deref())?;
+    if gate && provider == Some("google") {
+        return Err(route::GATE_STAYS_CLAUDE.to_string());
+    }
     // Before the brief: a thin brief aimed at an unknown folder should hear that
     // the folder is the problem, since filling in the brief would not help. A sub
     // may run in a project other than its main chat's: every later step (writer
@@ -317,8 +328,18 @@ fn plan_at(
             // The kind the brief carries (named, or derived from its name and flags), so a rule
             // for review, plan, fix and the rest applies to the subs spawned as those.
             let kind = super::kind::of_brief(&brief);
-            let routed = route::route_sub(state, inherited, target, kind, brief.writes, gate, model, effort, accounts)?;
+            let routed = route::route_sub(state, inherited, target, kind, brief.writes, gate, provider, model, effort, accounts)?;
             (routed.model, routed.effort, routed.account_id, routed.applied)
+        }
+        // A Google sub on a paired machine carries the provider kind in its brief and nothing
+        // else: the host maps it to its own account and that account's default model, so a
+        // model or effort named here would be a Claude tier it cannot run (never an account id).
+        None if provider == Some("google") => {
+            if [model, effort].into_iter().flatten().any(|v| !v.trim().is_empty()) {
+                return Err(REMOTE_GOOGLE_MODEL.to_string());
+            }
+            let (m, e) = resolve_tier(None, None, brief.writes)?;
+            (m, e, None, None)
         }
         None => {
             let (m, e) = resolve_tier(model, effort, brief.writes)?;

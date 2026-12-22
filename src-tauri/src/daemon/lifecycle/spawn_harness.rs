@@ -8,7 +8,8 @@
 //! What a Claude spawn has and this one leaves out on purpose: no hook settings
 //! file (the shim posts the daemon's hook routes itself, `harness::shim::hooks`), no claude.ai connectors or project MCP
 //! servers (only the `cc_conductor` server), no broker token, no browser tools,
-//! no auto-compact env, no compaction bookkeeping, and only the plain role.
+//! no auto-compact env, no compaction bookkeeping (`subchats::compaction` skips a Google chat),
+//! and no push-gate role.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,7 +25,7 @@ use crate::sessions::registry::RegisterInput;
 
 use super::{LifecycleError, StartSessionParams};
 
-const NO_SUBCHATS: &str = "A Google chat cannot use subchats yet: it cannot be a main chat or a sub. Start a Claude chat for that.";
+const NO_GATE: &str = "A push gate runs on Claude, never on a Google account. Start the gate on a Claude account.";
 const NO_FORK: &str = "A Google chat cannot be forked yet. Start a new chat instead.";
 
 /// The argv after the executable: `--acp-shim` FIRST (`harness::entry::is_acp_shim`
@@ -40,8 +41,7 @@ pub(super) fn shim_argv(claude_style: Vec<String>, mcp_config: &Path) -> Vec<Str
 
 /// The Claude texts name tools a Gemini model lacks (a tool loader, a sub-agent tool, a
 /// commit skill), so the base prompt and the role rules in the argv are the harness
-/// versions. A sub or main role is refused by the caller today, so only the base prompt
-/// differs until G6a lifts that refusal.
+/// versions (a gate role never reaches here: the caller refuses it).
 pub(super) fn apply_harness_prompts(claude_style: &mut [String], role: &crate::daemon::subchats::RoleLaunch) {
     harness_prompts::use_harness_base_prompt(claude_style);
     role.append_harness_prompts(claude_style);
@@ -90,21 +90,21 @@ pub(super) async fn spawn_harness(
     if map.contains_key(&session_id) {
         return Err(LifecycleError::AlreadyExists(session_id));
     }
-    // The role is always plain: a Google chat is neither a sub nor a main chat. Lifting this
-    // refusal for a sub must also pass `CC_SUBCHAT=1` to the shim (`ShimEnv::is_sub`), or its
-    // write guard (`harness::shim::hooks`) never asks the daemon. The
-    // toggle may already be on (set before the spawn), so it is read here. Before the
-    // frozen check, which can wake an idle-frozen row: a refused spawn changes nothing.
+    // A Google chat may be a main chat or a sub, never a push gate (the gate stays on Claude).
+    // A sub also passes `CC_SUBCHAT=1` to the shim (`ShimEnv::is_sub`), or its write guard
+    // (`harness::shim::hooks`) never asks the daemon. The toggle may already be on (set before
+    // the spawn), so the role is read here. Before the frozen check, which can wake an
+    // idle-frozen row: a refused spawn changes nothing.
     let role = crate::daemon::subchats::role_launch(state, &session_id, sub_parent);
-    if role.is_sub() || role.is_main() {
-        return Err(LifecycleError::ProviderRefused(NO_SUBCHATS.to_string()));
+    if role.is_gate() {
+        return Err(LifecycleError::ProviderRefused(NO_GATE.to_string()));
     }
     super::spawn::refuse_if_frozen(state, &session_id)?;
 
     let turn_id = format!("{session_id}-{}", crate::daemon::claude_config::turn_nonce());
     // No browser tools and no connectors; `approval_prompt` is unlisted because the
     // shim raises the permission cards itself and a Gemini model must not be able to.
-    let mcp_config_path = write_mcp_config(&turn_id, &session_id, false, false, false, false, true, Default::default())
+    let mcp_config_path = write_mcp_config(&turn_id, &session_id, false, false, false, role.is_sub(), true, Default::default())
         .ok_or_else(|| LifecycleError::ProviderRefused("could not write the chat's MCP config".to_string()))?;
     let mut claude_style = endpoint_trim::chat_args(
         params.resume_id.as_deref(),
@@ -132,6 +132,9 @@ pub(super) async fn spawn_harness(
         // (`chat::billing_harness`), so the rest of the daemon's env stops there.
         .env("CLAUDE_CONFIG_DIR", &account.config_dir)
         .env("CC_SESSION_ID", &session_id);
+    if role.is_sub() {
+        cmd.env("CC_SUBCHAT", "1");
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -127,6 +127,133 @@ fn the_range_clamps_a_main_chats_tier_and_the_spawn_result_says_so() {
     assert_eq!(body["routing"]["effort"], "high");
 }
 
+// ---- provider: a Google (Harness) account, only where asked ----------------------
+
+fn google() -> Account {
+    use crate::accounts::model::{HarnessConfig, HarnessModel};
+    let model = |id: &str, efforts: &[&str]| HarnessModel { id: id.into(), label: id.into(), efforts: efforts.iter().map(|e| e.to_string()).collect() };
+    let mut a = endpoint_account();
+    a.endpoint = None;
+    a.id = "g-1".into();
+    a.label = "Google".into();
+    a.kind = AccountKind::Harness;
+    a.harness = Some(HarnessConfig {
+        models: vec![model("fake-hydrogen", &["minimal", "deep"]), model("fake-neon", &["low", "medium", "high"])],
+        default_model: Some("fake-neon".into()),
+        ..Default::default()
+    });
+    a
+}
+
+fn subscription() -> Account {
+    let mut a = google();
+    a.harness = None;
+    a.id = "sub-1".into();
+    a.label = "Claude".into();
+    a.kind = AccountKind::Subscription;
+    a
+}
+
+fn with_provider(provider: Option<&str>) -> SubchatArgs {
+    SubchatArgs { provider: provider.map(Into::into), ..args(false) }
+}
+
+fn plan_on(
+    st: &DaemonState,
+    parent: &str,
+    main_account: &str,
+    a: &SubchatArgs,
+    model: Option<&str>,
+    effort: Option<&str>,
+    accounts: &[Account],
+) -> Result<crate::daemon::subchats::spawn::SubPlan, String> {
+    main_row(st, parent);
+    let cfg = ChatConfig { subchats_on: true, account_id: main_account.into(), ..Default::default() };
+    plan(st, parent, &cfg, ROOT, None, model, effort, Some("job"), a, accounts).map(|p| p.expect("a sub plan"))
+}
+
+#[test]
+fn provider_google_runs_a_claude_mains_sub_on_the_google_accounts_own_default_model() {
+    let st = state_with(&[]);
+    let accounts = vec![subscription(), google()];
+    let p = plan_on(&st, "pg-1", "sub-1", &with_provider(Some("google")), None, None, &accounts).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str(), p.account_id.as_deref()), ("fake-neon", "medium", Some("g-1")));
+}
+
+#[test]
+fn provider_google_takes_a_model_and_effort_from_the_google_accounts_own_list() {
+    let st = state_with(&[]);
+    let accounts = vec![subscription(), google()];
+    let p = plan_on(&st, "pg-2", "sub-1", &with_provider(Some("google")), Some("fake-hydrogen"), Some("deep"), &accounts).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("fake-hydrogen", "deep"));
+    // An effort the model does not offer is not sent: it falls to the first one it lists, with a note.
+    let p = plan_on(&st, "pg-3", "sub-1", &with_provider(Some("google")), Some("fake-hydrogen"), Some("high"), &accounts).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("fake-hydrogen", "minimal"));
+    assert!(p.routing.expect("a note").notes.iter().any(|n| n.contains("high")));
+}
+
+#[test]
+fn a_model_the_google_account_does_not_have_is_refused_when_the_caller_named_it() {
+    let st = state_with(&[]);
+    let accounts = vec![subscription(), google()];
+    let err = plan_on(&st, "pg-4", "sub-1", &with_provider(Some("google")), Some("sonnet"), None, &accounts).err().expect("refused");
+    assert!(err.contains("fake-neon") && err.contains("sonnet"), "{err}");
+}
+
+#[test]
+fn provider_google_with_no_google_account_is_refused_naming_that() {
+    let st = state_with(&[]);
+    let err = plan_on(&st, "pg-5", "sub-1", &with_provider(Some("google")), None, None, &[subscription()]).err().expect("refused");
+    assert!(err.contains("Google account"), "{err}");
+}
+
+#[test]
+fn a_google_mains_sub_inherits_google_and_provider_claude_goes_back_to_a_subscription() {
+    let st = state_with(&[]);
+    let accounts = vec![subscription(), google()];
+    let inherited = plan_on(&st, "pg-6", "g-1", &with_provider(None), None, None, &accounts).unwrap();
+    assert_eq!((inherited.model.as_str(), inherited.account_id.as_deref()), ("fake-neon", None), "no provider: the sub keeps the main chat's own account (no id is set) and runs its default model");
+    let back = plan_on(&st, "pg-7", "g-1", &with_provider(Some("claude")), None, None, &accounts).unwrap();
+    assert_eq!((back.model.as_str(), back.account_id.as_deref()), ("sonnet", Some("sub-1")));
+}
+
+#[test]
+fn a_gate_never_runs_on_google_even_from_a_google_main() {
+    let st = state_with(&[]);
+    let accounts = vec![subscription(), google()];
+    let gate = SubchatArgs { gate: Some(true), provider: Some("google".into()), ..Default::default() };
+    main_row(&st, "pg-9");
+    let cfg = ChatConfig { subchats_on: true, account_id: "g-1".into(), ..Default::default() };
+    let err = plan(&st, "pg-9", &cfg, ROOT, Some("push it"), None, None, Some("push"), &gate, &accounts).err().expect("refused");
+    assert!(err.contains("gate"), "{err}");
+    // From a Google main, a gate with no provider is placed on the Claude account.
+    let gate = SubchatArgs { provider: None, ..gate };
+    let p = plan(&st, "pg-9", &cfg, ROOT, Some("push it"), None, None, Some("push"), &gate, &accounts).unwrap().expect("a sub plan");
+    assert_eq!(p.account_id.as_deref(), Some("sub-1"));
+}
+
+#[test]
+fn a_rule_never_moves_a_sub_onto_google() {
+    let st = state_with(&[("build", rule(Some("g-1"), Some("fake-neon"), None))]);
+    let accounts = vec![subscription(), google()];
+    let p = plan_on(&st, "pg-10", "sub-1", &with_provider(None), None, None, &accounts).unwrap();
+    assert_ne!(p.account_id.as_deref(), Some("g-1"), "a rule naming a Harness account is skipped: only an explicit pick lands there");
+}
+
+/// A peer-forwarded sub carries the provider kind and never an account id: the host maps it to its own account.
+#[test]
+fn a_google_sub_placed_on_another_machine_carries_only_the_provider() {
+    let st = state_with(&[]);
+    main_row(&st, "pg-11");
+    let cfg = ChatConfig { subchats_on: true, account_id: "sub-1".into(), ..Default::default() };
+    let accounts = vec![subscription(), google()];
+    let p = plan_remote(&st, "pg-11", &cfg, None, None, None, Some("job"), &with_provider(Some("google")), &accounts).unwrap().unwrap();
+    assert_eq!(p.account_id, None, "no account id leaves this machine");
+    assert_eq!(p.brief.provider.as_deref(), Some("google"));
+    let named = plan_remote(&st, "pg-11", &cfg, None, Some("fake-neon"), None, Some("job"), &with_provider(Some("google")), &accounts).err().expect("refused");
+    assert!(named.contains("another machine"), "{named}");
+}
+
 #[test]
 fn a_sub_placed_on_another_machine_ignores_this_machines_rules() {
     let st = state_with(&[("build", rule(Some("ep-1"), Some("deepseek-v4-pro"), None))]);

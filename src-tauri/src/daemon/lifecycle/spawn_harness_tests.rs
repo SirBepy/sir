@@ -292,24 +292,42 @@ async fn refused(rig: &Rig, params: StartSessionParams, sub_parent: Option<&str>
     }
 }
 
-/// "Use subchats" on a Google chat is a plain refusal, before any child starts.
+/// "Use subchats" on a Google chat starts it: a Google chat can be a main chat.
 #[tokio::test]
-async fn use_subchats_on_a_google_chat_is_refused_and_starts_nothing() {
+async fn a_google_chat_with_use_subchats_on_starts_as_a_main_chat() {
     let rig = Rig::new();
+    rig.scenario(vec![], Some(end_turn()), None);
     crate::sessions::chat_config::set_subchats_on("main-g", true);
-    let text = refused(&rig, rig.params("main-g"), None).await;
-    assert!(text.contains("subchats"), "{text}");
-    assert_eq!(rig.state.sessions.len(), 0);
+    let session = spawn_session(&rig.state, rig.params("main-g")).await.expect("a Google main chat starts");
+    assert_eq!(session.account_id, "g-1");
+    assert!(crate::daemon::subchats::role_launch(&rig.state, "main-g", None).is_main());
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "main-g").await;
     crate::sessions::chat_config::set_subchats_on("main-g", false);
 }
 
-/// A sub's first spawn names its main chat; a Google chat is never a sub.
+/// A sub's first spawn names its main chat; a Google chat may be a sub, and its MCP child
+/// carries `CC_SUBCHAT` so `finish_subchat` is listed to it.
 #[tokio::test]
-async fn a_google_chat_is_never_a_sub() {
+async fn a_google_chat_can_be_a_sub_and_its_mcp_child_is_marked_as_one() {
     let rig = Rig::new();
-    let text = refused(&rig, rig.params("sub-g"), Some("some-main")).await;
-    assert!(text.contains("subchats"), "{text}");
+    rig.scenario(vec![], Some(end_turn()), None);
+    let session = spawn_session_as(&rig.state, rig.params("sub-g"), Some("some-main")).await.expect("a Google sub starts");
+    let path = session.mcp_config_path.clone().expect("an MCP config");
+    let cfg: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(cfg["mcpServers"]["cc_conductor"]["env"]["CC_SUBCHAT"], "1");
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "sub-g").await;
+}
+
+/// A push gate runs on Claude: a Google gate is refused before any child starts.
+#[tokio::test]
+async fn a_google_chat_is_never_a_gate() {
+    let rig = Rig::new();
+    let brief = crate::daemon::subchats::brief_for_test_gate("main-x");
+    crate::sessions::chat_config::set_subchat("gate-g", Some(brief));
+    let text = refused(&rig, rig.params("gate-g"), Some("some-main")).await;
+    assert!(text.contains("gate"), "{text}");
     assert_eq!(rig.state.sessions.len(), 0);
+    crate::sessions::chat_config::set_subchat("gate-g", None);
 }
 
 #[tokio::test]

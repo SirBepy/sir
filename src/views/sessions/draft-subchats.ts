@@ -59,7 +59,7 @@ function writeConfig(config: SessionConfig, patch: Partial<SessionConfig>): void
 function setOn(config: SessionConfig, on: boolean): void {
   if (on) {
     const before = { model: config.model, effort: config.effort };
-    const applied = mainChatLaunch(before.model, before.effort);
+    const applied = mainChatLaunch(before.model, before.effort, config.accountId);
     _applied = { config, before, applied };
     writeConfig(config, { subchatsOn: true, ...applied });
     state.statusbar?.syncModelEffort(applied.model, applied.effort);

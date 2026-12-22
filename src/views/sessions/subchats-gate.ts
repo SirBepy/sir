@@ -9,15 +9,14 @@ import { isApiCreditAccount, isHarnessAccount } from "../../shared/account-chip"
 export const SUBCHATS_API_CREDIT_REASON =
   "Subchats are not available on an API-credit account, since every sub would spend its credit. Switch this chat to a subscription account first.";
 
-export const SUBCHATS_GOOGLE_REASON =
-  "Subchats are not available on a Google account yet: a sub cannot be started under it. Switch this chat to a Claude account to use them.";
-
 /** The model and effort a main chat runs on: its own model always, its own
- *  effort when already high or better, else high. Twin of `subchats::main_launch`
+ *  effort when already high or better, else high. Twin of `subchats::main_launch_on`
  *  in the daemon, which applies the same rule when the mode is flipped on a live
  *  chat; a draft applies it itself so its chips show what the first spawn will
- *  actually use. */
-export function mainChatLaunch(model: string, effort: string): { model: string; effort: string } {
+ *  actually use. A Google account keeps both as picked: its efforts are its own
+ *  list, and "high" may not be on it. */
+export function mainChatLaunch(model: string, effort: string, accountId?: string | null): { model: string; effort: string } {
+  if (isHarnessAccount(getCachedAccount(accountId ?? null))) return { model, effort };
   return {
     model,
     effort: effort === "high" || effort === "xhigh" || effort === "max" ? effort : "high",
@@ -29,7 +28,5 @@ export function mainChatLaunch(model: string, effort: string): { model: string; 
  *  (not loaded yet, or a peer's) passes: unknown never blocks, and the daemon
  *  decides on the real flip. */
 export function subchatsBlockedReason(accountId: string | null | undefined): string | undefined {
-  const account = getCachedAccount(accountId ?? null);
-  if (isApiCreditAccount(account)) return SUBCHATS_API_CREDIT_REASON;
-  return isHarnessAccount(account) ? SUBCHATS_GOOGLE_REASON : undefined;
+  return isApiCreditAccount(getCachedAccount(accountId ?? null)) ? SUBCHATS_API_CREDIT_REASON : undefined;
 }

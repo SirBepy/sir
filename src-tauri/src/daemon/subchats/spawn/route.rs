@@ -1,9 +1,10 @@
 //! A sub's account, model and effort once routing rules (`crate::routing`) have
 //! had their say. The tier rules of `resolve_tier` still bind every Claude
-//! account; an Endpoint account serves its own models, so they do not apply.
+//! account; an account that serves its own models (an Endpoint or a Google
+//! Harness account, `Account::serves_own_models`) is checked against its own list.
 
 use super::resolve_tier;
-use crate::accounts::Account;
+use crate::accounts::{Account, AccountKind};
 use crate::daemon::state::DaemonState;
 use crate::routing::{self, Applied, Explicit, Source};
 use crate::sessions::chat_config::ChatConfig;
@@ -11,12 +12,12 @@ use crate::sessions::chat_config::ChatConfig;
 pub(super) struct Routed {
     pub model: String,
     pub effort: String,
-    /// Set only when a rule picked the account; `None` keeps the main chat's.
+    /// Set when a rule or the `provider` argument picked the account; `None` keeps the main chat's.
     pub account_id: Option<String>,
     pub applied: Option<Applied>,
 }
 
-/// Said when an Endpoint account has no model to run: neither the rule, the
+/// Said when an Endpoint or Google account has no model to run: neither the rule, the
 /// main chat nor the account's own list names one.
 fn no_model(account: &Account) -> String {
     format!(
@@ -25,10 +26,81 @@ fn no_model(account: &Account) -> String {
     )
 }
 
+/// Said when `provider: "google"` finds no Google account on this machine.
+pub(super) const NO_GOOGLE_ACCOUNT: &str =
+    "provider google needs a Google account on this machine, and none is added. Add one in Settings, or leave provider out to run the sub on this chat's own account.";
+
+/// Said when `provider: "claude"` finds no Claude subscription account to run on.
+const NO_CLAUDE_ACCOUNT: &str = "provider claude needs a Claude subscription account on this machine, and none is added.";
+
+/// A push gate is judgement over code-check and pushes: it stays on a Claude subscription.
+pub(super) const GATE_STAYS_CLAUDE: &str = "A push gate runs on Claude: leave provider out or pass claude.";
+
+/// The first Google account that has a model to run, else the first Google account at all
+/// (`route_sub` then says it has no model).
+pub(super) fn first_google(accounts: &[Account]) -> Option<&Account> {
+    let has_model = |a: &&Account| a.harness.as_ref().is_some_and(|h| !h.models.is_empty() || h.default_model.is_some());
+    accounts.iter().filter(|a| a.is_harness()).find(has_model).or_else(|| accounts.iter().find(|a| a.is_harness()))
+}
+
+/// The Claude subscription account a `claude` provider means: the default account when it is
+/// one, else the first one. Never an API-credit, endpoint or Google account.
+fn first_claude<'a>(accounts: &'a [Account], default_id: Option<&str>) -> Option<&'a Account> {
+    let plain = |a: &&Account| a.kind == AccountKind::Subscription;
+    default_id.and_then(|id| accounts.iter().filter(plain).find(|a| a.id == id)).or_else(|| accounts.iter().find(plain))
+}
+
+/// The model and effort a Google account runs a sub on. The account's own list rules: a model
+/// the caller named that is not on it is refused, a rule's model (written for some other
+/// account) is dropped for the account's default with a note, and an effort the model does not
+/// offer falls to `medium` when offered, else the first one it lists.
+fn harness_launch(account: &Account, model: Option<&str>, effort: Option<&str>, model_src: Source, gate: bool) -> Result<(String, String, Vec<String>), String> {
+    let cfg = account.harness.as_ref();
+    let models = cfg.map(|h| h.models.as_slice()).unwrap_or_default();
+    let listed = |id: &str| models.iter().any(|m| m.id == id);
+    let mut notes = Vec::new();
+    let model = match model {
+        Some(m) if models.is_empty() || listed(m) => m.to_string(),
+        Some(m) if model_src == Source::Explicit => {
+            let names: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+            return Err(format!("Account {} has no model {m}. Its models are {}: pick one, or leave model out for its default.", account.label, names.join(", ")));
+        }
+        other => {
+            if let Some(m) = other {
+                notes.push(format!("model {m} is not one of the models of the Google account {}, so its default model is used", account.label));
+            }
+            cfg.and_then(|h| h.default_model.clone().filter(|d| models.is_empty() || listed(d)).or_else(|| models.first().map(|m| m.id.clone())))
+                .ok_or_else(|| no_model(account))?
+        }
+    };
+    let offered: &[String] = models.iter().find(|m| m.id == model).map(|m| m.efforts.as_slice()).unwrap_or_default();
+    let wanted = effort.map(str::to_string).unwrap_or_else(|| if gate { "high" } else { "medium" }.to_string());
+    let effort = if offered.is_empty() || offered.contains(&wanted) {
+        wanted
+    } else {
+        let fallback = if offered.iter().any(|e| e == "medium") { "medium".to_string() } else { offered[0].clone() };
+        notes.push(format!("model {model} does not offer {wanted} effort, so {fallback} is used"));
+        fallback
+    };
+    Ok((model, effort, notes))
+}
+
+/// What a Google sub placed on this machine by a peer runs: the first Google account's default
+/// model at medium effort, and that account's id. The peer sent a provider kind only.
+pub(in crate::daemon::subchats) fn google_default_launch(accounts: &[Account]) -> Result<(String, String, String), String> {
+    let account = first_google(accounts).ok_or(NO_GOOGLE_ACCOUNT)?;
+    let (model, effort, _) = harness_launch(account, None, None, Source::Default, false)?;
+    Ok((model, effort, account.id.clone()))
+}
+
 /// `model` and `effort` are what the main chat passed (the gate default already
 /// applied). A rule that asks for something the tier rules refuse (Opus for a
 /// writer) falls back to the tier default with a note: never a silent change and
 /// never a refused spawn. What the main chat itself passed is still refused.
+///
+/// `provider` (`claude` or `google`, already validated) picks the account the way a rule never
+/// may: the first Google account, or a Claude subscription one. Left out, the sub keeps the main
+/// chat's account. A gate always takes a Claude one, so a Google main's gate still runs on Claude.
 pub(super) fn route_sub(
     state: &DaemonState,
     inherited: &ChatConfig,
@@ -36,6 +108,7 @@ pub(super) fn route_sub(
     kind: &str,
     writes: bool,
     gate: bool,
+    provider: Option<&str>,
     model: Option<&str>,
     effort: Option<&str>,
     accounts: &[Account],
@@ -43,11 +116,33 @@ pub(super) fn route_sub(
     let settings = state.settings.snapshot();
     let project = routing::project_for(&settings, target);
     let base = Some(inherited.account_id.as_str()).filter(|a| !a.is_empty());
+    let base_account = base.and_then(|id| accounts.iter().find(|a| a.id == id));
+    let provider = if gate { Some("claude") } else { provider };
+    // An account the caller picked by naming a provider is an explicit one: no rule moves it.
+    let picked: Option<&Account> = match provider {
+        Some("google") => Some(first_google(accounts).ok_or(NO_GOOGLE_ACCOUNT)?),
+        // A main chat on a Claude subscription, or on none named (the default account), already
+        // runs Claude: only a chat on another kind of account needs a subscription picked.
+        Some("claude") if base_account.is_some_and(|a| a.kind != AccountKind::Subscription) => {
+            Some(first_claude(accounts, settings.default_account_id.as_deref()).ok_or(NO_CLAUDE_ACCOUNT)?)
+        }
+        _ => None,
+    };
     let probe = routing::limits::prober(state, settings.poll_interval_secs);
-    let r = routing::resolve_with(&settings, project, accounts, kind, base, Explicit { account_id: None, model, effort }, &probe);
+    let r = routing::resolve_with(
+        &settings,
+        project,
+        accounts,
+        kind,
+        base,
+        Explicit { account_id: picked.map(|a| a.id.as_str()), model, effort },
+        &probe,
+    );
     let account = r.account_id.as_deref().or(base).and_then(|id| accounts.iter().find(|a| a.id == id));
 
-    let (model, effort, extra) = if account.is_some_and(Account::is_endpoint) {
+    let (model, effort, extra) = if account.is_some_and(Account::is_harness) {
+        harness_launch(account.expect("harness account"), r.model.as_deref(), r.effort.as_deref(), r.sources.model, gate)?
+    } else if account.is_some_and(Account::serves_own_models) {
         let m = r.model.clone().ok_or_else(|| no_model(account.expect("endpoint account")))?;
         let e = r.effort.clone().unwrap_or_else(|| if gate { "high" } else { "medium" }.to_string());
         (m, e, Vec::new())

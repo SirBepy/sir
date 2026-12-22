@@ -761,6 +761,26 @@
         assert_eq!(decide_idle(&Facts { idle_for: Some(IDLE_COMPACT_AFTER), ..f }), Err(Skip::Off));
     }
 
+    /// A Google main chat is never compacted by any trigger: its context is not ours to shrink,
+    /// and it is never kept running for a compaction that will not come.
+    #[test]
+    fn a_google_main_chat_is_never_compacted_by_any_trigger() {
+        use super::save_step::decide_after_save;
+        let mut google = quiet();
+        google.harness = true;
+        assert_eq!(decide(&Facts { harness: true, ..ready() }, true), Err(Skip::HarnessAccount));
+        assert_eq!(decide_idle(&google), Err(Skip::HarnessAccount));
+        assert_eq!(decide_put_away(&google), Err(Skip::HarnessAccount));
+        assert_eq!(decide_after_save(&google, Trigger::PutAway), Err(Skip::HarnessAccount));
+        assert_eq!(decide_after_save(&google, Trigger::Manual), Err(Skip::HarnessAccount));
+        let mut pending = quiet();
+        pending.idle_for = Some(Duration::from_secs(1));
+        assert!(idle_compaction_pending(&pending, Duration::ZERO));
+        pending.harness = true;
+        assert!(!idle_compaction_pending(&pending, Duration::ZERO), "a Google chat is not held awake for it");
+        assert!(!Skip::HarnessAccount.clears_by_itself(), "an account never changes by waiting");
+    }
+
     /// Between the end of the save turn and the compaction it was asked for (a few
     /// seconds of settling) nothing else says the chat is mid-way: a put-away that read
     /// only `is_compacting` would stop the chat's child there and lose the compaction.

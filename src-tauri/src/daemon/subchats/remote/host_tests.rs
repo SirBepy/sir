@@ -494,3 +494,59 @@ async fn the_host_info_answer_is_one_number_for_a_peer_and_nothing_for_anyone_el
     assert_eq!(body["copy"], true);
     assert_eq!(body.as_object().unwrap().len(), 4, "ok, the two things it takes and the number: {body}");
 }
+
+// ---- a Google sub from a peer: the provider kind arrives, this machine picks the account ----
+
+fn google_here() -> crate::accounts::Account {
+    use crate::accounts::model::{HarnessConfig, HarnessModel};
+    let mut a = crate::daemon::lifecycle::provider_gate_tests::endpoint_account();
+    a.endpoint = None;
+    a.id = "host-g".into();
+    a.label = "Host Google".into();
+    a.kind = crate::accounts::AccountKind::Harness;
+    a.harness = Some(HarnessConfig {
+        models: vec![HarnessModel { id: "fake-neon".into(), label: "Neon".into(), efforts: vec!["medium".into(), "high".into()] }],
+        default_model: Some("fake-neon".into()),
+        ..Default::default()
+    });
+    a
+}
+
+fn google_req() -> SubSpawn {
+    let mut p = scratch_params(&id());
+    p["brief"]["provider"] = json!("google");
+    serde_json::from_value(p).unwrap()
+}
+
+#[test]
+fn a_google_sub_from_a_peer_runs_on_this_machines_own_google_account_and_default_model() {
+    // The home's Claude tier (sonnet at medium) means nothing here: it is replaced, never run.
+    let (model, effort, account) = launch_for(&google_req(), &[google_here()]).expect("mapped");
+    assert_eq!((model.as_str(), effort.as_str(), account.as_deref()), ("fake-neon", "medium", Some("host-g")));
+}
+
+#[test]
+fn a_google_sub_from_a_peer_is_refused_when_this_machine_has_no_google_account() {
+    let err = launch_for(&google_req(), &[]).unwrap_err();
+    assert!(err.contains("Google account"), "{err}");
+}
+
+#[test]
+fn a_claude_sub_from_a_peer_never_gets_an_account_id_and_keeps_its_tier_rules() {
+    let mut p = scratch_params(&id());
+    p["model"] = json!("haiku");
+    let req: SubSpawn = serde_json::from_value(p).unwrap();
+    assert!(launch_for(&req, &[google_here()]).unwrap_err().contains("not a sub tier"));
+    let ok: SubSpawn = serde_json::from_value(scratch_params(&id())).unwrap();
+    assert_eq!(launch_for(&ok, &[google_here()]).unwrap(), ("sonnet".to_string(), "medium".to_string(), None));
+}
+
+#[test]
+fn a_sub_spawn_request_has_no_account_field_for_a_peer_to_fill() {
+    let mut p = scratch_params(&id());
+    p["account_id"] = json!("steal-the-hosts-account");
+    p["brief"]["account_id"] = json!("steal-the-hosts-account");
+    let req: SubSpawn = serde_json::from_value(p).unwrap();
+    let (_, _, account) = launch_for(&req, &[google_here()]).unwrap();
+    assert_eq!(account, None, "an account id from a peer is never read");
+}

@@ -67,6 +67,9 @@ pub fn decide_after_save(f: &Facts, trigger: Trigger) -> Result<(), Skip> {
     if !f.main_chat {
         return Err(Skip::NotMainChat);
     }
+    if f.harness {
+        return Err(Skip::HarnessAccount);
+    }
     if trigger == Trigger::PutAway {
         super::decide::put_away_size_gate(f)?;
     } else if trigger != Trigger::Manual {

@@ -71,6 +71,25 @@ pub struct SubchatArgs {
     /// `PLANNED_STEP_MAX`), so a queued sub can show its plan before it starts.
     #[serde(default)]
     pub planned_steps: Option<Vec<String>>,
+    /// Whose models the sub runs on: `claude` or `google` (`PROVIDERS`). The daemon maps it to that
+    /// provider's first usable account (`route::route_sub`); left out, the sub keeps its main chat's
+    /// account. Never an account id, so a peer machine maps it to its own account.
+    #[serde(default)]
+    pub provider: Option<String>,
+}
+
+/// The values `provider` takes: Claude subscription accounts, or Google (Harness) accounts.
+pub const PROVIDERS: [&str; 2] = ["claude", "google"];
+
+/// A `provider` argument in its canonical spelling, or why it is refused. Blank is none.
+pub fn provider_arg(v: Option<&str>) -> Result<Option<&'static str>, String> {
+    let Some(raw) = v.map(str::trim).filter(|p| !p.is_empty()) else { return Ok(None) };
+    PROVIDERS
+        .iter()
+        .find(|p| p.eq_ignore_ascii_case(raw))
+        .copied()
+        .map(Some)
+        .ok_or_else(|| format!("provider {raw:?} is not one of {}: pick one, or leave provider out and the sub runs on its main chat's account.", PROVIDERS.join(", ")))
 }
 
 /// The longest feature phrase: it is a line title, not a description.
@@ -247,6 +266,10 @@ pub struct SubchatBrief {
     /// (`SessionProgress::planned_steps`), so a paired machine that may not read the brief still draws it.
     #[serde(default)]
     pub planned_steps: Option<Vec<String>>,
+    /// The provider the main chat asked for (`SubchatArgs::provider`), kept so a peer machine
+    /// receives the kind and maps it to its own account. Absent when none was asked.
+    #[serde(default)]
+    pub provider: Option<String>,
 }
 
 /// The sub a `continue_from` sub took over from.
@@ -414,6 +437,7 @@ pub fn validate(name: Option<&str>, args: &SubchatArgs, parent: &str) -> Result<
     let kind = kind_arg(args.kind.as_deref())?;
     let feature = feature_arg(args.feature.as_deref())?;
     let planned_steps = planned_steps_arg(args.planned_steps.as_deref())?;
+    let provider = provider_arg(args.provider.as_deref())?;
     if args.writes == Some(false) && [&goal, &done_when].into_iter().flatten().any(|t| names_a_post(t)) {
         return Err(READ_ONLY_POSTING_REFUSAL.to_string());
     }
@@ -449,6 +473,7 @@ pub fn validate(name: Option<&str>, args: &SubchatArgs, parent: &str) -> Result<
         carries_on: None,
         plan_line: None,
         planned_steps,
+        provider: provider.map(str::to_string),
         voice: false,
     })
 }
@@ -497,6 +522,7 @@ pub fn gate_brief(prompt: Option<&str>, parent: &str) -> Result<SubchatBrief, St
         carries_on: None,
         plan_line: None,
         planned_steps: None,
+        provider: None,
         voice: false,
     })
 }
@@ -587,6 +613,30 @@ mod tests {
         assert!(b.writes && b.review && !b.report_back && !b.worktree);
         assert_eq!(b.files, vec!["src/header.ts".to_string()]);
         assert_eq!(b.after, None);
+    }
+
+    #[test]
+    fn provider_is_claude_or_google_in_any_case_and_blank_means_the_main_chats_own() {
+        assert_eq!(provider_arg(None), Ok(None));
+        assert_eq!(provider_arg(Some("  ")), Ok(None));
+        assert_eq!(provider_arg(Some("Google")), Ok(Some("google")));
+        assert_eq!(provider_arg(Some(" claude ")), Ok(Some("claude")));
+        let err = provider_arg(Some("openai")).unwrap_err();
+        assert!(err.contains("claude, google"), "{err}");
+    }
+
+    #[test]
+    fn the_brief_carries_the_provider_and_an_old_stored_brief_reads_none() {
+        let mut args = complete();
+        args.provider = Some("GOOGLE".into());
+        assert_eq!(validate(Some("n"), &args, "m").unwrap().provider.as_deref(), Some("google"));
+        args.provider = Some("gemini".into());
+        assert!(validate(Some("n"), &args, "m").unwrap_err().contains("provider"), "a bad provider is refused with the brief");
+        let stored = serde_json::to_value(validate(Some("n"), &complete(), "m").unwrap()).unwrap();
+        let mut old = stored.as_object().unwrap().clone();
+        old.remove("provider");
+        let back: SubchatBrief = serde_json::from_value(serde_json::Value::Object(old)).unwrap();
+        assert_eq!(back.provider, None, "a brief stored before provider existed still parses");
     }
 
     #[test]

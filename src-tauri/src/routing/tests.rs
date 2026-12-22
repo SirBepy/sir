@@ -204,6 +204,26 @@ fn a_rule_naming_a_harness_account_falls_through() {
     assert_eq!(r.account_id, None);
 }
 
+/// `provider: "google"` names the account itself, so it is an explicit pick: no rule, range or
+/// fallback moves it, and the rule that would have set the model for another account does not
+/// reach it. The same account never comes from a rule or a default.
+#[test]
+fn a_google_account_the_caller_named_is_kept_and_never_chosen_for_the_caller() {
+    let mut accts = accounts();
+    accts.push(account("g1", AccountKind::Harness, &[]));
+    let s = settings(&[("personal", &[("build", rule(Some("max-2"), Some("sonnet"), Some("high")))])]);
+    let named = Explicit { account_id: Some("g1"), model: Some("fake-neon"), effort: Some("medium") };
+    let mut r = resolve(&s, None, &accts, "build", Some("max-1"), named);
+    assert_eq!((r.account_id.as_deref(), r.sources.account), (Some("g1"), Source::Explicit), "the rule's account does not displace it");
+    assert_eq!((r.model.as_deref(), r.effort.as_deref()), (Some("fake-neon"), Some("medium")));
+    drop_unroutable(&mut r, &accts);
+    assert_eq!(r.account_id.as_deref(), Some("g1"), "an account the caller picked is not this guard's to drop");
+    // Nothing picked: the rule's own account wins, and no default path lands on Google.
+    let none = resolve(&s, None, &accts, "build", Some("max-1"), Explicit::default());
+    assert_eq!(none.account_id.as_deref(), Some("max-2"));
+    assert!(accts.iter().filter(|a| a.kind == AccountKind::Harness).all(|a| none.account_id.as_deref() != Some(a.id.as_str())));
+}
+
 #[test]
 fn a_rule_model_is_checked_against_the_account_it_runs_on() {
     // Endpoint id on a Claude account: refused, falls through to the next rule.

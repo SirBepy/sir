@@ -85,6 +85,26 @@ pub(super) async fn resolve_blocking(state: &Arc<DaemonState>, sel: RepoSel) -> 
 }
 
 pub(super) fn validate(req: &SubSpawn) -> Result<(String, String), String> {
+    validate_shape(req)?;
+    // The tier rules are the home's, but a peer's call is not trusted to have applied them.
+    crate::daemon::subchats::spawn::resolve_tier(Some(&req.model), Some(&req.effort), req.brief.writes)
+}
+
+/// The model, effort and account a visiting sub runs on. A `google` brief names a provider
+/// kind and nothing else: this machine maps it to its own first Google account and that
+/// account's default model, whatever model the home sent (its tiers mean nothing here), and
+/// an account id from a peer is never read (the struct has none).
+pub(super) fn launch_for(req: &SubSpawn, accounts: &[crate::accounts::Account]) -> Result<(String, String, Option<String>), String> {
+    if req.brief.provider.as_deref() == Some("google") {
+        validate_shape(req)?;
+        let (model, effort, account_id) = crate::daemon::subchats::spawn::google_default_launch(accounts)?;
+        return Ok((model, effort, Some(account_id)));
+    }
+    let (model, effort) = validate(req)?;
+    Ok((model, effort, None))
+}
+
+fn validate_shape(req: &SubSpawn) -> Result<(), String> {
     if uuid::Uuid::parse_str(&req.sub_id).is_err() {
         return Err("sub_id is not a session id".to_string());
     }
@@ -114,8 +134,7 @@ pub(super) fn validate(req: &SubSpawn) -> Result<(String, String), String> {
             return Err("a writing sub needs target, the name of the branch its commits merge into on its main chat's machine".to_string());
         }
     }
-    // The tier rules are the home's, but a peer's call is not trusted to have applied them.
-    crate::daemon::subchats::spawn::resolve_tier(Some(&req.model), Some(&req.effort), req.brief.writes)
+    Ok(())
 }
 
 /// What is made on disk for a spawn, so a failure later can take it back.
@@ -148,7 +167,7 @@ impl Made {
 
 pub(super) async fn spawn(state: &Arc<DaemonState>, start: &Starter, ctx: &ConnectionContext, req: SubSpawn) -> Result<Value, RpcError> {
     let from = peer_of(ctx, "sub_spawn")?;
-    let (model, effort) = validate(&req).map_err(RpcError::invalid_params)?;
+    let (model, effort, account_id) = launch_for(&req, &crate::accounts::load_registry()).map_err(RpcError::invalid_params)?;
     // The home's main chat is never a chat of this machine: a peer that names one of
     // ours would make its sub part of that chat's family (its cap, its wakes, its sends).
     if state.registry.get(&req.main_id).is_some() {
@@ -238,7 +257,7 @@ pub(super) async fn spawn(state: &Arc<DaemonState>, start: &Starter, ctx: &Conne
         _ => "starting".to_string(),
     };
     let mut plan = SubPlan::visiting(req.main_id.clone(), brief, first_message.clone(), model.clone(), effort.clone());
-    let spec = held::LaunchSpec { cwd, model, effort, account_id: None, first_message };
+    let spec = held::LaunchSpec { cwd, model, effort, account_id, first_message };
     let name = Some(req.name.trim()).filter(|n| !n.is_empty());
     let registered = held::register_held_row(
         state,

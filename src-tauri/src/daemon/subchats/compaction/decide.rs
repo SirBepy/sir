@@ -21,6 +21,8 @@ pub enum Skip {
     BelowThreshold,
     ApiCreditAccount,
     NotIdle,
+    /// A Google (Harness) chat has no `/compact` and no save-step turn of ours to run.
+    HarnessAccount,
 }
 
 impl Skip {
@@ -63,6 +65,7 @@ impl Skip {
             Skip::BelowThreshold => "the chat is below its compaction threshold",
             Skip::ApiCreditAccount => "an API-credit chat is never compacted on idle (its prompt cache lasts 5 minutes)",
             Skip::NotIdle => "the chat has not been idle for 30 minutes",
+            Skip::HarnessAccount => "a Google chat is never compacted: its context is not ours to shrink",
         }
     }
 }
@@ -87,6 +90,8 @@ pub struct Facts {
     pub retry_at: Option<u64>,
     /// The chat's account is an API-credit one.
     pub api_credit: bool,
+    /// The chat's account is a Google (Harness) one: no trigger compacts it.
+    pub harness: bool,
     /// How long the chat has been silent; `None` when nothing was seen from it.
     pub idle_for: Option<Duration>,
     /// The save step is due before this compaction ([`save_step`]): not asked
@@ -101,6 +106,9 @@ pub struct Facts {
 pub fn decide(f: &Facts, auto: bool) -> Result<(), Skip> {
     if !f.main_chat {
         return Err(Skip::NotMainChat);
+    }
+    if f.harness {
+        return Err(Skip::HarnessAccount);
     }
     if auto {
         let threshold = f.threshold.filter(|t| t.on).ok_or(Skip::Off)?;
@@ -121,6 +129,9 @@ pub fn decide(f: &Facts, auto: bool) -> Result<(), Skip> {
 pub fn decide_idle(f: &Facts) -> Result<(), Skip> {
     if !f.main_chat {
         return Err(Skip::NotMainChat);
+    }
+    if f.harness {
+        return Err(Skip::HarnessAccount);
     }
     f.threshold.filter(|t| t.on).ok_or(Skip::Off)?;
     // On usage credits the prompt cache lives 5 minutes (docs/chat-heads-design.md),
@@ -159,6 +170,9 @@ pub fn decide_put_away(f: &Facts) -> Result<(), Skip> {
 /// about what the compaction saves, and a chat that is not compacted loses nothing by
 /// being put away), and no failed compaction it has not outgrown.
 pub(super) fn put_away_size_gate(f: &Facts) -> Result<(), Skip> {
+    if f.harness {
+        return Err(Skip::HarnessAccount);
+    }
     if f.api_credit {
         return Err(Skip::ApiCreditAccount);
     }
@@ -185,6 +199,7 @@ pub fn idle_compaction_pending(f: &Facts, grace: Duration) -> bool {
     f.main_chat
         && f.threshold.is_some_and(|t| t.on)
         && !f.api_credit
+        && !f.harness
         && f.live_child
         && occupancy >= IDLE_FLOOR_TOKENS
         && !f.retry_at.is_some_and(|at| occupancy < at)
@@ -253,7 +268,10 @@ pub async fn facts(state: &Arc<DaemonState>, session_id: &str) -> Facts {
         .and_then(|i| i.account_id.clone())
         .filter(|a| !a.is_empty())
         .or_else(|| state.sessions.get(session_id).map(|s| s.account_id.clone()));
-    let api_credit = account_id.is_some_and(|id| crate::accounts::load_registry().iter().any(|a| a.id == id && a.is_api_credit()));
+    let registry = crate::accounts::load_registry();
+    let account_is = |pick: fn(&crate::accounts::Account) -> bool| account_id.as_ref().is_some_and(|id| registry.iter().any(|a| &a.id == id && pick(a)));
+    let api_credit = account_is(crate::accounts::Account::is_api_credit);
+    let harness = account_is(crate::accounts::Account::is_harness);
     let now = chrono::Utc::now();
     // An API-credit account at its cap pays for nothing, a compaction included:
     // it is a full model call over the whole context.
@@ -286,8 +304,9 @@ pub async fn facts(state: &Arc<DaemonState>, session_id: &str) -> Facts {
         threshold,
         retry_at,
         api_credit,
+        harness,
         idle_for,
-        save_step: save_due && !api_credit && !is_jarvis(state, session_id),
+        save_step: save_due && !api_credit && !harness && !is_jarvis(state, session_id),
     }
 }
 

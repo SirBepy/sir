@@ -337,9 +337,12 @@ async fn switch(
     crate::sessions::chat_config::set_subchats_on(&new_id, true);
     // An unrecorded pair falls back to the spawn default like every respawn does; the
     // spawn refuses an empty model.
+    let registry = crate::accounts::load_registry();
     let (model, effort) = match routed {
-        Some(r) => super::main_launch(&r.model, &r.effort),
-        None => super::main_launch(
+        Some(r) => super::main_launch_on(account.as_deref(), &registry, &r.model, &r.effort),
+        None => super::main_launch_on(
+            account.as_deref(),
+            &registry,
             &Some(pick(&inherited.model, &inst.model)).filter(|m| !m.is_empty()).unwrap_or_else(|| lifecycle::SPAWN_DEFAULT_MODEL.to_string()),
             &pick(&inherited.effort, &inst.effort),
         ),

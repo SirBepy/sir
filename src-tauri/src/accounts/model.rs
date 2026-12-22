@@ -218,6 +218,12 @@ impl Account {
     pub fn is_endpoint(&self) -> bool {
         self.kind == AccountKind::Endpoint
     }
+
+    /// An account whose models are its own list, not Claude's tiers: the tier rules
+    /// of `resolve_tier` do not apply to it.
+    pub fn serves_own_models(&self) -> bool {
+        self.is_endpoint() || self.is_harness()
+    }
 }
 
 /// Turns a free-typed label into a filesystem- and slug-safe identifier used

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-22 (the draft's Use subchats switch keeps a Google account's own model and effort): these specs use Claude accounts, so what this spec asserts is unchanged.
 // Reviewed 2026-12-22 (a group's Open in VS Code menu entry became Open all repos in VS Code): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-08 (one account tag on a group main chat, no GROUP word pill): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.

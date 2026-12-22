@@ -292,6 +292,16 @@ pub fn main_launch(model: &str, effort: &str) -> (String, String) {
     (model.to_string(), effort.to_string())
 }
 
+/// [`main_launch`] for a chat on `account_id`: a Google (Harness) account keeps the pair it has,
+/// since its efforts are its own list and "high" may not be on it.
+pub fn main_launch_on(account_id: Option<&str>, accounts: &[Account], model: &str, effort: &str) -> (String, String) {
+    let google = account_id.is_some_and(|id| accounts.iter().any(|a| a.id == id && a.is_harness()));
+    if google {
+        return (model.to_string(), effort.to_string());
+    }
+    main_launch(model, effort)
+}
+
 /// `Some(reason)` when `account_id` names an `ApiCredit` account in `accounts`.
 /// An unknown or missing account passes, as everywhere else: unknown never blocks.
 pub fn refusal_for_account(account_id: Option<&str>, accounts: &[Account]) -> Option<&'static str> {
@@ -365,7 +375,7 @@ pub fn apply_set_on(
         return Ok(None);
     }
     let Some(inst) = state.registry.get(session_id) else { return Ok(None) };
-    let (model, effort) = main_launch(&inst.model, &inst.effort);
+    let (model, effort) = main_launch_on(inst.account_id.as_deref(), accounts, &inst.model, &inst.effort);
     if model == inst.model && effort == inst.effort {
         return Ok(None);
     }
@@ -518,6 +528,11 @@ fn worktree_note(info: &WorktreeInfo) -> String {
 impl RoleLaunch {
     pub fn is_sub(&self) -> bool {
         self.sub_parent.is_some()
+    }
+
+    /// A push-gate sub: it stays on Claude, so a Google spawn refuses it.
+    pub fn is_gate(&self) -> bool {
+        self.gate
     }
 
     /// A chat with "Use subchats" on that is not a sub: the one that may be a group's
@@ -827,6 +842,22 @@ mod tests {
         let applied = apply_set_on(&st, "s1", false, &[], |_, _| {}).unwrap();
         assert_eq!(applied, None);
         assert_eq!(st.registry.get("s1").unwrap().model, "opus", "no way to know the pre-mode model, so it stays");
+    }
+
+    /// A Google chat's efforts are its model's own list, which "high" may not be on, so turning the
+    /// mode on leaves its pair as it is; every other account keeps the lift.
+    #[test]
+    fn a_google_main_chat_keeps_its_own_model_and_effort() {
+        let mut google = crate::daemon::lifecycle::provider_gate_tests::endpoint_account();
+        google.endpoint = None;
+        google.id = "g-1".into();
+        google.kind = crate::accounts::AccountKind::Harness;
+        google.harness = Some(Default::default());
+        let claude = crate::daemon::lifecycle::provider_gate_tests::endpoint_account();
+        let accounts = [google, claude];
+        assert_eq!(main_launch_on(Some("g-1"), &accounts, "fake-neon", "minimal"), ("fake-neon".to_string(), "minimal".to_string()));
+        assert_eq!(main_launch_on(Some("ep-1"), &accounts, "sonnet", "low"), ("sonnet".to_string(), "high".to_string()));
+        assert_eq!(main_launch_on(None, &accounts, "sonnet", "low"), ("sonnet".to_string(), "high".to_string()), "no account recorded: the Claude rule");
     }
 
     #[test]

@@ -46,6 +46,12 @@ describe("mainChatLaunch (twin of the daemon's main_launch)", () => {
     expect(mainChatLaunch("", "")).toEqual({ model: "", effort: "high" });
     expect(mainChatLaunch("opus", "medium")).toEqual({ model: "opus", effort: "high" });
   });
+
+  it("keeps a Google account's own model and effort: its efforts are its own list", () => {
+    setCachedAccounts([{ ...acct("g", "harness"), harness: { provider: "google", models: [] } }]);
+    expect(mainChatLaunch("fake-neon", "minimal", "g")).toEqual({ model: "fake-neon", effort: "minimal" });
+    expect(mainChatLaunch("sonnet", "low", "sub")).toEqual({ model: "sonnet", effort: "high" });
+  });
 });
 
 describe("the draft's Use subchats switch", () => {

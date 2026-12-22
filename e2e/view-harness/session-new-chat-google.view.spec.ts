@@ -4,7 +4,8 @@ import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstan
 
 // A new chat on a Google (Harness) account opens on the account's default model, lists
 // ONLY the models and efforts the account reported (never the Claude families or our
-// five-step ladder), and cannot use subchats (a sub cannot start under it yet).
+// five-step ladder), and may use subchats (G6a: a Google chat can be a main chat; its model and
+// effort are kept as picked, since Claude's "raise to high" is not on its list).
 
 const GOOGLE = {
   id: "acct-google", label: "Google", colour: "#4285f4", icon: "user", config_dir: "", chrome_profile_dir: "",
@@ -58,13 +59,23 @@ test.describe("view-harness / new chat on a Google account", () => {
     await capture(page.locator("#session-pane"), "session-new-chat-google");
   });
 
-  test("Use subchats is off and disabled with a plain hint", async ({ page }) => {
+  test("Use subchats is enabled and switchable: a Google chat can be a main chat, and its model and effort stay as picked", async ({ page }) => {
     await openDraft(page);
     const host = page.locator("#session-pane .draft-subchats, #session-pane .draft-subchats-card").first();
     const input = host.locator("input");
-    await expect(input).toBeDisabled();
+    await expect(input).toBeEnabled();
+    await expect(host).not.toHaveAttribute("title", /Google/);
+    // A new draft opens with the mode on (its project default), so switch off and on again.
+    await expect(input).toBeChecked();
+    await host.locator(".slider").click();
     await expect(input).not.toBeChecked();
-    await expect(host).toHaveAttribute("title", /not available on a Google account/);
+    await host.locator(".slider").click();
+    await expect(input).toBeChecked();
+    // Claude's main-chat rule lifts effort to "high", which this account's models do not list.
+    const chip = page.locator("#session-pane .sb-model-effort-btn");
+    await expect(chip).toContainText("fake-neon-high");
+    await chip.click();
+    await expect(page.locator('.sb-model-effort-popover [data-me="effort"] .sb-me-seg.active')).toHaveText("minimal");
   });
 });
 
@@ -84,5 +95,35 @@ test.describe("view-harness / live Google chat on a phone", () => {
     await expect(both.locator('[data-me="effort"] .sb-me-seg')).toHaveText(["minimal", "deep"]);
     await expect(both.locator('[data-me="effort"] .sb-me-seg.active')).toHaveText("deep");
     await capture(page, "session-new-chat-google-phone");
+  });
+
+  test("the phone's draft Use subchats switch is enabled on a Google account and turns on by touch", async ({ page }) => {
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: baseInvoke({
+        list_instances: [], get_active_sessions: [], list_subchats_on: [],
+        dashboard_list_targets: [{
+          target: { kind: "group", id: "g-repo", name: "repo", repos: [{ cwd: "C:/repo", name: "repo", project_id: null }] },
+          last_active_ms: 0, live_count: 0, question_count: 0, working_count: 0,
+        }],
+        set_composer_draft: { updated_at: "2026-12-22T00:00:00.000Z" },
+        clear_composer_draft: { updated_at: "2026-12-22T00:00:00.000Z" },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+        context_status: null, list_slash_commands: [], list_auto_accept: [],
+      }),
+    });
+    await page.waitForFunction(() => typeof (window as unknown as { __launchDraftForTest?: unknown }).__launchDraftForTest === "function");
+    await page.evaluate(() => {
+      (window as unknown as { __launchDraftForTest: (p: { path: string; name: string }, c: { model: string; effort: string; accountId: string }) => void })
+        .__launchDraftForTest({ path: "C:/repo", name: "repo" }, { model: "fake-neon-high", effort: "minimal", accountId: "acct-google" });
+    });
+    await page.locator("#session-pane .session-composer .composer-textarea").waitFor();
+    const host = page.locator("#session-pane .draft-subchats, #session-pane .draft-subchats-card").first();
+    const input = host.locator("input");
+    await expect(input).toBeEnabled();
+    await expect(host).not.toHaveAttribute("title", /Google/);
+    await host.locator(".slider").tap();
+    await expect(input).toBeChecked();
+    await capture(page, "session-new-chat-google-subchats-phone");
   });
 });

@@ -104,6 +104,11 @@ describe("subchatsBlockedReason (reads the session's account kind)", () => {
     expect(subchatsBlockedReason("sub")).toBeUndefined();
   });
 
+  it("does not block a Google account: it can be a main chat", () => {
+    setCachedAccounts([{ ...acct("g", "harness"), harness: { provider: "google", models: [] } }, acct("sub", "subscription")]);
+    expect(subchatsBlockedReason("g")).toBeUndefined();
+  });
+
   it("lets an unknown or missing account through; the daemon decides", () => {
     setCachedAccounts([acct("api", "api_credit")]);
     expect(subchatsBlockedReason("ghost")).toBeUndefined();

@@ -234,9 +234,9 @@ fn request_secret_result(id: &Value, posted: Result<Value, String>) -> Value {
 
 /// The optional `spawn_chat` fields a chat with Use subchats on can pass: the
 /// sub's brief, plus the `gate` and `plain` switches.
-const SUBCHAT_BRIEF_KEYS: [&str; 18] = [
+const SUBCHAT_BRIEF_KEYS: [&str; 19] = [
     "task", "goal", "done_when", "writes", "files", "decisions", "report_back", "worktree", "after", "review", "gate", "plain", "question",
-    "machine_cwd", "kind", "feature", "continue_from", "planned_steps",
+    "machine_cwd", "kind", "feature", "continue_from", "planned_steps", "provider",
 ];
 
 /// What `close_session` answers a call that still carries the retired `stage: "started"`.
@@ -575,6 +575,17 @@ mod tests {
         assert!(SUBCHAT_BRIEF_KEYS.contains(&"planned_steps"));
         let run_plan = crate::mcp::tool_schemas_subchat::chat_schemas().into_iter().find(|s| s["name"] == "run_plan").expect("run_plan schema");
         assert!(run_plan["inputSchema"]["properties"]["steps"]["items"]["properties"]["spawn"]["description"].as_str().unwrap().contains("planned_steps (3 to 8 short step lines"));
+    }
+
+    // `provider` picks the account kind of a sub: the schema offers exactly claude and google, and the
+    // relay passes it on to the daemon route.
+    #[test]
+    fn spawn_chat_offers_provider_claude_or_google_and_relays_it() {
+        let spawn = crate::mcp::tool_schemas_workflow::workflow_schemas().into_iter().find(|s| s["name"] == TOOL_SPAWN_CHAT).expect("spawn_chat schema");
+        let prop = &spawn["inputSchema"]["properties"]["provider"];
+        assert_eq!(prop["enum"], json!(["claude", "google"]));
+        assert!(prop["description"].as_str().unwrap().contains("google"));
+        assert!(SUBCHAT_BRIEF_KEYS.contains(&"provider"));
     }
 
     use super::*;
