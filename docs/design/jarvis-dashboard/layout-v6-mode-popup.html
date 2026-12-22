@@ -1,0 +1,30 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Jarvis dashboard, mode popup v3: no description under titles, text under the cards for the picked mode, project icons instead of names</title>
+<link rel="stylesheet" href="../phone-dashboard/mockup-phone-dashboard-phosphor.css">
+<link rel="stylesheet" href="../../../src/styles/base.css">
+<link rel="stylesheet" href="layout.css">
+</head><body>
+<div class="jd-modal is-big jd-mode-v3" role="dialog" aria-label="Mode, Sleep picked">
+  <div class="jd-modal-h"><i class="ph ph-moon-stars"></i>Mode</div>
+  <div class="jd-modes">
+    <div class="jd-mode"><i class="ph ph-lightning"></i><b>Normal</b></div>
+    <div class="jd-mode"><i class="ph ph-game-controller"></i><b>Gaming</b></div>
+    <div class="jd-mode is-on"><i class="ph ph-moon"></i><b>Sleep</b></div>
+  </div>
+  <div class="jd-info"><i class="ph ph-moon"></i><div>Sleep: questions wait for the morning. Only the stamps you allowed are answered.</div></div>
+  <div class="jd-warn"><i class="ph ph-warning"></i><div>Not autonomous in Sleep:<span class="jd-marks"><span class="jd-mark" style="--h:265" title="Sir">S</span><span class="jd-mark" style="--h:165" title="zng-app">Z</span><span class="jd-mark" style="--h:35" title="rodge">R</span></span>stop and wait as soon as they ask a question. May take their own final stamps:<span class="jd-marks"><span class="jd-mark" style="--h:300" title="brain">B</span></span></div></div>
+  <div class="jd-foot"><span class="jd-btn">Cancel</span><span class="jd-btn is-primary">Apply</span></div>
+</div>
+<div class="jd-modal is-big jd-mode-v3" role="dialog" aria-label="Mode, Gaming picked" style="margin-top:24px">
+  <div class="jd-modal-h"><i class="ph ph-moon-stars"></i>Mode</div>
+  <div class="jd-modes">
+    <div class="jd-mode"><i class="ph ph-lightning"></i><b>Normal</b></div>
+    <div class="jd-mode is-on"><i class="ph ph-game-controller"></i><b>Gaming</b></div>
+    <div class="jd-mode"><i class="ph ph-moon"></i><b>Sleep</b></div>
+  </div>
+  <div class="jd-info"><i class="ph ph-game-controller"></i><div>Gaming: chats are parked and nothing makes a sound.</div></div>
+  <div class="jd-warn"><i class="ph ph-warning"></i><div>These projects will pause:<span class="jd-marks"><span class="jd-mark" style="--h:265" title="Sir">S</span><span class="jd-mark" style="--h:165" title="zng-app">Z</span><span class="jd-mark" style="--h:35" title="rodge">R</span><span class="jd-mark" style="--h:300" title="brain">B</span></span></div></div>
+  <div class="jd-foot"><span class="jd-btn">Cancel</span><span class="jd-btn is-primary">Apply</span></div>
+</div>
+</body></html>

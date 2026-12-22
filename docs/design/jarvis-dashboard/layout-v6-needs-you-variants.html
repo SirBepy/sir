@@ -1,0 +1,68 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Jarvis dashboard, Needs you variants: N1 big project icon leads the row, N2 chat bubbles, N3 one line per ask</title>
+<link rel="stylesheet" href="../phone-dashboard/mockup-phone-dashboard-phosphor.css">
+<link rel="stylesheet" href="../../../src/styles/base.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/chat-dashboard.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/features-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-history.css">
+<link rel="stylesheet" href="layout.css">
+</head><body>
+<div class="jd-win">
+<div class="jd-vcols">
+
+  <div class="jd-n1">
+    <div class="jd-vlabel"><b>N1</b>Big project icon leads, no side line</div>
+    <section class="jd-card" aria-label="Needs you N1">
+      <div class="jd-h"><span>Needs you</span><span class="jd-n">4</span></div>
+      <div class="jd-list">
+        <div class="jd-nrow"><span class="jd-mark is-lg" style="--h:265" title="Sir">S</span><div class="fd-item"><div class="fd-row mc-card" title="2m ago" data-tone="primary" data-kind="question" data-topic-kind="question">
+          <div class="fd-top"><span class="fd-kind" data-tone="primary"><i class="ph ph-seal-question"></i></span><span class="fd-verdict">Release B gate</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">8 vitest tests are red from the Feed icons commit. Fix first or ship?</div></div></div>
+        </div></div></div>
+        <div class="jd-nrow"><span class="jd-mark is-lg" style="--h:165" title="zng-app">Z</span><div class="fd-item"><div class="fd-row mc-card" title="14m ago" data-tone="danger" data-kind="blocker" data-topic-kind="stuck">
+          <div class="fd-top"><span class="fd-kind" data-tone="danger"><i class="ph ph-warning"></i></span><span class="fd-verdict">Day 2 build</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Staging login fails with 401, waits on you for the new key</div></div></div>
+        </div></div></div>
+        <div class="jd-nrow"><span class="jd-mark is-lg" style="--h:165" title="zng-app">Z</span><div class="fd-item"><div class="fd-row mc-card" title="22m ago" data-tone="primary" data-kind="question" data-topic-kind="question">
+          <div class="fd-top"><span class="fd-kind" data-tone="primary"><i class="ph ph-seal-question"></i></span><span class="fd-verdict">Day 3 tickets</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Which ticket first, 41 or 44?</div></div></div>
+        </div></div></div>
+        <div class="jd-nrow"><span class="jd-mark is-lg" style="--h:35" title="rodge">R</span><div class="fd-item"><div class="fd-row mc-card" title="1h ago" data-tone="warning" data-kind="do_this" data-topic-kind="only_you">
+          <div class="fd-top"><span class="fd-kind" data-tone="warning"><i class="ph ph-hand-pointing"></i></span><span class="fd-verdict">Mail deep dives</span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Sign in to the Console once so the balance reads</div></div></div>
+        </div></div></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="jd-n2">
+    <div class="jd-vlabel"><b>N2</b>The project says it, as a bubble</div>
+    <section class="jd-card" aria-label="Needs you N2">
+      <div class="jd-h"><span>Needs you</span><span class="jd-n">4</span></div>
+      <div class="jd-chat">
+        <div class="jd-bub"><span class="jd-mark is-lg" style="--h:265" title="Sir">S</span><div class="jd-bubbody is-ask is-col" title="2m ago"><div class="jd-bh"><i class="ph ph-seal-question"></i>Release B gate</div><div class="jd-bt">8 vitest tests are red from the Feed icons commit. Fix first or ship?</div></div></div>
+        <div class="jd-bub"><span class="jd-mark is-lg" style="--h:165" title="zng-app">Z</span><div class="jd-bubbody is-stuck is-col" title="14m ago"><div class="jd-bh"><i class="ph ph-warning"></i>Day 2 build</div><div class="jd-bt">Staging login fails with 401, waits on you for the new key</div></div></div>
+        <div class="jd-bub"><span class="jd-mark is-lg" style="--h:165" title="zng-app">Z</span><div class="jd-bubbody is-ask is-col" title="22m ago"><div class="jd-bh"><i class="ph ph-seal-question"></i>Day 3 tickets</div><div class="jd-bt">Which ticket first, 41 or 44?</div></div></div>
+        <div class="jd-bub"><span class="jd-mark is-lg" style="--h:35" title="rodge">R</span><div class="jd-bubbody is-ask is-col" title="1h ago"><div class="jd-bh"><i class="ph ph-hand-pointing"></i>Mail deep dives</div><div class="jd-bt">Sign in to the Console once so the balance reads</div></div></div>
+      </div>
+    </section>
+  </div>
+
+  <div>
+    <div class="jd-vlabel"><b>N3</b>One quiet line per ask</div>
+    <section class="jd-card" aria-label="Needs you N3">
+      <div class="jd-h"><span>Needs you</span><span class="jd-n">4</span></div>
+      <div>
+        <div class="jd-line" title="2m ago"><span class="jd-mark" style="--h:265">S</span><i class="ph ph-seal-question" style="color:var(--st-question)"></i><span class="jd-lt"><b>Release B gate</b><span>Fix first or ship?</span></span></div>
+        <div class="jd-line" title="14m ago"><span class="jd-mark" style="--h:165">Z</span><i class="ph ph-warning" style="color:var(--color-danger)"></i><span class="jd-lt"><b>Day 2 build</b><span>Staging login fails with 401</span></span></div>
+        <div class="jd-line" title="22m ago"><span class="jd-mark" style="--h:165">Z</span><i class="ph ph-seal-question" style="color:var(--st-question)"></i><span class="jd-lt"><b>Day 3 tickets</b><span>Which ticket first, 41 or 44?</span></span></div>
+        <div class="jd-line" title="1h ago"><span class="jd-mark" style="--h:35">R</span><i class="ph ph-hand-pointing" style="color:var(--st-working)"></i><span class="jd-lt"><b>Mail deep dives</b><span>Sign in to the Console</span></span></div>
+      </div>
+    </section>
+  </div>
+
+</div>
+</div>
+</body></html>

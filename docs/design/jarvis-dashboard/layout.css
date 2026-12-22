@@ -349,6 +349,49 @@ body {
 .jd-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .jd-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface-alt); color: var(--color-text); font-size: 13px; }
 .jd-btn.is-primary { border-color: var(--color-primary); background: var(--color-primary); color: #14111f; font-weight: 600; }
+/* Round 6 (Joe rejected A4 and A5, asked for variants). Pages show three variants side by side. P1: every project row has
+   seven chat slots; with more than seven chats, six show and the seventh is a "+N" chip coloured by what is hidden (yellow if
+   any hidden chat is working, else grey if any is queued, else green). P2 and P3: a horizontal strip of bare project icons
+   with a totals line (running and queued only); P3 adds a thin work bar under each icon. N1 to N3: the project's icon leads
+   each Needs you row and the loud left line is gone. */
+.jd-vcols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: start; padding: 16px; }
+.jd-vlabel { padding: 4px 4px 8px; font-size: 12px; font-weight: 600; color: var(--color-text-muted); letter-spacing: 0.04em; }
+.jd-vlabel b { color: var(--color-primary); margin-right: 6px; }
+.jd-slots { display: grid; grid-template-columns: repeat(7, 22px); gap: 5px; margin-left: auto; }
+.jd-slot { width: 22px; height: 22px; display: grid; place-items: center; font-size: 15px; color: var(--color-text-muted); }
+.jd-slot.is-ask { color: var(--st-question); }
+.jd-slot.is-work { color: var(--st-working); }
+.jd-slot.is-done { color: var(--st-done); }
+.jd-slot.is-empty::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--color-border); }
+.jd-slot.is-more { border-radius: 6px; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--color-text-muted) 22%, transparent); }
+.jd-slot.is-more.is-work { background: color-mix(in srgb, var(--st-working) 24%, transparent); }
+.jd-slot.is-more.is-done { background: color-mix(in srgb, var(--st-done) 24%, transparent); }
+.jd-totals { display: flex; align-items: center; gap: 16px; padding: 8px 6px 4px; border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: 12.5px; }
+.jd-totals span { display: inline-flex; align-items: center; gap: 6px; }
+.jd-totals i { font-size: 15px; }
+.jd-totals .is-work i { color: var(--st-working); }
+.jd-pbtn.is-col { flex-direction: column; align-items: center; gap: 6px; padding: 4px 4px 6px; }
+.jd-bar { display: flex; gap: 2px; width: 34px; height: 4px; border-radius: 2px; overflow: hidden; background: var(--color-border); }
+.jd-bar b { display: block; height: 100%; }
+.jd-bar .is-work { background: var(--st-working); }
+.jd-bar .is-queue { background: var(--color-text-muted); }
+.jd-n1 .fd-row, .jd-n2 .fd-row { border-left: 1px solid var(--color-border); }
+.jd-nrow { display: flex; align-items: flex-start; gap: 10px; }
+.jd-nrow > .jd-mark { margin-top: 6px; }
+.jd-nrow > .fd-item, .jd-nrow > .jd-bubbody { flex: 1; min-width: 0; }
+.jd-bubbody.is-col { flex-direction: column; gap: 3px; }
+.jd-bubbody.is-col .jd-bh { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.jd-bubbody.is-col .jd-bh i { margin-top: 0; }
+.jd-bubbody.is-col .jd-bt { color: var(--color-text-muted); }
+.jd-line { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--color-border); }
+.jd-line .jd-lt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jd-line .jd-lt b { margin-right: 8px; font-weight: 600; }
+.jd-line .jd-lt span { color: var(--color-text-muted); }
+.jd-line i { font-size: 15px; }
+.jd-mode-v3 .jd-mode { align-items: center; justify-content: center; text-align: center; min-height: 120px; }
+.jd-info { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-alt); font-size: 12.5px; line-height: 1.45; }
+.jd-info > i { margin-top: 2px; color: var(--color-primary); font-size: 15px; }
+.jd-info .jd-marks { display: inline-flex; gap: 4px; vertical-align: middle; margin: 0 4px; }
 /* C: inbox */
 .jd-inbox { max-width: 760px; margin: 0 auto; width: 100%; }
 .jd-inbox .fd-item + .fd-item { margin-top: 0; }
