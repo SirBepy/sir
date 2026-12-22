@@ -158,9 +158,11 @@ async fn findings_come_back_as_data_and_only_a_clean_rereview_lets_the_sub_finis
 #[test]
 fn only_a_bare_first_line_is_a_clean_review() {
     assert!(is_clean("NO FINDINGS"));
-    assert!(is_clean("  No findings.\nChecked the one function."));
+    assert!(is_clean("  **No findings.**\n"));
     assert!(!is_clean("No findings of style, but a race in X"));
     assert!(!is_clean("NO FINDINGS\n1. a.rs: the lock is taken twice"));
+    assert!(!is_clean("NO FINDINGS\nThe lock in a.rs is taken twice"));
+    assert!(!is_clean("NO FINDINGS\n- a.rs: race"));
     assert!(!is_clean("1. a.rs: bug"));
     assert!(!is_clean(""));
 }
@@ -205,7 +207,7 @@ fn no_recorded_start_and_no_default_branch_is_no_diff_rather_than_the_last_commi
 #[tokio::test]
 async fn a_clean_review_lets_the_finish_through_in_the_same_call() {
     let rig = Rig::new("gr-clean", "g-1", &[]);
-    let host = FakeHost::new(&[Ok("NO FINDINGS\nChecked the one function.")]);
+    let host = FakeHost::new(&[Ok("NO FINDINGS")]);
     let ok = rig.finish(&host).await.unwrap();
     assert!(ok.contains("Finish accepted"), "{ok}");
     assert_eq!(host.runs(), 1);
