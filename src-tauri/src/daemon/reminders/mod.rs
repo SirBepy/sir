@@ -87,6 +87,12 @@ pub struct Reminder {
     pub undo: Option<ReminderUndo>,
 }
 
+/// Every reminder that is showing (state `Fired`) in any chat: the attention queue
+/// (`daemon::attention`) reads Joe's open reminders across chats in one pass.
+pub fn all_fired() -> Vec<Reminder> {
+    store::read().reminders.into_iter().filter(|r| r.state == ReminderState::Fired).collect()
+}
+
 /// Hands `old`'s reminders to `new` on a respawn, so a successor chat keeps showing them. Same
 /// moment `ask::answer_state::move_to` runs.
 pub fn move_to(old: &str, new: &str) {

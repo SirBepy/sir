@@ -303,6 +303,16 @@
         }
     }
 
+    /// The attention queue is one desktop read for now: it spans every project, so a phone or a
+    /// peer must not get it until a slice scopes it. Absent from `TRANSPORT_TABLE` on purpose.
+    #[test]
+    fn attention_queue_is_desktop_pipe_only() {
+        assert!(!allowed("attention_queue", &Transport::Phone));
+        assert!(!allowed("attention_queue", &Transport::PeerMachine("x".into())));
+        assert!(allowed("attention_queue", &Transport::Local));
+        assert!(TRANSPORT_TABLE.iter().all(|(m, _)| *m != "attention_queue"));
+    }
+
     /// The API broker has no RPC surface: a chat uses `api_read`/`api_write` through its own MCP
     /// child, and a remote RPC caller would name a session id of its own choosing. Neither the
     /// tools' names nor anything broker-shaped may ever be a row.

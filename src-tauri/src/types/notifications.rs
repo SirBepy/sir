@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use super::project::{CharacterWhitelist, ProjectConfig};
 use super::repo_group::RepoGroup;
+use super::attention::AttentionConfig;
 use super::mute::{MuteChoice, TimedMute, now_epoch_ms};
 
 /// How the app reacts to new releases.
@@ -70,6 +71,9 @@ pub struct Settings {
     /// unreadable entry drops only itself, never the other groups or the file.
     #[serde(default, deserialize_with = "deserialize_lenient_repo_groups")]
     pub repo_groups: Vec<RepoGroup>,
+    /// The order of the attention queue Joe chose (`daemon::attention`): project order and a focus pin.
+    #[serde(default)]
+    pub attention: AttentionConfig,
     /// Where Joe put each quiet kind of Feed card ("feed", "history" or "hidden"), by kind name
     /// (docs/architecture/chat-dashboard.md "Feed contract"). The page reads it with `placement`,
     /// which ignores a kind or value it does not know, so this only drops entries that are not
@@ -235,6 +239,7 @@ impl Default for Settings {
             hook_port: None,
             projects: Vec::new(),
             repo_groups: Vec::new(),
+            attention: AttentionConfig::default(),
             feed_kinds: Default::default(),
             hooks_registered: false,
             hook_registration_declined: false,

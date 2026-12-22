@@ -6,6 +6,7 @@ pub mod mute;
 pub mod chat;
 pub mod routing;
 pub mod repo_group;
+pub mod attention;
 pub mod triage_link;
 pub mod rodge_drafts;
 
@@ -17,5 +18,6 @@ pub use mute::*;
 pub use chat::*;
 pub use routing::*;
 pub use repo_group::*;
+pub use attention::*;
 pub use triage_link::*;
 pub use rodge_drafts::*;

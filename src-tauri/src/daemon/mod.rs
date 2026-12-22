@@ -3,6 +3,7 @@
 
 mod boot;
 pub mod api_credit;
+pub mod attention;
 pub mod provider_usage;
 pub mod auto_hide;
 pub mod broadcast;

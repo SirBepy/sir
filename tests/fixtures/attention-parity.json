@@ -1,0 +1,75 @@
+{
+  "_about": "One fixture, two readers: the daemon's attention queue (src-tauri/src/daemon/attention/tests.rs) and the Feed's derive (tests/attention-parity.test.mjs) must name the same needs-Joe topics for every chat (the Feed's needsJoe cards plus its standing reminder cards, which plan.md section 3 ranks last). now_ms is 2026-12-23T12:00:00Z; every ts, idle_since_ms and fired_ms is an epoch ms before it.",
+  "now_ms": 1798027200000,
+  "chats": [
+    {
+      "id": "main-a",
+      "project_id": "p1",
+      "marks": { "dismissed": ["do-15", "draft:d6|Fay"] },
+      "cards": [
+        { "id": "blk-1", "ts": 1798016400000, "parent_id": "main-a", "kind": "blocker", "sub_id": "s1", "sub_name": "sc-57021 fix login", "round": 1, "verdict": "Need your call", "tone": "danger", "text": "Which login flow do you want?", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [] },
+        { "id": "fin-2", "ts": 1798020000000, "parent_id": "main-a", "kind": "finish", "sub_id": "s2", "sub_name": "Feed cards: sub icon", "round": 1, "verdict": "Built, not merged", "tone": "neutral", "text": "Done.", "points": [], "done": ["a"], "not_done": [], "waiting_on": [], "your_move": [], "facts": { "merged": false, "test": { "state": "passed" } } },
+        { "id": "fin-3", "ts": 1798021800000, "parent_id": "main-a", "kind": "finish", "sub_id": "s3", "sub_name": "pc-1969 drafts", "round": 1, "verdict": "Built, review needed", "tone": "neutral", "text": "Done.", "points": [], "done": ["a"], "not_done": ["the phone half"], "waiting_on": [], "your_move": ["Review the draft card"], "facts": { "merged": true, "uncommitted": 0, "test": { "state": "passed" } } },
+        { "id": "fin-4", "ts": 1798022000000, "parent_id": "main-a", "kind": "finish", "sub_id": "s4", "sub_name": "Tidy up", "round": 1, "verdict": "Built", "tone": "good", "text": "Done.", "points": [], "done": ["a"], "not_done": [], "waiting_on": [], "your_move": [], "facts": { "merged": true, "uncommitted": 0 } },
+        { "id": "fin-5", "ts": 1798022100000, "parent_id": "main-a", "kind": "finish", "sub_id": "s5", "sub_name": "Notes sub", "round": 1, "verdict": "Built, not pushed", "tone": "neutral", "text": "Done.", "points": [], "done": ["a"], "not_done": ["not pushed"], "waiting_on": [], "your_move": [], "facts": { "merged": true, "uncommitted": 0 } },
+        { "id": "blk-6", "ts": 1798022200000, "parent_id": "main-a", "kind": "blocker", "sub_id": "s6", "sub_name": "Wait for gate", "round": 1, "verdict": "Waiting on the gate", "tone": "danger", "text": "Held.", "points": [], "done": [], "not_done": [], "waiting_on": ["the gate sub"], "your_move": [] },
+        { "id": "blk-7", "ts": 1798022300000, "parent_id": "main-a", "kind": "blocker", "sub_id": "s7", "sub_name": "Moved on", "round": 1, "verdict": "Stuck", "tone": "danger", "text": "Stuck.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [] },
+        { "id": "fin-8", "ts": 1798022400000, "parent_id": "main-a", "kind": "finish", "sub_id": "s7", "sub_name": "Moved on", "round": 1, "verdict": "Built", "tone": "good", "text": "Done.", "points": [], "done": ["a"], "not_done": [], "waiting_on": [], "your_move": [], "facts": { "merged": true, "uncommitted": 0 } },
+        { "id": "do-9", "ts": 1798022500000, "parent_id": "main-a", "kind": "do_this", "sub_id": "s8", "sub_name": "Key paster", "round": 1, "verdict": "Paste the key", "tone": "neutral", "text": "Put the key in the vault.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [] },
+        { "id": "ans-10", "ts": 1798022600000, "parent_id": "main-a", "kind": "answer", "sub_id": "s9", "sub_name": "Researcher", "round": 1, "verdict": "Yes", "tone": "neutral", "text": "Yes.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [] },
+        { "id": "fin-11", "ts": 1798022700000, "parent_id": "main-a", "kind": "finish", "sub_id": "s10", "sub_name": "Release gate", "round": 1, "verdict": "Released 0.2.180", "tone": "good", "text": "Published 0.2.180.", "points": [], "done": ["a"], "not_done": ["macOS not run"], "waiting_on": [], "your_move": ["Check the Mac"], "facts": { "merged": true, "uncommitted": 0, "pushed": true } },
+        { "id": "fin-12", "ts": 1797681600000, "parent_id": "main-a", "kind": "finish", "sub_id": "s11", "sub_name": "Old trouble", "round": 1, "verdict": "Built, not merged", "tone": "neutral", "text": "Done.", "points": [], "done": ["a"], "not_done": [], "waiting_on": [], "your_move": [], "facts": { "merged": false } },
+        { "id": "fin-13a", "ts": 1798012800000, "parent_id": "main-a", "kind": "finish", "sub_id": "s12", "sub_name": "Fix thing", "round": 1, "verdict": "Built, not merged", "tone": "neutral", "text": "Done.", "points": [], "done": ["a"], "not_done": [], "waiting_on": [], "your_move": [], "facts": { "merged": false } },
+        { "id": "fin-13b", "ts": 1798015200000, "parent_id": "main-a", "kind": "finish", "sub_id": "s12", "sub_name": "Fix thing", "round": 2, "verdict": "Built and merged", "tone": "good", "text": "Done.", "points": [], "done": ["a"], "not_done": [], "waiting_on": [], "your_move": [], "facts": { "merged": true, "uncommitted": 0 } },
+        { "id": "rb-14", "ts": 1798022800000, "parent_id": "main-a", "kind": "blocker", "sub_id": "s13", "sub_name": "Took it back", "round": 1, "verdict": "Stuck", "tone": "danger", "text": "Stuck.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [], "retracted": true },
+        { "id": "do-15", "ts": 1798022900000, "parent_id": "main-a", "kind": "do_this", "sub_id": "s14", "sub_name": "Dismissed one", "round": 1, "verdict": "Do it", "tone": "neutral", "text": "Joe dismissed this.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [] },
+        { "id": "blk-16", "ts": 1798023000000, "parent_id": "main-a", "kind": "blocker", "sub_id": "s15", "sub_name": "Tree kept", "round": 1, "verdict": "Build folder left", "tone": "good", "text": "Kept.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [], "by_app": true },
+        { "id": "fin-17", "ts": 1798023100000, "parent_id": "main-a", "kind": "finish", "sub_id": "s16", "sub_name": "Answerer", "round": 1, "verdict": "Keep it", "tone": "neutral", "text": "Keep.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": ["Say who"], "question": "Should we keep it?", "facts": { "merged": false } }
+      ],
+      "subs": [
+        { "id": "s20", "name": "Stopped sub", "idle_since_ms": 1798025400000, "active": false, "finished": false },
+        { "id": "s21", "name": "Just stopped", "idle_since_ms": 1798027180000, "active": false, "finished": false },
+        { "id": "s22", "name": "Long gone", "idle_since_ms": 1797854400000, "active": false, "finished": false },
+        { "id": "s23", "name": "Still working", "idle_since_ms": 1798025400000, "active": true, "finished": false }
+      ],
+      "drafts": [
+        { "id": "d1", "topic": "Reply to Bruno", "brief": "", "receipts": [], "variants": [{ "recipient": "Bruno", "handle_n": 1, "versions": [{ "n": 1, "body": "Hi Bruno", "author": "ai", "note": "", "created_at": "2026-12-22T12:00:00Z" }], "current": 1, "sent": false, "platform": "Slack" }], "state": "needs-you", "origin_session_id": "main-a", "origin_label": "main", "origin_main_session_id": "main-a", "created_at": "2026-12-22T12:00:00Z", "updated_at": "2026-12-22T12:00:00Z", "seen_by_origin": false },
+        { "id": "d2", "topic": "Copied one", "brief": "", "receipts": [], "variants": [{ "recipient": "Ana", "handle_n": 1, "versions": [{ "n": 1, "body": "Hi Ana", "author": "ai", "note": "", "created_at": "2026-12-22T12:00:00Z" }], "current": 1, "sent": false }], "state": "copied", "origin_session_id": "main-a", "origin_label": "main", "origin_main_session_id": "main-a", "created_at": "2026-12-22T12:00:00Z", "updated_at": "2026-12-22T12:00:00Z", "seen_by_origin": false },
+        { "id": "d3", "topic": "A week old", "brief": "", "receipts": [], "variants": [{ "recipient": "Cleo", "handle_n": 1, "versions": [{ "n": 1, "body": "Hi Cleo", "author": "ai", "note": "", "created_at": "2026-12-10T12:00:00Z" }], "current": 1, "sent": false }], "state": "needs-you", "origin_session_id": "other-chat", "origin_label": "another chat", "created_at": "2026-12-10T12:00:00Z", "updated_at": "2026-12-10T12:00:00Z", "seen_by_origin": false },
+        { "id": "d4", "topic": "Put away", "brief": "", "receipts": [], "variants": [{ "recipient": "Dan", "handle_n": 1, "versions": [{ "n": 1, "body": "Hi Dan", "author": "ai", "note": "", "created_at": "2026-12-22T12:00:00Z" }], "current": 1, "sent": false }], "state": "archived", "origin_session_id": "main-a", "origin_label": "main", "origin_main_session_id": "main-a", "created_at": "2026-12-22T12:00:00Z", "updated_at": "2026-12-22T12:00:00Z", "seen_by_origin": false },
+        { "id": "d5", "topic": "Claude sent it", "brief": "", "receipts": [], "variants": [{ "recipient": "Eve", "handle_n": 1, "versions": [{ "n": 1, "body": "Hi Eve", "author": "ai", "note": "", "created_at": "2026-12-22T12:00:00Z" }], "current": 1, "sent": true }], "state": "needs-you", "origin_session_id": "main-a", "origin_label": "main", "origin_main_session_id": "main-a", "created_at": "2026-12-22T12:00:00Z", "updated_at": "2026-12-22T12:00:00Z", "seen_by_origin": false },
+        { "id": "d6", "topic": "Dismissed draft", "brief": "", "receipts": [], "variants": [{ "recipient": "Fay", "handle_n": 1, "versions": [{ "n": 1, "body": "Hi Fay", "author": "ai", "note": "", "created_at": "2026-12-22T12:00:00Z" }], "current": 1, "sent": false }], "state": "needs-you", "origin_session_id": "main-a", "origin_label": "main", "origin_main_session_id": "main-a", "created_at": "2026-12-22T12:00:00Z", "updated_at": "2026-12-22T12:00:00Z", "seen_by_origin": false }
+      ],
+      "reminders": [
+        { "id": "r1", "session_id": "main-a", "text": "Call the bank", "topic": "", "due_ms": 1798026600000, "created_ms": 1798020000000, "state": "fired", "fired_ms": 1798026600000 },
+        { "id": "r2", "session_id": "main-a", "text": "Already cleared", "topic": "", "due_ms": 1798026000000, "created_ms": 1798020000000, "state": "done", "fired_ms": 1798026000000, "done_ms": 1798026100000 },
+        { "id": "r3", "session_id": "main-a", "text": "Not due yet", "topic": "", "due_ms": 1798030000000, "created_ms": 1798020000000, "state": "pending", "fired_ms": 0 }
+      ],
+      "expected_needs_joe": [
+        "draft:d1",
+        "job:feed-cards",
+        "reminder:r1:1798026600000",
+        "sub:s20",
+        "sub:s8",
+        "ticket:pc-1969",
+        "ticket:sc-57021"
+      ]
+    },
+    {
+      "id": "main-b",
+      "project_id": "p2",
+      "marks": {},
+      "cards": [
+        { "id": "do-b1", "ts": 1798020000000, "parent_id": "main-b", "kind": "do_this", "sub_id": "t1", "sub_name": "pc-2001 other", "round": 1, "verdict": "Sign in", "tone": "neutral", "text": "Sign in to the console.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [] },
+        { "id": "blk-b2", "ts": 1798024000000, "parent_id": "main-b", "kind": "blocker", "sub_id": "t2", "sub_name": "Plain blocker", "round": 1, "verdict": "Needs Joe", "tone": "danger", "text": "Waiting on you to merge.", "points": [], "done": [], "not_done": [], "waiting_on": ["Joe's approval"], "your_move": [] }
+      ],
+      "subs": [],
+      "drafts": [],
+      "reminders": [],
+      "expected_needs_joe": [
+        "sub:t2",
+        "ticket:pc-2001"
+      ]
+    }
+  ]
+}

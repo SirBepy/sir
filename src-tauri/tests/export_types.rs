@@ -100,6 +100,12 @@ fn emit_ipc_types() {
     out.push_str(&decl::<GroupDefaults>());
     out.push_str(&decl::<RepoGroup>());
     out.push_str(&decl::<RepoGroupPatch>());
+    // attention queue order (Settings.attention)
+    out.push_str(&decl::<AttentionConfig>());
+    out.push_str(&decl::<claude_conductor_lib::daemon::attention::AttentionKind>());
+    out.push_str(&decl::<claude_conductor_lib::daemon::attention::SourceRef>());
+    out.push_str(&decl::<claude_conductor_lib::daemon::attention::AttentionItem>());
+    out.push_str(&decl::<claude_conductor_lib::daemon::attention::AttentionQueue>());
     // routing rules (Settings.routing, ProjectConfig.routing_overrides)
     out.push_str(&decl::<RouteRange>());
     out.push_str(&decl::<RouteFallback>());
