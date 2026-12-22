@@ -1,0 +1,50 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Jarvis dashboard, layout E: project tabs (three projects asking, 1, 3 and 2)</title>
+<link rel="stylesheet" href="../phone-dashboard/mockup-phone-dashboard-phosphor.css">
+<link rel="stylesheet" href="../../../src/styles/base.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/chat-dashboard.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/features-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-history.css">
+<link rel="stylesheet" href="layout.css">
+</head><body>
+<div class="jd-win">
+  <div class="jd-top">
+    <span class="jd-name"><i class="ph ph-moon-stars"></i>Jarvis</span>
+    <span class="jd-sel"><b>Mode</b> At the desk <i class="ph ph-caret-down"></i></span>
+    <span class="jd-sel"><b>View</b> Tabs <i class="ph ph-caret-down"></i></span>
+    <span class="jd-sp"></span>
+    <span class="jd-listen">Push to talk: Ctrl+Space</span>
+  </div>
+  <div class="jd-body">
+    <section class="jd-card jd-inbox" aria-label="Asks by project">
+      <div class="jd-tabbar">
+        <span class="pf-tabs fd-tabs" role="group" aria-label="Project">
+          <button type="button" class="pf-tab fd-tab" aria-pressed="false"><span>All</span><span class="jd-cnt">6</span></button>
+          <button type="button" class="pf-tab fd-tab" aria-pressed="false"><span class="jd-pchip">S</span><span>Sir</span><span class="jd-cnt">1</span></button>
+          <button type="button" class="pf-tab fd-tab" aria-pressed="true"><span class="jd-pchip">Z</span><span>zng-app</span><span class="jd-cnt">3</span></button>
+          <button type="button" class="pf-tab fd-tab" aria-pressed="false"><span class="jd-pchip">R</span><span>rodge</span><span class="jd-cnt">2</span></button>
+          <button type="button" class="pf-tab fd-tab is-quiet" aria-pressed="false"><span class="jd-pchip">H</span><span>handy</span></button>
+        </span>
+      </div>
+      <div class="jd-list">
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" data-tone="danger" data-kind="blocker" data-topic-kind="stuck">
+          <div class="fd-top"><span class="fd-kind" data-tone="danger"><i class="ph ph-warning"></i></span><span class="fd-verdict">Day 2 build</span><span class="fd-meta"><time class="fd-at">14m</time></span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Staging login fails with 401, waits on you for the new key</div></div></div>
+        </div></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" data-tone="primary" data-kind="question" data-topic-kind="question">
+          <div class="fd-top"><span class="fd-kind" data-tone="primary"><i class="ph ph-seal-question"></i></span><span class="fd-verdict">Day 3 tickets</span><span class="fd-meta"><time class="fd-at">22m</time></span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Which ticket first, 41 or 44?</div></div></div>
+        </div></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" data-tone="warning" data-kind="do_this" data-topic-kind="only_you">
+          <div class="fd-top"><span class="fd-kind" data-tone="warning"><i class="ph ph-hand-pointing"></i></span><span class="fd-verdict">Client update</span><span class="fd-meta"><time class="fd-at">40m</time></span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Send the status note to the client yourself</div></div></div>
+        </div></div>
+      </div>
+      <div class="jd-fold" style="margin-top:6px"><i class="ph ph-caret-down"></i>Running in zng-app<span class="jd-n">1</span></div>
+      <div class="jd-fold"><i class="ph ph-caret-down"></i>Done today in zng-app<span class="jd-n">3</span></div>
+    </section>
+  </div>
+</div>
+</body></html>

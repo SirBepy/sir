@@ -148,6 +148,59 @@ body {
 .jd-tile .fd-row { margin: 0; }
 .jd-tile .jd-meta { display: flex; align-items: center; gap: 10px; margin-top: auto; color: var(--color-text-muted); font-size: 11.5px; }
 .jd-tile .pf-trail { margin-left: auto; }
+/* Round 2 (three projects asking: 1, 3 and 2 asks). The project chip is a drawn stand-in for the project's own mark (the
+   header's proj-face), an initial in a squircle; the tabs are the Feed's own .fd-tabs/.fd-tab pair from feed-history.css. */
+.jd-pchip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-primary) 24%, transparent);
+  color: var(--color-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.jd-cnt {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--st-question) 20%, transparent);
+  color: var(--st-question);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.jd-tabbar { display: flex; align-items: center; gap: 6px; padding: 2px 0 10px; }
+.jd-tabbar .fd-tab { font-size: 11px; padding: 5px 10px 5px 8px; gap: 7px; }
+.jd-tabbar .fd-tab.is-quiet { opacity: 0.7; }
+.jd-sub { color: var(--color-text-muted); font-size: 11.5px; padding: 0 2px 8px; }
+.jd-focus { padding: 14px 16px 16px; }
+.jd-focus .fd-row { padding: 14px 16px; }
+.jd-focus .fd-text { font-size: 15px; }
+.jd-strip { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.jd-strip .jd-chipbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font-size: 12.5px;
+}
+.jd-more { color: var(--color-text-muted); font-size: 12px; padding: 6px 4px 0; }
+.jd-tile .jd-list { gap: 6px; padding: 0; }
 /* C: inbox */
 .jd-inbox { max-width: 760px; margin: 0 auto; width: 100%; }
 .jd-inbox .fd-item + .fd-item { margin-top: 0; }

@@ -2,7 +2,7 @@
 
 Status: S0, planning only. Nothing here is built. Written 2026-12-22 from Joe's two messages that day ("plan all the features first", "plan modes, a sleep mode when I am asleep"), the research report (preview slug `jarvis-dashboard-voice-research`), and a read of this repo. Joe's card answers on the report are settled: Piper now and Kokoro later after he hears both; push-to-talk, no wake word yet; a small local model plus a voice check later; S0 planning first.
 
-Three layout pictures sit beside this file. They are drawn with the app's own stylesheets and the real Feed and Plan card markup (`layout-a-ask-queue.png`, `layout-b-project-tiles.png`, `layout-c-one-inbox.png`; sources `layout-*.html`). Joe picks one on the card that ends this round; section 9 records the pick.
+Three layout pictures sit beside this file. They are drawn with the app's own stylesheets and the real Feed and Plan card markup (`layout-a-ask-queue.png`, `layout-b-project-tiles.png`, `layout-c-one-inbox.png`; sources `layout-*.html`). Joe's first answer was "not sure which one, maybe we support multiple views, show me other views, maybe one even more minimal, I like A and B so far", plus the question of how three projects asking at once (1, 3 and 2 asks) should look and whether the existing tabs plus project icons would do. A second set answers that: `layout-a2-queue-three-projects.png`, `layout-b2-tiles-three-projects.png`, `layout-e-project-tabs.png` (the Feed's own `.fd-tabs` pair, one tab per project with a project mark and a count squircle), `layout-d-one-at-a-time.png` (the most minimal view: one ask and a strip of project chips). The project mark in those pictures is a drawn stand-in (an initial in a squircle) for the project's own face. Section 2 now makes the screen a set of saved views rather than one layout; section 9 records what Joe settled.
 
 What the pictures are and are not: desktop only (1280 px). Layout A maps onto the built phone pages (Needs you and Progress), so no phone picture was drawn; the phone is shown through `mountViewPhone` with real touch in S4, not here. The stuck row uses `ph-warning` because the trimmed Phosphor font the mockup links lacks the real mark (`ph-warning-octagon`); the built app draws the real one. The listening label reads "Push to talk: Ctrl+Space" (push-to-talk is settled, no wake word yet); the key is an example, not a decision. Project names and ask texts are sample data. Fonts are the mockup's fallback stack, since the app's theme variables come from the kit and were copied from the agreed Plan card page.
 
@@ -40,7 +40,7 @@ Each row: what, and why (Joe's words or a measured fact). Letters are the groups
 | A2 Project lines | One line per project in the priority order: name, the Plan card's chat trail (one kind icon per chat, coloured by state), count of asks | "all projects in one view", minimalism rule |
 | A3 Folded groups | Running, Waiting on others, Done today fold to a count by default | the screen fits a busy day only when these fold (report: 9 asks plus 8 project lines on 1280 x 800) |
 | A4 Who holds the ball | Every waiting item names who it waits on (Joe, a sub, a ticket, CI, a person) | what comparable tools do (Devin, Copilot Agents) |
-| A5 Saved views | "Everything", "Only asks", "This client only"; one select | Joe: customizable what he sees |
+| A5 Saved views | The screen is a set of views behind the one View select: layouts (queue, tiles, project tabs, one at a time) and filters ("Everything", "Only asks", "This client only"). All views read the same daemon queue, so adding a view adds no data path | Joe: customizable what he sees; "maybe we support multiple views" |
 | A6 Density | Comfortable or compact rows; how many Done lines stay open | fits phone and desktop |
 | A7 Phone pages | Needs you = the ask queue, Progress = the project lines; same data as desktop | the built phone pages map 1:1 |
 
@@ -259,7 +259,7 @@ Same numbering as the report. Each slice names what proves it and what stays unp
 | S3 | Push-to-talk answers | Dictation STT works on his PC | STT on the Mac; matcher quality on real cards | Yes |
 | S4 | The Jarvis screen: the chosen layout on desktop, phone pages on the same queue | Visual review of every state, agreed picture beside the built one, phone through `mountViewPhone` with real touch | Density with real load | Visual |
 | S5a | Scheduling design round (section 6), design only | Reviewers until no new ideas; Joe's picks | the zone, catch-up and fold-in questions | Yes (plan) |
-| S5 | Priority order UI, urgent rule (B6), profiles, per-project reach and level settings, on the same mechanism as modes, running on the old clocks plus SetMode | Queue ordering tests per tie rule; profile overlap refused on save | Time-of-day feel over a real week | Yes |
+| S5 | Priority order UI, profiles (the urgent rule B6 only if Joe asks later), per-project reach and level settings, on the same mechanism as modes, running on the old clocks plus SetMode | Queue ordering tests per tie rule; profile overlap refused on save | Time-of-day feel over a real week | Yes |
 | S5b | The Clock model's build: the remaining new `ScheduledKind` variants (the `.bad` handling and SetMode landed in S2), priority and capacity, catch-up per item, one list in the Schedule view | Migration test with an old-shape item; priority tests; the parse-failure test | Whether folding the mode and reminder timers into the one tick keeps their timing | Yes |
 | S6 | Wake word | none | False wakes, CPU on both machines | Yes (privacy) |
 | S7 | Spoken requests to Jarvis | Jarvis router exists | the three prerequisites of 2026-12-16 | Yes |
@@ -272,9 +272,9 @@ S1 to S4 are what Joe asked for in words ("what I see and when", priority, modes
 
 Real choices for Joe (asked on the card that ends this round):
 
-1. **Layout (blocks S4):** A, B or C. Recommended A: the ask queue plus one line per project. It keeps one "next" for the voice and maps 1:1 onto the phone's two pages. B does not scale to a project with several asks (a tile shows one), C wastes width on desktop.
-2. **Which stamps Sleep may take (blocks S2):** every `final_stamp` card that passes the allowlist of section 4, or only stamps of projects Joe tagged "Sleep may take these". Recommended: the tagged projects only for the first week, then all that pass.
-3. **Urgent override (B6, ships S5):** may a client deadline or a release-gate blocker outrank his order? Recommended: only a rule he sets per project, never automatic.
+1. **Which views to build first, and the default (blocks S4):** Joe wants several views behind the View select. Candidates, all drawn: A queue plus project lines, B tiles (grows to show every ask of a project, so a project with three asks is a taller tile), E project tabs, D one at a time (most minimal), C one inbox. Recommended: A as the default (one "next" for the voice, maps onto the phone's two pages), E and D as the second and third views, B after them; C dropped, it is A without the project column.
+2. **Which stamps Sleep may take (blocks S2):** answered by Joe: only projects he tags.
+3. **Urgent override (B6):** answered by Joe: not now, his own order is final; revisit later.
 4. **Project order seed (S1):** decided in the plan, not asked: the list is written once by Joe; until then the queue falls to kind then age and says "no order set".
 
 Defaults taken in the plan, not asked (each is the safe choice; Joe may change any):
@@ -288,4 +288,10 @@ Defaults taken in the plan, not asked (each is the safe choice; Joe may change a
 
 ## 9. Decisions record
 
-Filled in after Joe's card: layout pick and the choices above. Until then nothing in sections 3 to 7 is agreed beyond the header.
+Joe's answers, 2026-12-22 (first card):
+
+- **Sleep stamps:** only projects he tags ("Sleep may take stamps", per project, default off).
+- **Urgent override:** none for now, his own order is final; revisit later (B6 stays in the catalogue, not built in S5 unless he asks).
+- **Layout:** not picked. He likes A and B, wants multiple views and a more minimal one, and asked how three projects asking at once should look; the second set of pictures answers that and a second card asks the default and the first views.
+
+Until the second card is answered nothing in sections 3 to 7 is agreed beyond the header and the three answers above.
