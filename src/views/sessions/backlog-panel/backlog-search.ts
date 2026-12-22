@@ -3,7 +3,7 @@
 
 import { invoke } from "../../../shared/ipc";
 import { escapeHtml } from "../../../shared/escape-html";
-import type { AiBacklog, AiTodoEntry } from "../../../types/ipc.generated";
+import type { AiBacklog, AiTodoDoc, AiTodoEntry } from "../../../types/ipc.generated";
 import { archivedRows, filterBacklog, normalizeQuery, searchListGroups, type TodoSearchResult } from "./backlog-model";
 import { repoOfTodo, type GroupRepo, type GroupScope, type RepoTodo } from "./backlog-group";
 import type { TodoFilters } from "./backlog-filter";
@@ -25,6 +25,28 @@ export async function searchGroup(scope: GroupScope, query: string): Promise<Tod
       .flatMap(({ repo, r }) => (Array.isArray(r?.archived) ? r.archived : []).map((d) => ({ ...d, entry: tag(repo, d.entry) })))
       .sort((a, b) => b.entry.mtime_ms - a.entry.mtime_ms),
     archived_truncated: parts.some(({ r }) => !!r?.archived_truncated),
+  };
+}
+
+/** What `list_archived_ai_todos` returns: the newest finished todos in full, and how many there are. */
+export interface ArchivedList {
+  archived: AiTodoDoc[];
+  archived_total: number;
+  archived_truncated: boolean;
+}
+
+/** Every member repo's finished todos as one list, newest first, each tagged by its repo. */
+export async function listArchivedGroup(scope: GroupScope): Promise<ArchivedList> {
+  const parts = await Promise.all(
+    scope.repos.map(async (repo) => ({ repo, r: await invoke<ArchivedList>("list_archived_ai_todos", { cwd: repo.cwd }) })),
+  );
+  const tag = (repo: GroupRepo, e: AiTodoEntry): AiTodoEntry => ({ ...e, repoId: repo.id, repoName: repo.name, repoCwd: repo.cwd }) as RepoTodo;
+  return {
+    archived: parts
+      .flatMap(({ repo, r }) => (Array.isArray(r?.archived) ? r.archived : []).map((d) => ({ ...d, entry: tag(repo, d.entry) })))
+      .sort((a, b) => b.entry.mtime_ms - a.entry.mtime_ms),
+    archived_total: parts.reduce((n, { r }) => n + (r?.archived_total ?? 0), 0),
+    archived_truncated: parts.some(({ r }) => !!r?.archived_truncated || (r?.archived_total ?? 0) > (r?.archived?.length ?? 0)),
   };
 }
 

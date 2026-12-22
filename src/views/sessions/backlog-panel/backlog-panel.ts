@@ -29,12 +29,13 @@ import {
   activeFilterCount, filterTodos, hidesTodos,
 } from "./backlog-filter";
 import {
-  listHtml, searchBarHtml,
+  archivedGroupHtml, listHtml, searchBarHtml,
 } from "./backlog-render";
 import { FilterController } from "./backlog-filter-control";
+import { applyLens, lensBarHtml, lensCounts, type Lens } from "./backlog-lens";
 import { TodoMenu } from "./backlog-menu";
 import { BacklogNotices } from "./backlog-notices";
-import { searchGroup, searchListHtml } from "./backlog-search";
+import { listArchivedGroup, searchGroup, searchListHtml, type ArchivedList } from "./backlog-search";
 import { BacklogWrites, errText } from "./backlog-writes";
 import { BACKLOG_OPEN_EVENT, takePendingTodoId } from "./backlog-open-event";
 import { dueElsewhereNote, onDueHighlight } from "./due-highlight";
@@ -99,6 +100,11 @@ class BacklogPanel implements BacklogPanelHandle {
    *  (`read_ai_todo` does not look in `done/`). */
   private archivedDocs = new Map<string, AiTodoDoc>();
   private searchPending = false;
+  /** The read-only lens over the list (All, Needs input, Rated low, Archived). In memory like the filter. */
+  private lens: Lens = "all";
+  /** The newest finished todos (`done/`), read for the Archived lens and its count. */
+  private archivedList: ArchivedList | null = null;
+  private readonly lensHost: HTMLElement;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private searchSeq = 0;
   private readonly searchHost: HTMLElement;
@@ -123,7 +129,7 @@ class BacklogPanel implements BacklogPanelHandle {
       `<div class="bl-error" role="status" hidden></div>` +
       `<div class="bl-toast" role="status" hidden></div>` +
       `</div>` +
-      `<div class="bl-list-col"><div class="bl-search-host"></div><div class="bl-list"></div><div class="bl-empty v-empty" hidden><i class="ph ph-list-checks v-empty-icon" aria-hidden="true"></i><div class="v-empty-title">No todos</div><div class="v-empty-hint">Todos in .claude/todos show up here.</div></div></div>` +
+      `<div class="bl-list-col"><div class="bl-search-host"></div><div class="bl-lens-host"></div><div class="bl-list"></div><div class="bl-empty v-empty" hidden><i class="ph ph-list-checks v-empty-icon" aria-hidden="true"></i><div class="v-empty-title">No todos</div><div class="v-empty-hint">Todos in .claude/todos show up here.</div></div></div>` +
       `</div>`;
     this.panel = root.querySelector<HTMLElement>(".bl-panel")!;
     this.listEl = root.querySelector<HTMLElement>(".bl-list")!;
@@ -132,6 +138,7 @@ class BacklogPanel implements BacklogPanelHandle {
     this.errorEl = root.querySelector<HTMLElement>(".bl-error")!;
     this.emptyEl = root.querySelector<HTMLElement>(".bl-empty")!;
     this.searchHost = root.querySelector<HTMLElement>(".bl-search-host")!;
+    this.lensHost = root.querySelector<HTMLElement>(".bl-lens-host")!;
     this.notices = new BacklogNotices(this.toastEl, this.errorEl, () => { this.writes.undoRecord = null; });
     this.writes = new BacklogWrites({
       notices: this.notices,
@@ -233,6 +240,8 @@ class BacklogPanel implements BacklogPanelHandle {
     this.scope = null;
     this.parts.clear();
     this.filterCtl.reset();
+    this.lens = "all";
+    this.archivedList = null;
     this.menu.close();
     this.docs.clear();
     this.lastDoc.clear();
@@ -334,6 +343,8 @@ class BacklogPanel implements BacklogPanelHandle {
     if (parts) for (const p of parts) this.parts.set(p.repo.id, p.backlog);
     this.backlog = next;
     this.onCount?.(this.backlog.todos.length);
+    // The finished list changes when a todo is archived or restored; a same-list refetch leaves it be.
+    if (this.archivedList === null || before !== next.todos.map(todoKey).join("\n") || this.lens === "archived") void this.loadArchived();
     // A todo archived, restored or filed since the last answer changes what
     // the open search should show; a same-list refetch (every window focus) does not.
     if (before !== undefined && before !== this.backlog.todos.map(todoKey).join("\n") && normalizeQuery(this.query) !== "") {
@@ -415,13 +426,13 @@ class BacklogPanel implements BacklogPanelHandle {
 
   /** What the list shows: the backlog minus what the filter hides. */
   private shownBacklog(): AiBacklog | null {
-    return this.backlog ? filterTodos(this.backlog, this.filterCtl.filters) : null;
+    return this.backlog ? applyLens(filterTodos(this.backlog, this.filterCtl.filters), this.lens) : null;
   }
 
   /** Drag reorders one PLAN.md, so it needs the whole of it on screen: a group's
    *  merged list has no single plan to drop into, and a search or filter hides rows. */
   private canDrag(): boolean {
-    return this.canAct() && !this.scope && normalizeQuery(this.query) === "" && !hidesTodos(this.filterCtl.filters);
+    return this.canAct() && !this.scope && normalizeQuery(this.query) === "" && !hidesTodos(this.filterCtl.filters) && this.lens === "all";
   }
 
   /** A group's list drops empty plan groups: with no drag there is nothing to drop into them. */
@@ -490,6 +501,7 @@ class BacklogPanel implements BacklogPanelHandle {
     this.panel.dataset.view = this.view;
     this.emptyEl.hidden = !empty;
     this.filterCtl.renderButton();
+    this.renderLensBar();
     const note = dueElsewhereNote(this.scope ? this.scope.repos.map((r) => r.cwd) : this.cwd);
     // The note is about other repos' todos, so an empty list here still shows it.
     this.listEl.hidden = none && !note && !searching;
@@ -499,6 +511,7 @@ class BacklogPanel implements BacklogPanelHandle {
           backlog: shown, query: this.query, result: this.searchResult, canSearchText: this.canSearchText(),
           filters: this.filterCtl.filters, selectedId: this.selectedId(), cwd: this.cwd, pending: this.searchPending,
         })
+      : this.lens === "archived" ? this.archivedLensHtml()
       : shown && !none ? this.listBodyHtml(shown) : "";
     const html = (note ? `<p class="bl-quiet bl-due-note">${escapeHtml(note)}</p>` : "") + body;
     if (html !== this.lastList) {
@@ -509,8 +522,55 @@ class BacklogPanel implements BacklogPanelHandle {
 
   private listBodyHtml(shown: AiBacklog): string {
     const html = listHtml(this.listGroups(shown), { selectedId: this.selectedId(), draggable: this.canDrag(), cwd: this.cwd });
-    if (html || !hidesTodos(this.filterCtl.filters)) return html;
-    return `<p class="bl-quiet bl-nomatch">No todos match the filter.</p>`;
+    if (html) return html;
+    if (this.lens === "needs") return `<p class="bl-quiet bl-nomatch">Nothing is waiting on your input.</p>`;
+    if (this.lens === "low") return `<p class="bl-quiet bl-nomatch">No todo is rated low.</p>`;
+    return hidesTodos(this.filterCtl.filters) ? `<p class="bl-quiet bl-nomatch">No todos match the filter.</p>` : html;
+  }
+
+  // ── Lenses ───────────────────────────────────────────────────────────────
+
+  /** The lens row is redrawn only when its markup changes, so a hover or focus on it survives a refetch. */
+  private renderLensBar(): void {
+    const html = this.cwd && this.backlog
+      ? lensBarHtml(this.lens, lensCounts(this.backlog, this.archivedList?.archived_total ?? null), this.canSearchText())
+      : "";
+    if (this.lensHost.innerHTML !== html) this.lensHost.innerHTML = html;
+  }
+
+  private archivedLensHtml(): string {
+    if (!this.archivedList) return `<p class="bl-quiet bl-nomatch">Loading…</p>`;
+    const rows = this.archivedList.archived.map((d) => d.entry);
+    const html = archivedGroupHtml(rows, this.archivedList.archived_truncated, this.selectedId());
+    return html || `<p class="bl-quiet bl-nomatch">No archived todos.</p>`;
+  }
+
+  /** Reads the newest finished todos; they are also kept for the reader, which cannot read `done/` itself. */
+  private async loadArchived(): Promise<void> {
+    if (!this.canSearchText()) return;
+    const epoch = this.epoch;
+    const scope = this.scope;
+    const cwd = this.cwd;
+    if (!cwd) return;
+    try {
+      const r = scope ? await listArchivedGroup(scope) : await invoke<ArchivedList>("list_archived_ai_todos", { cwd });
+      if (epoch !== this.epoch) return;
+      const archived = Array.isArray(r?.archived) ? r.archived : [];
+      this.archivedList = { archived, archived_total: r?.archived_total ?? archived.length, archived_truncated: !!r?.archived_truncated };
+      for (const d of archived) this.archivedDocs.set(todoKey(d.entry), d);
+      this.renderList();
+    } catch (err) {
+      console.warn("[backlog-panel] list_archived_ai_todos failed", err);
+    }
+  }
+
+  private setLens(next: Lens): void {
+    if (next === this.lens) return;
+    this.lens = next;
+    if (next === "archived") void this.loadArchived();
+    this.ensureSelection();
+    this.render();
+    this.loadDoc();
   }
 
   // ── Todo menu ────────────────────────────────────────────────────────────
@@ -741,7 +801,8 @@ class BacklogPanel implements BacklogPanelHandle {
     } else if (act === "back") {
       this.view = "list";
       this.render();
-    } else if (act === "search-clear") this.clearQuery();
+    } else if (act === "lens") this.setLens((actEl!.dataset.blV as Lens | undefined) ?? "all");
+    else if (act === "search-clear") this.clearQuery();
     else if (act === "archive-cancel") this.closeArchive();
     else if (act === "archive-go") void this.writes.archive();
     else if (act === "undo") void this.writes.undo();

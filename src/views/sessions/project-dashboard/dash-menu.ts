@@ -72,6 +72,11 @@ async function deleteGroup(host: ActionHost): Promise<void> {
   }
 }
 
+async function openGroupInVSCode(groupId: string): Promise<void> {
+  try { await invoke<void>("open_group_in_vscode", { groupId }); }
+  catch (err) { showToast(`Could not open the group in VS Code: ${String(err)}`); }
+}
+
 const OPEN_IN: Array<{ kind: keyof typeof OPEN_COMMANDS, icon: string, label: string }> = [
   { kind: "vscode", icon: "code", label: "Open in VS Code" },
   { kind: "terminal", icon: "terminal-window", label: "Open a terminal here" },
@@ -113,7 +118,12 @@ export function projectItems(host: ActionHost, anchor: HTMLElement): Entry[] {
       { icon: "trash", label: "Delete group", danger: true, run: () => void deleteGroup(host) },
     );
   }
-  items.push(...OPEN_IN.map((o): MenuItem => ({ icon: o.icon, label: o.label, run: () => host.ctx().act.openIn(anchor, o.kind) })));
+  items.push(...OPEN_IN.map((o): MenuItem => (
+    // A group opens as one VS Code window holding every repo (one saved workspace file), not a repo picked first.
+    t.kind === "group" && o.kind === "vscode"
+      ? { icon: o.icon, label: "Open all repos in VS Code", run: () => void openGroupInVSCode(t.id) }
+      : { icon: o.icon, label: o.label, run: () => host.ctx().act.openIn(anchor, o.kind) }
+  )));
   return items;
 }
 

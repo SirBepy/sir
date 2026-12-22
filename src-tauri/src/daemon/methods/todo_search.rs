@@ -33,6 +33,8 @@ pub struct TodoSearch {
     pub archived: Vec<AiTodoDoc>,
     /// More archived todos matched than `archived` holds.
     pub archived_truncated: bool,
+    /// How many archived todos matched in all (`archived` holds at most the newest 50).
+    pub archived_total: usize,
 }
 
 /// True when `needle` (already lowercased) is in `hay` ignoring case.
@@ -118,6 +120,7 @@ fn archived_doc(path: &Path, text: &str) -> AiTodoDoc {
             worth: head.worth,
             complexity: head.complexity,
             due: head.due,
+            needs_input: head.needs_input,
             claimed: false,
             group: None,
             plan_index: None,
@@ -153,11 +156,42 @@ pub fn search(repo: &Path, query: &str, include_archived: bool) -> TodoSearch {
             .collect();
         // Newest first: the todo Joe just finished is the likeliest one he wants.
         hits.sort_by(|a, b| b.entry.mtime_ms.cmp(&a.entry.mtime_ms).then_with(|| a.entry.id.cmp(&b.entry.id)));
+        result.archived_total = hits.len();
         result.archived_truncated = hits.len() > MAX_ARCHIVED_HITS;
         hits.truncate(MAX_ARCHIVED_HITS);
         result.archived = hits;
     }
     result
+}
+
+/// The newest finished todos of `<repo>/.claude/todos/done/` and how many there
+/// are, for the Backlog's Archived view. Only the newest `MAX_ARCHIVED_HITS`
+/// files are opened; the rest are counted from the folder listing.
+pub fn list_archived(repo: &Path) -> TodoSearch {
+    let done = todos_dir(repo).join("done");
+    let mut files: Vec<(u64, std::path::PathBuf)> = std::fs::read_dir(&done)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()) && is_backlog_file(&e.path()))
+                .map(|e| (mtime_ms(&e.path()), e.path()))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let total = files.len();
+    let archived: Vec<AiTodoDoc> = files
+        .into_iter()
+        .take(MAX_ARCHIVED_HITS)
+        .filter(|(_, p)| std::fs::metadata(p).is_ok_and(|m| m.len() <= MAX_FILE_BYTES))
+        .filter_map(|(_, p)| std::fs::read_to_string(&p).ok().map(|t| archived_doc(&p, t.strip_prefix('\u{feff}').unwrap_or(&t))))
+        .collect();
+    TodoSearch { archived, archived_truncated: total > MAX_ARCHIVED_HITS, archived_total: total, ..TodoSearch::default() }
+}
+
+/// The Archived view's read: desktop-only and local-chat-only like the search.
+#[tauri::command]
+pub async fn list_archived_ai_todos(cwd: String) -> Result<TodoSearch, String> {
+    tokio::task::spawn_blocking(move || list_archived(Path::new(&cwd))).await.map_err(|e| e.to_string())
 }
 
 /// The Backlog search box's read of todo text: live todos whose file holds
@@ -249,6 +283,20 @@ mod tests {
         let r = search(&repo, "needle", true);
         assert_eq!(r.archived.len(), MAX_ARCHIVED_HITS);
         assert!(r.archived_truncated);
+        std::fs::remove_dir_all(&repo).ok();
+    }
+
+    #[test]
+    fn the_archived_view_lists_the_newest_and_counts_them_all() {
+        let files: Vec<(String, String)> =
+            (0..(MAX_ARCHIVED_HITS + 3)).map(|i| (format!("done/pc-{:04}-x.md", i + 1), format!("# Todo {i}\n"))).collect();
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let repo = repo_with(&refs);
+        let r = list_archived(&repo);
+        assert_eq!(r.archived.len(), MAX_ARCHIVED_HITS);
+        assert_eq!(r.archived_total, MAX_ARCHIVED_HITS + 3);
+        assert!(r.archived_truncated);
+        assert!(list_archived(&repo.join("nope")).archived.is_empty());
         std::fs::remove_dir_all(&repo).ok();
     }
 }

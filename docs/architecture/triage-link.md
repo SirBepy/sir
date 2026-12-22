@@ -43,7 +43,7 @@ After each poll, `Poller::dive_step` (`dive/step.rs`) does, in order: end dives 
 
 ## rodge drafts in the Feed
 
-Joe's mail drafts live in rodge, and the text of each lives in his Gmail Drafts. The Feed shows each as a **card** built from a pointer row (the Drafts panel that used to list them was removed in round 10 of the topic cards, 2026-12-12; Joe chose that rodge drafts become Feed cards) and reads the text **live, only when a row is opened**. Design decided 2026-12-11 (Joe: "i need to ultimately be able to do it just from conductor if i want to"). Send is the last section.
+Joe's mail drafts live in rodge, and the text of each lives in his Gmail Drafts. The Feed shows each as a **card** built from a pointer row (rodge drafts have no list of their own: the side panel that once listed them was removed in round 10 of the topic cards, 2026-12-12, and Joe chose that they become Feed cards) and reads the text **live, only when a row is opened**. Design decided 2026-12-11 (Joe: "i need to ultimately be able to do it just from conductor if i want to"). Send is the last section.
 
 ### Flow
 

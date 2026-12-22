@@ -56,7 +56,39 @@
 
 /* ── Search and filter ────────────────────────────────────────────────────── */
 
-.bl-search-host:empty { display: none; }
+.bl-search-host:empty,
+.bl-lens-host:empty { display: none; }
+
+/* The lens row: one question per tab, with its count. Quiet text tabs; the open one carries the primary colour. */
+.bl-lens-row {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 2px 4px;
+  padding: 0 10px 6px;
+}
+
+.bl-root .bl-lens {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+
+.bl-root .bl-lens small { font-size: 11px; opacity: 0.8; }
+.bl-root .bl-lens:hover { color: var(--color-text); }
+.bl-root .bl-lens.is-on { color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 12%, transparent); }
+.bl-panel[data-phone] .bl-lens { min-height: var(--control-h); padding-inline: 10px; }
 
 .bl-search {
   flex: none;

@@ -348,6 +348,17 @@ test.describe("view-harness / project dashboard", () => {
     await expect(page.locator(".pd-modal .pd-config-body .view-project-settings")).toBeVisible();
   });
 
+  test("a group's menu opens every repo in one VS Code window, a project's keeps the plain entry", async ({ page }) => {
+    await mountWithDashboard(page, { open_group_in_vscode: null });
+    await openPageFrom(page, "z-w");
+    await card(page, "next_up").click({ button: "right", position: { x: 4, y: 4 } });
+    const items = page.locator(".session-more-menu .smore-item");
+    await expect(items.filter({ hasText: /^Open in VS Code$/ })).toHaveCount(0);
+    await items.filter({ hasText: "Open all repos in VS Code" }).click();
+    const calls = await page.evaluate(() => ((window as any).__ccInvokeCalls as { cmd: string; args: any }[]).filter((c) => c.cmd === "open_group_in_vscode").map((c) => c.args));
+    expect(calls).toEqual([{ groupId: "g-zirtue" }]);
+  });
+
   test("a wide window puts the settings rail beside the dashboard on the page and in a draft, a narrow one underneath", async ({ page }) => {
     await mountWithDashboard(page, {
       list_projects: [{ id: "p-conductor", path: CONDUCTOR_CWD, name: "claude_usage_in_taskbar", default_model: "haiku", default_effort: null }],

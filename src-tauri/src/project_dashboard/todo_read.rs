@@ -27,6 +27,9 @@ pub struct Head {
     pub complexity: Option<String>,
     /// A valid `YYYY-MM-DD` from the `**Due:**` line; anything else is `None`.
     pub due: Option<String>,
+    /// Set from the text handed to `parse_head`, so on the list path (which reads
+    /// only the head) `list_backlog` recomputes it from the whole file.
+    pub needs_input: bool,
 }
 
 /// `YYYY-MM-DD` only when it is exactly that shape and a real calendar date.
@@ -134,7 +137,26 @@ pub fn parse_head(text: &str, fallback_title: &str) -> Head {
         head.summary = Some(first_sentence(&goal)).filter(|s| !s.is_empty());
     }
     head.title = title.filter(|t| !t.is_empty()).unwrap_or_else(|| fallback_title.to_string());
+    head.needs_input = text_needs_input(text);
     head
+}
+
+/// A todo waits on Joe when a `## Open questions` section still has an unchecked
+/// `- [ ]` item, or it has any `## Deferred questions` section (a deferred block
+/// stays until a human removes it, so ticks never clear it).
+pub fn text_needs_input(text: &str) -> bool {
+    let (_, sections) = parse_sections(text);
+    sections.iter().any(|s| {
+        s.heading.eq_ignore_ascii_case("deferred questions")
+            || (s.heading.eq_ignore_ascii_case("open questions")
+                && s.markdown.lines().any(|l| l.trim_start().starts_with("- [ ]")))
+    })
+}
+
+/// `text_needs_input` over the whole file at `path`: a question section sits in
+/// the long tail the head read never reaches.
+fn file_needs_input(path: &Path) -> bool {
+    std::fs::read_to_string(path).map(|t| text_needs_input(&t)).unwrap_or(false)
 }
 
 fn fallback_title(path: &Path) -> String {
@@ -263,6 +285,7 @@ fn entry_for(path: &Path, head: Head, key: Option<&TodoKey>, placement: Option<&
         worth: head.worth,
         complexity: head.complexity,
         due: head.due,
+        needs_input: head.needs_input,
         claimed: key.is_some_and(|k| live.contains(k)),
         group: placement.map(|p| p.group.clone()),
         plan_index: placement.map(|p| p.plan_index),
@@ -288,7 +311,8 @@ pub fn list_backlog(todos_dir: &Path) -> AiBacklog {
                 .filter(|p| super::todo_stats::is_backlog_file(p))
                 .map(|p| {
                     let key = p.file_name().and_then(|n| n.to_str()).and_then(parse_file_name).map(|n| n.key);
-                    let head = read_head(&p).unwrap_or_else(|| Head { title: fallback_title(&p), ..Head::default() });
+                    let mut head = read_head(&p).unwrap_or_else(|| Head { title: fallback_title(&p), ..Head::default() });
+                    head.needs_input = file_needs_input(&p);
                     let placement = key.as_ref().and_then(|k| placement_for(&placements, k));
                     let entry = entry_for(&p, head, key.as_ref(), placement, &live);
                     (key, entry)
@@ -555,5 +579,68 @@ x
         let h = read_head(&dir.path().join("pc-0001-big.md")).unwrap();
         assert_eq!(h.title, "Big");
         assert_eq!(h.summary.as_deref(), Some("Head summary."));
+    }
+
+    #[test]
+    fn an_unchecked_open_question_or_any_deferred_block_needs_input() {
+        assert!(text_needs_input("# T
+
+## Open questions
+
+- [x] done
+- [ ] still open
+"));
+        assert!(!text_needs_input("# T
+
+## Open questions
+
+- [x] done
+- [X] also
+"));
+        assert!(text_needs_input("# T
+
+## Deferred questions
+
+blocked on Joe
+"));
+        assert!(!text_needs_input("# T
+
+## Context
+
+- [ ] a task item, not a question
+"));
+        assert!(!text_needs_input("# T
+
+<!-- ## Deferred questions -->
+## Goal
+x
+"));
+    }
+
+    #[test]
+    fn the_listing_finds_a_question_section_past_the_head_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = format!("# Big
+
+## Context
+
+{}
+## Open questions
+
+- [ ] which one?
+", "filler line
+".repeat(5000));
+        assert!((big.len() as u64) > HEAD_BYTES);
+        write(dir.path(), "pc-0001-big.md", &big);
+        write(dir.path(), "pc-0002-calm.md", "# Calm
+
+## Open questions
+
+- [x] done
+");
+        let b = list_backlog(dir.path());
+        let by = |id: &str| b.todos.iter().find(|t| t.id == id).unwrap().needs_input;
+        assert!(by("pc-0001"));
+        assert!(!by("pc-0002"));
     }
 }
