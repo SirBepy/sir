@@ -263,6 +263,20 @@ fn a_home_relative_command_is_found_through_the_home_folder() {
 }
 
 #[test]
+fn a_tilde_inside_the_settings_path_is_not_read_as_the_home_token() {
+    // A Windows 8.3 short name (`RUNNER~1`, the CI temp folder) holds a real `~`.
+    let cfg = tempfile::Builder::new().prefix("SHORT~1-").tempdir().unwrap();
+    let hooks = cfg.path().join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    std::fs::write(hooks.join("x.py"), "pass").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let command = format!("python \"{}\"", fwd(&hooks.join("x.py")));
+    let out = import_settings(&settings(&[("PreToolUse", None, &command, 5)]), &Sources { dir: cfg.path(), home: home.path() });
+    assert_eq!(out.change.hooks.unwrap()[0].command, "{{PY}} \"{{HUB}}/hooks/scripts/x.py\"");
+    assert!(out.change.scripts.iter().any(|s| s.rel == "x.py"));
+}
+
+#[test]
 fn a_command_outside_a_claude_hooks_folder_is_left_as_written_and_listed() {
     let f = Fixture::new();
     let other = tempfile::tempdir().unwrap();

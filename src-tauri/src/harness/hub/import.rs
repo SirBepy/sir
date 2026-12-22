@@ -156,8 +156,14 @@ static HOOKS_PATH: LazyLock<Regex> = LazyLock::new(|| {
 
 fn expand(root: &str, home: &Path) -> PathBuf {
     let h = home.to_string_lossy();
-    let s = ["$HOME", "${HOME}", "%USERPROFILE%", "~"].iter().fold(root.to_string(), |acc, t| acc.replace(t, &h));
-    PathBuf::from(s)
+    // Only a leading token is the home folder: a `~` inside a path is a real character (a Windows 8.3 short name such as
+    // `RUNNER~1`, which the CI temp folder has), and a replace over the whole string would corrupt it.
+    for token in ["$HOME", "${HOME}", "%USERPROFILE%", "~"] {
+        if let Some(rest) = root.strip_prefix(token) {
+            return PathBuf::from(format!("{h}{rest}"));
+        }
+    }
+    PathBuf::from(root)
 }
 
 /// Only Claude's own hooks folders are imported: the settings folder's, or one under a `.claude*` dir.
