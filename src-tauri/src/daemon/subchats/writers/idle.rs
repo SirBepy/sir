@@ -87,7 +87,7 @@ pub(crate) fn kept_notice(name: &str, sub_id: &str, waiting: usize) -> String {
     let (short, shown) = super::super::wake::short_and_shown(name, sub_id);
     let who = if waiting == 1 { "1 sub waits".to_string() } else { format!("{waiting} subs wait") };
     format!(
-        "Sub \"{shown}\" (id {short}) has sat idle for {IDLE_HOLDER_MINUTES} minutes holding this project's writer slot with edits it has not committed, and {who} for the slot. The app left it holding the slot so no second sub edits beside half-written files. Tell it to commit with the subchat tool (action send, sub \"{shown}\"), or close it with the subchat tool: action end, sub \"{shown}\". The next queued sub starts when it lets go."
+        "Sub \"{shown}\" (id {short}) has sat idle for {IDLE_HOLDER_MINUTES} minutes holding this project's writer slot with edits it has not committed, and {who} for the slot. The app left it holding the slot so no second sub edits beside half-written files. Tell it to commit with the subchat tool (action send, sub \"{shown}\"): ending it would free the slot beside those files. The next queued sub starts when it lets go."
     )
 }
 
@@ -105,12 +105,12 @@ pub(crate) fn settle(state: &Arc<DaemonState>, holder: &str, dirty: bool) -> Set
         }
         return Settled::Released;
     }
-    let first = marks().get_mut(holder).is_some_and(|m| !std::mem::replace(&mut m.noticed, true));
-    if first {
-        if let Some(main) = super::super::family::main_of(state, holder) {
-            let name = super::super::decisions::sub_name(state, holder);
-            super::super::wake::wake_main_chat(state, &main, kept_notice(&name, holder, waiting_behind(holder)));
-        }
+    // Marked as told only once a main chat is there to hear it.
+    let main = super::super::family::main_of(state, holder);
+    let first = main.is_some() && marks().get_mut(holder).is_some_and(|m| !std::mem::replace(&mut m.noticed, true));
+    if let (true, Some(main)) = (first, main) {
+        let name = super::super::decisions::sub_name(state, holder);
+        super::super::wake::wake_main_chat(state, &main, kept_notice(&name, holder, waiting_behind(holder)));
     }
     Settled::Kept { told: first }
 }

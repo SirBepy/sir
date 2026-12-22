@@ -139,7 +139,7 @@ fn a_holder_with_uncommitted_edits_keeps_the_slot_and_the_main_chat_hears_once()
     assert_eq!(q.len(), 1);
     let line = q.front().unwrap();
     assert!(line.code_built, "only a daemon-built notice may be a wake body");
-    assert!(line.text.contains("action end") && line.text.contains("1 sub waits") && line.text.contains("idle-dirty-h"), "{}", line.text);
+    assert!(line.text.contains("action send") && !line.text.contains("action end") && line.text.contains("1 sub waits") && line.text.contains("idle-dirty-h"), "{}", line.text);
 }
 
 #[test]
@@ -176,7 +176,9 @@ async fn a_holder_that_ran_but_whose_transcript_cannot_be_read_keeps_the_slot() 
 async fn the_minute_tick_runs_the_idle_release() {
     let _data = TempDataDir::new();
     let st = state();
-    let (_d, root, _holder, waiter) = slot_of(&st, "idle-tick");
+    let (_d, root, holder, waiter) = slot_of(&st, "idle-tick");
+    // A holder that never ran: only the idle pass lets it go (the slot's own sweep keeps a live holder).
+    held::hold(&st, recipe(&root, &holder)).unwrap();
     super::super::super::stuck::sweep_now(&st, t(0), None).await;
     super::super::super::stuck::sweep_now(&st, t(IDLE_HOLDER_MINUTES), None).await;
     assert_eq!(holder_of(&root).as_deref(), Some(waiter.as_str()), "stuck::sweep_now calls the idle pass");
