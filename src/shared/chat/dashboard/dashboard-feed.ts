@@ -258,7 +258,8 @@ function stoppedSubRows(input: DashboardInput): FeedCandidate[] {
   for (const s of input.subs ?? []) {
     const since = s.idleSince;
     if (s.kind !== "stopped" || s.closing || !since || now - since < STOPPED_SETTLE_MS || now - since > STOPPED_WINDOW_MS) continue;
-    const spoke = cards.some((c) => c.sub_id === s.id && !c.retracted && c.kind !== "finish" && c.kind !== "all_finished" && c.ts >= since - SUB_MOVED_ON_MS);
+    // An `answer` is a sub's last word however long it idled after: a sub that answered early and sat idle is done, not stuck.
+    const spoke = cards.some((c) => c.sub_id === s.id && !c.retracted && c.kind !== "finish" && c.kind !== "all_finished" && (c.kind === "answer" || c.ts >= since - SUB_MOVED_ON_MS));
     if (spoke) continue;
     out.push({
       key: `stopped:${s.id}@${since}`, kind: "blocker", tone: "danger", verdict: "Stopped without finishing",

@@ -749,6 +749,25 @@ mod tests {
         assert!(validate_send(&kinded("plan", None, "Claude is now refreshing the status.")).is_ok(), "a plan may say what is next");
     }
 
+    /// A blocker or do_this that asks Joe to carry words to the main chat is refused naming
+    /// `post_message`; one that only names the main chat, or any other kind, passes.
+    #[test]
+    fn a_blocker_or_do_this_asking_joe_to_relay_to_the_main_chat_is_refused() {
+        for kind in ["blocker", "do_this"] {
+            for text in [
+                "Please relay to the main chat that the push is ready.",
+                "Tell the main chat to start the release sub.",
+                "Paste this into the main chat: ship it.",
+            ] {
+                let e = validate_send(&kinded(kind, Some("Needs main chat"), text)).unwrap_err();
+                assert!(e.contains("post_message"), "{kind} {text}: {e}");
+            }
+            assert!(validate_send(&kinded(kind, Some("Waits on main chat"), "The main chat holds the push gate.")).is_ok(), "{kind}");
+            assert!(validate_send(&kinded(kind, Some("Relay broke"), "The relay server is down.")).is_ok(), "{kind}: no main chat named");
+        }
+        assert!(validate_send(&kinded("report", Some("Done"), "Tell the main chat is not checked.")).is_ok());
+    }
+
     #[tokio::test]
     async fn verdict_is_required_for_the_eight_kinds_that_carry_one() {
         for kind in ["report", "answer", "blocker", "do_this", "rating", "correction", "call", "discovery"] {

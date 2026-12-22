@@ -140,6 +140,23 @@ fn reads_as_progress(verdict: Option<&str>, text: &str) -> bool {
     false
 }
 
+/// Phrases that make a message to Joe a request to carry words to the main chat. Both parts are
+/// needed ("main chat" plus a relaying word) so a blocker that only names the main chat as what
+/// it waits on is never refused.
+const RELAY_PHRASES: &[&str] = &[
+    "relay", "forward this", "forward it", "pass this on", "pass it on", "pass this to", "pass it to",
+    "tell the main chat", "tell your main chat", "ask the main chat", "ask your main chat",
+    "send this to the main chat", "send it to the main chat", "send that to the main chat",
+    "paste this into the main chat", "paste it into the main chat", "paste this in the main chat",
+    "paste it in the main chat", "paste this to the main chat", "paste it to the main chat",
+    "message the main chat", "let the main chat know", "let the main chat",
+];
+
+fn asks_joe_to_relay_to_main_chat(verdict: Option<&str>, text: &str) -> bool {
+    let all = format!("{} {}", verdict.unwrap_or(""), text).to_lowercase();
+    all.contains("main chat") && RELAY_PHRASES.iter().any(|p| all.contains(p))
+}
+
 const MAX_PREVIEW_SLUG: usize = 80;
 
 /// The preview slug an `artifact` send names, when it is a usable one (1 to 80
@@ -200,6 +217,12 @@ pub(super) fn validate_send(body: &SendMessageBody) -> Result<(), String> {
     if matches!(kind, "answer" | "report" | "discovery") && reads_as_progress(verdict, text) {
         return Err(format!(
             "this {kind} reads as a progress update (it says what Claude is doing, not what came out). Progress goes in write_plan, which draws a live checklist; send no message for it. Send a message only for a result: resend when the work is done, with a verdict that states the outcome (\"Removed and committed\", not \"Committing the removal\"). If Joe asked what you are doing, answer with the state reached (\"Two of three steps done\")."
+        ));
+    }
+
+    if matches!(kind, "blocker" | "do_this") && asks_joe_to_relay_to_main_chat(verdict, text) {
+        return Err(format!(
+            "this {kind} asks Joe to relay something to the main chat. Joe is not a messenger: send it to the main chat yourself with post_message (it wakes the main chat), then continue or finish. Use a {kind} only for what Joe himself must decide or do."
         ));
     }
 

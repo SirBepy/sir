@@ -133,6 +133,13 @@ describe("a sub that died or sits idle without finishing", () => {
     expect(liveKeys(f)).toEqual(["b"]);
   });
 
+  it("draws no Stopped card for a sub that answered long before it idled, but still for one with an old blocker", () => {
+    const answer = card("a", { kind: "answer", sub_id: "s", verdict: "Done", ts: NOW - 60 * 60_000 });
+    expect(liveCards(feedWith({ cards: [answer], subs: [sub("s")] })).filter((c) => c.kind === "blocker" && c.topicKind === "stuck")).toHaveLength(0);
+    const old = card("b", { kind: "blocker", sub_id: "s", tone: "bad", verdict: "Stuck", ts: NOW - 60 * 60_000 });
+    expect(liveCards(feedWith({ cards: [old], subs: [sub("s")] })).filter((c) => c.topicKind === "stuck")).toHaveLength(1);
+  });
+
   it("lets Joe dismiss it, and a second stop of the same sub is a new card", () => {
     const s1 = sub("g");
     const key = `stopped:g@${s1.idleSince}`;
