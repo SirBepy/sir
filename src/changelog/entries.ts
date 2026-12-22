@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import feedKindIcons from "./img/0.2.178/feed-kind-icons.png";
+import stopShowingCards from "./img/0.2.178/stop-showing-cards.png";
 import limitsTray from "./img/0.2.177/limits-tray.png";
 import geminiLimits from "./img/0.2.177/gemini-limits.png";
 import googleAccount from "./img/0.2.176/google-account.png";
@@ -150,6 +152,94 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.178",
+    date: "2026-12-22",
+    items: [
+      {
+        icon: "ph-rocket-launch",
+        title: "An icon for every kind of card",
+        caption: "Each Feed card kind has its own icon, and hovering it says what the kind means with a real example.",
+        image: feedKindIcons,
+        alt: "The Feed with a hover tip open on the rocket icon of a release card, reading A release that shipped with an example",
+        details: [
+          "Questions, answers, finished work, releases, problems and notes each draw a different mark, so the grey chat bubble no longer stands for everything.",
+          "A release that shipped is always a rocket card, even when its finish lists caveats.",
+          "Settings, Feed shows the same icons, names and tips beside each choice.",
+          "Notes from a chat go to History by default instead of the Feed.",
+        ],
+      },
+      {
+        icon: "ph-eye-slash",
+        title: "Stop showing cards like this",
+        caption: "Right-click a card to hide its kind in every project or only in this one.",
+        image: stopShowingCards,
+        alt: "A Feed card's right-click menu with Stop showing finished-with-notes cards in every project and in this project only, and the toast saying where they go now",
+        details: [
+          "A toast says where those cards go now and has an Undo.",
+          "Change it any time in Settings, Feed, where a project's own choice can be cleared.",
+          "A kind that always needs you, such as a question, never offers it.",
+        ],
+      },
+      {
+        icon: "ph-note",
+        title: "Quiet finish notes",
+        caption: "A finish that only lists work left no longer fills the Feed.",
+        details: [
+          "Built, committed and not pushed now lands in History as its own kind, A chat finished with notes.",
+          "A finish with a real problem or a move for you stays a card in the Feed.",
+          "Finished work a chat reports is split from Notes from a chat, so each can be placed on its own.",
+        ],
+      },
+      {
+        icon: "ph-gauge",
+        title: "Claude limits in about a second",
+        caption: "Claude's plan limits are read through the CLI instead of the slow poll.",
+        details: [
+          "The tray, the dials and the account cards get your Claude figures in about a second, where the old poll took 42 seconds.",
+          "No Claude.ai cookie login is needed for the limits any more.",
+          "Each account is read on its own and the figures are kept for five minutes.",
+        ],
+      },
+      {
+        icon: "ph-microphone",
+        title: "Recorder uploads read themselves",
+        caption: "An uploaded recorder note is read after it is transcribed and reported as one card in the Feed.",
+        details: [
+          "A read-only helper summarizes the note and raises one confirm card, so you no longer open the upload to see what it said.",
+        ],
+      },
+      {
+        icon: "ph-google-logo",
+        title: "Google chats follow your rules",
+        caption: "A Google chat now keeps your hook rules, the commit path and the no-push guard.",
+        details: [
+          "Your hook list is imported once and shared with Google chats, which also get their own versions of the plain, sub and main chat prompts.",
+          "A Google chat cannot push, the same as a Claude one.",
+        ],
+      },
+      {
+        icon: "ph-hourglass",
+        title: "Idle subs let go of the slot",
+        caption: "A sub that sits idle for 10 minutes frees the one writing slot for the next one.",
+        details: [
+          "Only a clean worktree is let go; one with unsaved edits keeps the slot and the main chat is told once.",
+          "The main chat can end a sub or start a queued one itself.",
+          "A hold card says how many subs wait behind it.",
+          "A finish that is only partly done no longer blocks the subs queued after it.",
+        ],
+      },
+      {
+        icon: "ph-hand-swipe-right",
+        title: "Smaller fixes",
+        caption: "Phone swipes and new chats behave.",
+        details: [
+          "A phone swipe that fails midway still lets go of both screens.",
+          "A chat started in the app, or turned into a project, now reads the project's routing rules.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.177",
     date: "2026-12-21",

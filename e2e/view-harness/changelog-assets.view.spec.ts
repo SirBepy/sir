@@ -2535,3 +2535,4 @@ const V171 = "0.2.171";
 // Re-run green 2026-12-15 after the project rail's account, tracker, browser and payment group selects became cc-select; contract unchanged.
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // 0.2.177 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
+// 0.2.178 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
