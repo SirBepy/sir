@@ -1,0 +1,50 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Jarvis dashboard, Projects card P2 with a status circle per project icon; the bottom strip shows the totals at rest and that project's chats on hover</title>
+<link rel="stylesheet" href="../phone-dashboard/mockup-phone-dashboard-phosphor.css">
+<link rel="stylesheet" href="../../../src/styles/base.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/chat-dashboard.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/features-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-history.css">
+<link rel="stylesheet" href="layout.css">
+</head><body>
+<div class="jd-win">
+<div class="jd-vcols" style="grid-template-columns:repeat(2,1fr);max-width:980px;margin:0 auto">
+
+  <div>
+    <div class="jd-vlabel"><b>P2</b>At rest: a red, yellow or green circle per project, totals underneath</div>
+    <section class="jd-card" aria-label="Projects P2 status circles, at rest">
+      <div class="jd-h"><span>Projects</span><span class="jd-link">All projects</span></div>
+      <div class="jd-pstrip">
+        <span class="jd-pbtn" title="Sir"><span class="jd-mark is-lg" style="--h:265">S</span><span class="jd-sdot is-ask"></span></span>
+        <span class="jd-pbtn" title="zng-app"><span class="jd-mark is-lg" style="--h:165">Z</span><span class="jd-sdot is-ask"></span></span>
+        <span class="jd-pbtn" title="rodge"><span class="jd-mark is-lg" style="--h:35">R</span><span class="jd-sdot is-work"></span></span>
+        <span class="jd-pbtn" title="brain"><span class="jd-mark is-lg" style="--h:300">B</span><span class="jd-sdot is-done"></span></span>
+        <span class="jd-pbtn is-idle" title="handy"><span class="jd-mark is-lg" style="--h:200;opacity:.55">H</span><span class="jd-sdot is-done"></span></span>
+      </div>
+      <div class="jd-totals"><span class="is-work" title="Running"><i class="ph ph-code"></i>11 running</span><span title="Queued"><i class="ph ph-hourglass"></i>11 queued</span></div>
+    </section>
+  </div>
+
+  <div>
+    <div class="jd-vlabel"><b>P2</b>Hovering zng-app: the bottom strip shows that project's chats</div>
+    <section class="jd-card" aria-label="Projects P2 status circles, hovering one project">
+      <div class="jd-h"><span>Projects</span><span class="jd-link">All projects</span></div>
+      <div class="jd-pstrip">
+        <span class="jd-pbtn" title="Sir"><span class="jd-mark is-lg" style="--h:265">S</span><span class="jd-sdot is-ask"></span></span>
+        <span class="jd-pbtn is-on" title="zng-app"><span class="jd-mark is-lg" style="--h:165">Z</span><span class="jd-sdot is-ask"></span></span>
+        <span class="jd-pbtn" title="rodge"><span class="jd-mark is-lg" style="--h:35">R</span><span class="jd-sdot is-work"></span></span>
+        <span class="jd-pbtn" title="brain"><span class="jd-mark is-lg" style="--h:300">B</span><span class="jd-sdot is-done"></span></span>
+        <span class="jd-pbtn is-idle" title="handy"><span class="jd-mark is-lg" style="--h:200;opacity:.55">H</span><span class="jd-sdot is-done"></span></span>
+      </div>
+      <div class="jd-hoverstrip"><span class="jd-mark" style="--h:165">Z</span>
+        <span class="jd-slots" style="grid-template-columns:repeat(7,22px)">
+          <span class="jd-slot is-ask"><i class="ph ph-seal-question"></i></span><span class="jd-slot is-ask"><i class="ph ph-seal-question"></i></span><span class="jd-slot is-work"><i class="ph ph-code"></i></span><span class="jd-slot is-work"><i class="ph ph-code"></i></span><span class="jd-slot is-work"><i class="ph ph-code"></i></span><span class="jd-slot is-work"><i class="ph ph-code"></i></span><span class="jd-slot is-more is-work">+4</span>
+        </span></div>
+    </section>
+  </div>
+
+</div>
+</div>
+</body></html>

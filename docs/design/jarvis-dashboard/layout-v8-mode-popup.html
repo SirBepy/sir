@@ -1,0 +1,99 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Jarvis dashboard, mode popup v5: cards with centred content and no text, one short warning line that opens into chats per project</title>
+<link rel="stylesheet" href="../phone-dashboard/mockup-phone-dashboard-phosphor.css">
+<link rel="stylesheet" href="../../../src/styles/base.css">
+<link rel="stylesheet" href="layout.css">
+</head><body>
+
+<!-- 1: Sleep picked, warning closed, mouse on the Sleep card's info icon -->
+<div class="jd-modal is-big jd-mode-v3" role="dialog" aria-label="Mode, Sleep picked, warning closed, hovering the info icon" style="margin-top:96px">
+  <div class="jd-modal-h"><i class="ph ph-moon-stars"></i>Mode</div>
+  <div class="jd-modes">
+    <div class="jd-mode"><div class="jd-inf"><i class="ph ph-info"></i></div><i class="ph ph-lightning"></i><b>Normal</b></div>
+    <div class="jd-mode"><div class="jd-inf"><i class="ph ph-info"></i></div><i class="ph ph-game-controller"></i><b>Gaming</b></div>
+    <div class="jd-mode is-on"><div class="jd-inf" style="color:var(--color-text)"><i class="ph ph-info"></i></div><div class="jd-tip">Questions wait for the morning. Only the final stamps you allowed are answered.</div><i class="ph ph-moon"></i><b>Sleep</b></div>
+  </div>
+  <div class="jd-warn">
+    <i class="ph ph-warning"></i>
+    <div style="flex:1">
+      <div class="jd-sumrow">
+        <span>Chats will pause when they ask</span>
+        <span class="jd-marks"><span class="jd-mark" style="--h:265" title="Sir">S</span><span class="jd-mark" style="--h:165" title="zng-app">Z</span><span class="jd-mark" style="--h:35" title="rodge">R</span></span>
+        <span class="jd-twist">Details<i class="ph ph-caret-down" style="margin:0;color:inherit"></i></span>
+      </div>
+    </div>
+  </div>
+  <div class="jd-foot"><span class="jd-btn">Cancel</span><span class="jd-btn is-primary">Apply</span></div>
+</div>
+
+<!-- 2: Sleep picked, Details open: chats per project -->
+<div class="jd-modal is-big jd-mode-v3" role="dialog" aria-label="Mode, Sleep picked, Details open" style="margin-top:24px">
+  <div class="jd-modal-h"><i class="ph ph-moon-stars"></i>Mode</div>
+  <div class="jd-modes">
+    <div class="jd-mode"><div class="jd-inf"><i class="ph ph-info"></i></div><i class="ph ph-lightning"></i><b>Normal</b></div>
+    <div class="jd-mode"><div class="jd-inf"><i class="ph ph-info"></i></div><i class="ph ph-game-controller"></i><b>Gaming</b></div>
+    <div class="jd-mode is-on"><div class="jd-inf"><i class="ph ph-info"></i></div><i class="ph ph-moon"></i><b>Sleep</b></div>
+  </div>
+  <div class="jd-warn">
+    <i class="ph ph-warning"></i>
+    <div style="flex:1">
+      <div class="jd-sumrow">
+        <span>Chats will pause when they ask</span>
+        <span class="jd-twist">Details<i class="ph ph-caret-up" style="margin:0;color:inherit"></i></span>
+      </div>
+      <div class="jd-ptable">
+        <span></span><span class="jd-th">Chats that will pause</span><span class="jd-th">Keeps going</span>
+
+        <span class="jd-mark" style="--h:265" title="Sir">S</span>
+        <span class="jd-c is-work"><i class="ph ph-code"></i><i class="ph ph-code"></i><i class="ph ph-hourglass" style="color:var(--color-text-muted)"></i><span class="jd-cnt2">3 chats</span></span>
+        <span class="jd-c" style="color:var(--color-text-muted)">-</span>
+
+        <span class="jd-mark" style="--h:165" title="zng-app">Z</span>
+        <span class="jd-c is-work"><i class="ph ph-code"></i><i class="ph ph-code"></i><i class="ph ph-code"></i><i class="ph ph-code"></i><i class="ph ph-code"></i><i class="ph ph-hourglass" style="color:var(--color-text-muted)"></i><span class="jd-cnt2">6 chats</span><i class="ph ph-caret-down" style="color:var(--color-text)"></i></span>
+        <span class="jd-c" style="color:var(--color-text-muted)">-</span>
+        <span></span>
+        <span class="jd-sub" style="grid-column:2 / -1">
+          <span><i class="ph ph-code"></i>Day 2 build</span>
+          <span><i class="ph ph-code"></i>Day 3 tickets</span>
+          <span><i class="ph ph-code"></i>Staging login fix</span>
+          <span><i class="ph ph-code"></i>Review pass</span>
+          <span><i class="ph ph-code"></i>Docs sweep</span>
+          <span><i class="ph ph-hourglass is-q" style="color:var(--color-text-muted)"></i>Release notes</span>
+        </span>
+
+        <span class="jd-mark" style="--h:35" title="rodge">R</span>
+        <span class="jd-c is-work"><i class="ph ph-code"></i><i class="ph ph-code"></i><i class="ph ph-hourglass" style="color:var(--color-text-muted)"></i><i class="ph ph-hourglass" style="color:var(--color-text-muted)"></i><span class="jd-cnt2">4 chats</span><i class="ph ph-caret-right" style="color:var(--color-text-muted)"></i></span>
+        <span class="jd-c" style="color:var(--color-text-muted)">-</span>
+
+        <span class="jd-mark" style="--h:300" title="brain">B</span>
+        <span class="jd-c" style="color:var(--color-text-muted)">-</span>
+        <span class="jd-c is-work"><i class="ph ph-code"></i><i class="ph ph-code"></i><span class="jd-cnt2">2 chats, own final stamps only</span></span>
+      </div>
+    </div>
+  </div>
+  <div class="jd-foot"><span class="jd-btn">Cancel</span><span class="jd-btn is-primary">Apply</span></div>
+</div>
+
+<!-- 3: Gaming picked, warning closed -->
+<div class="jd-modal is-big jd-mode-v3" role="dialog" aria-label="Mode, Gaming picked, warning closed" style="margin-top:24px">
+  <div class="jd-modal-h"><i class="ph ph-moon-stars"></i>Mode</div>
+  <div class="jd-modes">
+    <div class="jd-mode"><div class="jd-inf"><i class="ph ph-info"></i></div><i class="ph ph-lightning"></i><b>Normal</b></div>
+    <div class="jd-mode is-on"><div class="jd-inf"><i class="ph ph-info"></i></div><i class="ph ph-game-controller"></i><b>Gaming</b></div>
+    <div class="jd-mode"><div class="jd-inf"><i class="ph ph-info"></i></div><i class="ph ph-moon"></i><b>Sleep</b></div>
+  </div>
+  <div class="jd-warn">
+    <i class="ph ph-warning"></i>
+    <div style="flex:1">
+      <div class="jd-sumrow">
+        <span>Chats will be paused</span>
+        <span class="jd-marks"><span class="jd-mark" style="--h:265" title="Sir">S</span><span class="jd-mark" style="--h:165" title="zng-app">Z</span><span class="jd-mark" style="--h:35" title="rodge">R</span><span class="jd-mark" style="--h:300" title="brain">B</span></span>
+        <span class="jd-twist">Details<i class="ph ph-caret-down" style="margin:0;color:inherit"></i></span>
+      </div>
+    </div>
+  </div>
+  <div class="jd-foot"><span class="jd-btn">Cancel</span><span class="jd-btn is-primary">Apply</span></div>
+</div>
+
+</body></html>
