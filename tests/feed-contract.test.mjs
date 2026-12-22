@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
-const { classify, placement, LOCKED, FEED_KINDS, choicesOf, FINISH_CLEAN } = await import("../src/shared/chat/dashboard/feed-contract.ts");
+const { classify, placement, applyPlacement, LOCKED, FEED_KINDS, choicesOf, FINISH_CLEAN } = await import("../src/shared/chat/dashboard/feed-contract.ts");
 const { asksJoe, breaksMute } = await import("../src/shared/chat/dashboard/topic-model.ts");
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
 const { resetTransportForTests } = await import("../src/shared/transport.ts");
@@ -71,6 +71,17 @@ describe("the sixteen kinds", () => {
     expect(classify(row("blocker", "border"))).toBe("update");
     expect(asksJoe(row("blocker", "border"))).toBe(false);
     expect(classify(row("report", "success", { needsJoe: true }))).toBe("problem");
+  });
+
+  it("keep a blocker waiting on a sub or ticket in the Feed until Joe picks a place for updates", () => {
+    const cand = (extra = {}) => ({ ...row("blocker", "border"), cleared: null, ...extra });
+    const live = (c, ...maps) => applyPlacement([c], ...maps).map((r) => r.cleared);
+    expect(live(cand(), {})).toEqual([null]);
+    expect(live(cand(), { update: "history" })).toEqual(["Set to History"]);
+    expect(live(cand(), { update: "history" }, { update: "feed" })).toEqual([null]);
+    expect(applyPlacement([cand()], { update: "hidden" })).toEqual([]);
+    // A plain note is still History's by default.
+    expect(live({ ...row("other", "primary"), cleared: null }, {})).toEqual(["Set to History"]);
   });
 
   it("break a mute for a question and a problem only", () => {

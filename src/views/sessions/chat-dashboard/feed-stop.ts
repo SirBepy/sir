@@ -34,7 +34,8 @@ export async function stopShowing(row: FeedClassSource & { sources?: unknown }, 
   if (!kind || (scope === "here" && !target)) return;
   const settings = getSettings();
   const wasStored = storedFor(kind, target);
-  const wasPlaced: FeedPlacement = placement(kind, feedKindsOf(settings), projectFeedKindsOf(settings, projectId));
+  // An all-projects Undo restores the all-projects place, so this project's own entry must not leak into it.
+  const wasPlaced: FeedPlacement = placement(kind, feedKindsOf(settings), scope === "here" ? projectFeedKindsOf(settings, projectId) : null);
   await writeFeedKind(kind, "history", target);
   const where = scope === "here" ? "in this project" : "in every project";
   showToast(`${STOP_COPY[kind]!.lead} now go to History, ${where}. Change it in Settings > Feed.`, {

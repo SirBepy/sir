@@ -136,7 +136,11 @@ export function applyPlacement<C extends FeedCandidate & { asks?: boolean }>(
   cands: readonly C[], feedKinds?: FeedKindSettings, projectKinds?: FeedKindSettings,
 ): C[] {
   return cands.flatMap((c) => {
-    const where = placement(classify(c), feedKinds, projectKinds);
+    const kind = classify(c);
+    // A blocker waiting on a sub or ticket is an `update` by kind but still a blocker: with no placement Joe chose for
+    // updates it stays in the Feed, where History's default for plain notes would hide what a chat is held on.
+    const waitingBlocker = c.kind === "blocker" && kind === "update" && !storedPlace(kind, projectKinds) && !storedPlace(kind, feedKinds);
+    const where = waitingBlocker ? "feed" : placement(kind, feedKinds, projectKinds);
     if (where === "hidden") return [];
     return where === "history" && c.cleared === null ? [{ ...c, cleared: PLACED_HISTORY }] : [c];
   });

@@ -232,7 +232,12 @@ function violation(steps, settings) {
   if (dayStart !== undefined) for (const c of state.feed) if (c.members.some((m) => NEEDS.has(byKey.get(m.key).kind)) && seen[c.key] !== undefined && seen[c.key] < dayStart) heldWaiting++;
   const liveKeys = new Set(state.feed.flatMap((c) => c.members.map((m) => m.key)));
   const anyKeys = new Set([...state.feed, ...state.history].flatMap((c) => c.rows.map((r) => r.key)));
-  const where = (key) => expectedPlacement(byKey.get(key).kind, settings);
+  // A blocker waiting on a sub or ticket is an `update` that stays in the Feed until Joe picks a place for updates.
+  const where = (key) => {
+    const e = byKey.get(key);
+    const picked = settings && Object.prototype.hasOwnProperty.call(settings, e.kind) && (CHOICES[e.kind] ?? ANY).includes(settings[e.kind]);
+    return e.cand.kind === "blocker" && e.kind === "update" && !picked ? "feed" : expectedPlacement(e.kind, settings);
+  };
 
   for (const e of events) {
     // I1

@@ -42,10 +42,14 @@ const closing = (rows) => rows.filter((r) => r.kind === "report" || r.kind === "
 // The closing message of a turn is a Feed row (they used to be a Result card): any kind of closing message
 // leaves one, and Joe writing after it clears it.
 describe("Feed report rows", () => {
-  it("shows the closing message of a chat whatever its kind, so an idle chat always leaves an update", () => {
-    for (const kind of ["report", "call", "discovery", "correction", "artifact"]) {
-      const rows = closing(feedRows(chat().joe("go").send({ kind, verdict: `V ${kind}`, text: `T ${kind}` }).status("done")));
-      expect(rows.map((r) => r.text), kind).toEqual([`T ${kind}`]);
+  it("shows a report as a Feed row and files the closing note of any other kind under History", () => {
+    const rows = closing(feedRows(chat().joe("go").send({ kind: "report", verdict: "V report", text: "T report" }).status("done")));
+    expect(rows.map((r) => r.text)).toEqual(["T report"]);
+    // Notes from a chat are History's by default (Joe, 2026-12-21), so an idle chat's note never reaches the live Feed.
+    for (const kind of ["call", "discovery", "correction"]) {
+      const c = chat().joe("go").send({ kind, verdict: `V ${kind}`, text: `T ${kind}` }).status("done");
+      expect(closing(feedRows(c)), kind).toEqual([]);
+      expect(zone(c.dash(), "feed").hidden.map((r) => r.verdict), kind).toEqual([`V ${kind}`]);
     }
   });
 
@@ -59,8 +63,8 @@ describe("Feed report rows", () => {
 
   it("takes a message only once its turn closed, so a note mid-turn never replaces the last result", () => {
     const c = chat().joe("a").send({ kind: "report", verdict: "First", text: "t" }).status("done")
-      .joe("b").send({ kind: "call", verdict: "Mid-turn", text: "t" }).status("working");
-    // Joe wrote after "First", which cleared it; the mid-turn note is not a result yet.
+      .joe("b").send({ kind: "report", verdict: "Mid-turn", text: "t" }).status("working");
+    // Joe wrote after "First", which cleared it; the mid-turn report is not a result yet.
     expect(closing(feedRows(c))).toEqual([]);
     expect(zone(c.dash(), "feed").hidden.map((r) => [r.verdict, r.reason])).toEqual([["First", "You replied"]]);
     c.status("done");
