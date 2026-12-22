@@ -29,10 +29,10 @@ const ARCHIVED = { archived: [{ entry: DONE, why: null, sections: [] }], archive
 const ids = (page: Page) => page.locator(".bl-row").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.blId));
 const lens = (page: Page, v: string) => page.locator(`.bl-lens[data-bl-v="${v}"]`);
 
-async function mountPanel(page: Page, phone: boolean): Promise<void> {
+async function mountPanel(page: Page, phone: boolean, backlog: typeof BACKLOG = BACKLOG): Promise<void> {
   const invoke = {
     list_slash_commands: [], list_previews: [], list_message_drafts: { drafts: [] },
-    list_ai_backlog: BACKLOG, list_archived_ai_todos: ARCHIVED, search_ai_todos: { live_ids: [], archived: [], archived_truncated: false }, read_ai_todo: null, get_settings: { projects: [], repo_groups: [] },
+    list_ai_backlog: backlog, list_archived_ai_todos: ARCHIVED, search_ai_todos: { live_ids: [], archived: [], archived_truncated: false }, read_ai_todo: null, get_settings: { projects: [], repo_groups: [] },
   };
   if (phone) await mountViewPhone(page, { invoke });
   else await mountView(page, { invoke });
@@ -44,7 +44,7 @@ async function mountPanel(page: Page, phone: boolean): Promise<void> {
     const mod = await import("/views/sessions/backlog-panel/backlog-panel.ts");
     mod.mountBacklogPanel(host).setSessionScope("sess-A", "C:\\proj");
   });
-  await page.locator(".bl-row").first().waitFor();
+  await (backlog.todos.length ? page.locator(".bl-row").first() : page.locator(".bl-lens").first()).waitFor();
 }
 
 test.describe("backlog lenses, desktop", () => {
@@ -76,6 +76,13 @@ test.describe("backlog lenses, desktop", () => {
     await expect(page.locator(".bl-reader, .bl-rtop").first()).not.toContainText("could not be read");
     const reads = await page.evaluate(() => ((window as any).__ccInvokeCalls as { cmd: string; args?: any }[]).filter((c: any) => c.cmd === "read_ai_todo" && c.args?.id === "pc-0900").length);
     expect(reads).toBe(0);
+  });
+
+  test("Archived lists done/ even when the live backlog is empty", async ({ page }) => {
+    await mountPanel(page, false, { groups: [], todos: [] });
+    await lens(page, "archived").click();
+    await expect(page.locator('.bl-row[data-bl-id="pc-0900"]')).toBeVisible();
+    await expect(page.locator(".bl-empty")).toBeHidden();
   });
 });
 

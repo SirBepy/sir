@@ -498,8 +498,9 @@ class BacklogPanel implements BacklogPanelHandle {
     const searching = normalizeQuery(this.query) !== "";
     const none = !b || isEmptyBacklog(b);
     const loading = b === null && !!this.cwd;
-    // While searching, an empty backlog still has archived todos to find.
-    const empty = none && !loading && !searching;
+    // While searching, or on the Archived lens, an empty live backlog still has archived todos to find.
+    const archivedLens = this.lens === "archived";
+    const empty = none && !loading && !searching && !archivedLens;
     this.panel.toggleAttribute("data-empty", empty);
     // The last todo archived while its reader was open leaves nothing to read.
     if (empty) this.view = "list";
@@ -509,7 +510,7 @@ class BacklogPanel implements BacklogPanelHandle {
     this.renderLensBar();
     const note = dueElsewhereNote(this.scope ? this.scope.repos.map((r) => r.cwd) : this.cwd);
     // The note is about other repos' todos, so an empty list here still shows it.
-    this.listEl.hidden = none && !note && !searching;
+    this.listEl.hidden = none && !note && !searching && !archivedLens;
     const shown = this.shownBacklog();
     const body = searching
       ? searchListHtml({
