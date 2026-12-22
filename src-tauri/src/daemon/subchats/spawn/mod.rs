@@ -196,10 +196,12 @@ pub fn plan_remote(
 /// The plan for a sub the daemon starts itself, with no main chat's `spawn_chat` call behind it
 /// (`voice_inbox`). It goes through [`plan_at`], so every rule a main chat's spawn meets applies
 /// unchanged: a put-away main chat starts nothing, the main chat's mode must be on, an API-credit
-/// or Google account is refused, the brief is validated, the name is unique, the tier and the
+/// account is refused, the brief is validated, the name is unique, the tier and the
 /// routing rule are resolved and a cap slot is held. The one difference: the plan's brief is
 /// marked `voice`, the lock `claude_config::voice_lock` reads at every launch. `prompt` is
-/// context the daemon wrote, never text a model or a transcript wrote.
+/// context the daemon wrote, never text a model or a transcript wrote. A Google main chat's voice
+/// sub names no model or effort: the Claude tier defaults below are not on a Google account's list,
+/// so the account's own default model runs it.
 pub fn plan_for_daemon(
     state: &DaemonState,
     main_id: &str,
@@ -211,14 +213,16 @@ pub fn plan_for_daemon(
     let inherited = crate::sessions::chat_config::get(main_id).unwrap_or_default();
     let Some(main) = state.registry.get(main_id) else { return Err(format!("main chat {main_id} is not running")) };
     let cwd = main.cwd.to_string_lossy().into_owned();
+    let google_main = accounts.iter().any(|a| a.is_harness() && a.id == inherited.account_id);
+    let (model, effort) = if google_main { (None, None) } else { (Some(DEFAULT_MODEL), Some(DEFAULT_EFFORT)) };
     let planned = plan_at(
         state,
         main_id,
         &inherited,
         Place::Here(&cwd),
         Some(prompt),
-        Some(DEFAULT_MODEL),
-        Some(DEFAULT_EFFORT),
+        model,
+        effort,
         Some(name),
         args,
         accounts,
@@ -1501,6 +1505,28 @@ mod tests {
         // A sub a main chat plans through spawn_chat is never voice.
         let plain = plan_as(&st, "dm1", &on(), Some("plain"), &complete()).unwrap().unwrap();
         assert!(!plain.brief.voice);
+    }
+
+    #[test]
+    fn a_google_mains_voice_sub_runs_the_google_accounts_default_model_not_a_claude_tier() {
+        use crate::accounts::model::{HarnessConfig, HarnessModel};
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let st = state();
+        row(&st, "dm4");
+        crate::sessions::chat_config::set_subchats_on("dm4", true);
+        crate::sessions::chat_config::set_account("dm4", "g-voice");
+        let mut g = crate::daemon::lifecycle::provider_gate_tests::endpoint_account();
+        g.endpoint = None;
+        g.id = "g-voice".into();
+        g.kind = crate::accounts::AccountKind::Harness;
+        g.harness = Some(HarnessConfig {
+            models: vec![HarnessModel { id: "fake-neon".into(), label: "fake-neon".into(), efforts: vec!["medium".into()] }],
+            default_model: Some("fake-neon".into()),
+            ..Default::default()
+        });
+        let p = plan_for_daemon(&st, "dm4", "voice-notes-4", &complete(), "The notes are in C:/batch/4.", &[g]).expect("planned");
+        assert_eq!((p.model.as_str(), p.effort.as_str(), p.account_id), ("fake-neon", "medium", None));
+        assert!(p.brief.voice);
     }
 
     #[test]

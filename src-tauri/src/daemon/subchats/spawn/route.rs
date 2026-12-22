@@ -100,7 +100,7 @@ pub(in crate::daemon::subchats) fn google_default_launch(accounts: &[Account]) -
 ///
 /// `provider` (`claude` or `google`, already validated) picks the account the way a rule never
 /// may: the first Google account, or a Claude subscription one. Left out, the sub keeps the main
-/// chat's account. A gate always takes a Claude one, so a Google main's gate still runs on Claude.
+/// chat's account. A Google main's gate takes a Claude one, so the gate still runs on Claude.
 pub(super) fn route_sub(
     state: &DaemonState,
     inherited: &ChatConfig,
@@ -116,8 +116,10 @@ pub(super) fn route_sub(
     let settings = state.settings.snapshot();
     let project = routing::project_for(&settings, target);
     let base = Some(inherited.account_id.as_str()).filter(|a| !a.is_empty());
-    let base_account = base.and_then(|id| accounts.iter().find(|a| a.id == id));
-    let provider = if gate { Some("claude") } else { provider };
+    // A chat with no account named runs on the default account, so that one decides its kind.
+    let base_account = base.or(settings.default_account_id.as_deref()).and_then(|id| accounts.iter().find(|a| a.id == id));
+    // Only a Google main's gate is moved: a gate on any other account keeps what it had.
+    let provider = if gate && base_account.is_some_and(Account::is_harness) { Some("claude") } else { provider };
     // An account the caller picked by naming a provider is an explicit one: no rule moves it.
     let picked: Option<&Account> = match provider {
         Some("google") => Some(first_google(accounts).ok_or(NO_GOOGLE_ACCOUNT)?),

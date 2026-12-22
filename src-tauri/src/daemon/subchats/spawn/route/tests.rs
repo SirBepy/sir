@@ -232,6 +232,38 @@ fn a_gate_never_runs_on_google_even_from_a_google_main() {
     assert_eq!(p.account_id.as_deref(), Some("sub-1"));
 }
 
+/// A state whose default account is `default_id`, for a chat that names no account of its own.
+fn state_with_default(default_id: &str) -> Arc<DaemonState> {
+    let mut settings = Settings::default();
+    crate::settings::upsert_project_for_cwd(&mut settings, std::path::Path::new(ROOT), "2026-11-23T00:00:00Z");
+    settings.default_account_id = Some(default_id.into());
+    DaemonState::new(new_session_map(), SettingsCache::new(settings))
+}
+
+#[test]
+fn provider_claude_from_a_chat_on_an_endpoint_default_account_goes_to_a_subscription() {
+    let st = state_with_default("ep-1");
+    let mut accounts = accounts();
+    accounts.push(subscription());
+    // The chat names no account, so the default (an Endpoint one) is what it runs on.
+    let p = plan_on(&st, "pc-1", "", &with_provider(Some("claude")), None, None, &accounts).unwrap();
+    assert_eq!((p.model.as_str(), p.account_id.as_deref()), ("sonnet", Some("sub-1")));
+    let kept = plan_on(&st, "pc-2", "", &with_provider(None), None, None, &accounts).unwrap();
+    assert_eq!(kept.account_id, None, "no provider: the sub keeps the chat's own account");
+}
+
+#[test]
+fn a_gate_on_an_endpoint_main_keeps_that_account_and_only_a_google_mains_gate_moves() {
+    let st = state_with(&[]);
+    let mut accounts = accounts();
+    accounts.push(subscription());
+    let gate = SubchatArgs { gate: Some(true), ..Default::default() };
+    main_row(&st, "pc-3");
+    let cfg = ChatConfig { subchats_on: true, account_id: "ep-1".into(), ..Default::default() };
+    let p = plan(&st, "pc-3", &cfg, ROOT, Some("push it"), None, None, Some("push"), &gate, &accounts).unwrap().expect("a sub plan");
+    assert_eq!(p.account_id, None, "an Endpoint main's gate runs where it ran before, on the main chat's own account");
+}
+
 #[test]
 fn a_rule_never_moves_a_sub_onto_google() {
     let st = state_with(&[("build", rule(Some("g-1"), Some("fake-neon"), None))]);
