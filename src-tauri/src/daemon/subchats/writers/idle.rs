@@ -127,12 +127,16 @@ pub(crate) async fn sweep(state: &Arc<DaemonState>, now: DateTime<Utc>) {
         // A holder that ran has a transcript; one that cannot be read keeps the slot, since
         // its edits cannot be seen. A holder that never ran has none and nothing to lose.
         let dirty = match crate::context_status::resolve_transcript(&state.registry, &holder) {
-            Some(t) => tokio::task::spawn_blocking(move || super::super::git::own_uncommitted(&t, &cwd)).await.unwrap_or_default(),
+            // A git read that panicked is not a clean tree: the holder keeps the slot.
+            Some(t) => match tokio::task::spawn_blocking(move || super::super::git::own_uncommitted(&t, &cwd)).await {
+                Ok(files) => files,
+                Err(_) => continue,
+            },
             None if held::is_held(&holder) => Vec::new(),
             None => continue,
         };
         // The awaits above gave the holder time to start working: let go only if it is still idle.
-        if !is_idle(state, &holder) {
+        if !is_idle(state, &holder) || crate::daemon::lifecycle::has_open_prompt(state, &holder).await {
             marks().remove(&holder);
             continue;
         }

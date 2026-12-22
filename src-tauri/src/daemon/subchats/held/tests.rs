@@ -142,7 +142,7 @@
     /// A verdict that says the job failed or was stopped is not partly done even with a done list.
     #[test]
     fn a_failed_or_stopped_finish_is_never_partly_done() {
-        for verdict in ["Failed, blocked by auth", "Stopped, blocked on a merge conflict", "Crashed after 2 steps, one blocked"] {
+        for verdict in ["Failed, blocked by auth", "Stopped, blocked on a merge conflict", "Crashed after 2 steps, one blocked", "3 of 4 done, tests fail, one blocked", "2 errors, one blocked", "Cancelled, one blocked"] {
             assert!(is_blocked_finish(&partly(verdict, &["step 1"], "Some text.", None)), "{verdict}");
         }
     }

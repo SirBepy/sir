@@ -106,7 +106,7 @@ pub fn end_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<String
     if lost_hold::never_started(state, &inst, &has) {
         return drop_by_main_chat(state, sub_id);
     }
-    if inst.busy && state.sessions.contains_key(sub_id) {
+    if (inst.busy && state.sessions.contains_key(sub_id)) || inst.local_task_running {
         return Err(format!(
             "{} is in the middle of a turn, so it is not ended from here: let the turn finish (it may then finish by itself), or ask Joe to end it from its card.",
             name_of(state, sub_id)
