@@ -305,6 +305,25 @@ body {
 .jd-bubbody.is-stuck i { color: var(--color-danger); }
 .jd-bubbody.is-note { background: none; border-color: var(--color-border); color: var(--color-text-muted); padding: 6px 10px; font-size: 12.5px; }
 .jd-bubbody.is-note i { color: var(--st-done); }
+/* Round 4 (Joe's tips on A3): one badge per project icon in one corner, always the number of chats running, red when any of
+   them asks and yellow otherwise; a finished project has no badge and no extra mark; the panel header counts asking, working
+   and queued chats; the mode popup is three equal cards. */
+.jd-pbtn .jd-dot.is-run { background: var(--st-working); }
+.jd-pbtn.is-idle .jd-mark { opacity: 0.55; }
+.jd-pcounts { display: inline-flex; align-items: center; gap: 14px; margin-left: auto; font-size: 12px; font-weight: 500; color: var(--color-text-muted); }
+.jd-pcounts span { display: inline-flex; align-items: center; gap: 5px; }
+.jd-pcounts .is-ask { color: var(--st-question); }
+.jd-pcounts .is-work { color: var(--st-working); }
+.jd-modal { width: 720px; margin: 8px auto 0; padding: 14px 16px 16px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45); }
+.jd-modal-h { display: flex; align-items: center; gap: 10px; min-height: 30px; font-weight: 600; font-size: 13.5px; }
+.jd-modal-h kbd { margin-left: auto; padding: 2px 7px; border: 1px solid var(--color-border); border-radius: 5px; background: var(--color-surface-alt); color: var(--color-text-muted); font: 500 11px/1.4 inherit; }
+.jd-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 10px; }
+.jd-mode { display: flex; flex-direction: column; gap: 6px; min-height: 104px; padding: 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-alt); }
+.jd-mode i { font-size: 22px; color: var(--color-text-muted); }
+.jd-mode b { font-size: 14px; font-weight: 600; }
+.jd-mode span { color: var(--color-text-muted); font-size: 12px; line-height: 1.35; }
+.jd-mode.is-on { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface-alt)); }
+.jd-mode.is-on i { color: var(--color-primary); }
 /* C: inbox */
 .jd-inbox { max-width: 760px; margin: 0 auto; width: 100%; }
 .jd-inbox .fd-item + .fd-item { margin-top: 0; }
