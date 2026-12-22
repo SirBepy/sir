@@ -56,6 +56,11 @@ impl Transcript {
         self.append("user", json!({"role": "user", "content": text}), &uuid::Uuid::new_v4().to_string());
     }
 
+    /// A typed message that carries images: the content blocks as the daemon sent them.
+    pub fn user_blocks(&mut self, content: &Value) {
+        self.append("user", json!({"role": "user", "content": content}), &uuid::Uuid::new_v4().to_string());
+    }
+
     /// A user line that is not typed text: a `tool_result` message, the value
     /// already sent on stdout.
     pub fn user_message(&mut self, message: &Value, uuid: &str) {

@@ -15,7 +15,7 @@ use tokio::process::Command;
 use super::args::ShimArgs;
 use super::out_stream::Out;
 use super::session_map::{self, SessionRecord};
-use super::{error_text, quota_event, run, user_line_text, ShimEnv, CUT_OFF_NOTE, FRESH_START_NOTE, HARNESS_NOTE};
+use super::{error_text, quota_event, run, user_line, user_line_images, user_line_text, ShimEnv, CUT_OFF_NOTE, FRESH_START_NOTE, HARNESS_NOTE};
 use crate::chat::history_page::read_page;
 use crate::chat::parser::ParserContext;
 use crate::harness::acp::{AcpError, AcpErrorKind, Timeouts};
@@ -656,6 +656,66 @@ fn a_user_line_gives_its_text_and_other_lines_give_none() {
     assert_eq!(user_line_text(&plain).as_deref(), Some("hi"));
     assert_eq!(user_line_text(&blocks).as_deref(), Some("ab"));
     assert_eq!(user_line_text(&json!({"type": "control_request", "request": {"subtype": "interrupt"}})), None);
+}
+
+// ---- images (S2c) ---------------------------------------------------------------
+
+fn image_line(text: &str, data: &str) -> String {
+    json!({"type": "user", "message": {"role": "user", "content": [
+        {"type": "text", "text": text},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
+    ]}})
+    .to_string()
+}
+
+#[test]
+fn only_base64_image_blocks_with_data_are_taken_from_a_user_line() {
+    let line = json!({"type": "user", "message": {"content": [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAA"}},
+        {"type": "image", "source": {"type": "url", "url": "file:///etc/passwd"}},
+        {"type": "image", "source": {"type": "base64", "media_type": "text/plain", "data": "BBB"}},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": ""}},
+        {"type": "text", "text": "look"}
+    ]}});
+    let images = user_line_images(&line);
+    assert_eq!(images.len(), 1, "{images:?}");
+    assert_eq!((images[0].data.as_str(), images[0].mime.as_str()), ("AAA", "image/png"));
+    assert_eq!(user_line(&line).unwrap().text, "look");
+    assert!(user_line_images(&json!({"type": "user", "message": {"content": "plain"}})).is_empty());
+}
+
+/// An image in a user line reaches agy as an ACP image block after the text block, and the
+/// transcript keeps the picture so the history shows it.
+#[tokio::test]
+async fn an_image_in_a_user_line_becomes_an_acp_image_block() {
+    let rig = Rig::new();
+    let mut steps = new_steps(&rig.cwd_str());
+    steps.push(json!({"expect": "session/prompt", "expect_params": {"sessionId": "agy-1", "prompt": [
+        {"type": "text", "text": "what is this"},
+        {"type": "image", "data": "QUJD", "mimeType": "image/png"}
+    ]}, "ops": [chunk("a letter")], "reply": end_turn()}));
+    let (code, lines) = rig.run(new_args(), json!(steps), &[&image_line("what is this", "QUJD")]).await;
+    assert_eq!(code, 0, "{lines:?}");
+    assert_eq!(results(&lines)[0]["result"], "a letter", "{lines:?}");
+    let transcript = std::fs::read_to_string(rig.transcript_path("sess-1")).unwrap();
+    assert!(transcript.contains("QUJD"), "the transcript keeps the image: {transcript}");
+}
+
+/// A line that arrives during a turn waits for it (agy queues, S1-0 and G0b-rest row 4) and
+/// keeps its image.
+#[tokio::test]
+async fn a_mid_turn_line_with_an_image_is_queued_whole() {
+    let rig = Rig::new();
+    let mut steps = new_steps(&rig.cwd_str());
+    steps.push(prompt_step("one", vec![chunk("first")], end_turn()));
+    steps.push(json!({"expect": "session/prompt", "expect_params": {"sessionId": "agy-1", "prompt": [
+        {"type": "text", "text": "two"},
+        {"type": "image", "data": "WFla", "mimeType": "image/png"}
+    ]}, "ops": [chunk("second")], "reply": end_turn()}));
+    let (code, lines) = rig.run(new_args(), json!(steps), &[&user("one"), &image_line("two", "WFla")]).await;
+    assert_eq!(code, 0, "{lines:?}");
+    let r: Vec<_> = results(&lines).iter().map(|l| l["result"].clone()).collect();
+    assert_eq!(r, vec![json!("first"), json!("second")], "{lines:?}");
 }
 
 #[test]

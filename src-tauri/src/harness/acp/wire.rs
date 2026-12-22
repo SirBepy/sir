@@ -217,6 +217,11 @@ pub struct McpServer {
     pub env: Vec<EnvVar>,
 }
 
+/// An ACP image content block. agy advertises `promptCapabilities.image`.
+pub fn image_block(data: &str, mime_type: &str) -> Value {
+    serde_json::json!({"type": "image", "data": data, "mimeType": mime_type})
+}
+
 // ---- session/update ---------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq)]

@@ -42,7 +42,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::chat::billing::{agent_command, guard_before_spawn, harness_child_env};
 
 use super::acp::client::system_prompt_meta;
-use super::acp::wire::{ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, ToolStatus, Update, Usage};
+use super::acp::wire::{image_block, ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, ToolStatus, Update, Usage};
 use super::acp::{AcpClient, AcpError, AcpErrorKind, Timeouts};
 use super::rules::{Rules, RunCtx};
 use args::ShimArgs;
@@ -269,6 +269,47 @@ pub fn user_line_text(line: &Value) -> Option<String> {
     }
 }
 
+/// One image of a user line, as the CLI's stream-json carries it (`source.type` base64).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UserImage {
+    pub data: String,
+    pub mime: String,
+}
+
+/// A user line: its text and its pasted images. `content` is the line's own content value,
+/// kept for the transcript so the history shows the pictures.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UserPrompt {
+    pub text: String,
+    pub images: Vec<UserImage>,
+    pub content: Value,
+}
+
+/// The images of a user line: base64 `image` blocks only. A block that names a file or URL
+/// instead of carrying data is not sent: the shim never reads a path a message names.
+pub fn user_line_images(line: &Value) -> Vec<UserImage> {
+    let Some(Value::Array(blocks)) = line.pointer("/message/content") else { return Vec::new() };
+    blocks
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("image"))
+        .filter_map(|b| {
+            let src = b.get("source")?;
+            if src.get("type").and_then(Value::as_str) != Some("base64") {
+                return None;
+            }
+            let data = src.get("data")?.as_str().filter(|d| !d.is_empty())?;
+            let mime = src.get("media_type").and_then(Value::as_str).filter(|m| m.starts_with("image/"))?;
+            Some(UserImage { data: data.to_string(), mime: mime.to_string() })
+        })
+        .collect()
+}
+
+/// The whole user line, or `None` when it is not one.
+pub fn user_line(line: &Value) -> Option<UserPrompt> {
+    let text = user_line_text(line)?;
+    Some(UserPrompt { text, images: user_line_images(line), content: line.pointer("/message/content")?.clone() })
+}
+
 fn tokens_of(usage: &Option<Usage>) -> TurnTokens {
     let u = usage.clone().unwrap_or_default();
     TurnTokens {
@@ -391,7 +432,7 @@ struct Shim {
     /// What the permission relay tells the log (agy's reject option has no room for a reason).
     notes: UnboundedReceiver<String>,
     /// User lines that arrived during a turn, sent as the next turns.
-    queued: VecDeque<String>,
+    queued: VecDeque<UserPrompt>,
     /// The daemon's hook routes (S2a).
     hooks: HookBridge,
     /// The riders of a turn whose prompt failed: the retry carries them again, since some
@@ -513,7 +554,7 @@ pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, input: R
     let code = loop {
         // A line that came in during the last turn goes first, and stdin closing
         // during a turn ends the chat only once that turn has its result.
-        let text = match shim.queued.pop_front() {
+        let next: UserPrompt = match shim.queued.pop_front() {
             Some(t) => t,
             None => {
                 let Some(v) = lines.next().await else {
@@ -528,11 +569,11 @@ pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, input: R
                     continue;
                 }
                 // Every other line type is not ours.
-                let Some(text) = user_line_text(&v) else { continue };
-                text
+                let Some(prompt) = user_line(&v) else { continue };
+                prompt
             }
         };
-        if !shim.turn(&text, &mut lines).await {
+        if !shim.turn(&next, &mut lines).await {
             break 1;
         }
     };
@@ -679,9 +720,14 @@ impl Shim {
     }
 
     /// One turn. False when the agent is gone and the shim must exit.
-    async fn turn<R: AsyncBufRead + Unpin>(&mut self, user_text: &str, lines: &mut Lines<R>) -> bool {
+    async fn turn<R: AsyncBufRead + Unpin>(&mut self, user: &UserPrompt, lines: &mut Lines<R>) -> bool {
+        let user_text = user.text.as_str();
         let started = Instant::now();
-        self.transcript.user(user_text);
+        if user.images.is_empty() {
+            self.transcript.user(user_text);
+        } else {
+            self.transcript.user_blocks(&user.content);
+        }
         self.record.turn_open = true;
         self.save_record();
         self.out.line(&out_stream::message_start());
@@ -708,7 +754,9 @@ impl Shim {
         };
         let model = self.args.model.clone().unwrap_or_default();
         let mut cancelled = false;
-        let mut reply = self.run_prompt(&prompt, &mut st, &model, lines, &mut cancelled).await;
+        let mut blocks = vec![serde_json::json!({"type": "text", "text": prompt})];
+        blocks.extend(user.images.iter().map(|i| image_block(&i.data, &i.mime)));
+        let mut reply = self.run_prompt(blocks, &mut st, &model, lines, &mut cancelled).await;
         // What an earlier round of this turn used: a Stop block makes a second prompt.
         let mut earlier = TurnTokens::default();
         let mut followed_up = false;
@@ -730,7 +778,7 @@ impl Shim {
                     Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model }
                         .emit_segment(&mut st, earlier);
                     self.out.line(&out_stream::message_start());
-                    reply = self.run_prompt(&follow_up, &mut st, &model, lines, &mut cancelled).await;
+                    reply = self.run_prompt(vec![serde_json::json!({"type": "text", "text": follow_up})], &mut st, &model, lines, &mut cancelled).await;
                     // The CLI's loop guard: the Stop after a block is told so, and the daemon
                     // never blocks it, so its answer is not read.
                     if reply.is_ok() && !cancelled && st.mode_drift.is_none() {
@@ -804,14 +852,14 @@ impl Shim {
     /// watched for an interrupt, and the turn's message is closed.
     async fn run_prompt<R: AsyncBufRead + Unpin>(
         &mut self,
-        prompt: &str,
+        prompt: Vec<Value>,
         st: &mut TurnState,
         model: &str,
         lines: &mut Lines<R>,
         cancelled: &mut bool,
     ) -> Result<PromptResult, AcpError> {
         let mut sink = Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model };
-        let fut = self.client.prompt(&self.agy_session_id, prompt);
+        let fut = self.client.prompt_blocks(&self.agy_session_id, prompt);
         tokio::pin!(fut);
         let mut killed = false;
         let reply = loop {
@@ -850,7 +898,9 @@ impl Shim {
                                 *cancelled = true;
                                 self.client.cancel(&self.agy_session_id);
                             }
-                        } else if let Some(t) = user_line_text(&v) {
+                        } else if let Some(t) = user_line(&v) {
+                            // agy 1.6.1 queues a second prompt as the next turn; it never steers
+                            // (G0b-rest row 4), so a mid-turn line waits its turn here too.
                             self.queued.push_back(t);
                         }
                     }

@@ -240,9 +240,14 @@ impl AcpClient {
     /// Call `cancel` only while the prompt is running: one sent before
     /// `prompt` registers starts no clock.
     pub async fn prompt(&self, session_id: &str, text: &str) -> Result<PromptResult, AcpError> {
+        self.prompt_blocks(session_id, vec![json!({"type": "text", "text": text})]).await
+    }
+
+    /// `prompt` with the ACP content blocks given (text and image blocks, S2c).
+    pub async fn prompt_blocks(&self, session_id: &str, blocks: Vec<Value>) -> Result<PromptResult, AcpError> {
         let mut cancel_rx = self.inner.cancel_tx.subscribe();
         cancel_rx.borrow_and_update();
-        let params = json!({"sessionId": session_id, "prompt": [{"type": "text", "text": text}]});
+        let params = json!({"sessionId": session_id, "prompt": blocks});
         let (id, mut rx) = self.inner.register("session/prompt", params)?;
         let reply = loop {
             tokio::select! {
