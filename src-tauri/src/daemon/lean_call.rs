@@ -34,9 +34,15 @@ pub struct LeanCall<'a> {
     pub timeout: Duration,
 }
 
-/// The model's whole reply text for `input` under `system`.
+/// The model's whole reply text for `input` under `system`, on the default account.
 pub async fn run(call: &LeanCall<'_>, system: &str, input: &str) -> Result<String, LeanError> {
-    match tokio::time::timeout(call.timeout, spawn_and_read(call, system, input)).await {
+    let account = crate::accounts::resolve_default_account().map_err(|e| LeanError::Unavailable(format!("no account for {}: {e}", call.purpose)))?;
+    run_on(&account, call, system, input).await
+}
+
+/// [`run`] on a named account: a reviewer bound to a Claude account runs on that one, not the default.
+pub async fn run_on(account: &crate::accounts::Account, call: &LeanCall<'_>, system: &str, input: &str) -> Result<String, LeanError> {
+    match tokio::time::timeout(call.timeout, spawn_and_read(account, call, system, input)).await {
         Ok(r) => r,
         Err(_) => Err(LeanError::Failed(format!("the model took longer than {}s", call.timeout.as_secs()))),
     }
@@ -50,13 +56,12 @@ fn write_if_changed(path: &Path, content: &str) -> std::io::Result<()> {
     std::fs::write(path, content)
 }
 
-async fn spawn_and_read(call: &LeanCall<'_>, system: &str, input: &str) -> Result<String, LeanError> {
+async fn spawn_and_read(account: &crate::accounts::Account, call: &LeanCall<'_>, system: &str, input: &str) -> Result<String, LeanError> {
     use LeanError::{Failed, Unavailable};
-    let account = crate::accounts::resolve_default_account().map_err(|e| Unavailable(format!("no account for {}: {e}", call.purpose)))?;
     // Subscription accounts only, like every non-chat spawn (CLAUDE.md: the chat hub is subscription-only).
-    crate::accounts::refuse_non_subscription(&account, call.purpose).map_err(Unavailable)?;
-    crate::accounts::drift::check(&account).map_err(|e| Unavailable(e.to_string()))?;
-    crate::accounts::credentials::check_now(&account).map_err(|e| Unavailable(e.to_string()))?;
+    crate::accounts::refuse_non_subscription(account, call.purpose).map_err(Unavailable)?;
+    crate::accounts::drift::check(account).map_err(|e| Unavailable(e.to_string()))?;
+    crate::accounts::credentials::check_now(account).map_err(|e| Unavailable(e.to_string()))?;
     let spawn_env = crate::accounts::env::SpawnEnv::for_account(&account.config_dir);
     let effective_env = spawn_env.effective_env(std::env::vars());
     check_metered_billing(&|k| effective_env.get(k).cloned()).map_err(|e| Unavailable(e.to_string()))?;

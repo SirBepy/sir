@@ -27,6 +27,14 @@ pub const PERSONAL_GROUP: &str = "personal";
 /// resolves like today.
 pub const CHAT_KINDS: [&str; 2] = ["main_chat", "new_chat"];
 
+/// The daemon-run reviewer of a sub that has no subagent tool of its own (a Google chat):
+/// a Who-does-what kind apart from the thirteen above, because it is not a chat or a sub's
+/// job but a one-shot the daemon starts at a finish. Its rule may name a Google account,
+/// which no other kind's rule may yet; with no rule it runs on the reviewed sub's own account.
+/// Not in `src/shared/routing-kinds.ts` until the G8 row exists (a rule for it is stored like
+/// any other, since a kind is any string).
+pub const SUB_REVIEWER_KIND: &str = "sub_reviewer";
+
 const CLAUDE_MODELS: [&str; 4] = ["haiku", "sonnet", "opus", "fable"];
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -249,7 +257,9 @@ pub fn resolve_with(
         for (src, rule) in rules {
             let Some(id) = rule.and_then(|r| blank(r.account_id.as_deref())) else { continue };
             match find(id) {
-                Some(a) if a.kind != AccountKind::ApiCredit && a.kind != AccountKind::Harness => {
+                // Only the reviewer's rule may name a Google account: it runs read-only, once,
+                // and never becomes a chat's default or a fleet account.
+                Some(a) if a.kind != AccountKind::ApiCredit && (a.kind != AccountKind::Harness || kind == SUB_REVIEWER_KIND) => {
                     account_id = Some(id.to_string());
                     account_src = src;
                     break;

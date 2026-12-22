@@ -11,7 +11,7 @@ use crate::sessions::chat_config::ChatConfig;
 use crate::settings::identity::project_key;
 use crate::types::Instance;
 use cap::reserve;
-pub(in crate::daemon::subchats) use route::google_default_launch;
+pub(in crate::daemon::subchats) use route::{google_default_launch, route_reviewer, ReviewerRoute};
 pub use cap::{mark_as_sub, running_subs, started_subs, HoldPlan, SubPlan, MAX_RUNNING};
 
 /// A sub with no model named opens here. Joe 2026-11-17 (pc-1772): an omitted effort

@@ -204,6 +204,21 @@ fn a_rule_naming_a_harness_account_falls_through() {
     assert_eq!(r.account_id, None);
 }
 
+/// The reviewer of a Google sub may itself run on a Google account (it has no Claude to hand the
+/// review to), so the `sub_reviewer` rule is the one place a rule may name one. Every other kind
+/// still falls through, and an API-credit account is refused for it too.
+#[test]
+fn only_the_sub_reviewer_rule_may_name_a_harness_account() {
+    let mut accts = accounts();
+    accts.push(account("g1", AccountKind::Harness, &[]));
+    let s = settings(&[("personal", &[(SUB_REVIEWER_KIND, rule(Some("g1"), None, None)), ("build", rule(Some("g1"), None, None))])]);
+    let r = resolve(&s, None, &accts, SUB_REVIEWER_KIND, Some("max-1"), Explicit::default());
+    assert_eq!((r.account_id.as_deref(), r.sources.account), (Some("g1"), Source::GroupRule));
+    assert_eq!(resolve(&s, None, &accts, "build", Some("max-1"), Explicit::default()).account_id, None);
+    let s = settings(&[("personal", &[(SUB_REVIEWER_KIND, rule(Some("credit"), None, None))])]);
+    assert_eq!(resolve(&s, None, &accts, SUB_REVIEWER_KIND, Some("max-1"), Explicit::default()).account_id, None);
+}
+
 /// `provider: "google"` names the account itself, so it is an explicit pick: no rule, range or
 /// fallback moves it, and the rule that would have set the model for another account does not
 /// reach it. The same account never comes from a rule or a default.

@@ -174,5 +174,50 @@ pub(super) fn route_sub(
     Ok(Routed { model, effort, account_id: r.account_id, applied })
 }
 
+/// Where the daemon-run reviewer of a sub runs (`routing::SUB_REVIEWER_KIND`).
+pub struct ReviewerRoute {
+    pub account: Account,
+    pub model: String,
+    pub effort: String,
+}
+
+/// The account, model and effort that review a sub's diff: the `sub_reviewer` rule when one is
+/// set, else the sub's own account (`base_account_id`, or the default account when a chat names
+/// none). Only a Claude subscription or a Google account may review: an API-credit or endpoint
+/// account never does, whatever a rule says. A reviewer is read-only, so a Claude tier is the
+/// read-only one (`resolve_tier` with `writes` false); a rule's tier that no sub may run falls
+/// back to the tier default.
+pub(in crate::daemon::subchats) fn route_reviewer(
+    state: &DaemonState,
+    sub_cwd: &std::path::Path,
+    base_account_id: Option<&str>,
+    accounts: &[Account],
+) -> Result<ReviewerRoute, String> {
+    let settings = state.settings.snapshot();
+    let project = routing::project_for(&settings, sub_cwd);
+    let base = base_account_id.filter(|a| !a.is_empty()).or(settings.default_account_id.as_deref());
+    let probe = routing::limits::prober(state, settings.poll_interval_secs);
+    let r = routing::resolve_with(&settings, project, accounts, routing::SUB_REVIEWER_KIND, base, Explicit::default(), &probe);
+    let account = r
+        .account_id
+        .as_deref()
+        .or(base)
+        .and_then(|id| accounts.iter().find(|a| a.id == id))
+        .ok_or("no account to run the reviewer on: the sub has none and no default account is set")?;
+    if account.is_harness() {
+        let (model, effort, _) = harness_launch(account, r.model.as_deref(), r.effort.as_deref(), r.sources.model, false)?;
+        return Ok(ReviewerRoute { account: account.clone(), model, effort });
+    }
+    if account.kind != AccountKind::Subscription {
+        return Err(format!(
+            "Account {} cannot run a reviewer: a reviewer runs on a Claude subscription account or a Google account. Bind the reviewer to one of those.",
+            account.label
+        ));
+    }
+    let (model, effort) =
+        resolve_tier(r.model.as_deref(), r.effort.as_deref(), false).or_else(|_| resolve_tier(None, None, false))?;
+    Ok(ReviewerRoute { account: account.clone(), model, effort })
+}
+
 #[cfg(test)]
 mod tests;
