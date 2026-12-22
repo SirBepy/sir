@@ -58,6 +58,38 @@ pub(crate) struct Candidate {
     /// the list, so the matcher itself never reads this.
     #[allow(dead_code)]
     pub who: String,
+    /// The topic id the asker gave an open card (`normalize_topic`); always `None` for a
+    /// settled answer, whose log entry keeps no topic.
+    pub topic: Option<String>,
+}
+
+/// Longest topic id a call may carry.
+const MAX_TOPIC_LEN: usize = 64;
+
+/// The one spelling of a topic id: trimmed, lowercase, `a-z 0-9 . _ : -`, 1 to 64 chars.
+/// A topic is only ever compared for equality against cards in the asker's own window, but it
+/// is stored on a card and written to `ask-dedupe.jsonl`, so nothing free-form goes in.
+pub(crate) fn normalize_topic(raw: &str) -> Result<String, String> {
+    let t = raw.trim().to_ascii_lowercase();
+    let ok = !t.is_empty()
+        && t.len() <= MAX_TOPIC_LEN
+        && t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | ':' | '-'));
+    if ok {
+        Ok(t)
+    } else {
+        Err(format!(
+            "`topic` is a short id for the decision this question settles (for example \"footer-height\" or \"pc-1968.scope\"): \
+1 to {MAX_TOPIC_LEN} characters of letters, digits, `.`, `_`, `:` and `-`."
+        ))
+    }
+}
+
+/// The open card that already carries `topic`, newest first of equals. Two askers that name the
+/// same decision are one question however each words it, so no anchor or word overlap is needed.
+/// The caller passes only candidates of the asker's own window and never the asker's own cards.
+pub(crate) fn find_topic(topic: &str, candidates: &[Candidate]) -> Option<Hit> {
+    let c = candidates.iter().rev().find(|c| c.answer.is_none() && c.topic.as_deref() == Some(topic))?;
+    Some(Hit { id: c.id.clone(), answer: None, shared_anchors: vec![format!("topic:{topic}")], score: 1.0 })
 }
 
 /// A matched candidate and why it matched.
@@ -213,7 +245,44 @@ mod tests {
     use super::*;
 
     fn cand(id: &str, q: &str) -> Candidate {
-        Candidate { id: id.into(), question: q.into(), answer: Some("yes".into()), who: "sub-a".into() }
+        Candidate { id: id.into(), question: q.into(), answer: Some("yes".into()), who: "sub-a".into(), topic: None }
+    }
+
+    fn open_card(id: &str, q: &str, topic: Option<&str>) -> Candidate {
+        Candidate { id: id.into(), question: q.into(), answer: None, who: "sub-a".into(), topic: topic.map(Into::into) }
+    }
+
+    /// pc-2004: the same decision id is one question, in any wording and with no shared anchor.
+    #[test]
+    fn two_open_cards_with_the_same_topic_match_without_any_shared_words() {
+        let old = open_card("card-1", "Should the footer be sticky?", Some("footer-height"));
+        let hit = find_topic("footer-height", &[old]).expect("same topic");
+        assert_eq!(hit.id, "card-1");
+        assert_eq!(hit.answer, None);
+        assert_eq!(hit.shared_anchors, vec!["topic:footer-height".to_string()]);
+        // The text matcher alone would never pair these two.
+        assert!(find_repeat("Pick a number for the bottom bar pixels", &[open_card("card-1", "Should the footer be sticky?", None)]).is_none());
+    }
+
+    #[test]
+    fn a_different_or_missing_topic_and_a_settled_answer_never_match_by_topic() {
+        let other = open_card("card-1", "q", Some("footer-height"));
+        assert!(find_topic("header-height", &[other]).is_none());
+        assert!(find_topic("footer-height", &[open_card("card-2", "q", None)]).is_none());
+        let mut settled = cand("D1", "q");
+        settled.topic = Some("footer-height".into());
+        assert!(find_topic("footer-height", &[settled]).is_none(), "a settled entry is matched by text only");
+        assert!(find_topic("footer-height", &[]).is_none());
+    }
+
+    #[test]
+    fn a_topic_id_is_one_short_lowercase_spelling_and_anything_else_is_refused() {
+        assert_eq!(normalize_topic("  Footer-Height "), Ok("footer-height".to_string()));
+        assert_eq!(normalize_topic("pc-1968.scope:v2_a"), Ok("pc-1968.scope:v2_a".to_string()));
+        for bad in ["", "   ", "has space", "slash/yes", "line\nbreak", "emoji\u{1F600}", &"x".repeat(65)] {
+            assert!(normalize_topic(bad).unwrap_err().contains("`topic` is a short id"), "{bad:?}");
+        }
+        assert!(normalize_topic(&"x".repeat(64)).is_ok());
     }
 
     #[test]
@@ -279,13 +348,13 @@ mod tests {
 
     impl Candidate {
         fn clone_for_test(&self) -> Candidate {
-            Candidate { id: self.id.clone(), question: self.question.clone(), answer: self.answer.clone(), who: self.who.clone() }
+            Candidate { id: self.id.clone(), question: self.question.clone(), answer: self.answer.clone(), who: self.who.clone(), topic: self.topic.clone() }
         }
     }
 
     #[test]
     fn shared_url_is_an_anchor_and_open_card_has_no_answer() {
-        let old = Candidate { id: "card-1".into(), question: "Is https://example.com/docs/api the right place to link for the biller guide?".into(), answer: None, who: "s".into() };
+        let old = Candidate { id: "card-1".into(), question: "Is https://example.com/docs/api the right place to link for the biller guide?".into(), answer: None, who: "s".into(), topic: None };
         let hit = find_repeat("Should the biller guide link to the right place, https://example.com/docs/api?", &[old]).expect("repeat");
         assert_eq!(hit.answer, None);
         assert_eq!(hit.shared_anchors, vec!["url:https://example.com/docs/api".to_string()]);

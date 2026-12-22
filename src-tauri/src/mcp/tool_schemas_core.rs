@@ -52,6 +52,7 @@ pub fn core_schemas() -> Vec<Value> {
                     "reviewer_tool_use_id": {"type": "string"},
                     "kind": {"type": "string", "enum": QUESTION_KINDS},
                     "differs_from": {"type": "array", "items": {"type": "string"}},
+                    "topic": {"type": "string", "description": "Short id of the one decision this question settles, for example footer-height: lowercase letters, digits and . _ : -, at most 64. A sibling sub asking the same topic while your card is open is refused and woken when you are answered."},
                     "replaces": {"type": "string"},
                     "clarify_reply": {"type": "string"},
                     "questions": {

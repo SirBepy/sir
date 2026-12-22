@@ -11,7 +11,7 @@
 
 mod activity;
 mod api_broker;
-mod ask_dedupe;
+pub(crate) mod ask_dedupe;
 mod ask_dedupe_gate;
 pub(crate) mod ask_dedupe_wake;
 mod api_broker_card;
@@ -280,6 +280,10 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
             post(provenance::on_provenance).layer(axum::extract::DefaultBodyLimit::max(provenance::BODY_LIMIT_BYTES)),
         )
         .route("/hooks/brain/card", post(brain_card::on_brain_card))
+        .route(
+            "/hooks/provenance/typed",
+            post(provenance::on_typed).layer(axum::extract::DefaultBodyLimit::max(provenance::TYPED_BODY_LIMIT_BYTES)),
+        )
         .route("/hooks/brain/verify", post(brain_verify::on_brain_verify))
         .route("/hooks/brain/verify-op", post(brain_verify::on_brain_verify_op))
         .route("/hooks/publish-gate", post(publish_gate::on_publish_gate))

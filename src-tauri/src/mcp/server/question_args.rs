@@ -36,6 +36,20 @@ Nothing was shown to the user - call ask_user_question again."
         .collect()
 }
 
+/// The call's `topic`: the id of the decision this question settles (pc-2004). `Ok(None)` when
+/// absent. A malformed one is refused with the spelling named, because a quietly dropped topic
+/// would leave the asker believing a sibling asking the same decision is stopped. The daemon checks
+/// it again (`ask_dedupe::normalize_topic`), so this only gives the model the error early.
+pub fn normalize_topic(args: &Value) -> Result<Option<String>, String> {
+    match args.get("topic") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => crate::daemon::hooks_server::ask_dedupe::normalize_topic(s)
+            .map(Some)
+            .map_err(|e| format!("{e} Nothing was shown to the user - call ask_user_question again.")),
+        Some(_) => Err("`topic` must be a string id. Nothing was shown to the user - call ask_user_question again.".to_string()),
+    }
+}
+
 /// The reword of an open card (`replaces`, with the asker's words to Joe in `clarify_reply`):
 /// `Ok(None)` for an ordinary call. A `clarify_reply` with no `replaces` is refused, because a
 /// quietly dropped reply would leave the asker believing Joe read its explanation.

@@ -135,6 +135,11 @@ fn prompt_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 Ok(ids) => body["differs_from"] = json!(ids),
                 Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
             }
+            match question_args::normalize_topic(&ctx.args) {
+                Ok(None) => {}
+                Ok(Some(topic)) => body["topic"] = json!(topic),
+                Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
+            }
             match question_args::normalize_clarify(&ctx.args) {
                 Ok(None) => {}
                 Ok(Some((replaces, reply))) => {

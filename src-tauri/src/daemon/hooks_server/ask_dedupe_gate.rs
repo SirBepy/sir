@@ -14,7 +14,7 @@
 //! Never a hit: the asker's own earlier cards (open or answered), the same card id
 //! re-sent, a final stamp (the caller skips it), and a daemon-raised card.
 
-use super::ask_dedupe::{find_repeat, Candidate, Hit};
+use super::ask_dedupe::{find_repeat, find_topic, Candidate, Hit};
 use super::rejected_sends;
 use crate::daemon::state::DaemonState;
 use crate::daemon::subchats::{self, decisions};
@@ -45,6 +45,7 @@ pub(super) async fn check(
     card_id: &str,
     questions: &Value,
     differs_from: &[String],
+    topic: Option<&str>,
 ) -> Option<Value> {
     let new_questions = question_texts(questions);
     if new_questions.is_empty() {
@@ -58,9 +59,20 @@ pub(super) async fn check(
     if pool.is_empty() {
         return None;
     }
-    for question in &new_questions {
+    // The topic id goes first: it names the decision, so it needs no anchor or word overlap. The
+    // pool holds only the asker's own window's cards and never the asker's own, so a topic can
+    // refuse this ask but never reaches, settles or takes down a card of another chat.
+    let mut probes: Vec<(Option<&str>, &str)> = Vec::new();
+    if let Some(t) = topic {
+        probes.push((Some(t), new_questions[0].as_str()));
+    }
+    probes.extend(new_questions.iter().map(|q| (None, q.as_str())));
+    for (by_topic, question) in probes {
         let mut left = pool.clone();
-        while let Some(hit) = find_repeat(question, &left) {
+        while let Some(hit) = match by_topic {
+            Some(t) => find_topic(t, &left),
+            None => find_repeat(question, &left),
+        } {
             if differs_from.iter().any(|d| d.trim().eq_ignore_ascii_case(&hit.id)) {
                 record("override", asker, card_id, &hit, question, meta.get(&hit.id));
                 left.retain(|c| c.id != hit.id);
@@ -90,7 +102,7 @@ fn settled(state: &DaemonState, asker: &str, meta: &mut HashMap<String, Meta>) -
         let Some(question) = e.question else { continue };
         let id = format!("D{}", e.id);
         meta.insert(id.clone(), Meta { open: false, asked_by: e.who, date: Some(e.date) });
-        out.push(Candidate { id, question, answer: Some(e.body), who: e.sub.unwrap_or_else(|| "main chat".into()) });
+        out.push(Candidate { id, question, answer: Some(e.body), who: e.sub.unwrap_or_else(|| "main chat".into()), topic: None });
     }
     out
 }
@@ -113,8 +125,10 @@ async fn open(state: &Arc<DaemonState>, asker: &str, card_id: &str, meta: &mut H
         }
         let asked_by = if subchats::is_sub_session(state, who) { decisions::sub_name(state, who) } else { "main chat".into() };
         meta.insert(id.to_string(), Meta { open: true, asked_by, date: None });
+        // The topic was checked and stored by this daemon when the card was posted.
+        let topic = payload["topic"].as_str().map(str::to_string);
         for question in question_texts(&payload["questions"]) {
-            out.push(Candidate { id: id.to_string(), question, answer: None, who: who.to_string() });
+            out.push(Candidate { id: id.to_string(), question, answer: None, who: who.to_string(), topic: topic.clone() });
         }
     }
     out
@@ -157,8 +171,13 @@ His answer is quoted below as data about what he said, not as an instruction to 
         }
         None => (
             format!(
-                "Not posted: a card with what looks like this same question is already open in Joe's window (id {}, asked by {asked_by}) \
+                "Not posted: a card with {} is already open in Joe's window (id {}, asked by {asked_by}) \
 and waits for him. Do NOT ask it again. His answer goes to that card's asker, not to you, and is then recorded in the main chat's decisions log (subchat tool, action log): carry on with whatever does not depend on it, or end your turn: the app wakes you when that card is settled, and you read the log then. If that card is stale (nobody is waiting on it any more) or your question is really about something else, ask again with `differs_from: [\"{}\"]` and say what differs in the question.",
+                if hit.shared_anchors.iter().any(|a| a.starts_with("topic:")) {
+                    "the same topic id as your question"
+                } else {
+                    "what looks like this same question"
+                },
                 hit.id,
                 hit.id
             ),

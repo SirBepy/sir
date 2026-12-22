@@ -78,6 +78,11 @@ pub(super) struct QuestRequestBody {
     /// repeat of; see `ask_dedupe_gate`.
     #[serde(default)]
     differs_from: Vec<String>,
+    /// The id of the decision this question settles, as the asker spelled it. A second asker that
+    /// names the same id while the card is open is refused like a text repeat (`ask_dedupe_gate`).
+    /// It only ever compares equal against cards of the asker's own window.
+    #[serde(default)]
+    topic: Option<String>,
     /// The open card of this asker that this call rewords: the new card takes its place
     /// and its thread (`methods::clarify_question`).
     #[serde(default)]
@@ -256,12 +261,24 @@ pub(super) async fn on_question_request(
         }
         tiny_question::stamp(&mut payload);
     }
+    // Checked again here, not only by the MCP front: this route takes any body, and a topic is stored on the card.
+    let topic = match body.topic.as_deref().map(super::ask_dedupe::normalize_topic).transpose() {
+        Ok(t) => t,
+        Err(note) => {
+            return (StatusCode::OK, Json(json!({ "acknowledged": false, "note": format!("{note} Nothing was shown to the user.") })))
+        }
+    };
     // A final stamp is a sub ending its job, never a repeat of anyone's question.
     if let Some(sid) = body.session_id.as_deref().filter(|_| !body.final_stamp) {
         if let Some(refusal) =
-            super::ask_dedupe_gate::check(&ctx.state, sid, &body.id, &body.questions, &body.differs_from).await
+            super::ask_dedupe_gate::check(&ctx.state, sid, &body.id, &body.questions, &body.differs_from, topic.as_deref()).await
         {
             return (StatusCode::OK, Json(refusal));
+        }
+        // Stored only after the check let the ask through, and never on a stamp: the card then
+        // carries the daemon's spelling for the next asker's check to read.
+        if let Some(t) = &topic {
+            payload["topic"] = json!(t);
         }
     }
     if body.final_stamp {

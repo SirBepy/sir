@@ -183,6 +183,40 @@ hook must:
   prompt's own, 0 when the prompt matched nothing) and reset its mark to 0, or it would skip every new delivery up to the
   old number.
 
+## 4b. `/hooks/provenance/typed`: did the person type this quote in this chat?
+
+Written 2026-12-22 (todo pc-1997, daemon half). The brain's `grounding.typed_proof` can ask the daemon instead of
+trusting its own signed store of typed words, which any process of the same user that reads the brain's key can write.
+
+`POST /hooks/provenance/typed?session_id=<tracking id>` with body `{"quote": "<the words>"}` and nothing else (the body is
+`deny_unknown_fields`: a body that names a chat, or carries any other field, is refused whole). Take the loopback host and
+daemon port from `CC_PROVENANCE_URL` as in section 5 and keep its `session_id` query exactly as the daemon wrote it. **The
+chat is the URL's alone**; it is the daemon's own context for that chat, never a body field.
+
+A well-formed request is answered with status 200: `{"typed": bool, "source": "typed" | "passed" | "card" | "none", "seq": n, "daemon": "conductor"}`.
+
+- `typed: true` only when the quote, after CRLF and edge whitespace are forgiven, is a contiguous stretch of the typed part
+  of a ledger entry of that chat whose source is `typed` (the person's own message, or a held one delivered mid-turn) or
+  `passed` (the words a main chat passed on to a sub, which the daemon read from the main chat's own entry). `seq` is that
+  entry's.
+- A quote under 4 characters proves nothing and reads `none`.
+- Words that only a card answer holds read `typed: false, source: "card"`: a click is the card contract's business (section
+  2), not typing, and the option text in it is a chat's own.
+- A relay (Jarvis, a peer), a brief, a replay, a schedule, a `continue` or any daemon text never counts, even when it quotes
+  the person.
+- The ledger is in memory and keeps the last 50 writes per chat. A restart, an older message or a chat the daemon does not
+  know reads `typed: false, source: "none"`. **Treat `false` as "not proven", never as "proven not typed"**, and a daemon
+  that does not answer as not proven too: the brain fails closed.
+- A card answer the main chat forwards to a sub (`subchat send`) is the same click there: it reads `card`, never `passed`.
+- A body with an unknown field, malformed JSON or more than 64 KiB is refused with a non-200 status: treat any non-200 as
+  not proven.
+- Read only: nothing is marked, drained or consumed, however often anyone asks. A model that curls its own
+  `CC_PROVENANCE_URL` can only ask about its own chat and cannot make words typed that were not; it can ask about any
+  fragment (4 chars or more) of what the person did type, so the brain keeps the whole quote, not a piece of it.
+
+Brain side (separate repo, not built here): `grounding.typed_proof` asks this route and falls back to "not proven", and the
+brain repo's RULES-NOTES.md limit (1) is removed once it does.
+
 ## 5. The stamp address is pinned by the daemon
 
 A project's `.claude/settings.local.json` `env` block overrides a spawn-environment variable for hook processes (checked

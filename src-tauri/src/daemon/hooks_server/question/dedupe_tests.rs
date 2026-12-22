@@ -304,3 +304,73 @@ async fn a_final_stamp_is_never_checked_for_a_repeat() {
     assert!(v.get("duplicate_of").is_none(), "{v}");
     assert!(dedupe_lines(&rig).is_empty());
 }
+
+fn with_topic(mut b: QuestRequestBody, topic: &str) -> QuestRequestBody {
+    b.topic = Some(topic.to_string());
+    b
+}
+
+/// pc-2004: two subs that name the same decision are one question however each words it.
+#[tokio::test(start_paused = true)]
+async fn a_second_ask_with_the_same_topic_is_refused_whatever_its_words() {
+    let rig = rig();
+    let first = ask(&rig, with_topic(body("card-a", "sub-a", "Should the footer be sticky?"), "Footer-Height")).await;
+    assert_eq!(first["acknowledged"], true, "{first}");
+    let stored = rig.state.list_prompts().await;
+    assert_eq!(stored[0]["payload"]["topic"], "footer-height", "the daemon stores its own spelling");
+
+    let v = ask(&rig, with_topic(body("card-b", "sub-b", "Pick a number for the bottom bar pixels?"), "footer-height")).await;
+
+    assert_eq!(v["acknowledged"], false, "{v}");
+    assert_eq!(v["duplicate_of"]["id"], "card-a", "{v}");
+    assert_eq!(v["duplicate_of"]["state"], "open");
+    assert!(v["note"].as_str().unwrap().contains("the same topic id"), "{v}");
+    assert_eq!(rig.state.list_prompts().await.len(), 1, "the twin was not posted");
+    let lines = dedupe_lines(&rig);
+    assert_eq!(lines[0]["shared_anchors"], json!(["topic:footer-height"]));
+    assert_eq!(super::super::ask_dedupe_wake::waiting_on("card-a"), vec!["sub-b".to_string()], "woken when card-a settles");
+    // The same words with no topic still ask: only the id names the decision here.
+    let plain = ask(&rig, body("card-c", "sub-b", "Pick a number for the bottom bar pixels?")).await;
+    assert_eq!(plain["acknowledged"], true, "{plain}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn differs_from_overrides_a_topic_hit_and_an_own_card_is_never_one() {
+    let rig = rig();
+    ask(&rig, with_topic(body("card-a", "sub-a", "Should the footer be sticky?"), "footer-height")).await;
+    let mut b = with_topic(body("card-b", "sub-b", "Which colour for the footer?"), "footer-height");
+    b.differs_from = vec!["card-a".to_string()];
+    assert_eq!(ask(&rig, b).await["acknowledged"], true);
+    assert_eq!(dedupe_lines(&rig)[0]["outcome"], "override");
+    // The asker's own earlier card with the topic is never a repeat of itself.
+    ask(&rig, with_topic(body("card-a2", "sub-a", "How tall is the header?"), "header-height")).await;
+    let own = ask(&rig, with_topic(body("card-a3", "sub-a", "And its padding?"), "header-height")).await;
+    assert_eq!(own["acknowledged"], true, "{own}");
+}
+
+/// The trust rule of pc-2004: a topic id is a key only inside the asker's own window. A sub of another
+/// main chat that names the same id neither is refused by, nor reaches, this chat's card.
+#[tokio::test(start_paused = true)]
+async fn a_topic_never_reaches_a_card_in_another_main_chats_window() {
+    let rig = rig();
+    ask(&rig, with_topic(body("card-o", "sub-o", "Should the footer be sticky?"), "footer-height")).await;
+
+    let v = ask(&rig, with_topic(body("card-b", "sub-b", "Should the footer be sticky?"), "footer-height")).await;
+
+    assert_eq!(v["acknowledged"], true, "{v}");
+    let ids: Vec<String> = rig.state.list_prompts().await.iter().map(|p| p["id"].as_str().unwrap().to_string()).collect();
+    assert!(ids.contains(&"card-o".to_string()) && ids.contains(&"card-b".to_string()), "both cards stay open: {ids:?}");
+    assert!(super::super::ask_dedupe_wake::waiting_on("card-o").is_empty(), "the other chat's card gained no waiter");
+    assert!(dedupe_lines(&rig).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_malformed_topic_posts_nothing() {
+    let rig = rig();
+    for bad in ["has space", "", &"x".repeat(65)] {
+        let v = ask(&rig, with_topic(body("card-a", "sub-a", "Should the footer be sticky?"), bad)).await;
+        assert_eq!(v["acknowledged"], false, "{bad:?}: {v}");
+        assert!(v["note"].as_str().unwrap().contains("`topic` is a short id"), "{v}");
+    }
+    assert!(rig.state.list_prompts().await.is_empty());
+}

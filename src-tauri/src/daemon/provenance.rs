@@ -139,6 +139,9 @@ struct Chat {
     /// when his window syncs it back and sends it ([`disown`]). Kept as long as the chat
     /// lives: a held item can wait for hours, and a timer would hand it to Joe.
     not_joes: VecDeque<String>,
+    /// The typed part of `passed` entries whose words reached the main chat as a card answer, not typing
+    /// ([`typed_proof`] reads them as `card`). Capped like the ledger.
+    card_passed: VecDeque<String>,
     /// Prompts a rate-limit resume rescheduled ([`note_replay`]).
     replays: VecDeque<(String, Instant)>,
     seq: u64,
@@ -319,7 +322,7 @@ fn withdraw(chat: &str, id: u64) {
         // An id nothing was ever written to (a send to an unknown chat announced first and was refused) would otherwise
         // stay in the book for the life of the daemon: no `forget` comes for a chat that never existed. A chat that
         // wrote keeps its entry, because its `seq` must not restart under a caller's `after_seq`.
-        if ch.seq == 0 && ch.announced.is_empty() && ch.not_joes.is_empty() && ch.replays.is_empty() {
+        if ch.seq == 0 && ch.announced.is_empty() && ch.not_joes.is_empty() && ch.replays.is_empty() && ch.card_passed.is_empty() {
             b.chats.remove(chat);
         }
     }
@@ -374,9 +377,15 @@ pub(crate) fn announce_source(chat: &str, written: &str, source: Source) {
 /// `keep()` once the text is delivered or held.
 pub(crate) fn announce_passed(main: &str, sub: &str, written: &str, joes: &str) -> Announcement {
     let mut b = book();
-    let typed = joes_words_of(b.chats.get(main), joes);
+    let (typed, by_card) = joes_words_of(b.chats.get(main), joes);
     let ch = b.chats.entry(sub.to_string()).or_default();
     let typed = without_not_joes(ch, &typed);
+    if by_card && !typed.is_empty() {
+        if ch.card_passed.len() >= LEDGER_MAX {
+            ch.card_passed.pop_front();
+        }
+        ch.card_passed.push_back(typed.clone());
+    }
     // No typed part still announces the pass: it is then a `passed` entry with nothing in it.
     let mut a = Announced::new(written, Source::Passed, typed);
     a.scoped = true;
@@ -384,21 +393,22 @@ pub(crate) fn announce_passed(main: &str, sub: &str, written: &str, joes: &str) 
 }
 
 /// What of `text`, a message that reached `main`, Joe typed: its entry's typed part
-/// (or, for text delivered into a running turn, the delivered pieces that make it up).
-fn joes_words_of(main: Option<&Chat>, text: &str) -> String {
-    let Some(ch) = main else { return String::new() };
+/// (or, for text delivered into a running turn, the delivered pieces that make it up), and whether
+/// that entry was a card answer rather than typing.
+fn joes_words_of(main: Option<&Chat>, text: &str) -> (String, bool) {
+    let Some(ch) = main else { return (String::new(), false) };
     if let Some(e) = ch.ledger.iter().rev().find(|e| !e.delivered && e.clean == text && e.source.is_joes()) {
-        return e.typed.clone();
+        return (e.typed.clone(), e.source == Source::Card);
     }
     // Held messages delivered mid-turn read as Joe's latest message joined by blank lines.
     let delivered: Vec<&Entry> = ch.ledger.iter().rev().filter(|e| e.delivered).collect();
     for n in 1..=delivered.len().min(8) {
         let joined = delivered[..n].iter().rev().map(|e| e.typed.as_str()).collect::<Vec<_>>().join("\n\n");
         if joined == text {
-            return joined;
+            return (joined, false);
         }
     }
-    String::new()
+    (String::new(), false)
 }
 
 /// The rate-limit resume rescheduled `prompt`, the exact text of `chat`'s refused turn
@@ -564,6 +574,53 @@ pub(crate) fn joes_words(chat: &str) -> Vec<String> {
     let b = book();
     let Some(ch) = b.chats.get(chat) else { return Vec::new() };
     ch.ledger.iter().filter(|e| e.source.is_joes() && !e.typed.trim().is_empty()).map(|e| e.typed.clone()).collect()
+}
+
+/// A quote shorter than this proves nothing: a one-letter quote sits inside any message.
+pub(crate) const MIN_QUOTE_CHARS: usize = 4;
+
+/// What the ledger says about a quote.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TypedProof {
+    pub typed: bool,
+    /// The source of the entry that holds the quote: `typed` or `passed` when `typed`, `card` when
+    /// the words are only in a card answer (a click, not typing), `none` when no entry has them.
+    pub source: &'static str,
+    /// The matching entry's `seq`, 0 for none.
+    pub seq: u64,
+}
+
+/// Did Joe type `quote` in `chat`? True only when the quote is a stretch of the typed part of a
+/// `typed` or `passed` entry still in the ledger (a plain message, a held message delivered mid-turn,
+/// or Joe's words a main chat passed to a sub). Everything is read from the ledger's own entries, which
+/// only the daemon's entry points write: nothing the caller sends but the quote itself is used. A card
+/// answer, a relay, a brief, a replay or the daemon's own text never makes it true. The ledger is
+/// in memory and keeps the last 50 writes, so a restarted daemon or an older message reads `false`:
+/// the closed side for the caller. Read only, like [`lookup`].
+pub(crate) fn typed_proof(chat: &str, quote: &str) -> TypedProof {
+    let none = TypedProof { typed: false, source: "none", seq: 0 };
+    let wanted = norm(quote);
+    if wanted.chars().count() < MIN_QUOTE_CHARS {
+        return none;
+    }
+    let b = book();
+    let Some(ch) = b.chats.get(chat) else { return none };
+    let mut card_seq = None;
+    for e in ch.ledger.iter().rev() {
+        if !e.source.is_joes() || !norm(&e.typed).contains(&wanted) {
+            continue;
+        }
+        // A main chat can forward a card click to a sub; the sub's `passed` entry holds the same words.
+        if e.source == Source::Card || (e.source == Source::Passed && ch.card_passed.contains(&e.typed)) {
+            card_seq.get_or_insert(e.seq);
+        } else {
+            return TypedProof { typed: true, source: e.source.as_str(), seq: e.seq };
+        }
+    }
+    match card_seq {
+        Some(seq) => TypedProof { typed: false, source: Source::Card.as_str(), seq },
+        None => none,
+    }
 }
 
 /// The chat ended.

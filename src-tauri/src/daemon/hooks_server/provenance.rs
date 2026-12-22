@@ -47,6 +47,32 @@ pub(super) async fn on_provenance(
     (StatusCode::OK, Json(json!({ "source": v.source, "typed": v.typed, "seq": v.seq, "delivered": delivered })))
 }
 
+/// A quote is a sentence or two; this stops a pasted log from being scanned against every entry.
+pub(super) const TYPED_BODY_LIMIT_BYTES: usize = 64 * 1024;
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TypedBody {
+    /// The words the brain keeps as the person's own. Nothing else is read: a body that names a
+    /// chat (or carries any other field) is refused whole, never trimmed to its quote.
+    #[serde(default)]
+    quote: String,
+}
+
+/// `POST /hooks/provenance/typed?session_id=<tracking id>` with `{"quote": "..."}`: did the person type
+/// this quote in this chat? Answers `{"typed", "source", "seq", "daemon": "conductor"}` (200 for any
+/// well-formed request, so an answer tells the caller a Conductor daemon runs here, as `/hooks/brain/verify` does).
+/// The chat is the URL's, as for `/hooks/provenance`: the brain takes the loopback port from its
+/// `CC_PROVENANCE_URL` and keeps the `session_id` query as the daemon wrote it. Read only.
+pub(super) async fn on_typed(
+    AxState(_ctx): AxState<Arc<HookCtx>>,
+    Query(q): Query<ProvenanceQuery>,
+    ValidatedJson(body): ValidatedJson<TypedBody>,
+) -> impl IntoResponse {
+    let p = crate::daemon::provenance::typed_proof(&q.session_id, &body.quote);
+    (StatusCode::OK, Json(json!({ "typed": p.typed, "source": p.source, "seq": p.seq, "daemon": "conductor" })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,6 +131,39 @@ mod tests {
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["delivered"], json!([]), "past what the caller has taken in");
+    }
+
+    async fn ask_typed(chat: &str, quote: &str) -> serde_json::Value {
+        let resp = on_typed(
+            AxState(ctx()),
+            Query(ProvenanceQuery { session_id: chat.to_string() }),
+            ValidatedJson(TypedBody { quote: quote.to_string() }),
+        )
+        .await
+        .into_response();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// pc-1997: the chat is the URL's, whatever the body or another chat's ledger holds.
+    #[tokio::test]
+    async fn the_typed_route_answers_for_the_chat_in_the_url_only() {
+        ledger::announce("pv-typed-a", "keep the footer sticky please", "keep the footer sticky please");
+        ledger::stamp("pv-typed-a", "keep the footer sticky please", "keep the footer sticky please", false, None);
+        let own = ask_typed("pv-typed-a", "keep the footer sticky").await;
+        assert_eq!((own["typed"].clone(), own["source"].clone(), own["daemon"].clone()), (json!(true), json!("typed"), json!("conductor")));
+        for (chat, quote) in [("pv-typed-b", "keep the footer sticky"), ("", "keep the footer sticky"), ("pv-typed-a", "delete the repo now")] {
+            let v = ask_typed(chat, quote).await;
+            assert_eq!((v["typed"].clone(), v["daemon"].clone()), (json!(false), json!("conductor")), "{chat:?} {quote:?}");
+        }
+    }
+
+    /// The body names no chat: a body that tries is refused whole, so a model cannot ask about another chat's ledger.
+    #[test]
+    fn a_session_id_in_the_typed_body_is_refused_not_ignored() {
+        assert!(serde_json::from_str::<TypedBody>(r#"{"quote":"words","session_id":"pv-typed-a"}"#).is_err());
+        assert!(serde_json::from_str::<TypedBody>(r#"{"quote":"words","chat":"x"}"#).is_err());
+        assert!(serde_json::from_str::<TypedBody>(r#"{"quote":"words"}"#).is_ok());
     }
 
     /// The body's own `session_id` is ignored: the id comes from the URL.
