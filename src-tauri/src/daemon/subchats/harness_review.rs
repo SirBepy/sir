@@ -28,7 +28,7 @@ pub const MAX_RUNS: usize = 3;
 const MAX_DIFF_CHARS: usize = 60_000;
 /// The prefix of the tool_use id of every run the daemon recorded.
 const ID_PREFIX: &str = "daemon-review-";
-/// What a reviewer answers, as the first words, when it found no real problem.
+/// What a reviewer answers, and all it answers, when it found no real problem.
 pub const CLEAN_MARK: &str = "NO FINDINGS";
 
 /// What a reviewer run is asked to do and where.
