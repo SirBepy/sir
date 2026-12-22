@@ -532,7 +532,9 @@ fn the_not_enforced_list_names_every_hook_that_cannot_run_and_each_reason() {
 #[test]
 fn a_chat_opens_the_hub_and_writes_its_generated_files_into_it() {
     let m = Machine::new(true);
-    let rules = m.rules(&[]);
+    // One hook to import: a settings.json with no hooks imports nothing and leaves the hub unfrozen.
+    let guard = m.script("x-guard", "exit 0");
+    let rules = m.rules(&[("Stop", None, guard)]);
     let hub = m.hub.path();
     assert!(std::fs::read_to_string(hub.join("hooks").join("scripts").join("no-push.py")).unwrap().contains("git push is refused"));
     assert_eq!(std::fs::read_to_string(hub.join("NOT-ENFORCED.antigravity.md")).unwrap(), rules.not_enforced());
@@ -559,6 +561,9 @@ async fn a_git_push_is_refused_in_every_form_and_nothing_else_is() {
         "bash -c 'git push origin x'",
         "powershell -Command \"git push\"",
         "FOO=1 git --no-pager push",
+        "git \"push\" origin master",
+        "git --git-dir ../x/.git push",
+        "git --work-tree p --no-pager push origin",
     ];
     for command in refused {
         for tool in ["Bash", "PowerShell"] {

@@ -147,8 +147,10 @@ fn an_unreadable_hook_list_is_kept_as_bad_and_never_read_as_an_empty_list() {
     let hub = f.store().load();
     assert_eq!(hub.hooks_state, HooksState::Unreadable, "not Missing and not Present: nothing may treat it as an empty list");
     assert_eq!(std::fs::read_to_string(f.hub.path().join("hooks/hooks.json.bad")).unwrap(), "{ not json");
+    std::fs::write(&path, "{ not json, a different break").unwrap();
     let _ = f.store().load();
     assert!(f.hub.path().join("hooks/hooks.json.bad.1").is_file(), "an earlier .bad copy is never overwritten");
+    assert_eq!(std::fs::read_to_string(f.hub.path().join("hooks/hooks.json.bad")).unwrap(), "{ not json");
 }
 
 #[test]
@@ -254,8 +256,9 @@ fn a_home_relative_command_is_found_through_the_home_folder() {
     let s = settings(&[("SessionStart", None, "bash ~/.claude/hooks/x.sh", 5), ("SessionStart", None, "bash $HOME/.claude/hooks/x.sh", 5)]);
     let out = import_settings(&s, &Sources { dir: elsewhere.path(), home: f.home.path() });
     let hooks = out.change.hooks.unwrap();
-    assert_eq!(hooks[0].command, "bash {{HUB}}/hooks/scripts/x.sh");
-    assert_eq!(hooks[1].command, "bash {{HUB}}/hooks/scripts/x.sh");
+    // Written unquoted, so quoted in the hub: a space in the hub folder must not split the path.
+    assert_eq!(hooks[0].command, "bash \"{{HUB}}/hooks/scripts/x.sh\"");
+    assert_eq!(hooks[1].command, "bash \"{{HUB}}/hooks/scripts/x.sh\"");
     assert!(out.change.scripts.iter().any(|s| s.rel == "x.sh"));
 }
 
@@ -383,4 +386,75 @@ fn an_unreadable_stored_list_is_imported_again_and_the_old_bytes_stay_as_bad() {
     let hub = open_or_import(&f.store(), f.home.path(), f.cfg.path());
     assert_eq!(hub.hooks.len(), 2, "the list is rebuilt from settings.json, not read as empty");
     assert_eq!(std::fs::read_to_string(f.hub.path().join("hooks/hooks.json.bad")).unwrap(), "garbage");
+}
+
+#[test]
+fn the_same_unreadable_bytes_are_kept_once_however_many_chats_start() {
+    let f = Fixture::new();
+    std::fs::create_dir_all(f.hub.path().join("hooks")).unwrap();
+    std::fs::write(f.hub.path().join("hooks/hooks.json"), "garbage").unwrap();
+    for _ in 0..3 {
+        open_or_import(&f.store(), f.home.path(), f.cfg.path());
+    }
+    let bad = std::fs::read_dir(f.hub.path().join("hooks")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".bad")).count();
+    assert_eq!(bad, 1, "no settings.json to rebuild from, so the file stays broken, and one copy is enough");
+}
+
+#[test]
+fn a_settings_file_without_hooks_does_not_hide_the_next_one() {
+    let f = Fixture::new();
+    f.file("x-guard.py", b"");
+    std::fs::write(f.cfg.path().join("settings.json"), r#"{"model": "x"}"#).unwrap();
+    let claude = f.home.path().join(".claude");
+    std::fs::create_dir_all(claude.join("hooks")).unwrap();
+    std::fs::write(claude.join("hooks/y-guard.py"), "").unwrap();
+    let cmd = format!("python \"{}/hooks/y-guard.py\"", fwd(&claude));
+    std::fs::write(claude.join("settings.json"), settings(&[("Stop", None, &cmd, 5)]).to_string()).unwrap();
+    let hub = open_or_import(&f.store(), f.home.path(), f.cfg.path());
+    assert_eq!(hub.hooks.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["y-guard", "no-push"], "the per-account file has no hooks, so ~/.claude's are imported");
+}
+
+#[test]
+fn a_script_path_written_unquoted_is_quoted_in_the_hub_so_a_space_in_the_hub_folder_cannot_split_it() {
+    let f = Fixture::new();
+    f.file("x-guard.py", b"");
+    let d = fwd(&f.hooks());
+    let out = import_settings(&settings(&[("Stop", None, &format!("python {d}/x-guard.py --flag"), 5)]), &f.sources());
+    let hooks = out.change.hooks.unwrap();
+    assert_eq!(hooks[0].command, "{{PY}} \"{{HUB}}/hooks/scripts/x-guard.py\" --flag");
+}
+
+#[test]
+fn chats_writing_the_same_hub_file_together_never_leave_half_a_file() {
+    let f = Fixture::new();
+    let store = std::sync::Arc::new(f.store());
+    let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let (store, bytes) = (store.clone(), bytes.clone());
+            std::thread::spawn(move || {
+                for _ in 0..10 {
+                    store.save(&HubChange { scripts: vec![Script { rel: "g.py".into(), bytes: bytes.clone() }], ..HubChange::default() }).unwrap();
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    assert_eq!(std::fs::read(f.hub.path().join("hooks/scripts/g.py")).unwrap(), bytes);
+    let left: Vec<_> = std::fs::read_dir(f.hub.path().join("hooks/scripts")).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(left.len(), 1, "no temp file stays behind: {left:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_hooks_folder_is_not_followed_into_the_hub() {
+    let f = Fixture::new();
+    let secret = tempfile::tempdir().unwrap();
+    std::fs::write(secret.path().join("key"), "PRIVATE").unwrap();
+    std::os::unix::fs::symlink(secret.path().join("key"), f.hooks().join("looks-harmless.py")).unwrap();
+    let out = import_settings(&settings(&[("Stop", None, &format!("python \"{}/looks-harmless.py\"", fwd(&f.hooks())), 5)]), &f.sources());
+    assert!(!out.change.scripts.iter().any(|s| s.rel == "looks-harmless.py"));
+    assert!(out.report.skipped.iter().any(|s| s.contains("symbolic link")));
 }

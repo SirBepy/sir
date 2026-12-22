@@ -133,7 +133,10 @@ fn rewrite_command(command: &str, src: &Sources) -> (String, Vec<PathBuf>) {
             let root = expand(&c["root"], src.home);
             if is_claude_hooks_dir(&root, src) {
                 dirs.push(root);
-                format!("{{{{HUB}}}}/hooks/scripts/{}", slashes(&c["rest"]))
+                let path = format!("{{{{HUB}}}}/hooks/scripts/{}", slashes(&c["rest"]));
+                // The hub folder may hold a space: a path Joe wrote unquoted (his own had none) is quoted.
+                let start = c.get(0).map_or(0, |m| m.start());
+                if command[..start].ends_with(['"', '\'']) { path } else { format!("\"{path}\"") }
             } else {
                 c[0].to_string()
             }
@@ -182,6 +185,11 @@ fn copy_tree(root: &Path, dir: &Path, out: &mut Vec<Script>, base: &mut BTreeMap
             continue;
         }
         let Ok(kind) = item.file_type() else { continue };
+        // A link could point at a key file elsewhere, and `fs::read` follows it.
+        if kind.is_symlink() {
+            report.skipped.push(format!("{rel}: a symbolic link"));
+            continue;
+        }
         if kind.is_dir() {
             copy_tree(root, &path, out, base, total, report);
             continue;

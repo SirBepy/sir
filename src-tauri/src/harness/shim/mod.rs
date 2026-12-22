@@ -103,7 +103,8 @@ impl ShimEnv {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| crate::settings::paths::data_dir().ok().map(|d| d.join("hub")))
-            .unwrap_or_else(|| config_dir.join("hub"));
+            // Never under `config_dir`, which is Claude's own folder: the hub is app-owned.
+            .unwrap_or_else(|| std::env::temp_dir().join("conductor-hub"));
         let bin = crate::util::agy_bin::resolve().unwrap_or_else(|_| "agy".into());
         ShimEnv {
             config_dir,

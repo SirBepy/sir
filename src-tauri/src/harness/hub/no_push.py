@@ -18,17 +18,19 @@ if data.get("tool_name") not in ("Bash", "PowerShell"):
 command = (data.get("tool_input") or {}).get("command") or ""
 
 # `git`, any run of global options (`-C dir`, `-c k=v`, `--no-pager`, `-P`), then `push`.
-PUSH = re.compile(
+GIT = (
     r"(?:^|[;&|(`'\"\s])(?:\S*[\\/])?git(?:\.exe)?"
-    r"(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-\S+))*"
-    r"\s+push(?:[\s;&|)\"'`]|$)"
+    r"(?:\s+(?:-[Cc]\s+\S+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)\s+\S+|--[\w-]+(?:=\S+)?|-\S+))*"
 )
+PUSH = re.compile(GIT + r"\s+push(?:[\s;&|)\"'`]|$)")
+# `git "push"`: the quote stripping below would turn it into `git ""`.
+PUSH_QUOTED = re.compile(GIT + r"\s+[\"']push[\"']")
 # Text inside quotes is data (a commit message that says "git push"), unless the quote
 # is the body of a nested shell.
 STRIPPED = re.sub(r"\"[^\"]*\"|'[^']*'", '""', command)
 NESTED_SHELL = re.compile(r"\b(?:ba|z|da)?sh\b.*\s-c\b|powershell|pwsh|cmd(?:\.exe)?\s+/c|Invoke-Expression|\biex\b|\beval\b", re.I)
 
-if PUSH.search(STRIPPED) or (NESTED_SHELL.search(command) and PUSH.search(command)):
+if PUSH.search(STRIPPED) or PUSH_QUOTED.search(command) or (NESTED_SHELL.search(command) and PUSH.search(command)):
     sys.stderr.write(
         "git push is refused in this chat. Commit your own files through the commit script and "
         "stop there: Joe pushes.\n"

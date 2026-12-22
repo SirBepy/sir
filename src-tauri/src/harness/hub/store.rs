@@ -104,6 +104,18 @@ impl FileStore {
 
     /// `hooks.json.bad`, then `.bad.1`, ...: an earlier copy is never overwritten.
     fn keep_bad(&self, path: &Path) {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+        // The same unreadable bytes are kept once: a chat start that finds the file still broken
+        // (no settings.json to re-import from) must not add a copy every time.
+        if let (Ok(now), Ok(dir)) = (std::fs::read(path), path.parent().map_or(Err(io::ErrorKind::NotFound), |p| std::fs::read_dir(p).map_err(|e| e.kind()))) {
+            let same = dir.flatten().any(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.starts_with(&format!("{name}.bad")) && std::fs::read(e.path()).is_ok_and(|b| b == now)
+            });
+            if same {
+                return;
+            }
+        }
         let mut target = path.with_file_name(format!("{}.bad", path.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
         let mut n = 0;
         while target.exists() {
@@ -148,7 +160,14 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    // Unique per process AND per call: two chats start together on one hub, and a shared
+    // temp name would let one rename the other's half-written file into place (an empty
+    // guard script exits 0, which allows the call). The full file name is kept, so `x.py`
+    // and `x.sh` never share a temp file either.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let tmp = path.with_file_name(format!(".{name}.{}.{seq}.tmp", std::process::id()));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
