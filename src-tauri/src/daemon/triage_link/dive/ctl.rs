@@ -243,7 +243,15 @@ impl DiveCtl {
     pub fn filter_reply(&self, route: &Route, content_type: &str, body: &[u8]) -> Option<Value> {
         let text = std::str::from_utf8(body).ok()?;
         let mut rpc: Value = if content_type.contains("text/event-stream") {
-            serde_json::from_str(text.lines().find_map(|l| l.strip_prefix("data:"))?.trim()).ok()?
+            // A progress notification (`method`, no `id`) may come before the answer; the
+            // answer is the frame that carries a `result` or an `error`.
+            let frames: Vec<Value> = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("data:"))
+                .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
+                .collect();
+            let answer = frames.iter().position(|f| f.get("result").is_some() || f.get("error").is_some()).unwrap_or(0);
+            frames.into_iter().nth(answer)?
         } else {
             serde_json::from_str(text).ok()?
         };

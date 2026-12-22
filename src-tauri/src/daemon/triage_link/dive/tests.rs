@@ -564,6 +564,17 @@ async fn a_brief_that_cannot_be_claimed_is_left_alone() {
 }
 
 #[test]
+fn a_progress_frame_before_the_answer_does_not_hide_the_draft_id() {
+    let ctl = DiveCtl::new("b", "c", "http://localhost:1/mcp", None, 3);
+    let route = Route::Forward { filter_list: false, observe_draft: true };
+    let sse = "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1}}\n\n\
+               data: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"structuredContent\":{\"draftId\":\"draft-9\"}}}\n\n";
+    let got = ctl.filter_reply(&route, "text/event-stream", sse.as_bytes()).unwrap();
+    assert_eq!(got["id"], 7);
+    assert_eq!(ctl.outcome().draft_id.as_deref(), Some("draft-9"));
+}
+
+#[test]
 fn unknown_dive_ids_are_not_served() {
     assert!(lookup("nope").is_none());
     let ctl = DiveCtl::new("b", "c", "http://localhost:1/mcp", None, 3);

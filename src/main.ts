@@ -134,6 +134,7 @@ registerView("settings-usage-meter", lazyView(() => import("./views/settings/sub
 registerView("settings-voice", lazyView(() => import("./views/settings/subviews/voice/voice"), "renderVoiceView"));
 registerView("settings-browser", lazyView(() => import("./views/settings/subviews/browser/browser"), "renderBrowserView"));
 registerView("settings-power", lazyView(() => import("./views/settings/subviews/power/power"), "renderPowerView"));
+registerView("settings-triage", lazyView(() => import("./views/settings/subviews/triage/triage"), "renderTriageView"));
 registerView("settings-shortcuts", lazyView(() => import("./views/settings/subviews/shortcuts/shortcuts"), "renderShortcutsView"));
 registerView("settings-data", lazyView(() => import("./views/settings/subviews/data/data"), "renderDataView"));
 registerView("settings-permissions", lazyView(() => import("./views/settings/subviews/permissions/permissions"), "renderPermissionsView"));

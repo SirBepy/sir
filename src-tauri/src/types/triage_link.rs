@@ -104,6 +104,19 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_object_from_before_the_dive_fields_reads_with_dives_off_and_default_caps() {
+        // The shape settings.json held before dives existed: no dives_enabled, no per-dive caps.
+        let old = r#"{"enabled":true,"kill_switch":false,"rodge_url":"http://localhost:5190/mcp","max_dives_per_hour":3,"max_dives_per_day":7}"#;
+        let s: TriageLinkSettings = serde_json::from_str(old).unwrap();
+        assert!(s.enabled && !s.dives_enabled && !s.dives_active());
+        assert_eq!((s.max_dives_per_hour, s.max_dives_per_day), (3, 7));
+        assert_eq!((s.max_dive_calls, s.max_dive_secs), (DEFAULT_MAX_DIVE_CALLS, DEFAULT_MAX_DIVE_SECS));
+        // And inside the whole Settings object, which must not fail to load for it.
+        let all: crate::types::Settings = serde_json::from_str(&format!(r#"{{"triage_link":{old}}}"#)).unwrap();
+        assert_eq!(all.triage_link, s);
+    }
+
+    #[test]
     fn dives_are_off_by_default_need_the_link_on_and_have_hard_ceilings() {
         let s = TriageLinkSettings { enabled: true, ..Default::default() };
         assert!(s.active() && !s.dives_active());

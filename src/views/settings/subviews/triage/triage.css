@@ -1,0 +1,8 @@
+/* Settings > Mail deep dives. Rows, sections and toggles come from the kit; only the number box width and the hint are page-specific. */
+.view-settings-triage .tl-num { width: 96px; }
+
+.view-settings-triage .tl-hint {
+  font-size: var(--fs-body);
+  color: var(--sb-muted);
+  margin: 0 0 12px;
+}

@@ -37,6 +37,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { route: "settings-project-groups", title: "Project groups", icon: "stack-simple", dir: "project-groups", desktopOnly: true, keywords: ["repos", "multi-repo", "defaults", "inherit", "home repo", "zirtue"] },
   { route: "settings-remote-access", title: "Remote access", icon: "device-mobile", dir: "remote-access", keywords: ["phone", "pairing", "machines"] },
   { route: "settings-power", title: "Power & startup", icon: "power", dir: "power", keywords: ["sleep", "shutdown", "login"] },
+  { route: "settings-triage", title: "Mail deep dives", icon: "envelope-open", dir: "triage", keywords: ["rodge", "urgent", "mail", "draft"] },
   { route: "settings-shortcuts", title: "Shortcuts", icon: "keyboard", dir: "shortcuts", desktopOnly: true, keywords: ["keybindings", "hotkeys"] },
   { route: "settings-data", title: "Data & storage", icon: "database", dir: "data", desktopOnly: true, keywords: ["retention", "history"] },
   { route: "settings-about", title: "About & updates", icon: "info", dir: "about", keywords: ["version", "update"] },

@@ -57,6 +57,7 @@ function template() {
         <div class="kit-section">
           <div class="kit-section-title">System</div>
           ${navRow("Power & startup", "ph-power", () => nav("settings-power"))}
+          ${navRow("Mail deep dives", "ph-envelope-open", () => nav("settings-triage"))}
           ${desktop ? navRow("Shortcuts", "ph-keyboard", () => nav("settings-shortcuts")) : ""}
           ${desktop ? navRow("Data & storage", "ph-database", () => nav("settings-data")) : ""}
           ${navRow("About & updates", "ph-info", () => nav("settings-about"))}
