@@ -205,3 +205,4 @@ test.describe("view-harness / AUQ preview frame keeps what already worked (phone
 });
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
+// Reviewed 2026-12-22 (a question can carry the `current` domain and badge, pc-2016): nothing this spec asserts changed, and it passes.

@@ -34,6 +34,9 @@ export interface QuestionRenderState {
 }
 
 export function domainVar(domain?: QuestionDomain): string {
+  // The kit's theme files carry no `current` token (vendor submodule), so it
+  // takes the app's warning colour, the same one the badge uses.
+  if (domain === "current") return "var(--color-warning)";
   return domain ? `var(--color-domain-${domain})` : "var(--color-primary)";
 }
 

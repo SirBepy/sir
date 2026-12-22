@@ -325,3 +325,4 @@ test.describe("view-harness / AUQ finding slide on the phone page", () => {
 // Reviewed when the Draft and Note tabs began showing only on an open card (docs/design/feed-draft-one-card-tabs/): the contract asserted here still holds.
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
 // Reviewed 2026-12-21 (Feed kind icons: a card's mark carries a rich tip, a finish that only lists work left is a History note, Stop showing cards like this in the card menu): the contract this spec asserts still holds, run green.
+// Reviewed 2026-12-22 (a question can carry the `current` domain and badge, pc-2016): nothing this spec asserts changed, and it passes.

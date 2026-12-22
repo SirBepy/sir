@@ -39,6 +39,11 @@
   background: color-mix(in srgb, var(--color-success) 13%, transparent);
   border-color: color-mix(in srgb, var(--color-success) 32%, transparent);
 }
+.prompt-badge--current {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-warning) 34%, transparent);
+}
 .prompt-badge--short {
   color: var(--color-info);
   background: color-mix(in srgb, var(--color-info) 15%, transparent);

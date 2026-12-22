@@ -28,6 +28,7 @@ pub mod waiting_target;
 
 /// `ask_user_question` enum validation, sibling of `waiting_target` for the
 /// same reason.
+pub mod preview_images;
 mod preview_kind;
 pub mod question_args;
 mod reply_shape;

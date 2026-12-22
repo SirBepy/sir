@@ -24,6 +24,18 @@ describe("extractQuestions chip fields", () => {
     expect(out[0].options[1].badges).toBeUndefined();
   });
 
+  it("keeps the current-implementation domain and badge", () => {
+    const out = extractQuestions({
+      questions: [{
+        question: "Keep this?",
+        domain: "current",
+        options: [{ label: "A", badges: ["current"] }, { label: "B" }],
+      }],
+    });
+    expect(out[0].domain).toBe("current");
+    expect(out[0].options[0].badges).toEqual(["current"]);
+  });
+
   it("drops values outside the whitelists instead of forwarding them", () => {
     const out = extractQuestions({
       questions: [{

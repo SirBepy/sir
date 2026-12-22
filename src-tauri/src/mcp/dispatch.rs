@@ -507,6 +507,9 @@ fn user_facing_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 Some(t) if !t.is_empty() => t.to_string(),
                 _ => crate::chat::parser::preview_title_from_slug(&slug),
             };
+            if let Some(why) = ctx.args["html"].as_str().and_then(super::server::preview_images::refusal) {
+                return Some(tool_error_result(ctx.id, &why));
+            }
             let body = json!({
                 "title": title,
                 "slug": slug,
@@ -767,6 +770,25 @@ mod tests {
 
     fn echo_body_post(_rt: &tokio::runtime::Runtime, _url: &str, body: Value) -> Result<Value, String> {
         Ok(json!({"ok": true, "text": body.to_string()}))
+    }
+
+    fn panicking_post(_rt: &tokio::runtime::Runtime, _url: &str, _body: Value) -> Result<Value, String> {
+        panic!("a refused preview must never reach the daemon");
+    }
+
+    /// pc-2017: a page whose local picture cannot draw is refused at the tool, naming the path.
+    #[test]
+    fn show_preview_refuses_a_missing_local_picture_and_still_relays_a_good_page() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let id = json!(1);
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone.png").display().to_string().replace('\\', "/");
+        let args = json!({"slug": "p", "html": format!("<img src=\"file:///{gone}\">")});
+        let resp = dispatch_tool_with(&rt, &id, TOOL_SHOW_PREVIEW, &args, "s1", 1, panicking_post);
+        let text = resp.to_string();
+        assert!(text.contains("gone.png") && text.contains("does not exist"), "{text}");
+        let ok = dispatch_tool_with(&rt, &id, TOOL_SHOW_PREVIEW, &json!({"slug": "p", "html": "<p>hi</p>"}), "s1", 1, echo_body_post);
+        assert!(ok.to_string().contains("preview shown in chat") && ok["result"]["isError"] == json!(false), "{ok}");
     }
 
     /// `temporary` reaches the daemon route, and an omitted flag is sent as an

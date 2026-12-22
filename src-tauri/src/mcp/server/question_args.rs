@@ -192,7 +192,10 @@ fn check_preview(value: Option<&Value>, label: &str, rule: &PreviewRule) -> Opti
 put those words in {} as markdown and send no preview (a ux question only about wording also leaves `domain` out)",
             rule.words_go_in
         ),
-        Some(Value::String(_)) => return None,
+        Some(Value::String(s)) => match super::preview_images::refusal(s) {
+            Some(broken) => broken,
+            None => return None,
+        },
         Some(_) => "preview must be a string of HTML".to_string(),
     };
     Some(format!("{label}: {problem}"))
@@ -477,6 +480,38 @@ mod tests {
             "options": [{"label": "Tabs", "badges": ["recommended", "long_term"]}]
         }]);
         assert_eq!(normalize(&q).unwrap(), q);
+    }
+
+    #[test]
+    fn the_current_implementation_domain_and_badge_pass_and_need_no_preview() {
+        let q = json!([{
+            "question": "Keep tabs?",
+            "domain": "Current",
+            "options": [{"label": "Tabs", "badges": ["current", "recommended"]}, {"label": "Spaces"}]
+        }]);
+        let out = normalize(&q).unwrap();
+        assert_eq!(out[0]["domain"], "current");
+        assert_eq!(out[0]["options"][0]["badges"], json!(["current", "recommended"]));
+    }
+
+    #[test]
+    fn a_preview_whose_local_picture_is_missing_is_refused_naming_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone.png").display().to_string().replace('\\', "/");
+        let q = json!([{
+            "question": "Is this right?",
+            "domain": "arch",
+            "preview": format!("<img src=\"file:///{gone}\">"),
+            "options": [{"label": "Yes"}]
+        }]);
+        let err = normalize(&q).unwrap_err();
+        assert!(err.contains("question 1: preview picture(s) would show as broken") && err.contains("gone.png"), "{err}");
+        let optq = json!([{
+            "question": "Which?",
+            "domain": "ux",
+            "options": [{"label": "A", "preview": format!("<img src=\"file:///{gone}\">")}]
+        }]);
+        assert!(normalize(&optq).unwrap_err().contains("gone.png"));
     }
 
     #[test]
@@ -807,9 +842,14 @@ mod tests {
 
     #[test]
     fn code_and_generics_in_text_are_not_html_and_a_preview_may_hold_an_img() {
+        // A picture the preview names must exist: the push is refused otherwise (pc-2017).
+        let dir = tempfile::tempdir().unwrap();
+        let shot = dir.path().join("shot.png");
+        std::fs::write(&shot, [0x89, b'P', b'N', b'G']).unwrap();
+        let shot = shot.display().to_string().replace('\\', "/");
         let fine = json!([{
             "question": "Does `<img src=\"a.png\">` render in a `Vec<String>` field, or <T> in prose?\n\n```html\n<div>x</div>\n```\n\nShip it?",
-            "preview": "<img src=\"file:///C:/a/shot.png\">",
+            "preview": format!("<img src=\"file:///{shot}\">"),
             "options": [{"label": "Yes", "description": "Use a < b and c > d"}]
         }]);
         assert_eq!(normalize(&fine).unwrap(), fine);

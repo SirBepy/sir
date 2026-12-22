@@ -41,6 +41,7 @@ export const BADGE_META = {
   recommended: { cls: "rec", icon: "ph-fill ph-star", label: "Recommended" },
   long_term: { cls: "long", icon: "ph-fill ph-tree", label: "Long-term best" },
   short_term: { cls: "short", icon: "ph-fill ph-lightning", label: "Short-term best" },
+  current: { cls: "current", icon: "ph-fill ph-check-circle", label: "Current implementation" },
 } satisfies Record<string, { cls: string; icon: string; label: string }>;
 
 export type OptionBadge = keyof typeof BADGE_META;
@@ -66,6 +67,7 @@ export const DOMAIN_META = {
   tooling: { icon: "ph-fill ph-wrench", label: "Tooling" },
   infra: { icon: "ph-fill ph-stack", label: "Infrastructure" },
   billing: { icon: "ph-fill ph-currency-circle-dollar", label: "Billing" },
+  current: { icon: "ph-fill ph-check-circle", label: "Current implementation" },
 } satisfies Record<string, { icon: string; label: string }>;
 
 export type QuestionDomain = keyof typeof DOMAIN_META;

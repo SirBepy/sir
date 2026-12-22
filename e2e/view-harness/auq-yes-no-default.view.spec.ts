@@ -93,3 +93,4 @@ test.describe("phone 360px", () => {
   });
 });
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
+// Reviewed 2026-12-22 (a question can carry the `current` domain and badge, pc-2016): nothing this spec asserts changed, and it passes.
