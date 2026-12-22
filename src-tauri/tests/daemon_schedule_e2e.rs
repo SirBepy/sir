@@ -242,7 +242,7 @@ async fn scheduled_message_fires_via_tick_loop() {
     }
     eprintln!("final scheduled item status: {final_status:?}");
 
-    let _ = client.end_session(&session_id).await;
+    let _ = client.end_session(&session_id, None).await;
     drop(client);
     tokio::time::sleep(Duration::from_millis(500)).await;
 
@@ -334,7 +334,7 @@ async fn fire_now_spawns_scheduled_new_chat() {
     let final_status = scheduled_items::get_at(&store, &item_id).map(|i| i.status);
     eprintln!("final scheduled item status: {final_status:?}");
 
-    let _ = client.end_session(&new_session_id).await;
+    let _ = client.end_session(&new_session_id, None).await;
     drop(client);
     tokio::time::sleep(Duration::from_millis(500)).await;
 
@@ -511,7 +511,7 @@ async fn schedule_mcp_tool_add_inject_cancel_live() {
     let (cancel_events, cancel_text) = drain_capturing_text(&mut rx, Duration::from_secs(120)).await;
     eprintln!("---- CANCEL TURN REPLY (events_seen={cancel_events}) ----\n{cancel_text}\n----------------------------------------");
 
-    let _ = client.end_session(&session_id).await;
+    let _ = client.end_session(&session_id, None).await;
     drop(client);
     tokio::time::sleep(Duration::from_millis(500)).await;
 
