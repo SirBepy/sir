@@ -1,0 +1,70 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Jarvis dashboard, layout B: project tiles</title>
+<link rel="stylesheet" href="../phone-dashboard/mockup-phone-dashboard-phosphor.css">
+<link rel="stylesheet" href="../../../src/styles/base.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/chat-dashboard.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/feed-card.css">
+<link rel="stylesheet" href="../../../src/views/sessions/chat-dashboard/features-card.css">
+<link rel="stylesheet" href="layout.css">
+</head><body>
+<div class="jd-win">
+  <div class="jd-top">
+    <span class="jd-name"><i class="ph ph-moon-stars"></i>Jarvis</span>
+    <span class="jd-sel"><b>Mode</b> At the desk <i class="ph ph-caret-down"></i></span>
+    <span class="jd-sel"><b>View</b> Everything <i class="ph ph-caret-down"></i></span>
+    <span class="jd-sp"></span>
+    <span class="jd-listen">Push to talk: Ctrl+Space</span>
+  </div>
+  <div class="jd-body">
+    <div class="jd-tiles">
+
+      <section class="jd-tile" aria-label="Sir">
+        <div class="jd-tile-h"><span class="jd-rank" style="width:auto">1</span>Sir<span class="jd-ask">1</span></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" data-tone="primary" data-kind="question" data-topic-kind="question">
+          <div class="fd-top"><span class="fd-kind" data-tone="primary"><i class="ph ph-seal-question"></i></span><span class="fd-verdict">Release B gate</span><span class="fd-meta"><time class="fd-at">2m</time></span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">8 vitest tests are red. Fix first or ship?</div></div></div>
+        </div></div>
+        <div class="jd-meta"><span>3 running &middot; 6 done</span><span class="pf-trail"><button class="pf-ti" data-st="asking"><i class="ph ph-git-merge"></i></button><button class="pf-ti" data-st="working"><i class="ph ph-code"></i></button><button class="pf-ti" data-st="working"><i class="ph ph-flask"></i></button></span></div>
+      </section>
+
+      <section class="jd-tile" aria-label="zng-app">
+        <div class="jd-tile-h"><span class="jd-rank" style="width:auto">2</span>zng-app<span class="jd-ask">1</span></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" data-tone="danger" data-kind="blocker" data-topic-kind="stuck">
+          <div class="fd-top"><span class="fd-kind" data-tone="danger"><i class="ph ph-warning"></i></span><span class="fd-verdict">Day 2 build</span><span class="fd-meta"><time class="fd-at">14m</time></span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Staging login fails with 401</div></div></div>
+        </div></div>
+        <div class="jd-meta"><span>1 running</span><span class="pf-trail"><button class="pf-ti" data-st="asking"><i class="ph ph-code"></i></button></span></div>
+      </section>
+
+      <section class="jd-tile" aria-label="rodge">
+        <div class="jd-tile-h"><span class="jd-rank" style="width:auto">3</span>rodge<span class="jd-ask">1</span></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" data-tone="warning" data-kind="do_this" data-topic-kind="only_you">
+          <div class="fd-top"><span class="fd-kind" data-tone="warning"><i class="ph ph-hand-pointing"></i></span><span class="fd-verdict">Mail deep dives</span><span class="fd-meta"><time class="fd-at">1h</time></span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Sign in to the Console once</div></div></div>
+        </div></div>
+        <div class="jd-meta"><span>1 done</span><span class="pf-trail"><button class="pf-ti" data-st="asking"><i class="ph ph-lightbulb"></i></button><button class="pf-ti" data-st="done"><i class="ph ph-magnifying-glass"></i></button></span></div>
+      </section>
+
+      <section class="jd-tile" aria-label="never-say-it-twice">
+        <div class="jd-tile-h"><span class="jd-rank" style="width:auto">4</span>never-say-it-twice<span class="jd-ask">1</span></div>
+        <div class="fd-item"><div class="fd-row mc-card" role="listitem" data-tone="primary" data-kind="question" data-topic-kind="question">
+          <div class="fd-top"><span class="fd-kind" data-tone="primary"><i class="ph ph-seal-question"></i></span><span class="fd-verdict">Brain</span><span class="fd-meta"><time class="fd-at">3h</time></span></div>
+          <div class="fd-mid"><div class="fd-body"><div class="fd-text">Keep the old notes folder?</div></div></div>
+        </div></div>
+        <div class="jd-meta"><span></span><span class="pf-trail"><button class="pf-ti" data-st="asking"><i class="ph ph-chats-circle"></i></button></span></div>
+      </section>
+
+      <section class="jd-tile is-quiet" aria-label="handy">
+        <div class="jd-tile-h"><span class="jd-rank" style="width:auto">5</span>handy</div>
+        <div class="jd-meta"><span>1 done today</span><span class="pf-trail"><button class="pf-ti" data-st="done"><i class="ph ph-broom"></i></button></span></div>
+      </section>
+
+      <section class="jd-tile is-quiet" aria-label="job-hunt">
+        <div class="jd-tile-h"><span class="jd-rank" style="width:auto">6</span>job-hunt</div>
+      </section>
+
+    </div>
+  </div>
+</div>
+</body></html>

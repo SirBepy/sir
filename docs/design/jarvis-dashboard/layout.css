@@ -1,0 +1,153 @@
+/* Page chrome for the three Jarvis layout pictures. Everything inside a card (Feed rows, Plan card lines, the chat-dot trail,
+   section lines) is the app's own markup and stylesheets, linked from src/. Only the frame around them is drawn here, with the
+   app's tokens: the void dark palette below is the one the agreed Plan card page (docs/design/plan-card-one-list.html) uses. */
+:root {
+  --color-primary: #9d7dfc;
+  --color-background: #16151f;
+  --color-surface: #1e1d2b;
+  --color-surface-alt: #25243a;
+  --color-text: #e2e0f0;
+  --color-text-muted: #8b89a9;
+  --color-border: #2d2c44;
+  --color-success: #4ade80;
+  --color-danger: #ff6666;
+  --st-working: #fbbf24;
+  --st-done: #4ade80;
+  --st-question: #f87171;
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-slow: 300ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* base.css pins html and body to the viewport; the picture needs the page's full height. */
+html, body { height: auto !important; overflow: visible !important; }
+body {
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  margin: 0;
+  padding: 24px;
+  width: 1280px;
+}
+.jd-win {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-background);
+  overflow: hidden;
+}
+.jd-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.jd-name { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.jd-name i { color: var(--color-primary); font-size: 18px; }
+.jd-sel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font-size: 12.5px;
+}
+.jd-sel i { color: var(--color-text-muted); font-size: 12px; }
+.jd-sel b { color: var(--color-text-muted); font-weight: 500; }
+.jd-sp { flex: 1; }
+.jd-listen { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-muted); font-size: 12px; }
+.jd-listen::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--st-done); }
+.jd-body { padding: 16px; display: grid; gap: 16px; }
+.jd-2col { grid-template-columns: 1fr 380px; align-items: start; }
+.jd-card { padding: 6px 12px 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.jd-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.jd-h .jd-n { color: var(--color-text); }
+.jd-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px; }
+/* The Feed card hosts the rows in a column; the picture needs only that. */
+.jd-list .fd-item { display: block; }
+.jd-proj { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-muted); font-size: 11.5px; }
+.jd-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--color-primary) 22%, transparent);
+  color: var(--color-primary);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.jd-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+.jd-fold i { font-size: 12px; }
+.jd-fold .jd-n { margin-left: auto; font-variant-numeric: tabular-nums; }
+.jd-rank {
+  flex: none;
+  width: 18px;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.jd-pl { display: flex; align-items: center; }
+.jd-pl .pf-row { flex: 1; }
+.jd-ask {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--st-question) 20%, transparent);
+  color: var(--st-question);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+.jd-quiet { color: var(--color-text-muted); font-size: 12px; padding: 4px 8px 6px; }
+/* B: tiles */
+.jd-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.jd-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+.jd-tile.is-quiet { min-height: 96px; opacity: 0.8; }
+.jd-tile-h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+.jd-tile-h .jd-ask { margin-left: auto; }
+.jd-tile .fd-row { margin: 0; }
+.jd-tile .jd-meta { display: flex; align-items: center; gap: 10px; margin-top: auto; color: var(--color-text-muted); font-size: 11.5px; }
+.jd-tile .pf-trail { margin-left: auto; }
+/* C: inbox */
+.jd-inbox { max-width: 760px; margin: 0 auto; width: 100%; }
+.jd-inbox .fd-item + .fd-item { margin-top: 0; }

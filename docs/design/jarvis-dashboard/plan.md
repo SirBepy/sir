@@ -1,0 +1,291 @@
+# Jarvis dashboard: feature catalogue, modes, priority and scheduling (S0 plan)
+
+Status: S0, planning only. Nothing here is built. Written 2026-12-22 from Joe's two messages that day ("plan all the features first", "plan modes, a sleep mode when I am asleep"), the research report (preview slug `jarvis-dashboard-voice-research`), and a read of this repo. Joe's card answers on the report are settled: Piper now and Kokoro later after he hears both; push-to-talk, no wake word yet; a small local model plus a voice check later; S0 planning first.
+
+Three layout pictures sit beside this file. They are drawn with the app's own stylesheets and the real Feed and Plan card markup (`layout-a-ask-queue.png`, `layout-b-project-tiles.png`, `layout-c-one-inbox.png`; sources `layout-*.html`). Joe picks one on the card that ends this round; section 9 records the pick.
+
+What the pictures are and are not: desktop only (1280 px). Layout A maps onto the built phone pages (Needs you and Progress), so no phone picture was drawn; the phone is shown through `mountViewPhone` with real touch in S4, not here. The stuck row uses `ph-warning` because the trimmed Phosphor font the mockup links lacks the real mark (`ph-warning-octagon`); the built app draws the real one. The listening label reads "Push to talk: Ctrl+Space" (push-to-talk is settled, no wake word yet); the key is an example, not a decision. Project names and ask texts are sample data. Fonts are the mockup's fallback stack, since the app's theme variables come from the kit and were copied from the agreed Plan card page.
+
+Words used: a **project** is a repo or group with a main chat; a **chat** is any chat in it; a **needs-Joe item** is anything the Feed contract says must never be invisible (a question card, a yes/no, a blocker on Joe, an only-you step, a draft to send, a reminder that fired, a refused merge, a stuck or dead chat; `docs/architecture/chat-dashboard.md`, "The ten kinds" and the blocker bullets).
+
+## 0. What exists today (so nothing is rebuilt)
+
+| Piece | What it does | Where (read this session) |
+|---|---|---|
+| Feed | Living topic cards per chat, ten kinds, kind icons with tooltips, quiet finish notes, mute / pin / dismiss marks ("Stop showing cards like this" is the mute mark) | `docs/architecture/chat-dashboard.md` (Topic marks, The ten kinds), `src/shared/chat/dashboard/feed-kind-marks.ts` |
+| Plan card | One list per main chat: Running, Queued, Done by day, one 32 px line per feature | `docs/architecture/chat-dashboard.md` (Feature lines), `docs/design/plan-card-one-list.html` |
+| Phone dashboard | Main chat only, two pages: Needs you and Progress | `docs/architecture/chat-dashboard.md` (the phone bullet) |
+| Jarvis | A singleton router chat with fleet tools | `docs/mcp-surface-decision.md` |
+| Modes | ONE current mode: a name, a flag list, an optional end time, stored by the daemon, set by any local program through `POST /hooks/mode`. Flags: `pause_chats`, `mute_conductor`, `test_without_asking`, `take_obvious_answer`, `park_blockers`, `stop_servers_when_done` | `src-tauri/src/daemon/modes/mod.rs:28-45`, `docs/architecture/daemon-messages.md` Modes section |
+| What a mode does to a chat | Only adds one fixed sentence per flag to the chat's prompt (the `[mode]` rider). `take_obvious_answer` reads "A question with one clearly best answer is not asked: take that answer." The daemon never answers a card itself | `src-tauri/src/daemon/modes/rider.rs:29-36` |
+| Scheduling | `scheduled-items.json`: kinds Message, NewChat, JarvisHygiene, MainChat; a one-shot time or a recurrence (a local HH:MM plus Daily, Weekly weekdays or EveryNDays); status Pending, Firing, Sent, Failed, Missed, Skipped; a shell guard; hold while in a meeting; pause. A 30 s tick, one hour grace before Missed | `src-tauri/src/sessions/scheduled_items.rs:142-186`, `src-tauri/src/daemon/schedule/mod.rs:38-41` |
+| Reminders | A separate store and timer (`reminders.json`, `reminders/timer.rs`); fires a Feed card, bills nothing; "shares nothing with the `schedule` tool but the wall-clock time parser" | `src-tauri/src/daemon/reminders/mod.rs:1-6` |
+| Speaking | Notification "Voice" mode speaks a template through a local Piper binary (4 voices) | `src-tauri/src/notifications/rules.rs:146-202`, report section 1 |
+| Meeting gate, gaming mode | Pings drop in a meeting (Windows); gaming parks chats | report section 1 |
+
+The two facts that shape everything below:
+
+1. **"Needs Joe" is derived per chat, in the webview.** The Feed's liveness and the phone's Needs you count come from `ChatRenderer.messages` of one open chat (`dashboard-model.ts`, `dashboard-feed.ts`, `phone-counts.ts`). The daemon holds the marks and some sources (question cards it waits on, `cards::raise_card` entries, drafts, reminders) but there is no single daemon list "everything that waits on Joe across all projects". The dashboard cannot be built on the client's per-chat derivation. This is the first thing to build (S1).
+2. **A mode is advice to chats today, not enforcement.** Sleep as a set of flags already works as a prompt note. The daemon does not hold or answer a card. Real Sleep needs the daemon to act.
+
+## 1. Feature catalogue
+
+Each row: what, and why (Joe's words or a measured fact). Letters are the groups used in the build order.
+
+### A. What you see
+
+| Feature | What | Why |
+|---|---|---|
+| A1 Ask queue | One ordered list of every needs-Joe item across all projects, drawn with the Feed's own kind icon, project, text and age; act in place (answer, snooze, dismiss) | "five projects asking me questions should follow a structure" |
+| A2 Project lines | One line per project in the priority order: name, the Plan card's chat trail (one kind icon per chat, coloured by state), count of asks | "all projects in one view", minimalism rule |
+| A3 Folded groups | Running, Waiting on others, Done today fold to a count by default | the screen fits a busy day only when these fold (report: 9 asks plus 8 project lines on 1280 x 800) |
+| A4 Who holds the ball | Every waiting item names who it waits on (Joe, a sub, a ticket, CI, a person) | what comparable tools do (Devin, Copilot Agents) |
+| A5 Saved views | "Everything", "Only asks", "This client only"; one select | Joe: customizable what he sees |
+| A6 Density | Comfortable or compact rows; how many Done lines stay open | fits phone and desktop |
+| A7 Phone pages | Needs you = the ask queue, Progress = the project lines; same data as desktop | the built phone pages map 1:1 |
+
+### B. Priority and order
+
+| Feature | What | Why |
+|---|---|---|
+| B1 Project priority | One ranked list of projects | "choose the priority of projects" |
+| B2 Kind order | Question and yes/no, then stuck on Joe, then only-you, then draft, then a fired reminder | the report's spoken order, kept for the screen too |
+| B3 Tie rules | Section 3 | five projects asking at once |
+| B4 Time-of-day profiles | A named profile (hours and days) carries its own project order and show rules | "certain projects take higher priority at certain times" |
+| B5 Pinned project (Focus) | "Focus on X for the next hour": X first, the rest wait unless urgent | report mode Focus |
+| B6 Urgent override | A blocker on a release gate or a client deadline can outrank the order, only by a rule Joe set | open question 8.3 |
+
+### C. Interruptions
+
+| Feature | What | Why |
+|---|---|---|
+| C1 Level per kind | Speak now, speak at the next pause, show only | not every card deserves a voice |
+| C2 Per-project reach | A project is "screen and voice", "screen only" or "muted"; builds on the Feed's mute marks | "Stop showing cards like this" exists per topic; this adds the project level |
+| C3 Quiet triggers | Meeting detected (exists), gaming mode (exists), a manual "quiet for 30 min", later a calendar block | report |
+| C4 Repeat rule | An unanswered ask is spoken at most twice, 10 minutes apart, then only shown | report |
+| C5 Phone push level | Which kinds push the phone, per mode | Away mode |
+
+### D. Modes
+
+| Feature | What | Why |
+|---|---|---|
+| D1 Mode select | One select at the top of the screen; also a hotkey and later "sleep mode" by voice | Joe: "I would toggle the sleep mode" |
+| D2 Sleep | Section 4 | Joe's night rule of 2026-12-16 as a mode |
+| D3 Away, Focus, At the desk, Hands-off, Meeting, Gaming | Section 4 | report 3b |
+| D4 Mode log | The daemon records what each mode did on its own (answers taken, items held), undoable where it can be | morning summary needs it |
+| D5 Mode schedule | A mode or profile switches itself at a clock time ("Sleep at 02:00 if I forgot") | one clock, section 6 |
+
+### E. Summaries
+
+| Feature | What | Why |
+|---|---|---|
+| E1 Morning summary | What the app decided for you (each with Undo or a follow-up card), what waits, what ran overnight | Joe: "show me tomorrow what you did" |
+| E2 Evening summary | What finished today, what waits tomorrow | report |
+| E3 "What is new?" on request | A read of the quiet kinds (done, note, waiting, look) | the quiet kinds are never spoken on their own |
+
+### F. Scheduling (the rework, section 6)
+
+F1 one time model for items, reminders, modes and profiles; F2 actions beyond "send a prompt" (set a mode, start a queued todo); F3 capacity and priority when many things fire at once; F4 catch-up policy per item; F5 one place to see what is scheduled.
+
+### G. Voice (later slices, listed only)
+
+G1 spoken asks through Piper; G2 push-to-talk answers; G3 wake word; G4 spoken requests to Jarvis; G5 Kokoro voice and phone voice; G6 no wake word experiment. Decisions already taken are in the header. Nothing about voice is designed further in this round.
+
+## 2. Customizability: what Joe chooses, per project and per mode
+
+One settings object, daemon-side, every field `#[serde(default)]` (CLAUDE.md rule on settings-reachable structs; an incomplete sub-object once cost Joe 7 settings, todo 785). Working name `AttentionConfig`; it joins `Settings` and syncs like the other settings.
+
+| Choice | Scope | Default |
+|---|---|---|
+| Project order (B1) | global | the current project list order (UNVERIFIED that list order is Joe's wish; asked in 8.2) |
+| Order override | per profile: only the projects the profile moves; the rest keep the global order | none |
+| Reach: screen+voice, screen only, muted (C2) | per project, with a per-mode override | screen only |
+| Sleep may take stamps | per project | off |
+| Level per kind (C1) | per kind, with a per-mode override | question and stuck: speak now; only-you and draft: next pause; the rest: show only |
+| Phone push (C5) | per mode | At the desk: none; Away: asks only; Sleep: only chosen failures |
+| Show rules | per saved view: which kinds and projects reach the screen | Everything |
+| Density (A6) | per device (desktop and phone differ) | comfortable on desktop, compact on phone |
+| Profiles and schedule (B4, D5) | global; a profile may carry a saved view (A5), so "asks of project X show only 09:00 to 17:00" is a profile whose view hides that project's quiet rows and whose reach is screen only (needs-Joe rows still show) | none until Joe makes one |
+
+Counts (Needs you, Waiting, Done, a project's ask count) are drawn as squircles with equal width and height, never ovals (Joe's rule). A mark that is new to the screen gets a hover tooltip, not a status word.
+
+What Joe may never switch off: needs-Joe items the daemon knows stay visible on the screen in every mode, view and reach setting (an item only a chat's transcript holds is the parity gap of section 3, closed by moving its derivation into the daemon). Muting a project silences voice and push, never the row (the Feed contract's "nothing needing Joe can be invisible"). A view that hides asks is not offered.
+
+## 3. Priority model
+
+### Order key
+
+The daemon sorts needs-Joe items by this tuple, first difference wins:
+
+1. Focus pin (B5): items of the pinned project come first.
+2. Urgent override (B6), only if a rule marks it (section 8.3).
+3. Project rank in the active profile (profile override, else global).
+4. Kind order (B2): question or yes/no, stuck on Joe, only-you, draft, reminder.
+5. Age: the item that has waited longest first.
+6. Stable key (the topic key), so two renders never swap equal items.
+
+### Five projects asking at once
+
+The queue is one list in that order. The first item is the one "next": it is drawn highlighted and is what voice reads. The voice reads one line and ends "and four more", so a top project with eight drafts never makes voice read all eight before a lower project's blocker: the screen shows the full order, the voice only the head. Items of one project stay together under rule 3 then rule 4, so a project with a question and a draft shows the question first.
+
+Tie rules for the cases a list alone does not settle:
+- Ranks are positions in one list, so two projects never share a rank. A project missing from the list (new, or not yet ranked) sorts after every ranked project, by rule 4 and 5. Before Joe has ranked anything, rule 3 has nothing to sort on and the queue falls to kind then age; the screen says "no order set" once, with a link to set it.
+- A muted project's rows, and a row whose chat is closed or dead, sort by the same key; mute and chat state change voice and push, never the position.
+- A stuck-on-Joe item of a low project does not jump a higher project's question: project rank is Joe's own statement of what matters, and only the urgent rule (B6) overrides it. A new item of a higher project does not interrupt a line already being spoken; it goes first in the queue and is read next. Reading never repeats an item Joe already heard unless it changed (C4).
+
+### Where the order is computed
+
+By the daemon, never the client (memory "Group in the data, not in the client"; the same rule as the Plan card's Done days from `list_done_history`). The daemon returns each item with its rank and `rank_reason` (for a tooltip: "project 2, question, waited 14m"). The desktop, the phone and the voice all read that list. A client that re-sorts would make the Mac, the phone and the PC disagree.
+
+### Time-of-day
+
+A profile is a named set of the above (order override, reach, levels) with a clock rule (weekdays, start, end). Exactly one profile is active; outside every rule the default applies. Overlap is refused when saving, not resolved at run time. Example: "Work 09:00 to 17:00 weekdays: client projects first"; "Evening: Sir and personal first". A manual mode on top wins (section 4, precedence).
+
+### Proof needed first
+
+A parity test: for the same fixture chats, the daemon queue contains every item the Feed marks needs-Joe, and nothing the Feed marks quiet. If the daemon cannot see an item the Feed shows (an item that exists only in a chat's transcript), that gap is S1's first finding, not a hidden failure. UNVERIFIED today how much of the Feed's needs-Joe set the daemon can reproduce. Likely blind spots to test first: a question a chat typed as plain text instead of through the ask tool; a "stuck on Joe" reading that only the client makes from messages; cards on a paired machine unless mirrored through `machines::mirrored_owner`; the Feed's per-topic mute state if it is held client-side. For each gap the fix is to move the derivation into the daemon (the same rule as the Plan card's Done days), never to let the dashboard read the client.
+
+## 4. Modes
+
+### Rules that hold for every mode
+
+1. **A mode is a named bundle: behaviour flags, show and voice rules, an optional order override.** A time-of-day profile is the same thing switched by the clock, so there is one mechanism and one place to schedule (section 6).
+2. **Grouping and ranking come from the daemon's data, never the client.** A mode changes what the daemon does and what it sends; the client only draws it.
+3. **Precedence, highest wins whole:** a manual mode, then an event mode (meeting, gaming), then the clock profile, then At the desk. No merging of two modes' fields. One exception: the never-touch list below is a constant in code, not a mode field, so no mode can loosen it. **Focus is not a mode but an ordering overlay** (the pin, B5) that works on top of any mode, Sleep included: it changes the order of the queue, never what the mode answers or holds. The table below lists it only because Joe selects it in the same place.
+4. **Only a mode Joe switched on, or one he scheduled himself, ever acts for him.** No mode starts itself from a guess. An event mode (Meeting, Gaming) only silences; it never answers, holds or sends anything for him. A scheduled start of an acting mode is allowed only while the daemon sees Joe away (idle) or after he confirms on a card; the idle signal is UNVERIFIED (the meeting gate shows a presence check exists on Windows, which signal the Mac has is not read), so until it is read, a scheduled Sleep starts prompt-only and raises a card.
+5. A mode that acts for Joe writes every action to the mode log (D4) before doing it, so the morning summary and Undo read one record.
+
+### Sleep (the one Joe asked for)
+
+Source: his 2026-12-16 night rule ("if it is simple, like is this good, just do it and show me tomorrow; if it requires something from me, the most obvious answer if safe, or leave it for tomorrow"; "dont ask me anymore questions, chats that will have questions should be scheduled for tomorrow").
+
+| Part | What the daemon does |
+|---|---|
+| Starts | By hand (select, hotkey, later voice). Optional scheduled start and end ("Sleep 01:30 to 09:00"). The schedule is a `SetMode` item written only from Joe's own UI; the item stores only a mode id, never flags: at fire time the acting flags come from the Sleep definition that only the in-app RPC can write, so a restored or hand-edited item cannot carry one (table test), and rule 4's idle check still applies at its start. If the idle signal cannot be read, or the confirm card is unanswered at the start time, Sleep stays prompt-only, so a forgotten Sleep never acts. Ends at the end time or by hand |
+| Class 1, taken for him | **Sleep answers exactly one thing**: a question card carrying the daemon-set `final_stamp` flag (only a sub's stamp sets it, `daemon/subchats/stamp.rs:1-13`), matched on that flag and never on option text. It is an allowlist, not a denylist: the daemon answers Good only when it can prove from its own data that (a) the sub has no pending merge-back and no unpushed commit, (b) the same job holds no draft or only-you step, (c) the project is not under a release gate, and (d) the card was raised by this daemon (a card forwarded from a peer machine is never taken). If any one of these cannot be computed, the card is held. UNVERIFIED: whether per-sub git state (a), a job-to-card link (b) and a release-gate flag (c) exist in daemon data today; the first tasks of S2 are to read each, and to read the idle signal on Windows and on the Mac. If none is computable, Class 1 never fires, which is safe, and S2's Sleep is Class 2 only until the data exists. It then logs the answer and the chat continues. "Fix first or ship?" is a real choice with no `final_stamp`, so it is held. Shown in the morning |
+| Class 2, held | Every other card: not answered, not pinged; it stays in the on-screen queue in the order of section 3 (needs-Joe rows are never hidden, section 2) and is the morning list. The asking chat is told by the existing rider (`park_blockers`) to stop that line of work and carry on with other work. Sleep's held list is only what the daemon saw: a card that exists only in a chat's transcript is not held (section 3, "Proof needed first"), so the S1a parity test is a hard gate for S2 |
+| Class 3, the obvious safe default | NOT in the first Sleep. Taking a "recommended" option on a real choice needs a trustworthy safe test; a badge is the asker's opinion. Offered to Joe as an open choice (8.4), default off |
+| Never touched | The rule above already answers only `final_stamp` cards; this list is the table test that proves it. Held in every case, never answered: any permission card (no "trusted set" exception), any secret or login card (`request_secret`, `capture_secret_from_page`), broker cards (`api_card`, they add tokens or policy rows), `project_mcp` approvals (a stdio server runs on his PC), clarify and typed-quote cards, a card forwarded from a peer machine, and anything touching git push, a release, a version bump, billing (the metered key, API credit), a send to another person (a draft is held, never sent), a delete or a merge refusal |
+| Keeps running | Queued and running subs, retries (`net_retry`), scheduled items, long local runs under the gentle limits (global lesson `local-gpu-runs-gentle-limits`) |
+| Quiet | `mute_conductor` (no turn sound, no push), no voice, listening off |
+| Wake-up exceptions | Only failures Joe chose in advance (default none), as a phone push. `mute_conductor` drops the phone push today (`modes/mod.rs:30-31`), so an exception needs its own allowlist entry that bypasses it, or a separate flag. Never a question |
+| PC sleep | Optional: when the queue is empty and nothing runs, the PC sleeps (`/sleep-when-done`'s idea) |
+| Morning summary | Section 5, E1 |
+
+Open parts of Sleep are in 8.4 and 8.5. Release at night: Joe said on 2026-12-16 to release, then to pause the release; both are on record, so Sleep never releases.
+
+### The other modes the report named
+
+| Mode | Does on its own | Still held | Tells you |
+|---|---|---|---|
+| At the desk (default) | Nothing new | Every ask | Screen and sound; voice only if Hands-off |
+| Away (out, phone only) | Same as at the desk | Every ask | Phone push for asks; nothing spoken on the PC |
+| Focus (one project) | Other projects keep running | Asks of the focused project now; the rest wait unless urgent | Voice and screen for the focused project only |
+| Hands-off (later) | As at the desk | Every ask, never answers for him | Spoken in order, answered by voice (later slices) |
+| Meeting | Switches itself (exists, Windows) | Every ask | Silent |
+| Gaming | Switches itself (exists) and parks chats | Every ask | Silent |
+
+Meeting is a separate gate today, not a mode (`schedule/gate.rs`), and `gaming` is a mode that replaces whatever mode is set (the reviewer read `set_gaming` calling `apply_locked`, `modes/mod.rs:392-398`; UNVERIFIED by me). The store holds ONE `ModeState`, so precedence layers (manual over event over clock) need a layer model: Chosen: an event mode (Meeting, Gaming) is stored as a second slot that only adds silence. It never clears the acting flags or the holds of a manual Sleep, so Sleep's behaviour is the same all night. Gaming's existing "park chats" effect stays, applied on top. This is S2 scope, not "no behaviour change".
+
+### How this extends the built mode store
+
+`ModeState` gains new optional fields, all `#[serde(default)]`: a profile id and an order override. The daemon-side behaviour flags (`hold_questions`, `auto_good_stamps`) go in a SEPARATE closed list `DAEMON_ACTING_FLAGS`, not in `KNOWN_FLAGS`: the route, the tray toggle and expiry share one `normalize` path (`modes/mod.rs:127-165`), and putting them in `KNOWN_FLAGS` would make the unauthenticated loopback `POST /hooks/mode` accept them. `normalize` takes a caller argument; only an in-app caller (a new RPC method on the desktop pipe, no `TRANSPORT_TABLE` row) may set an acting flag, and a POST carrying one is refused with the fix named (table test). A mode named "sleep" sent by the outside timers app with the old flags stays prompt-only: it never makes the daemon answer anything. `KNOWN_FLAGS` stays closed (an unknown flag is dropped and logged). An old `mode.json` that already holds "sleep" loads as before.
+
+## 5. How the built Feed pieces fit (nothing is redesigned)
+
+| Built piece | Role in the Jarvis dashboard |
+|---|---|
+| Feed kind icons and tooltips (`kindMarkHtml`, `markOf(kind)`) | The ask queue and the project lines draw the same mark through the same functions. No new icon set, no label |
+| Quiet finish notes (done, finished, note, waiting, look) | Never in Needs you and never spoken. They live in the folded Done and Waiting groups and in E3 |
+| "Stop showing cards like this" (the mute mark) | Becomes the per-topic level under the per-project reach (C2). A muted topic is silent on voice and push, and still a row if it asks Joe |
+| Feed | Stays the per-chat card list. A row in the ask queue opens that chat's Feed card (`ticket:<id>` topic key); the queue is the cross-project index, not a second Feed |
+| Plan card | Stays per main chat. Project lines reuse its chat trail (`pf-trail`: one kind icon per chat, coloured working, asking or finished) |
+| Phone pages | Needs you = the queue, Progress = the project lines (A7) |
+| Contract "nothing needing Joe can be invisible" | Extended: every needs-Joe Feed card is in the queue (the parity test in section 3), and no mode, view or reach hides a row |
+| Cards are quiet (Joe, 2026-12-10) | The queue adds no status word and no extra button beyond the card's own two |
+| No "built, committed, not pushed" noise (Joe, 2026-12-21) | The queue and the summaries never carry a line that only restates a finish |
+
+## 6. The scheduling rework
+
+### Current state (read this session)
+
+- **Five clocks that do not know each other** (the scheduler tick, mode tick and grace values are verified; the reminders timer, meeting gate and rate-limit reschedule files were named from the doc comments and not re-read: UNVERIFIED in detail): the scheduler tick (30 s, `daemon/schedule/mod.rs`), the reminders timer (`reminders/timer.rs`), the mode end-time tick (15 s, `modes/mod.rs:58`), the meeting gate (`schedule/gate.rs`), and the rate-limit reschedule (`rate_limit.rs`). A mode's own schedule lives OUTSIDE the app: the daemon says a "timers app owns schedules and the OS side and sends the flag list" (`modes/mod.rs:1-6`).
+- **Items only send text.** The four kinds start or feed a chat with a prompt. Nothing schedules a mode, a profile, a queued todo or a summary.
+- **Recurrence is thin:** a local HH:MM with Daily, Weekly weekdays or EveryNDays. No window ("09:00 to 17:00"), no date range, no exception day, and no stated rule for time-zone travel or DST beyond "local at fire time".
+- **Catch-up is one number:** `Settings.schedule_grace_secs`, default 3600; a missed item becomes Missed. No per-item choice between "run late", "skip" and "run once on wake".
+- **Capacity is partial:** stagger slots (`outcome.rs` `next_stagger_slot`), a spawn cap and a rate-limit prefix exist, but no priority between two items due the same minute, and nothing that knows Sleep is on.
+- **A guard is a shell command**, desktop-only (`schedule.rs` GUARD_LOCAL_ONLY). Fine; it stays desktop-only.
+- **Machines:** the store is one file per daemon. UNVERIFIED how a Mac's schedules relate to the PC's.
+
+### Gaps against what Joe asked
+
+1. He cannot say "Sleep at 02:00" or "client projects first 09:00 to 17:00" inside the app.
+2. Modes, profiles, reminders and items have four stores and four editors.
+3. No priority when things collide, and nothing says what a night's schedule will cost in subscription use.
+
+### Proposal (design round first, build later)
+
+One **Clock** model used by every time-based thing:
+
+- **Trigger:** `at` (one time) or `every` (the existing rule set) plus an optional window (weekdays, start, end), an optional `from` and `until` date, and an `except` list of dates. Stored as local wall time plus the zone name it was written in, so a travel or DST change is a stated rule and not a surprise.
+- **Action:** one of SendPrompt (today's Message, MainChat, Jarvis hygiene), NewChat, Remind (today's reminder), SetMode and ClearMode (new), StartQueued (new, a queued todo or sub). The first four map to what exists, so nothing in `scheduled-items.json` changes meaning. New actions are added as new variants on the existing `ScheduledKind`, not as a parallel field, so the `#[serde(tag="type")]` wire shape and the exported TypeScript types stay compatible. A scheduled SetMode never replaces a mode Joe set by hand (it is skipped and logged, like a guard skip), and a scheduled ClearMode clears only a mode whose `set_by` is that schedule. A missing zone on an old item means "machine local at fire time, as today"; `fire_at` stays UTC RFC3339 and `Recurrence.time` stays a bare local `HH:MM` (`scheduled_items.rs:94,146`), so only items written after the change carry a zone. A migration test loads an old-shape item.
+- **Prerequisite, before any new variant ships:** `load_map` in `scheduled_items.rs` (about lines 298-303, read by the reviewer) returns an empty map on any parse failure and the next upsert overwrites the file. The mode store keeps an unreadable file as `.bad`; this store does not. Giving `scheduled-items.json` the same `.bad` handling lands in S2, before the scheduled-Sleep `SetMode` variant (the first new variant), because adding fields widens the data-loss risk. S5b's row below then starts from the new variants only.
+- **Priority and capacity:** each trigger has a priority; when several are due in one tick the daemon starts them by priority within the existing spawn cap and stagger, and Sleep may lower the cap.
+- **Catch-up per item:** run late (within N), skip, or run once at next start.
+- **One list in the UI** (the existing Schedule view) with a lens per kind; no second editor.
+- **Migration:** old items load unchanged (`#[serde(default)]`, new fields optional); a file that does not parse is kept as `.bad`, never read as empty (new for this store, see the prerequisite above).
+- The existing 30 s tick stays the single clock; the mode end-time tick and the reminders timer fold into it only after the design round proves it keeps their one-minute behaviour. UNVERIFIED whether folding is worth the risk; the design round decides.
+
+### What the rework does NOT replace in S2 and S5
+
+The mode store, the loopback `POST /hooks/mode` route, and `scheduled-items.json` stay readable throughout. S2 (modes) and S5 (priority and profiles) ship on the old clocks plus one new SetMode action; the full model lands after its own design round, which is added to the build order as S5a.
+
+### Open questions for the design round
+
+- One zone per schedule or always the machine's? (travel)
+- Does a profile switch interrupt a line already being spoken? (no, proposed)
+- Who may create a trigger that spends subscription use: only Joe's UI and an approved `schedule` MCP add (as today), never a chat unprompted.
+
+## 7. Build order
+
+Same numbering as the report. Each slice names what proves it and what stays unproven. Every slice that acts for Joe gets a fresh reviewer. Each slice that is done and tested gets a release planned (Joe, 2026-12-21).
+
+| Slice | What | Proof | Unproven | Reviewer |
+|---|---|---|---|---|
+| S0 | This plan, three layout pictures, Joe's pick | Reviewers ran until no new ideas; Joe's card | Everything below | Yes (plan) |
+| S1a | Daemon attention queue: every needs-Joe item across projects in section 3's order (without the urgent step 2, a no-op until Joe sets a rule), exposed as one read; the parity test against the Feed derive; desktop-only read first | Fixture parity test; nothing in the Feed's needs-Joe set missing | How much of the Feed set the daemon can see today | Yes |
+| S1b | Spoken asks through Piper in queue order, Stop key, quiet 30 min, meeting gate. Until S5 makes reach and level settings, voice reads every project and the per-kind levels are hardcoded to section 2's defaults | The existing Piper speak path and meeting gate | Piper and a voice installed on his PC and on the Mac; whether the order feels right | Yes |
+| S2 | Modes: select, Sleep (Class 1 and 2, never-touch table test, mode log, morning summary), Away, Focus pin. **Hard gate: S1a's parity test passes.** Away's phone push uses hardcoded defaults until S5. A scheduled Sleep ("01:30 to 09:00") is a `SetMode` item in the existing `scheduled-items.json`, the interim form of section 6's SetMode, with the idle check of rule 4; `.bad` handling for that store (section 6 prerequisite) lands in S2 before the new variant. A per-project "Sleep may take stamps" tag (default off) is part of S2. The morning summary is a Feed-style card at the top of Needs you with its own Undo, and the mode select shows the active mode | Mode store tests; a never-touch table test per entry with a "cannot compute means hold" case; a POST with an acting flag refused; gaming during Sleep (the chosen behaviour, section 4); a Sleep fixture night | Which stamps pass the allowlist in real use; Undo of a taken stamp; what failures may wake him; the idle signal on the Mac | Yes (acts at night) |
+| S3 | Push-to-talk answers | Dictation STT works on his PC | STT on the Mac; matcher quality on real cards | Yes |
+| S4 | The Jarvis screen: the chosen layout on desktop, phone pages on the same queue | Visual review of every state, agreed picture beside the built one, phone through `mountViewPhone` with real touch | Density with real load | Visual |
+| S5a | Scheduling design round (section 6), design only | Reviewers until no new ideas; Joe's picks | the zone, catch-up and fold-in questions | Yes (plan) |
+| S5 | Priority order UI, urgent rule (B6), profiles, per-project reach and level settings, on the same mechanism as modes, running on the old clocks plus SetMode | Queue ordering tests per tie rule; profile overlap refused on save | Time-of-day feel over a real week | Yes |
+| S5b | The Clock model's build: the remaining new `ScheduledKind` variants (the `.bad` handling and SetMode landed in S2), priority and capacity, catch-up per item, one list in the Schedule view | Migration test with an old-shape item; priority tests; the parse-failure test | Whether folding the mode and reminder timers into the one tick keeps their timing | Yes |
+| S6 | Wake word | none | False wakes, CPU on both machines | Yes (privacy) |
+| S7 | Spoken requests to Jarvis | Jarvis router exists | the three prerequisites of 2026-12-16 | Yes |
+| S8 | Kokoro voice, phone voice | none | Android WebView speech; sherpa-onnx in Tauri | Normal |
+| S9 | No wake word experiment | none | Accuracy on his voice | Yes |
+
+S1 to S4 are what Joe asked for in words ("what I see and when", priority, modes). S5a and S5b are the only additions to the report's list; they keep the scheduling rework from being smuggled into S5 and give it its own build slice.
+
+## 8. Open questions for Joe
+
+Real choices for Joe (asked on the card that ends this round):
+
+1. **Layout (blocks S4):** A, B or C. Recommended A: the ask queue plus one line per project. It keeps one "next" for the voice and maps 1:1 onto the phone's two pages. B does not scale to a project with several asks (a tile shows one), C wastes width on desktop.
+2. **Which stamps Sleep may take (blocks S2):** every `final_stamp` card that passes the allowlist of section 4, or only stamps of projects Joe tagged "Sleep may take these". Recommended: the tagged projects only for the first week, then all that pass.
+3. **Urgent override (B6, ships S5):** may a client deadline or a release-gate blocker outrank his order? Recommended: only a rule he sets per project, never automatic.
+4. **Project order seed (S1):** decided in the plan, not asked: the list is written once by Joe; until then the queue falls to kind then age and says "no order set".
+
+Defaults taken in the plan, not asked (each is the safe choice; Joe may change any):
+
+- **Sleep class 3** (taking a recommended option on a real choice): off; revisit after a week of morning summaries.
+- **Sleep failures that may wake him:** none to start.
+- **Undo of a taken stamp:** a follow-up card that reopens the question; a git revert is never automatic.
+- **Mode precedence:** manual over event over clock, highest wins whole; Focus is an ordering overlay, not a mode, so a Meeting never fights a Focus pin.
+- **A scheduled NewChat or Message at night:** counts under Sleep like any chat, so its questions are held for the morning.
+- **Per-profile order:** global order plus per-profile overrides, so a new project needs no edit in every profile.
+
+## 9. Decisions record
+
+Filled in after Joe's card: layout pick and the choices above. Until then nothing in sections 3 to 7 is agreed beyond the header.
