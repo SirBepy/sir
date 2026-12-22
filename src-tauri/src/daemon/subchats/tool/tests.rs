@@ -748,12 +748,69 @@
     }
 
     #[tokio::test]
-    async fn an_unknown_action_names_all_seven() {
+    async fn an_unknown_action_names_all_nine() {
         let _d = super::super::TempDataDir::new();
         let (st, main, sent) = setup("tool-action");
         sub(&st, &main, "tool-action-a", "Footer", "t");
         let v = call(&st, &main, json!({"action": "nuke"}), &sent).await;
-        assert!(v["error"].as_str().unwrap().contains("list, status, log, send, retry, merge or drop"));
+        assert!(v["error"].as_str().unwrap().contains("list, status, log, send, retry, merge, drop, end or start"));
+    }
+
+    /// pc-2018: the main chat closes an idle started sub, which frees its writer slot.
+    #[tokio::test]
+    async fn end_closes_a_started_idle_sub_of_this_chat_and_never_one_of_another_chat() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sent) = setup("tool-end");
+        sub(&st, &main, "tool-end-a", "Footer", "t");
+        crate::sessions::chat_state::set_busy("tool-end-a", false);
+        let other = "tool-end-other-main".to_string();
+        chat(&st, &other);
+        crate::sessions::chat_config::set_subchats_on(&other, true);
+        sub(&st, &other, "tool-end-b", "Header", "t");
+        crate::sessions::chat_state::set_busy("tool-end-b", false);
+
+        let v = call(&st, &main, json!({"action": "end", "sub": "Header"}), &sent).await;
+        assert_eq!(v["ok"], false, "another chat's sub is not found from here: {v}");
+        assert!(st.registry.get("tool-end-b").unwrap().ended_at.is_none(), "it was not touched");
+
+        let v = call(&st, &main, json!({"action": "end", "sub": "Footer"}), &sent).await;
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(v["ended"], "Footer");
+        assert!(st.registry.get("tool-end-a").unwrap().ended_at.is_some());
+        assert!(sent.lock().unwrap().is_empty(), "ending wakes nobody");
+
+        let v = call(&st, &main, json!({"action": "end", "sub": "Footer"}), &sent).await;
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("already ended"), "{v}");
+    }
+
+    /// A sub that finished holds no slot and runs nothing: ending it would only turn the subs
+    /// waiting on it into blocked waits.
+    #[tokio::test]
+    async fn end_refuses_a_finished_sub() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sent) = setup("tool-endfin");
+        sub(&st, &main, "tool-endfin-a", "Footer", "t");
+        crate::sessions::chat_state::set_busy("tool-endfin-a", false);
+        st.registry.set_subchat_finished("tool-endfin-a", true);
+        let v = call(&st, &main, json!({"action": "end", "sub": "Footer"}), &sent).await;
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("has finished"), "{v}");
+        assert!(st.registry.get("tool-endfin-a").unwrap().ended_at.is_none());
+    }
+
+    /// `start` is for a queued sub whose wait cannot end by itself: a sub that already ran is Joe's.
+    #[tokio::test]
+    async fn start_refuses_a_sub_that_already_started() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sent) = setup("tool-start");
+        sub(&st, &main, "tool-start-a", "Footer", "t");
+        crate::sessions::chat_state::set_busy("tool-start-a", false);
+        let v = call(&st, &main, json!({"action": "start", "sub": "Footer"}), &sent).await;
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("has started"), "{v}");
+        let v = call(&st, &main, json!({"action": "start", "sub": "Nobody"}), &sent).await;
+        assert_eq!(v["ok"], false, "{v}");
     }
 
     /// What failed reaches the main chat here, as tool data, never in the wake.

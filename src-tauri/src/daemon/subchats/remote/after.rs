@@ -66,7 +66,7 @@ fn starting(sub_id: &str) -> bool {
     STARTING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(sub_id))
 }
 
-fn parked(sub_id: &str) -> bool {
+pub(crate) fn parked(sub_id: &str) -> bool {
     PARKED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(sub_id))
 }
 
@@ -206,7 +206,7 @@ async fn raise_decision(state: &Arc<DaemonState>, rec: &RemoteSub, target: &str,
         return;
     }
     let name = actions::name_of(rec);
-    let question = format!("**{target}** ended blocked ({why}), and **{name}** was waiting for it.\n\nStart {name} anyway, or drop it?");
+    let question = held::decision_question(target, why, &name, dropped_targets::count_behind(&rec.sub_id));
     let card = RaisedCard {
         kind: held::CARD_KIND,
         display_session_id: rec.main_id.clone(),

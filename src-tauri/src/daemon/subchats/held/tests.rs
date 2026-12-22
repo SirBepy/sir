@@ -116,6 +116,88 @@
         assert!(!is_blocked_finish(&rec("", None)));
     }
 
+    fn partly(verdict: &str, done: &[&str], text: &str, tone: Option<&str>) -> FinishRecord {
+        FinishRecord {
+            verdict: verdict.into(),
+            done: done.iter().map(|d| d.to_string()).collect(),
+            text: text.into(),
+            tone: tone.map(str::to_string),
+            ..FinishRecord::default()
+        }
+    }
+
+    /// pc-2019: 2026-12-19, seven queued lanes stalled behind "3 of 4 done, area jump blocked".
+    #[test]
+    fn a_finish_that_got_part_done_and_wrote_a_summary_is_not_blocked_for_the_subs_behind_it() {
+        assert!(!is_blocked_finish(&partly("3 of 4 done, area jump blocked", &["jump", "walls", "doors"], "Three parts landed.", None)));
+        assert!(is_partly_done(&partly("3 of 4 done, area jump blocked", &["jump"], "Three parts landed.", None)));
+        // Each missing piece keeps it blocked: nothing done, no summary, a verdict that opens with the word, a bad tone.
+        assert!(is_blocked_finish(&partly("3 of 4 done, area jump blocked", &[], "Three parts landed.", None)), "no done rows");
+        assert!(is_blocked_finish(&partly("3 of 4 done, area jump blocked", &["jump"], "  ", None)), "no summary");
+        assert!(is_blocked_finish(&partly("3 of 4 done, area jump blocked", &[" "], "x", None)), "a blank done row is not work");
+        assert!(is_blocked_finish(&partly("Blocked, nothing applied", &["a"], "x", None)), "it opens with the word: the whole job");
+        assert!(is_blocked_finish(&partly("3 of 4 done, one blocked", &["a"], "x", Some("bad"))), "a bad tone still blocks");
+    }
+
+    /// A finish record stored before `done` and `text` existed still reads, and reads as blocked.
+    #[test]
+    fn an_old_stored_finish_without_done_or_text_still_reads_and_stays_blocked() {
+        let old: FinishRecord = serde_json::from_str(r#"{"sub_id":"old","round":1,"verdict":"Stuck, blocked on auth"}"#).unwrap();
+        assert!(is_blocked_finish(&old));
+        let partial: FinishRecord = serde_json::from_str(r#"{"sub_id":"old","round":1,"verdict":"2 of 3 done, one blocked","done":["a","b"]}"#).unwrap();
+        assert!(is_blocked_finish(&partial), "no summary text, so a waiting sub would have nothing to read");
+    }
+
+    /// The whole chain: the middle sub ends partly done and the one behind it starts with no tap.
+    #[tokio::test]
+    async fn a_chain_goes_on_past_a_partly_done_sub_and_still_stops_at_a_blocked_one() {
+        let _d = TempDataDir::new();
+        let st = state();
+        let root = crate::settings::paths::data_dir().unwrap();
+        for (tag, verdict, done) in [("pd-ok", "3 of 4 done, area jump blocked", vec!["jump".to_string()]), ("pd-no", "Blocked on auth", vec!["x".to_string()])] {
+            let (target, waiter) = (format!("{tag}-target"), format!("{tag}-waiter"));
+            sub_of(&st, &format!("{tag}-main"), &target, "middle");
+            hold_behind(&st, &format!("{tag}-main"), &waiter, "last", &target, "middle");
+            st.registry.set_subchat_finished(&target, true);
+            let record = FinishRecord { sub_id: target.clone(), round: 1, verdict: verdict.into(), done, text: "summary".into(), ..FinishRecord::default() };
+            crate::daemon::subchats::finish::write_record_in(&root, &record).unwrap();
+        }
+        let seen = calls();
+        release_ready(&st, launcher(&seen)).await;
+        assert_eq!(*seen.lock().unwrap(), ["pd-ok-waiter"], "the partly done one does not stall the chain");
+        assert!(is_held("pd-no-waiter"), "a blocked one still does");
+        assert_eq!(cards_of_kind(&st).await.len(), 1, "and only that one asks Joe");
+    }
+
+    /// pc-2019: the card says how many more subs are stuck behind the one it asks about.
+    #[test]
+    fn the_card_question_names_how_many_subs_wait_behind() {
+        let none = decision_question("header", "it was ended", "footer", 0);
+        let one = decision_question("header", "it was ended", "footer", 1);
+        let three = decision_question("header", "it was ended", "footer", 3);
+        assert!(!none.contains("wait behind"), "{none}");
+        assert!(one.contains("1 more queued sub waits behind **footer**"), "{one}");
+        assert!(three.contains("3 more queued subs wait behind **footer**"), "{three}");
+        assert!(one.ends_with("Start footer anyway, or drop it?") && none.ends_with("Start footer anyway, or drop it?"), "the ask stays last: {one}");
+        assert_eq!(one.replace(one.split("\n\n").nth(1).unwrap(), "").replace("\n\n\n\n", "\n\n"), none, "the count is the only addition");
+    }
+
+    #[tokio::test]
+    async fn the_hold_card_counts_the_subs_queued_behind_the_one_it_asks_about() {
+        let _d = TempDataDir::new();
+        let st = state();
+        sub_of(&st, "cn-main", "cn-target", "header");
+        st.registry.mark_ended("cn-target", crate::types::EndReason::Manual, "2026-11-05T00:00:00Z");
+        hold_behind(&st, "cn-main", "cn-first", "footer", "cn-target", "header");
+        hold_behind(&st, "cn-main", "cn-second", "sidebar", "cn-first", "footer");
+        hold_behind(&st, "cn-main", "cn-third", "nav", "cn-second", "sidebar");
+        release_ready(&st, launcher(&calls())).await;
+        let cards = cards_of_kind(&st).await;
+        assert_eq!(cards.len(), 1, "one card for the chain");
+        let text = cards[0]["payload"]["questions"][0]["question"].as_str().unwrap().to_string();
+        assert!(text.contains("2 more queued subs wait behind"), "{text}");
+    }
+
     #[test]
     fn the_target_is_pending_while_it_runs_clean_when_finished_and_blocked_when_ended_or_gone() {
         let _d = TempDataDir::new();

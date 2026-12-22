@@ -71,6 +71,22 @@ fn waiters_of(target_id: &str) -> Vec<String> {
     ids
 }
 
+/// How many queued subs wait behind `sub_id`, directly or through another queued sub,
+/// for the "Start it anyway, or drop it?" card: what dropping or stalling it leaves behind.
+pub(crate) fn count_behind(sub_id: &str) -> usize {
+    let mut seen: Vec<String> = Vec::new();
+    let mut frontier = vec![sub_id.to_string()];
+    while let Some(next) = frontier.pop() {
+        for w in waiters_of(&next) {
+            if w != sub_id && !seen.contains(&w) {
+                seen.push(w.clone());
+                frontier.push(w);
+            }
+        }
+    }
+    seen.len()
+}
+
 /// The main chat is dropping `target_id`: records it on every queued sub waiting behind
 /// it. Called BEFORE the drop, while those waits still exist. Returns how many waiters.
 pub(crate) fn note_drop(target_id: &str) -> usize {

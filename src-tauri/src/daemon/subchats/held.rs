@@ -298,16 +298,28 @@ pub enum AfterState {
 }
 
 /// Whether a finish record counts as ended blocked: the verdict says so, or the
-/// sub marked it a bad outcome.
+/// sub marked it a bad outcome. A verdict that only names a blocked part ("3 of 4
+/// done, area jump blocked") of a job that did most of its work is partly done, not
+/// blocked: [`is_partly_done`].
 pub fn is_blocked_finish(record: &FinishRecord) -> bool {
     if record.tone.as_deref() == Some("bad") {
         return true;
     }
-    record
-        .verdict
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .any(|word| word == "blocked")
+    let lower = record.verdict.to_lowercase();
+    lower.split(|c: char| !c.is_alphanumeric()).any(|word| word == "blocked") && !is_partly_done(record)
+}
+
+/// A finish that did part of its job and says so with a summary: the word "blocked" is
+/// not the verdict's first word (a verdict that opens with it, "Blocked, nothing
+/// applied", is the whole job), the sub listed what it got done, and wrote the summary
+/// a waiting sub reads. The later subs of a chain do not need the part that is missing
+/// (2026-12-19: seven queued lanes stalled behind "3 of 4 done, area jump blocked"). A
+/// bad tone still blocks: `finish_subchat` has no separate partly-done verdict, so this
+/// reads the free-text verdict together with `done` and `text`.
+pub(crate) fn is_partly_done(record: &FinishRecord) -> bool {
+    let lower = record.verdict.to_lowercase();
+    let first = lower.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty());
+    first != Some("blocked") && record.done.iter().any(|d| !d.trim().is_empty()) && !record.text.trim().is_empty()
 }
 
 /// [`after_state`] for a target that runs on a paired machine: it has no row here, so
@@ -934,6 +946,18 @@ pub(crate) enum Why {
     LaunchFailed(String),
 }
 
+/// The held-sub card's question. `behind` is how many more queued subs wait behind
+/// `name`: Joe is told what a drop leaves stalled, since the card alone read as one
+/// sub's fate (2026-12-19: "idk what im supposed to do here tbh, drop it?").
+pub(crate) fn decision_question(target: &str, why: &str, name: &str, behind: usize) -> String {
+    let tail = match behind {
+        0 => String::new(),
+        1 => format!("\n\n1 more queued sub waits behind **{name}**: dropping it leaves that one stalled too, and starting it lets that one follow."),
+        n => format!("\n\n{n} more queued subs wait behind **{name}**: dropping it leaves them stalled too, and starting it lets them follow."),
+    };
+    format!("**{target}** ended blocked ({why}), and **{name}** was waiting for it.{tail}\n\nStart {name} anyway, or drop it?")
+}
+
 /// Boxed because the card's answer runs this again (a "Start it anyway" that
 /// fails), which makes this future contain itself; the compiler cannot prove such
 /// a future is `Send` unless the cycle goes through a trait object.
@@ -961,7 +985,7 @@ async fn raise_decision_now(state: &Arc<DaemonState>, held: &Held, why: Why) {
     }
     let Some(parent) = state.registry.get(sub_id).and_then(|i| i.subchat_of) else { return };
     let name = state.registry.get(sub_id).and_then(|i| i.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "A sub".to_string());
-    let question = format!("**{target}** ended blocked ({why}), and **{name}** was waiting for it.\n\nStart {name} anyway, or drop it?");
+    let question = decision_question(&target, &why, &name, super::dropped_targets::count_behind(sub_id));
     let options = vec![
         CardOption::new(START_ANYWAY, "Run it now, without the earlier job"),
         CardOption::new(DROP_IT, "Do not run it"),

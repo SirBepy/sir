@@ -210,6 +210,8 @@ pub async fn sweep_now(state: &Arc<DaemonState>, now: DateTime<Utc>, resumed_at:
     // The writer slot's safety net: a holder or waiter ended by a path that did
     // not release it stops blocking the next sub.
     super::writers::sweep(state);
+    // A holder idle for ten minutes with nothing uncommitted lets go, so the queue behind it moves.
+    super::writers::sweep_idle_holders(state, now).await;
     if super::pause::sync_parked(state) {
         crate::daemon::machines::publish_instances_changed(state);
     }

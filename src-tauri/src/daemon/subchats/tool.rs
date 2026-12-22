@@ -1,5 +1,5 @@
 //! The `subchat` MCP tool: how a main chat looks up and talks to its subs
-//! (spec section 5). One tool with seven actions, listed for every chat because
+//! (spec section 5). One tool with nine actions, listed for every chat because
 //! the MCP tool list is fixed when the server process starts and cannot follow
 //! a mid-chat toggle. A chat with no subs, and a sub itself, get a refusal
 //! naming the fix.
@@ -14,6 +14,9 @@
 //!   plumbing after the app woke it about it (`plumbing`): start a sub that could
 //!   not start, land a finished sub's refused merge, or end a sub that never ran
 //!   (and give up a refused merge, leaving the commits on the sub's branch).
+//! - `end {sub}`, `start {sub}`: close a started sub that is idle (it may hold the
+//!   writer slot), and start a queued sub whose `after` target ended blocked, which
+//!   Joe's "Start it anyway or drop it?" card used to be the only way to do.
 //!
 //! Results stay short, because this feature exists to keep the main chat's
 //! context small. What a sub wrote (verdict, summary) comes back in a tool
@@ -119,6 +122,40 @@ fn drop_action(state: &Arc<DaemonState>, subs: &[Instance], query: &str) -> Valu
     }
 }
 
+/// `end`: closes a started sub of this chat that is not mid-turn (see
+/// [`super::queued::end_by_main_chat`]). A sub on a paired machine is its host's to end.
+fn end_action(state: &Arc<DaemonState>, subs: &[Instance], remote: &[RemoteSub], query: &str) -> Value {
+    let sub = match resolve(subs, query) {
+        Ok(s) => s,
+        Err(e) => {
+            return match resolve_remote(remote, query) {
+                Some(rec) => refusal(format!("{} runs on a paired machine: Joe ends it from its card or the chat menu.", actions::name_of(rec))),
+                None => refusal(e),
+            }
+        }
+    };
+    match super::queued::end_by_main_chat(state, &sub.session_id) {
+        Ok(name) => json!({"ok": true, "ended": name, "note": super::queued::ENDED_NOTE}),
+        Err(e) => refusal(e),
+    }
+}
+
+/// `start`: starts a queued sub whose wait cannot end by itself (see
+/// [`super::queued::start_by_main_chat`]), local or on a paired machine.
+async fn start_action(state: &Arc<DaemonState>, subs: &[Instance], remote: &[RemoteSub], query: &str) -> Value {
+    let id = match resolve(subs, query) {
+        Ok(s) => s.session_id.clone(),
+        Err(e) => match resolve_remote(remote, query) {
+            Some(rec) => rec.sub_id.clone(),
+            None => return refusal(e),
+        },
+    };
+    match super::queued::start_by_main_chat(state, &id).await {
+        Ok(name) => json!({"ok": true, "started": name, "note": super::queued::STARTED_NOTE}),
+        Err(e) => refusal(e),
+    }
+}
+
 /// `retry`: starts a sub the app could not start, by the code behind the old "Try
 /// again" card.
 async fn retry_action(state: &Arc<DaemonState>, subs: &[Instance], query: &str) -> Value {
@@ -215,7 +252,9 @@ where
             },
             Ok(_) => merge_action(state, &subs, sub).await,
         },
-        other => refusal(format!("action must be list, status, log, send, retry, merge or drop, not \"{other}\".")),
+        "end" => end_action(state, &subs, &remote, sub),
+        "start" => start_action(state, &subs, &remote, sub).await,
+        other => refusal(format!("action must be list, status, log, send, retry, merge, drop, end or start, not \"{other}\".")),
     }
 }
 

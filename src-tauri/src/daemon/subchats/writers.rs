@@ -890,5 +890,8 @@ pub(crate) fn queue_behind_for_test(cwd: &Path, holder: &str, waiter: &str) {
     slot.queue.push(Entry { sub_id: waiter.to_string(), kind: Kind::Wake, after_merges: false });
 }
 
+mod idle;
+pub(crate) use idle::sweep as sweep_idle_holders;
+
 #[cfg(test)]
 mod tests;

@@ -84,6 +84,100 @@ pub fn drop_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<Strin
     dropped
 }
 
+/// What `end` answers: the sub is closed and its place in the writer line is free.
+pub(super) const ENDED_NOTE: &str = "ended; its writer slot, if it held one, is released and the next queued sub starts. Its commits stay on its own branch. A sub queued behind it by after stays queued and Joe is not asked: you get one line naming such subs, and drop or re-create them";
+
+/// `subchat end`: closes a sub of the caller's family that is not mid-turn, for one that
+/// sits idle holding the writer slot or that no one needs any more. Joe's own "End it" is
+/// the same `resume::end_sub`; a sub that never started is dropped as `subchat drop` does
+/// it. Refused for a working sub (its turn is not the main chat's to cut), a finished one
+/// (it holds nothing, and ending it would turn the subs waiting on it into blocked waits)
+/// and one on a paired machine (its host decides). The caller scopes `sub_id` to its own
+/// subs; this checks `is_sub` as every action here does.
+pub fn end_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<String, String> {
+    let inst = state.registry.get(sub_id).ok_or_else(|| format!("unknown session: {sub_id}"))?;
+    if !super::is_sub(&inst) {
+        return Err(format!("{} is not a sub.", name_of(state, sub_id)));
+    }
+    if inst.ended_at.is_some() || inst.end_reason.is_some() {
+        return Err(format!("{} has already ended.", name_of(state, sub_id)));
+    }
+    let has = |id: &str| crate::context_status::resolve_transcript(&state.registry, id).is_some();
+    if lost_hold::never_started(state, &inst, &has) {
+        return drop_by_main_chat(state, sub_id);
+    }
+    if inst.busy && state.sessions.contains_key(sub_id) {
+        return Err(format!(
+            "{} is in the middle of a turn, so it is not ended from here: let the turn finish (it may then finish by itself), or ask Joe to end it from its card.",
+            name_of(state, sub_id)
+        ));
+    }
+    if inst.subchat_finished {
+        return Err(format!("{} has finished: it holds no writer slot and runs nothing, so there is nothing to end.", name_of(state, sub_id)));
+    }
+    let name = name_of(state, sub_id);
+    // As a drop: the subs queued behind it ask the main chat once, never Joe.
+    super::dropped_targets::note_drop(sub_id);
+    if !super::resume::end_sub(state, sub_id) {
+        super::dropped_targets::unmark_target(sub_id);
+        return Err(format!("{name} has already ended."));
+    }
+    Ok(name)
+}
+
+/// What `start` answers after a started sub that was waiting on an `after`.
+pub(super) const STARTED_NOTE: &str = "started without waiting for what it was queued behind";
+
+/// Why `sub_id`, a queued sub, may not be started by the main chat now, or `Ok`. The main
+/// chat starts a sub whose wait cannot end by itself: a target that ended blocked, or a
+/// sub Joe's card left parked. A sub still waiting for a running target, for the writer
+/// slot or for its tree starts by itself when that is done, so starting it here would
+/// only cut its line.
+fn check_may_start(state: &DaemonState, sub_id: &str) -> Result<(), String> {
+    use super::held::AfterState;
+    let (entry, parked) = match queued_remote(state, sub_id) {
+        Some(rec) => {
+            let rec = rec?;
+            (rec.wait(), super::remote::after::parked(sub_id))
+        }
+        None => match held::all().into_iter().find(|h| h.sub_id == sub_id) {
+            Some(h) => (h, held::parked(sub_id)),
+            None => return Ok(()),
+        },
+    };
+    let name = name_of(state, sub_id);
+    if entry.after.as_deref().is_none_or(|a| a.trim().is_empty()) {
+        return Err(format!("{name} waits for the writer slot or for its worktree, and starts by itself when that is free: it is not started from here."));
+    }
+    match held::evaluate_after(state, &entry).0 {
+        AfterState::Pending => Err(format!(
+            "{name} still waits for {}, which has not finished: it starts by itself when it has. Start it from here only once that sub has ended blocked, or drop it.",
+            entry.names_display()
+        )),
+        AfterState::Clean if !parked => Err(format!("{name} starts by itself within a minute: what it waited for is done.")),
+        _ => Ok(()),
+    }
+}
+
+/// `subchat start`: starts a queued sub whose wait cannot end by itself ([`check_may_start`]),
+/// the main chat's way to settle what Joe's "Start it anyway or drop it?" card asks, by the
+/// same [`start_now`] as his menu. Its card, if drawn, comes down. Returns its name.
+pub async fn start_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<String, String> {
+    let is_remote = state.registry.get(sub_id).is_none();
+    if !is_remote {
+        check_queued(state, sub_id)?;
+    }
+    check_may_start(state, sub_id)?;
+    let name = name_of(state, sub_id);
+    start_now(state, sub_id).await?;
+    if is_remote {
+        super::remote::after::drop_cards(state, sub_id);
+    } else {
+        super::plumbing::close_cards(state, sub_id).await;
+    }
+    Ok(name)
+}
+
 /// Starts a held sub's child at once, in its own worktree when it has one, without
 /// waiting for the sub it was told to follow or for its turn in the writer queue.
 /// A writer on the shared checkout that starts ahead of the slot is not unsafe: its
@@ -192,6 +286,130 @@ mod tests {
         st.registry.set_busy(&ran, true);
         assert!(drop_now(&st, &ran).unwrap_err().contains("has started"));
         assert!(st.registry.get(&ran).unwrap().ended_at.is_none());
+    }
+
+    /// A sub that ran (it has a stored chat state) and sits idle in `cwd`.
+    fn started_sub(st: &DaemonState, tag: &str, cwd: &Path) -> String {
+        let (main, id) = (format!("{tag}-main"), format!("{tag}-sub"));
+        st.registry.upsert_interactive(&main, cwd, "proj", "2026-12-22T00:00:00Z");
+        st.registry.upsert_interactive(&id, cwd, "proj", "2026-12-22T00:00:00Z");
+        st.registry.set_subchat_of(&id, Some(main.clone()));
+        st.registry.set_name(&id, tag.to_string());
+        store_sub_brief(&id, &main);
+        crate::sessions::chat_state::set_busy(&id, false);
+        id
+    }
+
+    /// pc-2018: an idle sub that holds the writer slot is closed by the main chat, the slot
+    /// is free, and the next sub in line holds it.
+    #[tokio::test]
+    async fn the_main_chat_ends_an_idle_started_sub_and_the_next_writer_gets_the_slot() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let (_dir, root) = crate::daemon::subchats::git::test_repo::init();
+        let holder = started_sub(&st, "qd-end-h", &root);
+        let waiter = started_sub(&st, "qd-end-w", &root);
+        writers::queue_behind_for_test(&root, &holder, &waiter);
+        assert_eq!(writers::holder_of(&root).as_deref(), Some(holder.as_str()));
+        assert_eq!(end_by_main_chat(&st, &holder).unwrap(), "qd-end-h");
+        assert!(st.registry.get(&holder).unwrap().ended_at.is_some());
+        assert_eq!(writers::holder_of(&root).as_deref(), Some(waiter.as_str()), "the slot moved on");
+        assert!(end_by_main_chat(&st, &holder).unwrap_err().contains("already ended"));
+    }
+
+    #[tokio::test]
+    async fn end_refuses_a_chat_that_is_not_a_sub_a_finished_sub_and_drops_one_that_never_ran() {
+        let _data = TempDataDir::new();
+        let st = state();
+        st.registry.upsert_interactive("qd-end-plain", Path::new("."), "proj", "2026-12-22T00:00:00Z");
+        assert!(end_by_main_chat(&st, "qd-end-plain").unwrap_err().contains("not a sub"));
+        assert!(end_by_main_chat(&st, "qd-end-nobody").unwrap_err().contains("unknown session"));
+
+        let done = started_sub(&st, "qd-end-done", Path::new("."));
+        st.registry.set_subchat_finished(&done, true);
+        assert!(end_by_main_chat(&st, &done).unwrap_err().contains("has finished"));
+        assert!(st.registry.get(&done).unwrap().ended_at.is_none());
+
+        let queued = queued_sub(&st, "qd-end-queued");
+        assert_eq!(end_by_main_chat(&st, &queued).unwrap(), "qd-end-queued");
+        assert!(!held::is_held(&queued), "a sub that never ran is dropped, recipe and all");
+    }
+
+    /// The subs behind an ended sub are marked, so they raise no card for Joe: the main
+    /// chat is told once.
+    #[tokio::test]
+    async fn ending_a_target_marks_the_subs_queued_behind_it_for_the_main_chat() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let target = started_sub(&st, "qd-end-t", Path::new("."));
+        let waiter = queued_sub(&st, "qd-end-q");
+        let mut entry = held::all().into_iter().find(|h| h.sub_id == waiter).unwrap();
+        entry.after = Some(target.clone());
+        assert_eq!(super::super::dropped_targets::count_behind(&target), 0, "nobody waits on it yet");
+        held::release(&st, &waiter);
+        held::hold(&st, entry).unwrap();
+        assert_eq!(super::super::dropped_targets::count_behind(&target), 1);
+        end_by_main_chat(&st, &target).unwrap();
+        assert!(
+            matches!(
+                super::super::dropped_targets::check(&st, &held::all().into_iter().find(|h| h.sub_id == waiter).unwrap()),
+                super::super::dropped_targets::Check::Quiet | super::super::dropped_targets::Check::Announce
+            ),
+            "the main chat dropped the target itself, so Joe is not asked"
+        );
+    }
+
+    fn hold_after(st: &DaemonState, tag: &str, after: Option<&str>) -> String {
+        let id = queued_sub(st, tag);
+        let mut entry = held::all().into_iter().find(|h| h.sub_id == id).unwrap();
+        entry.after = after.map(str::to_string);
+        held::release(st, &id);
+        held::hold(st, entry).unwrap();
+        id
+    }
+
+    /// pc-2019: the main chat starts a sub whose target ended blocked or is gone, never one
+    /// still waiting for a running target, for the slot or for a clean target.
+    #[tokio::test]
+    async fn the_main_chat_may_start_a_sub_only_when_its_wait_cannot_end_by_itself() {
+        let _data = TempDataDir::new();
+        let st = state();
+
+        let for_slot = hold_after(&st, "qd-may-slot", None);
+        assert!(check_may_start(&st, &for_slot).unwrap_err().contains("writer slot"));
+
+        let running = started_sub(&st, "qd-may-run", Path::new("."));
+        st.registry.set_busy(&running, true);
+        let on_running = hold_after(&st, "qd-may-pending", Some(&running));
+        assert!(check_may_start(&st, &on_running).unwrap_err().contains("still waits for"));
+
+        let finished = started_sub(&st, "qd-may-fin", Path::new("."));
+        st.registry.set_subchat_finished(&finished, true);
+        let on_clean = hold_after(&st, "qd-may-clean", Some(&finished));
+        assert!(check_may_start(&st, &on_clean).unwrap_err().contains("starts by itself within a minute"));
+        held::set_parked(&on_clean, true);
+        assert!(check_may_start(&st, &on_clean).is_ok(), "Joe's skip or a failed start parked it: nothing else will start it");
+
+        let on_gone = hold_after(&st, "qd-may-gone", Some("qd-may-nobody-sub"));
+        assert!(check_may_start(&st, &on_gone).is_ok(), "its target no longer exists, which reads as blocked");
+
+        let ended = started_sub(&st, "qd-may-end", Path::new("."));
+        st.registry.mark_ended(&ended, crate::types::EndReason::Manual, "2026-12-22T00:00:00Z");
+        let on_ended = hold_after(&st, "qd-may-ended", Some(&ended));
+        assert!(check_may_start(&st, &on_ended).is_ok(), "its target ended before it finished");
+    }
+
+    #[tokio::test]
+    async fn start_by_main_chat_refuses_before_it_launches_anything() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let running = started_sub(&st, "qd-sbm-run", Path::new("."));
+        st.registry.set_busy(&running, true);
+        let id = hold_after(&st, "qd-sbm-pending", Some(&running));
+        assert!(start_by_main_chat(&st, &id).await.unwrap_err().contains("still waits for"));
+        assert!(held::is_held(&id), "a refused start leaves it queued");
+        assert!(!held::launching(&id));
+        assert!(start_by_main_chat(&st, &running).await.unwrap_err().contains("has started"));
     }
 
     #[tokio::test]

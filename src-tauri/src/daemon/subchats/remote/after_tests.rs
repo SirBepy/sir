@@ -157,6 +157,24 @@ async fn a_target_that_ended_blocked_asks_joe_once_and_starts_nothing() {
     set_parked("ab-w", false);
 }
 
+/// pc-2019: the card for a sub on a paired machine counts the subs behind it as well.
+#[tokio::test]
+async fn the_card_for_a_blocked_remote_wait_names_how_many_subs_wait_behind() {
+    let _data = TempDataDir::new();
+    let st = state_with_main("ac-main");
+    target("ac-t", "ac-main", RemoteState::Finished);
+    finish_record("ac-t", "Blocked on the design", None);
+    waiting_for("ac-w", "ac-main", &["ac-t"]);
+    waiting_for("ac-w2", "ac-main", &["ac-w"]);
+    waiting_for("ac-w3", "ac-main", &["ac-w2"]);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    release_ready(&st, starter(&calls, Ok(()))).await;
+    let cards: Vec<_> = st.list_prompts().await.into_iter().filter(|p| p["payload"]["card_kind"] == held::CARD_KIND).collect();
+    assert_eq!(cards.len(), 1, "one card for the chain");
+    let text = cards[0]["payload"]["questions"][0]["question"].as_str().unwrap();
+    assert!(text.contains("2 more queued subs wait behind"), "{text}");
+}
+
 #[tokio::test]
 async fn a_refused_start_is_plumbing_for_the_main_chat_and_a_silent_host_is_retried() {
     let _data = TempDataDir::new();

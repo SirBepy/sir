@@ -64,6 +64,35 @@ fn age(waiter: &str) {
     write_unlocked(&store);
 }
 
+/// pc-2019: the held-sub card says how many subs wait behind the one it asks about,
+/// directly or through another queued sub, each counted once.
+#[test]
+fn count_behind_counts_every_queued_sub_in_the_chain_once() {
+    let _d = TempDataDir::new();
+    let st = state();
+    running_sub(&st, "cb-main", "cb-root");
+    queued_sub(&st, "cb-main", "cb-b", "b", &["cb-root"]);
+    queued_sub(&st, "cb-main", "cb-c", "c", &["cb-b"]);
+    // Waits on two links of the same chain: still one sub.
+    queued_sub(&st, "cb-main", "cb-d", "d", &["cb-b", "cb-c"]);
+    // Waits on something else entirely.
+    running_sub(&st, "cb-main", "cb-other");
+    queued_sub(&st, "cb-main", "cb-e", "e", &["cb-other"]);
+    assert_eq!(count_behind("cb-root"), 3, "b, c and d, not e");
+    assert_eq!(count_behind("cb-b"), 2);
+    assert_eq!(count_behind("cb-d"), 0, "nothing waits on the last link");
+    assert_eq!(count_behind("cb-nobody"), 0);
+}
+
+#[test]
+fn count_behind_never_counts_the_sub_itself_even_when_a_wait_loops_back() {
+    let _d = TempDataDir::new();
+    let st = state();
+    queued_sub(&st, "cl-main", "cl-a", "a", &["cl-b"]);
+    queued_sub(&st, "cl-main", "cl-b", "b", &["cl-a"]);
+    assert_eq!(count_behind("cl-a"), 1, "only b, and it ends");
+}
+
 #[tokio::test]
 async fn waiters_of_a_sub_the_main_chat_drops_ask_joe_nothing_and_the_main_chat_hears_once() {
     let _d = TempDataDir::new();

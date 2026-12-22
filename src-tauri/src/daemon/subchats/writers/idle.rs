@@ -1,0 +1,137 @@
+//! A holder that sits idle lets go of the writer slot (pc-2018).
+//!
+//! [`Slot::heal`] drops a holder only when its row is gone, ended or finished. A sub
+//! that is alive but does nothing (no turn running, no card open, never woken again)
+//! kept the slot for ever and every writer queued behind it waited with it. The
+//! minute tick ([`sweep`]) now watches each slot that has someone waiting: a holder
+//! seen idle for [`IDLE_HOLDER_MINUTES`] in a row lets go and the next sub starts, as
+//! it does when a holder waits on Joe with its work committed.
+//!
+//! A holder with edits it has not committed is never released: a second writer in the
+//! tree beside half-written files is what the slot prevents. The main chat is told
+//! once instead (fixed words, ids and a plain name only), and `subchat end` or a
+//! message to the sub is its way out. A holder that is mid-turn, running a background
+//! task, waiting on a card, being started or put away never counts as idle.
+
+use super::*;
+use chrono::{DateTime, Utc};
+
+/// How long a holder must be seen idle, tick after tick, before it lets go.
+pub(crate) const IDLE_HOLDER_MINUTES: i64 = 10;
+
+struct Mark {
+    /// When this holder was first seen idle in the current stretch.
+    since: DateTime<Utc>,
+    /// Whether the main chat was told it is idle with uncommitted edits.
+    noticed: bool,
+}
+
+/// holder id -> its idle stretch. Process-wide like [`TABLE`], and only ever read for
+/// holders the calling registry knows.
+static MARKS: Mutex<BTreeMap<String, Mark>> = Mutex::new(BTreeMap::new());
+
+fn marks() -> std::sync::MutexGuard<'static, BTreeMap<String, Mark>> {
+    MARKS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// What a settled holder came to.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Settled {
+    /// It let go of the slot and the next sub starts.
+    Released,
+    /// It has uncommitted edits: it keeps the slot and the main chat is told (once).
+    Kept { told: bool },
+}
+
+/// Whether a holder has nothing running that the slot is for. A holder whose launch
+/// recipe is still held and that is not being started is one the slot was granted to
+/// and that never ran (no session, no turn): it holds the slot for nothing, so it counts.
+fn is_idle(state: &DaemonState, id: &str) -> bool {
+    let Some(inst) = state.registry.get(id) else { return false };
+    alive(state, id) && !inst.busy && !inst.local_task_running && !held::launching(id) && !super::super::pause::held_back(state, id)
+}
+
+/// The holders to settle now: idle for [`IDLE_HOLDER_MINUTES`] in a row, in a slot where
+/// a sub that could start is waiting. Also keeps the idle stretches: a holder that is
+/// busy again, or no longer holds, forgets its mark.
+pub(crate) fn due(state: &DaemonState, now: DateTime<Utc>) -> Vec<String> {
+    let mut idle_now = Vec::new();
+    {
+        let table = table();
+        for slot in table.values() {
+            let Some(h) = slot.holder.as_deref() else { continue };
+            let someone_waits = slot.queue.iter().any(|e| alive(state, &e.sub_id) && !super::super::pause::held_back(state, &e.sub_id));
+            if someone_waits && is_idle(state, h) {
+                idle_now.push(h.to_string());
+            }
+        }
+    }
+    let mut marks = marks();
+    // Only this registry's holders: another registry in the process owns the rest.
+    marks.retain(|id, _| state.registry.get(id).is_none() || idle_now.contains(id));
+    let limit = chrono::Duration::minutes(IDLE_HOLDER_MINUTES);
+    idle_now
+        .into_iter()
+        .filter(|id| now - marks.entry(id.clone()).or_insert(Mark { since: now, noticed: false }).since >= limit)
+        .collect()
+}
+
+/// How many subs wait for the slot `holder` holds.
+fn waiting_behind(holder: &str) -> usize {
+    table().values().find(|s| s.holder.as_deref() == Some(holder)).map_or(0, |s| s.queue.len())
+}
+
+/// The text the main chat gets for a holder kept for its uncommitted edits. Fixed words,
+/// the sub's id and a plain name, and the count: nothing the sub wrote.
+pub(crate) fn kept_notice(name: &str, sub_id: &str, waiting: usize) -> String {
+    let (short, shown) = super::super::wake::short_and_shown(name, sub_id);
+    let who = if waiting == 1 { "1 sub waits".to_string() } else { format!("{waiting} subs wait") };
+    format!(
+        "Sub \"{shown}\" (id {short}) has sat idle for {IDLE_HOLDER_MINUTES} minutes holding this project's writer slot with edits it has not committed, and {who} for the slot. The app left it holding the slot so no second sub edits beside half-written files. Tell it to commit with the subchat tool (action send, sub \"{shown}\"), or close it with the subchat tool: action end, sub \"{shown}\". The next queued sub starts when it lets go."
+    )
+}
+
+/// Lets an idle holder go, or keeps it for its uncommitted edits. `dirty` is the answer
+/// of the git check, so this part needs no repository.
+pub(crate) fn settle(state: &Arc<DaemonState>, holder: &str, dirty: bool) -> Settled {
+    if !dirty {
+        marks().remove(holder);
+        log::info!("subchats: sub {holder} sat idle for {IDLE_HOLDER_MINUTES} minutes holding the writer slot, releasing it");
+        release(state, holder);
+        // A holder that never started keeps its recipe: it goes to the back of the line and
+        // starts when its turn comes, instead of holding the slot while it runs nothing.
+        if held::is_held(holder) {
+            requeue_one(state, holder);
+        }
+        return Settled::Released;
+    }
+    let first = marks().get_mut(holder).is_some_and(|m| !std::mem::replace(&mut m.noticed, true));
+    if first {
+        if let Some(main) = super::super::family::main_of(state, holder) {
+            let name = super::super::decisions::sub_name(state, holder);
+            super::super::wake::wake_main_chat(state, &main, kept_notice(&name, holder, waiting_behind(holder)));
+        }
+    }
+    Settled::Kept { told: first }
+}
+
+/// The tick's pass: settles every due holder. A holder with a card open is waiting on
+/// Joe, which `on_waiting_on_joe` handles, so its stretch is dropped.
+pub(crate) async fn sweep(state: &Arc<DaemonState>, now: DateTime<Utc>) {
+    for holder in due(state, now) {
+        if crate::daemon::lifecycle::has_open_prompt(state, &holder).await {
+            marks().remove(&holder);
+            continue;
+        }
+        let Some(cwd) = state.registry.get(&holder).map(|i| i.cwd.clone()) else { continue };
+        // The same read `on_waiting_on_joe_with` makes: no transcript names no edit.
+        let dirty = match crate::context_status::resolve_transcript(&state.registry, &holder) {
+            Some(t) => tokio::task::spawn_blocking(move || super::super::git::own_uncommitted(&t, &cwd)).await.unwrap_or_default(),
+            None => Vec::new(),
+        };
+        settle(state, &holder, !dirty.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests;
