@@ -221,8 +221,9 @@ describe("a blocker whose waiting_on names Joe", () => {
     const by = (id) => liveCards(f).find((x) => (x.memberKeys ?? [x.key]).includes(id));
     expect(by("j").topicKind).toBe("stuck");
     expect(by("y").topicKind).toBe("stuck");
-    expect(by("s")).toBeUndefined();
-    expect(histOf(f, "s")?.topicKind).toBe("waiting");
+    // Joe, 2026-12-22: a blocker waiting on a sub or ticket stays a Feed card until he picks a place for updates.
+    expect(by("s").topicKind).toBe("waiting");
+    expect(histOf(f, "s")).toBeUndefined();
   });
 });
 
