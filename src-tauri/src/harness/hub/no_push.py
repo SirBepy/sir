@@ -20,7 +20,11 @@ command = (data.get("tool_input") or {}).get("command") or ""
 # `git`, any run of global options (`-C dir`, `-c k=v`, `--no-pager`, `-P`), then `push`.
 GIT = (
     r"(?:^|[;&|(`'\"\s])(?:\S*[\\/])?git(?:\.exe)?"
-    r"(?:\s+(?:-[Cc]\s+\S+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)\s+\S+|--[\w-]+(?:=\S+)?|-\S+))*"
+    # The alternatives are mutually exclusive on the token that follows the dash(es), so a
+    # long run of flags that never reaches `push` fails in linear time. A bare `-C`/`-c`
+    # takes its value; `-\S+` covers the rest (`-P`, `-Cdir`, `--no-pager`, `--a=b`).
+    r"(?:\s+(?:-[Cc]\s+\S+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)\s+\S+"
+    r"|-(?![Cc]\s)(?!-(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)\s)\S*))*"
 )
 PUSH = re.compile(GIT + r"\s+push(?:[\s;&|)\"'`]|$)")
 # `git "push"`: the quote stripping below would turn it into `git ""`.

@@ -103,8 +103,16 @@ impl ShimEnv {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| crate::settings::paths::data_dir().ok().map(|d| d.join("hub")))
-            // Never under `config_dir`, which is Claude's own folder: the hub is app-owned.
-            .unwrap_or_else(|| std::env::temp_dir().join("conductor-hub"));
+            // Never under `config_dir` (Claude's own folder: the hub is app-owned) and never a
+            // fixed name in a shared temp dir: another local user could plant a hook list there
+            // that the runner would execute as Joe. The home folder is per user.
+            .unwrap_or_else(|| {
+                if home.as_os_str().is_empty() {
+                    std::env::temp_dir().join("conductor-hub")
+                } else {
+                    home.join(".conductor").join("hub")
+                }
+            });
         let bin = crate::util::agy_bin::resolve().unwrap_or_else(|_| "agy".into());
         ShimEnv {
             config_dir,

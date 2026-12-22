@@ -573,17 +573,23 @@ async fn a_git_push_is_refused_in_every_form_and_nothing_else_is() {
             assert!(o.remedies.iter().any(|r| *r == m.told(NO_PUSH_REMEDY)), "{command}");
         }
     }
+    // A long run of global flags that never reaches `push` must fail the pattern in linear
+    // time: with overlapping alternatives it backtracked exponentially and froze the hook.
+    let long_flags = format!("git {} status", (0..60).map(|i| format!("--flag-{i}")).collect::<Vec<_>>().join(" "));
     let fine = [
-        "git status",
-        "git commit -m 'do not git push this'",
-        "git log --oneline -5",
-        "echo pushing the cart",
-        "git stash push -m x",
-        "pnpm run push-notes",
+        "git status".to_string(),
+        "git commit -m 'do not git push this'".to_string(),
+        "git log --oneline -5".to_string(),
+        "echo pushing the cart".to_string(),
+        "git stash push -m x".to_string(),
+        "pnpm run push-notes".to_string(),
+        long_flags,
     ];
     for command in fine {
+        let started = std::time::Instant::now();
         let o = rules.pre_tool("Bash", &json!({"command": command}), "c").await;
         assert_eq!(o.decision, Decision::None, "{command}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{command} took {:?}", started.elapsed());
     }
     let read = rules.pre_tool("Read", &json!({"command": "git push"}), "c").await;
     assert_eq!(read.decision, Decision::None, "only a shell tool is a push");
