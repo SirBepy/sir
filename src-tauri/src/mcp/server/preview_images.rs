@@ -19,7 +19,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 /// `<img ... src="file:///...">` in either quote style. The captured group is
 /// everything after `file:///`.
 static IMG_FILE_SRC: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"(?is)<img\b[^>]*?\bsrc\s*=\s*(?:"file:///([^"]*)"|'file:///([^']*)')"#).expect("img src regex")
+    Regex::new(r#"(?is)<img\b[^>]*?\ssrc\s*=\s*(?:"file:///([^"]*)"|'file:///([^']*)')"#).expect("img src regex")
 });
 
 /// How many pictures one page is checked for; a runaway page is not walked
@@ -32,7 +32,8 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 3 <= b.len() && s.is_char_boundary(i + 1) && s.is_char_boundary(i + 3) {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            if s.as_bytes()[i + 1].is_ascii_hexdigit() && s.as_bytes()[i + 2].is_ascii_hexdigit() {
+                let v = u8::from_str_radix(&s[i + 1..i + 3], 16).expect("two hex digits");
                 out.push(v);
                 i += 3;
                 continue;
@@ -47,6 +48,8 @@ fn percent_decode(s: &str) -> String {
 /// The local path a `file:///` tail names: `C:/a/b.png` on Windows,
 /// `/a/b.png` elsewhere.
 fn local_path(tail: &str) -> PathBuf {
+    // A query or fragment is not part of the file name (`shot.png?v=2` draws shot.png).
+    let tail = tail.split(['?', '#']).next().unwrap_or(tail);
     let decoded = percent_decode(tail);
     if cfg!(windows) {
         PathBuf::from(decoded.replace('/', "\\"))
@@ -85,6 +88,10 @@ fn problem_with(path: &Path) -> Option<String> {
         Ok(t) => t,
         Err(_) => return Some(format!("{shown} does not exist on this machine")),
     };
+    // A junction or mapped drive can resolve to a network share: judge where it landed.
+    if !is_plain_local(&target) {
+        return Some(format!("{shown} resolves to {}, which is not a plain local file path", target.display()));
+    }
     if !raster(&target) {
         return Some(format!("{shown} resolves to {}, which is not a raster image", target.display()));
     }
@@ -195,6 +202,27 @@ mod tests {
     fn a_page_without_local_pictures_is_untouched() {
         assert_eq!(refusal("<img src=\"https://x.test/a.png\"><p>hi</p>"), None);
         assert_eq!(refusal("<img src=\"data:image/png;base64,AAAA\">"), None);
+    }
+
+    #[test]
+    fn a_query_or_fragment_after_the_file_name_is_not_part_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("q.png");
+        std::fs::write(&p, PNG).unwrap();
+        let base = tag(&p);
+        assert_eq!(refusal(&base.replace(".png\"", ".png?v=2\"")), None);
+        assert_eq!(refusal(&base.replace(".png\"", ".png#x\"")), None);
+    }
+
+    #[test]
+    fn data_src_is_not_the_pictures_source() {
+        assert_eq!(refusal("<img data-src=\"file:///C:/nope/missing.png\" src=\"https://x.test/a.png\">"), None);
+    }
+
+    #[test]
+    fn a_percent_sign_without_two_hex_digits_stays_literal() {
+        assert_eq!(percent_decode("a%+1b"), "a%+1b");
+        assert_eq!(percent_decode("a%41b"), "aAb");
     }
 
     #[test]
