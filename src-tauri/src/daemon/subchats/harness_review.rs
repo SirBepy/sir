@@ -76,22 +76,27 @@ pub fn is_harness_sub(sub_id: &str, accounts: &[Account], default_account_id: Op
         .is_some_and(Account::is_harness)
 }
 
-/// The user message: the files and the diff, framed as data.
+/// The user message: the files and the diff, framed as data. The diff is the sub's own text, so a
+/// closing tag inside it is broken up and cannot end the frame early.
 pub fn build_prompt(files: &[String], diff: &str) -> String {
-    let mut cut = String::new();
-    let shown: String = if diff.chars().count() > MAX_DIFF_CHARS {
-        cut = format!("\n[the diff is cut after {MAX_DIFF_CHARS} characters]");
-        diff.chars().take(MAX_DIFF_CHARS).collect()
-    } else {
-        diff.to_string()
-    };
-    format!("Changed files:\n{}\n\n<diff>\n{shown}{cut}\n</diff>", files.join("\n"))
+    let shown = diff.replace("</diff>", "<\\/diff>");
+    format!("Changed files:\n{}\n\n<diff>\n{shown}\n</diff>", files.join("\n"))
+}
+
+/// Whether a reviewer's reply says it found nothing: the first line is the mark alone (a trailing
+/// full stop or colon allowed) and no numbered item follows. A reply that opens with the mark and
+/// then lists problems is findings.
+pub fn is_clean(report: &str) -> bool {
+    let mut lines = report.trim_start().lines();
+    let first = lines.next().unwrap_or("").trim().trim_end_matches(['.', ':', '!']).trim();
+    first.eq_ignore_ascii_case(CLEAN_MARK) && !lines.any(|l| l.trim_start().chars().next().is_some_and(|c| c.is_ascii_digit()) && l.contains('.'))
 }
 
 /// The sub's committed change to `files` since `spawn_head` (the head it started from, the base
 /// its own facts count from), else since it left the default branch, as one diff. Blocking: runs
-/// git. Empty when nothing can be read.
-pub fn diff_of(cwd: &Path, files: &[String], spawn_head: Option<&str>) -> String {
+/// git. `Err` names why no honest base or diff exists: a guess at the base (the last commit only)
+/// would show the reviewer part of the change and record a full review.
+pub fn diff_of(cwd: &Path, files: &[String], spawn_head: Option<&str>) -> Result<String, String> {
     let merge_base = || {
         ["master", "main"]
             .iter()
@@ -99,13 +104,40 @@ pub fn diff_of(cwd: &Path, files: &[String], spawn_head: Option<&str>) -> String
             .map(|(_, out)| String::from_utf8_lossy(&out).trim().to_string())
             .filter(|b| !b.is_empty())
     };
-    let base = spawn_head.map(str::to_string).filter(|h| super::remote::git_sync::is_commit_id(h)).or_else(merge_base).unwrap_or_else(|| "HEAD~1".to_string());
+    let base = spawn_head
+        .map(str::to_string)
+        .filter(|h| super::remote::git_sync::is_commit_id(h))
+        .or_else(merge_base)
+        .ok_or("the app cannot tell where your work began (no recorded start commit and no master or main to compare with), so it cannot show the reviewer all of your change.")?;
     let range = format!("{base}..HEAD");
     let mut args = vec!["diff", range.as_str(), "--"];
     args.extend(files.iter().map(String::as_str));
     match super::git::run_git(cwd, &args) {
-        Some((true, out)) => String::from_utf8_lossy(&out).into_owned(),
-        _ => String::new(),
+        Some((true, out)) => Ok(String::from_utf8_lossy(&out).into_owned()),
+        _ => Err("git could not produce the diff of your risky files.".to_string()),
+    }
+}
+
+/// Subs whose review is running now. A second finish while one runs (a retried call) would pay
+/// for a second review and write a second record under the same id.
+static RUNNING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+struct RunningGuard(String);
+
+impl RunningGuard {
+    fn take(sub_id: &str) -> Option<RunningGuard> {
+        let mut r = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        if r.iter().any(|s| s == sub_id) {
+            return None;
+        }
+        r.push(sub_id.to_string());
+        Some(RunningGuard(sub_id.to_string()))
+    }
+}
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        RUNNING.lock().unwrap_or_else(|e| e.into_inner()).retain(|s| *s != self.0);
     }
 }
 
@@ -119,7 +151,9 @@ pub fn runs_so_far(transcript: &Path) -> usize {
 
 /// Appends the review as an `Agent` call and its result, so `facts::review_gap` reads it like a
 /// Claude reviewer's. Written after the sub's last edit by construction: the sub is mid-call.
-pub fn record_run(transcript: &Path, n: usize, files: &[String], report: &str) -> std::io::Result<()> {
+/// A review that found something is written as a failed result: the gate counts only a review
+/// that came back clean, so the sub fixes, and the next finish runs a fresh review.
+pub fn record_run(transcript: &Path, n: usize, files: &[String], report: &str, clean: bool) -> std::io::Result<()> {
     use std::io::Write;
     let id = format!("{ID_PREFIX}{n}");
     let call = json!({"type": "assistant", "message": {"role": "assistant", "content": [{
@@ -127,16 +161,14 @@ pub fn record_run(transcript: &Path, n: usize, files: &[String], report: &str) -
         "input": {"description": "Daemon-run review of the sub's diff", "prompt": format!("Review the committed change to: {}", files.join(", "))}
     }]}});
     let result = json!({"type": "user", "message": {"role": "user", "content": [{
-        "type": "tool_result", "tool_use_id": id, "is_error": false, "content": report
+        "type": "tool_result", "tool_use_id": id, "is_error": !clean, "content": report
     }]}});
     // A transcript that stops mid-line (a writer cut off) must not swallow the record.
     let needs_break = std::fs::read(transcript).map(|b| b.last().is_some_and(|c| *c != b'\n')).unwrap_or(false);
+    // One buffer, one write: another writer's append cannot land inside a record line.
+    let record = format!("{}{call}\n{result}\n", if needs_break { "\n" } else { "" });
     let mut f = std::fs::OpenOptions::new().append(true).open(transcript)?;
-    if needs_break {
-        writeln!(f)?;
-    }
-    writeln!(f, "{call}")?;
-    writeln!(f, "{result}")?;
+    f.write_all(record.as_bytes())?;
     f.flush()
 }
 
@@ -155,6 +187,9 @@ pub async fn ensure_review(
     if !is_harness_sub(sub_id, &accounts, default_account.as_deref()) {
         return Outcome::NotOwed;
     }
+    let Some(_running) = RunningGuard::take(sub_id) else {
+        return Outcome::Unavailable("a review of your diff is already running. Wait for it, then call finish_subchat again.".to_string());
+    };
     let counted = transcript.to_path_buf();
     let runs = tokio::task::spawn_blocking(move || runs_so_far(&counted)).await.unwrap_or(0);
     if runs >= MAX_RUNS {
@@ -169,9 +204,19 @@ pub async fn ensure_review(
     };
     let (dir, list) = (cwd.to_path_buf(), files.to_vec());
     let spawn_head = crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat).and_then(|b| b.git_head_at_spawn);
-    let diff = tokio::task::spawn_blocking(move || diff_of(&dir, &list, spawn_head.as_deref())).await.unwrap_or_default();
+    let diff = match tokio::task::spawn_blocking(move || diff_of(&dir, &list, spawn_head.as_deref())).await {
+        Ok(Ok(d)) => d,
+        Ok(Err(why)) => return Outcome::Unavailable(why),
+        Err(_) => return Outcome::Unavailable("the diff could not be read.".to_string()),
+    };
     if diff.trim().is_empty() {
         return Outcome::Unavailable("there is no committed change to your risky files to review. Commit your edits (by path), then call finish_subchat again.".to_string());
+    }
+    // A cut diff would record a review that never saw the end of the change.
+    if diff.chars().count() > MAX_DIFF_CHARS {
+        return Outcome::Unavailable(format!(
+            "your risky change is over {MAX_DIFF_CHARS} characters, more than the reviewer reads in one pass. Ask the main chat to review it, or split the work."
+        ));
     }
     let req = ReviewRequest { route, cwd: cwd.to_path_buf(), system: SYSTEM.to_string(), prompt: build_prompt(files, &diff) };
     let report = match host.run(&req).await {
@@ -179,12 +224,13 @@ pub async fn ensure_review(
         Ok(_) => return Outcome::Unavailable("the reviewer returned nothing.".to_string()),
         Err(e) => return Outcome::Unavailable(format!("the reviewer could not run: {e}")),
     };
+    let clean = is_clean(&report);
     let (path, list, text) = (transcript.to_path_buf(), files.to_vec(), report.clone());
-    let wrote = tokio::task::spawn_blocking(move || record_run(&path, runs + 1, &list, &text)).await;
+    let wrote = tokio::task::spawn_blocking(move || record_run(&path, runs + 1, &list, &text, clean)).await;
     if !matches!(wrote, Ok(Ok(()))) {
         return Outcome::Unavailable("the review ran but could not be written to your transcript.".to_string());
     }
-    if report.trim_start().to_ascii_uppercase().starts_with(CLEAN_MARK) {
+    if clean {
         Outcome::Clean
     } else {
         Outcome::Findings(report)
