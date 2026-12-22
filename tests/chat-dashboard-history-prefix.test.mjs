@@ -9,6 +9,7 @@
 // is fetched after the page paints, so opening stays one page of work.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, assistantEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));

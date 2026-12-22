@@ -8,6 +8,7 @@
 // status line says what Claude is doing, not which step it is on.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");

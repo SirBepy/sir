@@ -6,6 +6,7 @@
 // label, and that the dashboard hands the map to the Feed with the same cached settings it reads its sections from.
 
 import { describe, it, expect } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { readFileSync } from "node:fs";
 
 const { feedKindsOf, FEED_KIND_LABELS, FEED_KINDS, LOCKED, placement } = await import("../src/shared/chat/dashboard/feed-contract.ts");

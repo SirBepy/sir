@@ -5,6 +5,7 @@
 // batch that Ctrl+Z and the toast bring back, against a fake daemon that keeps the marks.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");

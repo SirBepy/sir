@@ -6,6 +6,7 @@
 // No "Look at" button. The same node survives an update, and an opened card stays opened.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");

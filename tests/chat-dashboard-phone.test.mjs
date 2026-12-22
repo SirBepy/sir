@@ -7,6 +7,7 @@
 // sheet, and Android Back closes it. Any other chat keeps Messages.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");

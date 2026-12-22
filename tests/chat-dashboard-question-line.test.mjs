@@ -6,6 +6,7 @@
 // markup, names the chat that asks, and a click or Enter brings the answerable card back.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { reopenMock } = vi.hoisted(() => ({ reopenMock: vi.fn(async () => {}) }));

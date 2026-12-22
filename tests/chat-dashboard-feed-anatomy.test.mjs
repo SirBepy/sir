@@ -7,6 +7,7 @@
 // is the same node before and after an update.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");

@@ -9,6 +9,7 @@
 // never "waiting on you".
 
 import { describe, it, expect, beforeEach } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");

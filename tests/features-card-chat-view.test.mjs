@@ -5,6 +5,7 @@
 // by itself while a chat has no steps, and never switched away under Joe.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 
 vi.mock("../src/views/sessions/chat-dashboard/sub-composer.ts", () => ({
   mountSubComposer: (root, id) => {

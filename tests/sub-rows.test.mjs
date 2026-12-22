@@ -1,6 +1,7 @@
 // asserts: src/views/sessions/chat-dashboard/sub-rows.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 
 const { deriveSubRows, spawnedSessionId, glyphFor, SubRows, SUB_ROW_OPEN } = await import("../src/views/sessions/chat-dashboard/sub-rows.ts");
 

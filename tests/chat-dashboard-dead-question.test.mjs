@@ -7,6 +7,7 @@
 // toast on every click (Joe, 2026-11-21). The dashboard settles it as a Skip.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { invokeMock, heldRef } = vi.hoisted(() => ({ invokeMock: vi.fn(), heldRef: { value: [] , fail: false, reads: 0, gate: null } }));

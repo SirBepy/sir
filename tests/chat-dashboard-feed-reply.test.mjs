@@ -7,6 +7,7 @@
 // a sub that is closed, merged or gone falls back to this chat with the `(from <sub>)` lead and is never written to.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 import { tauriMock } from "./helpers/composer-mount.mjs";
 

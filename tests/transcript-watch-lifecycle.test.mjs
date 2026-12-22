@@ -6,6 +6,7 @@
 // returns a different id), and leaving the Sessions view lets go of a card Chat view's tail.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { makeBus } from "./helpers/chat-events.mjs";
 
 const { invokeMock, detachMock } = vi.hoisted(() => ({ invokeMock: vi.fn(), detachMock: vi.fn() }));

@@ -9,6 +9,7 @@
 // waits for it to be gone does not: any draw at all.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 
 const { invokeMock, heldRef } = vi.hoisted(() => ({ invokeMock: vi.fn(), heldRef: { value: [], marksDelay: 0, marks: [], reads: 0, fail: false, hang: false, readsAtFirstDraw: null } }));
