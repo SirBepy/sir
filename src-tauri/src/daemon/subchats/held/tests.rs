@@ -139,6 +139,14 @@
         assert!(is_blocked_finish(&partly("3 of 4 done, one blocked", &["a"], "x", Some("bad"))), "a bad tone still blocks");
     }
 
+    /// A verdict that says the job failed or was stopped is not partly done even with a done list.
+    #[test]
+    fn a_failed_or_stopped_finish_is_never_partly_done() {
+        for verdict in ["Failed, blocked by auth", "Stopped, blocked on a merge conflict", "Crashed after 2 steps, one blocked"] {
+            assert!(is_blocked_finish(&partly(verdict, &["step 1"], "Some text.", None)), "{verdict}");
+        }
+    }
+
     /// A finish record stored before `done` and `text` existed still reads, and reads as blocked.
     #[test]
     fn an_old_stored_finish_without_done_or_text_still_reads_and_stays_blocked() {

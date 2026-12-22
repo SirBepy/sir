@@ -319,7 +319,9 @@ pub fn is_blocked_finish(record: &FinishRecord) -> bool {
 pub(crate) fn is_partly_done(record: &FinishRecord) -> bool {
     let lower = record.verdict.to_lowercase();
     let first = lower.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty());
-    first != Some("blocked") && record.done.iter().any(|d| !d.trim().is_empty()) && !record.text.trim().is_empty()
+    // A verdict that says the job failed or was stopped is not partly done, whatever `done` lists.
+    let ended_badly = lower.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "failed" | "failure" | "stopped" | "aborted" | "crashed" | "error"));
+    first != Some("blocked") && !ended_badly && record.done.iter().any(|d| !d.trim().is_empty()) && !record.text.trim().is_empty()
 }
 
 /// [`after_state`] for a target that runs on a paired machine: it has no row here, so

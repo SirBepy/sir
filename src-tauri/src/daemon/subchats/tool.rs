@@ -124,7 +124,7 @@ fn drop_action(state: &Arc<DaemonState>, subs: &[Instance], query: &str) -> Valu
 
 /// `end`: closes a started sub of this chat that is not mid-turn (see
 /// [`super::queued::end_by_main_chat`]). A sub on a paired machine is its host's to end.
-fn end_action(state: &Arc<DaemonState>, subs: &[Instance], remote: &[RemoteSub], query: &str) -> Value {
+async fn end_action(state: &Arc<DaemonState>, subs: &[Instance], remote: &[RemoteSub], query: &str) -> Value {
     let sub = match resolve(subs, query) {
         Ok(s) => s,
         Err(e) => {
@@ -134,6 +134,10 @@ fn end_action(state: &Arc<DaemonState>, subs: &[Instance], remote: &[RemoteSub],
             }
         }
     };
+    // A card waiting on Joe is his to answer: ending the sub would drop it.
+    if crate::daemon::lifecycle::has_open_prompt(state, &sub.session_id).await {
+        return refusal(format!("{} has a question open for Joe: it is not ended from here until that is answered.", label(sub)));
+    }
     match super::queued::end_by_main_chat(state, &sub.session_id) {
         Ok(name) => json!({"ok": true, "ended": name, "note": super::queued::ENDED_NOTE}),
         Err(e) => refusal(e),
@@ -252,7 +256,7 @@ where
             },
             Ok(_) => merge_action(state, &subs, sub).await,
         },
-        "end" => end_action(state, &subs, &remote, sub),
+        "end" => end_action(state, &subs, &remote, sub).await,
         "start" => start_action(state, &subs, &remote, sub).await,
         other => refusal(format!("action must be list, status, log, send, retry, merge, drop, end or start, not \"{other}\".")),
     }

@@ -154,10 +154,22 @@ async fn the_sweep_releases_a_holder_that_stayed_idle_ten_minutes() {
     let _data = TempDataDir::new();
     let st = state();
     let (_d, root, holder, waiter) = slot_of(&st, "idle-sweep");
+    // Never ran (a recipe, no transcript): nothing it wrote can be lost.
+    held::hold(&st, recipe(&root, &holder)).unwrap();
     sweep(&st, t(0)).await;
     assert_eq!(holder_of(&root).as_deref(), Some(holder.as_str()), "the first look only starts the clock");
     sweep(&st, t(IDLE_HOLDER_MINUTES)).await;
     assert_eq!(holder_of(&root).as_deref(), Some(waiter.as_str()), "ten minutes later the queue moved");
+}
+
+#[tokio::test]
+async fn a_holder_that_ran_but_whose_transcript_cannot_be_read_keeps_the_slot() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let (_d, root, holder, _waiter) = slot_of(&st, "idle-notranscript");
+    sweep(&st, t(0)).await;
+    sweep(&st, t(IDLE_HOLDER_MINUTES)).await;
+    assert_eq!(holder_of(&root).as_deref(), Some(holder.as_str()), "its edits cannot be seen, so it is not let go");
 }
 
 #[tokio::test]

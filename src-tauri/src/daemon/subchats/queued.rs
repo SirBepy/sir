@@ -115,6 +115,10 @@ pub fn end_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<String
     if inst.subchat_finished {
         return Err(format!("{} has finished: it holds no writer slot and runs nothing, so there is nothing to end.", name_of(state, sub_id)));
     }
+    // A merge told to be resolved, or one landing, belongs to the sub: ending it would tear the tree down mid-conflict.
+    if super::merge_followup::unresolved(sub_id) || super::merge_followup::landing_in_flight(sub_id) {
+        return Err(format!("{} has a merge to resolve or land: end it after that, or give the merge up with drop.", name_of(state, sub_id)));
+    }
     let name = name_of(state, sub_id);
     // As a drop: the subs queued behind it ask the main chat once, never Joe.
     super::dropped_targets::note_drop(sub_id);
@@ -333,6 +337,20 @@ mod tests {
         let queued = queued_sub(&st, "qd-end-queued");
         assert_eq!(end_by_main_chat(&st, &queued).unwrap(), "qd-end-queued");
         assert!(!held::is_held(&queued), "a sub that never ran is dropped, recipe and all");
+    }
+
+    /// A sub whose refused merge still has to be resolved keeps its tree: ending it would
+    /// abandon the merge mid-conflict.
+    #[tokio::test]
+    async fn end_refuses_a_sub_whose_merge_is_still_to_resolve() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let id = started_sub(&st, "qd-end-merge", Path::new("."));
+        super::super::pending_merges::store(&id, super::super::pending_merges::Cause::Refused, vec!["a.rs".into()]);
+        assert!(end_by_main_chat(&st, &id).unwrap_err().contains("merge to resolve"));
+        assert!(st.registry.get(&id).unwrap().ended_at.is_none());
+        super::super::pending_merges::remove(&id);
+        assert_eq!(end_by_main_chat(&st, &id).unwrap(), "qd-end-merge", "once it is gone the sub may end");
     }
 
     /// The subs behind an ended sub are marked, so they raise no card for Joe: the main

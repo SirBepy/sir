@@ -124,11 +124,18 @@ pub(crate) async fn sweep(state: &Arc<DaemonState>, now: DateTime<Utc>) {
             continue;
         }
         let Some(cwd) = state.registry.get(&holder).map(|i| i.cwd.clone()) else { continue };
-        // The same read `on_waiting_on_joe_with` makes: no transcript names no edit.
+        // A holder that ran has a transcript; one that cannot be read keeps the slot, since
+        // its edits cannot be seen. A holder that never ran has none and nothing to lose.
         let dirty = match crate::context_status::resolve_transcript(&state.registry, &holder) {
             Some(t) => tokio::task::spawn_blocking(move || super::super::git::own_uncommitted(&t, &cwd)).await.unwrap_or_default(),
-            None => Vec::new(),
+            None if held::is_held(&holder) => Vec::new(),
+            None => continue,
         };
+        // The awaits above gave the holder time to start working: let go only if it is still idle.
+        if !is_idle(state, &holder) {
+            marks().remove(&holder);
+            continue;
+        }
         settle(state, &holder, !dirty.is_empty());
     }
 }
