@@ -119,3 +119,4 @@ for (const mode of ["dark", "light"] as const) {
 }
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-15 (a lone local <img> line in a question's text is drawn as the card's picture, not as the tag): what this spec asserts is unchanged, and it passes.
+// Reviewed 2026-12-22 (option badges show on the picture stage's name line and filmstrip thumbnails, and badge-chips.ts now builds the chips): nothing this spec asserts changed, and it passes.

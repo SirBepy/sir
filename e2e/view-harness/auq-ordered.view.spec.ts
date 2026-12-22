@@ -97,3 +97,4 @@ test("keyboard: Space on a focused option places it, like a tap", async ({ page 
 // Reviewed 2026-12-15 (a lone local <img> line in a question's text is drawn as the card's picture, not as the tag): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
 // Reviewed 2026-12-22 (a question can carry the `current` domain and badge, pc-2016): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-22 (option badges show on the picture stage's name line and filmstrip thumbnails, and badge-chips.ts now builds the chips): nothing this spec asserts changed, and it passes.

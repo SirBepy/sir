@@ -64,3 +64,4 @@ test("phone: the current-implementation type and chip render", async ({ page }) 
   await assertChip(card);
   await page.screenshot({ path: ".for_bepy/screenshots/_specs/auq-current-chip-phone.png" });
 });
+// Reviewed 2026-12-22 (option badges show on the picture stage's name line and filmstrip thumbnails, and badge-chips.ts now builds the chips): nothing this spec asserts changed, and it passes.

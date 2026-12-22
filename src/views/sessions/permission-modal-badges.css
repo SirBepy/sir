@@ -49,3 +49,24 @@
   background: color-mix(in srgb, var(--color-info) 15%, transparent);
   border-color: color-mix(in srgb, var(--color-info) 35%, transparent);
 }
+
+/* Icon-only mark for a filmstrip thumbnail (option-previews.ts): the same four
+ * colours as the chips, over an opaque surface so it stays legible on a picture. */
+.prompt-mark {
+  --mark: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  font-size: 0.5rem;
+  color: var(--mark);
+  background: color-mix(in srgb, var(--mark) 22%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--mark) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-background) 70%, transparent);
+}
+.prompt-mark--rec { --mark: var(--color-primary); }
+.prompt-mark--long { --mark: var(--color-success); }
+.prompt-mark--current { --mark: var(--color-warning); }
+.prompt-mark--short { --mark: var(--color-info); }

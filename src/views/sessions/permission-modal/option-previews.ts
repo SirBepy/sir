@@ -13,6 +13,7 @@
 
 import { escapeHtml } from "../../../shared/escape-html";
 import { isMobileViewport } from "../../../shared/mobile-viewport";
+import { anyBadges, badgeNames, badgesHtml, thumbMarksHtml } from "./badge-chips";
 import { previewDocument } from "./option-preview-doc";
 import { inlineLocalImages, prefetchLocalImages } from "./option-preview-images";
 import { isPreviewHtml } from "./question-state";
@@ -91,10 +92,14 @@ export function questionPictureHtml(q: Question, qi: number, owner: PictureOwner
 export function stageHtml(q: Question, qi: number, owner: PictureOwner = {}): string {
   const opts = previewedOptions(q);
   const strip = isMobileViewport()
-    ? `<div class="prompt-stage__strip">${opts.map((o, i) =>
-        `<button type="button" class="prompt-stage__thumb" data-stage-i="${i}" aria-label="Preview ${escapeHtml(o.label)}" tabindex="-1">${frameHtml(o.preview!, "prompt-stage__thumb-frame", owner)}</button>`,
-      ).join("")}</div>`
+    ? `<div class="prompt-stage__strip">${opts.map((o, i) => {
+        const names = badgeNames(o.badges);
+        return `<button type="button" class="prompt-stage__thumb" data-stage-i="${i}" aria-label="Preview ${escapeHtml(o.label)}${names ? `, ${names}` : ""}" tabindex="-1">${frameHtml(o.preview!, "prompt-stage__thumb-frame", owner)}${thumbMarksHtml(o.badges)}</button>`;
+      }).join("")}</div>`
     : "";
+  // The badge row exists for every option once any of them has a badge, so
+  // stepping from a badged option to a plain one does not change the card's height.
+  const badgeRow = anyBadges(opts) ? `<span class="prompt-stage__badges"></span>` : "";
   return `
     <div class="prompt-stage" data-stage="${qi}">
       <div class="prompt-stage__view">
@@ -102,10 +107,11 @@ export function stageHtml(q: Question, qi: number, owner: PictureOwner = {}): st
         <span class="prompt-stage__hit"></span>
         ${EXPAND_ICON("prompt-stage__expand")}
       </div>
-      <div class="prompt-stage__bar">
+      <div class="prompt-stage__bar${badgeRow ? " has-badges" : ""}">
         <span class="prompt-stage__count"></span>
         <span class="prompt-stage__label"></span>
         <button type="button" class="btn btn-secondary prompt-stage__choose" hidden><i class="ph ph-check"></i> Choose this</button>
+        ${badgeRow}
       </div>
       ${strip}
     </div>
@@ -186,6 +192,12 @@ export function attachOptionPreviews(deps: OptionPreviewsDeps): OptionPreviews {
     };
     setText(".prompt-stage__count", `${idx + 1}/${opts.length}`);
     setText(".prompt-stage__label", label);
+    // Patched only when the shown option changed, so a re-sync never rebuilds the chips.
+    const badgeSlot = stage.querySelector<HTMLElement>(".prompt-stage__badges");
+    if (badgeSlot && badgeSlot.dataset.label !== label) {
+      badgeSlot.dataset.label = label;
+      badgeSlot.innerHTML = badgesHtml(opts[idx]!.badges);
+    }
     const phone = isMobileViewport();
     const chooseBtn = stage.querySelector<HTMLButtonElement>(".prompt-stage__choose");
     if (chooseBtn) chooseBtn.hidden = !phone || isPicked(sel, label);

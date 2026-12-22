@@ -11,11 +11,11 @@ import { composerFieldHtml } from "../../../shared/chat/composer-field";
 import { splitAsk } from "./question-state";
 import { previewLayout, previewedOptions, questionPictureHtml, replyAsQuestion, stageHtml, tilePictureHtml, type PictureOwner } from "./option-previews";
 import type { PreviewLayout } from "./option-previews";
-import { BADGE_META } from "./types";
+import { badgesHtml } from "./badge-chips";
 import { linkedPageHtml, questionSlug } from "./linked-page";
 import { chatMenuAttr } from "../../../shared/chat/chat-menu-target";
 import type { AuqAttachmentsController } from "./attachments";
-import type { AskerChip, AskerFace, AuqAttachment, CardReply, OptionBadge, Question, QuestionDomain, QuestionUIOpts, Selection } from "./types";
+import type { AskerChip, AskerFace, AuqAttachment, CardReply, Question, QuestionDomain, QuestionUIOpts, Selection } from "./types";
 import { chatKindGlyphHtml } from "../chat-kind-glyph";
 import { headlineOf } from "../../../shared/chat/chat-message-kinds";
 
@@ -38,15 +38,6 @@ export function domainVar(domain?: QuestionDomain): string {
   // takes the app's warning colour, the same one the badge uses.
   if (domain === "current") return "var(--color-warning)";
   return domain ? `var(--color-domain-${domain})` : "var(--color-primary)";
-}
-
-export function badgesHtml(badges?: OptionBadge[]): string {
-  if (!badges?.length) return "";
-  const chips = badges.map((b) => {
-    const m = BADGE_META[b];
-    return `<span class="prompt-badge prompt-badge--${m.cls}"><i class="${m.icon}"></i>${m.label}</span>`;
-  }).join("");
-  return `<span class="prompt-badges">${chips}</span>`;
 }
 
 // The question first, then whatever led up to it: splitAsk() separates the final

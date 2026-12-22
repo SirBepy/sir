@@ -90,6 +90,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The shown option's chips, on a row of their own under the name: a name, a Choose
+ * button and two chips do not fit one line at 390 px. The row is present for every
+ * option once any has a badge (min-height holds it open), so stepping between
+ * options never moves the card. Chips are the option rows' own (.prompt-badge). */
+.prompt-stage__bar.has-badges {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.prompt-stage__badges {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  min-width: 0;
+}
 .prompt-stage__choose {
   flex-shrink: 0;
   padding: 3px 9px;
@@ -119,6 +134,15 @@
 }
 .prompt-stage__thumb.is-current {
   border-color: var(--dom, var(--color-primary));
+}
+/* The badge marks sit in the top-left corner, the picture's least busy one, clear
+ * of the is-current border (2px) and never over the middle. */
+.prompt-stage__marks {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: flex;
+  gap: 2px;
 }
 .prompt-stage__thumb-frame {
   width: 320px;
