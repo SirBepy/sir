@@ -324,6 +324,31 @@ body {
 .jd-mode span { color: var(--color-text-muted); font-size: 12px; line-height: 1.35; }
 .jd-mode.is-on { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface-alt)); }
 .jd-mode.is-on i { color: var(--color-primary); }
+/* Round 5 (Joe on A4): no badge numbers. A project is one row: its icon, then one small icon per chat in each state, the same
+   trail idea as the Plan card; a state with more than three chats collapses to one icon and its number. A green check counts
+   work finished that Joe has not looked at yet. The mode popup has one big icon per card and a description only for the picked
+   card, an Apply button and a warning naming the projects it affects. */
+.jd-plist { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 6px; }
+.jd-prow { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; border-radius: 9px; }
+.jd-prow.is-on { background: var(--color-surface-alt); }
+.jd-prow.is-idle .jd-mark { opacity: 0.55; }
+.jd-trail { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.jd-g { display: inline-flex; align-items: center; gap: 3px; font-size: 15px; color: var(--color-text-muted); }
+.jd-g b { margin-left: 2px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.jd-g.is-ask { color: var(--st-question); }
+.jd-g.is-work { color: var(--st-working); }
+.jd-g.is-done { color: var(--st-done); }
+.jd-ptitle { color: var(--color-text-muted); font-size: 12px; }
+.jd-modal.is-big .jd-modes { gap: 14px; }
+.jd-modal.is-big .jd-mode { align-items: center; justify-content: flex-start; text-align: center; min-height: 128px; padding: 18px 12px 14px; cursor: default; }
+.jd-modal.is-big .jd-mode i { font-size: 40px; }
+.jd-modal.is-big .jd-mode b { font-size: 15px; }
+.jd-modal.is-big .jd-mode span { margin-top: 4px; }
+.jd-warn { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--st-working) 40%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--st-working) 8%, transparent); font-size: 12.5px; line-height: 1.45; }
+.jd-warn i { margin-top: 2px; color: var(--st-working); font-size: 15px; }
+.jd-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.jd-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface-alt); color: var(--color-text); font-size: 13px; }
+.jd-btn.is-primary { border-color: var(--color-primary); background: var(--color-primary); color: #14111f; font-weight: 600; }
 /* C: inbox */
 .jd-inbox { max-width: 760px; margin: 0 auto; width: 100%; }
 .jd-inbox .fd-item + .fd-item { margin-top: 0; }
