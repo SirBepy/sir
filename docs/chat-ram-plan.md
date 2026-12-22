@@ -48,6 +48,15 @@ marked UNVERIFIED. Paths are relative to the repo root; `daemon/` means `src-tau
    `hooks_server/secret.rs:103`), the child blocks on them, and a child exit expires them.
    Those chats must never be stopped while such a card is open.
 
+## Build status (2026-12-22)
+
+Built and on master: step 2 (`1f1d3345a`, `97ea147c5`), step 3a (`5780ea8de`, `8de98f5b4`; the
+put-away family guard `022d00fd1` covers every start and wake path) and step 3b (the head,
+Plan card line and answer-after-open specs in `e2e/view-harness/chat-heads-idle-frozen.view.spec.ts`;
+the sidebar `sessionSegment` the 3b text names no longer exists, so that item is moot). Left
+open: step 3c (live run) and step 5 (measure), both Joe's. How 3a works and its known limits:
+`docs/architecture/subchats.md`.
+
 ## Steps
 
 One sub per step, in order. Before a step starts, rebase on master and re-check the two subs
