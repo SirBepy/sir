@@ -1786,7 +1786,9 @@ fn a_worktree_of_a_listed_no_remote_repository_is_personal_and_any_other_worktre
             a
         });
     assert_eq!(review_clients::locate_with(&brain_tree, &personal), Some(Personal), "a worktree of a listed repository");
-    assert_eq!(review_clients::locate_with(&brain_tree.join(".git").parent().unwrap().to_path_buf(), &personal), Some(Personal));
+    let nested = brain_tree.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    assert_eq!(review_clients::locate_with(&nested, &personal), Some(Personal), "a folder inside the worktree");
     assert_eq!(review_clients::locate_with(&other_tree, &personal), Some(Repo(Vec::new())), "a worktree of an unlisted one stays unknown");
     assert!(matches!(review_clients::locate_with(&client_tree, &personal), Some(Repo(r)) if r.len() == 1), "a client's worktree stays judged by its remote");
 
