@@ -232,10 +232,11 @@ pub(in super::super) fn defer(state: &Arc<DaemonState>, sub_id: &str, rest: fn(&
         // After `rest`, so the card and the next sub never wait on gigabytes of deletes.
         if matches!(landing, Landing::Merged | Landing::Nothing) {
             free_build_folder(&state, &id, &info, continued);
-        } else {
-            // The sub keeps its build folder (its merge is blocked and it may be nudged to
-            // continue), but its incremental cache is the biggest part and is not needed
-            // while it sits finished.
+        } else if !matches!(&landing, Landing::Blocked(b) if b.cause == Cause::Conflict) {
+            // The sub keeps its build folder (its merge is blocked), but its incremental cache
+            // is the biggest part and is not needed while it waits for Joe or the main
+            // checkout. A conflict is the exception: `merge_followup` sends the sub straight
+            // back to resolve it, and it builds again with the cache.
             free_incremental_folder(&state, &id, &info, continued);
         }
     };

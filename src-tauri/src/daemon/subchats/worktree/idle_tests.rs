@@ -254,6 +254,7 @@ fn the_build_sweep_frees_only_the_incremental_cache_of_an_idle_holder_and_the_se
         let session = h.join("target/debug/incremental/app-1abc/s-1");
         std::fs::create_dir_all(&session).unwrap();
         std::fs::write(session.join("dep-graph.bin"), vec![1u8; 1024]).unwrap();
+        std::fs::write(h.join("target/debug/.cargo-lock"), b"").unwrap();
         h.join("target/debug/incremental")
     };
     let (idle_i, named_i) = (incremental(&idle), incremental(&named));

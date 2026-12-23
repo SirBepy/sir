@@ -281,20 +281,14 @@ pub(super) fn sweep_targets(state: &DaemonState, roots: &[PathBuf], now: std::ti
     if !state.settings.snapshot().sub_incremental_cleanup {
         return;
     }
-    // Build folders the pass above kept (not unwritten for `TARGET_IDLE` yet, or a merge
-    // still open) lose their incremental cache once the sub is idle and quiet for a short time.
+    // Build folders the pass above kept (not unwritten for `TARGET_IDLE` yet) lose their
+    // incremental cache once the sub is idle (`holder_is_idle`) and quiet for a short time.
     let mut cache = build_target::Swept::default();
     for root in roots {
         cache.add(build_target::sweep_incremental(root, now, INCREMENTAL_IDLE, &|name| holder_is_idle(state, root, name)));
     }
-    if cache.total > 0 {
-        log::info!(
-            "subchats: sub incremental caches held {} bytes; freed {} bytes from {} idle sub(s), kept {}",
-            cache.total,
-            cache.freed,
-            cache.freed_subs,
-            cache.kept_subs
-        );
+    if cache.freed > 0 {
+        log::info!("subchats: freed {} bytes of incremental cache from {} idle sub(s), kept {}", cache.freed, cache.freed_subs, cache.kept_subs);
     }
 }
 

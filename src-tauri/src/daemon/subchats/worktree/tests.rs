@@ -1993,7 +1993,23 @@
         let session = target.join("debug").join("incremental").join("app-1abc").join("s-1");
         std::fs::create_dir_all(&session).unwrap();
         std::fs::write(session.join("dep-graph.bin"), vec![1u8; 2048]).unwrap();
+        std::fs::write(target.join("debug").join(".cargo-lock"), b"").unwrap();
         target.join("debug").join("incremental")
+    }
+
+    /// A merge conflict sends the sub straight back to work (`merge_followup`), so its cache
+    /// is not deleted just before it is needed.
+    #[test]
+    fn a_sub_that_finished_with_a_merge_conflict_keeps_its_incremental_cache() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let st = state();
+        let (id, info) = new_sub(&st, "conflict-incr", &root);
+        commit_file(Path::new(&info.path), "base.txt", "sub's line\n");
+        commit_file(&root, "base.txt", "peer's line\n");
+        let incremental = fill_incremental(&fill_build_folder(&info));
+        assert!(defer(&st, &id, rest_probe));
+        assert!(incremental.is_dir(), "the sub resolves the conflict next and builds again with its cache");
     }
 
     /// R6: a sub that finishes with its merge blocked keeps its build folder (it may be

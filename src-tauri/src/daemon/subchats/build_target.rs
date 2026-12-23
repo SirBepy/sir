@@ -126,12 +126,14 @@ pub(super) fn free_incremental(holder: &Path) -> Result<Incremental, String> {
     // Dropped (and the lock released) when this function returns.
     let _lock = match std::fs::OpenOptions::new().read(true).write(true).open(&lock_path) {
         Ok(file) => match file.try_lock() {
-            Ok(()) => Some(file),
+            Ok(()) => file,
             Err(std::fs::TryLockError::WouldBlock) => return Ok(Incremental::Busy),
             Err(std::fs::TryLockError::Error(e)) => return Err(format!("the build lock {} could not be taken: {e}", lock_path.display())),
         },
-        // No cargo ever built here, so there is no lock to wait for.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        // Cargo creates the lock before it writes an incremental folder and never removes it,
+        // so an incremental folder without one is not cargo's: nothing to protect, nothing to
+        // delete unlocked.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Incremental::Absent),
         Err(e) => return Err(format!("the build lock {} could not be opened: {e}", lock_path.display())),
     };
     unlink_reparse_points(&incremental)?;
@@ -228,7 +230,8 @@ pub(super) fn sweep_idle(worktrees_root: &Path, now: SystemTime, idle_for: Durat
 /// calls finished and whose build folder sat unwritten for `quiet` before `now`. The
 /// build lock, not that quiet time, is what protects a build; the quiet time only keeps
 /// the sweep from wasting a sub's cache that it is about to need again. [`Swept`]'s
-/// `total` counts the incremental bytes found, `freed` those deleted.
+/// `total` and `freed` count the incremental bytes deleted (a folder that is kept is never
+/// measured).
 pub(super) fn sweep_incremental(worktrees_root: &Path, now: SystemTime, quiet: Duration, is_idle: &dyn Fn(&str) -> bool) -> Swept {
     let mut swept = Swept::default();
     if !worktrees_root.ends_with(".claude/worktrees") {
@@ -242,15 +245,15 @@ pub(super) fn sweep_incremental(worktrees_root: &Path, now: SystemTime, quiet: D
             continue;
         }
         let holder = entry.path();
-        let Some(incremental) = incremental_dir(&holder) else { continue };
-        swept.total += dir_size(&incremental);
-        let quiet_enough = own_target(&holder).is_some_and(|target| quiet_for(&target, now, quiet));
-        if !is_idle(&name) || !quiet_enough {
+        let Some(_) = incremental_dir(&holder) else { continue };
+        // Idle first: a running sub's cache is gigabytes that nothing here may walk every hour.
+        if !is_idle(&name) || !own_target(&holder).is_some_and(|target| quiet_for(&target, now, quiet)) {
             swept.kept_subs += 1;
             continue;
         }
         match free_incremental(&holder) {
             Ok(Incremental::Freed(bytes)) => {
+                swept.total += bytes;
                 swept.freed += bytes;
                 swept.freed_subs += 1;
             }
@@ -388,6 +391,7 @@ mod tests {
         let session = debug.join("incremental").join("app-1abc").join("s-1");
         std::fs::create_dir_all(&session).unwrap();
         std::fs::write(session.join("dep-graph.bin"), vec![1u8; bytes]).unwrap();
+        std::fs::write(debug.join(".cargo-lock"), b"").unwrap();
         std::fs::create_dir_all(debug.join(".fingerprint").join("app-1abc")).unwrap();
         std::fs::write(debug.join(".fingerprint").join("app-1abc").join("lib-app.json"), b"{}").unwrap();
         debug.join("incremental")
@@ -433,6 +437,18 @@ mod tests {
         assert_eq!(free_incremental(&none), Ok(Incremental::Absent), "no incremental folder is not an error");
     }
 
+    /// Cargo makes `.cargo-lock` before it writes an incremental folder, so one without it
+    /// is not deleted: there would be no lock to hold against a cargo starting meanwhile.
+    #[test]
+    fn an_incremental_folder_with_no_build_lock_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = holder(dir.path(), "nolock", 10, true);
+        let incremental = with_incremental(&h, 80);
+        std::fs::remove_file(h.join("target/debug/.cargo-lock")).unwrap();
+        assert_eq!(free_incremental(&h), Ok(Incremental::Absent));
+        assert!(incremental.is_dir());
+    }
+
     #[test]
     fn the_incremental_sweep_frees_only_idle_quiet_holders_and_only_their_incremental_folder() {
         let dir = tempfile::tempdir().unwrap();
@@ -441,7 +457,7 @@ mod tests {
         let (done_i, live_i) = (with_incremental(&done, 300), with_incremental(&live, 700));
         let quiet = Duration::from_secs(600);
         let swept = sweep_incremental(&root_of(dir.path()), later(HOUR), quiet, &|name| name == "sub-done");
-        assert_eq!(swept, Swept { total: 1000, freed: 300, freed_subs: 1, kept_subs: 1 });
+        assert_eq!(swept, Swept { total: 300, freed: 300, freed_subs: 1, kept_subs: 1 });
         assert!(!done_i.exists() && live_i.is_dir(), "a sub the registry does not call finished keeps its cache");
         assert!(done.join("target/debug/deps/libapp.rlib").is_file(), "the rest of the folder stays");
 
