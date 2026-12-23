@@ -474,6 +474,11 @@
     gap: 8px;
   }
 
+  /* A title does not show on touch, so the reason a project keeps going wraps instead of ending in "...". */
+  .mode-proj-note {
+    white-space: normal;
+  }
+
   .mode-chats {
     margin-left: 4px;
   }
