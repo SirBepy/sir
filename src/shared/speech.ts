@@ -1,62 +1,19 @@
-// Spoken asks, page side (docs/architecture/speech.md): the Stop key, the toasts that tell Joe why
-// nothing was read, and the plain words for each. The daemon-side loop is `voice::speak::runner`
-// in the GUI process; this file never decides what to say.
+// Spoken asks, page side (docs/architecture/speech.md): the Stop key and square, the toasts that
+// tell Joe why nothing was read, and the plain words for each. The loop that speaks is
+// `voice::speak::runner` in the GUI process; this file never decides what to say.
 
 import { invoke } from "./ipc";
 import { showToast } from "./toast";
 import { getTransport, isRemote } from "./transport";
 import { showView } from "./navigation";
+import "./speech-stop.css";
 
-/** The key that cuts the line being read. Not tied to a chat: it works anywhere in the app window. */
-export interface StopKey { code: string; label: string }
+/** Pause types nothing, so a stop never lands in a text box, and it is the one fixed Stop key. */
+export const STOP_KEY_CODE = "Pause";
 
-const STOP_KEY = "speech_stop_key";
-/** Pause is a key that types nothing, so a stop never lands in a text box. */
-export const DEFAULT_STOP_KEY: StopKey = { code: "Pause", label: "Pause" };
-
-export function getStopKey(): StopKey | null {
-  try {
-    const raw = localStorage.getItem(STOP_KEY);
-    if (raw === null) return DEFAULT_STOP_KEY;
-    if (raw === "none") return null;
-    const k = JSON.parse(raw) as StopKey;
-    return typeof k?.code === "string" && typeof k?.label === "string" ? k : DEFAULT_STOP_KEY;
-  } catch {
-    return DEFAULT_STOP_KEY;
-  }
-}
-
-/** `null` means "no stop key" on purpose, which is different from never having chosen one. */
-export function setStopKey(k: StopKey | null): void {
-  try {
-    localStorage.setItem(STOP_KEY, k ? JSON.stringify(k) : "none");
-  } catch {
-    /* storage unavailable: the default key stays */
-  }
-}
-
-export function stopKeyMatches(k: StopKey | null, e: Pick<KeyboardEvent, "code" | "repeat">): boolean {
-  return !!k && !e.repeat && k.code === e.code;
-}
-
-const MODIFIER_CODES = /^(Shift|Control|Alt|Meta|OS)(Left|Right)$|^(CapsLock|NumLock|ScrollLock|Fn)$/;
-
-/** A key that can be the Stop key: not a lone modifier, and not Tab, Enter or Escape (those do other jobs). */
-export function stopKeyAllowed(code: string): boolean {
-  return !MODIFIER_CODES.test(code) && !["Tab", "Enter", "NumpadEnter", "Escape"].includes(code);
-}
-
-/** Keys that type nothing, so they stop the voice even while a text box has focus. */
-function typesNothing(code: string): boolean {
-  return /^F\d{1,2}$/.test(code) || code === "Pause";
-}
-
-/** A key bound to something that types (a letter) must not fire while Joe types in a text box. */
-export function stopKeyShouldFire(k: StopKey | null, e: Pick<KeyboardEvent, "code" | "repeat">, target: EventTarget | null): boolean {
-  if (!stopKeyMatches(k, e)) return false;
-  const el = target as HTMLElement | null;
-  const editing = !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
-  return !editing || typesNothing(e.code);
+/** Whether this key press cuts the line being read: once per press, never a held repeat. */
+export function stopKeyMatches(e: Pick<KeyboardEvent, "code" | "repeat">): boolean {
+  return !e.repeat && e.code === STOP_KEY_CODE;
 }
 
 export interface SpeechNotice { kind: string; detail?: string }
@@ -75,6 +32,24 @@ export function noticeText(n: SpeechNotice): string {
   }
 }
 
+const STOP_SQUARE_ID = "speech-stop-square";
+
+/** The small square that stops a line, present only while one is being read. */
+export function setStopSquare(on: boolean): void {
+  const old = document.getElementById(STOP_SQUARE_ID);
+  if (!on) { old?.remove(); return; }
+  if (old) return;
+  const b = document.createElement("button");
+  b.id = STOP_SQUARE_ID;
+  b.type = "button";
+  b.className = "speech-stop";
+  b.title = "Stop reading";
+  b.setAttribute("aria-label", "Stop reading");
+  b.innerHTML = '<i class="ph ph-stop" aria-hidden="true"></i>';
+  b.addEventListener("click", () => { void invoke("speech_stop"); });
+  document.body.appendChild(b);
+}
+
 /** Desktop only: the voice plays on this PC's speakers, and the phone has no such setting. */
 export function setupSpeech(): void {
   if (isRemote()) return;
@@ -82,7 +57,10 @@ export function setupSpeech(): void {
     const n = payload as SpeechNotice;
     showToast(noticeText(n), { onClick: () => showView("settings-speech"), ttlMs: 12000 });
   });
+  void getTransport().listen("speech-speaking", (payload: unknown) => {
+    setStopSquare(!!(payload as { on?: boolean })?.on);
+  });
   document.addEventListener("keydown", (e) => {
-    if (stopKeyShouldFire(getStopKey(), e, e.target)) void invoke("speech_stop");
+    if (stopKeyMatches(e)) void invoke("speech_stop");
   });
 }

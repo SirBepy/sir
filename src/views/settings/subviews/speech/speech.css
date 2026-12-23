@@ -169,18 +169,3 @@
   font-size: var(--fs-micro);
 }
 
-.view-settings-speech .sp-key {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.view-settings-speech .sp-key-btn {
-  min-width: 150px;
-}
-
-.view-settings-speech .sp-hint {
-  margin: 0 0 12px;
-  font-size: var(--fs-body);
-  color: var(--sb-muted);
-}

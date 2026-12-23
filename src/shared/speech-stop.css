@@ -1,0 +1,43 @@
+/* The stop square shown while a spoken ask is being read. Bottom centre: toasts sit bottom right and
+   the navigation rail covers bottom left. */
+.speech-stop {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 9000;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font-size: 1.1rem;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  animation: speech-stop-in 0.16s ease-out;
+}
+
+@media (hover: hover) {
+  .speech-stop:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+}
+
+.speech-stop:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@keyframes speech-stop-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speech-stop { animation: none; }
+}

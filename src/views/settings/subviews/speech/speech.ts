@@ -1,14 +1,13 @@
-// Settings > Spoken asks: pick the voice that reads Joe's asks aloud, hear each one first, and set
-// how it is silenced. Nothing is chosen until he picks (docs/architecture/speech.md).
+// Settings > Spoken asks: pick the voice that reads Joe's asks aloud and hear each one first.
+// Nothing is chosen until he picks (docs/architecture/speech.md). Quiet and Stop do not live here:
+// Quiet belongs to the modes popup and Stop is the Pause key plus a square shown while a line is read.
 
 import { html, render } from "lit-html";
 import { invoke } from "../../../../shared/ipc";
 import { getSettings } from "../../../../shared/state";
 import { updateSettings } from "../../../../shared/settings-update";
 import { showToast } from "../../../../shared/toast";
-import { keyCodeLabel } from "../../../../shared/chat/voice/push-to-talk";
-import { getStopKey, setStopKey, stopKeyAllowed } from "../../../../shared/speech";
-import type { SpeechStatus, SpeechVoices, VoiceOption } from "../../../../types/ipc.generated";
+import type { SpeechVoices, VoiceOption } from "../../../../types/ipc.generated";
 import { settingsHeader } from "../../ui";
 import "./speech.css";
 
@@ -23,10 +22,8 @@ const VERDICT_LABEL: Readonly<Record<string, string>> = {
 
 interface Model {
   voices: SpeechVoices | null;
-  status: SpeechStatus | null;
   /** The voice id being rendered for a preview, so every Hear button waits for it. */
   hearing: string | null;
-  capturing: boolean;
 }
 
 export function chosenVoice(): string | null {
@@ -66,17 +63,10 @@ function voiceRow(o: VoiceOption, m: Model, chosen: string | null) {
     </div>`;
 }
 
-function quietLabel(s: SpeechStatus | null): string {
-  if (!s?.quiet_until_ms) return "Quiet for 30 minutes";
-  const t = new Date(s.quiet_until_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return `Quiet until ${t}. Resume`;
-}
-
 function template(m: Model) {
   const chosen = chosenVoice();
   const options = m.voices?.options ?? [];
   const anyUnready = options.some((o) => !o.ready);
-  const key = getStopKey();
   return html`
     <div class="view view-settings-speech">
       ${settingsHeader("Spoken asks")}
@@ -112,42 +102,22 @@ function template(m: Model) {
             </div>` : ""}
         </div>
 
-        <div class="kit-section">
-          <div class="kit-section-title">While it speaks</div>
-          <div class="kit-row">
-            <span class="kit-row-label">Quiet</span>
-            <button type="button" class="btn-secondary" data-act="quiet">${quietLabel(m.status)}</button>
-          </div>
-          <div class="kit-row">
-            <span class="kit-row-label">Stop key</span>
-            <div class="sp-key">
-              <button type="button" class="btn-secondary sp-key-btn" data-act="capture">${m.capturing ? "Press a key (Esc to cancel)" : key ? key.label : "Not set"}</button>
-              <button type="button" class="btn-secondary" data-act="stop"><i class="ph ph-stop" aria-hidden="true"></i> Stop now</button>
-            </div>
-          </div>
-          <p class="sp-hint">The Stop key cuts the line being read while the app window is focused. Quiet also cuts it, then holds every ask back for 30 minutes. Nothing is read during a meeting while "Pause notifications in meetings" is on. The order is the queue's own, so the most urgent ask is read first and the rest are counted ("and 2 more").</p>
-        </div>
-
       </div>
     </div>`;
 }
 
 export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
-  const m: Model = { voices: null, status: null, hearing: null, capturing: false };
+  const m: Model = { voices: null, hearing: null };
   const paint = () => render(template(m), root);
-  const refreshStatus = async () => { m.status = await invoke<SpeechStatus>("speech_status").catch(() => null); };
 
   paint();
   try {
-    [m.voices] = await Promise.all([invoke<SpeechVoices>("speech_voices"), refreshStatus()]);
+    m.voices = await invoke<SpeechVoices>("speech_voices");
   } catch (e) {
     console.error("[speech] could not load the voices", e);
     showToast("Could not load the voices.");
   }
   paint();
-
-  let captureOff: (() => void) | null = null;
-  const endCapture = () => { captureOff?.(); captureOff = null; m.capturing = false; paint(); };
 
   const choose = async (id: string) => {
     try {
@@ -177,28 +147,6 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
           .finally(() => { m.hearing = null; paint(); });
       } else if (a === "copy-setup" && m.voices) {
         void navigator.clipboard.writeText(m.voices.setup_command).then(() => showToast("Copied."));
-      } else if (a === "quiet") {
-        void invoke<SpeechStatus>("speech_quiet", { on: !m.status?.quiet_until_ms }).then((s) => { m.status = s; paint(); });
-      } else if (a === "stop") {
-        void invoke("speech_stop");
-      } else if (a === "capture") {
-        if (m.capturing) { endCapture(); return; }
-        m.capturing = true;
-        paint();
-        const onKey = (ev: KeyboardEvent) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          // A modifier alone is only half a chord, so keep waiting for the real key.
-          if (ev.code !== "Escape" && !stopKeyAllowed(ev.code)) {
-            if (/^(Shift|Control|Alt|Meta|OS|CapsLock|NumLock|ScrollLock|Fn)/.test(ev.code)) return;
-            showToast("That key does something else. Pick another, or press Esc to cancel.");
-            return;
-          }
-          if (ev.code !== "Escape") setStopKey({ code: ev.code, label: keyCodeLabel(ev.code) });
-          endCapture();
-        };
-        document.addEventListener("keydown", onKey, true);
-        captureOff = () => document.removeEventListener("keydown", onKey, true);
       }
       return;
     }
@@ -212,5 +160,5 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
     e.preventDefault();
     void choose(pick.dataset.voice!);
   }, { signal });
-  return () => { captureOff?.(); listeners.abort(); };
+  return () => listeners.abort();
 }

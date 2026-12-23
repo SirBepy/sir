@@ -12,7 +12,7 @@ The app reads Joe's asks aloud, one line at a time, in the attention queue's own
   - `mod.rs` holds the quiet time (in memory).
 - `src-tauri/src/ipc/speech.rs`: `speech_voices`, `speech_preview`, `speech_stop`, `speech_quiet`, `speech_status`. Desktop only: no `TRANSPORT_TABLE` row, so a phone cannot call them.
 - `Settings.speech.voice` (`types/speech.rs`): `None` never chosen, `"off"` chosen silence, else a catalog id (`pocket:bill_boerst`).
-- Page side: `src/shared/speech.ts` (Stop key, the toast words), `src/views/settings/subviews/speech/` (the picker).
+- Page side: `src/shared/speech.ts` (the fixed Pause Stop key, the stop square, the toast words; `speech-stop.css`), `src/views/settings/subviews/speech/` (the picker: voices only, no Quiet or Stop controls, Joe 2026-12-23).
 - `tts-sidecar/`: `render.py`, `requirements.txt`, `setup.ps1` for the Pocket voices.
 
 ## Rules
@@ -23,11 +23,11 @@ The app reads Joe's asks aloud, one line at a time, in the attention queue's own
 - **A new item never interrupts a line being read.** The loop awaits the line before it polls again.
 - **No voice chosen is a toast, never a silent fallback and never another voice.** One toast per app run per kind (`no_voice`, `not_ready`, `failed`); clicking it opens the picker. The item is marked heard so the toast does not repeat.
 - **Gates hold a line back without marking it heard**: a debug build (it shares the PC with the installed app; `CC_SPEAK_IN_DEBUG=1` overrides), quiet time, a meeting (`AppState.meeting_active` and the "pause notifications in meetings" setting). It is read when the gate opens.
-- **Quiet 30 minutes** also cuts the line being read. In memory only.
+- **Quiet 30 minutes** also cuts the line being read. In memory only. It has no Settings row: the `speech_quiet` command waits for the modes popup (S2) to call it.
 - **Stop** cuts the line and ends any render still running (a generation counter: the render's wait loop sees the new number within 250 ms and kills the helper; `play_blocking` takes the number read before the render and drops the line under the same lock that publishes its flag, so a stop between render and playback is never lost). A stopped render comes back as `engine::Stopped`, never as a failure toast.
 - **A failed line is not retried** (it stays marked heard, so a broken helper is not started every 10 s). The "failed" toast is armed again after the next line that plays.
 - **An empty queue is believed on its second poll in a row**, so a daemon that answers empty while it loads does not make everything read again.
-- **The Stop key** cannot be a lone modifier, Tab, Enter or Escape, and a key that types (a letter) does not fire while a text box has focus; Pause and F-keys always fire.
+- **The Stop key is fixed to Pause** (a key that types nothing, so it works inside a text box; no key picker). While a line is read the runner and the Settings preview emit `speech-speaking` and the page shows a small stop square bottom centre (toasts sit bottom right, the rail covers bottom left); it goes away when the line ends.
 
 ## Gentle on the PC
 
@@ -45,7 +45,8 @@ The app reads Joe's asks aloud, one line at a time, in the attention queue's own
 
 - UNVERIFIED: a live Pocket render through `render.py` on Joe's PC (time to load the model each line, that the string names in the catalog resolve in `get_state_for_audio_prompt`). The numbers above are from the earlier listening round, not from this code path.
 - UNVERIFIED: real audio out of the speakers, and anything on a Mac. Playback uses rodio on the shared output handle (`AudioStreamCtrl`).
-- The Stop key works while the app window is focused. A global OS shortcut needs a plugin the app does not have; not added.
+- The Pause key and the stop square work while the app window is focused. A global OS shortcut needs a plugin the app does not have; not added.
+- Hosted sample clips (Joe, 2026-12-23: yes, host clips of many voices on his site so people hear them without installing a model) are not built; todo pc-2026.
 - The voice reads every project and every kind (plan.md: until S5 the levels are hardcoded). Modes (S2: Sleep, Away, Hands-off) own "voice only if Hands-off"; gaming mode is not read here.
 - Heard state is in memory: a restart marks the backlog heard instead of reading it.
 - Kokoro is not offered (Joe rejected the female voices; a male Kokoro voice was not part of the listening round).

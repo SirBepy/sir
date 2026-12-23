@@ -64,10 +64,12 @@ pub async fn speech_preview(app: AppHandle, voice_id: String) -> Result<(), Stri
         return Ok(());
     }
     let handle = app.state::<AppState>().audio_stream.handle_arc();
+    crate::voice::speak::runner::announce_speaking(&app, true);
     let played = {
         let wav = wav.clone();
         tauri::async_runtime::spawn_blocking(move || engine::play_blocking(&handle, &wav, generation)).await
     };
+    crate::voice::speak::runner::announce_speaking(&app, false);
     let _ = std::fs::remove_file(&wav);
     played.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))
 }

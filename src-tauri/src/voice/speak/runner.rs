@@ -17,6 +17,9 @@ const POLL: Duration = Duration::from_secs(10);
 /// Event the page turns into a toast (`src/shared/notification-listeners.ts`).
 pub const NOTICE_EVENT: &str = "speech-notice";
 
+/// Event the page uses to show or hide the stop square (`src/shared/speech.ts`).
+pub const SPEAKING_EVENT: &str = "speech-speaking";
+
 /// A debug build shares the PC with the installed app, which already speaks; `CC_SPEAK_IN_DEBUG=1`
 /// lets a developer test it anyway.
 fn debug_gate() -> bool {
@@ -80,6 +83,11 @@ async fn tick(app: &AppHandle, queue: &[QueueItem], heard: &mut Heard, told: &mu
     }
 }
 
+/// Tells the page a line starts or stops being read, so it shows the stop square only meanwhile.
+pub fn announce_speaking(app: &AppHandle, on: bool) {
+    let _ = app.emit(SPEAKING_EVENT, json!({"on": on}));
+}
+
 fn notify(app: &AppHandle, told: &mut HashSet<&'static str>, kind: &'static str, detail: &str) {
     // Once per app run per kind: a toast on every poll would be noise, and a failure that keeps
     // happening is in the log.
@@ -118,10 +126,12 @@ async fn speak(app: &AppHandle, told: &mut HashSet<&'static str>, voice: &str, t
         return;
     }
     let handle = app.state::<AppState>().audio_stream.handle_arc();
+    announce_speaking(app, true);
     let played = {
         let wav = wav.clone();
         tauri::async_runtime::spawn_blocking(move || engine::play_blocking(&handle, &wav, generation)).await
     };
+    announce_speaking(app, false);
     let _ = std::fs::remove_file(&wav);
     match played {
         Ok(Ok(())) => {

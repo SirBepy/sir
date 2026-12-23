@@ -1,6 +1,6 @@
 // asserts: src/views/settings/subviews/speech/speech.ts, src/views/settings/subviews/speech/speech.css, src/shared/speech.ts
 import { test, expect } from "@playwright/test";
-import { capture, invokeCalls, mountView } from "./harness";
+import { capture, fireEvent, invokeCalls, mountView } from "./harness";
 
 // Settings > Spoken asks: nothing is chosen until Joe picks, each voice shows pros and cons and a
 // Hear it button, a pick saves `speech.voice` on top of the fresh settings, and a voice whose engine
@@ -86,18 +86,32 @@ test.describe("view-harness / Settings Spoken asks", () => {
     await capture(page.locator(".view-settings-speech"), "settings-speech-needs-setup");
   });
 
-  test("Quiet and Stop now call the daemon, and a chosen voice shows no banner", async ({ page }) => {
+  test("a chosen voice shows no banner, and the page has no Quiet or Stop controls", async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 1100 });
     await mountView(page, { view: "settings-speech", invoke: { ...INVOKE, get_settings: { ...SETTINGS, speech: { voice: "pocket:bill_boerst" } } } });
     await page.locator(".sp-voice[data-voice='pocket:alba']").waitFor();
     await expect(page.locator(".sp-banner")).toHaveCount(0);
     await expect(page.locator(".sp-voice-pick[data-voice='pocket:bill_boerst']")).toHaveAttribute("aria-checked", "true");
 
-    await page.locator("[data-act='quiet']").click();
-    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "speech_quiet").at(-1)?.args).toEqual({ on: true });
-    await expect(page.locator("[data-act='quiet']")).toContainText("Quiet until");
+    // Quiet lives in the modes popup and Stop is the Pause key plus a square, so neither is a row here.
+    await expect(page.locator("[data-act='quiet'], [data-act='stop'], [data-act='capture']")).toHaveCount(0);
+    await expect(page.locator(".view-settings-speech")).not.toContainText(/Stop key|Quiet for/);
+    await capture(page.locator(".view-settings-speech"), "settings-speech-chosen");
+  });
 
-    await page.locator("[data-act='stop']").click();
+  test("the stop square shows only while a line is read, and a click stops it", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await mountView(page, { view: "settings-speech", invoke: INVOKE });
+    await page.locator(".sp-voice[data-voice='pocket:alba']").waitFor();
+    await expect(page.locator("#speech-stop-square")).toHaveCount(0);
+    await fireEvent(page, "speech-speaking", [{ on: true }]);
+    const square = page.locator("#speech-stop-square");
+    await expect(square).toBeVisible();
+    await expect.poll(async () => Number(await square.evaluate((el) => getComputedStyle(el).opacity))).toBe(1);
+    await capture(page, "settings-speech-stop-square");
+    await square.click();
     await expect.poll(async () => (await invokeCalls(page)).some((c) => c.cmd === "speech_stop")).toBe(true);
+    await fireEvent(page, "speech-speaking", [{ on: false }]);
+    await expect(square).toHaveCount(0);
   });
 });
