@@ -128,6 +128,37 @@ fn a_wait_that_blocks_on_another_target_is_woken_again_not_carded_on_the_old_clo
 }
 
 #[test]
+fn two_passes_that_collect_the_same_waiter_wake_the_main_chat_once() {
+    let _d = TempDataDir::new();
+    let w = Waiter { main_id: "m".into(), sub_id: "cl-w".into(), name: "w".into(), target: "t".into(), why: "it was ended".into(), behind: 0 };
+    assert_eq!(claim_unwoken(&[&w], 100).len(), 1);
+    assert!(claim_unwoken(&[&w], 101).is_empty(), "the second pass finds it marked");
+    let other = Waiter { target: "u".into(), ..w };
+    assert_eq!(claim_unwoken(&[&other], 102).len(), 1, "another target is news");
+}
+
+#[tokio::test]
+async fn forgetting_a_wait_lets_a_later_block_wake_the_main_chat_again_not_card_joe() {
+    let _d = TempDataDir::new();
+    let st = state();
+    row(&st, "fg-main");
+    row(&st, "fg-target");
+    st.registry.set_subchat_of("fg-target", Some("fg-main".to_string()));
+    queued_sub(&st, "fg-main", "fg-w", "waiter", &["fg-target"]);
+    // The target ended: blocked, the main chat is woken.
+    st.registry.mark_ended("fg-target", crate::types::EndReason::Manual, "2026-11-05T00:00:00Z");
+    held::release_ready(&st, launcher()).await;
+    assert_eq!(wakes(&st, "fg-main").len(), 1);
+    age("fg-w");
+
+    // It runs again (pending), then blocks again: the old clock is gone.
+    forget("fg-w");
+    held::release_ready(&st, launcher()).await;
+    assert!(cards_of_kind(&st).await.is_empty(), "a fresh wake first, never Joe's card on the old clock");
+    assert_eq!(wakes(&st, "fg-main").len(), 2);
+}
+
+#[test]
 fn a_waiter_with_no_main_chat_asks_joe_at_once() {
     let _d = TempDataDir::new();
     assert_eq!(check_at("nm-w", "t", false, 5000), Ask::Joe);

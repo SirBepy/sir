@@ -91,8 +91,8 @@ fn check_at(sub_id: &str, target: &str, has_main_chat: bool, now: i64) -> Ask {
                 Ask::Quiet
             }
         }
-        // Not recorded as woken here: [`announce`] does that once the line is queued, so a
-        // pass that cannot deliver it leaves the waiter due and it is named on the next pass.
+        // [`announce`] records the wake (and skips a put-away main chat, so that waiter is
+        // due again on the next pass).
         _ => Ask::Wake,
     }
 }
@@ -110,6 +110,7 @@ pub(crate) fn prune() {
 }
 
 /// Records the wake of each `(waiter id, blocked target name)` at `now`.
+#[cfg(test)]
 fn mark_woken(woken: &[(&str, &str)], now: i64) {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut store = read_unlocked();
@@ -184,9 +185,41 @@ pub(crate) fn announce(state: &Arc<DaemonState>, waiters: Vec<Waiter>) {
             continue;
         }
         let mine: Vec<&Waiter> = waiters.iter().filter(|w| w.main_id == main).collect();
-        super::wake::wake_main_chat(state, main, notice(&mine));
-        let woken: Vec<(&str, &str)> = mine.iter().map(|w| (w.sub_id.as_str(), w.target.as_str())).collect();
-        mark_woken(&woken, chrono::Utc::now().timestamp());
+        let claimed = claim_unwoken(&mine, chrono::Utc::now().timestamp());
+        if claimed.is_empty() {
+            continue;
+        }
+        super::wake::wake_main_chat(state, main, notice(&claimed));
+    }
+}
+
+/// The waiters of `mine` not yet woken about their target, marked woken at `now` in the
+/// same lock hold that found them: two passes that finish at once each collect the same
+/// waiter, and only the one that marks it first may wake the main chat.
+fn claim_unwoken<'a>(mine: &[&'a Waiter], now: i64) -> Vec<&'a Waiter> {
+    let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut store = read_unlocked();
+    let mut claimed = Vec::new();
+    for w in mine {
+        let entry = store.entry(w.sub_id.clone()).or_default();
+        if entry.woken_at > 0 && (entry.target.is_empty() || entry.target == w.target) {
+            continue;
+        }
+        entry.woken_at = now;
+        entry.target = w.target.clone();
+        claimed.push(*w);
+    }
+    write_unlocked(&store);
+    claimed
+}
+
+/// The waiter is not blocked (its target runs again or finished clean): a later block is
+/// news to the main chat and gets its own wake and 30 minutes.
+pub(crate) fn forget(sub_id: &str) {
+    let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut store = read_unlocked();
+    if store.remove(sub_id).is_some() {
+        write_unlocked(&store);
     }
 }
 

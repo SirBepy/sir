@@ -1113,7 +1113,7 @@ where
             continue;
         }
         match verdict {
-            AfterState::Pending => {}
+            AfterState::Pending => super::blocked_waits::forget(&entry.sub_id),
             AfterState::Clean => {
                 if let Err(e) = launch(state.clone(), entry.sub_id.clone()).await {
                     // `all()` above is a snapshot: a lane another pass started in the meantime

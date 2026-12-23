@@ -133,7 +133,7 @@ where
             continue;
         }
         match verdict {
-            AfterState::Pending => {}
+            AfterState::Pending => blocked_waits::forget(&rec.sub_id),
             AfterState::Clean => start_and_report(state, &rec, &start).await,
             AfterState::Blocked(why) => {
                 // The main chat dropped the target itself: it is told once, Joe is not asked.
