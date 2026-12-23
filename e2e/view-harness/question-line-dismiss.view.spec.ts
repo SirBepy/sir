@@ -1,0 +1,111 @@
+// asserts: src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/chat-dashboard/question-liveness.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/features-card.css, src/views/sessions/permission-modal/dismiss-open-questions.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// Joe, 2026-12-23: a chat's Plan card kept a missed-question line "32 days old" for good, and he could only reopen
+// it and skip it. A card nothing holds a prompt for goes after a week; a stale line (a day) has a Dismiss. This
+// spec has no phone link or daemon, so every card here is one no prompt backs.
+
+const SESSION = sessionInstance();
+const SID = SESSION.session_id;
+const ASK = "mcp__cc_conductor__ask_user_question";
+const RECEIPT = '{"acknowledged":true,"note":"The card is shown."}';
+const DAY = 86_400_000;
+// The shape of the line in Joe's screenshot: a long raw question text with markdown stars, 32 days old.
+const QUESTION = "**10 todos cannot run without you: pc-1065 flutter e2e login** pick one";
+
+const history = (ageDays: number) => {
+  const at = Date.now() - ageDays * DAY;
+  return [
+    { type: "user_message", content: [{ type: "text", text: "run the todos" }], timestamp: at - 60_000 },
+    { type: "tool_use", tool_name: ASK, id: "toolu_old", timestamp: at, parent_tool_use_id: null,
+      input: { questions: [{ question: QUESTION, options: [{ label: "Yes" }, { label: "No" }] }] } },
+    { type: "tool_result", tool_use_id: "toolu_old", output: { type: "text", text: RECEIPT }, is_error: false, timestamp: at },
+  ];
+};
+
+const invoke = (ageDays: number, pending: unknown[], main = false) => ({
+  ...SESSIONS_BASE_INVOKE,
+  // The phone draws the dashboard's pages only for a project's main chat.
+  ...(main ? { list_subchats_on: [SID], get_project_icon: null, get_project_tech: null } : {}),
+  list_instances: [SESSION],
+  get_active_sessions: [SESSION],
+  list_pending_prompts: pending,
+  get_skipped_question_marks: [],
+  get_session_drafts: {},
+  respond_question: false,
+  load_history_page: { events: history(ageDays), oldest_seq: 0, newest_seq: 3, has_more: false },
+});
+
+const line = (page: Page) => page.locator("#session-pane .cdash-plan .pq-host .pf-row");
+const skipIds = async (page: Page) => (await invokeCalls(page)).filter((c) => c.cmd === "respond_question" && (c.args as { skipped?: boolean })?.skipped).map((c) => (c.args as { id: string }).id);
+
+test.describe("desktop", () => {
+  async function open(page: Page, ageDays: number, pending: unknown[]): Promise<void> {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke(ageDays, pending) });
+    await page.locator(`#sessions-list li[data-session-id="${SID}"]`).first().click();
+    await page.locator("#session-pane .cdash").waitFor();
+  }
+
+  test("a 3 day old question nothing answers for offers Dismiss, which clears it and writes the Skip mark", async ({ page }) => {
+    // Short of the week it lapses at: the line stays until Joe clears it. (A prompt the daemon holds is the floating card, never a line.)
+    await open(page, 3, []);
+    await expect(line(page)).toHaveCount(1);
+    await expect(line(page).locator(".pf-title")).toContainText("10 todos cannot run without you");
+    await line(page).hover();
+    await expect(line(page).locator(".pq-x")).toBeVisible();
+    await capture(page.locator("#session-pane .cdash-plan"), "question-line-dismiss-before-desktop");
+
+    await line(page).locator(".pq-x").click();
+    await expect(line(page)).toHaveCount(0);
+    await expect.poll(() => skipIds(page)).toContain("toolu_old");
+    await capture(page.locator("#session-pane"), "question-line-dismiss-after-desktop");
+  });
+
+  test("a 32 day old question nothing holds a prompt for never stays: it is skipped on its own", async ({ page }) => {
+    await open(page, 32, []);
+    await expect.poll(() => skipIds(page)).toEqual(["toolu_old"]);
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  test("a young question has no Dismiss and stays", async ({ page }) => {
+    await open(page, 0.01, []);
+    await expect(line(page)).toHaveCount(1);
+    await line(page).hover();
+    await expect(line(page).locator(".pq-x")).toHaveCount(0);
+  });
+});
+
+test.describe("phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("Dismiss is a finger-sized target and a real tap clears the line", async ({ page }) => {
+    const calls: Array<{ method: string; params?: { request_id?: string; skipped?: boolean } }> = [];
+    await mountViewPhone(page, { view: "sessions", chatView: "dashboard", invoke: invoke(3, [], true) });
+    await page.route("**/api/rpc", async (route) => {
+      const body = route.request().postDataJSON() as { method: string; params?: { request_id?: string; skipped?: boolean } };
+      calls.push(body);
+      await route.fallback();
+    });
+    await page.locator(`#sessions-list li[data-session-id="${SID}"]`).first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await expect(line(page)).toHaveCount(1);
+    const x = line(page).locator(".pq-x");
+    await x.scrollIntoViewIfNeeded();
+    const b = (await x.boundingBox())!;
+    expect(b.width).toBeGreaterThanOrEqual(32);
+    expect(b.height).toBeGreaterThanOrEqual(32);
+    await capture(page.locator("#session-pane"), "question-line-dismiss-before-phone");
+
+    const cdp = await page.context().newCDPSession(page);
+    const point = { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 1 };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await page.waitForTimeout(60);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(line(page)).toHaveCount(0);
+    // The phone's rpc names the card `request_id`.
+    await expect.poll(() => calls.some((c) => c.method === "respond_question" && c.params?.skipped === true && c.params.request_id === "toolu_old")).toBe(true);
+    await capture(page.locator("#session-pane"), "question-line-dismiss-after-phone");
+  });
+});

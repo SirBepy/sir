@@ -16,7 +16,7 @@ const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
 const { resetTransportForTests } = await import("../src/shared/transport.ts");
 const { setSettings } = await import("../src/shared/state.ts");
 const { ChatDashboard } = await import("../src/views/sessions/chat-dashboard/chat-dashboard.ts");
-const { renderPlan, initialPlanUi } = await import("../src/views/sessions/chat-dashboard/plan-card.ts");
+const { renderPlan, initialPlanUi, STALE_QUESTION_MS } =await import("../src/views/sessions/chat-dashboard/plan-card.ts");
 const { thinkingBarHtml } = await import("../src/views/sessions/session-thinking-bar.ts");
 
 const ASK = "mcp__cc_conductor__ask_user_question";
@@ -90,6 +90,23 @@ describe("renderPlan question lines", () => {
       expect(ti.dataset.chatMenuId).toBe("c1");
       expect(el.querySelector(".pq-host .pf-row").dataset.feat).toBe("q:q9");
     }
+  });
+
+  it("offers Dismiss only on a stamped line a day old, and Dismiss is its own act, not the line's", () => {
+    const now = 1_800_000_000_000;
+    const html = (at) => {
+      const el = document.createElement("div");
+      el.innerHTML = renderPlan({ ...base, questions: [{ id: "q1", title: "Old one?", at }] }, { ...ctx, now });
+      return el;
+    };
+    const stale = html(now - STALE_QUESTION_MS).querySelector(".pq-host .pq-x");
+    expect(stale.dataset.act).toBe("pq-dismiss");
+    expect(stale.dataset.feat).toBe("q:q1");
+    expect(stale.getAttribute("aria-label")).toBe("Dismiss this question");
+    expect(html(now - STALE_QUESTION_MS + 1000).querySelector(".pq-x")).toBeNull();
+    // A row stored with no stamp has no known age, so nothing calls it stale.
+    expect(html(undefined).querySelector(".pq-x")).toBeNull();
+    expect(html(null).querySelector(".pq-x")).toBeNull();
   });
 
   it("draws no host with nothing missed", () => {

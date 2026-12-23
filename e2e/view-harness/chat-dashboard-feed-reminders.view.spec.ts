@@ -206,3 +206,4 @@ test.describe("Feed reminder card on a phone", () => {
 // Reviewed when a draft card gained its Draft and Note tabs (docs/design/feed-draft-one-card-tabs/): the contract asserted here still holds.
 // Reviewed 2026-12-21 (a report that lists a move for Joe is an amber only-you card, plainOf keeps a section label's colon, a page thumbnail fixture): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
+// Reviewed 2026-12-23 (a missed question lapses after a week and a day-old line has a Dismiss): what this spec asserts is unchanged, run after it and passing.

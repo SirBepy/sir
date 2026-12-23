@@ -7,7 +7,7 @@
 // (dashboard-model.ts) and redraws only the zones whose HTML changed.
 
 import type { ChatRenderer } from "../../../shared/chat/chat-renderer";
-import { QUESTION_SETTLED_EVENT, QuestionLiveness } from "./question-liveness";
+import { QUESTION_SETTLED_EVENT, QuestionLiveness, isLapsed } from "./question-liveness";
 import { reopenQuestionCard } from "../question-reopen";
 import { QUESTION_LINE_PREFIX } from "./plan-card";
 import { cardQuestionTexts } from "../../../shared/chat/question-texts";
@@ -308,6 +308,7 @@ export class ChatDashboard {
     this.liveness = new QuestionLiveness({
       sessionId: () => renderer.sessionId ?? null,
       mirrored: () => !!state.sessions.find((s) => s.session_id === renderer.sessionId)?.machine,
+      peerOnline: () => state.sessions.find((s) => s.session_id === renderer.sessionId)?.machine?.online === true,
       onScreenId: () => (renderer.sessionId ? activeCardFor(renderer.sessionId)?.id ?? null : null),
       skipMarksPendingSince: () => renderer.sidesPendingSince,
       settle: async (card) => {
@@ -485,7 +486,7 @@ export class ChatDashboard {
     this.ensureDrafts(rows.messages);
     // A card nothing can answer any more is settled, and read as skipped at once, and a card old on arrival
     // draws only once its read says it is held (question-liveness.ts): check first, so apply knows the cards.
-    this.liveness.check(this.unreachableOpenCards(rows.messages), now);
+    this.liveness.check(this.unreachableOpenCards(rows.messages, now), now);
     const messages = this.liveness.apply(rows.messages, AUQ_SKIPPED_TEXT, now);
     const subItems = collectSubItems(this.renderer.sessionId ?? "", state.sessions, this.finishedAt);
     // A project's main chat always draws the merged Plan card, its Doing and its Done lines, whether or
@@ -564,12 +565,29 @@ export class ChatDashboard {
 
   /** The open question cards a click cannot bring back: reopening rebuilds a card from the
    *  loaded transcript, so only a card above the loaded page (a row of the history prefix)
-   *  is out of reach once the daemon holds no prompt for it. */
-  private unreachableOpenCards(messages: DashboardRows["messages"]): DashboardRows["messages"] {
+   *  is out of reach once the daemon holds no prompt for it. A card past the lapse (question-liveness.ts
+   *  `LAPSED_AFTER_MS`) is judged wherever it sits: nothing is left to answer it. */
+  private unreachableOpenCards(messages: DashboardRows["messages"], now: number): DashboardRows["messages"] {
     const open = messages.filter(isOpenQuestion);
     if (open.length === 0) return open;
     const loaded = new Set(this.renderer.messages.filter((m) => m.kind === "question").map((m) => m.id));
-    return open.filter((m) => !loaded.has(m.id));
+    return open.filter((m) => !loaded.has(m.id) || isLapsed(m, now));
+  }
+
+  /** Joe's Dismiss on a stale missed-question line. The line goes at once (the same `settled` set a
+   *  liveness verdict fills, so the Feed and the counts drop it too); the Skip mark follows. A paired
+   *  machine's chat is hidden here only: its daemon, not this one, holds the prompt and writes the mark. */
+  private async dismissQuestion(feat: string): Promise<void> {
+    const r = this.renderer;
+    const sid = r.sessionId;
+    const id = feat.slice(QUESTION_LINE_PREFIX.length);
+    if (!sid || !id) return;
+    const card = this.history.rows().messages.find((m) => m.kind === "question" && m.id === id);
+    this.liveness.settled.add(id);
+    this.schedule();
+    if (state.sessions.find((s) => s.session_id === sid)?.machine) return;
+    const { dismissQuestionCardById } = await import("../permission-modal/dismiss-open-questions");
+    if (await dismissQuestionCardById(r, sid, id, card ? cardQuestionTexts(card) : [])) flushRenderNow(r);
   }
 
   // ---- Draft rows of the Feed ----------------------------------------------------------
@@ -1019,6 +1037,10 @@ export class ChatDashboard {
       const sid = this.renderer.sessionId;
       const id = (t.dataset.feat ?? "").slice(QUESTION_LINE_PREFIX.length);
       if (sid && id) void reopenQuestionCard(sid, id);
+      return;
+    }
+    if (name === "pq-dismiss") {
+      void this.dismissQuestion(t.dataset.feat ?? "");
       return;
     }
     // These two open something else and change nothing drawn here.

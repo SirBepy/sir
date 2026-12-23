@@ -32,6 +32,18 @@ export const LIVENESS_GRACE_MS = 120_000;
  *  cards: a stuck pipe must not hide them for good. */
 export const SKIP_MARKS_HOLD_MS = 5_000;
 
+/** A card this old that no held prompt backs is dead even inside the loaded page. Rebuilding it from the
+ *  transcript only works while its claude process or a daemon restart can still pick the answer up, and a
+ *  week on there is nothing left to answer: it used to read "Asked 32d ago" for good, and Joe could only
+ *  reopen each one to skip it. Held prompts keep a card of any age. */
+export const LAPSED_AFTER_MS = 7 * 24 * 60 * 60_000;
+
+/** A card with a stamp older than {@link LAPSED_AFTER_MS}. A stamp-less row is never lapsed: its age is unknown. */
+export function isLapsed(card: RenderedMessage, now: number): boolean {
+  const ts = rowMs(card);
+  return ts > 0 && now - ts >= LAPSED_AFTER_MS;
+}
+
 /** After a failed read of the daemon's prompts, the wait before the next one. */
 const READ_RETRY_MS = 3_000;
 
@@ -87,6 +99,10 @@ export interface LivenessOptions {
   sessionId: () => string | null;
   /** The chat lives on a paired machine: its daemon is not this one, so its prompts cannot be read here. */
   mirrored: () => boolean;
+  /** The paired machine that owns a mirrored chat is online. Only then is its prompt snapshot (merged into
+   *  `list_pending_prompts`) read as an answer for a lapsed card; offline, the snapshot is unknown, and
+   *  unknown never hides a card. Absent reads as offline. */
+  peerOnline?: () => boolean;
   /** Settles one dead card (writes its Skip mark and clears its parked slot). */
   settle: (card: RenderedMessage) => Promise<void>;
   /** Something changed: draw again. */
@@ -202,16 +218,19 @@ export class QuestionLiveness {
       // A card first seen young stays drawn as it ages: only one that is already old on arrival waits for its read.
       if (!this.isOld(m, now)) this.judged.add(m.id!);
     }
-    this.latest = cards;
+    // A paired machine's chat keeps the old rule (its daemon's prompts are not all in this list), except a
+    // lapsed card while its machine is online: that one is read, and hidden here only (see `read`).
+    const readable = this.o.mirrored() ? (this.o.peerOnline?.() ? cards.filter((m) => isLapsed(m, now)) : []) : cards;
+    this.latest = readable;
     this.armMarksRelease(now);
-    if (!sid || this.o.mirrored() || cards.length === 0) {
-      // Nothing will ever read for these (a paired machine's chat, no chat yet): none may wait on a verdict.
-      for (const m of cards) this.judged.add(m.id!);
+    // Nothing will ever read for the rest (a paired machine's chat, no chat yet): none may wait on a verdict.
+    for (const m of cards) if (!sid || !readable.includes(m)) this.judged.add(m.id!);
+    if (!sid || readable.length === 0) {
       this.checkedSig = "";
       return;
     }
-    const old = cards.filter((m) => now - cardStart(m, this.since) >= LIVENESS_GRACE_MS);
-    const young = cards.filter((m) => !old.includes(m));
+    const old = readable.filter((m) => now - cardStart(m, this.since) >= LIVENESS_GRACE_MS);
+    const young = readable.filter((m) => !old.includes(m));
     if (young.length > 0 && this.recheck === null) {
       const wait = Math.min(...young.map((m) => LIVENESS_GRACE_MS - (now - cardStart(m, this.since))));
       this.recheck = setTimeout(() => {
@@ -287,6 +306,8 @@ export class QuestionLiveness {
       }
       this.drewWithout = false;
       this.o.changed();
+      // The owner's daemon holds a mirrored chat's prompts and this one cannot write its Skip mark: hidden here only.
+      if (this.o.mirrored()) return;
       for (const card of dead) {
         try {
           await this.o.settle(card);

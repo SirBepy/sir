@@ -204,6 +204,9 @@ const at = (ms: number | null): string => (ms ? ` <em class="cdash-h-at">${escap
 /** Prefix of a question line's `data-feat` (features-html.ts `lineHtml`), followed by the card id. */
 export const QUESTION_LINE_PREFIX = "q:";
 
+/** How old a missed question's line is before it offers Dismiss. */
+export const STALE_QUESTION_MS = 24 * 60 * 60_000;
+
 /** When each stamp-less question was first drawn, by its card id. */
 const questionSeenAt = new Map<string, number>();
 
@@ -220,7 +223,13 @@ function questionLineHtml(q: PlanQuestion, ctx: PlanCtx): string {
   const row: FeatureRow = { key: `${QUESTION_LINE_PREFIX}${q.id}`, title: q.title, todoId: null, ticket: null, chats: [], inQueue: false, paused: false, gaming: false, startedAt: q.at ?? seen, doneAt: null };
   const who = ctx.chat?.name ? `${ctx.chat.name} is asking` : "Waiting on your answer";
   const menu = ctx.chat?.id ? chatMenuAttr(ctx.chat.id) : "";
-  const trail = `<span class="pf-trail"><span class="pf-ti pq-ti" data-st="asking" title="${escapeHtml(who)}" aria-label="${escapeHtml(who)}"${menu}><i class="ph ph-chat-circle-dots"></i></span></span>`;
+  // Only a stamped line this old offers Dismiss: a fresh question is for answering, and a line with no
+  // stamp has no known age. It sits left of the icon so the icon (and the line's time column) never move.
+  const stale = q.at != null && (ctx.now ?? Date.now()) - q.at >= STALE_QUESTION_MS;
+  const dismiss = stale
+    ? `<button type="button" class="pf-ti pq-x" data-act="pq-dismiss" data-feat="${escapeHtml(row.key)}" title="Dismiss" aria-label="Dismiss this question"><i class="ph ph-x"></i></button>`
+    : "";
+  const trail = `<span class="pf-trail">${dismiss}<span class="pf-ti pq-ti" data-st="asking" title="${escapeHtml(who)}" aria-label="${escapeHtml(who)}"${menu}><i class="ph ph-chat-circle-dots"></i></span></span>`;
   return lineHtml(row, { act: "pq-open", open: false, trail, verb: "Asked" });
 }
 

@@ -136,3 +136,4 @@ test.describe("A queued sub, phone", () => {
     await expect(page.locator(".msheet:not(.is-shutting)")).toHaveCount(1);
   });
 });
+// Reviewed 2026-12-23 (a missed question lapses after a week and a day-old line has a Dismiss): what this spec asserts is unchanged, run after it and passing.

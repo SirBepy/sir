@@ -143,6 +143,17 @@
   margin: 0 -6px 4px;
 }
 .pq-ti { cursor: pointer; }
+/* Dismiss on a stale missed question: the trail's own 24px cell, muted glyph, so the line reads as before
+   until pointed at. A mouse sees it on hover or focus (as the Feed's row actions); touch has no hover, so
+   it stays drawn there, in a 32px target that grows into the row's padding. */
+.pf-ti.pq-x { font-size: 13px; }
+@media (hover: hover) {
+  .pf-ti.pq-x { opacity: 0; transition: opacity var(--motion-fast) ease, background-color var(--motion-fast) ease; }
+  .pf-row:is(:hover, :focus-visible, :focus-within) .pf-ti.pq-x { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .pf-ti.pq-x { width: 32px; height: 32px; margin: -4px 0; }
+}
 
 .pf-row {
   position: relative;

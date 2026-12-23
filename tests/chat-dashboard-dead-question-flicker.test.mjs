@@ -51,9 +51,9 @@ const result = (id, text, ts = 0) => ({ type: "tool_result", tool_use_id: id, ou
 const askInput = (q) => ({ questions: [{ question: q, header: "Done card", options: [{ label: "A" }, { label: "B" }] }] });
 
 /** An old unanswered card; `cardAtEnd` keeps it inside the newest page, else enough calls follow to push it above. */
-function transcript({ cardAtEnd = false } = {}) {
+function transcript({ cardAtEnd = false, at = OLD } = {}) {
   const evs = [userEvent("start", OLD)];
-  const card = () => evs.push(toolUseEvent(ASK, askInput("What should go?"), "q-old", OLD + 10), result("q-old", ACK, OLD + 20));
+  const card = () => evs.push(toolUseEvent(ASK, askInput("What should go?"), "q-old", at + 10), result("q-old", ACK, at + 20));
   if (!cardAtEnd) card();
   for (let k = 0; k < 260; k++) {
     evs.push(toolUseEvent("Read", { file_path: `src/f${k}.ts` }, `r${k}`, OLD + 100 + k), result(`r${k}`, "body", OLD + 100 + k));
@@ -198,7 +198,8 @@ describe("a dead question card on a chat opened after a while", () => {
 describe("skip marks that never arrive", () => {
   it("do not hide an old open card for good: it draws once the hold runs out", async () => {
     heldRef.marksDelay = 60_000;
-    const { pane, stop } = await openChat(transcript({ cardAtEnd: true }));
+    // A few days old: past the grace, short of the lapse (a lapsed card with no held prompt is settled instead).
+    const { pane, stop } = await openChat(transcript({ cardAtEnd: true, at: Date.now() - 3 * 86_400_000 }));
     await settleTick(500);
     expect(pane.querySelector(".pq-host")?.textContent ?? "").not.toContain("What should go?");
     await vi.waitFor(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 9000, interval: 50 });

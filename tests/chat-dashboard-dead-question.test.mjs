@@ -38,7 +38,7 @@ vi.mock("../src/shared/transport.ts", async (orig) => {
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
 const { setSettings } = await import("../src/shared/state.ts");
 const { ChatDashboard } = await import("../src/views/sessions/chat-dashboard/chat-dashboard.ts");
-const { deadQuestionCards, QuestionLiveness, LIVENESS_GRACE_MS, QUESTION_SETTLED_EVENT } = await import("../src/views/sessions/chat-dashboard/question-liveness.ts");
+const { deadQuestionCards, QuestionLiveness, LIVENESS_GRACE_MS, LAPSED_AFTER_MS, isLapsed, QUESTION_SETTLED_EVENT } =await import("../src/views/sessions/chat-dashboard/question-liveness.ts");
 const { clearUnreopenableCard } = await import("../src/views/sessions/permission-modal/dismiss-open-questions.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 const { thinkingBarHtml } = await import("../src/views/sessions/session-thinking-bar.ts");
@@ -51,9 +51,9 @@ const result = (id, text, ts = 0) => ({ type: "tool_result", tool_use_id: id, ou
 const askInput = (q) => ({ questions: [{ question: q, header: "Done card", options: [{ label: "A" }, { label: "B" }] }] });
 
 /** An old unanswered card, then enough tool calls that it sits above the newest page. */
-function transcript({ cardAtEnd = false } = {}) {
+function transcript({ cardAtEnd = false, at = OLD } = {}) {
   const evs = [userEvent("start", OLD)];
-  const card = () => evs.push(toolUseEvent(ASK, askInput("What should go?"), "q-old", OLD + 10), result("q-old", ACK, OLD + 20));
+  const card = () => evs.push(toolUseEvent(ASK, askInput("What should go?"), "q-old", at + 10), result("q-old", ACK, at + 20));
   if (!cardAtEnd) card();
   for (let k = 0; k < 260; k++) {
     evs.push(toolUseEvent("Read", { file_path: `src/f${k}.ts` }, `r${k}`, OLD + 100 + k), result(`r${k}`, "body", OLD + 100 + k));
@@ -90,8 +90,10 @@ function serve(events) {
 }
 
 let chat = 0;
-async function openChat(events) {
+/** `machine` makes the chat a paired machine's mirrored one (the registry row carries the owner). */
+async function openChat(events, { machine = null } = {}) {
   serve(events);
+  if (machine) state.sessions = [{ session_id: `dead-q-${chat + 1}`, machine }];
   const pane = document.createElement("div");
   pane.className = "session-pane";
   pane.innerHTML = `<div class="session-messages"></div><div class="composer-shell">${thinkingBarHtml()}<div class="session-composer"></div></div>`;
@@ -240,13 +242,126 @@ describe("a question card above the loaded page", () => {
   });
 });
 
+const DAY = 86_400_000;
+
 describe("a question card inside the loaded page", () => {
-  it("stays when no prompt is held: a click rebuilds it from the transcript, so it can still be answered", async () => {
-    const { pane } = await openChat(transcript({ cardAtEnd: true }));
+  it("stays when no prompt is held and it is not lapsed: a click rebuilds it from the transcript, so it can still be answered", async () => {
+    const { pane } = await openChat(transcript({ cardAtEnd: true, at: Date.now() - 3 * DAY }));
     await until(() => expect(waiting(pane)?.textContent).toContain("What should go?"));
     await settleTick();
     expect(waiting(pane)?.textContent).toContain("What should go?");
     expect(skips()).toEqual([]);
+  });
+
+  it("a lapsed card with no held prompt leaves the Plan card and its Skip mark is written", async () => {
+    // OLD is months back: the Plan card's line used to read "Asked 32d ago" for good (Joe, 2026-12-23).
+    const { pane } = await openChat(transcript({ cardAtEnd: true }));
+    await until(() => expect(skips()).toEqual(["q-old"]));
+    await until(() => expect(waiting(pane)).toBeNull());
+  });
+
+  it("a lapsed card the daemon still holds stays, whatever its age", async () => {
+    const held = { id: "ignored", event: "question-requested", payload: { id: "q-old", session_id: "", questions: askInput("What should go?").questions } };
+    heldRef.value = [held];
+    const { pane, sid } = await openChat(transcript({ cardAtEnd: true }));
+    held.payload.session_id = sid;
+    await until(() => expect(heldRef.reads).toBeGreaterThan(0));
+    await settleTick();
+    expect(waiting(pane)?.textContent).toContain("What should go?");
+    expect(skips()).toEqual([]);
+  });
+
+  it("a lapsed card stays when the daemon cannot be asked", async () => {
+    heldRef.fail = true;
+    const { pane } = await openChat(transcript({ cardAtEnd: true }));
+    await until(() => expect(heldRef.reads).toBeGreaterThan(0));
+    await settleTick();
+    expect(waiting(pane)?.textContent).toContain("What should go?");
+    expect(skips()).toEqual([]);
+  });
+});
+
+describe("a lapsed card in a paired machine's chat", () => {
+  it("leaves the Plan card here, writing nothing, once its machine is online and holds no prompt for it", async () => {
+    const { pane } = await openChat(transcript({ cardAtEnd: true }), { machine: { id: "m1", label: "Mac", online: true } });
+    await until(() => expect(heldRef.reads).toBeGreaterThan(0));
+    await until(() => expect(waiting(pane)).toBeNull());
+    expect(skips()).toEqual([]);
+  });
+
+  it("stays while its machine is offline: its prompts are unknown, and unknown never hides a card", async () => {
+    const { pane } = await openChat(transcript({ cardAtEnd: true }), { machine: { id: "m1", label: "Mac", online: false } });
+    await settleTick();
+    expect(heldRef.reads).toBe(0);
+    expect(waiting(pane)?.textContent).toContain("What should go?");
+  });
+
+  it("stays while its machine's snapshot holds the prompt", async () => {
+    const held = { id: "ignored", event: "question-requested", payload: { id: "q-old", session_id: "", questions: askInput("What should go?").questions } };
+    heldRef.value = [held];
+    const { pane, sid } = await openChat(transcript({ cardAtEnd: true }), { machine: { id: "m1", label: "Mac", online: true } });
+    held.payload.session_id = sid;
+    await until(() => expect(heldRef.reads).toBeGreaterThan(0));
+    await settleTick();
+    expect(waiting(pane)?.textContent).toContain("What should go?");
+  });
+});
+
+describe("Dismiss on a stale missed question", () => {
+  const dismissBtn = (pane) => pane.querySelector(".pq-host .pq-x");
+  const stale = () => transcript({ cardAtEnd: true, at: Date.now() - 3 * DAY });
+
+  it("is offered on a line a day old and not on a fresh one", async () => {
+    const old = await openChat(stale());
+    await until(() => expect(waiting(old.pane)?.textContent).toContain("What should go?"));
+    expect(dismissBtn(old.pane)).not.toBeNull();
+    document.body.innerHTML = "";
+    const fresh = await openChat(transcript({ cardAtEnd: true, at: Date.now() - 5 * 60_000 }));
+    await until(() => expect(waiting(fresh.pane)?.textContent).toContain("What should go?"));
+    expect(dismissBtn(fresh.pane)).toBeNull();
+  });
+
+  it("clears the line and writes the Skip mark, and does not reopen the card", async () => {
+    const { pane } = await openChat(stale());
+    await until(() => expect(dismissBtn(pane)).not.toBeNull());
+    dismissBtn(pane).click();
+    await until(() => expect(waiting(pane)).toBeNull());
+    await until(() => expect(skips()).toContain("q-old"));
+  });
+
+  it("settles a prompt the daemon still holds under the daemon's own id", async () => {
+    // A held prompt is never judged dead, so Dismiss is the only way out of a stale one.
+    const uuid = "0b1f9c52-3d0a-4f7e-9a40-1c2d3e4f5a6b";
+    const held = { id: "ignored", event: "question-requested", payload: { id: uuid, session_id: "", questions: askInput("What should go?").questions } };
+    heldRef.value = [held];
+    const { pane, sid } = await openChat(stale());
+    held.payload.session_id = sid;
+    await until(() => expect(dismissBtn(pane)).not.toBeNull());
+    dismissBtn(pane).click();
+    await until(() => expect(waiting(pane)).toBeNull());
+    await until(() => expect(skips()).toContain(uuid));
+  });
+
+  it("on a paired machine's chat clears the line here and writes nothing", async () => {
+    const { pane } = await openChat(stale(), { machine: { id: "m1", label: "Mac", online: false } });
+    await until(() => expect(dismissBtn(pane)).not.toBeNull());
+    dismissBtn(pane).click();
+    await until(() => expect(waiting(pane)).toBeNull());
+    await settleTick();
+    expect(skips()).toEqual([]);
+  });
+});
+
+describe("isLapsed", () => {
+  const NOW = 1_800_000_000_000;
+  it("is a stamped card a week old, never a young one", () => {
+    expect(isLapsed({ kind: "question", id: "a", ts: NOW - LAPSED_AFTER_MS }, NOW)).toBe(true);
+    expect(isLapsed({ kind: "question", id: "a", ts: NOW - LAPSED_AFTER_MS + 1000 }, NOW)).toBe(false);
+  });
+
+  it("reads a card stored without a stamp (the old shape) as not lapsed: its age is unknown", () => {
+    expect(isLapsed({ kind: "question", id: "a" }, NOW)).toBe(false);
+    expect(isLapsed({ kind: "question", id: "a", ts: 0 }, NOW)).toBe(false);
   });
 });
 

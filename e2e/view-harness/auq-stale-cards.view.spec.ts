@@ -1,3 +1,4 @@
+// Reviewed 2026-12-23 (a missed question lapses after a week and a day-old line has a Dismiss): the fixtures' cards were stamped seconds after 1970, so they now carry a stamp a few days back; what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-12 (a Feed-only tiny yes/no still counts as a card the daemon holds when dismissing open questions): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-10 (a question card draws a linked page only from that question's own preview_slug, never a card-wide guess, and the reply slide draws none): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-10 (a sub's do_this, correction and finish your_move/not_done rows reach the Feed, handoff rows leave it): what this spec asserts is unchanged, run after it and passing.
@@ -79,10 +80,12 @@ const ask = (id: string, question: string, ts: number) => [
 ];
 const user = (text: string, ts: number) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: ts });
 
+// A few days old: past the grace a card is judged after, short of the week it lapses at (a lapsed card no prompt holds is skipped on its own).
+const BASE = Date.now() - 3 * 86_400_000;
 const HISTORY = [
-  user("clean up the old projects", 1_000),
-  ...ask("toolu_delete", DELETE_Q, 2_000),
-  ...ask("toolu_push", PUSH_Q, 3_000),
+  user("clean up the old projects", BASE + 1_000),
+  ...ask("toolu_delete", DELETE_Q, BASE + 2_000),
+  ...ask("toolu_push", PUSH_Q, BASE + 3_000),
 ];
 
 const prompt = (id: string, question: string) => ({
@@ -147,7 +150,7 @@ test.describe("view-harness / stale and doubled question cards", () => {
   });
 
   test("a question asked twice keeps its older copy in the Plan card", async ({ page }) => {
-    const twice = [user("clean up", 1_000), ...ask("toolu_first", PUSH_Q, 2_000), ...ask("toolu_again", PUSH_Q, 3_000)];
+    const twice = [user("clean up", BASE + 1_000), ...ask("toolu_first", PUSH_Q, BASE + 2_000), ...ask("toolu_again", PUSH_Q, BASE + 3_000)];
     await openChat(page, { history: twice, pending: [prompt("toolu_again", PUSH_Q)] });
     await expect(page.locator(".prompt-card")).toContainText(PUSH_Q);
     // Only the card the popover stands for leaves, never every card asking the same.
@@ -199,12 +202,12 @@ test.describe("view-harness / stale and doubled question cards", () => {
   test("an old Skip mark naming a random daemon id hides no card", async ({ page }) => {
     // Matching it by time could hide a question that is still open; such a
     // card is cleared from the chat menu instead.
-    await openChat(page, { marks: [{ timestamp: 3_500, question_id: OLD_DAEMON_ID }] });
+    await openChat(page, { marks: [{ timestamp: BASE + 3_500, question_id: OLD_DAEMON_ID }] });
     await expect(waiting(page).locator(LINE)).toHaveCount(2);
   });
 
   test("a Skip mark naming the card hides that card, not the newest one", async ({ page }) => {
-    await openChat(page, { marks: [{ timestamp: 3_500, question_id: "toolu_delete" }] });
+    await openChat(page, { marks: [{ timestamp: BASE + 3_500, question_id: "toolu_delete" }] });
     await expect(waiting(page).locator(LINE)).toHaveCount(1);
     await expect(waiting(page)).toContainText(PUSH_Q);
   });

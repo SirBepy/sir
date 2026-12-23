@@ -47,14 +47,38 @@ export async function dismissOpenQuestions(sessionId: string): Promise<number> {
   for (const card of cards) {
     if (!card.id) continue;
     const asked = cardQuestionTexts(card);
-    const prompt = held.find((p) => p.id === card.id)
-      ?? held.find((p) => isDaemonPromptId(p.id) && sameQuestions(asked, questionTextsOf(p.questions)));
+    const prompt = heldPromptFor(held, card.id, asked);
     if (prompt) held = held.filter((p) => p !== prompt);
     if (await settleQuestionCard(r, sessionId, card.id, asked, prompt?.id ?? card.id)) dismissed++;
   }
   if (state.renderer === r) flushRenderNow(r);
   rerenderSidebar();
   return dismissed;
+}
+
+/** The daemon prompt behind a card: matched by id, or by what it asks for a prompt from before the ids matched. */
+function heldPromptFor(held: readonly QuestionRequestedPayload[], cardId: string, asked: readonly string[]): QuestionRequestedPayload | undefined {
+  return held.find((p) => p.id === cardId)
+    ?? held.find((p) => isDaemonPromptId(p.id) && sameQuestions(asked, questionTextsOf(p.questions)));
+}
+
+/** Joe's Dismiss on one stale missed-question line: the card is settled as its own Skip would settle it,
+ *  under the daemon's prompt id when the daemon still holds one (a held prompt of any age, which liveness
+ *  never judges, is cleared only this way). A daemon that cannot be asked settles it under the card's own
+ *  id: the transcript clears, and a prompt the daemon held pops up again. Never called for a paired
+ *  machine's chat, whose prompts live in its own daemon. */
+export async function dismissQuestionCardById(r: ChatRenderer, sessionId: string, cardId: string, asked: readonly string[]): Promise<boolean> {
+  let held: QuestionRequestedPayload[] = [];
+  try {
+    held = findPendingPromptsForSession(await getTransport().call("list_pending_prompts"), sessionId, true)
+      .filter((p) => p.kind === "question")
+      .map((p) => p.payload as QuestionRequestedPayload);
+  } catch (e) {
+    console.warn("[perm-gate] list_pending_prompts (dismiss one question) failed:", e);
+  }
+  const settled = await settleQuestionCard(r, sessionId, cardId, asked, heldPromptFor(held, cardId, asked)?.id ?? cardId);
+  rerenderSidebar();
+  return settled;
 }
 
 /** Settle one open card exactly as its own Skip would, under `promptId` (the
