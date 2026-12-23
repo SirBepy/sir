@@ -174,7 +174,15 @@ impl<W: HookWire> TurnHooks for Hooks<W> {
         let body = self.scope.tool_body(tool, input, call_id);
         let asked_in = self.book.round.load(Ordering::SeqCst);
         let unreachable = |why: String| format!("the commit lock could not be asked ({why}), so the git call was refused");
-        let answer = self.wire.lock_request(body).await.map_err(unreachable)?;
+        let answer = match self.wire.lock_request(body).await {
+            Ok(a) => a,
+            Err(why) => {
+                // The daemon may have granted the lock before its answer was lost; the release is
+                // keyed by call id, so it is harmless when nothing was taken.
+                self.give_back(HeldLock { call_id: call_id.to_string(), input: input.clone() }).await;
+                return Err(unreachable(why));
+            }
+        };
         if let Some(reason) = denial(&answer) {
             return Err(reason);
         }
