@@ -1988,6 +1988,65 @@
         assert_eq!(read(&root.join("a.txt")), "sub\n");
     }
 
+    /// `target/debug/incremental` with some bytes in it, next to the output `fill_build_folder` made.
+    fn fill_incremental(target: &Path) -> PathBuf {
+        let session = target.join("debug").join("incremental").join("app-1abc").join("s-1");
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::write(session.join("dep-graph.bin"), vec![1u8; 2048]).unwrap();
+        target.join("debug").join("incremental")
+    }
+
+    /// R6: a sub that finishes with its merge blocked keeps its build folder (it may be
+    /// nudged to resolve the conflict) but loses its incremental cache.
+    #[test]
+    fn a_sub_that_finished_with_a_blocked_merge_loses_only_its_incremental_cache() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let st = state();
+        let (id, info) = new_sub(&st, "blocked-incr", &root);
+        commit_file(Path::new(&info.path), "a.txt", "sub\n");
+        let target = fill_build_folder(&info);
+        let incremental = fill_incremental(&target);
+        g(&root, &["checkout", "-q", "-b", "elsewhere"]);
+        assert!(defer(&st, &id, rest_probe));
+        assert!(!incremental.exists(), "the incremental cache is gone");
+        assert!(target.join("debug").join("deps").join("libapp-0123.rlib").is_file(), "the rest of the build folder stays, so a nudged sub still reuses it");
+    }
+
+    #[test]
+    fn the_incremental_cleanup_setting_off_keeps_the_cache_of_a_blocked_sub() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let settings = Settings { sub_incremental_cleanup: false, ..Settings::default() };
+        let st = DaemonState::new(new_session_map(), SettingsCache::new(settings));
+        let (id, info) = new_sub(&st, "blocked-off", &root);
+        commit_file(Path::new(&info.path), "a.txt", "sub\n");
+        let incremental = fill_incremental(&fill_build_folder(&info));
+        g(&root, &["checkout", "-q", "-b", "elsewhere"]);
+        assert!(defer(&st, &id, rest_probe));
+        assert!(incremental.is_dir(), "switched off: nothing is deleted");
+    }
+
+    /// A continue that began before the delete (its cargo may start) wins, as for the full delete.
+    #[tokio::test]
+    async fn a_sub_continued_after_it_finished_keeps_its_incremental_cache() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let st = state();
+        let (id, info) = new_sub(&st, "continued-incr", &root);
+        let incremental = fill_incremental(&fill_build_folder(&info));
+        let seen = continued_count(&id);
+        before_continue(&st, &id).await;
+        free_incremental_folder(&st, &id, &info, seen);
+        assert!(incremental.is_dir(), "the continue moved the count");
+        st.registry.set_busy(&id, true);
+        free_incremental_folder(&st, &id, &info, continued_count(&id));
+        assert!(incremental.is_dir(), "a busy row may have a cargo running");
+        st.registry.set_busy(&id, false);
+        free_incremental_folder(&st, &id, &info, continued_count(&id));
+        assert!(!incremental.exists(), "idle and not continued since: freed");
+    }
+
     /// The merge thread checks that the sub is idle and deletes afterwards; a nudge that
     /// continues the sub in between (a cargo may start in the folder) must win.
     #[tokio::test]

@@ -232,6 +232,11 @@ pub(in super::super) fn defer(state: &Arc<DaemonState>, sub_id: &str, rest: fn(&
         // After `rest`, so the card and the next sub never wait on gigabytes of deletes.
         if matches!(landing, Landing::Merged | Landing::Nothing) {
             free_build_folder(&state, &id, &info, continued);
+        } else {
+            // The sub keeps its build folder (its merge is blocked and it may be nudged to
+            // continue), but its incremental cache is the biggest part and is not needed
+            // while it sits finished.
+            free_incremental_folder(&state, &id, &info, continued);
         }
     };
     // Tests wait for the thread, so what they assert on is settled; the work itself
@@ -277,6 +282,34 @@ pub(in super::super) fn free_build_folder_in_background(state: &Arc<DaemonState>
 /// came first (the count moved: skipped) or waits until the delete is over, before
 /// any cargo of the new turn exists.
 pub(super) fn free_build_folder(state: &DaemonState, sub_id: &str, info: &WorktreeInfo, seen: u64) {
+    with_idle_holder(state, sub_id, info, seen, |holder| match build_target::free(holder) {
+        Ok(0) => {}
+        Ok(bytes) => log::info!("subchats: freed {bytes} bytes of build output of finished sub {sub_id} at {}", holder.display()),
+        Err(why) => log::warn!("subchats: could not free the build output of finished sub {sub_id}: {why}"),
+    });
+}
+
+/// [`free_build_folder`] for a finished sub whose merge did not land, so its build
+/// folder stays: deletes only `target/debug/incremental` (`build_target::free_incremental`),
+/// when `Settings.sub_incremental_cleanup` is on. Same guards as the full delete, plus the
+/// cargo build lock inside `free_incremental`.
+pub(super) fn free_incremental_folder(state: &DaemonState, sub_id: &str, info: &WorktreeInfo, seen: u64) {
+    if !state.settings.snapshot().sub_incremental_cleanup {
+        return;
+    }
+    with_idle_holder(state, sub_id, info, seen, |holder| match build_target::free_incremental(holder) {
+        Ok(build_target::Incremental::Freed(bytes)) => {
+            log::info!("subchats: freed {bytes} bytes of incremental cache of finished sub {sub_id} at {}", holder.display())
+        }
+        Ok(build_target::Incremental::Busy) => log::debug!("subchats: a build runs in {}, so its incremental cache stays", holder.display()),
+        Ok(build_target::Incremental::Absent) => {}
+        Err(why) => log::warn!("subchats: could not free the incremental cache of finished sub {sub_id}: {why}"),
+    });
+}
+
+/// Runs `delete` on the sub's holder folder while the sub's delete guard is held, unless
+/// the sub was continued since `seen` or its row is busy (a cargo may be using the folder).
+fn with_idle_holder(state: &DaemonState, sub_id: &str, info: &WorktreeInfo, seen: u64, delete: impl FnOnce(&Path)) {
     let guard = build_guard(sub_id);
     let _deleting = guard.delete.lock().unwrap_or_else(|e| e.into_inner());
     if guard.continued.load(std::sync::atomic::Ordering::SeqCst) != seen {
@@ -288,11 +321,7 @@ pub(super) fn free_build_folder(state: &DaemonState, sub_id: &str, info: &Worktr
         return;
     }
     let Some(holder) = holder_of(info) else { return };
-    match build_target::free(&holder) {
-        Ok(0) => {}
-        Ok(bytes) => log::info!("subchats: freed {bytes} bytes of build output of finished sub {sub_id} at {}", holder.display()),
-        Err(why) => log::warn!("subchats: could not free the build output of finished sub {sub_id}: {why}"),
-    }
+    delete(&holder);
 }
 
 /// Per sub: how many times it was continued (read without waiting, so the pump thread

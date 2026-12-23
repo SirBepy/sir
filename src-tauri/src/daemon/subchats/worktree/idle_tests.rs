@@ -241,6 +241,36 @@ fn rowless_holder(repo: &Path, tag: &str) -> PathBuf {
     h
 }
 
+/// R6: the sweep's second pass frees only the incremental cache of an idle holder whose
+/// build folder the first pass keeps (here, written to 20 minutes ago, far under 3 hours).
+#[test]
+fn the_build_sweep_frees_only_the_incremental_cache_of_an_idle_holder_and_the_setting_turns_it_off() {
+    let _data = TempDataDir::new();
+    let dir = tempfile::tempdir().unwrap();
+    let st = state();
+    let idle = rowless_holder(dir.path(), "idle0000");
+    let named = rowless_holder(dir.path(), "named000");
+    let incremental = |h: &Path| {
+        let session = h.join("target/debug/incremental/app-1abc/s-1");
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::write(session.join("dep-graph.bin"), vec![1u8; 1024]).unwrap();
+        h.join("target/debug/incremental")
+    };
+    let (idle_i, named_i) = (incremental(&idle), incremental(&named));
+    st.registry.upsert_interactive("cwd-chat", &named.join("tree"), "proj", "2026-11-05T00:00:00Z");
+    let root = dir.path().join(".claude").join("worktrees");
+    let soon = std::time::SystemTime::now() + Duration::from_secs(20 * 60);
+
+    let off = DaemonState::new(new_session_map(), SettingsCache::new(Settings { sub_incremental_cleanup: false, ..Settings::default() }));
+    sweep_targets(&off, std::slice::from_ref(&root), soon);
+    assert!(idle_i.is_dir(), "switched off: nothing is deleted");
+
+    sweep_targets(&st, std::slice::from_ref(&root), soon);
+    assert!(!idle_i.exists(), "idle and quiet: its incremental cache is freed");
+    assert!(idle.join("target/debug/deps/libapp.rlib").is_file(), "the rest of its build folder is kept");
+    assert!(named_i.is_dir(), "a chat works in it, so it is not idle");
+}
+
 #[test]
 fn the_build_sweep_frees_a_holder_no_row_names_and_keeps_one_something_still_names() {
     let _data = TempDataDir::new();

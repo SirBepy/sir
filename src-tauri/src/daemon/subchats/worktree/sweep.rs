@@ -278,4 +278,26 @@ pub(super) fn sweep_targets(state: &DaemonState, roots: &[PathBuf], now: std::ti
         all.freed_subs,
         all.kept_subs
     );
+    if !state.settings.snapshot().sub_incremental_cleanup {
+        return;
+    }
+    // Build folders the pass above kept (not unwritten for `TARGET_IDLE` yet, or a merge
+    // still open) lose their incremental cache once the sub is idle and quiet for a short time.
+    let mut cache = build_target::Swept::default();
+    for root in roots {
+        cache.add(build_target::sweep_incremental(root, now, INCREMENTAL_IDLE, &|name| holder_is_idle(state, root, name)));
+    }
+    if cache.total > 0 {
+        log::info!(
+            "subchats: sub incremental caches held {} bytes; freed {} bytes from {} idle sub(s), kept {}",
+            cache.total,
+            cache.freed,
+            cache.freed_subs,
+            cache.kept_subs
+        );
+    }
 }
+
+/// How long an idle sub's build folder must go unwritten before its incremental cache is
+/// deleted. Short on purpose: the cargo build lock is what protects a running build.
+pub(super) const INCREMENTAL_IDLE: Duration = Duration::from_secs(10 * 60);

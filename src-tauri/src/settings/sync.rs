@@ -42,6 +42,7 @@ pub const MACHINE_LOCAL_KEYS: &[&str] = &[
     "autostart",                      // the OS's startup entry on this machine
     "hook_port",                      // the port this daemon bound
     "sub_tree_idle_hours",            // this PC's disk: how long a merged sub tree may sit before it goes
+    "sub_incremental_cleanup",        // this PC's disk: whether a sub's rustc incremental cache is deleted when it idles
     "projects",                       // folder paths exist per machine
     "repo_groups",                    // lists this machine's project ids, which no other machine shares
     "hooks_registered",               // whether this machine's ~/.claude has the hook

@@ -140,6 +140,12 @@ pub struct Settings {
     /// rebuilds the tree at the same path. `None` means 12; `Some(0)` turns the removal off.
     #[serde(default)]
     pub sub_tree_idle_hours: Option<u64>,
+    /// Whether the daemon deletes `target/debug/incremental` of a worktree sub's build folder when
+    /// the sub finishes with its merge blocked, or sits idle (`subchats::build_target`); the rest of
+    /// the build folder stays, so the next build still reuses the compiled dependencies. On by
+    /// default; a settings.json from before the field reads as on.
+    #[serde(default = "default_true")]
+    pub sub_incremental_cleanup: bool,
     /// Monotonic counter bumped on every settings mutation, daemon- or
     /// frontend-driven (todo 1004). `get_settings` hands this to the
     /// dashboard, which echoes it back on `save_settings`: equal to the live
@@ -233,6 +239,10 @@ where
     })
 }
 
+fn default_true() -> bool {
+    true
+}
+
 fn default_character_whitelist() -> CharacterWhitelist {
     CharacterWhitelist::Custom {
         games: vec!["heroes-of-the-storm".to_string()],
@@ -265,6 +275,7 @@ impl Default for Settings {
             accounts_setup_prompt_dismissed: false,
             schedule_grace_secs: None,
             sub_tree_idle_hours: None,
+            sub_incremental_cleanup: true,
             settings_generation: 0,
             routing: super::routing::RoutingConfig::default(),
             phone_link_session: false,
@@ -437,6 +448,18 @@ mod tests {
 
     /// A settings.json from before the idle sub-tree removal has no `sub_tree_idle_hours`: it
     /// loads whole with the field unset (12 hours at the read site), and a chosen number survives.
+    #[test]
+    fn settings_old_file_without_sub_incremental_cleanup_loads_with_it_on() {
+        let old: Settings = serde_json::from_str(r#"{"poll_interval_secs": 300, "autostart": false, "sub_tree_idle_hours": 6}"#).unwrap();
+        assert!(old.sub_incremental_cleanup, "a stored file from before the field reads as on");
+        assert_eq!(old.sub_tree_idle_hours, Some(6), "its neighbours load too");
+        assert!(Settings::default().sub_incremental_cleanup);
+        let off: Settings = serde_json::from_str(r#"{"sub_incremental_cleanup": false}"#).unwrap();
+        assert!(!off.sub_incremental_cleanup);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert!(!back.sub_incremental_cleanup, "a chosen off survives a save");
+    }
+
     #[test]
     fn settings_old_file_without_sub_tree_idle_hours_still_loads() {
         let raw = r#"{"poll_interval_secs": 300, "autostart": false, "schedule_grace_secs": 120, "theme": "void"}"#;
