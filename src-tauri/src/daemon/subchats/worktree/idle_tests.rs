@@ -120,7 +120,12 @@ fn a_tree_with_work_in_it_or_a_sub_not_plainly_idle_keeps_its_tree() {
     let _ = id;
     kept.push(("another chat works inside it", shared));
 
+    let (id, merging, _) = merged_sub(&st, data.path(), &root, "k-merging", old);
+    super::super::pending_merges::store(&id, super::super::pending_merges::Cause::DirtyFiles, vec!["x.txt".into()]);
+    kept.push(("a merge of it waits", merging));
+
     sweep_idle_trees(&st, data.path(), Utc::now());
+    super::super::pending_merges::remove(&id);
     for (why, info) in &kept {
         assert!(Path::new(&info.path).is_dir(), "{why}: the tree must stay");
         assert!(branch_exists(&root, &info.branch), "{why}: the branch must stay");
@@ -179,9 +184,9 @@ fn a_respawn_finds_the_tree_rebuilt_and_a_tree_that_is_there_is_left_alone() {
     let st = state();
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let (id, info, now) = merged_sub(&st, data.path(), &root, "respawn", hours(0));
-    assert!(rt.block_on(ensure_tree(&id)).is_ok());
     let marker = Path::new(&info.path).join("kept.marker");
     std::fs::write(&marker, "x").unwrap();
+    assert!(rt.block_on(ensure_tree(&id)).is_ok());
     assert!(marker.is_file(), "an existing tree is not touched");
     std::fs::remove_file(&marker).unwrap();
     sweep_idle_trees(&st, data.path(), now + hours(13));
