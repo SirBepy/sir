@@ -28,7 +28,7 @@ describe("Settings index", () => {
   it("lists every page on desktop, with no Statusline row and no Gaming mode toggle", async () => {
     const labels = await rowLabels();
     expect(labels).toEqual([
-      "Appearance", "Usage meter", "Notifications", "Voice & dictation", "Characters",
+      "Appearance", "Usage meter", "Notifications", "Voice & dictation", "Spoken asks", "Characters",
       "Chat defaults", "Feed", "Modes", "Permissions", "Claude's browser",
       "Accounts & models", "API keys", "Project groups", "Remote access",
       "Power & startup", "Mail deep dives", "Shortcuts", "Data & storage", "About & updates",

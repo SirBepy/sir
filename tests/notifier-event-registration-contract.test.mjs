@@ -63,6 +63,10 @@ const DESKTOP_ONLY_KEBAB = {
     "schedule (shared/mode-mute.ts); the phone raises none, and the daemon mutes the turn " +
     "sound and the push itself.",
   "when-done-state": "Tauri-only ev.listen; phone has no window.__TAURI__.",
+  "speech-notice":
+    "Tauri-only: the GUI process plays the voice on this PC's speakers (voice/speak/runner.rs) and"
+    + " emits this itself; the daemon never publishes it and the phone has no such setting.",
+  "speech-speaking": "Tauri-only: same GUI-process emit as speech-notice; it only shows the stop square.",
   "chats-open-session":
     "direct window-to-window app.emit from ipc/window/chats.rs (Chats secondary " +
     "window IPC) - never goes through the daemon notifier at all.",

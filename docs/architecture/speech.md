@@ -1,5 +1,7 @@
 # Spoken asks
 
+Read before editing `src-tauri/src/voice/speak/`, `src/shared/speech.ts`, `src/shared/speech-voices.ts`, `src/views/settings/subviews/speech/` or the Spoken asks voice list and sample clips.
+
 The app reads Joe's asks aloud, one line at a time, in the attention queue's own order (plan.md slice S1b, `docs/design/jarvis-dashboard/plan.md`). Nothing is read until he picks a voice in Settings, Spoken asks.
 
 ## Where it lives

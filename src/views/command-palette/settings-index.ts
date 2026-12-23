@@ -27,6 +27,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { route: "settings-usage-meter", title: "Usage meter", icon: "gauge", dir: "usage-meter", desktopOnly: true, keywords: ["overlay", "taskbar", "limits"] },
   { route: "settings-notifications", title: "Notifications", icon: "bell", dir: "notifications", keywords: ["sounds", "alerts"] },
   { route: "settings-voice", title: "Voice & dictation", icon: "microphone", dir: "voice", keywords: ["mic", "speech"] },
+  { route: "settings-speech", title: "Spoken asks", icon: "speaker-high", dir: "speech", desktopOnly: true, keywords: ["voice", "read aloud", "tts", "speak", "reads my questions"] },
   { route: "settings-characters", title: "Characters", icon: "smiley", dir: "characters", keywords: ["avatars"] },
   { route: "settings-chat-defaults", title: "Chat defaults", icon: "chats-circle", dir: "chat-defaults", keywords: ["model", "effort"] },
   { route: "settings-feed", title: "Feed", icon: "stack", dir: "feed", keywords: ["cards", "history", "hide", "release", "pages"] },
