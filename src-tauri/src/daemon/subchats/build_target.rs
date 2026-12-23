@@ -9,6 +9,11 @@
 //! - [`sweep_idle`] at daemon start and hourly, for subs the registry says are finished and
 //!   for holders no row names (`worktree::holder_is_idle`), once the folder sat unwritten.
 //!
+//! A third, lighter way keeps the folder and deletes only `debug/incremental`
+//! ([`free_incremental`], [`sweep_incremental`]): a sub that finished with its merge
+//! blocked, or one idle for a few minutes, loses rustc's cache and keeps the compiled
+//! dependencies. `Settings.sub_incremental_cleanup` turns it off.
+//!
 //! Only the folder the daemon's own config names is ever deleted: the path is
 //! built from a holder that `worktree::holder_of` checked sits under the repo's
 //! `.claude/worktrees`, never from anything a chat sent, and a holder without the
