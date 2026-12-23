@@ -129,6 +129,24 @@ async fn the_stamp_waits_for_the_stdin_lock() {
     assert_eq!(provenance::lookup(chat, "go").source, "typed");
 }
 
+/// The pump reads the CLI's answer concurrently, so the flag must exist before this call
+/// even gets the stdin lock.
+#[tokio::test]
+async fn an_interrupt_is_flagged_before_it_takes_the_stdin_lock() {
+    let pipe = std::sync::Arc::new(Mutex::new(Vec::<u8>::new()));
+    let notes = std::sync::Arc::new(Notes::default());
+    let held = pipe.lock().await;
+    let sender = {
+        let (pipe, notes) = (pipe.clone(), notes.clone());
+        tokio::spawn(async move { ClaudeDriver::new("drv-int-lock", &pipe, &*notes).interrupt().await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(!sender.is_finished(), "the write is blocked on the lock");
+    assert_eq!(notes.log.lock().unwrap().len(), 1, "flagged while still waiting for the lock");
+    drop(held);
+    sender.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn an_interrupt_is_flagged_before_its_write_and_withdrawn_when_the_write_fails() {
     let notes = Notes::default();
