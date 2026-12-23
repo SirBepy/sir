@@ -171,6 +171,21 @@ function build(): OpenSheet {
     `<button type="button" class="msheet-tile${t.lit ? " is-on" : ""}" data-tile="${t.id}"` +
     `${t.id === "preview" ? ` aria-pressed="${!!t.lit}"` : ""}><i class="ph ph-${t.icon}"></i><span>${escapeHtml(t.label)}</span></button>`,
   ).join("");
+  // Only the Backlog tile counts: count_ai_todos reads .claude/todos, which is what that panel lists.
+  const countable = tiles.find((t) => t.id === "backlog");
+  if (countable && state.statusbar) {
+    const sb = state.statusbar;
+    const paint = (n: number | null): void => {
+      const btn = tileRow.querySelector<HTMLElement>('[data-tile="backlog"]');
+      if (!btn || released) return;
+      btn.querySelector(".msheet-tile-count")?.remove();
+      if (!n) return;
+      btn.insertAdjacentHTML("beforeend", `<b class="msheet-tile-count">${n > 99 ? "99+" : n}</b>`);
+      btn.setAttribute("aria-label", `${countable.label}, ${n} open`);
+    };
+    paint(sb.aiTodoCount());
+    void sb.refreshAiTodoCount().then(paint);
+  }
   tileRow.addEventListener("click", (e) => {
     const id = (e.target as Element).closest<HTMLElement>("[data-tile]")?.dataset.tile;
     const tile = tiles.find((t) => t.id === id);

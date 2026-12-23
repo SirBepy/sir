@@ -136,6 +136,26 @@ test.describe("view-harness / the phone's chat sheet", () => {
     await capture(page, "phone-sheet-more");
   });
 
+  test("the Todos tile carries the open todo count, none at zero, capped at 99+", async ({ page }) => {
+    await open(page);
+    await openSheet(page);
+    await expect(page.locator(".msheet-tile-count")).toHaveCount(0);
+    const before = (await page.locator('.msheet-tile[data-tile="backlog"]').boundingBox())!;
+    for (const [n, text] of [[7, "7"], [120, "99+"]] as const) {
+      const other = await page.context().newPage();
+      await mountViewPhone(other, { view: "sessions", invoke: { ...invoke(), count_ai_todos: n } });
+      await other.locator('#sessions-list li[data-session-id="a"]').first().tap();
+      await other.locator("#session-pane .session-composer textarea").waitFor();
+      await openSheet(other);
+      const tile = other.locator('.msheet-tile[data-tile="backlog"]');
+      await expect(tile.locator(".msheet-tile-count")).toHaveText(text);
+      // The badge adds no size: the tile is where it was with no count.
+      const after = (await tile.boundingBox())!;
+      expect([Math.round(after.width), Math.round(after.height)]).toEqual([Math.round(before.width), Math.round(before.height)]);
+      await capture(other, `phone-sheet-todo-count-${n}`);
+    }
+  });
+
   test("the chips keep their size whatever the model is called", async ({ page }) => {
     await open(page);
     await openSheet(page);

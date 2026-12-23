@@ -1,3 +1,4 @@
+// Reviewed 2026-12-23 (Todos tile in the phone chat sheet carries the open todo count): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (Recap & dismiss puts merged cards into the Feed, no pop-up): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-08 (one account tag on a group main chat, no GROUP word pill): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-08 (a group's chat head has no corner badge): what this spec asserts is unchanged, run after it and passing.

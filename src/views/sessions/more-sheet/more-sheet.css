@@ -258,6 +258,28 @@
   .msheet-tile.is-on:hover { background: color-mix(in srgb, var(--color-primary) 30%, var(--color-surface-alt)); }
 }
 
+.msheet-tile { position: relative; }
+
+/* Open-todo count: a small squircle in the corner, so the tile keeps its size and place. */
+.msheet-tile-count {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .msheet-tile:active { transform: scale(0.97); }
 
 /* ── The branch chip's popover ── */

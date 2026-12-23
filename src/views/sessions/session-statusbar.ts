@@ -149,6 +149,15 @@ export class SessionStatusbar {
   private drainPopover = new DrainPopover();
   private aiTodosChip = new AiTodosChip();
   private serversPopover = new ServersPopover();
+  /** Open AI-todo count for the phone sheet's Todos tile; null until the first read lands (or off the phone). */
+  aiTodoCount(): number | null {
+    return this.aiTodosChip.loaded ? this.aiTodosChip.count : null;
+  }
+  /** Re-reads the count even when no chip row shows it, since the sheet needs it regardless of the row layout. */
+  async refreshAiTodoCount(): Promise<number | null> {
+    if (this.cwd) await this.aiTodosChip.refresh(this.cwd, () => this.render(), this.mirrored ? this.sessionId : null);
+    return this.aiTodoCount();
+  }
   // Polls the server_supervisor for this project's running dev servers.
   private serversTimer: (() => void) | null = null;
   private imagesPopover = new ImagesPopover();
