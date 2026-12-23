@@ -1,9 +1,10 @@
 //! A sub's account, model and effort once routing rules (`crate::routing`) have
 //! had their say. The tier rules of `resolve_tier` still bind every Claude
-//! account; an account that serves its own models (an Endpoint or a Google
+//! account, except that a model a rule named may be Opus for a writer
+//! (`resolve_tier_for`); an account that serves its own models (an Endpoint or a Google
 //! Harness account, `Account::serves_own_models`) is checked against its own list.
 
-use super::resolve_tier;
+use super::{resolve_tier, resolve_tier_for};
 use crate::accounts::model::HarnessProvider;
 use crate::accounts::{Account, AccountKind};
 use crate::daemon::state::DaemonState;
@@ -97,8 +98,8 @@ pub(in crate::daemon::subchats) fn google_default_launch(accounts: &[Account]) -
 }
 
 /// `model` and `effort` are what the main chat passed (the gate default already
-/// applied). A rule that asks for something the tier rules refuse (Opus for a
-/// writer) falls back to the tier default with a note: never a silent change and
+/// applied). A rule's model may be Opus for a writer; a rule that asks for something else the
+/// tier rules refuse (an effort the model does not offer) falls back to the tier default with a note: never a silent change and
 /// never a refused spawn. What the main chat itself passed is still refused.
 ///
 /// `provider` (`claude` or `google`, already validated) picks the account the way a rule never
@@ -153,10 +154,11 @@ pub(super) fn route_sub(
         let e = r.effort.clone().unwrap_or_else(|| if gate { "high" } else { "medium" }.to_string());
         (m, e, Vec::new())
     } else {
-        match resolve_tier(r.model.as_deref(), r.effort.as_deref(), writes) {
+        let ruled = |s: Source| matches!(s, Source::ProjectOverride | Source::GroupRule);
+        // A model a rule named may be Opus for a writer too; one the main chat passed may not.
+        match resolve_tier_for(r.model.as_deref(), r.effort.as_deref(), writes, ruled(r.sources.model)) {
             Ok((m, e)) => (m, e, Vec::new()),
             Err(refused) => {
-                let ruled = |s: Source| matches!(s, Source::ProjectOverride | Source::GroupRule);
                 if !ruled(r.sources.model) && !ruled(r.sources.effort) {
                     return Err(refused);
                 }

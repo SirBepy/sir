@@ -183,8 +183,10 @@ where
             continue;
         }
         // The Opus rule holds for a follow-up too: `writes` on an Opus sub would
-        // flip a planner to an implementer after the spawn check passed it.
-        if writes && sub.model.to_ascii_lowercase().contains("opus") {
+        // flip a planner to an implementer after the spawn check passed it. A sub that
+        // already started as a writer on Opus was let through by a rule Joe set (spawn
+        // refuses any other Opus writer), so it is no flip and stays allowed.
+        if writes && sub.model.to_ascii_lowercase().contains("opus") && !brief_of(&sub.session_id).is_some_and(|b| b.writes) {
             failed.push(json!({"sub": name, "error": spawn_mod::OPUS_WRITER_REFUSAL}));
             continue;
         }

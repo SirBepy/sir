@@ -52,6 +52,14 @@ pub(super) fn label(i: &Instance) -> String {
 /// compares it exactly. `writes` is whether the sub edits files: Opus is refused
 /// for a writer.
 pub fn resolve_tier(model: Option<&str>, effort: Option<&str>, writes: bool) -> Result<(String, String), String> {
+    resolve_tier_for(model, effort, writes, false)
+}
+
+/// [`resolve_tier`] with `rule_named_model`: a rule Joe set (a project override or a group rule,
+/// `route::route_sub`) named the model, so Opus may edit files. Joe wrote that rule himself
+/// (or Jarvis did for him), which a main chat's own `model` argument is not. Every other check
+/// (no haiku, only the three tiers' efforts) stays.
+pub(super) fn resolve_tier_for(model: Option<&str>, effort: Option<&str>, writes: bool, rule_named_model: bool) -> Result<(String, String), String> {
     let pick = |v: Option<&str>, default: &str| {
         v.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(default).to_string()
     };
@@ -70,7 +78,7 @@ pub fn resolve_tier(model: Option<&str>, effort: Option<&str>, writes: bool) -> 
         let why = if family.contains("haiku") { "Subs never run on haiku. " } else { "" };
         return Err(format!("{why}{model} at {effort} effort is not a sub tier. Pick one of the three tiers: {TIERS}."));
     }
-    if writes && family.contains("opus") {
+    if writes && family.contains("opus") && !rule_named_model {
         return Err(OPUS_WRITER_REFUSAL.to_string());
     }
     Ok((model, effort))
@@ -641,6 +649,11 @@ mod tests {
         assert!(resolve_tier(Some("opus"), Some("high"), false).is_ok(), "a read-only plan or review sub may use Opus");
         assert!(resolve_tier(Some("sonnet"), Some("high"), true).is_ok());
         assert!(resolve_tier(None, None, true).is_ok(), "an omitted tier is Sonnet, so a writer needs no model");
+        // A model a rule named lifts the writer check only: haiku and a wrong effort stay refused.
+        assert_eq!(resolve_tier_for(Some("opus"), Some("high"), true, true).unwrap(), ("opus".to_string(), "high".to_string()));
+        assert!(resolve_tier_for(Some("opus"), Some("high"), true, false).is_err(), "no rule, no Opus writer");
+        assert!(resolve_tier_for(Some("opus"), Some("medium"), true, true).is_err());
+        assert!(resolve_tier_for(Some("haiku"), None, true, true).is_err());
     }
 
     #[test]

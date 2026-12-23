@@ -96,15 +96,31 @@ fn a_writing_sub_follows_the_build_rule_and_a_read_only_one_the_research_rule() 
 }
 
 #[test]
-fn an_opus_rule_for_a_writing_sub_falls_back_to_the_tier_default_with_a_note() {
+fn an_opus_rule_for_a_writing_sub_runs_opus() {
     let st = state_with(&[("build", rule(None, Some("opus"), Some("high")))]);
     let p = plan_for(&st, "rt-opus", true, None, None).unwrap();
-    assert_eq!((p.model.as_str(), p.effort.as_str()), ("sonnet", "medium"));
-    let notes = p.routing.expect("a note says why").notes;
-    assert!(notes.len() == 1 && notes[0].contains("opus") && notes[0].contains("tier default"), "{notes:?}");
-    // The main chat's own Opus pick for a writer is still refused, never rewritten.
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("opus", "high"), "Joe's rule may name Opus for a writer");
+    assert_eq!(p.routing.expect("applied").kind, "build");
+    // The rule beats the main chat's own pick, so its Sonnet is not what runs.
+    let beaten = plan_for(&st, "rt-opus3", true, Some("sonnet"), Some("high")).unwrap();
+    assert_eq!((beaten.model.as_str(), beaten.effort.as_str()), ("opus", "high"));
+}
+
+#[test]
+fn the_main_chats_own_opus_pick_for_a_writer_is_still_refused_when_no_rule_names_a_model() {
+    let st = state_with(&[("build", rule(None, None, None))]);
     let err = plan_for(&st, "rt-opus2", true, Some("opus"), Some("high")).err().expect("refused");
     assert!(err.contains("cannot edit files"), "{err}");
+    let no_rule = state_with(&[]);
+    let err = plan_for(&no_rule, "rt-opus4", true, Some("opus"), Some("high")).err().expect("refused");
+    assert!(err.contains("cannot edit files"), "{err}");
+}
+
+#[test]
+fn a_rule_never_lifts_the_haiku_refusal() {
+    let st = state_with(&[("build", rule(None, Some("haiku"), Some("high")))]);
+    let p = plan_for(&st, "rt-haiku", true, None, None).unwrap();
+    assert_eq!(p.model, "sonnet", "a rule's haiku falls back to the tier default");
 }
 
 #[test]
@@ -126,10 +142,11 @@ fn a_rule_with_a_range_still_lets_the_main_chats_pick_stand() {
 }
 
 #[test]
-fn a_binding_opus_rule_for_a_writer_falls_back_to_the_main_chats_own_pick() {
-    let st = state_with(&[("build", rule(None, Some("opus"), Some("high")))]);
+fn a_rule_tier_no_sub_may_run_falls_back_to_the_main_chats_own_pick() {
+    // Opus offers only high, so a rule's Opus at medium is no tier: the main chat's pick runs.
+    let st = state_with(&[("build", rule(None, Some("opus"), Some("medium")))]);
     let p = plan_for(&st, "rt-bind-w", true, Some("sonnet"), Some("high")).unwrap();
-    assert_eq!((p.model.as_str(), p.effort.as_str()), ("sonnet", "high"), "the rule is refused for a writer, so what the main chat passed runs");
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("sonnet", "high"), "the rule is refused, so what the main chat passed runs");
     let notes = p.routing.expect("a note says why").notes;
     assert!(notes.iter().any(|n| n.contains("tier default") && n.contains("opus")), "{notes:?}");
 }

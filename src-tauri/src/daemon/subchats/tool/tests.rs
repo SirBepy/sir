@@ -459,6 +459,23 @@
         assert_eq!(read_only["ok"], json!(true), "an Opus sub still takes a read-only follow-up: {read_only}");
     }
 
+    /// A sub that started as a writer on Opus was let in by a rule Joe set (the spawn refuses any
+    /// other), so a writes follow-up is no reader-to-writer flip and is not refused.
+    #[tokio::test]
+    async fn send_with_writes_to_an_opus_sub_that_started_as_a_writer_is_allowed() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sent) = setup("tool-opus-writer");
+        sub(&st, &main, "tool-opus-writer-a", "Builder", "t");
+        st.registry.set_model_effort("tool-opus-writer-a", "opus", "high");
+        let mut brief = brief_of("tool-opus-writer-a").unwrap();
+        brief.writes = true;
+        crate::sessions::chat_config::set_subchat("tool-opus-writer-a", Some(brief));
+        joe_message::note_sent(&main, "keep editing the files", false, None);
+        let v = call(&st, &main, json!({"action": "send", "sub": "Builder", "writes": true}), &sent).await;
+        assert_eq!(v["ok"], json!(true), "{v}");
+        assert!(!v.to_string().contains("cannot edit files"), "{v}");
+    }
+
     #[tokio::test]
     async fn send_with_writes_records_it_on_the_subs_brief_and_one_message_does_not_go_to_a_sub_twice() {
         let _d = super::super::TempDataDir::new();

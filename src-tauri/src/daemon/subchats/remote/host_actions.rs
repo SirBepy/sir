@@ -345,9 +345,8 @@ async fn deliver(state: &Arc<DaemonState>, ctx: &ConnectionContext, req: Deliver
         if !stored.writes {
             return Err(RpcError::invalid_params("this sub was started as a reader on this machine and has no worktree: it cannot be made a writer. Spawn a new sub for the change."));
         }
-        if inst.model.to_ascii_lowercase().contains("opus") {
-            return Err(RpcError::invalid_params(crate::daemon::subchats::spawn::OPUS_WRITER_REFUSAL));
-        }
+        // No Opus check here, unlike a local `subchat send`: a reader (the only way a sub flips to
+        // a writer) was refused above, and a stored writer on Opus was let in by a rule Joe set.
         tool::record_writes(&req.sub_id);
     }
     let note = tool::writes_note_due(&req.sub_id);
