@@ -17,7 +17,7 @@ use crate::daemon::session::{Session, SessionMap};
 use crate::daemon::state::DaemonState;
 use crate::types::chat::ChatEvent;
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader};
 
 pub(crate) mod close;
 mod exit;
@@ -163,9 +163,7 @@ pub(crate) async fn run_stdout_pump(
                         if !line_buf.starts_with(b"{") {
                             if let Ok(s) = std::str::from_utf8(&line_buf) {
                                 if s.contains("Enter to confirm") {
-                                    let mut stdin_guard = pump_session.stdin.lock().await;
-                                    let _ = stdin_guard.write_all(b"1\n").await;
-                                    let _ = stdin_guard.flush().await;
+                                    let _ = pump_session.claude_driver().accept_trust_prompt().await;
                                 }
                             }
                         }

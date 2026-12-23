@@ -2,8 +2,8 @@ use crate::daemon::broadcast;
 use crate::daemon::session::{Session, SessionMap};
 use crate::daemon::state::DaemonState;
 use crate::types::chat::ChatEvent;
+use crate::chat_core::drivers::{Driver, Prompt};
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
 
 use super::spawn::respawn_interactive;
 use super::LifecycleError;
@@ -197,25 +197,11 @@ async fn send_message_inner_echo(
         // what it was last told has to outlive the process.
         crate::sessions::chat_config::set_subchats_told(&session.session_id, subchats_now);
     }
-    let msg = serde_json::json!({
-        "type": "user",
-        "message": {
-            "role": "user",
-            "content": wire_text
-        }
-    });
-    let mut line = serde_json::to_vec(&msg).expect("serialize");
-    line.push(b'\n');
-    let mut stdin = session.stdin.lock().await;
-    // Under the stdin lock, so lines reach the CLI in the order they are stamped, and
-    // before the write: the CLI fires its UserPromptSubmit hook as soon as it reads the
-    // line, and that hook asks the ledger who wrote it.
-    // Dropped unconfirmed (a failed write, or this future cancelled mid-write), the stamp
-    // undoes itself: the line never reached the CLI.
-    let stamped = crate::daemon::provenance::stamp_guarded(&session.session_id, text, &wire_text, is_meta, author_session_id);
-    stdin.write_all(&line).await?;
-    stdin.flush().await?;
-    stamped.confirm();
+    // The driver stamps the provenance ledger under the stdin lock and writes the line.
+    session
+        .claude_driver()
+        .send_prompt(Prompt { clean: text, wire: &wire_text, is_meta, author: author_session_id })
+        .await?;
     if echo {
         echo_user_message(session, text, is_meta, author_session_id);
     }
@@ -251,14 +237,6 @@ fn echo_user_message(session: &Session, text: &str, is_meta: bool, author_sessio
     );
 }
 
-/// The stdin line [`send_bare_command`] writes: `text` as the whole content.
-fn bare_command_line(text: &str) -> Vec<u8> {
-    let msg = serde_json::json!({ "type": "user", "message": { "role": "user", "content": text } });
-    let mut line = serde_json::to_vec(&msg).expect("serialize");
-    line.push(b'\n');
-    line
-}
-
 /// Writes a slash command the daemon itself issues (`/compact <focus>`) to the
 /// child, exactly as given. The CLI only runs a command when the text STARTS
 /// with `/`, so none of [`send_message`]'s decoration may apply: the meta
@@ -270,13 +248,7 @@ fn bare_command_line(text: &str) -> Vec<u8> {
 /// and no `UserMessage` echo draws it as a Joe bubble. The caller owns the busy
 /// flag, as every sender does.
 pub async fn send_bare_command(session: &Arc<Session>, text: &str) -> Result<(), LifecycleError> {
-    debug_assert!(text.starts_with('/'), "a bare command starts with a slash: {text}");
-    let line = bare_command_line(text);
-    let mut stdin = session.stdin.lock().await;
-    let stamped = crate::daemon::provenance::stamp_bare(&session.session_id, text);
-    stdin.write_all(&line).await?;
-    stdin.flush().await?;
-    stamped.confirm();
+    session.claude_driver().send_bare(text).await?;
     Ok(())
 }
 
@@ -406,29 +378,8 @@ pub async fn cancel_turn(map: &SessionMap, session_id: &str) -> Result<(), Lifec
     // tore down, and the next message had to --resume respawn (looked like a
     // closed chat). The stream-json control protocol stops the current turn
     // without that teardown; the trailing `result` line clears busy as usual.
-    let request_id = format!("interrupt-{}", uuid::Uuid::new_v4());
-    let msg = serde_json::json!({
-        "type": "control_request",
-        "request_id": request_id,
-        "request": { "subtype": "interrupt" }
-    });
-    let mut line = serde_json::to_vec(&msg).expect("serialize");
-    line.push(b'\n');
-    // Noted before the stdin lock and the write: the pump reads claude's
-    // `control_response` for this id concurrently, and one that arrives before the
-    // note would find nothing to acknowledge. A write that fails withdraws its own flag, since no
-    // interrupt reached the child and the next real result is not its answer; an
-    // overlapping call's flag stays.
-    let interrupt = session.note_interrupt_sent(&request_id);
-    let mut stdin = session.stdin.lock().await;
-    let written = match stdin.write_all(&line).await {
-        Ok(()) => stdin.flush().await,
-        Err(e) => Err(e),
-    };
-    if let Err(e) = written {
-        session.withdraw_interrupt_sent(interrupt);
-        return Err(e.into());
-    }
+    // The driver flags the interrupt before the write and withdraws the flag if it fails.
+    session.claude_driver().interrupt().await?;
     // The held-answer rescue (todo 926) reaches the daemon only through here, so
     // this line is what tells a rescued wedge apart from one that self-resolved.
     log::info!("daemon: cancel_turn sent an interrupt to session {session_id}");
@@ -436,7 +387,6 @@ pub async fn cancel_turn(map: &SessionMap, session_id: &str) -> Result<(), Lifec
 }
 
 pub async fn end_session(map: &SessionMap, session_id: &str) -> Result<(), LifecycleError> {
-    use tokio::io::AsyncWriteExt;
     // Before the map lookup: a chat whose child already died still holds the
     // secret on disk, and Joe closing it is what ends its lifetime.
     crate::daemon::secret_target::temporary_secrets().sweep_session(session_id);
@@ -446,10 +396,7 @@ pub async fn end_session(map: &SessionMap, session_id: &str) -> Result<(), Lifec
     // Intentional close only - crash/restart paths never reach end_session.
     crate::ask::store::drop_for_chat(session_id);
     // Close stdin to signal EOF for clean shutdown.
-    {
-        let mut stdin = session.stdin.lock().await;
-        let _ = stdin.shutdown().await;
-    }
+    let _ = session.claude_driver().close_input().await;
     // Wait up to 3s for claude to exit on its own (pump removes from map on EOF).
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     while std::time::Instant::now() < deadline {
@@ -615,7 +562,7 @@ mod tests {
         assert_eq!(joe_message::recent("bare-s"), vec!["fix the footer"]);
         assert_eq!(session.last_prompt.lock().unwrap().as_str(), "fix the footer");
         assert!(events.try_recv().is_err(), "no echo of the command");
-        let line: serde_json::Value = serde_json::from_slice(&bare_command_line(command)).unwrap();
+        let line: serde_json::Value = serde_json::from_slice(&crate::chat_core::drivers::claude::bare_line(command)).unwrap();
         assert_eq!(line["message"]["content"], command, "no sentinel, no mention block, no subchats note");
         let _ = child.kill().await;
     }

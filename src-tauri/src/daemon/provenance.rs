@@ -3,7 +3,7 @@
 //! The brain plugin (a `UserPromptSubmit` hook) must tell what Joe really typed from
 //! program text (a brief, a wake, a relay, a schedule fire) without trusting a prefix
 //! the text itself carries. Every write to a chat's child lands here first
-//! ([`stamp`], from `lifecycle::teardown`, before the line reaches stdin: the CLI fires
+//! ([`stamp`], from `chat_core::drivers::claude::driver`, before the line reaches stdin: the CLI fires
 //! its hook as soon as it reads the line), and the route looks the hook's prompt up by
 //! its exact bytes.
 //!

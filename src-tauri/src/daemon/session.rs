@@ -212,7 +212,22 @@ impl InterruptFlag {
     }
 }
 
+impl crate::chat_core::drivers::claude::InterruptNotes for Session {
+    fn note(&self, request_id: &str) -> u64 {
+        self.note_interrupt_sent(request_id)
+    }
+
+    fn withdraw(&self, token: u64) {
+        self.withdraw_interrupt_sent(token);
+    }
+}
+
 impl Session {
+    /// The one way to write into this session's child: every stdin line goes through it.
+    pub fn claude_driver(&self) -> crate::chat_core::drivers::claude::ClaudeDriver<'_, ChildStdin, Session> {
+        crate::chat_core::drivers::claude::ClaudeDriver::new(&self.session_id, &self.stdin, self)
+    }
+
     /// Flags one interrupt about to be written. The returned token goes to
     /// `withdraw_interrupt_sent` if that write fails.
     pub fn note_interrupt_sent(&self, request_id: &str) -> u64 {

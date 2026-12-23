@@ -12,6 +12,8 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/journal_fmt.rs` | the journal envelope and path |
 | `chat_core/turn_end.rs` | `after_turn` and the `TurnEffects` trait (K3a); tests in `turn_end_tests.rs` |
 | `chat_core/exit.rs` | `after_exit` and the `ExitEffects` trait (K3b); tests in `exit_tests.rs` |
+| `chat_core/drivers/mod.rs` | the `Driver` trait and `Prompt` (K4) |
+| `chat_core/drivers/claude/driver.rs` | `ClaudeDriver`: the Claude child's stdin writers (K4); tests in `driver_tests.rs` |
 | `chat_core/drivers/claude/decode.rs` | `ClaudeDecoder`: raw Claude line to `CcpEvent` |
 | `chat_core/drivers/claude/golden_tests.rs` | the golden pin |
 
@@ -102,9 +104,22 @@ The order is the contract:
 
 **Pins:** `chat_core/exit_tests.rs`: the full call log of an interactive death compared line for line, the ordering pairs above, and one test per branch (no orphaned prompt, no confirmed close, shutdown, move in flight or accepted late, idle death, non-interactive). The real handler is pinned by the unchanged `daemon::pump::exit` tests (a crash while moving, an OS shutdown exit, a plain mid-turn death card; Windows only).
 
+## The `Driver` trait and the Claude stdin writers (K4)
+
+`chat_core/drivers/mod.rs` holds `Driver` (the write half: `send_prompt(Prompt)`, `send_bare`, `interrupt`, `close_input`; the read half joins in K4b). `chat_core/drivers/claude/driver.rs` holds `ClaudeDriver`, a borrowed view of one child's stdin (`Session::claude_driver()`), and the only code that writes to a Claude child: `daemon::lifecycle::teardown` (`send_message*`, `send_bare_command`, `cancel_turn`, `end_session`) and the pump's workspace-trust answer all call it. Nothing else may write `session.stdin`.
+
+- The caller still builds the text (sentinels, mention block, subchats note, `last_prompt`, `joe_message`, the echo): daemon policy. `Prompt` carries `clean` (what the ledger matches) and `wire` (what the child reads).
+- `send_prompt` takes the stdin lock, then `provenance::stamp_guarded`, then writes and flushes, then confirms. The stamp rolls itself back on a failed or cancelled write and puts Joe's announcement back.
+- `send_bare` (`/compact <focus>`) is the whole content: no sentinels, no mention block, no echo. It stamps `stamp_bare` (daemon source) under the lock and rolls back the same way.
+- `interrupt` notes the request id on the session before the lock (the pump may read the CLI's `control_response` first) and withdraws that flag if the write fails.
+- `accept_trust_prompt` writes `1\n`, the one non-JSON line; it stamps nothing.
+- Line shapes are `user_line`, `bare_line`, `interrupt_line` (serde_json key order, alphabetical).
+
+**Pins:** `daemon/lifecycle/stdin_byte_tests.rs` (Windows) drives the real senders into a probe child that copies its stdin to a file and compares the five lines byte for byte (written green on the code before the move); `chat_core/drivers/claude/driver_tests.rs` pins the builders, the order of writes, stamp rollback on a dead pipe for both prompt and bare, the stamp waiting for the lock, and the interrupt flag withdrawn on a failed write. A tokio `ChildStdin` is closed only by dropping it, so a test that needs EOF drops the session.
+
 ## The pump reads CCP (K2)
 
-`run_stdout_pump` (`daemon/pump.rs`) frames one stdout line at a time (`read_until`), hands it to a `ClaudeDecoder::new_live().decode_chunk`, and works from the `CcpEvent`s. `line_buf` survives only as the framing buffer and for what is not CCP: the workspace-trust "Enter to confirm" line (a K4 driver concern), the trace log and the idle-line log. No turn logic reads it.
+`run_stdout_pump` (`daemon/pump.rs`) frames one stdout line at a time (`read_until`), hands it to a `ClaudeDecoder::new_live().decode_chunk`, and works from the `CcpEvent`s. `line_buf` survives only as the framing buffer and for what is not CCP: the workspace-trust "Enter to confirm" line (answered through `ClaudeDriver::accept_trust_prompt`, K4), the trace log and the idle-line log. No turn logic reads it.
 
 | Pump step | Reads |
 |---|---|

@@ -14,6 +14,8 @@ mod spawn_harness;
 #[cfg(test)]
 mod spawn_harness_tests;
 mod stall;
+#[cfg(test)]
+mod stdin_byte_tests;
 mod teardown;
 pub use spawn::*;
 pub use stall::*;
