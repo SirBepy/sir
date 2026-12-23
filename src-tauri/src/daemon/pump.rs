@@ -10,7 +10,7 @@
 use crate::chat::parser::ParserContext;
 use crate::chat_core::drivers::claude::decode::ClaudeDecoder;
 use crate::chat_core::event::CcpEvent;
-use crate::chat_core::ext::{ErrorKind, TurnEnd};
+use crate::chat_core::ext::TurnEnd;
 use crate::chat_core::project::project;
 use crate::daemon::broadcast;
 use crate::daemon::session::{Session, SessionMap};
@@ -26,7 +26,7 @@ pub(crate) mod no_stop_hook;
 #[cfg(test)]
 mod recorded_turn_tests;
 pub(crate) mod turn_boundary;
-use close::finalize_close;
+mod turn_effects;
 use exit::run_pump_exit;
 use turn_boundary::{TurnAction, TurnBoundary};
 
@@ -324,326 +324,27 @@ pub(crate) async fn run_stdout_pump(
                             pump_session.note_tool_event(&ev);
                             last_action::note(&state_for_pump, &pump_session.session_id, turn.is_live(), &ev);
                             broadcast::publish(&pump_session, ev);
-                            if let Some(mut end) = turn_end {
-                                let awaiting = end.awaiting.clone();
-                                // Turn over: drop the shared stream accumulator so a
-                                // client attaching between turns doesn't get a stale
-                                // resync snapshot of the finished turn's text.
-                                pump_session.streaming.lock().unwrap().clear();
-                                // Preview-push sentinel (todo 291): re-emitting the
-                                // same slug iterates the panel entry in place.
-                                if let Some((slug, html)) = crate::chat::parser::extract_cc_preview_push(&turn_text) {
-                                    let title = crate::chat::parser::preview_title_from_slug(&slug);
-                                    if let Err(e) = crate::daemon::preview::push_and_notify(
-                                        &state_for_pump,
-                                        title,
-                                        Some(slug),
-                                        html,
-                                        "chat".to_string(),
-                                        Some(pump_session.session_id.clone()),
-                                    ) {
-                                        log::warn!(
-                                            "daemon: session {} chat preview push rejected: {e}",
-                                            pump_session.session_id
-                                        );
-                                    }
-                                }
-                                turn_text.clear();
-                                // Only an interrupt claude has acknowledged counts: a
-                                // `result` read before the ack is a replayed line of a
-                                // resumed child, even when Stop was already clicked, and
-                                // leaves the unacknowledged entry for the ack still to
-                                // come. An acknowledged one is consumed by this line.
-                                let interrupted = pump_session.take_acked_interrupt();
-                                end.interrupted = interrupted;
-                                let action = if interrupted {
-                                    turn.on_interrupted_result_line()
-                                } else {
-                                    turn.on_result_line()
-                                };
-                                let live_turn = action == TurnAction::TurnEnded;
-                                // Taken on every result line.
+                            if let Some(end) = turn_end {
+                                // Every effect a turn's end owes, in their pinned order (`chat_core::turn_end`).
                                 let turn_was_rejected = std::mem::take(&mut turn_rate_limited);
                                 let rejection_reset = turn_limit_reset.take();
-                                // The decoder cannot know a turn was refused for the plan's limit:
-                                // the rate-limit event came on an earlier line.
-                                if turn_was_rejected && end.is_error {
-                                    end.error_kind = Some(ErrorKind::UsageLimit { reset: rejection_reset });
-                                }
-                                // Keeps `pump_turn_gen`: a replayed result line must
-                                // not strand the live turn it sits inside without one.
+                                let fx = turn_effects::DaemonTurnEffects { state: &state_for_pump, session: &pump_session };
+                                crate::chat_core::turn_end::after_turn(
+                                    &fx,
+                                    &mut turn,
+                                    end,
+                                    &crate::chat_core::turn_end::TurnContext {
+                                        turn_text: &turn_text,
+                                        rejected: turn_was_rejected,
+                                        rejection_reset,
+                                        pump_turn_gen,
+                                    },
+                                )
+                                .await;
+                                turn_text.clear();
+                                // Keeps `pump_turn_gen`: a replayed result line must not strand the live turn it
+                                // sits inside without one.
                                 pump_turn_gen_captured = false;
-                                // report_turn_status (todo 435) is authoritative for a live
-                                // turn; a replayed history line keeps the legacy marker scan.
-                                let taken_report = if live_turn {
-                                    state_for_pump
-                                        .registry
-                                        .take_reported_status_if_gen(&pump_session.session_id, pump_turn_gen)
-                                } else {
-                                    None
-                                };
-                                // todo 675 part 2: wire the registry-carried target out. A
-                                // generic Notification, not a new ChatEvent variant
-                                // (types/chat.rs is owned elsewhere) - published while
-                                // activeTurnChipKey still points at THIS turn.
-                                if let Some(target) = taken_report.as_ref().and_then(|r| r.waiting_on.as_ref()) {
-                                    log::info!(
-                                        "daemon: session {} waiting on: {target}",
-                                        pump_session.session_id
-                                    );
-                                    broadcast::publish(&pump_session, ChatEvent::Notification {
-                                        kind: "waiting_on".to_string(),
-                                        body: target.to_string(),
-                                    });
-                                }
-                                let awaiting = if live_turn {
-                                    taken_report.map(|r| r.status).or(awaiting)
-                                } else {
-                                    awaiting
-                                };
-                                let awaiting = if live_turn {
-                                    no_stop_hook::settle(&pump_session, awaiting, &end, !interrupted && !turn_was_rejected)
-                                } else {
-                                    awaiting
-                                };
-                                // A Google chat's expired login (or its first good turn after one):
-                                // read off every result line, not only a live turn's, because a
-                                // chat that fails to start answers with a result and no turn.
-                                {
-                                    let good = live_turn && !interrupted && !turn_was_rejected;
-                                    if crate::daemon::lifecycle::harness_cards::interested(&pump_session.account_id, &end) {
-                                        crate::daemon::lifecycle::harness_cards::enqueue(
-                                            &state_for_pump,
-                                            &pump_session.account_id,
-                                            &pump_session.session_id,
-                                            &end,
-                                            good,
-                                        );
-                                    }
-                                }
-                                // The end of the daemon's own `/compact`: its result line
-                                // reports no status (no Stop hook, no report_turn_status),
-                                // so the chat keeps the one it had and nothing rings. The
-                                // compaction was idle time, not a new "done".
-                                let compaction_end = if live_turn {
-                                    crate::daemon::subchats::compaction::take_finished(
-                                        &pump_session.session_id,
-                                        pump_session.pid,
-                                    )
-                                } else {
-                                    None
-                                };
-                                let awaiting =
-                                    crate::daemon::subchats::compaction::status_after_turn(compaction_end.as_ref(), awaiting);
-                                // Character "work finished" / "asking" sound. The in-app chat's
-                                // turn completion is NOT covered by the global Stop/Notification
-                                // hooks (those only drive skill-usage + external sessions), so
-                                // fire the sound here off the same `result` line that sets
-                                // awaiting. The app maps this to `notifications::fire`, which
-                                // resolves the session character + slot + mute/meeting gating.
-                                // Guard on live_turn so replayed history result lines
-                                // (emitted by claude on --resume before the live turn starts)
-                                // don't each trigger their own sound. should_notify_turn_sound
-                                // also dedupes repeated `question` in a row, and
-                                // the notify gate drops a `question` already rung for this
-                                // turn's question card.
-                                if live_turn {
-                                    state_for_pump.notify_gate.turn_ending(&pump_session.session_id);
-                                }
-                                if live_turn && !compaction_end.as_ref().is_some_and(|e| e.was_compaction) && state_for_pump.registry.should_notify_turn_sound(
-                                    &pump_session.session_id,
-                                    awaiting.as_deref(),
-                                ) {
-                                    let kind = if awaiting.as_deref() == Some("done") { "done" } else { "question" };
-                                    crate::daemon::notify_gate::sound(
-                                        &state_for_pump,
-                                        &pump_session.session_id,
-                                        kind,
-                                        crate::daemon::notify_gate::turn_of(&state_for_pump, &pump_session.session_id),
-                                        serde_json::json!({
-                                            "session_id": pump_session.session_id,
-                                            "cwd": pump_session.cwd.to_string_lossy(),
-                                            "awaiting": awaiting.as_deref(),
-                                        }),
-                                    );
-                                }
-                                // A turn ran to completion on this account, so
-                                // whatever window we had recorded is over.
-                                // Hygiene only: every consumer already treats
-                                // a past `resets_at` as unblocked. A rejected
-                                // turn's result line ran nothing, so it keeps
-                                // the block: the banner's "Continue on <other>"
-                                // and the schedule's requeue both read it.
-                                if live_turn && !turn_was_rejected {
-                                    state_for_pump
-                                        .registry
-                                        .clear_rate_limit_for_account(&pump_session.account_id);
-                                }
-                                // Only a LIVE turn's result may update the self-reported
-                                // status, and only if no newer turn started meanwhile
-                                // (gen guard, mirroring set_busy_false_if_gen). Without
-                                // both gates, a replayed history result line on --resume
-                                // or a cancelled turn's late result stamps a stale
-                                // "question"/"waiting" over the current turn's state -
-                                // the "Input needed while busy" bug.
-                                if live_turn {
-                                    // The Stop hook fired just before this line, so the verdict
-                                    // is fresh. Self-correcting: the finishing task re-invokes
-                                    // the session and its own Stop refreshes it.
-                                    let activity = state_for_pump
-                                        .registry
-                                        .turn_activity(&pump_session.session_id);
-                                    let reported = awaiting.clone();
-                                    let awaiting = activity.correct(awaiting);
-                                    if reported != awaiting {
-                                        log::info!(
-                                            "daemon: session {} status corrected: reported={:?} activity={activity:?} -> {:?}",
-                                            pump_session.session_id,
-                                            reported.as_deref(),
-                                            awaiting.as_deref(),
-                                        );
-                                    }
-                                    let awaiting = state_for_pump
-                                        .settled_awaiting_for(&pump_session.session_id, awaiting)
-                                        .await;
-                                    state_for_pump.registry.set_awaiting_if_gen(
-                                        &pump_session.session_id,
-                                        awaiting.clone(),
-                                        pump_turn_gen,
-                                    );
-                                    // Jarvis wake (todo 272 chunk 3): a worker of Jarvis's
-                                    // fleet just hit a terminal state - tell Jarvis so it can
-                                    // check in instead of polling `fleet_status`. The decision
-                                    // (worker? wake-worthy state?) and line formatting live in
-                                    // `jarvis_wake::worker_terminal_wake` so they're unit-
-                                    // testable without a live ChildStdin.
-                                    if let Some(inst) = state_for_pump.registry.get(&pump_session.session_id) {
-                                        let display_name = inst.name.clone().unwrap_or_else(|| pump_session.session_id.clone());
-                                        if let Some((jarvis_id, line)) = crate::daemon::jarvis_wake::worker_terminal_wake(
-                                            inst.worker_of.as_deref(),
-                                            &pump_session.session_id,
-                                            &display_name,
-                                            awaiting.as_deref(),
-                                        ) {
-                                            crate::daemon::jarvis_wake::enqueue(&state_for_pump, &jarvis_id, line);
-                                            // Dispatched detached (not awaited): this task
-                                            // itself lives inside `spawn_session`'s spawn of
-                                            // `run_stdout_pump`, and `drain` can loop back into
-                                            // `spawn_session` on a respawn - see
-                                            // `jarvis_wake::spawn_drain`'s doc for the Send-
-                                            // cycle this avoids.
-                                            crate::daemon::jarvis_wake::spawn_drain(&state_for_pump, &jarvis_id);
-                                        }
-                                    }
-                                }
-                                log::info!(
-                                    "daemon: session {} turn end: pump_turn_gen={pump_turn_gen} registry_turn_gen={} action={action:?} interrupted={interrupted}",
-                                    pump_session.session_id,
-                                    state_for_pump.registry.current_turn_gen(&pump_session.session_id)
-                                );
-                                // Ahead of the busy clear, so a message of Joe's written
-                                // right after it cannot be closed by this turn's end.
-                                if live_turn {
-                                    crate::daemon::subchats::joe_unlock::end_turn(&pump_session.session_id);
-                                }
-                                // A replay's result line shares the live turn's gen, so the gen
-                                // guard alone cannot reject it. Latches for the watchdog if a
-                                // turn ever dies without a result line.
-                                if live_turn
-                                    && state_for_pump.registry.set_busy_false_if_gen(&pump_session.session_id, pump_turn_gen)
-                                {
-                                    crate::sessions::chat_state::set_busy(&pump_session.session_id, false);
-                                }
-                                if live_turn {
-                                    // A turn the CLI ended on a network error runs no Stop hook, so
-                                    // nothing else would ever notice it; a turn that ended well ends
-                                    // a run of failures. A rejected or interrupted turn is not this
-                                    // module's (`rate_limit`, `resume_interrupted`).
-                                    crate::daemon::net_retry::after_turn(
-                                        &state_for_pump,
-                                        &pump_session.session_id,
-                                        crate::daemon::net_retry::classify::transient_from_turn_end(&end).as_deref(),
-                                        turn_was_rejected || interrupted,
-                                        pump_turn_gen,
-                                    );
-                                    crate::daemon::methods::spawn_chat::release_turn_slot(&pump_session.session_id);
-                                    use crate::daemon::subchats::compaction;
-                                    compaction::note_live_turn_end(&pump_session.session_id, pump_session.pid);
-                                    // What Joe typed during a compaction goes out now as
-                                    // his next turn; any other turn end may start one.
-                                    let ordinary = compaction::is_ordinary_turn_end(compaction_end.as_ref());
-                                    if let Some(end) = compaction_end {
-                                        compaction::deliver_held(&state_for_pump, &pump_session.session_id, end.held);
-                                        // The end of a save-step turn starts the compaction it was for.
-                                        compaction::after_save(&state_for_pump, &pump_session.session_id);
-                                    }
-                                    // A stale entry's held message comes back with an ordinary turn's end, which
-                                    // still owes the compaction check and the context nudge.
-                                    if ordinary {
-                                        compaction::after_turn(&state_for_pump, &pump_session.session_id);
-                                        crate::daemon::subchats::context_nudge::after_turn(
-                                            &state_for_pump,
-                                            &pump_session.session_id,
-                                        );
-                                    }
-                                }
-                                // Drain-on-jarvis-idle (todo 272 chunk 3): this session IS
-                                // Jarvis and it just went idle - flush anything that queued
-                                // up while it was mid-turn. No-op (via the busy/ended guards
-                                // inside `drain`) for every non-Jarvis session and for a
-                                // stale/replayed result line that didn't actually clear busy.
-                                if state_for_pump.registry.get(&pump_session.session_id).map(|i| i.jarvis).unwrap_or(false) {
-                                    crate::daemon::jarvis_wake::spawn_drain(&state_for_pump, &pump_session.session_id);
-                                }
-                                // Drain-on-idle for the repo coordination channel: ANY
-                                // session (not just Jarvis) can be woken by a peer's
-                                // `post_message`, so every session that just went idle
-                                // gets its queue flushed too - a no-op via `drain`'s own
-                                // busy/ended/empty-queue guards when there's nothing to
-                                // deliver.
-                                crate::daemon::repo_channel_wake::spawn_drain(&state_for_pump, &pump_session.session_id);
-                                // A turn on an API-credit account just spent credit: re-read
-                                // the Console so the next turn's gate sees it. No-op for
-                                // every other account.
-                                if live_turn {
-                                    crate::daemon::api_credit::nudge_after_turn(&state_for_pump, &pump_session.account_id);
-                                    // Same for a provider account: its balance or key cap moved.
-                                    crate::daemon::provider_usage::nudge_after_turn(&state_for_pump, &pump_session.account_id);
-                                }
-                                if let Some(active) = end.autopilot_changed {
-                                    state_for_pump.registry.set_autopilot(&pump_session.session_id, active);
-                                }
-                                // Close teardown, daemon-authoritative: the
-                                // `close_session` MCP tool sets `close_requested` on the
-                                // registry before this result line. That explicit signal
-                                // confirms the close, so
-                                // tear the session down here (mark_ended + kill). Ordering
-                                // is safe: the tool call is a tool_use the model awaits, so
-                                // it always lands before the turn's final result line.
-                                let close_confirmed =
-                                    state_for_pump.registry.take_close_requested(&pump_session.session_id);
-                                if close_confirmed {
-                                    finalize_close(&state_for_pump, &pump_session);
-                                }
-                                // A sub's turn is over: commit a `finish_subchat` it called
-                                // (stop the process, keep the row) or send the daemon's one
-                                // nudge. A no-op for every chat that is not a sub, and for a
-                                // replayed history line.
-                                if live_turn {
-                                    crate::daemon::subchats::turn_end::on_turn_end(
-                                        &state_for_pump,
-                                        &pump_session,
-                                        pump_turn_gen,
-                                    )
-                                    .await;
-                                }
-                                // Persist at turn end so a daemon restart keeps each
-                                // backgrounded chat's last status instead of wiping it
-                                // to "Done" (and so a marker-confirmed close sticks).
-                                if live_turn || close_confirmed {
-                                    crate::sessions::persistence::save_snapshot_default(&state_for_pump.registry);
-                                }
-                                crate::daemon::machines::publish_instances_changed(&state_for_pump);
                             }
                         }
                         line_buf.clear();

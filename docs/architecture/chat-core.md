@@ -10,6 +10,7 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/ext.rs` | `TurnEnd`, `StopReason`, `ErrorKind`, `ReviewRun` (provisional until K6b), `PromptBlock`, `SubRole`, `SessionMeta` |
 | `chat_core/project.rs` | `project(&CcpEvent) -> Vec<ChatEvent>`: pure, per event, no state |
 | `chat_core/journal_fmt.rs` | the journal envelope and path |
+| `chat_core/turn_end.rs` | `after_turn` and the `TurnEffects` trait (K3a); tests in `turn_end_tests.rs` |
 | `chat_core/drivers/claude/decode.rs` | `ClaudeDecoder`: raw Claude line to `CcpEvent` |
 | `chat_core/drivers/claude/golden_tests.rs` | the golden pin |
 
@@ -70,6 +71,19 @@ The decoder fills only what a result line shows: `Transient` when `net_retry::cl
 
 One line per event: `{"seq":7,"ts":1700000000123,"event":{...CcpEvent...}}` (`journal_fmt::encode`). `decode` returns `None` for a blank or torn line. The path is `<data_dir>/journal/<session>.jsonl` from `journal_path`, which refuses a session id that is not alphanumeric, `-` or `_`, or is over 128 characters. Claude chats write no journal.
 
+## `after_turn`: the turn-end effects (K3a)
+
+`chat_core/turn_end.rs` holds `after_turn(fx, turn, end, ctx)`: everything the pump does once a `TurnEnd` has been broadcast, in one function with its order fixed. The pump keeps the turn's text buffer, the rate-limit flags and the gen capture; it hands `after_turn` the `TurnEnd`, its `TurnBoundary` and a `TurnContext` (turn text, rejected, rejection reset, gen).
+
+Every step goes through the `TurnEffects` trait, one method per daemon call. `daemon/pump/turn_effects.rs` is the real impl (`DaemonTurnEffects`: registry, notifier, compaction, subchats, wake queues); the test impl is a recorder. A new turn-end step is a trait method plus one line in `after_turn`, at the place its order demands. The order is the contract:
+
+- the `waiting_on` notification is published before the status is written (`set_awaiting_if_gen`), while the turn's chip is current
+- `joe_unlock_end_turn` runs before the busy clear, so a message of Joe's written right after it is not closed by this turn's end
+- `finalize_close` (a confirmed `close_session`) runs before the sub's finish commit (`subchats::turn_end::on_turn_end`), then the snapshot, then `publish_instances_changed`
+- a replayed result line (`--resume` history) is not a live turn: it frees no turn slot, clears no busy and commits no finish, but still drains the wake queues and still honours a confirmed close
+
+**Pins:** `chat_core/turn_end_tests.rs`: the full call log of a live turn compared line for line, the ordering pairs above, and one test per group (finish commit, wake drains, turn slot, close_session) plus compaction, rejection, interrupt, preview and activity-correction cases. The `TurnUsage` broadcast that precedes the `waiting_on` notice is the pump's own, before `after_turn`, and is pinned by the recorded-turn test below. K3b (`after_exit`) is next and follows the same shape.
+
 ## The pump reads CCP (K2)
 
 `run_stdout_pump` (`daemon/pump.rs`) frames one stdout line at a time (`read_until`), hands it to a `ClaudeDecoder::new_live().decode_chunk`, and works from the `CcpEvent`s. `line_buf` survives only as the framing buffer and for what is not CCP: the workspace-trust "Enter to confirm" line (a K4 driver concern), the trace log and the idle-line log. No turn logic reads it.
@@ -83,7 +97,7 @@ One line per event: `{"seq":7,"ts":1700000000123,"event":{...CcpEvent...}}` (`jo
 | turn end | `TurnEnd`: `awaiting`, `autopilot_changed`, then `no_stop_hook::settle(&TurnEnd)`, `harness_cards::{interested, enqueue}(&TurnEnd)` and `net_retry::classify::transient_from_turn_end(&TurnEnd)` |
 | the broadcast | `chat_core::project::project(&CcpEvent)`, one `ChatEvent` per projection; `SessionStarted` is dropped as before; deltas are still coalesced by the pump |
 
-The pump sets `TurnEnd.interrupted` (the acknowledged interrupt) and `ErrorKind::UsageLimit { reset }` (a refused turn's error end) itself, since the rate-limit event came on an earlier line; `Died` is K3b's. A projected `ChatEvent` carries what `ChatEvent` has no room for (`Carry` in `pump.rs`: the whole turn end, or the rejection's figures) so the turn-end block that K3a extracts takes a `TurnEnd`.
+The pump sets `TurnEnd.interrupted` (the acknowledged interrupt) and `ErrorKind::UsageLimit { reset }` (a refused turn's error end) itself, since the rate-limit event came on an earlier line; `Died` is K3b's. A projected `ChatEvent` carries what `ChatEvent` has no room for (`Carry` in `pump.rs`: the whole turn end, or the rejection's figures) so `after_turn` (K3a, below) takes a `TurnEnd`.
 
 The raw-line readers that K2 retired from production stay as `#[cfg(test)]` oracles the golden tests compare the CCP fields with: `turn_boundary::interrupt_ack`, `classify::transient_from_result_line`, `compaction::note_line`, `shim::is_login_expired_result`.
 

@@ -11,6 +11,9 @@ pub mod event;
 pub mod ext;
 pub mod journal_fmt;
 pub mod project;
+pub mod turn_end;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod turn_end_tests;
