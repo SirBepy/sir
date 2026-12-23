@@ -73,12 +73,6 @@ async fn cards(st: &Arc<DaemonState>, kind: &str) -> Vec<Value> {
     st.list_prompts().await.into_iter().filter(|p| p["payload"]["card_kind"] == kind).collect()
 }
 
-/// A line read in order: stamped when it is read, as the pump stamps it. The stale-order test
-/// calls `super::on_result_line` with its own stamps.
-async fn on_result_line(st: &Arc<DaemonState>, account: &str, session: &str, line: &str, good: bool) {
-    super::on_result_line(st, account, session, line, good, next_seq()).await;
-}
-
 fn expired_line() -> String {
     json!({"type": "result", "is_error": true, "result": AUTH_REQUIRED_TEXT}).to_string()
 }
@@ -245,30 +239,41 @@ async fn a_flag_set_before_a_restart_is_cleared_by_the_next_good_turn() {
     assert!(!interested("g3a-restart", &ok_line()), "forgotten once cleared");
 }
 
-/// The pump spawns one task per line and tasks run in any order: a good turn that ended before a
-/// failure, read after it, must not take down the outage the failure reported.
-#[tokio::test]
-async fn a_good_turn_stamped_before_a_failure_does_not_clear_it_even_when_read_after() {
-    let cwd = PathBuf::from("C:/proj/stale-g3a");
-    let f = fx(&cwd, None, &["st-1"]);
-    save(&account("g3a-stale", false));
-    let (good_seq, fail_seq) = (next_seq(), next_seq());
+/// The pump hands lines over synchronously and each is read by a task that runs later, in any
+/// order: lines of two chats of one account (a failure, then another chat's good turn) must be
+/// read in the order they were handed over, so the later good turn ends the outage.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lines_are_read_in_the_order_they_were_handed_over() {
+    let cwd = PathBuf::from("C:/proj/order-g3a");
+    let f = fx(&cwd, None, &["o-1", "o-2"]);
+    save(&account("g3a-order", false));
 
-    super::on_result_line(&f.st, "g3a-stale", "st-1", &expired_line(), true, fail_seq).await;
-    super::on_result_line(&f.st, "g3a-stale", "st-1", &ok_line(), true, good_seq).await;
-    assert_eq!(cards(&f.st, LOGIN_EXPIRED_KIND).await.len(), 1, "the older good turn changed nothing");
-    assert!(stored("g3a-stale").login_expired);
-
-    super::on_result_line(&f.st, "g3a-stale", "st-1", &ok_line(), true, next_seq()).await;
-    assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty(), "a later good turn does clear it");
+    for round in 0..5 {
+        // The pump's own check runs first, on each line.
+        assert!(interested("g3a-order", &expired_line()));
+        enqueue(&f.st, "g3a-order", "o-1", &expired_line(), true);
+        assert!(interested("g3a-order", &ok_line()), "a good turn seen before the failure is read is not skipped");
+        enqueue(&f.st, "g3a-order", "o-2", &ok_line(), true);
+        for _ in 0..200 {
+            if !interested("g3a-order", &ok_line()) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty(), "round {round}: the later good turn ended the outage");
+        assert!(!stored("g3a-order").login_expired, "round {round}");
+    }
 }
 
-/// A notice whose acknowledgement could not be saved is still raised, once per run of the daemon.
+/// A notice whose acknowledgement could not be saved is still raised, once per run of the daemon,
+/// and is raised again when its card could not be drawn.
 #[test]
 fn an_unsaved_acknowledgement_is_still_warned_once_per_run() {
     assert!(first_unrecorded_this_run("g3a-unsaved", "c:/clients/x"));
     assert!(!first_unrecorded_this_run("g3a-unsaved", "c:/clients/x"));
     assert!(first_unrecorded_this_run("g3a-unsaved", "c:/clients/y"), "another project is warned separately");
+    forget_unrecorded("g3a-unsaved", "c:/clients/x");
+    assert!(first_unrecorded_this_run("g3a-unsaved", "c:/clients/x"), "a notice that drew no card is owed again");
 }
 
 #[test]

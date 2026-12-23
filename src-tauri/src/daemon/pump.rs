@@ -351,14 +351,13 @@ pub(crate) async fn run_stdout_pump(
                                     let line = String::from_utf8_lossy(&line_buf);
                                     let good = live_turn && !interrupted && !turn_was_rejected;
                                     if crate::daemon::lifecycle::harness_cards::interested(&pump_session.account_id, &line) {
-                                        let (state, account_id, session_id) =
-                                            (state_for_pump.clone(), pump_session.account_id.clone(), pump_session.session_id.clone());
-                                        let line = line.into_owned();
-                                        // Stamped here, in line order, because the tasks below run in any order.
-                                        let seq = crate::daemon::lifecycle::harness_cards::next_seq();
-                                        tokio::spawn(async move {
-                                            crate::daemon::lifecycle::harness_cards::on_result_line(&state, &account_id, &session_id, &line, good, seq).await;
-                                        });
+                                        crate::daemon::lifecycle::harness_cards::enqueue(
+                                            &state_for_pump,
+                                            &pump_session.account_id,
+                                            &pump_session.session_id,
+                                            &line,
+                                            good,
+                                        );
                                     }
                                 }
                                 // The end of the daemon's own `/compact`: its result line

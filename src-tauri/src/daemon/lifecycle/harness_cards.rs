@@ -84,6 +84,7 @@ pub(super) async fn warn_client_code_once(state: &Arc<DaemonState>, account: &Ac
             // No card was drawn, so the warning is still owed.
             log::warn!("harness: client warning for {key} not raised: {e}");
             let _ = crate::accounts::harness::unmark_client_warned(&account.id, &key);
+            forget_unrecorded(&account.id, &key);
         }
     }
 }
@@ -98,33 +99,53 @@ fn first_unrecorded_this_run(account_id: &str, key: &str) -> bool {
     guard.get_or_insert_with(Default::default).insert((account_id.to_string(), key.to_string()))
 }
 
-/// What the daemon knows of one account's expired login.
-#[derive(Default)]
-struct Outage {
-    /// The open card about it, once raised.
-    card: Option<String>,
-    /// A card was raised, or is being raised, for this outage.
-    raised: bool,
-    /// The newest [`next_seq`] stamp of a failure seen, so a good turn that ended before it
-    /// (its task ran late) cannot clear it.
-    failed_at: u64,
+/// Takes the entry back for a notice whose card could not be raised, so the next spawn tries again.
+fn forget_unrecorded(account_id: &str, key: &str) {
+    let mut guard = UNRECORDED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(set) = guard.as_mut() {
+        set.remove(&(account_id.to_string(), key.to_string()));
+    }
 }
 
-/// Google accounts whose login is known to be expired. In memory so the common case, a good turn
-/// of a healthy account, reads no file.
-static EXPIRED: Mutex<Option<HashMap<String, Outage>>> = Mutex::new(None);
+/// Google accounts whose login is known to be expired, with the open card about it (`None` until
+/// one is raised). In memory so the common case, a good turn of a healthy account, reads no file.
+static EXPIRED: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
-fn with_expired<R>(f: impl FnOnce(&mut HashMap<String, Outage>) -> R) -> R {
+fn with_expired<R>(f: impl FnOnce(&mut HashMap<String, Option<String>>) -> R) -> R {
     let mut guard = EXPIRED.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(HashMap::new))
 }
 
-static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// One result line waiting to be read.
+struct Job {
+    state: Arc<DaemonState>,
+    account_id: String,
+    session_id: String,
+    line: String,
+    good_turn: bool,
+}
 
-/// Orders result lines: the pump stamps one per line before it spawns the task that reads it,
-/// and tasks run in any order.
-pub(crate) fn next_seq() -> u64 {
-    SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+/// Lines in the order the pumps saw them. The pump hands a line over synchronously and the task
+/// that reads it runs later, so reading the oldest queued line (never "my own") keeps a failure
+/// and a good turn of two chats of one account in the order they happened.
+static QUEUE: Mutex<std::collections::VecDeque<Job>> = Mutex::new(std::collections::VecDeque::new());
+
+/// Held while one line is read, so cards, the in-memory set and the flag on disk change one line
+/// at a time.
+static READING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Queues a result line the pump found [`interested`] in and reads it in the background (the
+/// pump must go on to settle the turn first, so the card it raises is not overwritten).
+pub(crate) fn enqueue(state: &Arc<DaemonState>, account_id: &str, session_id: &str, line: &str, good_turn: bool) {
+    let job = Job { state: state.clone(), account_id: account_id.to_string(), session_id: session_id.to_string(), line: line.to_string(), good_turn };
+    QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(job);
+    tokio::spawn(async {
+        let _reading = READING.lock().await;
+        let job = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+        if let Some(job) = job {
+            on_result_line(&job.state, &job.account_id, &job.session_id, &job.line, job.good_turn).await;
+        }
+    });
 }
 
 /// A spawn that finds the account flagged (set before a restart) takes it back into the
@@ -133,7 +154,7 @@ pub(crate) fn next_seq() -> u64 {
 pub(super) fn remember_if_expired(account: &Account) {
     if account.harness.as_ref().is_some_and(|c| c.login_expired) {
         with_expired(|m| {
-            m.entry(account.id.clone()).or_default();
+            m.entry(account.id.clone()).or_insert(None);
         });
     }
 }
@@ -153,20 +174,28 @@ fn login_expired_card(display: String, sub_id: Option<String>) -> RaisedCard {
 }
 
 /// Whether [`on_result_line`] has anything to do with `line`: it names the expired-login text, or
-/// the account is one a failure flagged. Lets the pump skip the task for every Claude result line.
+/// the account is one a failure flagged. Lets the pump skip the queue for every Claude result
+/// line. A line that names the text puts the account in the set at once, so a good turn the
+/// pump sees before the failure is read is not skipped.
 pub(crate) fn interested(account_id: &str, line: &str) -> bool {
-    line.contains(crate::harness::shim::AUTH_REQUIRED_TEXT) || with_expired(|m| m.contains_key(account_id))
+    let failure = line.contains(crate::harness::shim::AUTH_REQUIRED_TEXT);
+    with_expired(|m| {
+        if failure {
+            m.entry(account_id.to_string()).or_insert(None);
+        }
+        failure || m.contains_key(account_id)
+    })
 }
 
 /// Reads one `result` line of a Google chat's shim (`line` is the raw line): an expired login
 /// flags the account and raises the card once; a good turn clears both. Anything else does
 /// nothing. `good_turn` is the pump's verdict that this line ended a live turn that was neither
 /// interrupted nor refused.
-pub(crate) async fn on_result_line(state: &Arc<DaemonState>, account_id: &str, session_id: &str, line: &str, good_turn: bool, seq: u64) {
+pub(crate) async fn on_result_line(state: &Arc<DaemonState>, account_id: &str, session_id: &str, line: &str, good_turn: bool) {
     if line.contains(crate::harness::shim::AUTH_REQUIRED_TEXT) && crate::harness::shim::is_login_expired_result(line) {
-        on_login_expired(state, account_id, session_id, seq).await;
+        on_login_expired(state, account_id, session_id).await;
     } else if good_turn && is_success(line) {
-        on_good_turn(state, account_id, seq).await;
+        on_good_turn(state, account_id).await;
     }
 }
 
@@ -174,59 +203,32 @@ fn is_success(line: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(line).ok().and_then(|v| v.get("is_error").and_then(|e| e.as_bool())) == Some(false)
 }
 
-async fn on_login_expired(state: &Arc<DaemonState>, account_id: &str, session_id: &str, seq: u64) {
+/// Callers read one line at a time (`READING`), so no other line changes the set meanwhile.
+async fn on_login_expired(state: &Arc<DaemonState>, account_id: &str, session_id: &str) {
     // The flag first: it is what a restart remembers.
     if let Err(e) = crate::accounts::harness::set_login_expired(account_id, true) {
         log::warn!("harness: could not flag {account_id} as signed out: {e}");
     }
-    // Decided under one lock so two chats failing together raise one card.
-    let owed = with_expired(|m| {
-        let slot = m.entry(account_id.to_string()).or_default();
-        slot.failed_at = slot.failed_at.max(seq);
-        !std::mem::replace(&mut slot.raised, true)
-    });
-    if !owed {
+    // One card per outage, however many chats fail.
+    if with_expired(|m| m.entry(account_id.to_string()).or_insert(None).is_some()) {
         return;
     }
     let (display, sub_id) = card_home(state, session_id, None);
     match raise_card(state, login_expired_card(display, sub_id)).await {
         Ok(handle) => {
-            let card_id = handle.card_id.clone();
-            // A good turn that landed while the card was being raised already ended this outage.
-            let still_out = with_expired(|m| match m.get_mut(account_id) {
-                Some(slot) => {
-                    slot.card = Some(card_id.clone());
-                    true
-                }
-                None => false,
-            });
-            if still_out {
-                handle.on_answer(|_| async {});
-            } else {
-                withdraw_card(state, &card_id).await;
-            }
-        }
-        Err(e) => {
-            log::warn!("harness: sign-in card for {account_id} not raised: {e}");
-            // Still owed: the next failure tries again.
             with_expired(|m| {
-                if let Some(slot) = m.get_mut(account_id) {
-                    slot.raised = false;
-                }
+                m.insert(account_id.to_string(), Some(handle.card_id.clone()));
             });
+            handle.on_answer(|_| async {});
         }
+        // Still owed: the next failure tries again.
+        Err(e) => log::warn!("harness: sign-in card for {account_id} not raised: {e}"),
     }
 }
 
-async fn on_good_turn(state: &Arc<DaemonState>, account_id: &str, seq: u64) {
-    // A good turn stamped before the newest failure says nothing about the login now.
-    let taken = with_expired(|m| match m.get(account_id) {
-        Some(slot) if slot.failed_at > seq => None,
-        Some(_) => m.remove(account_id),
-        None => None,
-    });
-    let Some(outage) = taken else { return };
-    if let Some(card_id) = outage.card {
+async fn on_good_turn(state: &Arc<DaemonState>, account_id: &str) {
+    let Some(card) = with_expired(|m| m.remove(account_id)) else { return };
+    if let Some(card_id) = card {
         withdraw_card(state, &card_id).await;
     }
     if let Err(e) = crate::accounts::harness::set_login_expired(account_id, false) {
