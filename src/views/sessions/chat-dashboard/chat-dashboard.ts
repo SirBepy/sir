@@ -82,6 +82,9 @@ import { draftIdsOf, type DraftStoreSide } from "../../../shared/chat/dashboard/
 import { ACTIVE_QUESTION_EVENT, activeCardFor } from "../permission-modal/question-state";
 import { feedPending, markFeedUploaded } from "./feed-legacy-marks";
 import { attachSubHover } from "./sub-hover";
+import { JarvisSource } from "./jarvis-source";
+import { attachJarvisHover } from "./jarvis-zones";
+import { hydrateProjectTechIcons } from "../../../shared/projects";
 import "./chat-dashboard.css";
 import "./dashboard-extras.css";
 
@@ -97,6 +100,11 @@ function isDashboardMainChat(sid: string | null | undefined): boolean {
   if (!sid) return false;
   const inst = state.sessions.find((x) => x.session_id === sid);
   return !inst?.subchat_of && showsSubs(sid, state.sessions);
+}
+
+/** The chat is the Jarvis chat: it draws the Jarvis screen's three cards (jarvis-model.ts) beside its own. */
+function isJarvisChat(sid: string | null | undefined): boolean {
+  return !!sid && !!state.sessions.find((x) => x.session_id === sid)?.jarvis;
 }
 
 export class ChatDashboard {
@@ -159,6 +167,8 @@ export class ChatDashboard {
   private readonly doneHistory: DoneHistory;
   private readonly subKinds: SubKinds;
   private lastInput: DashboardInput | null = null;
+  /** The Jarvis chat's queue of asks (jarvis-source.ts); made on the first draw of a Jarvis chat, never for another. */
+  private jarvis: JarvisSource | null = null;
   /** The phone's two swipe pages (phone-pages.ts); null on the desktop. */
   private readonly phone: PhonePages | null = null;
   /** The rows from above the loaded history page (history-prefix-source.ts). */
@@ -203,6 +213,11 @@ export class ChatDashboard {
     this.schedule();
   };
   private readonly onDocClick = (e: MouseEvent): void => {
+    // A project's lines close on a click anywhere but the Projects card's own controls and lines.
+    if (this.ui.jvOpen !== null && !(e.target as Element).closest?.(".jv-open, [data-act^='jv-']")) {
+      this.ui.jvOpen = null;
+      this.render();
+    }
     const strip = (e.target as Element).closest?.<HTMLElement>(".cdash-strip");
     if (!this.ui.earlierOpen || (strip && strip === this.stripEl)) return;
     this.ui.earlierOpen = false;
@@ -496,6 +511,16 @@ export class ChatDashboard {
       this.subKinds.ensure(subItems.map((i) => i.id), new Set(subItems.filter((i) => i.planLine?.key).map((i) => i.id)));
       this.doneHistory.ensure(subItems.filter((i) => i.kind === "finished").map((i) => `${i.id}:${i.finishedAt ?? ""}`).sort().join(","));
     }
+    let jarvis: DashboardInput["jarvis"];
+    if (isJarvisChat(this.renderer.sessionId)) {
+      this.jarvis ??= new JarvisSource(() => this.schedule());
+      this.jarvis.ensure();
+      jarvis = this.jarvis.side(state.sessions);
+    } else if (this.jarvis) {
+      // This dashboard now shows another chat: stop reading the queue for it.
+      this.jarvis.dispose();
+      this.jarvis = null;
+    }
     const subsWaiting = mainChat ? this.subKinds.waiting(subItems.map((i) => i.id)) : undefined;
     this.subsWorking = subItems.filter((i) => i.kind === "working").length;
     this.refreshFinishTimes(subItems);
@@ -529,6 +554,7 @@ export class ChatDashboard {
       feed: this.feed.marks(),
       subCards: this.renderer.subCardPool,
       mainChat,
+      jarvis,
       doneHistory: mainChat ? this.doneHistory.data() : null,
       doneHistoryMore: mainChat && this.doneHistory.more(),
       subKinds: this.subKinds.kinds,
@@ -758,6 +784,7 @@ export class ChatDashboard {
           if (z.id === "plan") attachSubHover(el, this.features.hoverOf, { selector: ".pf-host .pf-ti[data-chat-menu-id]", idOf: (n) => n.dataset.chatMenuId });
           // A Feed card of a sub: its kind mark and its "From <sub>" link name the sub the same way.
           // A card of the chat's own, or of a sub with no Plan row, resolves to nothing and draws none.
+          if (z.id === "jarvisProjects") attachJarvisHover(el);
           if (z.id === "feed") attachSubHover(el, this.features.hoverOf, { selector: ".fd-row[data-chat-menu-id] .fd-kind, .fd-from[data-chat-menu-id]", idOf: (n) => n.closest<HTMLElement>("[data-chat-menu-id]")?.dataset.chatMenuId });
         }
         if (entry.html !== html) {
@@ -793,6 +820,8 @@ export class ChatDashboard {
           const redrawn = listAt && entry.el.querySelector<HTMLElement>(".cdash-llist");
           if (redrawn && redrawn.dataset.tab === listAt.tab) redrawn.scrollTop = listAt.top;
           this.decorate(entry.el);
+          // The project icons arrive after the draw, as in the sidebar's list.
+          if (z.id.startsWith("jarvis")) void hydrateProjectTechIcons(entry.el);
           if (z.id === "plan") {
             // The lines carry their age as data-ms: filled now, the tick keeps it current.
             fillShortAgo(entry.el);
@@ -1048,6 +1077,18 @@ export class ChatDashboard {
       void this.quickViews.open(t.dataset.view as QuickViewId);
       return;
     }
+    if (name === "jv-chat") {
+      // An ask, a chat slot or a line of an open project: opens that chat, as the sidebar's list does.
+      const id = t.dataset.id;
+      if (id) void import("../session-controls").then((m) => m.openChatById(id));
+      return;
+    }
+    if (name === "jv-open") {
+      const key = t.dataset.key ?? null;
+      ui.jvOpen = ui.jvOpen === key ? null : key;
+      this.render();
+      return;
+    }
     if (name === "open-image") {
       this.images.open(Number(t.dataset.index));
       return;
@@ -1179,6 +1220,7 @@ export class ChatDashboard {
     this.picks.dispose();
     this.tests.dispose();
     this.features.dispose();
+    this.jarvis?.dispose();
     this.doneHistory.dispose();
     this.subKinds.dispose();
     this.liveness.dispose();
@@ -1234,7 +1276,7 @@ export function detachChatDashboard(): void {
 
 /** Which dashboard the open chat gets, null for plain Messages. */
 function layoutFor(chat: NonNullable<typeof current>): DashLayout | null {
-  return chat.transcriptOnly ? null : dashboardLayout(isDashboardMainChat(chat.renderer.sessionId ?? chat.sessionId));
+  return chat.transcriptOnly ? null : dashboardLayout(isDashboardMainChat(chat.renderer.sessionId ?? chat.sessionId) || isJarvisChat(chat.renderer.sessionId ?? chat.sessionId));
 }
 
 /** Called whenever a renderer is pointed at a pane (active-session-mount.ts's

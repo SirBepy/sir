@@ -62,12 +62,17 @@ function ownState(s: Instance, sessions: readonly Instance[]): ChatState | null 
 
 const byState = (a: ListChat, b: ListChat): number => CHAT_STATE_ORDER.indexOf(a.state) - CHAT_STATE_ORDER.indexOf(b.state);
 
-/** Every project with at least one open chat: live ones before put-away ones, then the busiest. */
-export function chatsByProject(sessions: readonly Instance[], hidden: ReadonlySet<string>): ListProject[] {
+/** The open chats and, of them, the project main chats (a main chat has Subchats on or still has subs). */
+export function openMains(sessions: readonly Instance[]): { open: Instance[]; mains: Instance[] } {
   const open = sessions.filter((s) => s.kind === "interactive" && !isEnded(s));
   const isMain = (s: Instance): boolean =>
     !s.subchat_of && (isSubchatsOn(s.session_id) || open.some((o) => o.subchat_of === s.session_id));
-  const mains = open.filter(isMain);
+  return { open, mains: open.filter(isMain) };
+}
+
+/** Every project with at least one open chat: live ones before put-away ones, then the busiest. */
+export function chatsByProject(sessions: readonly Instance[], hidden: ReadonlySet<string>): ListProject[] {
+  const { open, mains } = openMains(sessions);
   const mainIds = new Set(mains.map((s) => s.session_id));
   const out = new Map<string, ListProject>();
   /** Where a project's plain chats go: its own main chat's entry, never a group's. */

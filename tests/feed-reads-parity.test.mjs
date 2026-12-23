@@ -58,6 +58,7 @@ const CLASSES = {
   rodge_drafts_list: [NO_ROW, "read with THIS machine's own rodge sign-in and names no chat, so there is nothing to forward; both machines read the one rodge source"],
   render_preview_doc: [NO_ROW, "renders html the page already holds, locally; the page itself came from get_preview on the host"],
   push_preview: [NO_ROW, "writes a preview on this machine's own disk, never on a mirrored chat's host"],
+  attention_queue: [NO_ROW, "the Jarvis screen's Needs you reads this machine's own queue of asks (jarvis-source.ts), a desktop-pipe method on purpose; a phone window reads none and says so"],
 };
 
 /** The Feed's source: the dashboard views, the shared dashboard model and the chat's own draft card. */

@@ -953,6 +953,8 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // the intended per-machine difference, not a stale mirror.
     // render_preview_doc likewise has no row: it renders html the page already holds (the page fetched it
     // from the host with `get_preview`, PM above), so the Feed's preview tiles match on both machines.
+    // attention_queue likewise has no row: the Jarvis screen's Needs you reads this machine's own queue of
+    // asks on the desktop pipe, and a phone window draws a note that it cannot read the queue yet.
     // Read-only: the events the dashboard's durable cards are built from, for the transcript
     // lines before the loaded page: nothing `load_history_page` would not give by paging
     // back. PM so a mirrored chat's digest comes from its host. Also in peer_scope SEE_ONLY.

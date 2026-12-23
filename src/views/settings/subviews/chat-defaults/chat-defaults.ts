@@ -7,6 +7,7 @@ import {
 } from "../../../../shared/effort-presets";
 import { settingsData } from "../../../sessions/new-session-cache";
 import { settingsHeader, toggleRow } from "../../ui";
+import { JARVIS_LOOKS, JARVIS_LOOK_KEY, JARVIS_VIEWS, JARVIS_VIEW_KEY, readJarvisLook, readJarvisView, saveJarvisChoice } from "../../../sessions/chat-dashboard/jarvis-pref";
 import { CHAT_VIEW_CHANGED, OPEN_SUB_KEY, SECTIONS_KEY, readChatView, readOpenSubAs, readSections, saveChatView, type ChatView, type OpenSubAs } from "../../../sessions/chat-dashboard/chat-view-pref";
 import type { AutoCompact } from "../../../../shared/auto-compact";
 import { SECTION_DEFAULTS, sectionOn } from "../../../../shared/chat/dashboard/dashboard-model";
@@ -103,6 +104,20 @@ function template(models: string[], def: { model: string; effort: string }, chip
                 </cc-select>
               </div>
               <p class="cd-hint">Window opens a sub from the Plan card in a window you can move (a flick snaps it to a free spot, a slow drag leaves it where you let go), and several can be open. Under its line opens one box straight under the line you clicked. A phone always uses one sheet from the bottom.</p>
+              <div class="kit-row">
+                <span class="kit-row-label">Jarvis view</span>
+                <cc-select id="chatDefaultsJarvisView">
+                  ${JARVIS_VIEWS.map((v) => html`<option value=${v.id} ?selected=${v.id === readJarvisView(getSettings())}>${v.label}</option>`)}
+                </cc-select>
+              </div>
+              <p class="cd-hint">How the Jarvis chat shows what needs you. A lists every ask with its project's icon. B gives each project its own tile with its asks and what runs.</p>
+              <div class="kit-row">
+                <span class="kit-row-label">Jarvis projects card</span>
+                <cc-select id="chatDefaultsJarvisLook">
+                  ${JARVIS_LOOKS.map((v) => html`<option value=${v.id} ?selected=${v.id === readJarvisLook(getSettings())}>${v.label}</option>`)}
+                </cc-select>
+              </div>
+              <p class="cd-hint">What each project shows in view A. P1 gives every project a row of seven chat icons. P2 is a strip of project icons with a status circle on each. P3 is the same strip with a work bar under each icon.</p>
               ${DASHBOARD_SECTIONS.map((sec) => toggleRow({
                 label: `Dashboard: ${sec.label}`,
                 inputId: `chatDefaultsSection-${sec.id}`,
@@ -224,6 +239,14 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
       .then(() => document.dispatchEvent(new CustomEvent(CHAT_VIEW_CHANGED)))
       .catch((err) => console.error("[chat-defaults] saving how a sub opens failed", err));
   });
+
+  // `JARVIS_*_KEY` are the only keys these two write, so a stray value never lands in settings.json.
+  for (const [id, key] of [["#chatDefaultsJarvisView", JARVIS_VIEW_KEY], ["#chatDefaultsJarvisLook", JARVIS_LOOK_KEY]] as const) {
+    root.querySelector<HTMLElement & { value: string }>(id)?.addEventListener("change", (e) => {
+      void saveJarvisChoice(key, (e.currentTarget as HTMLElement & { value: string }).value)
+        .catch((err) => console.error("[chat-defaults] saving a Jarvis screen choice failed", err));
+    });
+  }
 
   root.querySelector<HTMLElement & { value: string }>("#chatDefaultsChatDetail")?.addEventListener("change", (e) => {
     const value: ChatDetailView = (e.currentTarget as HTMLElement & { value: string }).value === "normal" ? "normal" : "detailed";

@@ -1,0 +1,276 @@
+/* The Jarvis screen: Needs you (N1), the Projects card in three looks and the project tiles of view B
+   (jarvis-zones.ts). The agreed pictures are docs/design/jarvis-dashboard/layout-v7-needs-you-n1-line.png,
+   layout-v6-projects-variants.png, layout-v10-projects-p2-status.png and layout-b2-tiles-three-projects.png.
+   State colours are the app's own chat-state tokens: red asks, yellow works, grey waits its turn, green finished. */
+
+.jv-needs, .jv-projects, .jv-tiles-card {
+  --jv-ask: var(--st-question);
+  --jv-work: var(--st-working);
+  --jv-wait: var(--color-text-muted);
+  --jv-done: var(--st-done);
+  --jv-face: 34px;
+}
+.jv-note { margin: 4px 0 2px; font-size: 12px; color: var(--color-text-muted); }
+
+/* ---- The project's icon: a squircle, never a circle ------------------------------------------------ */
+
+.jv-face, .jv-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--jv-face);
+  height: var(--jv-face);
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--color-surface-alt, var(--color-border));
+  color: var(--color-text);
+  font-size: 1rem;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+}
+.jv-face .proj-face img, .jv-ic .proj-face img { border-radius: 0; }
+.jv-face .proj-face.is-monogram, .jv-ic .proj-face.is-monogram { font-size: 0.8rem; font-weight: 700; line-height: 1; }
+.jv-ask .jv-face { cursor: inherit; }
+
+/* ---- Needs you (N1): the big project icon leads each ask, one continuous divider -------------------- */
+
+.jv-asks { position: relative; display: flex; flex-direction: column; gap: 10px; }
+/* The count sits beside the title in the agreed picture, not at the far edge. */
+.jv-needs .cdash-count { margin-left: 2px; font-size: 11px; font-weight: 700; color: var(--color-text); }
+/* "All projects" reads as a second title, in the heading's own voice. */
+.jv-projects .jv-all { font-size: inherit; letter-spacing: inherit; text-transform: uppercase; }
+/* One line the full height of the list, right of the icons, so no ask draws a divider of its own. */
+.jv-asks::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--jv-face) + 12px);
+  width: 1px;
+  background: var(--color-border);
+  pointer-events: none;
+}
+.jv-ask {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  width: 100%;
+  padding: 6px 6px 6px 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-base) ease;
+}
+.jv-ask:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
+.jv-ask-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.jv-ask-t { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-text); }
+.jv-ask-t b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jv-ask-t i.ph { flex: none; font-size: 13px; color: var(--color-warning); }
+.jv-ask[data-tone="stuck"] .jv-ask-t i.ph, .jv-tile-ask[data-tone="stuck"] .jv-ask-t i.ph { color: var(--jv-ask); }
+.jv-ask-x { font-size: 12px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The age shows on hover only (Joe: calm rows); it takes no room at rest. */
+.jv-age {
+  margin-left: auto;
+  align-self: center;
+  font-size: 11px;
+  font-style: normal;
+  color: var(--color-text-muted);
+  opacity: 0;
+  transition: opacity var(--motion-base) ease;
+}
+.jv-ask:hover .jv-age, .jv-ask:focus-visible .jv-age, .jv-tile-ask:hover .jv-age { opacity: 1; }
+@media (hover: none) { .jv-ask .jv-age { display: none; } }
+
+/* ---- Projects: P1, seven chat slots per project ---------------------------------------------------- */
+
+.jv-list { display: flex; flex-direction: column; gap: 10px; }
+.jv-row { display: flex; align-items: center; gap: 12px; }
+.jv-slots { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.jv-slot, .jv-more {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 14px;
+  color: var(--jv-wait);
+  cursor: pointer;
+}
+.jv-slot[data-state="asking"] { color: var(--jv-ask); }
+.jv-slot[data-state="working"] { color: var(--jv-work); }
+.jv-slot[data-state="queued"] { color: var(--jv-wait); }
+.jv-slot[data-state="finished"] { color: var(--jv-done); }
+.jv-slot:hover:not(.is-empty), .jv-ic:hover { background-color: color-mix(in srgb, var(--color-text) 9%, transparent); }
+.jv-slot.is-empty { cursor: default; }
+.jv-slot.is-empty::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: var(--color-border); }
+/* A tile's icons only show state: no button feel. */
+.jv-tile-ic .jv-slot { cursor: default; width: 18px; height: 18px; }
+/* "+N": a squircle chip, yellow when a hidden chat works, red when one asks, grey when one waits, else green. */
+.jv-more {
+  width: auto;
+  min-width: 26px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 7px;
+}
+.jv-more[data-state="working"] { color: var(--jv-work); background: color-mix(in srgb, var(--jv-work) 22%, transparent); }
+.jv-more[data-state="asking"] { color: var(--jv-ask); background: color-mix(in srgb, var(--jv-ask) 22%, transparent); }
+.jv-more[data-state="queued"] { color: var(--jv-wait); background: color-mix(in srgb, var(--jv-wait) 22%, transparent); }
+.jv-more[data-state="finished"] { color: var(--jv-done); background: color-mix(in srgb, var(--jv-done) 22%, transparent); }
+.jv-row.is-open .jv-ic, .jv-ic.is-open { outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent); outline-offset: 2px; }
+
+/* ---- Projects: P2 and P3, an icon strip over a totals line ------------------------------------------ */
+
+.jv-strip { display: flex; flex-wrap: wrap; gap: 12px; padding: 2px 0 4px; }
+.jv-strip .jv-ic { overflow: visible; }
+/* The hovered icon gets a quiet ring (the agreed picture's "hovering rodge"), the same one an opened project keeps. */
+.jv-strip .jv-ic:hover { outline: 2px solid color-mix(in srgb, var(--color-text) 18%, transparent); outline-offset: 2px; }
+.jv-strip .jv-ic .proj-face { width: 100%; height: 100%; border-radius: 9px; overflow: hidden; }
+/* P2: one status circle on the icon's corner, the worst state its project holds. */
+.jv-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--color-surface);
+  box-sizing: content-box;
+}
+.jv-dot[data-state="asking"] { background: var(--jv-ask); }
+.jv-dot[data-state="working"] { background: var(--jv-work); }
+.jv-dot[data-state="queued"] { background: var(--jv-wait); }
+.jv-dot[data-state="finished"] { background: var(--jv-done); }
+/* P3: a work bar under the icon, running share in yellow and queued share in grey. */
+.jv-projects[data-look="p3"] .jv-strip { padding-bottom: 12px; }
+.jv-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  display: flex;
+  gap: 2px;
+  height: 4px;
+}
+.jv-bar i { display: block; height: 100%; border-radius: 2px; min-width: 0; }
+.jv-bar .w { background: var(--jv-work); }
+.jv-bar .q { background: var(--jv-wait); opacity: 0.55; }
+.jv-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--color-border);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.jv-projects[data-look="p3"] .jv-totals { margin-top: 14px; }
+.jv-count { display: inline-flex; align-items: center; gap: 6px; }
+.jv-count[data-state="working"] i { color: var(--jv-work); }
+.jv-count[data-state="queued"] i { color: var(--jv-wait); }
+.jv-count[data-state="finished"] i { color: var(--jv-done); }
+
+/* ---- A project opened: its own lines under the row or the strip --------------------------------------- */
+
+.jv-open {
+  display: flex;
+  flex-direction: column;
+  margin: 6px 0 2px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--color-text) 3%, transparent);
+  animation: jv-open-in var(--motion-base) var(--motion-ease) both;
+}
+@keyframes jv-open-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .jv-open { animation: none; } }
+.jv-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+.jv-line:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.jv-line-i { flex: none; display: grid; place-items: center; width: 16px; font-size: 14px; color: var(--jv-wait); }
+.jv-line[data-state="asking"] .jv-line-i { color: var(--jv-ask); }
+.jv-line[data-state="working"] .jv-line-i { color: var(--jv-work); }
+.jv-line[data-state="finished"] .jv-line-i { color: var(--jv-done); }
+.jv-line-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jv-line em { font-style: normal; font-size: 11px; color: var(--color-text-muted); white-space: nowrap; }
+.jv-line-main { font-weight: 700; }
+
+/* ---- View B: project tiles ------------------------------------------------------------------------- */
+
+.jv-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.jv-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+/* A tile with no ask keeps only what its foot needs. */
+.jv-tile:not(:has(.jv-tile-ask)) { min-height: 0; }
+.jv-tile > header { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.jv-rank { font-size: 11px; font-weight: 400; color: var(--color-text-muted); }
+.jv-face-sm { --jv-face: 22px; border-radius: 6px; font-size: 0.7rem; }
+.jv-tile-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jv-badge {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--jv-ask) 25%, transparent);
+  color: var(--jv-ask);
+  font-size: 11px;
+  font-weight: 700;
+}
+.jv-tile-asks { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.jv-tile-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 6px 3px 8px;
+  border: 0;
+  border-left: 2px solid var(--color-warning);
+  border-radius: 2px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.jv-tile-ask[data-tone="stuck"] { border-left-color: var(--jv-ask); }
+.jv-tile-ask:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
+.jv-tile-ask .jv-age { opacity: 1; color: var(--color-primary); }
+.jv-tile > footer { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--color-text-muted); }
+.jv-tile-ic { display: inline-flex; gap: 4px; }

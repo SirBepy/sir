@@ -58,3 +58,4 @@ test.describe("Plan card line state / phone, real touch", () => {
     await capture(page, "plan-line-state-phone-tap");
   });
 });
+// reviewed for the Jarvis screen zones (S4): the contract asserted here is unchanged

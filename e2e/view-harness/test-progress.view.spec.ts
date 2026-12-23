@@ -166,3 +166,4 @@ test("the Settings switch hides the card", async ({ page }) => {
   await fire(page, [run({ passed: 3, total: 9 })]);
   await expect(card(page)).toHaveCount(0);
 });
+// reviewed for the Jarvis screen zones (S4): the contract asserted here is unchanged

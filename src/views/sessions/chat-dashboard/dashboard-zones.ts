@@ -16,6 +16,7 @@ import { basename } from "../../../shared/path-utils";
 import type { LinkItem } from "../../../shared/chat/dashboard/links-model";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import { trackerOfUrl, trackerSvg } from "../../../shared/tracker-icons";
+import { renderJarvisNeeds, renderJarvisProjects, renderJarvisTiles } from "./jarvis-zones";
 
 /** The quick-view buttons in the Attachments card. */
 export const QUICK_VIEWS = [
@@ -38,10 +39,12 @@ export interface DashUi extends PlanUi {
    *  something in it, Previews first). Lives here, not in the card's HTML, so a
    *  redraw keeps it. */
   linksTab: AttachTab | null;
+  /** The Jarvis Projects card's project whose lines are open, closed by a click anywhere else. */
+  jvOpen: string | null;
 }
 
 export function initialUi(): DashUi {
-  return { ...initialPlanUi(), stripPick: null, stripExpanded: false, earlierOpen: false, pvOthersOpen: false, linksTab: null };
+  return { ...initialPlanUi(), stripPick: null, stripExpanded: false, earlierOpen: false, pvOthersOpen: false, linksTab: null, jvOpen: null };
 }
 
 export interface ZoneCtx {
@@ -285,6 +288,9 @@ function renderTests(): string {
 }
 
 export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) => string } = {
+  jarvisNeeds: (s) => renderJarvisNeeds(s),
+  jarvisTiles: (s) => renderJarvisTiles(s),
+  jarvisProjects: (s, ctx) => renderJarvisProjects(s, ctx.ui.jvOpen),
   feed: renderFeed,
   picks: renderPicks,
   plan: renderPlanZone,

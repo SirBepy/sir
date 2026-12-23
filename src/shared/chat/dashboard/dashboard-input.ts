@@ -15,6 +15,7 @@ import type { TinySide } from "./tiny-model";
 import type { ReminderSide } from "./reminder-model";
 import type { DraftStoreSide } from "./drafts-model";
 import type { SubCardEntry } from "../subchat-cards";
+import type { JarvisSide } from "./jarvis-model";
 
 export interface DashboardInput {
   messages: readonly RenderedMessage[];
@@ -89,6 +90,9 @@ export interface DashboardInput {
   doneHistory?: readonly DoneSubRecord[] | null;
   /** `doneHistory` may not be all of it: the daemon holds older records. */
   doneHistoryMore?: boolean;
+  /** The Jarvis chat's screen (jarvis-model.ts): every project's chats and the queue of asks. Present only for the
+   *  Jarvis chat; any other chat's dashboard draws none of its three cards. */
+  jarvis?: JarvisSide;
 }
 
 /** The prompt id and question strings of the answer card on screen. */
