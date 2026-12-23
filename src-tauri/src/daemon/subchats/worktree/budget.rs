@@ -85,6 +85,13 @@ fn file_id(path: &Path, _meta: &std::fs::Metadata) -> Option<(FileId, u64)> {
     Some((FileId(u64::from(info.volume_serial), (u64::from(info.index_high) << 32) | u64::from(info.index_low)), u64::from(info.links)))
 }
 
+/// How many hardlinks reach the file at `path` (1 for a file nothing else shares), `None` when the OS
+/// would not say. A file with more than one is shared with the build base or another folder.
+pub(in crate::daemon::subchats) fn link_count(path: &Path) -> Option<u64> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    file_id(path, &meta).map(|(_, links)| links)
+}
+
 /// What `dir` weighs, links to folders never followed. Blocking: a build folder is hundreds
 /// of thousands of files and each one is opened on Windows, so only a blocking thread calls it
 /// (the sweep thread, or `spawn_blocking` in the RPC method).

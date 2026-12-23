@@ -272,6 +272,26 @@ fn the_build_sweep_frees_only_the_incremental_cache_of_an_idle_holder_and_the_se
     assert!(named_i.is_dir(), "a chat works in it, so it is not idle");
 }
 
+/// R7: with the setting on, an idle folder is kept (compressed) for a week instead of freed after
+/// 3 hours. Windows only, as compression is; the folder has no cargo lock and a file under the
+/// compression floor, so the real `compact.exe` is never started.
+#[cfg(windows)]
+#[test]
+fn with_compression_on_an_idle_build_folder_is_kept_for_a_week_then_freed() {
+    let _data = TempDataDir::new();
+    let dir = tempfile::tempdir().unwrap();
+    let on = DaemonState::new(new_session_map(), SettingsCache::new(Settings { sub_compress_idle_builds: true, ..Settings::default() }));
+    let held = rowless_holder(dir.path(), "keep0000");
+    let root = dir.path().join(".claude").join("worktrees");
+    let four_hours = std::time::SystemTime::now() + Duration::from_secs(4 * 3600);
+    let eight_days = std::time::SystemTime::now() + Duration::from_secs(8 * 24 * 3600);
+
+    sweep_targets(&on, std::slice::from_ref(&root), four_hours);
+    assert!(held.join("target").is_dir(), "on: a folder idle for 4 hours is kept (the off case frees it)");
+    sweep_targets(&on, std::slice::from_ref(&root), eight_days);
+    assert!(!held.join("target").exists(), "on: freed once it is a week old");
+}
+
 #[test]
 fn the_build_sweep_frees_a_holder_no_row_names_and_keeps_one_something_still_names() {
     let _data = TempDataDir::new();

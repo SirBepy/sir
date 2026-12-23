@@ -14,6 +14,11 @@
 //! blocked, or one idle for a few minutes, loses rustc's cache and keeps the compiled
 //! dependencies. `Settings.sub_incremental_cleanup` turns it off.
 //!
+//! With `Settings.sub_compress_idle_builds` on (Windows only, off by default) an idle sub's
+//! folder is not deleted after 3 hours but NTFS-compressed ([`compress_cold`], R7 of
+//! docs/design/worktree-storage/plan.md) and kept for `worktree::sweep::COMPRESSED_KEEP` (a week), so a continue
+//! skips the full rebuild; [`sweep_idle`] then deletes it as before once it is that old.
+//!
 //! Only the folder the daemon's own config names is ever deleted: the path is
 //! built from a holder that `worktree::holder_of` checked sits under the repo's
 //! `.claude/worktrees`, never from anything a chat sent, and a holder without the
@@ -88,6 +93,8 @@ pub(super) fn free(holder: &Path) -> Result<u64, String> {
     unlink_reparse_points(&target)?;
     let bytes = dir_size(&target);
     std::fs::remove_dir_all(&target).map_err(|e| format!("its build folder {} could not be deleted: {e}", target.display()))?;
+    // A build folder made later is not compressed, so the old pass's mark must not skip its files.
+    let _ = std::fs::remove_file(compressed_mark(holder));
     Ok(bytes)
 }
 
@@ -265,6 +272,196 @@ pub(super) fn sweep_incremental(worktrees_root: &Path, now: SystemTime, quiet: D
         }
     }
     swept
+}
+
+/// A file smaller than this is not worth a `compact` argument: NTFS compresses in 4 KiB units.
+const MIN_COMPRESS_BYTES: u64 = 4096;
+
+/// A `compact.exe` command line is capped at 32767 characters; a batch stays well under it.
+const BATCH_CHARS: usize = 24_000;
+
+/// Whether this platform can compress a build folder (NTFS, so Windows only). Where it cannot, the
+/// setting is ignored and an idle folder is deleted after 3 hours as before.
+pub(super) fn compression_available() -> bool {
+    cfg!(windows)
+}
+
+/// The file beside a holder's `target` whose mtime says when its build folder was last compressed.
+/// It sits outside `target` so writing it never moves the folder's own mtimes (`quiet_for`).
+fn compressed_mark(holder: &Path) -> PathBuf {
+    holder.join(".cc-compressed")
+}
+
+/// Compresses a batch of files in place. The real one runs `compact.exe`; tests pass a recorder.
+pub(super) type Compactor<'a> = &'a dyn Fn(&[PathBuf]) -> Result<(), String>;
+
+/// `compact /c /exe:lzx` on `files`, one process at the lowest CPU priority and with no window.
+/// A file another process holds open stays as it was (`/i` carries on past it), so a non-zero
+/// exit is not an error: only a `compact.exe` that cannot start is.
+#[cfg(windows)]
+pub(super) fn compact_files(files: &[PathBuf]) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    const IDLE_PRIORITY_CLASS: u32 = 0x40;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let status = std::process::Command::new("compact.exe")
+        .args(["/c", "/i", "/q", "/exe:lzx"])
+        .args(files)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(IDLE_PRIORITY_CLASS | CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| format!("compact.exe could not start: {e}"))?;
+    if !status.success() {
+        log::debug!("subchats: compact.exe exited with {status} for a batch of {} file(s)", files.len());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(super) fn compact_files(_files: &[PathBuf]) -> Result<(), String> {
+    Err("NTFS compression is only available on Windows".into())
+}
+
+/// The files of `target` worth compressing: written after `since` (the last pass), at least
+/// [`MIN_COMPRESS_BYTES`], reached by no other hardlink (a file shared with the build base or
+/// another folder stays as it is), and not under `debug/incremental`, which a continue reads
+/// first and rewrites at once. Links are never followed.
+fn compressible_files(target: &Path, since: Option<SystemTime>) -> Vec<PathBuf> {
+    let incremental = target.join("debug").join("incremental");
+    let mut files = Vec::new();
+    let mut stack = vec![target.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if is_link(&meta) {
+                continue;
+            }
+            let path = entry.path();
+            if meta.is_dir() {
+                if path != incremental {
+                    stack.push(path);
+                }
+                continue;
+            }
+            let fresh = since.is_none_or(|s| meta.modified().is_ok_and(|m| m > s));
+            // The cheap tests first: the link count opens the file.
+            if meta.len() >= MIN_COMPRESS_BYTES && fresh && super::worktree::link_count(&path) == Some(1) {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+/// What [`compress_target`] did.
+#[derive(Debug, PartialEq)]
+pub(super) enum Compression {
+    /// Files handed to the compactor and their size added up.
+    Compressed { files: usize, bytes: u64 },
+    /// A cargo holds the build folder's lock; nothing more was touched.
+    Busy,
+    /// Nothing to do: no build folder, no cargo lock, or no file written since the last pass.
+    Nothing,
+}
+
+/// Compresses a holder's build folder in place, a batch of files at a time, each batch under
+/// cargo's own `debug/.cargo-lock` so a build never reads a file while it is rewritten. The first
+/// batch a running cargo blocks ends the pass ([`Compression::Busy`]); the files already done stay
+/// compressed and the pass runs again later. The pass's end is stamped on [`compressed_mark`], so
+/// the next pass only meets files written since. Meant for a thread of its own: it takes minutes.
+pub(super) fn compress_target(holder: &Path, compact: Compactor) -> Result<Compression, String> {
+    let Some(target) = own_target(holder) else { return Ok(Compression::Nothing) };
+    let lock_path = target.join("debug").join(".cargo-lock");
+    // Cargo makes the lock with its first build, so a folder without one holds nothing of cargo's.
+    if !lock_path.is_file() {
+        return Ok(Compression::Nothing);
+    }
+    let mark = compressed_mark(holder);
+    let since = std::fs::metadata(&mark).and_then(|m| m.modified()).ok();
+    let files = compressible_files(&target, since);
+    if files.is_empty() {
+        return Ok(Compression::Nothing);
+    }
+    let bytes = files.iter().filter_map(|f| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
+    let count = files.len();
+    let mut pending = files.into_iter().peekable();
+    while pending.peek().is_some() {
+        let mut batch: Vec<PathBuf> = Vec::new();
+        let mut chars = 0usize;
+        while let Some(next) = pending.peek() {
+            let len = next.as_os_str().len() + 3;
+            if !batch.is_empty() && chars + len > BATCH_CHARS {
+                break;
+            }
+            chars += len;
+            batch.push(pending.next().expect("peeked"));
+        }
+        let lock = std::fs::OpenOptions::new().read(true).write(true).open(&lock_path).map_err(|e| format!("the build lock {} could not be opened: {e}", lock_path.display()))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(Compression::Busy),
+            Err(std::fs::TryLockError::Error(e)) => return Err(format!("the build lock {} could not be taken: {e}", lock_path.display())),
+        }
+        compact(&batch)?;
+        drop(lock);
+    }
+    std::fs::write(&mark, b"").map_err(|e| format!("the compression mark {} could not be written: {e}", mark.display()))?;
+    Ok(Compression::Compressed { files: count, bytes })
+}
+
+/// What [`compress_cold`] did.
+#[derive(Debug, Default, PartialEq)]
+pub struct Compacted {
+    pub subs: usize,
+    pub files: usize,
+    pub bytes: u64,
+    pub busy: usize,
+}
+
+/// Compresses the build folder of ONE `sub-*` holder under `worktrees_root` that `is_idle` calls
+/// finished and whose build folder sat unwritten for `quiet` before `now` and has files not yet
+/// compressed; the next call takes the next. One folder per call keeps the work to a single
+/// low-priority `compact` at a time, off the hourly sweep's other jobs. `worktrees_root` must be a
+/// repo's `.claude/worktrees`, so a wrong argument touches nothing.
+pub(super) fn compress_cold(worktrees_root: &Path, now: SystemTime, quiet: Duration, is_idle: &dyn Fn(&str) -> bool, compact: Compactor) -> Compacted {
+    let mut done = Compacted::default();
+    if !worktrees_root.ends_with(".claude/worktrees") {
+        return done;
+    }
+    let Ok(entries) = std::fs::read_dir(worktrees_root) else { return done };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(meta) = entry.metadata() else { continue };
+        if !name.starts_with("sub-") || !meta.is_dir() || is_link(&meta) {
+            continue;
+        }
+        let holder = entry.path();
+        // Idle first: a running sub's folder is gigabytes that nothing here may walk every hour.
+        if !is_idle(&name) || !own_target(&holder).is_some_and(|target| quiet_for(&target, now, quiet)) {
+            continue;
+        }
+        match compress_target(&holder, compact) {
+            Ok(Compression::Compressed { files, bytes }) => {
+                done.subs += 1;
+                done.files += files;
+                done.bytes += bytes;
+                return done;
+            }
+            Ok(Compression::Busy) => {
+                done.busy += 1;
+                return done;
+            }
+            Ok(Compression::Nothing) => {}
+            Err(why) => {
+                log::warn!("subchats: could not compress the build folder of {name}: {why}");
+                return done;
+            }
+        }
+    }
+    done
 }
 
 #[cfg(test)]
@@ -477,5 +674,156 @@ mod tests {
         let h = holder(dir.path(), "none", 1, true);
         std::fs::remove_dir_all(h.join("target")).unwrap();
         assert_eq!(free(&h), Ok(0));
+    }
+
+    /// Stands in for `compact.exe`: records each batch it was handed.
+    type Batches = std::cell::RefCell<Vec<Vec<PathBuf>>>;
+
+    fn recording(seen: &Batches) -> impl Fn(&[PathBuf]) -> Result<(), String> + '_ {
+        move |files| {
+            seen.borrow_mut().push(files.to_vec());
+            Ok(())
+        }
+    }
+
+    fn write_sized(path: &Path, bytes: usize) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![7u8; bytes]).unwrap();
+    }
+
+    #[test]
+    fn compression_takes_only_a_folders_own_big_files_and_not_the_incremental_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = holder(dir.path(), "squeeze", 8192, true);
+        with_incremental(&h, 8192);
+        let deps = h.join("target/debug/deps");
+        write_sized(&deps.join("small.d"), 100);
+        write_sized(&deps.join("libshared.rlib"), 8192);
+        std::fs::hard_link(deps.join("libshared.rlib"), dir.path().join("base-copy.rlib")).unwrap();
+
+        let seen = Batches::default();
+        let done = compress_target(&h, &recording(&seen)).unwrap();
+
+        assert_eq!(done, Compression::Compressed { files: 1, bytes: 8192 });
+        assert_eq!(*seen.borrow(), vec![vec![deps.join("libapp.rlib")]], "not the small file, the hardlinked one or the incremental cache");
+        assert!(compressed_mark(&h).is_file());
+        assert_eq!(compress_target(&h, &recording(&seen)), Ok(Compression::Nothing), "a second pass finds nothing new");
+
+        let fresh = deps.join("libnew.rlib");
+        write_sized(&fresh, 5000);
+        std::fs::File::options().write(true).open(&fresh).unwrap().set_modified(SystemTime::now() + HOUR).unwrap();
+        let again = Batches::default();
+        assert_eq!(compress_target(&h, &recording(&again)), Ok(Compression::Compressed { files: 1, bytes: 5000 }));
+        assert_eq!(*again.borrow(), vec![vec![fresh]], "only what was written since the last pass");
+    }
+
+    #[test]
+    fn a_running_build_blocks_compression_until_it_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = holder(dir.path(), "busy", 8192, true);
+        with_incremental(&h, 10);
+        let lock_path = h.join("target/debug/.cargo-lock");
+        let cargo = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&lock_path).unwrap();
+        cargo.lock().unwrap();
+        let seen = Batches::default();
+        assert_eq!(compress_target(&h, &recording(&seen)), Ok(Compression::Busy));
+        assert!(seen.borrow().is_empty(), "nothing under a running build is rewritten");
+        assert!(!compressed_mark(&h).exists(), "an unfinished pass leaves no mark");
+        drop(cargo);
+        assert_eq!(compress_target(&h, &recording(&seen)), Ok(Compression::Compressed { files: 1, bytes: 8192 }));
+    }
+
+    #[test]
+    fn a_folder_cargo_never_built_in_and_one_the_daemon_did_not_make_are_not_compressed() {
+        let dir = tempfile::tempdir().unwrap();
+        let no_lock = holder(dir.path(), "nolock", 8192, true);
+        let old = holder(dir.path(), "old", 8192, false);
+        with_incremental(&old, 10);
+        let seen = Batches::default();
+        assert_eq!(compress_target(&no_lock, &recording(&seen)), Ok(Compression::Nothing));
+        assert_eq!(compress_target(&old, &recording(&seen)), Ok(Compression::Nothing));
+        assert!(seen.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_batch_stays_under_the_command_line_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = holder(dir.path(), "many", 8192, true);
+        with_incremental(&h, 10);
+        let deps = h.join("target/debug/deps");
+        let long = "x".repeat(200);
+        for i in 0..300 {
+            write_sized(&deps.join(format!("{long}{i}.rlib")), 4096);
+        }
+        let seen = Batches::default();
+        assert!(matches!(compress_target(&h, &recording(&seen)), Ok(Compression::Compressed { files: 301, .. })));
+        let batches = seen.borrow();
+        assert!(batches.len() > 1, "301 long paths do not fit one command line");
+        assert!(batches.iter().all(|b| b.iter().map(|p| p.as_os_str().len() + 3).sum::<usize>() <= BATCH_CHARS));
+        assert_eq!(batches.iter().map(Vec::len).sum::<usize>(), 301, "every file is in exactly one batch");
+    }
+
+    #[test]
+    fn the_cold_pass_compresses_one_idle_quiet_holder_per_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = holder(dir.path(), "aaaa", 8192, true);
+        let b = holder(dir.path(), "bbbb", 8192, true);
+        let live = holder(dir.path(), "live", 8192, true);
+        for h in [&a, &b, &live] {
+            with_incremental(h, 10);
+        }
+        let seen = Batches::default();
+        let idle = |name: &str| name != "sub-live";
+        let (root, quiet) = (root_of(dir.path()), 3 * HOUR);
+
+        let first = compress_cold(&root, later(4 * HOUR), quiet, &idle, &recording(&seen));
+        assert_eq!((first.subs, first.files), (1, 1), "one folder per call");
+        let second = compress_cold(&root, later(4 * HOUR), quiet, &idle, &recording(&seen));
+        assert_eq!((second.subs, second.files), (1, 1));
+        assert!(compressed_mark(&a).is_file() && compressed_mark(&b).is_file(), "each folder was done once");
+        assert_eq!(compress_cold(&root, later(4 * HOUR), quiet, &idle, &recording(&seen)), Compacted::default(), "nothing left");
+        assert!(!compressed_mark(&live).exists() && seen.borrow().len() == 2, "a sub the registry does not call finished is left alone");
+
+        let c = holder(dir.path(), "cccc", 8192, true);
+        with_incremental(&c, 10);
+        assert_eq!(compress_cold(&root, later(HOUR), quiet, &idle, &recording(&seen)), Compacted::default(), "written to within the quiet time: kept as it is");
+        assert_eq!(compress_cold(&dir.path().join("cargo-target"), later(4 * HOUR), quiet, &idle, &recording(&seen)), Compacted::default(), "not a worktrees folder");
+    }
+
+    #[test]
+    fn freeing_a_build_folder_forgets_that_it_was_compressed() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = holder(dir.path(), "forget", 10, true);
+        std::fs::write(compressed_mark(&h), b"").unwrap();
+        free(&h).unwrap();
+        assert!(!compressed_mark(&h).exists(), "a build folder made later starts uncompressed");
+    }
+
+    /// The real `compact.exe`, on a path with a space: the file reads back whole, takes far less room
+    /// on disk, and its folder's mtime (what `quiet_for` reads) does not move.
+    #[cfg(windows)]
+    #[test]
+    fn compact_exe_compresses_a_file_and_leaves_its_folders_mtime_alone() {
+        extern "system" {
+            fn GetCompressedFileSizeW(name: *const u16, high: *mut u32) -> u32;
+        }
+        use std::os::windows::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a folder").join("lib x.rlib");
+        write_sized(&file, 1 << 20);
+        let folder = file.parent().unwrap();
+        let before = std::fs::metadata(folder).unwrap().modified().unwrap();
+        let on_disk = |p: &Path| {
+            let wide: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+            let mut high = 0u32;
+            // SAFETY: `wide` is a NUL-terminated path and `high` a live out-parameter.
+            let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+            (u64::from(high) << 32) | u64::from(low)
+        };
+        let plain = on_disk(&file);
+        compact_files(&[file.clone()]).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), vec![7u8; 1 << 20], "the content is whole");
+        assert!(on_disk(&file) < plain / 2, "{} bytes before, {} after", plain, on_disk(&file));
+        assert_eq!(std::fs::metadata(folder).unwrap().modified().unwrap(), before);
     }
 }

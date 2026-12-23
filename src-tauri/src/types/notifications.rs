@@ -146,6 +146,12 @@ pub struct Settings {
     /// default; a settings.json from before the field reads as on.
     #[serde(default = "default_true")]
     pub sub_incremental_cleanup: bool,
+    /// Whether an idle finished sub's build folder is kept, NTFS-compressed (Windows only), for a
+    /// week instead of deleted after 3 hours (`subchats::build_target::compress_cold`), so a
+    /// continue skips the full rebuild. Off by default; a settings.json from before the field
+    /// reads as off.
+    #[serde(default)]
+    pub sub_compress_idle_builds: bool,
     /// Monotonic counter bumped on every settings mutation, daemon- or
     /// frontend-driven (todo 1004). `get_settings` hands this to the
     /// dashboard, which echoes it back on `save_settings`: equal to the live
@@ -276,6 +282,7 @@ impl Default for Settings {
             schedule_grace_secs: None,
             sub_tree_idle_hours: None,
             sub_incremental_cleanup: true,
+            sub_compress_idle_builds: false,
             settings_generation: 0,
             routing: super::routing::RoutingConfig::default(),
             phone_link_session: false,
@@ -458,6 +465,20 @@ mod tests {
         assert!(!off.sub_incremental_cleanup);
         let back: Settings = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
         assert!(!back.sub_incremental_cleanup, "a chosen off survives a save");
+    }
+
+    /// A settings.json from before the compressed-build keep has no `sub_compress_idle_builds`:
+    /// it loads whole with the keep off, and a chosen on survives a save.
+    #[test]
+    fn settings_old_file_without_sub_compress_idle_builds_loads_with_it_off() {
+        let old: Settings = serde_json::from_str(r#"{"poll_interval_secs": 300, "autostart": false, "sub_incremental_cleanup": false, "sub_tree_idle_hours": 6}"#).unwrap();
+        assert!(!old.sub_compress_idle_builds, "a stored file from before the field reads as off");
+        assert_eq!(old.sub_tree_idle_hours, Some(6), "its neighbours load too");
+        assert!(!Settings::default().sub_compress_idle_builds);
+        let on: Settings = serde_json::from_str(r#"{"sub_compress_idle_builds": true}"#).unwrap();
+        assert!(on.sub_compress_idle_builds);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.sub_compress_idle_builds, "a chosen on survives a save");
     }
 
     #[test]

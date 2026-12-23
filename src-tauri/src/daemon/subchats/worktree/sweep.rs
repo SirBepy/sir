@@ -267,9 +267,13 @@ pub(super) fn remove_idle_tree(state: &DaemonState, data_root: &Path, id: &str, 
 /// Frees the build folder of every idle finished sub (`build_target::sweep_idle`)
 /// and logs what the folders hold in total and what went, so their growth is visible.
 pub(super) fn sweep_targets(state: &DaemonState, roots: &[PathBuf], now: std::time::SystemTime) {
+    // With the setting on (and a platform that can compress) an idle folder is kept compressed
+    // for a week instead of freed after 3 hours.
+    let keep = state.settings.snapshot().sub_compress_idle_builds && build_target::compression_available();
+    let delete_after = if keep { COMPRESSED_KEEP } else { TARGET_IDLE };
     let mut all = build_target::Swept::default();
     for root in roots {
-        all.add(build_target::sweep_idle(root, now, TARGET_IDLE, &|name| holder_is_idle(state, root, name)));
+        all.add(build_target::sweep_idle(root, now, delete_after, &|name| holder_is_idle(state, root, name)));
     }
     log::info!(
         "subchats: sub build folders held {} bytes in total; freed {} bytes from {} idle finished sub(s), kept {}",
@@ -278,19 +282,41 @@ pub(super) fn sweep_targets(state: &DaemonState, roots: &[PathBuf], now: std::ti
         all.freed_subs,
         all.kept_subs
     );
-    if !state.settings.snapshot().sub_incremental_cleanup {
-        return;
+    if state.settings.snapshot().sub_incremental_cleanup {
+        // Build folders the pass above kept (not unwritten for `delete_after` yet) lose their
+        // incremental cache once the sub is idle (`holder_is_idle`) and quiet for a short time.
+        let mut cache = build_target::Swept::default();
+        for root in roots {
+            cache.add(build_target::sweep_incremental(root, now, INCREMENTAL_IDLE, &|name| holder_is_idle(state, root, name)));
+        }
+        if cache.freed > 0 {
+            log::info!("subchats: freed {} bytes of incremental cache from {} idle sub(s), kept {}", cache.freed, cache.freed_subs, cache.kept_subs);
+        }
     }
-    // Build folders the pass above kept (not unwritten for `TARGET_IDLE` yet) lose their
-    // incremental cache once the sub is idle (`holder_is_idle`) and quiet for a short time.
-    let mut cache = build_target::Swept::default();
-    for root in roots {
-        cache.add(build_target::sweep_incremental(root, now, INCREMENTAL_IDLE, &|name| holder_is_idle(state, root, name)));
-    }
-    if cache.freed > 0 {
-        log::info!("subchats: freed {} bytes of incremental cache from {} idle sub(s), kept {}", cache.freed, cache.freed_subs, cache.kept_subs);
+    if keep {
+        // After the incremental pass, so the cache is not compressed first. One folder per repo,
+        // at idle CPU priority, once the sub's folder sat unwritten for `COMPRESS_IDLE`.
+        let mut squeezed = build_target::Compacted::default();
+        for root in roots {
+            let one = build_target::compress_cold(root, now, COMPRESS_IDLE, &|name| holder_is_idle(state, root, name), &build_target::compact_files);
+            squeezed.subs += one.subs;
+            squeezed.files += one.files;
+            squeezed.bytes += one.bytes;
+            squeezed.busy += one.busy;
+        }
+        if squeezed.subs > 0 || squeezed.busy > 0 {
+            log::info!("subchats: compressed the build folder of {} idle sub(s): {} file(s), {} bytes; {} kept for a running build", squeezed.subs, squeezed.files, squeezed.bytes, squeezed.busy);
+        }
     }
 }
+
+/// How long an idle sub's build folder is kept compressed (`Settings.sub_compress_idle_builds`)
+/// before the build sweep deletes it like any other idle folder.
+pub(super) const COMPRESSED_KEEP: Duration = Duration::from_secs(7 * 24 * 3600);
+
+/// How long an idle sub's build folder must go unwritten before it is compressed: the same 3
+/// hours after which it would be deleted without the setting.
+pub(super) const COMPRESS_IDLE: Duration = TARGET_IDLE;
 
 /// How long an idle sub's build folder must go unwritten before its incremental cache is
 /// deleted. Short on purpose: the cargo build lock is what protects a running build.
