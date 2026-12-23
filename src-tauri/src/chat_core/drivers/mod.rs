@@ -6,6 +6,7 @@
 //! one pump that drains the child, which reads CCP from `next_event` and never a raw line.
 //! Resume and permission answers join in the Gemini rounds.
 
+pub mod acp;
 pub mod claude;
 
 use crate::chat_core::event::CcpEvent;

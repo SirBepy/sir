@@ -60,9 +60,9 @@ pub const HARNESS_NOTE: &str = "You run inside Conductor through Antigravity. Th
 
 /// Told to the model at the start of the turn after a kill mid-turn: agy keeps
 /// the user's message but not the half answer (S1-0 check 6).
-const CUT_OFF_NOTE: &str = "Conductor note: your previous turn was cut off when the app stopped, and what you had written of it was lost. Pick up from the user's next message.";
+pub(crate) const CUT_OFF_NOTE: &str = "Conductor note: your previous turn was cut off when the app stopped, and what you had written of it was lost. Pick up from the user's next message.";
 /// Prepended to the first prompt of a chat whose agy conversation could not be restored.
-const FRESH_START_NOTE: &str = "Conductor note: this chat's earlier conversation could not be restored, so you are starting without it. The user may refer to things you cannot see.";
+pub(crate) const FRESH_START_NOTE: &str = "Conductor note: this chat's earlier conversation could not be restored, so you are starting without it. The user may refer to things you cannot see.";
 const FORK_REFUSED: &str = "A Google chat cannot be forked yet. Start a new chat instead.";
 /// Longest agent message kept in an error line.
 const MAX_ERROR_CHARS: usize = 300;
@@ -395,7 +395,7 @@ impl Sink<'_> {
 
 /// Throws away what agy announced while the session opened, except its last
 /// command list.
-fn drain_keeping_commands(updates: &mut UnboundedReceiver<SessionUpdate>) -> Option<Vec<Value>> {
+pub(crate) fn drain_keeping_commands(updates: &mut UnboundedReceiver<SessionUpdate>) -> Option<Vec<Value>> {
     let mut commands = None;
     while let Ok(u) = updates.try_recv() {
         if let Update::AvailableCommands { commands: c } = u.update {
@@ -967,7 +967,7 @@ impl Shim {
 /// `auto` and `plan` skip or change the permission asks the relay answers. Set
 /// `default`, read it back, and refuse the chat on anything else: no tool may run
 /// unasked. The text is the error the daemon shows.
-async fn enter_default_mode(client: &AcpClient, agy_session_id: &str) -> Result<(), String> {
+pub(crate) async fn enter_default_mode(client: &AcpClient, agy_session_id: &str) -> Result<(), String> {
     const REFUSED: &str = "Conductor could not put Antigravity into its ask-before-acting mode, so this chat was not started: it would have run edits and commands without asking.";
     client.set_mode(agy_session_id, "default").await.map_err(|e| format!("{REFUSED} ({})", clip(&e.message)))?;
     let options = client
@@ -985,7 +985,7 @@ async fn enter_default_mode(client: &AcpClient, agy_session_id: &str) -> Result<
 /// (its replay is dropped, the transcript already holds it). `Ok(None)` means
 /// neither worked and the caller starts a fresh conversation; an error that no
 /// other call can fix (agent dead, signed out, a timeout) is returned.
-async fn open_existing(
+pub(crate) async fn open_existing(
     client: &AcpClient,
     updates: &mut UnboundedReceiver<SessionUpdate>,
     rec: &SessionRecord,

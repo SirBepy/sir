@@ -40,6 +40,18 @@ pub enum HarnessProvider {
     Codex,
 }
 
+/// What runs a Google chat's `agy acp` child. `Shim` is the hidden `--acp-shim` process that
+/// speaks Claude's stream-json (the default, and what every stored account holds until the live
+/// proof of the core flips it); `Core` is the in-process ACP driver (`chat_core::drivers::acp`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub enum HarnessDriver {
+    #[default]
+    Shim,
+    Core,
+}
+
 /// One model a Harness account reported, with the efforts it offers. Read from
 /// the CLI's own `configOptions`, never a hardcoded list.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq, ts_rs::TS)]
@@ -77,6 +89,10 @@ pub struct HarnessConfig {
     /// Persisted so a daemon restart does not forget an outage the user was already told about.
     #[serde(default)]
     pub login_expired: bool,
+    /// Which driver runs this account's chats. Absent in an older `accounts.json`, which keeps
+    /// the shim.
+    #[serde(default)]
+    pub driver: HarnessDriver,
 }
 
 /// Which vendor an Endpoint account was set up from. Only a label for the UI

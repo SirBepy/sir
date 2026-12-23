@@ -19,6 +19,8 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/drivers/claude/events.rs` | `ClaudeEvents`: the child's stdout as CCP, the read half (K4b); tests in `events_tests.rs` |
 | `chat_core/drivers/claude/decode.rs` | `ClaudeDecoder`: raw Claude line to `CcpEvent` |
 | `chat_core/drivers/claude/golden_tests.rs` | the golden pin |
+| `chat_core/drivers/acp/env.rs` | `AcpEnv`: the guarded `agy acp` command, built once through the billing guard (K8a1) |
+| `chat_core/drivers/acp/open.rs` | `open`: spawn, initialize, resume or load or new, the mode pin, model and effort apply (K8a1); tests in `open_tests.rs` |
 
 `ChatEvent` (`types/chat.rs`) stays the outward wire. CCP is what drivers speak; `project` is the only way CCP becomes a `ChatEvent`.
 

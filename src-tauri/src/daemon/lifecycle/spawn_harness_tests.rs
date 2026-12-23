@@ -340,6 +340,29 @@ async fn a_google_chat_cannot_be_forked() {
     assert!(text.contains("forked"), "{text}");
 }
 
+/// `HarnessConfig.driver` is `shim` unless set: an account that stores `core` is refused until
+/// the in-process driver runs turns, and the refusal starts no child.
+#[tokio::test]
+async fn an_account_set_to_the_core_driver_is_refused_before_any_child_starts() {
+    let rig = Rig::new();
+    let mut account = google_account(rig.config.path());
+    account.harness = Some(crate::accounts::model::HarnessConfig { driver: crate::accounts::model::HarnessDriver::Core, ..Default::default() });
+    crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[account]).unwrap();
+    let text = refused(&rig, rig.params("core-g"), None).await;
+    assert!(text.contains("in-process driver"), "{text}");
+    assert_eq!(rig.state.sessions.len(), 0);
+}
+
+#[test]
+fn an_account_entry_without_a_driver_key_keeps_the_shim() {
+    let cfg: crate::accounts::model::HarnessConfig = serde_json::from_str(r#"{"provider":"antigravity","models":[]}"#).unwrap();
+    assert_eq!(cfg.driver, crate::accounts::model::HarnessDriver::Shim);
+    let core: crate::accounts::model::HarnessConfig = serde_json::from_str(r#"{"driver":"core"}"#).unwrap();
+    assert_eq!(core.driver, crate::accounts::model::HarnessDriver::Core);
+    // A default config writes the shim out, so the key is stable on disk.
+    assert!(serde_json::to_string(&crate::accounts::model::HarnessConfig::default()).unwrap().contains(r#""driver":"shim""#));
+}
+
 // ---- a chat through the fake --------------------------------------------------
 
 /// The whole chain: `spawn_session` starts the shim, the shim drives the fake agent, and

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::process::Command;
 
+use crate::accounts::model::HarnessDriver;
 use crate::accounts::Account;
 use crate::daemon::claude_config::{endpoint_trim, harness_prompts, write_mcp_config};
 use crate::daemon::pump::run_stdout_pump;
@@ -27,6 +28,7 @@ use super::{LifecycleError, StartSessionParams};
 
 const NO_GATE: &str = "A push gate runs on Claude, never on a Google account. Start the gate on a Claude account.";
 const NO_FORK: &str = "A Google chat cannot be forked yet. Start a new chat instead.";
+const NO_CORE_YET: &str = "This Google account is set to the in-process driver, which cannot run a turn yet. Set its driver back to the shim.";
 
 /// The argv after the executable: `--acp-shim` FIRST (`harness::entry::is_acp_shim`
 /// only honours it there), then the Claude-style flags the shim reads
@@ -80,6 +82,12 @@ pub(super) async fn spawn_harness(
     // The shim refuses a fork too, but a refusal here never starts a child.
     if params.fork {
         return Err(LifecycleError::ProviderRefused(NO_FORK.to_string()));
+    }
+    // The in-process driver (`chat_core::drivers::acp`) can open a session but not yet run a turn
+    // (K8a2 onward). Falling back to the shim would make a live proof of the core a proof of the
+    // shim, so the choice is refused until the core runs turns.
+    if account.harness.as_ref().is_some_and(|c| c.driver == HarnessDriver::Core) {
+        return Err(LifecycleError::ProviderRefused(NO_CORE_YET.to_string()));
     }
     let session_id = match &params.resume_id {
         Some(id) => id.clone(),
