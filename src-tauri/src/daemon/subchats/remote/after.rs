@@ -14,6 +14,7 @@
 use super::actions;
 use super::records::{self, RemoteState, RemoteSub};
 use crate::daemon::state::DaemonState;
+use crate::daemon::subchats::blocked_waits;
 use crate::daemon::subchats::cards::{self, CardAnswer, CardOption, RaisedCard};
 use crate::daemon::subchats::dropped_targets::{self, Check, Orphan};
 use crate::daemon::subchats::held::{self, AfterState};
@@ -114,6 +115,7 @@ where
     Fut: Future<Output = Result<(), String>>,
 {
     let mut orphans: Vec<Orphan> = Vec::new();
+    let mut waiters: Vec<blocked_waits::Waiter> = Vec::new();
     for rec in waiting() {
         if parked(&rec.sub_id) {
             continue;
@@ -136,7 +138,18 @@ where
             AfterState::Blocked(why) => {
                 // The main chat dropped the target itself: it is told once, Joe is not asked.
                 match dropped_targets::check(state, &rec.wait()) {
-                    Check::AskJoe => raise_decision(state, &rec, &blocked_name, &why).await,
+                    Check::AskJoe => match blocked_waits::check(&rec.sub_id, true) {
+                        blocked_waits::Ask::Joe => raise_decision(state, &rec, &blocked_name, &why).await,
+                        blocked_waits::Ask::Quiet => {}
+                        blocked_waits::Ask::Wake => waiters.push(blocked_waits::Waiter {
+                            main_id: rec.main_id.clone(),
+                            sub_id: rec.sub_id.clone(),
+                            name: rec.name.clone(),
+                            target: blocked_name,
+                            why,
+                            behind: dropped_targets::count_behind(&rec.sub_id),
+                        }),
+                    },
                     Check::Quiet => {}
                     Check::Announce => orphans.push(Orphan { main_id: rec.main_id.clone(), sub_id: rec.sub_id.clone(), name: rec.name.clone() }),
                 }
@@ -144,6 +157,7 @@ where
         }
     }
     dropped_targets::announce(state, orphans);
+    blocked_waits::announce(state, waiters);
 }
 
 /// Starts `rec`; a refusal is plumbing for the main chat (it retries with `subchat

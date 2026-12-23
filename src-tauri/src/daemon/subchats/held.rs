@@ -1077,7 +1077,9 @@ where
 {
     retract_stale_cards(state).await;
     super::dropped_targets::prune();
+    super::blocked_waits::prune();
     let mut orphans: Vec<super::dropped_targets::Orphan> = Vec::new();
+    let mut waiters: Vec<super::blocked_waits::Waiter> = Vec::new();
     for entry in all() {
         let row = state.registry.get(&entry.sub_id);
         // The hold is the only copy of a queued sub's instructions: a row the
@@ -1139,7 +1141,25 @@ where
                 // The main chat dropped the target itself: it is told once, Joe is not asked.
                 match super::dropped_targets::check(state, &entry) {
                     super::dropped_targets::Check::AskJoe => {
-                        raise_decision(state, &entry, Why::TargetBlocked { target: blocked_name, why }).await
+                        // The main chat can start or drop the waiter itself, so it hears first
+                        // and Joe's card is the fallback (`blocked_waits`).
+                        let main = state.registry.get(&entry.sub_id).and_then(|i| i.subchat_of.clone().map(|m| (m, i.name.clone().unwrap_or_default())));
+                        match super::blocked_waits::check(&entry.sub_id, main.is_some()) {
+                            super::blocked_waits::Ask::Joe => raise_decision(state, &entry, Why::TargetBlocked { target: blocked_name, why }).await,
+                            super::blocked_waits::Ask::Quiet => {}
+                            super::blocked_waits::Ask::Wake => {
+                                if let Some((main_id, name)) = main {
+                                    waiters.push(super::blocked_waits::Waiter {
+                                        main_id,
+                                        sub_id: entry.sub_id.clone(),
+                                        name,
+                                        target: blocked_name,
+                                        why,
+                                        behind: super::dropped_targets::count_behind(&entry.sub_id),
+                                    });
+                                }
+                            }
+                        }
                     }
                     super::dropped_targets::Check::Quiet => {}
                     super::dropped_targets::Check::Announce => {
@@ -1155,6 +1175,7 @@ where
         }
     }
     super::dropped_targets::announce(state, orphans);
+    super::blocked_waits::announce(state, waiters);
 }
 
 pub(crate) fn launching(sub_id: &str) -> bool {

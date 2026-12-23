@@ -143,6 +143,7 @@ async fn a_target_that_ended_blocked_asks_joe_once_and_starts_nothing() {
     finish_record("ab-t", "Blocked on the design", None);
     waiting_for("ab-w", "ab-main", &["ab-t"]);
     let calls = Arc::new(Mutex::new(Vec::new()));
+    crate::daemon::subchats::blocked_waits::due(&["ab-w"]);
     release_ready(&st, starter(&calls, Ok(()))).await;
     release_ready(&st, starter(&calls, Ok(()))).await;
     assert!(calls.lock().unwrap().is_empty());
@@ -168,6 +169,7 @@ async fn the_card_for_a_blocked_remote_wait_names_how_many_subs_wait_behind() {
     waiting_for("ac-w2", "ac-main", &["ac-w"]);
     waiting_for("ac-w3", "ac-main", &["ac-w2"]);
     let calls = Arc::new(Mutex::new(Vec::new()));
+    crate::daemon::subchats::blocked_waits::due(&["ac-w"]);
     release_ready(&st, starter(&calls, Ok(()))).await;
     let cards: Vec<_> = st.list_prompts().await.into_iter().filter(|p| p["payload"]["card_kind"] == held::CARD_KIND).collect();
     assert_eq!(cards.len(), 1, "one card for the chain");

@@ -146,6 +146,7 @@ async fn a_target_that_ended_blocked_on_its_own_still_asks_joe() {
     st.registry.set_subchat_finished("ob-target", true);
     held::test_support::finish_record("ob-target", "Blocked on the schema", None);
     queued_sub(&st, "ob-main", "ob-w", "waiter", &["ob-target"]);
+    crate::daemon::subchats::blocked_waits::due(&["ob-w"]);
     held::release_ready(&st, launcher()).await;
     assert_eq!(cards_of_kind(&st).await.len(), 1, "a sub's own blocked finish is Joe's to decide");
     assert!(wakes(&st, "ob-main").is_empty());
@@ -159,6 +160,7 @@ async fn joes_own_drop_from_the_menu_keeps_the_card_for_its_waiters() {
     queued_sub(&st, "jm-main", "jm-t", "target", &["jm-root"]);
     queued_sub(&st, "jm-main", "jm-w", "waiter", &["jm-t"]);
     queued::drop_any(&st, "jm-t").await.unwrap();
+    crate::daemon::subchats::blocked_waits::due(&["jm-w"]);
     held::release_ready(&st, launcher()).await;
     assert_eq!(cards_of_kind(&st).await.len(), 1, "only the main chat's own drop is quiet");
 }
@@ -174,6 +176,7 @@ async fn a_waiter_with_one_target_dropped_and_another_blocked_on_its_own_still_a
     held::test_support::finish_record("mx-bad", "Blocked on auth", None);
     queued_sub(&st, "mx-main", "mx-w", "waiter", &["mx-t", "mx-bad"]);
     queued::drop_by_main_chat(&st, "mx-t").unwrap();
+    crate::daemon::subchats::blocked_waits::due(&["mx-w"]);
     held::release_ready(&st, launcher()).await;
     assert_eq!(cards_of_kind(&st).await.len(), 1);
 }
@@ -232,6 +235,7 @@ async fn dropping_a_waiter_takes_its_open_card_down_at_once() {
     running_sub(&st, "rc-main", "rc-root");
     st.registry.mark_ended("rc-root", crate::types::EndReason::Manual, "2026-11-05T00:00:00Z");
     queued_sub(&st, "rc-main", "rc-w", "waiter", &["rc-root"]);
+    crate::daemon::subchats::blocked_waits::due(&["rc-w"]);
     held::release_ready(&st, launcher()).await;
     assert_eq!(cards_of_kind(&st).await.len(), 1);
 

@@ -973,6 +973,8 @@ async fn a_remote_sub_whose_target_ended_blocked_asks_joe_and_does_not_start() {
     let second = spawn_after(&rig, "second", "first", false).await["session_id"].as_str().unwrap().to_string();
     shadow_on_home(&rig, &second);
     records::update_state(&first, records::RemoteState::Ended).unwrap();
+    // The main chat would hear first; its 30 minutes are over.
+    crate::daemon::subchats::blocked_waits::due(&[second.as_str()]);
     crate::daemon::subchats::held::on_target_done(&rig.home);
     let mut card = None;
     for _ in 0..150 {

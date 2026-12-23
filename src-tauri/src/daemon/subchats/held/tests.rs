@@ -171,6 +171,7 @@
             crate::daemon::subchats::finish::write_record_in(&root, &record).unwrap();
         }
         let seen = calls();
+        crate::daemon::subchats::blocked_waits::due(&["pd-no-waiter"]);
         release_ready(&st, launcher(&seen)).await;
         assert_eq!(*seen.lock().unwrap(), ["pd-ok-waiter"], "the partly done one does not stall the chain");
         assert!(is_held("pd-no-waiter"), "a blocked one still does");
@@ -199,6 +200,7 @@
         hold_behind(&st, "cn-main", "cn-first", "footer", "cn-target", "header");
         hold_behind(&st, "cn-main", "cn-second", "sidebar", "cn-first", "footer");
         hold_behind(&st, "cn-main", "cn-third", "nav", "cn-second", "sidebar");
+        crate::daemon::subchats::blocked_waits::due(&["cn-first", "cn-second", "cn-third"]);
         release_ready(&st, launcher(&calls())).await;
         let cards = cards_of_kind(&st).await;
         assert_eq!(cards.len(), 1, "one card for the chain");
@@ -601,6 +603,7 @@
         st.registry.mark_ended("hc-target", crate::types::EndReason::Manual, "2026-11-05T00:00:00Z");
         hold_behind(&st, "hc-main", "hc-held", "footer", "hc-target", "header");
         let seen = calls();
+        crate::daemon::subchats::blocked_waits::due(&["hc-held"]);
         release_ready(&st, launcher(&seen)).await;
         assert_eq!(cards_of_kind(&st).await.len(), 1, "the blocked target asks Joe");
         super::super::plumbing::report(&st, "hc-held", super::super::plumbing::Problem::CouldNotStart, "x".into(), vec![]);
@@ -691,6 +694,7 @@
         .unwrap();
         st.registry.set_subchat_finished("ma-d", true);
         test_support::finish_record("ma-d", "Blocked on the schema", None);
+        crate::daemon::subchats::blocked_waits::due(&["ma-gate2"]);
         release_ready(&st, launcher(&seen)).await;
         let cards = cards_of_kind(&st).await;
         assert_eq!(cards.len(), 1);
@@ -819,6 +823,7 @@
         hold_behind(&st, "bk-main", "bk-held", "footer", "bk-target", "header");
 
         let seen = calls();
+        crate::daemon::subchats::blocked_waits::due(&["bk-held"]);
         release_ready(&st, launcher(&seen)).await;
         release_ready(&st, launcher(&seen)).await;
         assert!(seen.lock().unwrap().is_empty(), "never started behind Joe's back");
@@ -842,6 +847,7 @@
         st.registry.mark_ended("dr-target", crate::types::EndReason::Manual, "2026-11-05T00:00:00Z");
         hold_behind(&st, "dr-main", "dr-held", "footer", "dr-target", "header");
         let seen = calls();
+        crate::daemon::subchats::blocked_waits::due(&["dr-held"]);
         release_ready(&st, launcher(&seen)).await;
         assert_eq!(cards_of_kind(&st).await.len(), 1, "an ended target is blocked too");
 
@@ -861,6 +867,7 @@
         st.registry.mark_ended("sk-target", crate::types::EndReason::Manual, "2026-11-05T00:00:00Z");
         hold_behind(&st, "sk-main", "sk-held", "footer", "sk-target", "header");
         let seen = calls();
+        crate::daemon::subchats::blocked_waits::due(&["sk-held"]);
         release_ready(&st, launcher(&seen)).await;
         let card = cards_of_kind(&st).await.remove(0);
         apply_answer(&st, "sk-held", CardAnswer::Skipped, &launcher(&seen)).await;

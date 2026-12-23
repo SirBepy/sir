@@ -25,6 +25,7 @@ pub mod asks;
 pub mod auto_close;
 pub(crate) mod awaiting_joe;
 pub mod back;
+pub(crate) mod blocked_waits;
 pub mod card_log;
 pub(crate) mod card_watch;
 pub mod cards;

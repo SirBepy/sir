@@ -387,6 +387,7 @@ async fn without_the_cleared_mark_the_same_end_would_have_blocked_the_dependent(
     tokio::time::sleep(Duration::from_millis(60)).await;
     resolve(M, &["ro-busy".to_string(), "ro-held".to_string()]).unwrap();
     let seen: Calls = Arc::new(Mutex::new(Vec::new()));
+    crate::daemon::subchats::blocked_waits::due(&["ro-held"]);
     held::release_ready(&st, launcher(&seen)).await;
     assert!(seen.lock().unwrap().is_empty(), "it does not start");
     assert_eq!(blocked_cards(&st).await.len(), 1, "it asks instead");
