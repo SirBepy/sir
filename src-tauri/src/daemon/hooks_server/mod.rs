@@ -31,6 +31,9 @@ mod channel;
 pub(crate) mod commit_lock;
 mod context;
 pub(crate) mod context_cap;
+pub(crate) mod in_process;
+#[cfg(test)]
+mod turn_hooks_tests;
 mod create_project;
 mod dashboard_card;
 mod decision;

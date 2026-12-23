@@ -49,6 +49,7 @@ use args::ShimArgs;
 use hooks::{frame_context, HookBridge};
 use out_stream::{Out, TurnTokens};
 use permission::{PermissionRelay, PortFn};
+use crate::chat_core::hooks::TurnHooks;
 use session_map::SessionRecord;
 use tools::{ToolResultOut, TurnTools};
 use transcript::Transcript;
@@ -645,12 +646,10 @@ impl Shim {
         let mcp = mcp_servers::from_config(args.mcp_config.as_deref(), &env.own_env);
         let servers = tools::server_names(args.mcp_config.as_deref());
         let (notes_tx, notes) = tokio::sync::mpsc::unbounded_channel();
-        let hooks = HookBridge::new(cc_session_id.clone(), cwd.clone(), transcript.path().to_path_buf(), env.is_sub, env.daemon_port.clone());
+        let hooks = HookBridge::new(cc_session_id, cwd.clone(), transcript.path().to_path_buf(), env.is_sub, env.daemon_port.clone());
         let refusals = Arc::new(Mutex::new(Vec::new()));
         let handler = PermissionRelay {
-            session_id: cc_session_id,
             servers: servers.clone(),
-            port: env.daemon_port.clone(),
             notes: notes_tx,
             hooks: hooks.clone(),
             rules: rules.clone(),

@@ -41,15 +41,15 @@ use std::time::Duration;
 
 /// Total time a PreToolUse call will poll the lock before denying the commit
 /// (Joe, 2026-07-21: "wait 2 minutes and try again").
-const COMMIT_LOCK_POLL_BUDGET: Duration = Duration::from_secs(120);
-const COMMIT_LOCK_POLL_INTERVAL: Duration = Duration::from_secs(5);
+pub(super) const COMMIT_LOCK_POLL_BUDGET: Duration = Duration::from_secs(120);
+pub(super) const COMMIT_LOCK_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
 /// How long a call of the session that is asking for a new commit lock may have held its own
 /// before it counts as leaked. A parallel sibling asks within the same batch, so it is far
 /// younger, while a retry after a denied commit comes a model turn later; a real `git commit`
 /// that runs this long is rare, and freeing its lock early costs one overlapping commit, while a
 /// leak locks the tree for every other session until the TTL.
-const LEAK_GRACE: Duration = Duration::from_secs(10);
+pub(super) const LEAK_GRACE: Duration = Duration::from_secs(10);
 
 /// For the first `git commit` in `command` (or, for a chained shell line, any
 /// part of it): `Some(dir)` with the `-C <path>` directory when it has one (the
@@ -136,7 +136,7 @@ the commit shortly - do not force through, skip hooks, or use --no-verify to rou
 /// tests can exercise the deny-after-timeout path without a real 2-minute
 /// wait; [`on_commit_lock_request`] is the only caller of the public
 /// constants.
-async fn commit_lock_decision_with_budget(
+pub(super) async fn commit_lock_decision_with_budget(
     ctx: &Arc<HookCtx>,
     body: Value,
     budget: Duration,
@@ -210,6 +210,12 @@ pub(super) async fn on_commit_lock_release(
     AxState(ctx): AxState<Arc<HookCtx>>,
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
+    commit_lock_release(&ctx, &body);
+    (StatusCode::OK, Json(json!({})))
+}
+
+/// The release itself, shared by the route and the in-process driver's wire.
+pub(super) fn commit_lock_release(ctx: &HookCtx, body: &Value) {
     let command = body
         .get("tool_input")
         .and_then(|t| t.get("command"))
@@ -219,7 +225,7 @@ pub(super) async fn on_commit_lock_release(
         if let Some(session_id) = body.get("session_id").and_then(|v| v.as_str()) {
             // Whatever key the request took, this call's commit is over. A call that
             // names itself frees only its own hold; a parallel sibling's stays.
-            match call_id_of(&body) {
+            match call_id_of(body) {
                 Some(call) => {
                     ctx.state.release_commit_lock_for_call(session_id, call);
                 }
@@ -227,7 +233,6 @@ pub(super) async fn on_commit_lock_release(
             }
         }
     }
-    (StatusCode::OK, Json(json!({})))
 }
 
 #[cfg(test)]

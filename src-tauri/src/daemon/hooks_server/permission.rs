@@ -35,11 +35,11 @@ pub(super) async fn await_answer(rx: tokio::sync::oneshot::Receiver<Value>, time
 
 #[derive(Deserialize)]
 pub(super) struct PermRequestBody {
-    id: String,
-    tool_name: String,
-    input: Value,
+    pub(super) id: String,
+    pub(super) tool_name: String,
+    pub(super) input: Value,
     #[serde(default)]
-    session_id: Option<String>,
+    pub(super) session_id: Option<String>,
 }
 
 /// Mirrors the frontend's `isAutoAccept(sid) && extractQuestions(input) ===
@@ -102,11 +102,17 @@ pub(super) async fn on_permission_request(
     AxState(ctx): AxState<Arc<HookCtx>>,
     ValidatedJson(body): ValidatedJson<PermRequestBody>,
 ) -> impl IntoResponse {
+    (StatusCode::OK, Json(permission_decision(&ctx, body).await))
+}
+
+/// The route's answer, shared with the in-process driver's wire: the sub push refusal, the
+/// server-side auto-accept, then the card.
+pub(super) async fn permission_decision(ctx: &Arc<HookCtx>, body: PermRequestBody) -> Value {
     // todo 824 remaining 1: reachable only via the MCP `approval_prompt` tool
     // (see claude_config/args.rs's `--permission-prompt-tool` doc), so landing here
     // proves this session's MCP transport is up this turn.
     if let Some(sid) = body.session_id.as_deref() {
-        super::mark_mcp_tool_used(&ctx, sid);
+        super::mark_mcp_tool_used(ctx, sid);
     }
     // Before the auto-accept shortcut: a sub inherits auto-accept, and "only a gate
     // sub pushes" would otherwise be a prompt rule nothing enforces.
@@ -114,7 +120,7 @@ pub(super) async fn on_permission_request(
         .and_then(|sid| super::subchat_write_guard::push_refusal(&ctx.state, sid, &body.tool_name, &body.input))
     {
         log::info!("[perm-relay] refused a sub's push/merge id={} session={:?}", body.id, body.session_id);
-        return (StatusCode::OK, Json(json!({"behavior": "deny", "message": refusal})));
+        return json!({"behavior": "deny", "message": refusal});
     }
     let auto_accept = body.session_id.as_deref()
         .and_then(crate::sessions::chat_config::get)
@@ -127,10 +133,9 @@ pub(super) async fn on_permission_request(
             "[perm-relay] server-side auto-accept id={} tool={} session={:?}",
             body.id, body.tool_name, body.session_id
         );
-        return (StatusCode::OK, Json(json!({"behavior": "allow", "updatedInput": body.input})));
+        return json!({"behavior": "allow", "updatedInput": body.input});
     }
-    let decision = ask_human(&ctx.state, &body.id, &body.tool_name, body.input, body.session_id.as_deref()).await;
-    (StatusCode::OK, Json(decision))
+    ask_human(&ctx.state, &body.id, &body.tool_name, body.input, body.session_id.as_deref()).await
 }
 
 /// Raises one permission card and blocks until a human answers it, returning

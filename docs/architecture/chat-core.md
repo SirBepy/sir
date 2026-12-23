@@ -22,6 +22,7 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/drivers/acp/env.rs` | `AcpEnv`: the guarded `agy acp` command, built once through the billing guard (K8a1) |
 | `chat_core/drivers/acp/open.rs` | `open`: spawn, initialize, resume or load or new, the mode pin, model and effort apply (K8a1); tests in `open_tests.rs` |
 | `chat_core/drivers/acp/decode.rs` | `AcpDecoder`: ACP `session/update` and a turn's end to `CcpEvent`, tool names, quota (K8a2); the shim parity pin in `decode_tests.rs` |
+| `chat_core/hooks.rs` | `TurnHooks` (the sub write guard, the commit lock, the permission card), `HookWire`, `Hooks<W>`: the logic both impls share (K8b1) |
 | `chat_core/drivers/acp/inputs.rs` | `mcp_setup`, `own_env`, `system_prompt`: what agy is handed at open, from the shim's own library code (K8a2) |
 
 `ChatEvent` (`types/chat.rs`) stays the outward wire. CCP is what drivers speak; `project` is the only way CCP becomes a `ChatEvent`.
@@ -203,3 +204,14 @@ Two facts that used to be the child's pid are now the session's:
 - **Per-child state is keyed by `Session.incarnation`, a `u64` unique per `Session` object** (a respawn of the same chat is a new one). `subchats::compaction` (`Chat`, `InFlight`, `Saving`, `note_child`, `take_finished`, `note_live_turn_end`, `on_child_exit`) and the ask table's `stale_incarnation` take it where they took the OS pid, so a late call from an old child's pump still matches nothing of its successor's, and no pid is needed for it.
 
 **Pins:** the K2 recorded turn (`daemon/pump/recorded_turn_tests.rs`), every `daemon::pump`, `daemon::lifecycle`, `daemon::subchats::compaction` and `daemon::subchats::asks` test (their other-child cases now pass another incarnation), `spawn_pin_tests.rs`, and `chat_core/drivers/claude/events_tests.rs` (one read per line, a silent line is still a read, the trust menu flag, a read dropped mid-line, the end of the stream).
+
+## `TurnHooks`: the daemon's guards around a tool call, over HTTP or in process (K8b1)
+
+`chat_core/hooks.rs` holds `TurnHooks`, what a chat driver asks the daemon around a tool call: `guard` (the sub write guard and push refusal), `commit_lock` with `release` and `release_all` (the cross-chat commit mutex), and `permission` (the card, with auto-accept and the sub push refusal in front of it). The handlers stay the daemon's (`daemon/hooks_server/`: `subchat_write_guard::decide`, `commit_lock`, `permission::permission_decision`, each now also callable as a function). A driver reaches them in one of two ways, a `HookWire` under the one shared `Hooks<W>`:
+
+- **HTTP** (`harness::shim::hooks::HttpWire`, inside `HookBridge`): the shim is its own process and posts the same bodies to the same routes. `HookBridge` also keeps the shim-only routes (riders, Stop, session end), which K8b2 moves in process.
+- **In process** (`daemon::hooks_server::in_process::InProcessWire`, alias `InProcessHooks`): a driver inside the daemon calls the handlers directly. It holds the `HookCtx` weakly, so state that is gone is "could not be asked", never a stale allow. Nothing builds one yet; the core Gemini driver takes it in K8b2/K8c.
+
+`Hooks<W>` is where the rules live, so the two cannot drift: only a sub asks the guard and only for `Edit`, `Write`, `NotebookEdit`, `MultiEdit`, `Bash`, `PowerShell`, `Monitor`; only `Bash` calls starting `git ` ask the lock; **both fail closed** (a wire error or an unreadable answer is a refusal, `the sub write guard could not be asked` / `the commit lock could not be asked`); a lock granted after its prompt round ended (`release_all` bumps the round) is given straight back and the call refused; `release` posts only for a call that took a lock. The card route fails closed in `PermissionRelay` (an `Err` or an answer with no `behavior` is `reject_once`). `PermissionRelay<H: TurnHooks>` holds the hooks, so the shim's relay and a core driver's run the same code.
+
+**Pins:** `daemon/hooks_server/turn_hooks_tests.rs` runs one set of scenarios on both impls over one real daemon state (the HTTP impl posts to the real handlers served on a loopback port): a read-only sub refused and a writer passed, a sub's push refused by the guard and by the card, an unreachable daemon refusing the guard, the lock and the card, the lock excluding a second chat, `release_all` freeing a call that never ended, a late lock of an ended round going back, and the card answered by Joe. The shim's own `harness::shim` suites (S1c2 permission, S2a hooks and guard) run unchanged on the HTTP impl.

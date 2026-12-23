@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use super::permission_tests::{ask, bash_call, daemon_answers, note_texts, offered, port_of, selected, turn_with, PortFn};
 use super::*;
+use crate::chat_core::hooks::TurnHooks;
 use crate::harness::shim::hooks::{frame_context, HookBridge};
 
 const ALLOW: &str = r#"{"behavior":"allow","updatedInput":{}}"#;

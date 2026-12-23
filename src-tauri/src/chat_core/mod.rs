@@ -10,6 +10,7 @@ pub mod drivers;
 pub mod event;
 pub mod exit;
 pub mod ext;
+pub mod hooks;
 pub mod journal;
 pub mod journal_fmt;
 pub mod log;

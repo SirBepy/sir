@@ -11,11 +11,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::hooks::HookBridge;
 use super::tools::map_call;
+use crate::chat_core::hooks::{TurnHooks, NO_PORT};
 use crate::harness::rules::{Decision, Rules};
 use crate::harness::acp::wire::{PermissionKind, PermissionOutcome, PermissionRequest, ToolCall};
 use crate::harness::tool_names::mcp_call;
@@ -29,17 +29,16 @@ pub type PortFn = Arc<dyn Fn() -> Option<u16> + Send + Sync>;
 const OWN_SERVER: &str = "cc_conductor";
 
 #[derive(Clone)]
-pub struct PermissionRelay {
-    /// The Conductor chat the card belongs to.
-    pub session_id: String,
+pub struct PermissionRelay<H> {
     /// The MCP server names handed to agy; splits `mcp_<server>_<tool>`.
     pub servers: Vec<String>,
-    pub port: PortFn,
     /// What the shim tells the log about a refusal: agy's reject option carries
     /// no reason, so the daemon's message cannot reach the model.
     pub notes: UnboundedSender<String>,
-    /// The hook routes a call asks before the card: the sub write guard and the commit lock.
-    pub hooks: HookBridge,
+    /// What a call asks before the card, and the card itself: the sub write guard, the commit lock
+    /// and the daemon's permission route, over HTTP (the shim) or in process (a core driver). The
+    /// chat's id, which the card belongs to, lives in the hooks.
+    pub hooks: H,
     /// Joe's own hook rules (`harness::rules`), asked first of all.
     pub rules: Arc<Rules>,
     /// The calls Joe's rules refused this turn, with the reason and the remedy: agy's
@@ -47,7 +46,7 @@ pub struct PermissionRelay {
     pub refusals: Arc<Mutex<Vec<String>>>,
 }
 
-impl PermissionRelay {
+impl<H: TurnHooks> PermissionRelay<H> {
     pub fn handler(self) -> PermissionHandler {
         let relay = Arc::new(self);
         Arc::new(move |req| {
@@ -120,19 +119,12 @@ impl PermissionRelay {
         if !force_card && self.is_pretrusted(&req.tool_call, &mapped.name) {
             return allow.map_or(PermissionOutcome::Cancelled, PermissionOutcome::Selected);
         }
-        let Some(port) = (self.port)() else {
-            self.note(format!("{}: the permission relay is unavailable (no daemon port), so it was refused", mapped.name));
-            return refuse();
-        };
-        let body = json!({
-            "id": uuid::Uuid::new_v4().to_string(),
-            "tool_name": mapped.name,
-            "input": mapped.input,
-            "session_id": self.session_id,
-        });
-        let url = format!("http://127.0.0.1:{port}/permissions/request");
-        let answer = match crate::mcp::relay::http_post_async(&url, body).await {
+        let answer = match self.hooks.permission(&mapped.name, &mapped.input).await {
             Ok(v) => v,
+            Err(e) if e == NO_PORT => {
+                self.note(format!("{}: the permission relay is unavailable (no daemon port), so it was refused", mapped.name));
+                return refuse();
+            }
             Err(e) => {
                 self.note(format!("{}: the permission relay failed ({e}), so it was refused", mapped.name));
                 return refuse();
