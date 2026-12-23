@@ -215,6 +215,12 @@ pub struct SubchatBrief {
     /// the brief so a restart, a finish and a continue all find the same tree.
     #[serde(default)]
     pub worktree_at: Option<WorktreeInfo>,
+    /// A held sub (`after`) that gets its worktree when it launches, not when it is
+    /// spawned, so a queue of them holds no folder. `worktree_at` is `None` until the
+    /// launch makes the tree; the flag stays set after, so every launch tells the sub
+    /// about its tree in its first message. Absent on a brief stored before this existed.
+    #[serde(default)]
+    pub tree_at_launch: bool,
     /// The question of Joe's that this sub's next finish answers: set by the
     /// spawn or by a `subchat send` that carries one, moved onto the finish
     /// record (`finish::commit_finish_at`) and cleared there, so a later round
@@ -463,6 +469,7 @@ pub fn validate(name: Option<&str>, args: &SubchatArgs, parent: &str) -> Result<
         gate: false,
         upstream_at_spawn: None,
         worktree_at: None,
+        tree_at_launch: false,
         kind: Some(kind.unwrap_or_else(|| super::kind::default_kind(name, args.writes.unwrap_or(false), false, question.is_some())).to_string()),
         question,
         writes_on_since_finish: false,
@@ -512,6 +519,7 @@ pub fn gate_brief(prompt: Option<&str>, parent: &str) -> Result<SubchatBrief, St
         gate: true,
         upstream_at_spawn: None,
         worktree_at: None,
+        tree_at_launch: false,
         question: None,
         writes_on_since_finish: false,
         home: None,

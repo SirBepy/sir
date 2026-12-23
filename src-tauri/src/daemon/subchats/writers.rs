@@ -82,7 +82,8 @@ const GATE_SLOT: &str = "#gate";
 /// `HEAD` belong to no branch), so a gate on it has nothing to wait for. `a_gate_and_a_main_checkout_writer_never_queue_behind_each_other`
 /// pins it.
 fn slot_key(brief: &super::SubchatBrief, cwd: &Path) -> Option<String> {
-    if !brief.writes || (brief.worktree_at.is_some() && !brief.gate) {
+    // A sub whose tree is made at its launch (`tree_at_launch`) never holds the project's slot.
+    if !brief.writes || ((brief.worktree_at.is_some() || brief.tree_at_launch) && !brief.gate) {
         return None;
     }
     let key = project_key(cwd);

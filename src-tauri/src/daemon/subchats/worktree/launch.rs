@@ -135,6 +135,37 @@ impl Drop for TreeUse {
     }
 }
 
+/// Runs first in the held launch: makes the tree of a sub spawned with its tree deferred
+/// (`plan_deferred`), points the row at it, and returns where the child runs and what its
+/// first message says about the tree. `None` for every other sub. `cwd` is the folder the
+/// sub was spawned in (the held entry's). `Err` stops the launch.
+pub async fn make_tree(state: &Arc<DaemonState>, sub_id: &str, cwd: &Path) -> Result<Option<LaunchTree>, String> {
+    let (id, from) = (sub_id.to_string(), cwd.to_path_buf());
+    let made = tokio::task::spawn_blocking(move || make_tree_at_launch(&id, &from)).await.unwrap_or_else(|e| Err(e.to_string()));
+    // The sub may have ended while the tree was made (its main chat gone, Joe's End it). Its
+    // end read the brief before the tree was in it, or found it and removed it: either way
+    // nothing more is made for a row that is over.
+    let ended = state.registry.get(sub_id).is_none_or(|i| i.ended_at.is_some());
+    let tree = match made {
+        // A chat that has nothing to fix is told nothing (as `before_launch` does).
+        Err(_) if ended => return Err(super::super::held::ENDED_BEFORE_START.to_string()),
+        other => match other? {
+            Some(tree) => tree,
+            None => return Ok(None),
+        },
+    };
+    if ended {
+        let info = tree.info.clone();
+        let _ = tokio::task::spawn_blocking(move || discard(&info)).await;
+        return Err(super::super::held::ENDED_BEFORE_START.to_string());
+    }
+    state.registry.set_cwd(sub_id, &tree.cwd);
+    // Saved now: a crash before the child starts must not restore a row that still points at
+    // the main checkout while the brief already names a tree.
+    crate::sessions::persistence::save_snapshot_default(&state.registry);
+    Ok(Some(tree))
+}
+
 /// Runs in the held launch, before the child starts: sets the tree up and brings
 /// its branch up to date. `Err` stops the launch, so a sub never runs in a tree
 /// that is not ready; the launch's caller hands the error to the main chat.

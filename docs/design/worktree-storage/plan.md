@@ -18,7 +18,7 @@ Goal (Joe): sub worktrees eat too much disk. Reuse and share files, delete idle 
 | R2 | Bootstrap hardlinks `e2e/drivers` instead of `Copy-Item` | `write_build_config` does **not** set `incremental=false` (R0 verdict: no) |
 | R3 | Merged trees idle 12 h are removed even with the main chat open; continue rebuilds a tree at the same path; build sweep covers rowless holders | |
 | R4 | nlink-aware real-bytes budget per repo; cap of 4 live trees per project (settable, `#[serde(default)]`); a "Clean up now" button | A cap, not a pool: reuse of folders was dropped (D3535) |
-| R5 | Make the tree at launch, not at spawn, so queued subs hold no tree | |
+| R5 | Make the tree at launch, not at spawn, so queued subs hold no tree | Built for a sub with an `after` hold (`tree_at_launch` in its brief); a sub that starts at once and a carried-on sub keep the spawn-time tree. See docs/architecture/subchats.md |
 | R6 | On idle or finish, delete only `target/debug/incremental` (keep the rest), off thread | Replaces the "incremental off" idea; gets the same disk win without slowing live rebuilds |
 | R7 | Measure first: `compact /c /exe:lzx` on cold trees, own files only (skip nlink>1); keep only if the ratio pays | |
 

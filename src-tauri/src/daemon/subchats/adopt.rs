@@ -84,6 +84,7 @@ fn placeholder_brief(parent: &str, task: String, head: Option<String>) -> Subcha
         gate: false,
         upstream_at_spawn: None,
         worktree_at: None,
+        tree_at_launch: false,
         question: None,
         writes_on_since_finish: false,
         prompt: None,

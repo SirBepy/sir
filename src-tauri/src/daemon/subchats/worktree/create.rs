@@ -99,9 +99,33 @@ pub fn prepare_at(cwd: &Path, sid: &str, base: &str, target: &str) -> Result<Pre
 }
 
 pub(super) fn prepare_from(cwd: &Path, sid: &str, at: Option<(&str, &str)>) -> Result<Prepare, String> {
+    match locate(cwd, at)? {
+        Found::Unusable(why) => Ok(Prepare::Unusable(why)),
+        Found::Usable(at) => make(at, sid).map(Prepare::Ready),
+    }
+}
+
+/// What a tree would be made from, read from git without touching the disk.
+pub(super) struct Located {
+    top: PathBuf,
+    prefix: String,
+    target: String,
+    start: String,
+}
+
+pub(super) enum Found {
+    Usable(Located),
+    /// The words for [`Prepare::Unusable`].
+    Unusable(String),
+}
+
+/// The read-only half of [`prepare_from`]: the repo, the branch the sub's commits
+/// merge into and the commit its branch starts at. Nothing is made, so a spawn that
+/// only wants to know whether a worktree is possible (`plan_deferred`) leaves no folder.
+pub(super) fn locate(cwd: &Path, at: Option<(&str, &str)>) -> Result<Found, String> {
     let top = run(cwd, &["rev-parse", "--show-toplevel"]);
     if !top.ok || top.out.trim().is_empty() {
-        return Ok(Prepare::Unusable("this folder is not a git repository".into()));
+        return Ok(Found::Unusable("this folder is not a git repository".into()));
     }
     let top = PathBuf::from(top.out.trim());
     let prefix = run(cwd, &["rev-parse", "--show-prefix"]).out.trim().trim_matches('/').to_string();
@@ -117,15 +141,21 @@ pub(super) fn prepare_from(cwd: &Path, sid: &str, at: Option<(&str, &str)>) -> R
         }
         None => {
             let Some(target) = current_branch(&top) else {
-                return Ok(Prepare::Unusable("the main checkout is on a detached HEAD, so there is no branch to merge back into".into()));
+                return Ok(Found::Unusable("the main checkout is on a detached HEAD, so there is no branch to merge back into".into()));
             };
             let head = run(&top, &["rev-parse", "HEAD"]);
             if !head.ok {
-                return Ok(Prepare::Unusable("the repository has no commit yet".into()));
+                return Ok(Found::Unusable("the repository has no commit yet".into()));
             }
             (target, head.out.trim().to_string())
         }
     };
+    Ok(Found::Usable(Located { top, prefix, target, start }))
+}
+
+/// The writing half of [`prepare_from`]: adds the worktree and its build folder.
+pub(super) fn make(found: Located, sid: &str) -> Result<Prepared, String> {
+    let Located { top, prefix, target, start } = found;
     let id = short_id(sid);
     let holder = top.join(".claude").join("worktrees").join(format!("sub-{id}"));
     let path = holder.join(TREE_DIR);
@@ -148,17 +178,37 @@ pub(super) fn prepare_from(cwd: &Path, sid: &str, at: Option<(&str, &str)>) -> R
         Ok(()) => seed_build_folder(&holder),
         Err(e) => log::warn!("subchats: could not give {} its own build folder: {e}", holder.display()),
     }
-    let cwd_in = if prefix.is_empty() { path.clone() } else { path.join(&prefix) };
     let setup = plan_setup(&top, &path, &prefix);
-    let info = WorktreeInfo {
+    Ok(Prepared { info: info_for(&top, &prefix, &path, branch, target, start), setup })
+}
+
+fn info_for(top: &Path, prefix: &str, path: &Path, branch: String, target: String, base: String) -> WorktreeInfo {
+    let cwd_in = if prefix.is_empty() { path.to_path_buf() } else { path.join(prefix) };
+    WorktreeInfo {
         cwd: cwd_in.to_string_lossy().into_owned(),
         path: path.to_string_lossy().into_owned(),
         branch,
         target,
         repo: top.to_string_lossy().into_owned(),
-        base: Some(start),
-    };
-    Ok(Prepare::Ready(Prepared { info, setup }))
+        base: Some(base),
+    }
+}
+
+/// The tree [`make`] would make for `sid`, when an earlier launch already made it and the
+/// process ended before the brief recorded it (`make_tree_at_launch`): taken over instead of
+/// refused, or the sub could never start and no sweep (they skip a held sub) would clear it.
+fn adopt_made(found: &Located, sid: &str) -> Option<Prepared> {
+    let Located { top, prefix, target, start } = found;
+    let id = short_id(sid);
+    let path = top.join(".claude").join("worktrees").join(format!("sub-{id}")).join(TREE_DIR);
+    let branch = format!("sub/{id}");
+    if !path.join(".git").exists() || !branch_exists(top, &branch) {
+        return None;
+    }
+    let base = run(top, &["merge-base", &branch_ref(&branch), &branch_ref(target)]);
+    let base = if base.ok && !base.out.trim().is_empty() { base.out.trim().to_string() } else { start.clone() };
+    let setup = plan_setup(top, &path, prefix);
+    Some(Prepared { info: info_for(top, prefix, &path, branch, target.clone(), base), setup })
 }
 
 /// The cargo config beside the tree. Cargo reads `.cargo/config.toml` in the
@@ -285,6 +335,119 @@ pub fn plan_spawn(brief: &SubchatBrief, cwd: &Path, sid: &str) -> Result<Option<
             Ok(None)
         }
     }
+}
+
+/// [`plan_spawn`] for a sub that waits (`after`) before it starts: decides whether it gets a
+/// worktree but makes none, so a queue of waiting subs holds no folder, no branch and no
+/// build copy. `Ok(true)` is a sub whose tree the launch makes ([`make_tree_at_launch`]);
+/// `Ok(false)` runs it on the main checkout, as [`plan_spawn`] would.
+pub fn plan_deferred(brief: &SubchatBrief, cwd: &Path, sid: &str) -> Result<bool, String> {
+    if !wants(brief) {
+        return Ok(false);
+    }
+    match locate(cwd, None)? {
+        Found::Usable(l) => {
+            put_note(
+                sid,
+                format!(
+                    "Its own worktree on branch sub/{} is made when it starts, so waiting holds no disk; its commits are merged into {} when it finishes, so writers do not queue.",
+                    short_id(sid),
+                    l.target
+                ),
+            );
+            Ok(true)
+        }
+        Found::Unusable(why) => {
+            log::info!("subchats: no worktree for {sid}: {why}");
+            put_note(sid, format!("No worktree was made ({why}), so this writer runs on the main checkout and takes the writer slot like any other."));
+            Ok(false)
+        }
+    }
+}
+
+/// What a launch needs from a tree made at launch: the folder the child starts in and the
+/// words about the tree that go on its first message.
+#[derive(Debug)]
+pub struct LaunchTree {
+    pub cwd: PathBuf,
+    pub note: String,
+    /// The tree itself, so a launch that finds its sub ended removes exactly this one even
+    /// when the brief could not record it.
+    pub info: WorktreeInfo,
+}
+
+/// The launch of a sub planned with [`plan_deferred`]: makes its tree from the repo's
+/// `HEAD` now (so it starts from whatever the subs it waited for merged), records it in
+/// the brief and returns where the child runs. A tree already made by an earlier launch
+/// that failed is reused. `None` for a sub with no deferred tree. `cwd` is the folder the
+/// sub was spawned in. `Err` is the reason there is no tree; the launch stops and the
+/// sub stays held. Blocking: git and the build folder's seeding run here.
+pub fn make_tree_at_launch(sub_id: &str, cwd: &Path) -> Result<Option<LaunchTree>, String> {
+    let Some(brief) = crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat) else { return Ok(None) };
+    if !brief.tree_at_launch {
+        return Ok(None);
+    }
+    if let Some(info) = brief.worktree_at {
+        let (top, wt) = (PathBuf::from(&info.repo), PathBuf::from(&info.path));
+        let prefix = prefix_of(&info);
+        // Something outside the sub (a prune, a manual delete, a clean up) took the tree while
+        // it waited again: made again at its own path from its branch, as a continue does.
+        if !wt.join(".git").exists() {
+            let lock = repo_lock(&top);
+            let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
+            rebuild_tree(&info)?;
+        }
+        // A launch that failed before the setup ran (a pause, a script error) has not linked
+        // `node_modules` yet, so what the setup will do is still the plan; after it, what it did.
+        let done = marker_path(&wt).is_some_and(|m| m.exists());
+        let setup = if done { described_setup(&top, &wt, &prefix) } else { plan_setup(&top, &wt, &prefix) };
+        return Ok(Some(LaunchTree { cwd: PathBuf::from(&info.cwd), note: first_message_note(&Prepared { info: info.clone(), setup }), info }));
+    }
+    let found = match locate(cwd, None)? {
+        Found::Usable(l) => l,
+        Found::Unusable(why) => {
+            // Not the main checkout: a writer there would hold no slot and edit what Joe and
+            // the other chats are editing.
+            return Err(format!("a worktree can no longer be made for it ({why}), so it was not started on the main checkout"));
+        }
+    };
+    // One tree at a time per repo: the launches of a whole queue arrive together.
+    let lock = repo_lock(&found.top);
+    let made = {
+        let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
+        match adopt_made(&found, sub_id) {
+            Some(p) => p,
+            None => make(found, sub_id)?,
+        }
+    };
+    // Written before anything else can end the sub, so its end finds the tree to remove.
+    let Some(mut fresh) = crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat) else {
+        // Dropped while its tree was made: nothing may be written back for it, and nothing stays on disk.
+        discard(&made.info);
+        return Err("it was removed while its worktree was made".to_string());
+    };
+    fresh.worktree_at = Some(made.info.clone());
+    crate::sessions::chat_config::set_subchat(sub_id, Some(fresh));
+    Ok(Some(LaunchTree { cwd: PathBuf::from(&made.info.cwd), note: first_message_note(&made), info: made.info }))
+}
+
+/// [`plan_setup`] for a tree that was set up already: the bootstrap script, or the
+/// `node_modules` link a first launch made (which `plan_setup` no longer proposes).
+fn described_setup(top: &Path, wt: &Path, prefix: &str) -> Setup {
+    if wt.join("scripts").join("bootstrap-worktree.ps1").is_file() {
+        return Setup::Script;
+    }
+    let mut rels = vec![prefix.trim_matches('/').to_string()];
+    if !prefix.is_empty() {
+        rels.push(String::new());
+    }
+    for rel in rels {
+        let (src, link) = (top.join(&rel).join("node_modules"), wt.join(&rel).join("node_modules"));
+        if src.is_dir() && link.exists() {
+            return Setup::Junction { link, target: src };
+        }
+    }
+    Setup::Nothing
 }
 
 /// [`plan_spawn`] for a sub that carries on `old_id`'s work. Whatever the old

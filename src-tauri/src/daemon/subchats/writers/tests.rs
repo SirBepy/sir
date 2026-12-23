@@ -761,6 +761,16 @@
     }
 
     #[test]
+    fn a_writer_whose_tree_is_made_at_its_launch_has_no_slot_before_it_either() {
+        let (_d, root) = project();
+        let mut writer = brief(true);
+        writer.tree_at_launch = true;
+        assert!(slot_key(&writer, &root).is_none(), "a held sub with no folder yet must not take the main checkout's slot");
+        writer.gate = true;
+        assert!(slot_key(&writer, &root).is_some(), "a gate keeps its own slot");
+    }
+
+    #[test]
     fn a_worktree_writer_never_queues_behind_a_writer_on_the_main_checkout() {
         let _data = TempDataDir::new();
         let (_d, root) = project();

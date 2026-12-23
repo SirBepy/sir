@@ -11,6 +11,14 @@
 //!    that nothing ever frees (about 3GB each, 112GB on 2026-11-12). The sub's
 //!    `cwd` is the tree (plus the project's own subfolder in a monorepo) and the
 //!    [`WorktreeInfo`] is stored in its brief, so a restart finds the same tree.
+//!    A sub that waits (`after`) is the exception: [`plan_deferred`] only checks that a
+//!    tree is possible and sets `tree_at_launch` in its brief. Its row stays in the
+//!    project's own folder and nothing is made on disk until the launch
+//!    ([`make_tree_at_launch`], called from `held::launch_steps` through [`make_tree`]),
+//!    which makes the tree from the repo's `HEAD` of that moment, records it in the brief,
+//!    moves the row's cwd into it and puts the tree's note on the first message. A queue of
+//!    thirty holds none, and one that never starts leaves nothing. A sub that carries on
+//!    another (`continue_from`) keeps the spawn-time tree.
 //! 2. Launch: [`before_launch`] runs the repo's `scripts/bootstrap-worktree.ps1`
 //!    when there is one, else links the main checkout's `node_modules`. It runs
 //!    from the held-sub launch, off the main chat's turn, and a failure draws a
@@ -330,9 +338,10 @@ pub fn restore(state: &Arc<DaemonState>) {
     sweep_ended(state);
 }
 
-/// Whether `sub_id` runs in its own worktree.
+/// Whether `sub_id` runs in its own worktree, or will: a waiting sub's tree is made at its
+/// launch (`tree_at_launch`), and until then it must not be treated as a main-checkout writer.
 pub fn is_worktree_sub(sub_id: &str) -> bool {
-    info_of(sub_id).is_some()
+    info_of(sub_id).is_some() || crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat).is_some_and(|b| b.tree_at_launch)
 }
 
 #[cfg(test)]
@@ -341,3 +350,5 @@ mod tests;
 mod idle_tests;
 #[cfg(test)]
 mod budget_tests;
+#[cfg(test)]
+mod deferred_tests;

@@ -681,6 +681,18 @@ async fn launch_steps(state: &Arc<DaemonState>, sub_id: &str) -> Result<(), Stri
         return Ok(());
     }
     let parent = inst.subchat_of.clone().ok_or_else(|| "it is no longer a sub".to_string())?;
+    // A sub that waited with its worktree deferred gets the tree now, from the repo's current
+    // `HEAD`, so a queue holds no folder and the tree starts from what its targets merged.
+    let (cwd, tree_note) = match super::worktree::make_tree(state, sub_id, &entry.launch.cwd).await {
+        Ok(Some(t)) => (t.cwd, t.note),
+        Ok(None) => (entry.launch.cwd.clone(), String::new()),
+        Err(e) => {
+            if e == ENDED_BEFORE_START {
+                release(state, sub_id);
+            }
+            return Err(e);
+        }
+    };
     // A worktree sub's tree is set up and caught up to its target first; a failure
     // has drawn its own blocker card and stops the launch.
     if let Err(e) = super::worktree::before_launch(state, sub_id).await {
@@ -692,14 +704,14 @@ async fn launch_steps(state: &Arc<DaemonState>, sub_id: &str) -> Result<(), Stri
     // Its facts count from now, not from the day it was queued: the sub it waited
     // for committed in between, and those commits are not this job's.
     if let Some(mut brief) = crate::sessions::chat_config::get(sub_id).and_then(|c| c.subchat) {
-        brief.git_head_at_spawn = super::git::head(&inst.cwd);
+        brief.git_head_at_spawn = super::git::head(&cwd);
         if brief.gate {
-            brief.upstream_at_spawn = super::git::upstream(&inst.cwd);
+            brief.upstream_at_spawn = super::git::upstream(&cwd);
         }
         crate::sessions::chat_config::set_subchat(sub_id, Some(brief));
     }
     let params = StartSessionParams {
-        cwd: entry.launch.cwd.clone(),
+        cwd: cwd.clone(),
         model: entry.launch.model.clone(),
         effort: entry.launch.effort.clone(),
         resume_id: None,
@@ -735,7 +747,9 @@ async fn launch_steps(state: &Arc<DaemonState>, sub_id: &str) -> Result<(), Stri
     }
     // The running siblings are read now, not when it was queued. The stored message
     // stays as it was, so a re-hold does not stack a second list on it.
-    let first_message = super::siblings::with_start_block(state, &parent, sub_id, &entry.launch.first_message);
+    // The note about a tree made now is added here, not stored, so a start that fails and is held
+    // again does not carry it twice.
+    let first_message = super::siblings::with_start_block(state, &parent, sub_id, &format!("{}{tree_note}", entry.launch.first_message));
     crate::daemon::provenance::announce_source(sub_id, &first_message, crate::daemon::provenance::Source::Brief);
     if let Err(e) = lifecycle::send_message(&session, &first_message, false).await {
         // NotFound just means the child already exited.

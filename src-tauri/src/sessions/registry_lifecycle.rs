@@ -288,6 +288,18 @@ impl Registry {
         true
     }
 
+    /// Points a row at another folder. Only a held sub whose worktree is made at launch
+    /// uses it (`subchats::worktree::make_tree`): it is registered in the project's own
+    /// folder, which exists, and moves into its tree once the tree does. The project id is
+    /// kept: a tree resolves to its main checkout's project. Returns true if it changed.
+    pub fn set_cwd(&self, session_id: &str, cwd: &std::path::Path) -> bool {
+        let mut guard = self.inner.lock().unwrap();
+        let Some(i) = guard.get_mut(session_id) else { return false };
+        if i.cwd == cwd { return false; }
+        i.cwd = cwd.to_path_buf();
+        true
+    }
+
     /// Keep the `keep` most recently ended instances, drop the rest. Live
     /// instances are never counted or removed. Bounds the registry by volume
     /// rather than by age, so a chat is only ever evicted once `keep` newer

@@ -414,6 +414,15 @@ async fn plan_worktree(
     let Some(plan) = sub.as_mut() else { return Ok(None) };
     let (brief, cwd, id) = (plan.brief.clone(), target_cwd.clone(), sub_id.to_string());
     let continuing = plan.continue_from.clone();
+    // A sub that waits (`after`) holds no tree: the launch makes it from the then-current `HEAD`
+    // (`held::launch_steps`), so a queue of thirty costs no disk. A carried-on sub keeps the
+    // eager path: its old tree's unfinished work is committed now, so a crash loses nothing.
+    if continuing.is_none() && plan.hold.is_some() {
+        plan.brief.tree_at_launch = tokio::task::spawn_blocking(move || crate::daemon::subchats::worktree::plan_deferred(&brief, &cwd, &id))
+            .await
+            .map_err(|e| e.to_string())??;
+        return Ok(None);
+    }
     let planned = tokio::task::spawn_blocking(move || match continuing {
         Some(old) => crate::daemon::subchats::worktree::plan_continue(&brief, &cwd, &id, &old),
         None => crate::daemon::subchats::worktree::plan_spawn(&brief, &cwd, &id),
@@ -773,6 +782,37 @@ mod tests {
         let plan = sub.unwrap();
         assert_eq!(plan.brief.worktree_at.as_ref(), Some(&tree), "the path is recorded in the brief that gets stored");
         assert!(plan.first_message.contains("own git worktree") && plan.first_message.contains(&tree.branch), "{}", plan.first_message);
+    }
+
+    /// R5 of the worktree storage plan: a sub that waits holds no tree, so thirty queued
+    /// subs cost no disk. Its brief says the launch makes one, and its folder stays the project's.
+    #[tokio::test]
+    async fn a_waiting_writer_gets_its_tree_at_launch_and_none_at_spawn() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let (_d, root, _state, mut plan) = tree_fixture("wait-main", true);
+        plan.hold = Some(crate::daemon::subchats::spawn::HoldPlan { targets: vec![("wait-target".into(), "header".into())] });
+        let mut sub = Some(plan);
+        let mut cwd = root.clone();
+        assert!(plan_worktree(&mut sub, &mut cwd, "wait0123456789").await.unwrap().is_none(), "no tree is made now");
+        assert_eq!(cwd, root, "its row is registered in the project's own folder, which exists");
+        let plan = sub.unwrap();
+        assert!(plan.brief.tree_at_launch && plan.brief.worktree_at.is_none());
+        assert!(!plan.first_message.contains("own git worktree"), "the launch adds that note, once the folder exists");
+        assert!(!root.join(".claude").exists(), "nothing on disk for a sub that may never start");
+    }
+
+    /// A sub carrying on another keeps the eager path: the old sub's unfinished edits are committed at spawn.
+    #[tokio::test]
+    async fn a_waiting_sub_that_carries_on_another_keeps_its_tree_at_spawn() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let (_d, root, _state, mut plan) = tree_fixture("carry-main", true);
+        plan.hold = Some(crate::daemon::subchats::spawn::HoldPlan { targets: vec![("carry-target".into(), "header".into())] });
+        plan.continue_from = Some("no-such-old-sub".into());
+        let mut sub = Some(plan);
+        let mut cwd = root.clone();
+        let tree = plan_worktree(&mut sub, &mut cwd, "carry0123456").await.unwrap().expect("made as before");
+        assert!(!sub.unwrap().brief.tree_at_launch);
+        assert!(std::path::Path::new(&tree.path).is_dir());
     }
 
     #[tokio::test]
