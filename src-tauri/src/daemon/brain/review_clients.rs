@@ -93,7 +93,9 @@ pub(crate) fn real_list() -> ClientList {
 
 /// A folder as a comparable key: lexically folded, slashes and case unified (Windows paths), no trailing slash.
 fn path_key(path: &Path) -> String {
-    lexical(path).to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase()
+    let key = lexical(path).to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string();
+    // Only Windows paths ignore case: elsewhere `/x/Work` and `/x/work` are two folders.
+    if cfg!(windows) { key.to_lowercase() } else { key }
 }
 
 /// The personal-repositories list, `personal-repos.txt` beside each client list: one local checkout path per line, `#`
@@ -162,7 +164,14 @@ pub(crate) fn locate_with(dir: &Path, personal: &[String]) -> Option<Folder> {
 /// A repository with no remote that the person listed becomes [`Folder::Personal`]; every other answer stands.
 fn mark_personal(folder: Folder, dir: &Path, personal: &[String]) -> Folder {
     match folder {
-        Folder::Repo(r) if r.is_empty() && checkout_root(dir).is_some_and(|root| is_personal(personal, &root)) => Folder::Personal,
+        // A `..` in the path is folded by name alone, and an earlier link could make that name a different folder: not proof.
+        Folder::Repo(r)
+            if r.is_empty()
+                && !dir.components().any(|c| matches!(c, std::path::Component::ParentDir))
+                && checkout_root(dir).is_some_and(|root| is_personal(personal, &root)) =>
+        {
+            Folder::Personal
+        }
         other => other,
     }
 }

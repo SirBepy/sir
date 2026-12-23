@@ -1729,6 +1729,7 @@ fn a_no_remote_repository_on_the_personal_list_is_reviewed_and_any_other_stays_s
     assert_eq!(review_clients::locate_with(&brain, &personal), Some(Personal));
     assert_eq!(review_clients::locate_with(&sub, &personal), Some(Personal), "a folder inside the listed checkout");
     assert_eq!(review_clients::locate_with(&other, &personal), Some(Repo(Vec::new())), "not listed: still unknown");
+    assert_eq!(review_clients::locate_with(&other.join("..").join("brain"), &personal), Some(Repo(Vec::new())), "a `..` path is not proof");
     assert!(matches!(review_clients::locate_with(&client, &personal), Some(Repo(r)) if r.len() == 1), "a repository with a remote is judged by it");
 
     let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };
