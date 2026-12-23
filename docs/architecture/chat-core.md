@@ -1,6 +1,6 @@
 # Chat core (CCP)
 
-The app's own chat language: ACP `session/update` kinds plus `_conductor/*` extension kinds, one flat serde enum, `CcpEvent` (`src-tauri/src/chat_core/event.rs`). Plan: `docs/design/acp-core/plan.md`. This is round K1: the types, the Claude decoder and the golden pin. Nothing in production calls it yet; the pump and the parser still run the Claude path. K2 moves the pump onto it.
+Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `ClaudeDecoder` or the golden pin. The app's own chat language: ACP `session/update` kinds plus `_conductor/*` extension kinds, one flat serde enum, `CcpEvent` (`src-tauri/src/chat_core/event.rs`). Plan: `docs/design/acp-core/plan.md`. This is round K1: the types, the Claude decoder and the golden pin. Nothing in production calls it yet; the pump and the parser still run the Claude path. K2 moves the pump onto it.
 
 ## Layout
 
