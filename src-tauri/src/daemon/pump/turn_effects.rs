@@ -79,7 +79,7 @@ impl TurnEffects for DaemonTurnEffects<'_> {
     }
 
     fn take_compaction_end(&self) -> Option<Finished> {
-        compaction::take_finished(self.id(), self.session.pid)
+        compaction::take_finished(self.id(), self.session.incarnation)
     }
 
     fn turn_ending(&self) {
@@ -175,7 +175,7 @@ impl TurnEffects for DaemonTurnEffects<'_> {
     }
 
     fn compaction_note_live_turn_end(&self) {
-        compaction::note_live_turn_end(self.id(), self.session.pid);
+        compaction::note_live_turn_end(self.id(), self.session.incarnation);
     }
 
     fn compaction_deliver_held(&self, held: Vec<String>) {

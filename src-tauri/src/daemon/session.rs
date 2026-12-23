@@ -4,7 +4,7 @@
 use crate::types::chat::ChatEvent;
 use dashmap::DashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::process::ChildStdin;
 use tokio::sync::{broadcast, Mutex};
@@ -84,7 +84,14 @@ pub struct Session {
     pub cwd: PathBuf,
     pub model: String,
     pub effort: String,
-    pub pid: u32,
+    /// The OS process behind the transport. `None` for a driver with no child of its own
+    /// (an in-process one): nothing then has a tree to kill, and state that tells one child
+    /// from the next uses [`Self::incarnation`], never this.
+    pub pid: Option<u32>,
+    /// Which transport this is among every one the daemon has opened: a respawn of the same
+    /// chat gets a new one. Per-chat state that must not leak from an old child to its
+    /// successor (`subchats::compaction`, a pending ask) is keyed by chat id plus this.
+    pub incarnation: u64,
     pub stdin: Mutex<ChildStdin>,
     pub events: broadcast::Sender<ChatEvent>,
     /// Path to the per-session .mcp.json file. Removed on session end /
@@ -255,6 +262,13 @@ impl Session {
         self.interrupt_sent.pending()
     }
 
+    /// Force-kills the child and everything it started. No-op for a transport with no process.
+    pub fn kill_tree(&self) {
+        if let Some(pid) = self.pid {
+            crate::util::kill::kill_tree(pid);
+        }
+    }
+
     pub fn new(
         session_id: String,
         cwd: PathBuf,
@@ -267,12 +281,14 @@ impl Session {
         account_id: String,
     ) -> Arc<Self> {
         let (tx, _rx) = broadcast::channel(BROADCAST_CAPACITY);
+        static NEXT_INCARNATION: AtomicU64 = AtomicU64::new(1);
         Arc::new(Self {
             session_id,
             cwd,
             model,
             effort,
-            pid,
+            pid: Some(pid),
+            incarnation: NEXT_INCARNATION.fetch_add(1, Ordering::Relaxed),
             stdin: Mutex::new(stdin),
             events: tx,
             mcp_config_path,

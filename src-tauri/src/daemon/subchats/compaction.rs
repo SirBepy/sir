@@ -284,14 +284,14 @@ async fn run_after(state: &Arc<DaemonState>, session_id: &str, trigger: Trigger,
         }
         let mut all = chats();
         let chat = all.entry(session_id.to_string()).or_default();
-        if chat.pid != session.pid {
+        if chat.incarnation != session.incarnation {
             return Err(Skip::FirstAfterRestart);
         }
         if compacting_in(chat) {
             return Err(Skip::AlreadyCompacting);
         }
         chat.in_flight = Some(InFlight {
-            pid: session.pid,
+            incarnation: session.incarnation,
             started: Instant::now(),
             prior_awaiting: inst.awaiting.clone(),
             occupancy: chat.occupancy,
@@ -317,7 +317,7 @@ async fn run_after(state: &Arc<DaemonState>, session_id: &str, trigger: Trigger,
     );
     if let Err(e) = crate::daemon::lifecycle::send_bare_command(&session, &focus).await {
         log::warn!("compaction: session {session_id} /compact write failed: {e}");
-        let held = take_finished(session_id, session.pid).map(|f| f.held).unwrap_or_default();
+        let held = take_finished(session_id, session.incarnation).map(|f| f.held).unwrap_or_default();
         state.registry.set_busy(session_id, false);
         crate::sessions::chat_state::set_busy(session_id, false);
         crate::daemon::machines::publish_instances_changed(state);

@@ -78,7 +78,7 @@ struct Ask {
     /// The sub's turn gen when it was woken: the turn that answers is a newer one.
     woken_gen: u64,
     /// The process torn down before an answer round, whose late exit is not this ask's.
-    stale_pid: Option<u32>,
+    stale_incarnation: Option<u64>,
 }
 
 struct Which {
@@ -158,7 +158,7 @@ pub(crate) fn open_for_test(sub: &str, asker: &str, answer_round: bool) {
     std::mem::forget(rx);
     with(|b| {
         let serial = b.next_serial();
-        b.asks.insert(sub.to_string(), Ask { serial, asker: asker.to_string(), question: "q".into(), mode, reply: Some(tx), told: false, blocked: false, woken: false, woken_gen: 0, stale_pid: None });
+        b.asks.insert(sub.to_string(), Ask { serial, asker: asker.to_string(), question: "q".into(), mode, reply: Some(tx), told: false, blocked: false, woken: false, woken_gen: 0, stale_incarnation: None });
     });
 }
 
@@ -186,7 +186,7 @@ fn after_removal(sub: &str) {
 fn stop_round(state: &Arc<DaemonState>, sub: &str, session: Option<Arc<Session>>) {
     if let Some(s) = session {
         s.expected_exit.store(true, Ordering::SeqCst);
-        crate::util::kill::kill_tree(s.pid);
+        s.kill_tree();
     }
     state.registry.set_awaiting(sub, None);
     state.registry.set_busy(sub, false);
@@ -316,14 +316,14 @@ where
         return refusal(format!("{name} is waiting on a card, so it cannot take a question now. Read what it left with action report, or ask again later."));
     }
     let mut claim = None;
-    let mut stale_pid = None;
+    let mut stale_incarnation = None;
     if mode == Mode::AnswerRound {
         claim = super::runtime::runtime().begin_continue(&id);
         if claim.is_none() {
             return refusal(format!("{name} is being woken right now. Try again in a moment."));
         }
         // A sub that just finished may still have a child on its way out.
-        stale_pid = state.sessions.get(&id).map(|s| s.pid);
+        stale_incarnation = state.sessions.get(&id).map(|s| s.incarnation);
         lifecycle::kill_and_wait_for_teardown(state, &id).await;
         if !state.registry.get(&id).is_some_and(|i| i.subchat_finished && i.ended_at.is_none()) {
             return refusal(format!("{name} changed state while it was being woken. Try again."));
@@ -343,7 +343,7 @@ where
         let serial = b.next_serial();
         b.asks.insert(
             id.clone(),
-            Ask { serial, asker: asker.to_string(), question: question.to_string(), mode, reply: Some(tx), told: false, blocked: false, woken: false, woken_gen: 0, stale_pid },
+            Ask { serial, asker: asker.to_string(), question: question.to_string(), mode, reply: Some(tx), told: false, blocked: false, woken: false, woken_gen: 0, stale_incarnation },
         );
         Ok(serial)
     });
@@ -528,17 +528,17 @@ pub fn on_finished(sub: &str) {
 /// A chat's process exited: whatever it was asked, or was waiting for, is over.
 pub fn on_process_exit(state: &Arc<DaemonState>, session: &Arc<Session>) {
     // A newer child of this chat already runs: the exit is an older one's.
-    if state.sessions.get(&session.session_id).is_some_and(|s| s.pid != session.pid) {
+    if state.sessions.get(&session.session_id).is_some_and(|s| s.incarnation != session.incarnation) {
         return;
     }
-    on_gone(state, &session.session_id, Some(session.pid));
+    on_gone(state, &session.session_id, Some(session.incarnation));
 }
 
-fn on_gone(state: &Arc<DaemonState>, sub: &str, pid: Option<u32>) {
+fn on_gone(state: &Arc<DaemonState>, sub: &str, incarnation: Option<u64>) {
     let asked_of: Vec<String> = with(|b| b.asks.iter().filter(|(_, a)| a.asker == sub && a.reply.is_some()).map(|(id, _)| id.clone()).collect());
     let sessions: HashMap<String, Arc<Session>> = asked_of.into_iter().filter_map(|id| round_session(state, &id).map(|s| (id, s))).collect();
     let (asked, own_rounds) = with(|b| {
-        let asked = if b.asks.get(sub).is_some_and(|a| a.stale_pid.is_none() || a.stale_pid != pid) { b.asks.remove(sub) } else { None };
+        let asked = if b.asks.get(sub).is_some_and(|a| a.stale_incarnation.is_none() || a.stale_incarnation != incarnation) { b.asks.remove(sub) } else { None };
         let waiting_on: Vec<String> = b.asks.iter().filter(|(_, a)| a.asker == sub && a.reply.is_some()).map(|(id, _)| id.clone()).collect();
         let own_rounds: Vec<String> = waiting_on
             .into_iter()

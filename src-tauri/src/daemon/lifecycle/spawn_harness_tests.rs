@@ -444,7 +444,7 @@ async fn a_chat_in_a_never_seen_folder_gets_its_project_and_registry_row_without
 
     let row = rig.state.registry.get("g-reg").expect("the registry row exists before any hook could run");
     assert!(matches!(row.kind, crate::sessions::kinds::InstanceKind::Interactive));
-    assert_eq!(row.pid, session.pid, "the shim's pid, as the hook would record it");
+    assert_eq!(Some(row.pid), session.pid, "the shim's pid, as the hook would record it");
     assert_eq!(row.transcript_path.as_deref(), Some(transcript_path(rig.config.path(), &rig.cwd.0, "g-reg").as_path()));
     let projects = rig.state.settings.snapshot().projects;
     assert!(projects.iter().any(|p| p.id == row.project_id), "the cwd's project: {projects:?}");

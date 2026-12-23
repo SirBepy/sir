@@ -12,8 +12,9 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/journal_fmt.rs` | the journal envelope and path |
 | `chat_core/turn_end.rs` | `after_turn` and the `TurnEffects` trait (K3a); tests in `turn_end_tests.rs` |
 | `chat_core/exit.rs` | `after_exit` and the `ExitEffects` trait (K3b); tests in `exit_tests.rs` |
-| `chat_core/drivers/mod.rs` | the `Driver` trait and `Prompt` (K4) |
+| `chat_core/drivers/mod.rs` | the `Driver` trait (write half), `DriverEvents` (read half), `Prompt` and `Incoming` (K4, K4b) |
 | `chat_core/drivers/claude/driver.rs` | `ClaudeDriver`: the Claude child's stdin writers (K4); tests in `driver_tests.rs` |
+| `chat_core/drivers/claude/events.rs` | `ClaudeEvents`: the child's stdout as CCP, the read half (K4b); tests in `events_tests.rs` |
 | `chat_core/drivers/claude/decode.rs` | `ClaudeDecoder`: raw Claude line to `CcpEvent` |
 | `chat_core/drivers/claude/golden_tests.rs` | the golden pin |
 
@@ -106,7 +107,7 @@ The order is the contract:
 
 ## The `Driver` trait and the Claude stdin writers (K4)
 
-`chat_core/drivers/mod.rs` holds `Driver` (the write half: `send_prompt(Prompt)`, `send_bare`, `interrupt`, `close_input`; the read half joins in K4b). `chat_core/drivers/claude/driver.rs` holds `ClaudeDriver`, a borrowed view of one child's stdin (`Session::claude_driver()`), and the only code that writes to a Claude child: `daemon::lifecycle::teardown` (`send_message*`, `send_bare_command`, `cancel_turn`, `end_session`) and the pump's workspace-trust answer all call it. Nothing else may write `session.stdin`.
+`chat_core/drivers/mod.rs` holds `Driver` (the write half: `send_prompt(Prompt)`, `send_bare`, `interrupt`, `close_input`; the read half is `DriverEvents`, K4b below). `chat_core/drivers/claude/driver.rs` holds `ClaudeDriver`, a borrowed view of one child's stdin (`Session::claude_driver()`), and the only code that writes to a Claude child: `daemon::lifecycle::teardown` (`send_message*`, `send_bare_command`, `cancel_turn`, `end_session`) and the pump's workspace-trust answer all call it. Nothing else may write `session.stdin`.
 
 - The caller still builds the text (sentinels, mention block, subchats note, `last_prompt`, `joe_message`, the echo): daemon policy. `Prompt` carries `clean` (what the ledger matches) and `wire` (what the child reads).
 - `send_prompt` takes the stdin lock, then `provenance::stamp_guarded`, then writes and flushes, then confirms. The stamp rolls itself back on a failed or cancelled write and puts Joe's announcement back.
@@ -119,7 +120,7 @@ The order is the contract:
 
 ## The pump reads CCP (K2)
 
-`run_stdout_pump` (`daemon/pump.rs`) frames one stdout line at a time (`read_until`), hands it to a `ClaudeDecoder::new_live().decode_chunk`, and works from the `CcpEvent`s. `line_buf` survives only as the framing buffer and for what is not CCP: the workspace-trust "Enter to confirm" line (answered through `ClaudeDriver::accept_trust_prompt`, K4), the trace log and the idle-line log. No turn logic reads it.
+`run_stdout_pump` (`daemon/pump.rs`) reads `DriverEvents::next_event` (K4b, below) and works from the `CcpEvent`s of each read. The raw line is not CCP and no turn logic reads it: the driver flags the workspace-trust "Enter to confirm" menu (`Incoming::trust_prompt`, answered through `ClaudeDriver::accept_trust_prompt`, K4), writes the trace log itself, and hands the line back only for the pump's idle-line log.
 
 | Pump step | Reads |
 |---|---|
@@ -135,3 +136,16 @@ The pump sets `TurnEnd.interrupted` (the acknowledged interrupt) and `ErrorKind:
 The raw-line readers that K2 retired from production stay as `#[cfg(test)]` oracles the golden tests compare the CCP fields with: `turn_boundary::interrupt_ack`, `classify::transient_from_result_line`, `compaction::note_line`, `shim::is_login_expired_result`.
 
 **Pins:** every `daemon::pump` test unchanged, `spawn_pin_tests.rs`, the golden here, and `daemon/pump/recorded_turn_tests.rs`: a recorded Claude turn (init, streamed text, a tool call, its result, a compaction, a heartbeat, a second block, the result) goes through the real pump on a probe child and must broadcast the `ChatEvent`s in `tests/fixtures/chat_core/pump-recorded-turn.events.json` (captured from the raw-line pump before K2; adjacent deltas of one block are merged and `seq` dropped, because the 100 ms coalescing timer decides how a burst splits) and leave the same `busy`, `awaiting` and compaction context.
+
+## The pump reads `next_event`; a transport is a session incarnation (K4b)
+
+`DriverEvents::next_event(&mut self) -> io::Result<Option<Incoming>>` is the driver's read half, owned by the one pump that drains a child (the write half, `Driver`, stays shared and borrowed: every sender in `daemon::lifecycle` calls it). One read is one source line of the child: `Incoming { events, trust_prompt, line }`. `events` is empty for a line that says nothing, and that still counts: the pump touches the watchdog and the compaction manager's activity for every read, as it did for every line. `None` is the end of the child's output; an `Err` is a read failure (the pump logs it and exits as at EOF).
+
+`ClaudeEvents` (`drivers/claude/events.rs`) is the Claude read half: framing (`read_until`), `ClaudeDecoder::new_live`, the trust-menu check and the trace log. It keeps the half-read line in itself, so a `next_event` future dropped mid-line (the pump selects it against its 100 ms delta-flush timer) loses nothing. `run_stdout_pump`'s signature is unchanged (`child, stdout, session, ...`): it builds the `ClaudeEvents` from the stdout it is handed.
+
+Two facts that used to be the child's pid are now the session's:
+
+- **`Session.pid` is `Option<u32>`.** A driver with no OS child of its own has none. Anything that kills a child goes through `Session::kill_tree()` (a no-op without a pid); `Instance.pid` (the registry row) is unchanged.
+- **Per-child state is keyed by `Session.incarnation`, a `u64` unique per `Session` object** (a respawn of the same chat is a new one). `subchats::compaction` (`Chat`, `InFlight`, `Saving`, `note_child`, `take_finished`, `note_live_turn_end`, `on_child_exit`) and the ask table's `stale_incarnation` take it where they took the OS pid, so a late call from an old child's pump still matches nothing of its successor's, and no pid is needed for it.
+
+**Pins:** the K2 recorded turn (`daemon/pump/recorded_turn_tests.rs`), every `daemon::pump`, `daemon::lifecycle`, `daemon::subchats::compaction` and `daemon::subchats::asks` test (their other-child cases now pass another incarnation), `spawn_pin_tests.rs`, and `chat_core/drivers/claude/events_tests.rs` (one read per line, a silent line is still a read, the trust menu flag, a read dropped mid-line, the end of the stream).

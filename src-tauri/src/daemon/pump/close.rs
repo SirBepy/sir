@@ -39,7 +39,7 @@ pub(crate) fn finalize_close(state: &Arc<DaemonState>, session: &Session) {
         );
     }
     session.expected_exit.store(true, std::sync::atomic::Ordering::SeqCst);
-    crate::util::kill::kill_tree(session.pid);
+    session.kill_tree();
     carry_held_messages_to_successor(state, &session.session_id);
     // Its finished subs close with it, and a respawn's subs follow the successor.
     // Detached: this runs inside the pump's result handler.

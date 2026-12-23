@@ -4,8 +4,9 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Chat {
-    /// The child the facts below describe.
-    pub(super) pid: u32,
+    /// The transport (`Session::incarnation`) the facts below describe: a respawn of the chat
+    /// is a new one, so a late call from the old child's pump matches nothing.
+    pub(super) incarnation: u64,
     pub(super) resumed: bool,
     /// The child was launched with `SUBCHATS_MAIN_PROMPT` in its argv. A chat
     /// that got the mode mid-chat learned it from a note in its history instead,
@@ -54,7 +55,7 @@ pub(super) struct Chat {
 
 /// The save-step turn asked for before a compaction (see [`save_step`]).
 pub(super) struct Saving {
-    pub(super) pid: u32,
+    pub(super) incarnation: u64,
     pub(super) started: Instant,
     pub(super) prior_awaiting: Option<String>,
     /// What asked for the compaction this turn precedes.
@@ -65,7 +66,7 @@ pub(super) struct Saving {
 }
 
 pub(super) struct InFlight {
-    pub(super) pid: u32,
+    pub(super) incarnation: u64,
     pub(super) started: Instant,
     pub(super) prior_awaiting: Option<String>,
     pub(super) occupancy: Option<u64>,
@@ -83,12 +84,12 @@ pub(super) fn chats() -> std::sync::MutexGuard<'static, HashMap<String, Chat>> {
 /// child never finished (it was replaced before its exit was handled); the
 /// caller hands it to [`restage`] so it is not stranded on a dead compaction.
 #[must_use]
-pub fn note_child(session_id: &str, pid: u32, resumed: bool, argv_main_prompt: bool) -> Vec<String> {
+pub fn note_child(session_id: &str, incarnation: u64, resumed: bool, argv_main_prompt: bool) -> Vec<String> {
     let mut all = chats();
     let chat = all.entry(session_id.to_string()).or_default();
     let orphaned = std::mem::take(&mut chat.held);
     let retry_at = chat.retry_at;
-    *chat = Chat { pid, resumed, argv_main_prompt, retry_at, ..Chat::default() };
+    *chat = Chat { incarnation, resumed, argv_main_prompt, retry_at, ..Chat::default() };
     orphaned
 }
 
@@ -138,10 +139,10 @@ pub fn note_line(session_id: &str, line: &[u8]) {
     }
 }
 
-/// A live turn ended on child `pid` (pump, at a `TurnEnded` result line).
-pub fn note_live_turn_end(session_id: &str, pid: u32) {
+/// A live turn ended on transport `incarnation` (pump, at a `TurnEnded` result line).
+pub fn note_live_turn_end(session_id: &str, incarnation: u64) {
     if let Some(chat) = chats().get_mut(session_id) {
-        if chat.pid == pid {
+        if chat.incarnation == incarnation {
             if chat.round_compactions > 0 {
                 // The measure for the sub window's quality and token cost: compare it
                 // with the model of docs/architecture/subchats.md (Sub size) a week on.
@@ -172,7 +173,7 @@ pub fn occupancy(session_id: &str) -> Option<u64> {
 }
 
 pub(super) fn compacting_in(chat: &Chat) -> bool {
-    chat.in_flight.as_ref().is_some_and(|f| f.pid == chat.pid && f.started.elapsed() < IN_FLIGHT_LIMIT)
+    chat.in_flight.as_ref().is_some_and(|f| f.incarnation == chat.incarnation && f.started.elapsed() < IN_FLIGHT_LIMIT)
 }
 
 /// Whether the save-step turn the daemon asked for is still plausibly running:
@@ -180,7 +181,7 @@ pub(super) fn compacting_in(chat: &Chat) -> bool {
 /// reached the pump (an interrupt that failed, a busy flag the watchdog cleared)
 /// stops counting instead of making the chat look mid-save for ever.
 pub(super) fn saving_in(chat: &Chat) -> bool {
-    chat.saving.as_ref().is_some_and(|s| s.pid == chat.pid && s.started.elapsed() < IN_FLIGHT_LIMIT)
+    chat.saving.as_ref().is_some_and(|s| s.incarnation == chat.incarnation && s.started.elapsed() < IN_FLIGHT_LIMIT)
 }
 
 /// The status a chat shows after a live turn ends: the one it had before when
@@ -237,16 +238,16 @@ pub struct Finished {
     pub held: Vec<String>,
 }
 
-/// Called by the pump at every live turn end of `session_id`'s child `pid`:
+/// Called by the pump at every live turn end of `session_id`'s transport `incarnation`:
 /// `Some` when that turn was the daemon's compaction, which is then over.
-pub fn take_finished(session_id: &str, pid: u32) -> Option<Finished> {
+pub fn take_finished(session_id: &str, incarnation: u64) -> Option<Finished> {
     let mut all = chats();
     let chat = all.get_mut(session_id)?;
     // A compaction in flight owns the next turn end even when a save turn's entry
     // outlived its own end (an interrupt that failed): that entry is dropped here.
     // A flight past the limit owns nothing (its own end never came), so it must not
     // wipe the entry of a save turn that began after it.
-    if chat.in_flight.as_ref().is_some_and(|f| f.pid == pid && f.started.elapsed() < IN_FLIGHT_LIMIT) {
+    if chat.in_flight.as_ref().is_some_and(|f| f.incarnation == incarnation && f.started.elapsed() < IN_FLIGHT_LIMIT) {
         chat.saving = None;
     }
     // The save-step turn is quiet like the compaction it precedes: it keeps the
@@ -254,7 +255,7 @@ pub fn take_finished(session_id: &str, pid: u32) -> Option<Finished> {
     // ([`after_save`]). What Joe typed during it goes out as his next turn. An entry
     // past the limit is dropped without being taken: the turn ending now is some
     // later one, and its own end stands.
-    if let Some(saving) = chat.saving.take_if(|s| s.pid == pid) {
+    if let Some(saving) = chat.saving.take_if(|s| s.incarnation == incarnation) {
         if saving.started.elapsed() < IN_FLIGHT_LIMIT {
             chat.saved_for = Some(saving.trigger);
             chat.ended_at = Some(Instant::now());
@@ -267,11 +268,11 @@ pub fn take_finished(session_id: &str, pid: u32) -> Option<Finished> {
         // What Joe typed while it still counted as running must not wait for a
         // compaction hours away: it goes out with this turn's end, which reports its own
         // status (`was_compaction` false) and starts no compaction.
-        if chat.in_flight.as_ref().is_none_or(|f| f.pid != pid) && !chat.held.is_empty() {
+        if chat.in_flight.as_ref().is_none_or(|f| f.incarnation != incarnation) && !chat.held.is_empty() {
             return Some(Finished { was_compaction: false, prior_awaiting: None, held: std::mem::take(&mut chat.held) });
         }
     }
-    let flight = chat.in_flight.take_if(|f| f.pid == pid)?;
+    let flight = chat.in_flight.take_if(|f| f.incarnation == incarnation)?;
     chat.ended_at = Some(Instant::now());
     if !flight.boundary_seen {
         let at = flight.occupancy.or(chat.occupancy).unwrap_or(0) + RETRY_GROWTH_TOKENS;
@@ -297,11 +298,11 @@ pub fn is_ordinary_turn_end(end: Option<&Finished>) -> bool {
 /// The child of `session_id` exited. A compaction it was running is over, and
 /// what Joe typed meanwhile goes to the chat's held queue, which the app sends
 /// once the chat is back, instead of being lost with the child.
-pub fn on_child_exit(state: &Arc<DaemonState>, session_id: &str, pid: u32) {
+pub fn on_child_exit(state: &Arc<DaemonState>, session_id: &str, incarnation: u64) {
     let held = {
         let mut all = chats();
         let Some(chat) = all.get_mut(session_id) else { return };
-        if chat.pid != pid {
+        if chat.incarnation != incarnation {
             return;
         }
         chat.in_flight = None;

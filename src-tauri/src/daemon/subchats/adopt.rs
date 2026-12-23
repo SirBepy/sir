@@ -194,7 +194,7 @@ fn stop(session: &Session) {
     // Set before the kill: Windows stamps exit code 1 on a terminated process,
     // which would otherwise report itself as a crash.
     session.expected_exit.store(true, std::sync::atomic::Ordering::SeqCst);
-    crate::util::kill::kill_tree(session.pid);
+    session.kill_tree();
 }
 
 /// What follows the moment `chat_id` is fully a sub and its plain-chat child is

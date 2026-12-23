@@ -715,7 +715,7 @@ pub(crate) fn commit_finish_at(
         // Set before the kill: Windows stamps exit code 1 on a terminated
         // process, which would otherwise report itself as a crash.
         session.expected_exit.store(true, std::sync::atomic::Ordering::SeqCst);
-        crate::util::kill::kill_tree(session.pid);
+        session.kill_tree();
     }
     crate::daemon::machines::publish_instances_changed(state);
     log::info!("subchats: {sub_id} finished (round {}), verdict {:?}", record.round, record.verdict);

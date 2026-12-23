@@ -359,7 +359,7 @@ pub async fn send_message_with_respawn_meta_and_author(
 pub async fn kill_and_wait_for_teardown(state: &Arc<DaemonState>, session_id: &str) {
     if let Some(session) = state.sessions.get(session_id).map(|s| s.clone()) {
         session.expected_exit.store(true, std::sync::atomic::Ordering::SeqCst);
-        crate::util::kill::kill_tree(session.pid);
+        session.kill_tree();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < deadline && state.sessions.get(session_id).is_some() {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -407,7 +407,7 @@ pub async fn end_session(map: &SessionMap, session_id: &str) -> Result<(), Lifec
     }
     // Force-kill if still present.
     session.expected_exit.store(true, std::sync::atomic::Ordering::SeqCst);
-    crate::util::kill::kill_tree(session.pid);
+    session.kill_tree();
     if let Some(ref p) = session.mcp_config_path {
         let _ = std::fs::remove_file(p);
     }

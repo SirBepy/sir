@@ -111,7 +111,7 @@ pub(super) async fn begin_save(
         }
         let mut all = chats();
         let chat = all.entry(session_id.to_string()).or_default();
-        if chat.pid != session.pid {
+        if chat.incarnation != session.incarnation {
             return Err(Skip::FirstAfterRestart);
         }
         if compacting_in(chat) || saving_in(chat) {
@@ -120,7 +120,7 @@ pub(super) async fn begin_save(
         // A flight past the limit never ended; its entry would make this save turn's
         // end look like a compaction's.
         chat.in_flight = None;
-        chat.saving = Some(Saving { pid: session.pid, started: Instant::now(), prior_awaiting: inst.awaiting, trigger, cut_off: false });
+        chat.saving = Some(Saving { incarnation: session.incarnation, started: Instant::now(), prior_awaiting: inst.awaiting, trigger, cut_off: false });
         chat.last_save = Some(Instant::now());
         // Opened by the daemon, not by Joe: the Stop hook then asks no send_message of a
         // turn that was told to send Joe nothing.
@@ -138,7 +138,7 @@ pub(super) async fn begin_save(
     }
     if let Err(e) = sent {
         log::warn!("compaction: session {session_id} save-step ask failed: {e}");
-        abandon_save(state, session_id, session.pid);
+        abandon_save(state, session_id, session.incarnation);
         return Err(Skip::NoLiveChild);
     }
     Ok(())
@@ -148,12 +148,12 @@ pub(super) async fn begin_save(
 /// typed while the write was in flight was held ([`hold_typed`] counts the save as
 /// running from the moment it is set), so it goes out the usual way instead of
 /// waiting on a turn that never started.
-pub(super) fn abandon_save(state: &Arc<DaemonState>, session_id: &str, pid: u32) {
+pub(super) fn abandon_save(state: &Arc<DaemonState>, session_id: &str, incarnation: u64) {
     let held = {
         let mut all = chats();
         // A respawn meanwhile replaced the chat's state and already handed its held list
         // back; what is there now belongs to the new child.
-        let Some(chat) = all.get_mut(session_id).filter(|c| c.pid == pid) else { return };
+        let Some(chat) = all.get_mut(session_id).filter(|c| c.incarnation == incarnation) else { return };
         chat.saving = None;
         chat.last_save = None;
         std::mem::take(&mut chat.held)

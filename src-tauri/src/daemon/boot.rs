@@ -53,7 +53,7 @@ pub fn kill_all_sessions(state: &DaemonState) {
     #[cfg(not(test))]
     SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
     for entry in state.sessions.iter() {
-        crate::util::kill::kill_tree(entry.pid);
+        entry.kill_tree();
     }
     // The Answers card's warm Ask processes too: a live one keeps the runtime
     // from shutting down (ask/warm.rs).

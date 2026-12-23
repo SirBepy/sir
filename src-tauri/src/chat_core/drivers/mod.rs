@@ -1,11 +1,14 @@
 //! Chat drivers: one module per provider, each turning its child's output into CCP events and
 //! owning the writes into the child.
 //!
-//! K4 added [`Driver`] with the write half; the read half (`next_event`, resume, permission
-//! answers) joins it in K4b and the Gemini rounds.
+//! A driver has two halves. [`Driver`] is the write half: shared (`&self`), called from every
+//! sender in `daemon::lifecycle`. [`DriverEvents`] is the read half: owned (`&mut self`) by the
+//! one pump that drains the child, which reads CCP from `next_event` and never a raw line.
+//! Resume and permission answers join in the Gemini rounds.
 
 pub mod claude;
 
+use crate::chat_core::event::CcpEvent;
 use std::io;
 
 /// One user turn for a driver to write. The caller decides the text (sentinels, mention block,
@@ -34,4 +37,24 @@ pub trait Driver {
     async fn interrupt(&self) -> io::Result<()>;
     /// Ends the input so the child exits on its own.
     async fn close_input(&self) -> io::Result<()>;
+}
+
+/// What one read from a child yields: the CCP events of one source line (none for a line that
+/// says nothing, which still proves the child is alive) and what the pump needs besides them.
+#[derive(Debug)]
+pub struct Incoming {
+    pub events: Vec<CcpEvent>,
+    /// The child printed its workspace-trust menu and waits for the answer a driver's write half
+    /// gives; not CCP, so it rides here.
+    pub trust_prompt: bool,
+    /// The source line, for the pump's idle-line log only: nothing decides from it.
+    pub line: Vec<u8>,
+}
+
+/// The read half of a chat child.
+#[allow(async_fn_in_trait)]
+pub trait DriverEvents {
+    /// The next read: `None` once the child's output has ended. Safe to drop mid-await (the pump
+    /// selects it against a timer): a half-read line is kept for the next call.
+    async fn next_event(&mut self) -> io::Result<Option<Incoming>>;
 }

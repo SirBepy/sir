@@ -322,10 +322,10 @@
     #[test]
     fn a_resumed_child_is_not_compacted_before_its_first_live_turn_ends() {
         let _ = note_child("cp-resumed", 4242, true, true);
-        let first = |pid| {
+        let first = |incarnation| {
             let all = chats();
             let c = all.get("cp-resumed").unwrap();
-            c.pid == pid && c.resumed && !c.live_turn_ended
+            c.incarnation == incarnation && c.resumed && !c.live_turn_ended
         };
         assert!(first(4242));
         note_live_turn_end("cp-resumed", 1111);
@@ -477,7 +477,7 @@
         let _ = note_child("cp-hold", 77, false, true);
         assert!(!hold_typed("cp-hold", "hi"), "no compaction: the caller sends or refuses as usual");
         chats().get_mut("cp-hold").unwrap().in_flight =
-            Some(InFlight { pid: 77, started: Instant::now(), prior_awaiting: Some("done".into()), occupancy: None, boundary_seen: true });
+            Some(InFlight { incarnation: 77, started: Instant::now(), prior_awaiting: Some("done".into()), occupancy: None, boundary_seen: true });
         assert!(is_compacting("cp-hold"));
         assert!(hold_typed("cp-hold", "first"));
         assert!(hold_typed("cp-hold", "second"));
@@ -505,9 +505,9 @@
         let _data = super::super::TempDataDir::new();
         let st = state();
         let mut child = spawn_fake_session(&st.sessions, "cp-typed").await;
-        let pid = st.sessions.get("cp-typed").unwrap().pid;
+        let incarnation = st.sessions.get("cp-typed").unwrap().incarnation;
         main_chat(&st, "cp-typed");
-        let _ = note_child("cp-typed", pid, false, true);
+        let _ = note_child("cp-typed", incarnation, false, true);
         st.registry.set_awaiting("cp-typed", Some("done".into()));
         // The save step was asked a moment ago, so this start sends the `/compact` itself.
         chats().get_mut("cp-typed").unwrap().last_save = Some(Instant::now());
@@ -534,7 +534,7 @@
         assert_eq!(resp.result.unwrap()["held"], json!("compaction"));
 
         // The pump at the compaction's result line.
-        let end = take_finished("cp-typed", pid).expect("the compaction ends");
+        let end = take_finished("cp-typed", incarnation).expect("the compaction ends");
         assert_eq!(end.prior_awaiting.as_deref(), Some("done"));
         st.registry.set_busy("cp-typed", false);
         deliver_held(&st, "cp-typed", end.held);
@@ -547,7 +547,7 @@
         }
         assert_eq!(super::super::joe_message::latest("cp-typed").as_deref(), Some("typed while compacting"));
         assert!(st.registry.get("cp-typed").unwrap().busy, "it opened Joe's next turn");
-        assert_eq!(take_finished("cp-typed", pid), None, "delivered once");
+        assert_eq!(take_finished("cp-typed", incarnation), None, "delivered once");
         assert_eq!(st.draft_store.held_count("cp-typed"), 0, "not also left in the held queue");
         let _ = child.kill().await;
     }
@@ -558,7 +558,7 @@
     fn a_respawn_mid_compaction_hands_back_what_joe_typed() {
         let _ = note_child("cp-respawn", 40, false, true);
         chats().get_mut("cp-respawn").unwrap().in_flight =
-            Some(InFlight { pid: 40, started: Instant::now(), prior_awaiting: None, occupancy: None, boundary_seen: false });
+            Some(InFlight { incarnation: 40, started: Instant::now(), prior_awaiting: None, occupancy: None, boundary_seen: false });
         assert!(hold_typed("cp-respawn", "keep me"));
         assert_eq!(note_child("cp-respawn", 41, true, true), vec!["keep me"]);
         assert!(!is_compacting("cp-respawn"));
@@ -570,7 +570,7 @@
     fn a_compaction_that_did_not_compact_waits_for_the_chat_to_grow() {
         let _ = note_child("cp-retry", 50, false, true);
         chats().get_mut("cp-retry").unwrap().in_flight = Some(InFlight {
-            pid: 50,
+            incarnation: 50,
             started: Instant::now(),
             prior_awaiting: None,
             occupancy: Some(310_000),
@@ -615,7 +615,7 @@
         main_chat(&st, "cp-exit");
         let _ = note_child("cp-exit", 31, false, true);
         chats().get_mut("cp-exit").unwrap().in_flight =
-            Some(InFlight { pid: 31, started: Instant::now(), prior_awaiting: None, occupancy: None, boundary_seen: true });
+            Some(InFlight { incarnation: 31, started: Instant::now(), prior_awaiting: None, occupancy: None, boundary_seen: true });
         assert!(hold_typed("cp-exit", "keep me"));
         on_child_exit(&st, "cp-exit", 31);
         assert!(!is_compacting("cp-exit"));
@@ -838,7 +838,7 @@
         assert!(!facts(&st, "ss-due").await.save_step, "asked a moment ago");
         chats().get_mut("ss-due").unwrap().last_save = None;
         chats().get_mut("ss-due").unwrap().saving =
-            Some(Saving { pid: 1, started: Instant::now(), prior_awaiting: None, trigger: Trigger::Manual, cut_off: false });
+            Some(Saving { incarnation: 1, started: Instant::now(), prior_awaiting: None, trigger: Trigger::Manual, cut_off: false });
         assert!(!facts(&st, "ss-due").await.save_step, "one is already running");
 
         st.registry.upsert_interactive("ss-jarvis", std::path::Path::new("."), "proj-1", "2026-11-20T00:00:00Z");
@@ -854,7 +854,7 @@
     fn the_end_of_the_save_turn_keeps_the_status_and_hands_the_compaction_its_trigger_once() {
         let _ = note_child("ss-end", 70, false, true);
         chats().get_mut("ss-end").unwrap().saving =
-            Some(Saving { pid: 70, started: Instant::now(), prior_awaiting: Some("done".into()), trigger: Trigger::Idle, cut_off: false });
+            Some(Saving { incarnation: 70, started: Instant::now(), prior_awaiting: Some("done".into()), trigger: Trigger::Idle, cut_off: false });
         assert_eq!(take_finished("ss-end", 99), None, "another child's result is not this turn's end");
         assert!(!ended_within("ss-end", Duration::from_secs(60)));
         let end = take_finished("ss-end", 70).unwrap();
@@ -865,8 +865,8 @@
         assert_eq!(take_finished("ss-end", 70), None, "ended once");
     }
 
-    fn save_turn(pid: u32, age: Duration) -> Saving {
-        Saving { pid, started: Instant::now() - age, prior_awaiting: None, trigger: Trigger::Threshold, cut_off: false }
+    fn save_turn(incarnation: u64, age: Duration) -> Saving {
+        Saving { incarnation, started: Instant::now() - age, prior_awaiting: None, trigger: Trigger::Threshold, cut_off: false }
     }
 
     #[tokio::test]
@@ -916,7 +916,7 @@
         {
             let mut all = chats();
             let c = all.get_mut("ss-stale").unwrap();
-            c.in_flight = Some(InFlight { pid: 60, started: Instant::now(), prior_awaiting: Some("done".into()), occupancy: None, boundary_seen: true });
+            c.in_flight = Some(InFlight { incarnation: 60, started: Instant::now(), prior_awaiting: Some("done".into()), occupancy: None, boundary_seen: true });
         }
         assert!(hold_typed("ss-stale", "typed"));
         let end = take_finished("ss-stale", 60).unwrap();
@@ -1006,7 +1006,7 @@
             let mut all = chats();
             let c = all.get_mut("ss-stale3").unwrap();
             c.in_flight = Some(InFlight {
-                pid: 63,
+                incarnation: 63,
                 started: Instant::now() - IN_FLIGHT_LIMIT - Duration::from_secs(1),
                 prior_awaiting: None,
                 occupancy: None,
@@ -1081,9 +1081,9 @@
         let _data = super::super::TempDataDir::new();
         let st = state();
         let mut child = spawn_fake_session(&st.sessions, "ss-flow").await;
-        let pid = st.sessions.get("ss-flow").unwrap().pid;
+        let incarnation = st.sessions.get("ss-flow").unwrap().incarnation;
         main_chat(&st, "ss-flow");
-        let _ = note_child("ss-flow", pid, false, true);
+        let _ = note_child("ss-flow", incarnation, false, true);
         st.registry.set_awaiting("ss-flow", Some("done".into()));
         *st.sessions.get("ss-flow").unwrap().last_prompt.lock().unwrap() = "Joe's last real message".to_string();
         note_line(
@@ -1105,7 +1105,7 @@
         );
         assert_eq!(start(&st, "ss-flow", true).await, Err(Skip::Busy), "nothing else starts during it");
 
-        let end = take_finished("ss-flow", pid).expect("the save turn ends");
+        let end = take_finished("ss-flow", incarnation).expect("the save turn ends");
         assert_eq!(end.prior_awaiting.as_deref(), Some("done"));
         st.registry.set_busy("ss-flow", false);
         let trigger = chats().get_mut("ss-flow").unwrap().saved_for.take().expect("the end names the trigger");
@@ -1125,17 +1125,17 @@
         use crate::daemon::session_test_support::spawn_fake_session;
         let st = state();
         let mut child = spawn_fake_session(&st.sessions, "ss-cut").await;
-        let pid = st.sessions.get("ss-cut").unwrap().pid;
-        let _ = note_child("ss-cut", pid, false, true);
-        chats().get_mut("ss-cut").unwrap().saving = Some(save_turn(pid, Duration::ZERO));
+        let incarnation = st.sessions.get("ss-cut").unwrap().incarnation;
+        let _ = note_child("ss-cut", incarnation, false, true);
+        chats().get_mut("ss-cut").unwrap().saving = Some(save_turn(incarnation, Duration::ZERO));
         cut_off_overdue_saves(&st).await;
         assert_eq!(st.sessions.get("ss-cut").unwrap().interrupts_pending(), 0, "a young save turn is left alone");
-        chats().get_mut("ss-cut").unwrap().saving = Some(save_turn(pid, SAVE_LIMIT + Duration::from_secs(1)));
+        chats().get_mut("ss-cut").unwrap().saving = Some(save_turn(incarnation, SAVE_LIMIT + Duration::from_secs(1)));
         cut_off_overdue_saves(&st).await;
         assert_eq!(st.sessions.get("ss-cut").unwrap().interrupts_pending(), 1, "an interrupt was written");
         cut_off_overdue_saves(&st).await;
         assert_eq!(st.sessions.get("ss-cut").unwrap().interrupts_pending(), 1, "once, not on every tick");
-        chats().get_mut("ss-cut").unwrap().saving = Some(save_turn(pid, IN_FLIGHT_LIMIT + Duration::from_secs(1)));
+        chats().get_mut("ss-cut").unwrap().saving = Some(save_turn(incarnation, IN_FLIGHT_LIMIT + Duration::from_secs(1)));
         cut_off_overdue_saves(&st).await;
         assert_eq!(st.sessions.get("ss-cut").unwrap().interrupts_pending(), 1, "a stale entry is not interrupted");
 

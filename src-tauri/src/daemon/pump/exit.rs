@@ -47,7 +47,7 @@ impl ExitEffects for DaemonExitEffects<'_> {
     }
 
     fn compaction_on_child_exit(&self) {
-        crate::daemon::subchats::compaction::on_child_exit(self.state, self.id(), self.session.pid);
+        crate::daemon::subchats::compaction::on_child_exit(self.state, self.id(), self.session.incarnation);
     }
 
     fn is_interactive(&self) -> bool {

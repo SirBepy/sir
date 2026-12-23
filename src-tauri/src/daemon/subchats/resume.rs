@@ -323,7 +323,7 @@ fn end_sub_at(state: &Arc<DaemonState>, sub_id: &str, stop_first: bool) -> bool 
     let now = chrono::Utc::now().to_rfc3339();
     let ended = state.registry.mark_ended(sub_id, crate::types::EndReason::Manual, &now);
     super::writers::release(state, sub_id);
-    let pid = state.sessions.get(sub_id).map(|s| s.clone()).map(|session| {
+    let pid = state.sessions.get(sub_id).map(|s| s.clone()).and_then(|session| {
         session.expected_exit.store(true, std::sync::atomic::Ordering::SeqCst);
         session.pid
     });

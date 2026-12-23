@@ -203,7 +203,7 @@ fn only_a_newer_process_exit_ends_a_round() {
     let st = state();
     let w = world(&st, "stale");
     open_for_test(&w.other, &w.asker, true);
-    with(|b| b.asks.get_mut(&w.other).unwrap().stale_pid = Some(5));
+    with(|b| b.asks.get_mut(&w.other).unwrap().stale_incarnation = Some(5));
     on_gone(&st, &w.other, Some(5));
     assert!(is_answering(&w.other));
     on_gone(&st, &w.other, Some(6));

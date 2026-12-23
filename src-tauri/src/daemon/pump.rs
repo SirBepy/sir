@@ -8,7 +8,8 @@
 // The tests below drive the parser by hand to mirror the pump's gating; production reads CCP.
 #[cfg(test)]
 use crate::chat::parser::ParserContext;
-use crate::chat_core::drivers::claude::decode::ClaudeDecoder;
+use crate::chat_core::drivers::claude::ClaudeEvents;
+use crate::chat_core::drivers::DriverEvents;
 use crate::chat_core::event::CcpEvent;
 use crate::chat_core::ext::TurnEnd;
 use crate::chat_core::project::project;
@@ -17,7 +18,6 @@ use crate::daemon::session::{Session, SessionMap};
 use crate::daemon::state::DaemonState;
 use crate::types::chat::ChatEvent;
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, BufReader};
 
 pub(crate) mod close;
 mod exit;
@@ -91,12 +91,9 @@ pub(crate) async fn run_stdout_pump(
     state_for_pump: Arc<DaemonState>,
     resumed: bool,
 ) {
-    let mut decoder = ClaudeDecoder::new_live();
-    let mut buf_reader = BufReader::new(stdout);
-    // Framing only: one stdout line at a time goes to the decoder, and the turn logic below reads
-    // CCP events, never the line. The line itself is still needed for what is not CCP (the
-    // workspace-trust prompt, the trace and idle logs).
-    let mut line_buf = Vec::new();
+    // The driver's read half: framing, decoding and the workspace-trust menu are its business,
+    // and the turn logic below reads CCP events, never a raw line.
+    let mut driver = ClaudeEvents::new(&pump_session.session_id, stdout);
     // Owns the turn-sound gate and, since chat 20176, the `busy` flag.
     let mut turn = TurnBoundary::new(resumed);
     // Generation of the turn being watched, HANDED over by whoever opened it
@@ -130,13 +127,13 @@ pub(crate) async fn run_stdout_pump(
     let mut turn_limit_reset: Option<i64> = None;
     loop {
         tokio::select! {
-            result = buf_reader.read_until(b'\n', &mut line_buf) => {
+            result = driver.next_event() => {
                 match result {
-                    Ok(0) => {
+                    Ok(None) => {
                         flush_pending_delta(&pump_session, &mut pending_delta);
                         break;
                     }
-                    Ok(_) => {
+                    Ok(Some(incoming)) => {
                         // Watchdog signal: any stdout line at all counts as activity.
                         state_for_pump.registry.touch_activity(&pump_session.session_id);
                         // The compaction manager's view of the chat: a line arrived, so it
@@ -156,30 +153,14 @@ pub(crate) async fn run_stdout_pump(
                                 );
                             }
                         }
-                        // claude -p shows an interactive workspace-trust prompt when
-                        // the cwd hasn't been trusted before. With stdin piped the
-                        // process blocks indefinitely waiting for keyboard input.
-                        // Detect the prompt and auto-accept by selecting option 1.
-                        if !line_buf.starts_with(b"{") {
-                            if let Ok(s) = std::str::from_utf8(&line_buf) {
-                                if s.contains("Enter to confirm") {
-                                    let _ = pump_session.claude_driver().accept_trust_prompt().await;
-                                }
-                            }
+                        // claude -p shows an interactive workspace-trust prompt when the cwd
+                        // hasn't been trusted before. With stdin piped the process blocks
+                        // indefinitely waiting for keyboard input: the driver spots the menu,
+                        // and its write half accepts by selecting option 1.
+                        if incoming.trust_prompt {
+                            let _ = pump_session.claude_driver().accept_trust_prompt().await;
                         }
-                        // Raw stdout, off unless RUST_LOG turns this module to trace:
-                        // the only way to see which stream-json lines claude actually
-                        // sent when a turn's reply never finalizes (todo 719).
-                        if log::log_enabled!(log::Level::Trace) {
-                            let raw = String::from_utf8_lossy(&line_buf);
-                            let raw = raw.trim_end();
-                            // 2000: a `result` line's own `result` text sits past
-                            // 600 chars of usage/cost fields, and that field is the
-                            // one that decides whether a turn finalizes.
-                            let cut = raw.char_indices().nth(2000).map(|(i, _)| i).unwrap_or(raw.len());
-                            log::trace!("daemon stdout[{}]: {}", pump_session.session_id, &raw[..cut]);
-                        }
-                        let ccp_events = decoder.decode_chunk(&line_buf);
+                        let crate::chat_core::drivers::Incoming { events: ccp_events, line, .. } = incoming;
                         // The decoder says `TurnStarted` once per turn, on its first
                         // `stream_event`, and not again until a `result` line has closed the
                         // turn. So a trailing frame the child writes after the result (a
@@ -194,7 +175,7 @@ pub(crate) async fn run_stdout_pump(
                         // `type`/`subtype` first, so it names the frame without logging
                         // a whole system-init tool list.
                         if turn.is_idle_after_a_turn() && !stream_event_seen {
-                            let raw = String::from_utf8_lossy(&line_buf);
+                            let raw = String::from_utf8_lossy(&line);
                             let raw = raw.trim_end();
                             let cut = raw.char_indices().nth(300).map(|(i, _)| i).unwrap_or(raw.len());
                             log::info!("daemon: idle stdout[{}]: {}", pump_session.session_id, &raw[..cut]);
@@ -345,7 +326,6 @@ pub(crate) async fn run_stdout_pump(
                                 pump_turn_gen_captured = false;
                             }
                         }
-                        line_buf.clear();
                     }
                     Err(e) => {
                         flush_pending_delta(&pump_session, &mut pending_delta);

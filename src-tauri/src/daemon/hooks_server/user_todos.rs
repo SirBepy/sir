@@ -113,7 +113,7 @@ pub(super) fn session_epoch(
     let pid = state
         .sessions
         .get(session_id)
-        .map(|s| s.pid)
+        .and_then(|s| s.pid)
         .or_else(|| state.registry.get(session_id).map(|i| i.pid))
         .unwrap_or(0);
     (cap.map_or(0, |c| c.epoch), pid)

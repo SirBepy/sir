@@ -248,12 +248,12 @@ pub(super) async fn card_open(state: &DaemonState, session_id: &str) -> bool {
 pub async fn facts(state: &Arc<DaemonState>, session_id: &str) -> Facts {
     let inst = state.registry.get(session_id);
     let cfg = crate::sessions::chat_config::get(session_id).unwrap_or_default();
-    let live = state.sessions.get(session_id).map(|s| s.pid);
+    let live = state.sessions.get(session_id).map(|s| s.incarnation);
     let (first_after_restart, compacting, occupancy, retry_at, idle_for, save_due) = {
         let all = chats();
         match all.get(session_id) {
             Some(c) => (
-                live.is_some_and(|pid| c.pid == pid && c.resumed && !c.live_turn_ended),
+                live.is_some_and(|incarnation| c.incarnation == incarnation && c.resumed && !c.live_turn_ended),
                 compacting_in(c),
                 c.occupancy,
                 c.retry_at,
