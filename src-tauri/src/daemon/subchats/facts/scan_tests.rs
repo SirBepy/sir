@@ -345,6 +345,15 @@ fn a_review_run_before_a_material_edit_does_not_stand() {
 }
 
 #[test]
+fn a_review_run_whose_id_equals_a_tool_calls_id_does_not_overwrite_its_result() {
+    // `e1` is the edit's tool id; a run that reuses it is filed apart, so the edit stays an edit
+    // and the run still reads as a review of its own.
+    let scan = scan_lines(vec![edit_line(0), edit_result(100), run_line(200, Some("e1"), "finished", Some("fine"))]);
+    assert_eq!(scan.use_names.get("e1").map(String::as_str), Some("Edit"));
+    assert_eq!(scan.check_reviewer(None), Ok(Some("fine".to_string())));
+}
+
+#[test]
 fn a_review_run_with_no_id_and_a_summaryless_finish_still_counts() {
     let scan = scan_lines(vec![edit_line(0), edit_result(100), run_line(200, None, "finished", None)]);
     assert_eq!(scan.check_reviewer(None), Ok(None), "it ran; its words are unknown");

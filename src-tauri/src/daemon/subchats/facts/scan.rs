@@ -351,7 +351,11 @@ impl Scan {
     /// `reviewer` (the run's id, which the sub may name as its reviewer), else by where it sits,
     /// starts at its first event, and its outcome is the latest state seen for that id.
     fn note_review_run(&mut self, idx: usize, run: &ReviewRun) {
-        let id = run.reviewer.clone().filter(|r| !r.is_empty()).unwrap_or_else(|| format!("review_run@{idx}"));
+        let mut id = run.reviewer.clone().filter(|r| !r.is_empty()).unwrap_or_else(|| format!("review_run@{idx}"));
+        // A run id that equals a tool call's id must not overwrite that call's real result.
+        if self.use_names.get(&id).is_some_and(|n| n != REVIEW_RUN_TOOL) {
+            id = format!("review_run:{id}");
+        }
         if !self.uses.contains_key(&id) {
             self.uses.insert(id.clone(), idx);
             self.use_names.insert(id.clone(), REVIEW_RUN_TOOL.to_string());
