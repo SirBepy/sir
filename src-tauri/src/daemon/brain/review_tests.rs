@@ -549,6 +549,7 @@ fn rig(chats: &[&str], plan: Plan, review_on: bool, cap: Option<u32>, joes: Vec<
         // A readable list naming one client, and a personal remote for every folder: the plain rig reviews its chats.
         client_list: Box::new(|| review_clients::ClientList { slugs: vec!["acme/app".into()], broken: false }),
         remotes: Box::new(|_| Some(review_clients::Folder::Repo(vec!["git@github.com:SirBepy/sir.git".into()]))),
+        client_check_timeout: Duration::from_secs(30),
     });
     Rig { state, host, brain, deps, clock, root: tempfile::tempdir().unwrap(), files }
 }
@@ -1239,9 +1240,16 @@ async fn a_chat_that_was_chosen_and_is_a_clients_is_skipped_before_its_transcrip
     let _data = TempDataDir::new();
     let mut r = client_rig(&["client-a"], acme());
     // A transcript that cannot be found would end the review as `Nothing`; the skip must come first.
-    Arc::get_mut(&mut r.deps).unwrap().transcript = Box::new(|_| panic!("a client's transcript was asked for"));
+    // (A panic here would only be a failed join in the check's own thread, which also reads as a skip: count the asks.)
+    let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = asked.clone();
+    Arc::get_mut(&mut r.deps).unwrap().transcript = Box::new(move |_| {
+        seen.store(true, Ordering::SeqCst);
+        None
+    });
     let chosen = r.state.registry.get("client-a").unwrap();
     assert_eq!(review_chat(&r.state, r.root.path(), &chosen, &r.deps, 8).await, Outcome::ClientSkipped);
+    assert!(!asked.load(Ordering::SeqCst), "a client's transcript was asked for");
     assert_eq!(r.host.launches(), 0);
     assert_eq!(r.stored().client_skips, 1);
 }
@@ -1565,7 +1573,7 @@ fn the_checkouts_a_transcript_worked_in_come_from_its_cwds_tool_paths_and_comman
         lines.push(json!({"uuid": "10", "type": "assistant", "message": {"content": [{"type": "tool_use", "input": {"command": format!("cd /{}{} && git log", drive[..1].to_lowercase(), rest)}}]}}).to_string());
         want_extra.push(bash);
     }
-    let mut roots = review_clients::touched_roots(&lines.join("\n")).expect("few enough");
+    let mut roots = review_clients::touched_roots(&lines.join("\n"), dir.path()).expect("few enough");
     roots.sort();
     let mut want = vec![by_cwd, by_tool, by_cmd, gone];
     want.extend(want_extra);
@@ -1579,5 +1587,148 @@ fn the_checkouts_a_transcript_worked_in_come_from_its_cwds_tool_paths_and_comman
             json!({"cwd": root}).to_string()
         })
         .collect();
-    assert_eq!(review_clients::touched_roots(&many.join("\n")), None, "too many to look up one by one");
+    assert_eq!(review_clients::touched_roots(&many.join("\n"), dir.path()), None, "too many to look up one by one");
+}
+
+/// A folder holding a `.git`, which is all a checkout needs to be found.
+fn checkout(path: &Path) -> PathBuf {
+    std::fs::create_dir_all(path.join(".git")).unwrap();
+    path.to_path_buf()
+}
+
+fn roots_of(lines: &[Value], fallback: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+    let mut roots = review_clients::touched_roots_in(&text.join("\n"), fallback, home).expect("few enough");
+    roots.sort();
+    roots
+}
+
+#[test]
+fn home_references_in_a_transcript_are_expanded_before_a_path_is_judged() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let (a, b, c, d, e) = (checkout(&home.join("a")), checkout(&home.join("b")), checkout(&home.join("c")), checkout(&home.join("d")), checkout(&home.join("e")));
+    let lines = [
+        json!({"uuid": "1", "message": {"content": [{"type": "tool_use", "input": {"command": "cd $HOME/a && git push"}}]}}),
+        json!({"uuid": "2", "message": {"content": [{"type": "tool_use", "input": {"command": "cd \"${HOME}/b/src\" && ls"}}]}}),
+        json!({"uuid": "3", "message": {"content": [{"type": "tool_use", "input": {"command": format!("dir %USERPROFILE%{0}c{0}x.rs", if cfg!(windows) { '\\' } else { '/' })}}]}}),
+        json!({"uuid": "4", "message": {"content": [{"type": "tool_use", "input": {"command": "cd $env:USERPROFILE/d"}}]}}),
+        json!({"uuid": "5", "message": {"content": [{"type": "tool_use", "input": {"file_path": "~/e/a.rs"}}]}}),
+    ];
+    let mut want = vec![a, b, c, d, e];
+    want.sort();
+    assert_eq!(roots_of(&lines, dir.path(), Some(&home)), want);
+    // With no home folder known, a home reference names nothing (and is not read as a folder named `$HOME`).
+    assert!(roots_of(&lines, dir.path(), None).is_empty());
+}
+
+#[test]
+fn a_wsl_or_git_bash_drive_path_is_read_as_the_windows_folder_it_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = checkout(&dir.path().join("client"));
+    let text = repo.to_string_lossy().replace('\\', "/");
+    let Some((drive, rest)) = text.split_once(":/") else { return };
+    for posix in [format!("/mnt/{}/{rest}", drive.to_lowercase()), format!("/{}/{rest}", drive.to_lowercase())] {
+        let lines = [json!({"uuid": "1", "message": {"content": [{"type": "tool_use", "input": {"command": format!("cd {posix}/src && git log")}}]}})];
+        let want = if cfg!(windows) { vec![repo.clone()] } else { Vec::new() };
+        assert_eq!(roots_of(&lines, dir.path(), None), want, "{posix}");
+    }
+}
+
+#[test]
+fn a_relative_cd_is_resolved_against_the_records_cwd_or_the_chats_launch_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("work");
+    let me = work.join("me");
+    std::fs::create_dir_all(me.join("sub")).unwrap();
+    let client = checkout(&work.join("client"));
+    let other = checkout(&work.join("other"));
+    let cmd = |c: &str| json!({"uuid": c, "type": "assistant", "message": {"content": [{"type": "tool_use", "input": {"command": c}}]}});
+    // The record's own cwd wins over the launch folder.
+    let with_cwd = json!({"uuid": "w", "cwd": me, "message": {"content": [{"type": "tool_use", "input": {"command": "cd ../client && git push"}}]}});
+    assert_eq!(roots_of(&[with_cwd], &other, None), vec![client.clone()]);
+    // A record with no cwd falls back to the folder the chat was launched in.
+    assert_eq!(roots_of(&[cmd("cd ../client")], &me, None), vec![client.clone()]);
+    // `..` is folded by name, so a deeper start and a quoted target with a space still land in the checkout.
+    assert_eq!(roots_of(&[cmd("pushd \"../../client\"")], &me.join("sub"), None), vec![client.clone()]);
+    // Chained cds start where the one before left off; `cd -` and a variable target name nothing.
+    assert_eq!(roots_of(&[cmd("cd .. && cd client && ls")], &me, None), vec![client.clone()]);
+    assert!(roots_of(&[cmd("cd - && cd $REPO && ls")], &me, None).is_empty());
+    // A subshell or a failed branch leaves the guess behind: the target is also read from where the record started.
+    assert_eq!(roots_of(&[cmd("(cd sub && make); cd ../client")], &me, None), vec![client.clone()]);
+    assert_eq!(roots_of(&[cmd("cd -- && cd ../client")], &me, None), vec![client.clone()]);
+    // A path that climbs out of a folder without a `cd` is read from there too.
+    assert_eq!(roots_of(&[cmd("git -C ../client log")], &me, None), vec![client.clone()]);
+    // A word that only ends in `cd` is no command.
+    assert!(roots_of(&[cmd("abcd client")], &work, None).is_empty());
+    assert_eq!(roots_of(&[cmd("cd client")], &work, None), vec![client.clone()], "the same words as a cd do name it");
+}
+
+#[tokio::test]
+async fn a_chat_that_cds_into_a_client_checkout_by_a_relative_path_is_skipped() {
+    let _data = TempDataDir::new();
+    // Launched outside every repository and worked in a personal one: reviewed, unless the relative cd shows the client's.
+    let r = outside_rig(&["mine"], acme());
+    let work = r.files.path().join("work-chat-a");
+    checkout(&r.files.path().join("clientrepo"));
+    let path = r.files.path().join("chat-a.jsonl");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push('\n');
+    text.push_str(&json!({"uuid": "rel", "type": "assistant", "cwd": work, "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "cd ../clientrepo && git push"}}]}}).to_string());
+    std::fs::write(path, text).unwrap();
+    assert_eq!(r.sweep().await, Some(Outcome::ClientSkipped));
+    assert_eq!(r.host.launches(), 0);
+}
+
+#[tokio::test]
+async fn a_client_check_that_outlasts_its_timeout_is_a_client_not_a_pass() {
+    let _data = TempDataDir::new();
+    let mut r = client_rig(&["personal-a"], acme());
+    let deps = Arc::get_mut(&mut r.deps).unwrap();
+    deps.client_check_timeout = Duration::from_millis(50);
+    // A git that hangs: asked on a blocking thread, it must not be waited for, and not waiting is not an all-clear.
+    deps.remotes = Box::new(|_| {
+        std::thread::sleep(Duration::from_millis(600));
+        Some(review_clients::Folder::Repo(vec!["git@github.com:SirBepy/sir.git".into()]))
+    });
+    let started = std::time::Instant::now();
+    assert_eq!(r.sweep().await, Some(Outcome::ClientSkipped));
+    assert!(started.elapsed() < Duration::from_millis(500), "the review waited for the slow git: {:?}", started.elapsed());
+    assert_eq!(r.host.launches(), 0, "no model for a chat whose repository could not be told in time");
+    assert_eq!(r.stored().client_skips, 1);
+}
+
+#[test]
+fn a_repository_with_no_remote_is_unknown_and_skipped_however_the_chat_started() {
+    use review_clients::Folder::{NoRepo, Repo};
+    let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };
+    let mine = || Some(Repo(s(&["git@github.com:SirBepy/sir.git"])));
+    let bare = || Some(Repo(Vec::new()));
+    let never = || -> Option<Vec<Option<review_clients::Folder>>> { panic!("its own remotes settle it") };
+    assert!(review_clients::skip_reason(&list, bare, never).is_some(), "launched in a clone whose remote was removed");
+    assert!(review_clients::skip_reason(&list, mine, || Some(vec![bare()])).is_some(), "worked in one");
+    assert!(review_clients::skip_reason(&list, mine, || Some(vec![mine(), bare()])).is_some(), "a personal one beside it does not clear it");
+    assert!(review_clients::skip_reason(&list, || Some(NoRepo), || Some(vec![mine(), bare()])).is_some());
+    // A readable empty list still believes the folder, as before.
+    assert_eq!(review_clients::skip_reason(&review_clients::ClientList::default(), bare, never), None);
+}
+
+#[tokio::test]
+async fn a_chat_in_a_repository_with_no_remote_is_never_reviewed() {
+    let _data = TempDataDir::new();
+    let mut r = client_rig(&["personal-a"], acme());
+    Arc::get_mut(&mut r.deps).unwrap().remotes = Box::new(|_| Some(review_clients::Folder::Repo(Vec::new())));
+    assert_eq!(r.sweep().await, Some(Outcome::ClientSkipped));
+    assert_eq!(r.host.launches(), 0);
+}
+
+#[test]
+fn every_look_on_an_empty_client_list_is_counted_and_warned_with_the_running_total() {
+    let _data = TempDataDir::new();
+    let root = tempfile::tempdir().unwrap();
+    let first = note_empty_list(root.path(), DAY, 8, "chat-a");
+    assert!(first.contains("chat-a") && first.contains("(1 such looks so far)"), "{first}");
+    let second = note_empty_list(root.path(), DAY, 8, "chat-b");
+    assert!(second.contains("(2 such looks so far)"), "{second}");
+    assert_eq!(read(root.path(), DAY, 8).unwrap().empty_list_looks, 2);
 }

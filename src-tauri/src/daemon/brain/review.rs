@@ -37,8 +37,11 @@
 //! `refs/client-repos.txt` is skipped before its transcript is read, by the same remote match the brain uses. A missing
 //! or unreadable list skips every chat, and so does a git that cannot run. A worktree whose main checkout moved is read
 //! from its own `.git` file, else skipped; every chat is also judged by the checkouts its transcript shows it worked in
-//! (a client's one skips it), and one launched outside every repository needs a personal one among them. Each skip is counted in the state file (`client_skips`), and so is each
-//! look let through on a readable but empty list (`empty_list_looks`): "no clients" is believed but reported.
+//! (a client's one skips it; `$HOME`, `%USERPROFILE%`, `/mnt/c` paths and a relative `cd` are resolved first), and one
+//! launched outside every repository needs a personal one among them. A repository with no remote is unknown and skipped.
+//! The check runs on a blocking thread under a timeout, and a timeout is a skip. Each skip is counted in the state file
+//! (`client_skips`), and so is each look let through on a readable but empty list (`empty_list_looks`): "no clients" is
+//! believed but reported, as a warning in the log with the running total.
 //!
 //! Skipped chats: Jarvis and its workers, subs (their rows go in through `feed`), a chat moving under a main chat,
 //! external chats, a chat that lives on or is mirrored from another machine, ended or closing chats, anything with a
@@ -60,12 +63,16 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Joe's switch in Settings, in `Settings.extra` (the frontend writes the same key). Off when absent.
 pub const SETTING_KEY: &str = "brainReview";
 /// The optional cap override in `Settings.extra`.
 pub const CAP_KEY: &str = "brainReviewDailyCap";
 pub const DEFAULT_DAILY_CAP: u32 = 8;
+
+/// The client check looks at up to 50 checkouts with a few git calls each; a git that has not answered by now is hung.
+const CLIENT_CHECK_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A chat must have been silent this long (its transcript's last write) before it is reviewed.
 const QUIET_SECS: i64 = 10 * 60;
@@ -549,6 +556,8 @@ pub(crate) struct Deps {
     pub client_list: Box<dyn Fn() -> review_clients::ClientList + Send + Sync>,
     /// What a folder is (a repository with its remote URLs, or none); None when that could not be told (the chat is skipped).
     pub remotes: Box<dyn Fn(&Path) -> Option<review_clients::Folder> + Send + Sync>,
+    /// How long the client check (git calls and a transcript read) may take before the chat is treated as a client's.
+    pub client_check_timeout: Duration,
 }
 
 impl Deps {
@@ -565,6 +574,7 @@ impl Deps {
             vault: Box::new(crate::people::vault_dir),
             client_list: Box::new(review_clients::real_list),
             remotes: Box::new(review_clients::locate),
+            client_check_timeout: CLIENT_CHECK_TIMEOUT,
         })
     }
 }
@@ -667,7 +677,7 @@ async fn file_personal(deps: &Deps, chat: &str, cwd: &Path, vault: &Path, report
 }
 
 /// Reviews `chat` once: the whole path from the stretch to the cursor. Never panics on a bad transcript.
-pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &Instance, deps: &Deps, cap: u32) -> Outcome {
+pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &Instance, deps: &Arc<Deps>, cap: u32) -> Outcome {
     let id = chat.session_id.clone();
     let clock = (deps.clock)();
     let (now, today) = (clock.ts, clock.day().to_string());
@@ -677,10 +687,9 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
     if !list.broken && list.slugs.is_empty() {
         // A readable list with no client in it is believed (the person may truly have none), but it is the one answer a
         // wrong file can fake, so every look it governed is counted in the status next to the skips.
-        let _ = edit(root, &today, cap, |s| s.empty_list_looks += 1);
-        log::warn!("brain review: {id} reviewed on an empty client list; nothing was checked");
+        note_empty_list(root, &today, cap, &id);
     }
-    if let Some(why) = client_skip(deps, &list, chat) {
+    if let Some(why) = client_skip(deps, &list, chat).await {
         let _ = edit(root, &today, cap, |s| {
             s.client_skips += 1;
             s.chats.entry(id.clone()).or_default().at = now;
@@ -782,15 +791,39 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
 }
 
 /// Why `chat` may not be reviewed because of where it lives, None when it may.
-fn client_skip(deps: &Deps, list: &review_clients::ClientList, chat: &Instance) -> Option<&'static str> {
-    review_clients::skip_reason(
-        list,
-        || (deps.remotes)(&chat.cwd),
-        || {
-            let jsonl = read_transcript(&(deps.transcript)(chat)?)?;
-            Some(review_clients::touched_roots(&jsonl)?.iter().map(|root| (deps.remotes)(root)).collect())
-        },
-    )
+///
+/// The git calls and the transcript read run on a blocking thread under [`Deps::client_check_timeout`]: they must not
+/// stall the runtime, and a git that hangs is "could not be told", which is a client's (fail closed), never a pass.
+async fn client_skip(deps: &Arc<Deps>, list: &review_clients::ClientList, chat: &Instance) -> Option<&'static str> {
+    let (own_deps, list, chat) = (deps.clone(), list.clone(), chat.clone());
+    let work = tokio::task::spawn_blocking(move || {
+        review_clients::skip_reason(
+            &list,
+            || (own_deps.remotes)(&chat.cwd),
+            || {
+                let jsonl = read_transcript(&(own_deps.transcript)(&chat)?)?;
+                Some(review_clients::touched_roots(&jsonl, &chat.cwd)?.iter().map(|root| (own_deps.remotes)(root)).collect())
+            },
+        )
+    });
+    match tokio::time::timeout(deps.client_check_timeout, work).await {
+        Ok(Ok(why)) => why,
+        Ok(Err(_)) => Some("the client check did not finish"),
+        Err(_) => Some("the client check timed out"),
+    }
+}
+
+/// Counts one look let through on a readable, empty client list and says so in the log with the running total, so a
+/// wrong file that named no client does not pass unnoticed. The message, for the test.
+fn note_empty_list(root: &Path, today: &str, cap: u32, id: &str) -> String {
+    let total = edit(root, today, cap, |s| {
+        s.empty_list_looks += 1;
+        s.empty_list_looks
+    })
+    .map_or_else(|| "an unknown number of".to_string(), |(n, _)| n.to_string());
+    let msg = format!("brain review: {id} reviewed on an empty client list; nothing was checked ({total} such looks so far)");
+    log::warn!("{msg}");
+    msg
 }
 
 /// The cursor of `chat` moves to `tail`; its failure record is cleared. `reviewed` is a real, successful model call: only

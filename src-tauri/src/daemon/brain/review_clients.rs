@@ -7,7 +7,8 @@
 //! pushed, so client work must never reach it; a chat that cannot be told apart is therefore skipped, never reviewed:
 //! a missing or unreadable list skips every chat, and so does a git that cannot run. A worktree whose main checkout has
 //! moved is read from its own `.git` file or skipped, and a chat launched outside every repository is judged by the
-//! checkouts its transcript shows it worked in (see [`skip_reason`]).
+//! checkouts its transcript shows it worked in (see [`skip_reason`]). A repository with no remote is unknown, not
+//! personal: it may be a client's clone whose remote was removed, so it is skipped.
 
 use crate::daemon::subchats::remote::project_match::normalize_origin;
 use std::path::{Path, PathBuf};
@@ -189,54 +190,171 @@ const MAX_ROOTS: usize = 50;
 /// A single text longer than this (a pasted file) is not searched for paths.
 const MAX_TEXT: usize = 1 << 20;
 
-/// `word` as an absolute path, or None: a `~/` path, a Git Bash `/c/...` path (Windows) and a plain absolute one.
-fn as_path(word: &str) -> Option<PathBuf> {
+/// The part after a leading home reference (`~`, `$HOME`, `${HOME}`, `$USERPROFILE`, `%USERPROFILE%`, `$env:USERPROFILE`,
+/// in any case), or None when `word` does not start with one. A bare reference gives "".
+fn home_rest(word: &str) -> Option<&str> {
+    for prefix in ["~", "$HOME", "${HOME}", "$USERPROFILE", "${USERPROFILE}", "%USERPROFILE%", "%HOME%", "$env:USERPROFILE", "$env:HOME"] {
+        let Some(head) = word.get(..prefix.len()) else { continue };
+        if !head.eq_ignore_ascii_case(prefix) {
+            continue;
+        }
+        let rest = &word[prefix.len()..];
+        if rest.is_empty() {
+            return Some("");
+        }
+        if rest.starts_with(['/', '\\']) {
+            return Some(rest.trim_start_matches(['/', '\\']));
+        }
+    }
+    None
+}
+
+/// A POSIX-style drive path (`/c/x` from Git Bash, `/mnt/c/x` from WSL) as the Windows path it names.
+fn posix_drive(word: &str) -> Option<PathBuf> {
+    let rest = word.strip_prefix("/mnt").filter(|r| r.starts_with('/')).unwrap_or(word);
+    let b = rest.as_bytes();
+    (b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b'/').then(|| PathBuf::from(format!("{}:/{}", b[1] as char, &rest[3..])))
+}
+
+/// `word` as an absolute path, or None: a home reference (see [`home_rest`], read against `home`), a drive path from a
+/// POSIX shell on Windows ([`posix_drive`]) and a plain absolute one.
+fn as_path(word: &str, home: Option<&Path>) -> Option<PathBuf> {
     let word = word.trim().trim_end_matches(|c: char| ".,:;)]}".contains(c));
     if word.is_empty() || word.len() > 1024 {
         return None;
     }
-    if let Some(rest) = word.strip_prefix("~/") {
-        return dirs::home_dir().map(|h| h.join(rest));
+    if let Some(rest) = home_rest(word) {
+        return home.map(|h| if rest.is_empty() { h.to_path_buf() } else { h.join(rest) });
     }
     if cfg!(windows) {
-        let b = word.as_bytes();
-        if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b'/' {
-            return Some(PathBuf::from(format!("{}:/{}", b[1] as char, &word[3..])));
+        if let Some(p) = posix_drive(word) {
+            return Some(p);
         }
     }
     let path = Path::new(word);
     path.is_absolute().then(|| path.to_path_buf())
 }
 
-/// Every path-looking piece of `text`: the whole text, each word, and each quoted stretch (a path with spaces in it).
-fn paths_in(text: &str, out: &mut std::collections::HashSet<PathBuf>) {
+/// `path` with its `.` and `..` folded away by name alone (the folder may not exist, and a link would not be followed).
+fn lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// One argument of a shell command starting at `rest`: a quoted stretch or a run up to a space or a command separator.
+fn shell_arg(rest: &str) -> Option<(&str, &str)> {
+    let rest = rest.trim_start();
+    let first = rest.chars().next()?;
+    if first == '"' || first == '\'' {
+        let inner = &rest[1..];
+        let end = inner.find(first).unwrap_or(inner.len());
+        return Some((&inner[..end], inner.get(end + 1..).unwrap_or("")));
+    }
+    let end = rest.find(|c: char| c.is_whitespace() || ";&|)<>`".contains(c)).unwrap_or(rest.len());
+    Some((&rest[..end], &rest[end..]))
+}
+
+/// The folders a shell text changes into with `cd` (also `pushd`, `chdir`, `Set-Location`), in order, starting from
+/// `base`: a relative one is resolved against where the one before it left off, so `cd ../client` in a chat whose record
+/// says it was in `/work/me` names `/work/client`. A target built from a variable cannot be resolved and is left out.
+fn cd_targets(text: &str, base: &Path, home: Option<&Path>, out: &mut std::collections::HashSet<PathBuf>) {
+    let lower = text.to_ascii_lowercase();
+    let mut at: Vec<(usize, usize)> = Vec::new();
+    for word in ["cd ", "pushd ", "chdir ", "set-location "] {
+        at.extend(lower.match_indices(word).map(|(i, _)| (i, word.len())));
+    }
+    at.sort_unstable();
+    let mut cur = base.to_path_buf();
+    for (i, len) in at {
+        // A word of its own (not the end of `abcd `).
+        if text[..i].chars().next_back().is_some_and(|c| !(c.is_whitespace() || ";&|(\"'`".contains(c))) {
+            continue;
+        }
+        let mut rest = &text[i + len..];
+        let mut target = None;
+        while let Some((arg, after)) = shell_arg(rest) {
+            rest = after;
+            // cmd's `/d` and the option words of the other shells are not the folder.
+            if ["/d", "-p", "-l", "-path", "-literalpath"].contains(&arg.to_ascii_lowercase().as_str()) {
+                continue;
+            }
+            target = Some(arg);
+            break;
+        }
+        let Some(target) = target.filter(|t| !t.is_empty() && !t.starts_with('-') && (home_rest(t).is_some() || !t.contains(['$', '%']))) else { continue };
+        let next = match as_path(target, home) {
+            Some(abs) => abs,
+            // A home reference with no home known, or a rooted path with no drive: nothing to resolve it against.
+            None if home_rest(target).is_some() || Path::new(target).has_root() => continue,
+            None => {
+                // `cur` is only a guess (a subshell or an `||` branch leaves it behind, and a `cd` before it that could not
+                // be resolved never moved it), so the target is also read from where the record started.
+                out.insert(lexical(&base.join(target)));
+                lexical(&cur.join(target))
+            }
+        };
+        out.insert(next.clone());
+        cur = next;
+    }
+}
+
+/// Every path-looking piece of `text`: the whole text, each word, each quoted stretch (a path with spaces in it), and
+/// each folder a `cd` in it leads to, a relative one read from `base`.
+fn paths_in(text: &str, base: &Path, home: Option<&Path>, out: &mut std::collections::HashSet<PathBuf>) {
     if text.len() > MAX_TEXT {
         return;
     }
-    out.extend(as_path(text));
-    out.extend(text.split(|c: char| c.is_whitespace() || "\"'`;|&()<>=,".contains(c)).filter_map(as_path));
-    out.extend(text.split(['"', '\'', '`']).filter(|s| s.contains(char::is_whitespace)).filter_map(as_path));
+    out.extend(as_path(text, home));
+    out.extend(text.split(|c: char| c.is_whitespace() || "\"'`;|&()<>=,".contains(c)).filter_map(|w| as_path(w, home)));
+    out.extend(text.split(['"', '\'', '`']).filter(|s| s.contains(char::is_whitespace)).filter_map(|w| as_path(w, home)));
+    // A word that climbs out of a folder (`git -C ../client log`, `ls ..\client`) is read from where the record started.
+    out.extend(
+        text.split(|c: char| c.is_whitespace() || "\"'`;|&()<>=,".contains(c))
+            .filter(|w| w.starts_with("../") || w.starts_with("..\\"))
+            .map(|w| lexical(&base.join(w.trim_end_matches(|c: char| ".,:;)]}".contains(c))))),
+    );
+    cd_targets(text, base, home, out);
 }
 
 /// The checkouts a chat worked in, from its transcript: every path found in any text of it (its `cwd`s, tool inputs,
 /// shell commands and tool results alike, so a key a tool names differently is still seen), reduced to the nearest
 /// existing folder and then to the folder holding its `.git`. A path with no checkout above it names none. A path
-/// relative to a folder is not resolved. `None` when there are more than [`MAX_ROOTS`].
-pub(crate) fn touched_roots(jsonl: &str) -> Option<Vec<PathBuf>> {
-    fn collect(v: &serde_json::Value, out: &mut std::collections::HashSet<PathBuf>) {
+/// relative to a folder is not resolved, except a `cd` in a shell text, which is read from the `cwd` of its own record
+/// and else from `fallback` (the folder the chat was launched in). `None` when there are more than [`MAX_ROOTS`].
+pub(crate) fn touched_roots(jsonl: &str, fallback: &Path) -> Option<Vec<PathBuf>> {
+    touched_roots_in(jsonl, fallback, dirs::home_dir().as_deref())
+}
+
+/// [`touched_roots`] with the home folder given (a test's own).
+pub(crate) fn touched_roots_in(jsonl: &str, fallback: &Path, home: Option<&Path>) -> Option<Vec<PathBuf>> {
+    fn collect(v: &serde_json::Value, base: &Path, home: Option<&Path>, out: &mut std::collections::HashSet<PathBuf>) {
         match v {
-            serde_json::Value::String(s) => paths_in(s, out),
-            serde_json::Value::Object(map) => map.values().for_each(|x| collect(x, out)),
-            serde_json::Value::Array(items) => items.iter().for_each(|x| collect(x, out)),
+            serde_json::Value::String(s) => paths_in(s, base, home, out),
+            serde_json::Value::Object(map) => map.values().for_each(|x| collect(x, base, home, out)),
+            serde_json::Value::Array(items) => items.iter().for_each(|x| collect(x, base, home, out)),
             _ => {}
         }
     }
     let mut candidates = std::collections::HashSet::new();
     for line in jsonl.lines() {
         match serde_json::from_str::<serde_json::Value>(line) {
-            Ok(v) => collect(&v, &mut candidates),
+            Ok(v) => {
+                // The folder the record says the chat was in; one that is not an absolute path says nothing.
+                let base = v.get("cwd").and_then(serde_json::Value::as_str).and_then(|c| as_path(c, home)).unwrap_or_else(|| fallback.to_path_buf());
+                collect(&v, &base, home, &mut candidates)
+            }
             // A line that does not parse (cut off, nested too deep) is searched as raw text, never ignored.
-            Err(_) => paths_in(line, &mut candidates),
+            Err(_) => paths_in(line, fallback, home, &mut candidates),
         }
     }
     let mut roots = std::collections::BTreeSet::new();
@@ -269,6 +387,9 @@ pub(crate) fn skip_reason(
     let launched_outside = match own() {
         None => return Some("git could not be run to find its repository"),
         Some(Folder::Repo(r)) if on_list(&list.slugs, &r) => return Some("a client's repository"),
+        // A repository with no remote at all cannot be told from a client's clone whose remote was removed: unknown, so
+        // skipped, never reviewed.
+        Some(Folder::Repo(r)) if r.is_empty() => return Some("its repository has no remote to tell it from a client's"),
         Some(Folder::Repo(_)) => false,
         Some(Folder::NoRepo) => true,
     };
@@ -278,8 +399,8 @@ pub(crate) fn skip_reason(
         match folder {
             None => return Some("git could not be run to find a repository it worked in"),
             Some(Folder::Repo(r)) if on_list(&list.slugs, &r) => return Some("it worked in a client's repository"),
-            // A repository with no remote at all cannot be told from a client's clone whose remote was removed.
-            Some(Folder::Repo(r)) => personal |= !r.is_empty(),
+            Some(Folder::Repo(r)) if r.is_empty() => return Some("it worked in a repository with no remote"),
+            Some(Folder::Repo(_)) => personal = true,
             Some(Folder::NoRepo) => {}
         }
     }
