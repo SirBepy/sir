@@ -24,11 +24,11 @@
 //! is scanned from the start.
 
 use crate::chat::history_page::{truncate_tool_result, IMAGE_INLINE_MAX_B64};
-use crate::chat::parser::parse_line;
+use crate::chat_core::log::{ChatLog, Partial};
 use crate::types::chat::{ChatEvent, ContentBlock};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -142,36 +142,23 @@ fn advance(path: &Path, scan: &mut Scan) -> Result<(), String> {
     if len == scan.scanned {
         return Ok(());
     }
-    f.seek(SeekFrom::Start(scan.scanned)).map_err(|e| e.to_string())?;
-    let mut reader = BufReader::new(f);
-    let mut offset = scan.scanned;
-    let mut bytes = Vec::new();
-    loop {
-        bytes.clear();
-        let n = reader.read_until(b'\n', &mut bytes).map_err(|e| e.to_string())?;
-        if n == 0 || bytes.last() != Some(&b'\n') {
-            break;
+    drop(f);
+    let mut lines = ChatLog::at(path).lines_from(scan.scanned, Partial::Skip)?;
+    for line in lines.by_ref() {
+        let line = line.map_err(|e| e.to_string())?;
+        let offset = line.offset;
+        let kept: Vec<ChatEvent> = line.chat_events().into_iter().filter_map(|ev| keep(ev, offset, &mut scan.kept_ids)).collect();
+        // Every tool result's line also parses to a user message with no
+        // blocks, which the renderer ignores. Only one that sits beside a
+        // kept result stays, so the replay sees that line as it was.
+        if kept.iter().any(|e| !is_blank_user(e)) {
+            scan.events.extend(kept.into_iter().map(|e| (offset, e)));
         }
-        // A line that is not UTF-8 parses to nothing, as in `read_page`, and
-        // never stops the scan of the lines after it.
-        let line = std::str::from_utf8(&bytes).unwrap_or("");
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if !trimmed.trim().is_empty() {
-            let kept: Vec<ChatEvent> = parse_line(trimmed)
-                .into_iter()
-                .filter_map(|ev| keep(ev, offset, &mut scan.kept_ids))
-                .collect();
-            // Every tool result's line also parses to a user message with no
-            // blocks, which the renderer ignores. Only one that sits beside a
-            // kept result stays, so the replay sees that line as it was.
-            if kept.iter().any(|e| !is_blank_user(e)) {
-                scan.events.extend(kept.into_iter().map(|e| (offset, e)));
-            }
-        }
-        offset += n as u64;
     }
-    scan.scanned = offset;
-    scan.edges = edges(reader.get_mut(), offset);
+    scan.scanned = lines.consumed();
+    // The line reader holds the file it read; the edges are read from a handle of their own.
+    let mut f = File::open(path).map_err(|e| format!("open {}: {}", path.display(), e))?;
+    scan.edges = edges(&mut f, scan.scanned);
     Ok(())
 }
 

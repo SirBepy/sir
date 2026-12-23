@@ -1,10 +1,10 @@
 //! JSONL replay: read a claude session transcript file, emit ChatEvents.
 //! Used by both the History view (read-only) and the Sessions view's reopen
-//! path (replay before live attach). Pagination lives in `history_page`.
+//! path (replay before live attach). Every read goes through `chat_core::log::ChatLog`; pagination
+//! lives in `history_page`.
 
+use crate::chat_core::log::{ChatLog, Partial};
 use crate::types::chat::ChatEvent;
-use std::fs::File;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::Path;
 use ts_rs::TS;
 
@@ -135,48 +135,23 @@ where
 /// unparseable JSON fragment as a dropped line instead of waiting for the
 /// rest of it.
 pub fn tail_new_events(path: &Path, offset: u64) -> (Vec<ChatEvent>, u64) {
-    let mut f = match File::open(path) {
-        Ok(f) => f,
-        Err(_) => return (Vec::new(), offset),
-    };
-    if f.seek(SeekFrom::Start(offset)).is_err() {
+    let Ok(mut lines) = ChatLog::at(path).lines_from(offset, Partial::Skip) else {
         return (Vec::new(), offset);
-    }
-    let mut reader = BufReader::new(f);
+    };
     let mut events = Vec::new();
-    let mut new_offset = offset;
-    loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) => break,
-            Ok(n) => {
-                if line.ends_with('\n') {
-                    new_offset += n as u64;
-                    let trimmed = line.trim_end_matches(|c| c == '\r' || c == '\n');
-                    if !trimmed.trim().is_empty() {
-                        events.extend(crate::chat::parser::parse_line(trimmed));
-                    }
-                } else {
-                    // Partial line - wait for the next poll/notification.
-                    break;
-                }
-            }
+    for line in lines.by_ref() {
+        match line {
+            Ok(line) => events.extend(line.chat_events()),
             Err(_) => break,
         }
     }
-    (events, new_offset)
+    (events, lines.consumed())
 }
 
 pub fn replay(path: &Path) -> Result<Vec<ChatEvent>, String> {
-    let f = File::open(path).map_err(|e| format!("open {}: {}", path.display(), e))?;
-    let reader = BufReader::new(f);
     let mut events = Vec::new();
-    for line in reader.lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        events.extend(crate::chat::parser::parse_line(&line));
+    for line in ChatLog::at(path).lines_from(0, Partial::Take)? {
+        events.extend(line.map_err(|e| e.to_string())?.chat_events());
     }
     Ok(events)
 }
@@ -198,18 +173,12 @@ pub struct TranscriptStats {
 /// never drift from what the transcript renders as, but a 30MB transcript costs
 /// one streaming pass instead of a multi-megabyte JSON payload over IPC.
 pub fn stats(path: &Path) -> Result<TranscriptStats, String> {
-    let f = File::open(path).map_err(|e| format!("open {}: {}", path.display(), e))?;
-    let reader = BufReader::new(f);
     let mut messages: u32 = 0;
     let mut turn_model: Option<String> = None;
     let mut start_model: Option<String> = None;
 
-    for line in reader.lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        for ev in crate::chat::parser::parse_line(&line) {
+    for line in ChatLog::at(path).lines_from(0, Partial::Take)? {
+        for ev in line.map_err(|e| e.to_string())?.chat_events() {
             match ev {
                 ChatEvent::UserMessage { .. } => messages += 1,
                 ChatEvent::TurnUsage { model: Some(m), .. } if !m.is_empty() => {
@@ -233,6 +202,7 @@ pub fn stats(path: &Path) -> Result<TranscriptStats, String> {
 mod tests {
     use super::*;
     use crate::types::chat::ContentBlock;
+    use std::fs::File;
     use std::io::Write;
 
     #[test]

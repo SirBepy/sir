@@ -11,6 +11,7 @@ pub mod event;
 pub mod exit;
 pub mod ext;
 pub mod journal_fmt;
+pub mod log;
 pub mod project;
 pub mod turn_end;
 

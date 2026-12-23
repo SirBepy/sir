@@ -1,6 +1,6 @@
 # Chat core (CCP)
 
-Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `ClaudeDecoder` or the golden pin. The app's own chat language: ACP `session/update` kinds plus `_conductor/*` extension kinds, one flat serde enum, `CcpEvent` (`src-tauri/src/chat_core/event.rs`). Plan: `docs/design/acp-core/plan.md`. K1 added the types, the Claude decoder and the golden pin; K2 moved the stdout pump onto them (see "The pump reads CCP" below). `ParserContext` is still what the history readers use; the pump no longer calls it.
+Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `ClaudeDecoder` or the golden pin. The app's own chat language: ACP `session/update` kinds plus `_conductor/*` extension kinds, one flat serde enum, `CcpEvent` (`src-tauri/src/chat_core/event.rs`). Plan: `docs/design/acp-core/plan.md`. K1 added the types, the Claude decoder and the golden pin; K2 moved the stdout pump onto them (see "The pump reads CCP" below). K5 moved the history readers onto `ChatLog` (below). Neither the pump nor a history reader calls `ParserContext` or `parse_line` any more; they stay as the oracles the golden pin compares with.
 
 ## Layout
 
@@ -10,6 +10,7 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/ext.rs` | `TurnEnd`, `StopReason`, `ErrorKind`, `ReviewRun` (provisional until K6b), `PromptBlock`, `SubRole`, `SessionMeta` |
 | `chat_core/project.rs` | `project(&CcpEvent) -> Vec<ChatEvent>`: pure, per event, no state |
 | `chat_core/journal_fmt.rs` | the journal envelope and path |
+| `chat_core/log.rs` | `ChatLog`: the one transcript reader, `LogLine` per source line (K5); tests in `log_tests.rs` |
 | `chat_core/turn_end.rs` | `after_turn` and the `TurnEffects` trait (K3a); tests in `turn_end_tests.rs` |
 | `chat_core/exit.rs` | `after_exit` and the `ExitEffects` trait (K3b); tests in `exit_tests.rs` |
 | `chat_core/drivers/mod.rs` | the `Driver` trait (write half), `DriverEvents` (read half), `Prompt` and `Incoming` (K4, K4b) |
@@ -117,6 +118,21 @@ The order is the contract:
 - Line shapes are `user_line`, `bare_line`, `interrupt_line` (serde_json key order, alphabetical).
 
 **Pins:** `daemon/lifecycle/stdin_byte_tests.rs` (Windows) drives the real senders into a probe child that copies its stdin to a file and compares the five lines byte for byte (written green on the code before the move); `chat_core/drivers/claude/driver_tests.rs` pins the builders, the order of writes, stamp rollback on a dead pipe for both prompt and bare, the stamp waiting for the lock, and the interrupt flag withdrawn on a failed write. A tokio `ChildStdin` is closed only by dropping it, so a test that needs EOF drops the session.
+
+## `ChatLog`: one reader of a chat's history (K5)
+
+`chat_core/log.rs` holds `ChatLog`, the only code that reads a Claude transcript line by line. `ChatLog::open(&Instance)` finds the file (the row's `transcript_path` when it is on disk, else `locate_transcript` under the row's cwd, else a scan); `ChatLog::at(path)` is for a caller that already has the path (every history caller today: `with_transcript`, the IPC and RPC layers pass a session id and cwd, not an `Instance`). It yields `LogLine { offset, raw, events }`: the byte offset the line starts at, the line without its terminator, and the `CcpEvent`s `ClaudeDecoder` (History mode) reads from it.
+
+- `lines_from(offset, Partial)` is forward, with `consumed()` for the resume offset; `Partial::Skip` leaves a last line with no `\n` (a live tail, the digest scan), `Partial::Take` reads it (`replay`, `stats`).
+- `lines_before(upper)` is backward, newest first, a refill that doubles with the partial line (a multi-MB screenshot line stays O(len)).
+- `line_at(offset)` is one line (`read_single_event`, the lazy tool-result load).
+- `decode_line(raw)` is the per-line decode for a reader that frames lines itself (`daemon::jsonl_tail`).
+
+Callers project first (`LogLine::chat_events`, which is `project_all`) and cut afterwards: `read_page_capped` runs `truncate_tool_result_at` on the projected `ChatEvent`s, the digest runs its keep filter. A blank line yields nothing; a line that is not UTF-8 or not JSON yields a line with no events, or nothing for non-UTF-8. `replay`, `stats` and `tail_new_events` used to fail or stop at a non-UTF-8 line; they now skip it like the page and digest readers always did.
+
+The offsets are the history cursor: `HistoryPage.oldest_seq`, a tool result's `full_seq` and the digest's `scanned` are all a line's start offset. Still raw, outside `ChatLog` (K6a/K6b move them): `context_status`, `hooks_server::context_cap`, `subchats/facts/scan.rs`, `project_dashboard/history_scan.rs`, and the CLI-owned `tokens/` scan.
+
+**Pins:** `chat/history_golden_tests.rs` against `tests/fixtures/chat_core/history-page.golden.json`: pages (limits 1, 2 and 3, a capped preview, the whole file), every tagged tool result loaded again by `read_single_event`, `tail_new_events` from the start, mid-line and the second line, `replay` and `stats`, over a transcript with multi-event lines, a big text and a big image result, a wide-script result, blank and non-JSON lines, a CRLF line, the scrubbed transcript and a last line with no newline. The golden was captured from the `parse_line` readers before K5; strings over 200 chars are stored as a length and an FNV hash. `chat_core/log_tests.rs` pins the offsets, order, partial line, chunk boundaries and `open`.
 
 ## The pump reads CCP (K2)
 

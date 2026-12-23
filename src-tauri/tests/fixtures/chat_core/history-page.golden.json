@@ -1,0 +1,4861 @@
+{
+  "details": [
+    {
+      "full_seq": null,
+      "is_error": false,
+      "output": {
+        "text": "<6000 chars, fnv 5b8fe861c5841ae5>",
+        "type": "text"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 3,
+      "tool_use_id": "t_big",
+      "type": "tool_result"
+    },
+    {
+      "full_seq": null,
+      "is_error": false,
+      "output": {
+        "data": "<40960 chars, fnv db8867958a034325>",
+        "mime": "image/png",
+        "type": "image"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 5,
+      "tool_use_id": "t_img",
+      "type": "tool_result"
+    }
+  ],
+  "page_capped": [
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "content": [
+            {
+              "text": "second",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484809000,
+          "type": "assistant_message"
+        },
+        {
+          "content": [
+            {
+              "text": "empty stop reason",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484809000,
+          "type": "assistant_message"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 2,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "toolu_2",
+          "input": {
+            "content": "hi",
+            "file_path": "/b.rs"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484810000,
+          "tool_name": "Write",
+          "type": "tool_use"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": true,
+          "input_tokens": 3,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": null,
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "toolu_sub",
+          "input": {
+            "description": "d"
+          },
+          "parent_tool_use_id": "toolu_parent",
+          "timestamp": 1794484812000,
+          "tool_name": "Task",
+          "type": "tool_use"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": "m",
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "zero usage",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484813000,
+          "type": "assistant_message"
+        },
+        {
+          "full_seq": 60537,
+          "is_error": true,
+          "output": {
+            "text": "The user answered the question(s):\nQ: Tabs or spac…",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": true,
+          "timestamp": 1794484814000,
+          "tool_use_id": "tu_1",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484814000,
+          "type": "user_message"
+        },
+        {
+          "full_seq": null,
+          "is_error": false,
+          "output": {
+            "data": "iVBORw0KGgo=",
+            "mime": "image/png",
+            "type": "image"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 1794484815000,
+          "tool_use_id": "toolu_img",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484815000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "Now reply with only the word BETA and nothing else.",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1790681882201,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "first",
+              "type": "text"
+            },
+            {
+              "text": "second",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1,
+          "type": "user_message"
+        },
+        {
+          "cwd": "C:\\proj",
+          "model": "m",
+          "session_id": "SESSION-ID",
+          "timestamp": 1794484816000,
+          "type": "session_started"
+        },
+        {
+          "duration_ms": 21335,
+          "post_tokens": 9860,
+          "pre_tokens": 85837,
+          "timestamp": 1794484817000,
+          "trigger": "manual",
+          "type": "compacted"
+        },
+        {
+          "body": "{\"rateLimitType\":\"five_hour\",\"resetsAt\":1781274600,\"status\":\"rejected\"}",
+          "kind": "rate_limit",
+          "type": "notification"
+        },
+        {
+          "id": "toolu_bare",
+          "input": {
+            "file_path": "/x"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484819000,
+          "tool_name": "Read",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": null,
+          "is_error": false,
+          "output": {
+            "text": "x",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 1794484820000,
+          "tool_use_id": "toolu_bare",
+          "type": "tool_result"
+        },
+        {
+          "content": [
+            {
+              "text": "partial tail",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 9,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 63475,
+      "oldest_seq": 59373
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": "question",
+          "cache_creation_input_tokens": 40,
+          "cache_read_input_tokens": 8000,
+          "duration_ms": 0,
+          "has_thinking": true,
+          "input_tokens": 1,
+          "model": "claude-opus-4-7",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "tu_1",
+          "input": {
+            "pattern": "x"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484806000,
+          "tool_name": "Grep",
+          "type": "tool_use"
+        },
+        {
+          "content": [
+            {
+              "text": "Found it.\n<cc-status:question>",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484806000,
+          "type": "assistant_message"
+        },
+        {
+          "content": [
+            {
+              "text": "Checking the config now.",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484806000,
+          "type": "assistant_message"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 1,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "Here:",
+              "type": "text"
+            },
+            {
+              "data": "iVBOR",
+              "mime": "image/png",
+              "type": "image"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484807000,
+          "type": "assistant_message"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": null,
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "partial",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484808000,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 59204,
+      "oldest_seq": 58398
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "first",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1,
+          "type": "user_message"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 6,
+          "cache_read_input_tokens": 5,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 3,
+          "model": "claude-opus-4-7",
+          "output_tokens": 4,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "t_small",
+          "input": {
+            "file_path": "a"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 2,
+          "tool_name": "Read",
+          "type": "tool_use"
+        },
+        {
+          "id": "t_big",
+          "input": {
+            "command": "ls"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 2,
+          "tool_name": "Bash",
+          "type": "tool_use"
+        },
+        {
+          "content": [
+            {
+              "text": "checking",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 2,
+          "type": "assistant_message"
+        },
+        {
+          "full_seq": null,
+          "is_error": true,
+          "output": {
+            "text": "ok",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 3,
+          "tool_use_id": "t_small",
+          "type": "tool_result"
+        },
+        {
+          "full_seq": 464,
+          "is_error": false,
+          "output": {
+            "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": true,
+          "timestamp": 3,
+          "tool_use_id": "t_big",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 3,
+          "type": "user_message"
+        },
+        {
+          "id": "t_img",
+          "input": {},
+          "parent_tool_use_id": null,
+          "timestamp": 4,
+          "tool_name": "mcp__x__screenshot",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": 6847,
+          "is_error": false,
+          "output": {
+            "data": "",
+            "mime": "image/png",
+            "type": "image"
+          },
+          "output_bytes": 30720,
+          "output_truncated": true,
+          "timestamp": 5,
+          "tool_use_id": "t_img",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 5,
+          "type": "user_message"
+        },
+        {
+          "content": [
+            {
+              "text": "crlf reply",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 6,
+          "type": "assistant_message"
+        },
+        {
+          "id": "t_wide",
+          "input": {},
+          "parent_tool_use_id": null,
+          "timestamp": 7,
+          "tool_name": "Bash",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": 48238,
+          "is_error": false,
+          "output": {
+            "text": "漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢…",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": true,
+          "timestamp": 8,
+          "tool_use_id": "t_wide",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 8,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "hello",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484800000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "Check on the research agent and continue once it reports back.",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484801000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "[repo-channel] other: touching x.ts, anyone on this?",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484802000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": "sid-jarvis-1",
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "build the login page",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484803000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": "sid-jarvis-2",
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "wake text",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484804000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "see this",
+              "type": "text"
+            },
+            {
+              "data": "iVBOR",
+              "mime": "image/png",
+              "type": "image"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484805000,
+          "type": "user_message"
+        }
+      ],
+      "has_more": false,
+      "newest_seq": 58186,
+      "oldest_seq": 0
+    }
+  ],
+  "page_default": [
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": "m",
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "zero usage",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484813000,
+          "type": "assistant_message"
+        },
+        {
+          "full_seq": null,
+          "is_error": true,
+          "output": {
+            "text": "The user answered the question(s):\nQ: Tabs or spaces?\nA: Spaces",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 1794484814000,
+          "tool_use_id": "tu_1",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484814000,
+          "type": "user_message"
+        },
+        {
+          "full_seq": null,
+          "is_error": false,
+          "output": {
+            "data": "iVBORw0KGgo=",
+            "mime": "image/png",
+            "type": "image"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 1794484815000,
+          "tool_use_id": "toolu_img",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484815000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "Now reply with only the word BETA and nothing else.",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1790681882201,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "first",
+              "type": "text"
+            },
+            {
+              "text": "second",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1,
+          "type": "user_message"
+        },
+        {
+          "cwd": "C:\\proj",
+          "model": "m",
+          "session_id": "SESSION-ID",
+          "timestamp": 1794484816000,
+          "type": "session_started"
+        },
+        {
+          "duration_ms": 21335,
+          "post_tokens": 9860,
+          "pre_tokens": 85837,
+          "timestamp": 1794484817000,
+          "trigger": "manual",
+          "type": "compacted"
+        },
+        {
+          "body": "{\"rateLimitType\":\"five_hour\",\"resetsAt\":1781274600,\"status\":\"rejected\"}",
+          "kind": "rate_limit",
+          "type": "notification"
+        },
+        {
+          "id": "toolu_bare",
+          "input": {
+            "file_path": "/x"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484819000,
+          "tool_name": "Read",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": null,
+          "is_error": false,
+          "output": {
+            "text": "x",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 1794484820000,
+          "tool_use_id": "toolu_bare",
+          "type": "tool_result"
+        },
+        {
+          "content": [
+            {
+              "text": "partial tail",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 9,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 63475,
+      "oldest_seq": 60340
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "content": [
+            {
+              "text": "second",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484809000,
+          "type": "assistant_message"
+        },
+        {
+          "content": [
+            {
+              "text": "empty stop reason",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484809000,
+          "type": "assistant_message"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 2,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "toolu_2",
+          "input": {
+            "content": "hi",
+            "file_path": "/b.rs"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484810000,
+          "tool_name": "Write",
+          "type": "tool_use"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": true,
+          "input_tokens": 3,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": null,
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "toolu_sub",
+          "input": {
+            "description": "d"
+          },
+          "parent_tool_use_id": "toolu_parent",
+          "timestamp": 1794484812000,
+          "tool_name": "Task",
+          "type": "tool_use"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 60083,
+      "oldest_seq": 59373
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 1,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "Here:",
+              "type": "text"
+            },
+            {
+              "data": "iVBOR",
+              "mime": "image/png",
+              "type": "image"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484807000,
+          "type": "assistant_message"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": null,
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "partial",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484808000,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 59204,
+      "oldest_seq": 58919
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": "question",
+          "cache_creation_input_tokens": 40,
+          "cache_read_input_tokens": 8000,
+          "duration_ms": 0,
+          "has_thinking": true,
+          "input_tokens": 1,
+          "model": "claude-opus-4-7",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "tu_1",
+          "input": {
+            "pattern": "x"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484806000,
+          "tool_name": "Grep",
+          "type": "tool_use"
+        },
+        {
+          "content": [
+            {
+              "text": "Found it.\n<cc-status:question>",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484806000,
+          "type": "assistant_message"
+        },
+        {
+          "content": [
+            {
+              "text": "Checking the config now.",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484806000,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 58398,
+      "oldest_seq": 58398
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 6,
+          "cache_read_input_tokens": 5,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 3,
+          "model": "claude-opus-4-7",
+          "output_tokens": 4,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "t_small",
+          "input": {
+            "file_path": "a"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 2,
+          "tool_name": "Read",
+          "type": "tool_use"
+        },
+        {
+          "id": "t_big",
+          "input": {
+            "command": "ls"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 2,
+          "tool_name": "Bash",
+          "type": "tool_use"
+        },
+        {
+          "content": [
+            {
+              "text": "checking",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 2,
+          "type": "assistant_message"
+        },
+        {
+          "full_seq": null,
+          "is_error": true,
+          "output": {
+            "text": "ok",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 3,
+          "tool_use_id": "t_small",
+          "type": "tool_result"
+        },
+        {
+          "full_seq": 464,
+          "is_error": false,
+          "output": {
+            "text": "<4001 chars, fnv 4bdca36f75d8809b>",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": true,
+          "timestamp": 3,
+          "tool_use_id": "t_big",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 3,
+          "type": "user_message"
+        },
+        {
+          "id": "t_img",
+          "input": {},
+          "parent_tool_use_id": null,
+          "timestamp": 4,
+          "tool_name": "mcp__x__screenshot",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": 6847,
+          "is_error": false,
+          "output": {
+            "data": "",
+            "mime": "image/png",
+            "type": "image"
+          },
+          "output_bytes": 30720,
+          "output_truncated": true,
+          "timestamp": 5,
+          "tool_use_id": "t_img",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 5,
+          "type": "user_message"
+        },
+        {
+          "content": [
+            {
+              "text": "crlf reply",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 6,
+          "type": "assistant_message"
+        },
+        {
+          "id": "t_wide",
+          "input": {},
+          "parent_tool_use_id": null,
+          "timestamp": 7,
+          "tool_name": "Bash",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": null,
+          "is_error": false,
+          "output": {
+            "text": "<3000 chars, fnv d877289274659105>",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 8,
+          "tool_use_id": "t_wide",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 8,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "hello",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484800000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "Check on the research agent and continue once it reports back.",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484801000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "[repo-channel] other: touching x.ts, anyone on this?",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484802000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": "sid-jarvis-1",
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "build the login page",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484803000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": "sid-jarvis-2",
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "wake text",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484804000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "see this",
+              "type": "text"
+            },
+            {
+              "data": "iVBOR",
+              "mime": "image/png",
+              "type": "image"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484805000,
+          "type": "user_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 58186,
+      "oldest_seq": 74
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "first",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1,
+          "type": "user_message"
+        }
+      ],
+      "has_more": false,
+      "newest_seq": 0,
+      "oldest_seq": 0
+    }
+  ],
+  "page_one": [
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "content": [
+            {
+              "text": "partial tail",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 9,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 63475,
+      "oldest_seq": 63475
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": "m",
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "zero usage",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484813000,
+          "type": "assistant_message"
+        },
+        {
+          "full_seq": null,
+          "is_error": true,
+          "output": {
+            "text": "The user answered the question(s):\nQ: Tabs or spaces?\nA: Spaces",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 1794484814000,
+          "tool_use_id": "tu_1",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484814000,
+          "type": "user_message"
+        },
+        {
+          "full_seq": null,
+          "is_error": false,
+          "output": {
+            "data": "iVBORw0KGgo=",
+            "mime": "image/png",
+            "type": "image"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 1794484815000,
+          "tool_use_id": "toolu_img",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484815000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "Now reply with only the word BETA and nothing else.",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1790681882201,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "first",
+              "type": "text"
+            },
+            {
+              "text": "second",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1,
+          "type": "user_message"
+        },
+        {
+          "cwd": "C:\\proj",
+          "model": "m",
+          "session_id": "SESSION-ID",
+          "timestamp": 1794484816000,
+          "type": "session_started"
+        },
+        {
+          "duration_ms": 21335,
+          "post_tokens": 9860,
+          "pre_tokens": 85837,
+          "timestamp": 1794484817000,
+          "trigger": "manual",
+          "type": "compacted"
+        },
+        {
+          "body": "{\"rateLimitType\":\"five_hour\",\"resetsAt\":1781274600,\"status\":\"rejected\"}",
+          "kind": "rate_limit",
+          "type": "notification"
+        },
+        {
+          "id": "toolu_bare",
+          "input": {
+            "file_path": "/x"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484819000,
+          "tool_name": "Read",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": null,
+          "is_error": false,
+          "output": {
+            "text": "x",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 1794484820000,
+          "tool_use_id": "toolu_bare",
+          "type": "tool_result"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 63266,
+      "oldest_seq": 60340
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "content": [
+            {
+              "text": "second",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484809000,
+          "type": "assistant_message"
+        },
+        {
+          "content": [
+            {
+              "text": "empty stop reason",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484809000,
+          "type": "assistant_message"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 2,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "toolu_2",
+          "input": {
+            "content": "hi",
+            "file_path": "/b.rs"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484810000,
+          "tool_name": "Write",
+          "type": "tool_use"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": true,
+          "input_tokens": 3,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": null,
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "toolu_sub",
+          "input": {
+            "description": "d"
+          },
+          "parent_tool_use_id": "toolu_parent",
+          "timestamp": 1794484812000,
+          "tool_name": "Task",
+          "type": "tool_use"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 60083,
+      "oldest_seq": 59373
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 0,
+          "model": null,
+          "output_tokens": 0,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "partial",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 1794484808000,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 59204,
+      "oldest_seq": 59204
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 1,
+          "model": "m",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "content": [
+            {
+              "text": "Here:",
+              "type": "text"
+            },
+            {
+              "data": "iVBOR",
+              "mime": "image/png",
+              "type": "image"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484807000,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 58919,
+      "oldest_seq": 58919
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": "question",
+          "cache_creation_input_tokens": 40,
+          "cache_read_input_tokens": 8000,
+          "duration_ms": 0,
+          "has_thinking": true,
+          "input_tokens": 1,
+          "model": "claude-opus-4-7",
+          "output_tokens": 1,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "tu_1",
+          "input": {
+            "pattern": "x"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 1794484806000,
+          "tool_name": "Grep",
+          "type": "tool_use"
+        },
+        {
+          "content": [
+            {
+              "text": "Found it.\n<cc-status:question>",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484806000,
+          "type": "assistant_message"
+        },
+        {
+          "content": [
+            {
+              "text": "Checking the config now.",
+              "type": "text"
+            }
+          ],
+          "streaming": false,
+          "timestamp": 1794484806000,
+          "type": "assistant_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 58398,
+      "oldest_seq": 58398
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "content": [
+            {
+              "text": "crlf reply",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 6,
+          "type": "assistant_message"
+        },
+        {
+          "id": "t_wide",
+          "input": {},
+          "parent_tool_use_id": null,
+          "timestamp": 7,
+          "tool_name": "Bash",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": null,
+          "is_error": false,
+          "output": {
+            "text": "<3000 chars, fnv d877289274659105>",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 8,
+          "tool_use_id": "t_wide",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 8,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "hello",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484800000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "Check on the research agent and continue once it reports back.",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484801000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "[repo-channel] other: touching x.ts, anyone on this?",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484802000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": "sid-jarvis-1",
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "build the login page",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484803000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": "sid-jarvis-2",
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "wake text",
+              "type": "text"
+            }
+          ],
+          "is_meta": true,
+          "remote_echo": false,
+          "timestamp": 1794484804000,
+          "type": "user_message"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "see this",
+              "type": "text"
+            },
+            {
+              "data": "iVBOR",
+              "mime": "image/png",
+              "type": "image"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1794484805000,
+          "type": "user_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 58186,
+      "oldest_seq": 48011
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "autopilot_changed": null,
+          "awaiting": null,
+          "cache_creation_input_tokens": 6,
+          "cache_read_input_tokens": 5,
+          "duration_ms": 0,
+          "has_thinking": false,
+          "input_tokens": 3,
+          "model": "claude-opus-4-7",
+          "output_tokens": 4,
+          "total_cost_usd": 0.0,
+          "type": "turn_usage"
+        },
+        {
+          "id": "t_small",
+          "input": {
+            "file_path": "a"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 2,
+          "tool_name": "Read",
+          "type": "tool_use"
+        },
+        {
+          "id": "t_big",
+          "input": {
+            "command": "ls"
+          },
+          "parent_tool_use_id": null,
+          "timestamp": 2,
+          "tool_name": "Bash",
+          "type": "tool_use"
+        },
+        {
+          "content": [
+            {
+              "text": "checking",
+              "type": "text"
+            }
+          ],
+          "streaming": true,
+          "timestamp": 2,
+          "type": "assistant_message"
+        },
+        {
+          "full_seq": null,
+          "is_error": true,
+          "output": {
+            "text": "ok",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": false,
+          "timestamp": 3,
+          "tool_use_id": "t_small",
+          "type": "tool_result"
+        },
+        {
+          "full_seq": 464,
+          "is_error": false,
+          "output": {
+            "text": "<4001 chars, fnv 4bdca36f75d8809b>",
+            "type": "text"
+          },
+          "output_bytes": null,
+          "output_truncated": true,
+          "timestamp": 3,
+          "tool_use_id": "t_big",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 3,
+          "type": "user_message"
+        },
+        {
+          "id": "t_img",
+          "input": {},
+          "parent_tool_use_id": null,
+          "timestamp": 4,
+          "tool_name": "mcp__x__screenshot",
+          "type": "tool_use"
+        },
+        {
+          "full_seq": 6847,
+          "is_error": false,
+          "output": {
+            "data": "",
+            "mime": "image/png",
+            "type": "image"
+          },
+          "output_bytes": 30720,
+          "output_truncated": true,
+          "timestamp": 5,
+          "tool_use_id": "t_img",
+          "type": "tool_result"
+        },
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 5,
+          "type": "user_message"
+        }
+      ],
+      "has_more": true,
+      "newest_seq": 6847,
+      "oldest_seq": 74
+    },
+    {
+      "continues_from": null,
+      "events": [
+        {
+          "author_session_id": null,
+          "client_msg_id": null,
+          "content": [
+            {
+              "text": "first",
+              "type": "text"
+            }
+          ],
+          "is_meta": false,
+          "remote_echo": false,
+          "timestamp": 1,
+          "type": "user_message"
+        }
+      ],
+      "has_more": false,
+      "newest_seq": 0,
+      "oldest_seq": 0
+    }
+  ],
+  "page_whole": {
+    "continues_from": null,
+    "events": [
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "first",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1,
+        "type": "user_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 6,
+        "cache_read_input_tokens": 5,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 3,
+        "model": "claude-opus-4-7",
+        "output_tokens": 4,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "id": "t_small",
+        "input": {
+          "file_path": "a"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 2,
+        "tool_name": "Read",
+        "type": "tool_use"
+      },
+      {
+        "id": "t_big",
+        "input": {
+          "command": "ls"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 2,
+        "tool_name": "Bash",
+        "type": "tool_use"
+      },
+      {
+        "content": [
+          {
+            "text": "checking",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 2,
+        "type": "assistant_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": true,
+        "output": {
+          "text": "ok",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 3,
+        "tool_use_id": "t_small",
+        "type": "tool_result"
+      },
+      {
+        "full_seq": 464,
+        "is_error": false,
+        "output": {
+          "text": "<4001 chars, fnv 4bdca36f75d8809b>",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": true,
+        "timestamp": 3,
+        "tool_use_id": "t_big",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 3,
+        "type": "user_message"
+      },
+      {
+        "id": "t_img",
+        "input": {},
+        "parent_tool_use_id": null,
+        "timestamp": 4,
+        "tool_name": "mcp__x__screenshot",
+        "type": "tool_use"
+      },
+      {
+        "full_seq": 6847,
+        "is_error": false,
+        "output": {
+          "data": "",
+          "mime": "image/png",
+          "type": "image"
+        },
+        "output_bytes": 30720,
+        "output_truncated": true,
+        "timestamp": 5,
+        "tool_use_id": "t_img",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 5,
+        "type": "user_message"
+      },
+      {
+        "content": [
+          {
+            "text": "crlf reply",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 6,
+        "type": "assistant_message"
+      },
+      {
+        "id": "t_wide",
+        "input": {},
+        "parent_tool_use_id": null,
+        "timestamp": 7,
+        "tool_name": "Bash",
+        "type": "tool_use"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "<3000 chars, fnv d877289274659105>",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 8,
+        "tool_use_id": "t_wide",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 8,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "hello",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484800000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "Check on the research agent and continue once it reports back.",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484801000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "[repo-channel] other: touching x.ts, anyone on this?",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484802000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": "sid-jarvis-1",
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "build the login page",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484803000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": "sid-jarvis-2",
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "wake text",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484804000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "see this",
+            "type": "text"
+          },
+          {
+            "data": "iVBOR",
+            "mime": "image/png",
+            "type": "image"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484805000,
+        "type": "user_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": "question",
+        "cache_creation_input_tokens": 40,
+        "cache_read_input_tokens": 8000,
+        "duration_ms": 0,
+        "has_thinking": true,
+        "input_tokens": 1,
+        "model": "claude-opus-4-7",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "id": "tu_1",
+        "input": {
+          "pattern": "x"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484806000,
+        "tool_name": "Grep",
+        "type": "tool_use"
+      },
+      {
+        "content": [
+          {
+            "text": "Found it.\n<cc-status:question>",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484806000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "Checking the config now.",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484806000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 1,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "Here:",
+            "type": "text"
+          },
+          {
+            "data": "iVBOR",
+            "mime": "image/png",
+            "type": "image"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484807000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": null,
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "partial",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484808000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "second",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484809000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "empty stop reason",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484809000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 2,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "id": "toolu_2",
+        "input": {
+          "content": "hi",
+          "file_path": "/b.rs"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484810000,
+        "tool_name": "Write",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": true,
+        "input_tokens": 3,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": null,
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "id": "toolu_sub",
+        "input": {
+          "description": "d"
+        },
+        "parent_tool_use_id": "toolu_parent",
+        "timestamp": 1794484812000,
+        "tool_name": "Task",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": "m",
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "zero usage",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484813000,
+        "type": "assistant_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": true,
+        "output": {
+          "text": "The user answered the question(s):\nQ: Tabs or spaces?\nA: Spaces",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484814000,
+        "tool_use_id": "tu_1",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484814000,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "data": "iVBORw0KGgo=",
+          "mime": "image/png",
+          "type": "image"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484815000,
+        "tool_use_id": "toolu_img",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484815000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "Now reply with only the word BETA and nothing else.",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1790681882201,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "first",
+            "type": "text"
+          },
+          {
+            "text": "second",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1,
+        "type": "user_message"
+      },
+      {
+        "cwd": "C:\\proj",
+        "model": "m",
+        "session_id": "SESSION-ID",
+        "timestamp": 1794484816000,
+        "type": "session_started"
+      },
+      {
+        "duration_ms": 21335,
+        "post_tokens": 9860,
+        "pre_tokens": 85837,
+        "timestamp": 1794484817000,
+        "trigger": "manual",
+        "type": "compacted"
+      },
+      {
+        "body": "{\"rateLimitType\":\"five_hour\",\"resetsAt\":1781274600,\"status\":\"rejected\"}",
+        "kind": "rate_limit",
+        "type": "notification"
+      },
+      {
+        "id": "toolu_bare",
+        "input": {
+          "file_path": "/x"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484819000,
+        "tool_name": "Read",
+        "type": "tool_use"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "x",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484820000,
+        "tool_use_id": "toolu_bare",
+        "type": "tool_result"
+      },
+      {
+        "content": [
+          {
+            "text": "partial tail",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 9,
+        "type": "assistant_message"
+      }
+    ],
+    "has_more": false,
+    "newest_seq": 63475,
+    "oldest_seq": 0
+  },
+  "replay": [
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "first",
+          "type": "text"
+        }
+      ],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 1,
+      "type": "user_message"
+    },
+    {
+      "content": [
+        {
+          "text": "checking",
+          "type": "text"
+        }
+      ],
+      "streaming": true,
+      "timestamp": 2,
+      "type": "assistant_message"
+    },
+    {
+      "id": "t_big",
+      "input": {
+        "command": "ls"
+      },
+      "parent_tool_use_id": null,
+      "timestamp": 2,
+      "tool_name": "Bash",
+      "type": "tool_use"
+    },
+    {
+      "id": "t_small",
+      "input": {
+        "file_path": "a"
+      },
+      "parent_tool_use_id": null,
+      "timestamp": 2,
+      "tool_name": "Read",
+      "type": "tool_use"
+    },
+    {
+      "autopilot_changed": null,
+      "awaiting": null,
+      "cache_creation_input_tokens": 6,
+      "cache_read_input_tokens": 5,
+      "duration_ms": 0,
+      "has_thinking": false,
+      "input_tokens": 3,
+      "model": "claude-opus-4-7",
+      "output_tokens": 4,
+      "total_cost_usd": 0.0,
+      "type": "turn_usage"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 3,
+      "type": "user_message"
+    },
+    {
+      "full_seq": null,
+      "is_error": false,
+      "output": {
+        "text": "<6000 chars, fnv 5b8fe861c5841ae5>",
+        "type": "text"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 3,
+      "tool_use_id": "t_big",
+      "type": "tool_result"
+    },
+    {
+      "full_seq": null,
+      "is_error": true,
+      "output": {
+        "text": "ok",
+        "type": "text"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 3,
+      "tool_use_id": "t_small",
+      "type": "tool_result"
+    },
+    {
+      "id": "t_img",
+      "input": {},
+      "parent_tool_use_id": null,
+      "timestamp": 4,
+      "tool_name": "mcp__x__screenshot",
+      "type": "tool_use"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 5,
+      "type": "user_message"
+    },
+    {
+      "full_seq": null,
+      "is_error": false,
+      "output": {
+        "data": "<40960 chars, fnv db8867958a034325>",
+        "mime": "image/png",
+        "type": "image"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 5,
+      "tool_use_id": "t_img",
+      "type": "tool_result"
+    },
+    {
+      "content": [
+        {
+          "text": "crlf reply",
+          "type": "text"
+        }
+      ],
+      "streaming": true,
+      "timestamp": 6,
+      "type": "assistant_message"
+    },
+    {
+      "id": "t_wide",
+      "input": {},
+      "parent_tool_use_id": null,
+      "timestamp": 7,
+      "tool_name": "Bash",
+      "type": "tool_use"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 8,
+      "type": "user_message"
+    },
+    {
+      "full_seq": null,
+      "is_error": false,
+      "output": {
+        "text": "<3000 chars, fnv d877289274659105>",
+        "type": "text"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 8,
+      "tool_use_id": "t_wide",
+      "type": "tool_result"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "hello",
+          "type": "text"
+        }
+      ],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 1794484800000,
+      "type": "user_message"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "Check on the research agent and continue once it reports back.",
+          "type": "text"
+        }
+      ],
+      "is_meta": true,
+      "remote_echo": false,
+      "timestamp": 1794484801000,
+      "type": "user_message"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "[repo-channel] other: touching x.ts, anyone on this?",
+          "type": "text"
+        }
+      ],
+      "is_meta": true,
+      "remote_echo": false,
+      "timestamp": 1794484802000,
+      "type": "user_message"
+    },
+    {
+      "author_session_id": "sid-jarvis-1",
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "build the login page",
+          "type": "text"
+        }
+      ],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 1794484803000,
+      "type": "user_message"
+    },
+    {
+      "author_session_id": "sid-jarvis-2",
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "wake text",
+          "type": "text"
+        }
+      ],
+      "is_meta": true,
+      "remote_echo": false,
+      "timestamp": 1794484804000,
+      "type": "user_message"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "see this",
+          "type": "text"
+        },
+        {
+          "data": "iVBOR",
+          "mime": "image/png",
+          "type": "image"
+        }
+      ],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 1794484805000,
+      "type": "user_message"
+    },
+    {
+      "content": [
+        {
+          "text": "Checking the config now.",
+          "type": "text"
+        }
+      ],
+      "streaming": false,
+      "timestamp": 1794484806000,
+      "type": "assistant_message"
+    },
+    {
+      "content": [
+        {
+          "text": "Found it.\n<cc-status:question>",
+          "type": "text"
+        }
+      ],
+      "streaming": false,
+      "timestamp": 1794484806000,
+      "type": "assistant_message"
+    },
+    {
+      "id": "tu_1",
+      "input": {
+        "pattern": "x"
+      },
+      "parent_tool_use_id": null,
+      "timestamp": 1794484806000,
+      "tool_name": "Grep",
+      "type": "tool_use"
+    },
+    {
+      "autopilot_changed": null,
+      "awaiting": "question",
+      "cache_creation_input_tokens": 40,
+      "cache_read_input_tokens": 8000,
+      "duration_ms": 0,
+      "has_thinking": true,
+      "input_tokens": 1,
+      "model": "claude-opus-4-7",
+      "output_tokens": 1,
+      "total_cost_usd": 0.0,
+      "type": "turn_usage"
+    },
+    {
+      "content": [
+        {
+          "text": "Here:",
+          "type": "text"
+        },
+        {
+          "data": "iVBOR",
+          "mime": "image/png",
+          "type": "image"
+        }
+      ],
+      "streaming": false,
+      "timestamp": 1794484807000,
+      "type": "assistant_message"
+    },
+    {
+      "autopilot_changed": null,
+      "awaiting": null,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "duration_ms": 0,
+      "has_thinking": false,
+      "input_tokens": 1,
+      "model": "m",
+      "output_tokens": 1,
+      "total_cost_usd": 0.0,
+      "type": "turn_usage"
+    },
+    {
+      "content": [
+        {
+          "text": "partial",
+          "type": "text"
+        }
+      ],
+      "streaming": true,
+      "timestamp": 1794484808000,
+      "type": "assistant_message"
+    },
+    {
+      "autopilot_changed": null,
+      "awaiting": null,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "duration_ms": 0,
+      "has_thinking": false,
+      "input_tokens": 0,
+      "model": null,
+      "output_tokens": 0,
+      "total_cost_usd": 0.0,
+      "type": "turn_usage"
+    },
+    {
+      "content": [
+        {
+          "text": "empty stop reason",
+          "type": "text"
+        }
+      ],
+      "streaming": false,
+      "timestamp": 1794484809000,
+      "type": "assistant_message"
+    },
+    {
+      "content": [
+        {
+          "text": "second",
+          "type": "text"
+        }
+      ],
+      "streaming": true,
+      "timestamp": 1794484809000,
+      "type": "assistant_message"
+    },
+    {
+      "id": "toolu_2",
+      "input": {
+        "content": "hi",
+        "file_path": "/b.rs"
+      },
+      "parent_tool_use_id": null,
+      "timestamp": 1794484810000,
+      "tool_name": "Write",
+      "type": "tool_use"
+    },
+    {
+      "autopilot_changed": null,
+      "awaiting": null,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "duration_ms": 0,
+      "has_thinking": false,
+      "input_tokens": 2,
+      "model": "m",
+      "output_tokens": 1,
+      "total_cost_usd": 0.0,
+      "type": "turn_usage"
+    },
+    {
+      "autopilot_changed": null,
+      "awaiting": null,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "duration_ms": 0,
+      "has_thinking": true,
+      "input_tokens": 3,
+      "model": "m",
+      "output_tokens": 1,
+      "total_cost_usd": 0.0,
+      "type": "turn_usage"
+    },
+    {
+      "id": "toolu_sub",
+      "input": {
+        "description": "d"
+      },
+      "parent_tool_use_id": "toolu_parent",
+      "timestamp": 1794484812000,
+      "tool_name": "Task",
+      "type": "tool_use"
+    },
+    {
+      "autopilot_changed": null,
+      "awaiting": null,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "duration_ms": 0,
+      "has_thinking": false,
+      "input_tokens": 0,
+      "model": null,
+      "output_tokens": 0,
+      "total_cost_usd": 0.0,
+      "type": "turn_usage"
+    },
+    {
+      "content": [
+        {
+          "text": "zero usage",
+          "type": "text"
+        }
+      ],
+      "streaming": true,
+      "timestamp": 1794484813000,
+      "type": "assistant_message"
+    },
+    {
+      "autopilot_changed": null,
+      "awaiting": null,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "duration_ms": 0,
+      "has_thinking": false,
+      "input_tokens": 0,
+      "model": "m",
+      "output_tokens": 0,
+      "total_cost_usd": 0.0,
+      "type": "turn_usage"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 1794484814000,
+      "type": "user_message"
+    },
+    {
+      "full_seq": null,
+      "is_error": true,
+      "output": {
+        "text": "The user answered the question(s):\nQ: Tabs or spaces?\nA: Spaces",
+        "type": "text"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 1794484814000,
+      "tool_use_id": "tu_1",
+      "type": "tool_result"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 1794484815000,
+      "type": "user_message"
+    },
+    {
+      "full_seq": null,
+      "is_error": false,
+      "output": {
+        "data": "iVBORw0KGgo=",
+        "mime": "image/png",
+        "type": "image"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 1794484815000,
+      "tool_use_id": "toolu_img",
+      "type": "tool_result"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "Now reply with only the word BETA and nothing else.",
+          "type": "text"
+        }
+      ],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 1790681882201,
+      "type": "user_message"
+    },
+    {
+      "author_session_id": null,
+      "client_msg_id": null,
+      "content": [
+        {
+          "text": "first",
+          "type": "text"
+        },
+        {
+          "text": "second",
+          "type": "text"
+        }
+      ],
+      "is_meta": false,
+      "remote_echo": false,
+      "timestamp": 1,
+      "type": "user_message"
+    },
+    {
+      "cwd": "C:\\proj",
+      "model": "m",
+      "session_id": "SESSION-ID",
+      "timestamp": 1794484816000,
+      "type": "session_started"
+    },
+    {
+      "duration_ms": 21335,
+      "post_tokens": 9860,
+      "pre_tokens": 85837,
+      "timestamp": 1794484817000,
+      "trigger": "manual",
+      "type": "compacted"
+    },
+    {
+      "body": "{\"rateLimitType\":\"five_hour\",\"resetsAt\":1781274600,\"status\":\"rejected\"}",
+      "kind": "rate_limit",
+      "type": "notification"
+    },
+    {
+      "id": "toolu_bare",
+      "input": {
+        "file_path": "/x"
+      },
+      "parent_tool_use_id": null,
+      "timestamp": 1794484819000,
+      "tool_name": "Read",
+      "type": "tool_use"
+    },
+    {
+      "full_seq": null,
+      "is_error": false,
+      "output": {
+        "text": "x",
+        "type": "text"
+      },
+      "output_bytes": null,
+      "output_truncated": false,
+      "timestamp": 1794484820000,
+      "tool_use_id": "toolu_bare",
+      "type": "tool_result"
+    },
+    {
+      "content": [
+        {
+          "text": "partial tail",
+          "type": "text"
+        }
+      ],
+      "streaming": true,
+      "timestamp": 9,
+      "type": "assistant_message"
+    }
+  ],
+  "stats": {
+    "messages": 14,
+    "model": "m"
+  },
+  "tail_all": {
+    "events": [
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "first",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1,
+        "type": "user_message"
+      },
+      {
+        "content": [
+          {
+            "text": "checking",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 2,
+        "type": "assistant_message"
+      },
+      {
+        "id": "t_big",
+        "input": {
+          "command": "ls"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 2,
+        "tool_name": "Bash",
+        "type": "tool_use"
+      },
+      {
+        "id": "t_small",
+        "input": {
+          "file_path": "a"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 2,
+        "tool_name": "Read",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 6,
+        "cache_read_input_tokens": 5,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 3,
+        "model": "claude-opus-4-7",
+        "output_tokens": 4,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 3,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "<6000 chars, fnv 5b8fe861c5841ae5>",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 3,
+        "tool_use_id": "t_big",
+        "type": "tool_result"
+      },
+      {
+        "full_seq": null,
+        "is_error": true,
+        "output": {
+          "text": "ok",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 3,
+        "tool_use_id": "t_small",
+        "type": "tool_result"
+      },
+      {
+        "id": "t_img",
+        "input": {},
+        "parent_tool_use_id": null,
+        "timestamp": 4,
+        "tool_name": "mcp__x__screenshot",
+        "type": "tool_use"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 5,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "data": "<40960 chars, fnv db8867958a034325>",
+          "mime": "image/png",
+          "type": "image"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 5,
+        "tool_use_id": "t_img",
+        "type": "tool_result"
+      },
+      {
+        "content": [
+          {
+            "text": "crlf reply",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 6,
+        "type": "assistant_message"
+      },
+      {
+        "id": "t_wide",
+        "input": {},
+        "parent_tool_use_id": null,
+        "timestamp": 7,
+        "tool_name": "Bash",
+        "type": "tool_use"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 8,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "<3000 chars, fnv d877289274659105>",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 8,
+        "tool_use_id": "t_wide",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "hello",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484800000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "Check on the research agent and continue once it reports back.",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484801000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "[repo-channel] other: touching x.ts, anyone on this?",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484802000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": "sid-jarvis-1",
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "build the login page",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484803000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": "sid-jarvis-2",
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "wake text",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484804000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "see this",
+            "type": "text"
+          },
+          {
+            "data": "iVBOR",
+            "mime": "image/png",
+            "type": "image"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484805000,
+        "type": "user_message"
+      },
+      {
+        "content": [
+          {
+            "text": "Checking the config now.",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484806000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "Found it.\n<cc-status:question>",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484806000,
+        "type": "assistant_message"
+      },
+      {
+        "id": "tu_1",
+        "input": {
+          "pattern": "x"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484806000,
+        "tool_name": "Grep",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": "question",
+        "cache_creation_input_tokens": 40,
+        "cache_read_input_tokens": 8000,
+        "duration_ms": 0,
+        "has_thinking": true,
+        "input_tokens": 1,
+        "model": "claude-opus-4-7",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "Here:",
+            "type": "text"
+          },
+          {
+            "data": "iVBOR",
+            "mime": "image/png",
+            "type": "image"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484807000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 1,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "partial",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484808000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": null,
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "empty stop reason",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484809000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "second",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484809000,
+        "type": "assistant_message"
+      },
+      {
+        "id": "toolu_2",
+        "input": {
+          "content": "hi",
+          "file_path": "/b.rs"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484810000,
+        "tool_name": "Write",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 2,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": true,
+        "input_tokens": 3,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "id": "toolu_sub",
+        "input": {
+          "description": "d"
+        },
+        "parent_tool_use_id": "toolu_parent",
+        "timestamp": 1794484812000,
+        "tool_name": "Task",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": null,
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "zero usage",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484813000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": "m",
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484814000,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": true,
+        "output": {
+          "text": "The user answered the question(s):\nQ: Tabs or spaces?\nA: Spaces",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484814000,
+        "tool_use_id": "tu_1",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484815000,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "data": "iVBORw0KGgo=",
+          "mime": "image/png",
+          "type": "image"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484815000,
+        "tool_use_id": "toolu_img",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "Now reply with only the word BETA and nothing else.",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1790681882201,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "first",
+            "type": "text"
+          },
+          {
+            "text": "second",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1,
+        "type": "user_message"
+      },
+      {
+        "cwd": "C:\\proj",
+        "model": "m",
+        "session_id": "SESSION-ID",
+        "timestamp": 1794484816000,
+        "type": "session_started"
+      },
+      {
+        "duration_ms": 21335,
+        "post_tokens": 9860,
+        "pre_tokens": 85837,
+        "timestamp": 1794484817000,
+        "trigger": "manual",
+        "type": "compacted"
+      },
+      {
+        "body": "{\"rateLimitType\":\"five_hour\",\"resetsAt\":1781274600,\"status\":\"rejected\"}",
+        "kind": "rate_limit",
+        "type": "notification"
+      },
+      {
+        "id": "toolu_bare",
+        "input": {
+          "file_path": "/x"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484819000,
+        "tool_name": "Read",
+        "type": "tool_use"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "x",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484820000,
+        "tool_use_id": "toolu_bare",
+        "type": "tool_result"
+      }
+    ],
+    "offset": 63475
+  },
+  "tail_from_1": {
+    "events": [
+      {
+        "content": [
+          {
+            "text": "checking",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 2,
+        "type": "assistant_message"
+      },
+      {
+        "id": "t_big",
+        "input": {
+          "command": "ls"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 2,
+        "tool_name": "Bash",
+        "type": "tool_use"
+      },
+      {
+        "id": "t_small",
+        "input": {
+          "file_path": "a"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 2,
+        "tool_name": "Read",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 6,
+        "cache_read_input_tokens": 5,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 3,
+        "model": "claude-opus-4-7",
+        "output_tokens": 4,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 3,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "<6000 chars, fnv 5b8fe861c5841ae5>",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 3,
+        "tool_use_id": "t_big",
+        "type": "tool_result"
+      },
+      {
+        "full_seq": null,
+        "is_error": true,
+        "output": {
+          "text": "ok",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 3,
+        "tool_use_id": "t_small",
+        "type": "tool_result"
+      },
+      {
+        "id": "t_img",
+        "input": {},
+        "parent_tool_use_id": null,
+        "timestamp": 4,
+        "tool_name": "mcp__x__screenshot",
+        "type": "tool_use"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 5,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "data": "<40960 chars, fnv db8867958a034325>",
+          "mime": "image/png",
+          "type": "image"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 5,
+        "tool_use_id": "t_img",
+        "type": "tool_result"
+      },
+      {
+        "content": [
+          {
+            "text": "crlf reply",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 6,
+        "type": "assistant_message"
+      },
+      {
+        "id": "t_wide",
+        "input": {},
+        "parent_tool_use_id": null,
+        "timestamp": 7,
+        "tool_name": "Bash",
+        "type": "tool_use"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 8,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "<3000 chars, fnv d877289274659105>",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 8,
+        "tool_use_id": "t_wide",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "hello",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484800000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "Check on the research agent and continue once it reports back.",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484801000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "[repo-channel] other: touching x.ts, anyone on this?",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484802000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": "sid-jarvis-1",
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "build the login page",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484803000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": "sid-jarvis-2",
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "wake text",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484804000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "see this",
+            "type": "text"
+          },
+          {
+            "data": "iVBOR",
+            "mime": "image/png",
+            "type": "image"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484805000,
+        "type": "user_message"
+      },
+      {
+        "content": [
+          {
+            "text": "Checking the config now.",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484806000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "Found it.\n<cc-status:question>",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484806000,
+        "type": "assistant_message"
+      },
+      {
+        "id": "tu_1",
+        "input": {
+          "pattern": "x"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484806000,
+        "tool_name": "Grep",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": "question",
+        "cache_creation_input_tokens": 40,
+        "cache_read_input_tokens": 8000,
+        "duration_ms": 0,
+        "has_thinking": true,
+        "input_tokens": 1,
+        "model": "claude-opus-4-7",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "Here:",
+            "type": "text"
+          },
+          {
+            "data": "iVBOR",
+            "mime": "image/png",
+            "type": "image"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484807000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 1,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "partial",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484808000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": null,
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "empty stop reason",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484809000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "second",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484809000,
+        "type": "assistant_message"
+      },
+      {
+        "id": "toolu_2",
+        "input": {
+          "content": "hi",
+          "file_path": "/b.rs"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484810000,
+        "tool_name": "Write",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 2,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": true,
+        "input_tokens": 3,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "id": "toolu_sub",
+        "input": {
+          "description": "d"
+        },
+        "parent_tool_use_id": "toolu_parent",
+        "timestamp": 1794484812000,
+        "tool_name": "Task",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": null,
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "zero usage",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484813000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": "m",
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484814000,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": true,
+        "output": {
+          "text": "The user answered the question(s):\nQ: Tabs or spaces?\nA: Spaces",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484814000,
+        "tool_use_id": "tu_1",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484815000,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "data": "iVBORw0KGgo=",
+          "mime": "image/png",
+          "type": "image"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484815000,
+        "tool_use_id": "toolu_img",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "Now reply with only the word BETA and nothing else.",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1790681882201,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "first",
+            "type": "text"
+          },
+          {
+            "text": "second",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1,
+        "type": "user_message"
+      },
+      {
+        "cwd": "C:\\proj",
+        "model": "m",
+        "session_id": "SESSION-ID",
+        "timestamp": 1794484816000,
+        "type": "session_started"
+      },
+      {
+        "duration_ms": 21335,
+        "post_tokens": 9860,
+        "pre_tokens": 85837,
+        "timestamp": 1794484817000,
+        "trigger": "manual",
+        "type": "compacted"
+      },
+      {
+        "body": "{\"rateLimitType\":\"five_hour\",\"resetsAt\":1781274600,\"status\":\"rejected\"}",
+        "kind": "rate_limit",
+        "type": "notification"
+      },
+      {
+        "id": "toolu_bare",
+        "input": {
+          "file_path": "/x"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484819000,
+        "tool_name": "Read",
+        "type": "tool_use"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "x",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484820000,
+        "tool_use_id": "toolu_bare",
+        "type": "tool_result"
+      }
+    ],
+    "offset": 63475
+  },
+  "tail_from_second": {
+    "events": [
+      {
+        "content": [
+          {
+            "text": "checking",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 2,
+        "type": "assistant_message"
+      },
+      {
+        "id": "t_big",
+        "input": {
+          "command": "ls"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 2,
+        "tool_name": "Bash",
+        "type": "tool_use"
+      },
+      {
+        "id": "t_small",
+        "input": {
+          "file_path": "a"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 2,
+        "tool_name": "Read",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 6,
+        "cache_read_input_tokens": 5,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 3,
+        "model": "claude-opus-4-7",
+        "output_tokens": 4,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 3,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "<6000 chars, fnv 5b8fe861c5841ae5>",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 3,
+        "tool_use_id": "t_big",
+        "type": "tool_result"
+      },
+      {
+        "full_seq": null,
+        "is_error": true,
+        "output": {
+          "text": "ok",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 3,
+        "tool_use_id": "t_small",
+        "type": "tool_result"
+      },
+      {
+        "id": "t_img",
+        "input": {},
+        "parent_tool_use_id": null,
+        "timestamp": 4,
+        "tool_name": "mcp__x__screenshot",
+        "type": "tool_use"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 5,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "data": "<40960 chars, fnv db8867958a034325>",
+          "mime": "image/png",
+          "type": "image"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 5,
+        "tool_use_id": "t_img",
+        "type": "tool_result"
+      },
+      {
+        "content": [
+          {
+            "text": "crlf reply",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 6,
+        "type": "assistant_message"
+      },
+      {
+        "id": "t_wide",
+        "input": {},
+        "parent_tool_use_id": null,
+        "timestamp": 7,
+        "tool_name": "Bash",
+        "type": "tool_use"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 8,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "<3000 chars, fnv d877289274659105>",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 8,
+        "tool_use_id": "t_wide",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "hello",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484800000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "Check on the research agent and continue once it reports back.",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484801000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "[repo-channel] other: touching x.ts, anyone on this?",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484802000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": "sid-jarvis-1",
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "build the login page",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484803000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": "sid-jarvis-2",
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "wake text",
+            "type": "text"
+          }
+        ],
+        "is_meta": true,
+        "remote_echo": false,
+        "timestamp": 1794484804000,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "see this",
+            "type": "text"
+          },
+          {
+            "data": "iVBOR",
+            "mime": "image/png",
+            "type": "image"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484805000,
+        "type": "user_message"
+      },
+      {
+        "content": [
+          {
+            "text": "Checking the config now.",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484806000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "Found it.\n<cc-status:question>",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484806000,
+        "type": "assistant_message"
+      },
+      {
+        "id": "tu_1",
+        "input": {
+          "pattern": "x"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484806000,
+        "tool_name": "Grep",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": "question",
+        "cache_creation_input_tokens": 40,
+        "cache_read_input_tokens": 8000,
+        "duration_ms": 0,
+        "has_thinking": true,
+        "input_tokens": 1,
+        "model": "claude-opus-4-7",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "Here:",
+            "type": "text"
+          },
+          {
+            "data": "iVBOR",
+            "mime": "image/png",
+            "type": "image"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484807000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 1,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "partial",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484808000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": null,
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "empty stop reason",
+            "type": "text"
+          }
+        ],
+        "streaming": false,
+        "timestamp": 1794484809000,
+        "type": "assistant_message"
+      },
+      {
+        "content": [
+          {
+            "text": "second",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484809000,
+        "type": "assistant_message"
+      },
+      {
+        "id": "toolu_2",
+        "input": {
+          "content": "hi",
+          "file_path": "/b.rs"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484810000,
+        "tool_name": "Write",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 2,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": true,
+        "input_tokens": 3,
+        "model": "m",
+        "output_tokens": 1,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "id": "toolu_sub",
+        "input": {
+          "description": "d"
+        },
+        "parent_tool_use_id": "toolu_parent",
+        "timestamp": 1794484812000,
+        "tool_name": "Task",
+        "type": "tool_use"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": null,
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "content": [
+          {
+            "text": "zero usage",
+            "type": "text"
+          }
+        ],
+        "streaming": true,
+        "timestamp": 1794484813000,
+        "type": "assistant_message"
+      },
+      {
+        "autopilot_changed": null,
+        "awaiting": null,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "duration_ms": 0,
+        "has_thinking": false,
+        "input_tokens": 0,
+        "model": "m",
+        "output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "type": "turn_usage"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484814000,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": true,
+        "output": {
+          "text": "The user answered the question(s):\nQ: Tabs or spaces?\nA: Spaces",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484814000,
+        "tool_use_id": "tu_1",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1794484815000,
+        "type": "user_message"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "data": "iVBORw0KGgo=",
+          "mime": "image/png",
+          "type": "image"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484815000,
+        "tool_use_id": "toolu_img",
+        "type": "tool_result"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "Now reply with only the word BETA and nothing else.",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1790681882201,
+        "type": "user_message"
+      },
+      {
+        "author_session_id": null,
+        "client_msg_id": null,
+        "content": [
+          {
+            "text": "first",
+            "type": "text"
+          },
+          {
+            "text": "second",
+            "type": "text"
+          }
+        ],
+        "is_meta": false,
+        "remote_echo": false,
+        "timestamp": 1,
+        "type": "user_message"
+      },
+      {
+        "cwd": "C:\\proj",
+        "model": "m",
+        "session_id": "SESSION-ID",
+        "timestamp": 1794484816000,
+        "type": "session_started"
+      },
+      {
+        "duration_ms": 21335,
+        "post_tokens": 9860,
+        "pre_tokens": 85837,
+        "timestamp": 1794484817000,
+        "trigger": "manual",
+        "type": "compacted"
+      },
+      {
+        "body": "{\"rateLimitType\":\"five_hour\",\"resetsAt\":1781274600,\"status\":\"rejected\"}",
+        "kind": "rate_limit",
+        "type": "notification"
+      },
+      {
+        "id": "toolu_bare",
+        "input": {
+          "file_path": "/x"
+        },
+        "parent_tool_use_id": null,
+        "timestamp": 1794484819000,
+        "tool_name": "Read",
+        "type": "tool_use"
+      },
+      {
+        "full_seq": null,
+        "is_error": false,
+        "output": {
+          "text": "x",
+          "type": "text"
+        },
+        "output_bytes": null,
+        "output_truncated": false,
+        "timestamp": 1794484820000,
+        "tool_use_id": "toolu_bare",
+        "type": "tool_result"
+      }
+    ],
+    "offset": 63475
+  }
+}

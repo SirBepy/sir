@@ -1,9 +1,7 @@
 //! Paginated JSONL transcript reads for the Sessions view's reopen path.
 
-use crate::chat::parser::parse_line;
+use crate::chat_core::log::ChatLog;
 use crate::types::chat::{ChatEvent, ContentBlock, HistoryPage};
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// Chars kept inline before a `ToolResult`'s text output defers behind
@@ -119,84 +117,21 @@ pub fn read_page_capped(
         return Ok(empty_page());
     }
 
-    let mut f = File::open(path).map_err(|e| format!("open {}: {}", path.display(), e))?;
-    let file_len = f
-        .metadata()
-        .map_err(|e| e.to_string())?
-        .len();
-    let upper: u64 = before_seq.unwrap_or(file_len).min(file_len);
-    if upper == 0 {
-        return Ok(empty_page());
-    }
-
-    const CHUNK: usize = 64 * 1024;
-    let mut tail_buf: Vec<u8> = Vec::with_capacity(CHUNK * 2);
-    let mut window_start: u64 = upper;
+    // Newest line first: the page is whatever the walk back from `before_seq` (or the end of the
+    // file) gathers before it has `message_limit` replies or `MAX_PAGE_EVENTS` events. A line is
+    // projected to `ChatEvent`s first and only then cut down, so a cut never sees a half-built event.
     let mut events: Vec<(u64, ChatEvent)> = Vec::new();
     let mut messages: u32 = 0;
-    let mut reached_start = false;
-
-    loop {
-        let need_more = window_start > 0
-            && tail_buf
-                .iter()
-                .rposition(|&b| b == b'\n')
-                .is_none();
-        if need_more {
-            let read_size = next_read_size(CHUNK, tail_buf.len(), window_start);
-            let read_start = window_start - read_size as u64;
-            f.seek(SeekFrom::Start(read_start)).map_err(|e| e.to_string())?;
-            let mut chunk = vec![0u8; read_size];
-            f.read_exact(&mut chunk).map_err(|e| e.to_string())?;
-            chunk.extend_from_slice(&tail_buf);
-            tail_buf = chunk;
-            window_start = read_start;
-        }
-
-        let newline_pos = tail_buf.iter().rposition(|&b| b == b'\n');
-        let line_start_in_buf: usize = match newline_pos {
-            Some(pos) => pos + 1,
-            None => {
-                if window_start == 0 {
-                    reached_start = true;
-                    0
-                } else {
-                    // Buffer has no newline yet and we haven't reached file
-                    // start — the next iteration will fetch more bytes.
-                    continue;
-                }
-            }
-        };
-
-        let mut line_bytes = &tail_buf[line_start_in_buf..];
-        if line_bytes.last() == Some(&b'\n') {
-            line_bytes = &line_bytes[..line_bytes.len() - 1];
-        }
-        if line_bytes.last() == Some(&b'\r') {
-            line_bytes = &line_bytes[..line_bytes.len() - 1];
-        }
-
-        let line_offset = window_start + line_start_in_buf as u64;
-        let s = std::str::from_utf8(line_bytes).unwrap_or("");
-        if !s.trim().is_empty() {
-            for ev in parse_line(s) {
-                let is_msg = is_message_event(&ev);
-                events.push((line_offset, truncate_tool_result_at(ev, line_offset, preview_chars)));
-                if is_msg {
-                    messages += 1;
-                }
+    for line in ChatLog::at(path).lines_before(before_seq)? {
+        let line = line.map_err(|e| e.to_string())?;
+        for ev in line.chat_events() {
+            let is_msg = is_message_event(&ev);
+            events.push((line.offset, truncate_tool_result_at(ev, line.offset, preview_chars)));
+            if is_msg {
+                messages += 1;
             }
         }
-
-        match newline_pos {
-            Some(pos) => tail_buf.truncate(pos),
-            None => tail_buf.clear(),
-        }
-
         if messages >= message_limit || events.len() >= MAX_PAGE_EVENTS {
-            break;
-        }
-        if reached_start && tail_buf.is_empty() {
             break;
         }
     }
@@ -215,15 +150,6 @@ pub fn read_page_capped(
     })
 }
 
-/// Bytes to prepend when the buffer holds no newline yet. Grows with the
-/// partial line already buffered rather than staying at `chunk`: every refill
-/// copies the whole buffer, so a fixed step makes one multi-MB line (a tool
-/// result carrying screenshots) cost O(len^2) - a 7MB line was ~400MB of
-/// copying and a 4s chat open. Doubling keeps it amortized O(len).
-fn next_read_size(chunk: usize, buffered: usize, window_start: u64) -> usize {
-    std::cmp::min(chunk.max(buffered) as u64, window_start) as usize
-}
-
 fn empty_page() -> HistoryPage {
     HistoryPage {
         events: Vec::new(),
@@ -238,17 +164,7 @@ fn empty_page() -> HistoryPage {
 /// (the `full_seq` a preview carried). Matched by id, not "first on the
 /// line" - a line can hold more than one tool_result.
 pub fn read_single_event(path: &Path, seq: u64, tool_use_id: &str) -> Result<ChatEvent, String> {
-    let mut f = File::open(path).map_err(|e| format!("open {}: {}", path.display(), e))?;
-    let file_len = f.metadata().map_err(|e| e.to_string())?.len();
-    if seq >= file_len {
-        return Err(format!("seq {seq} past end of file"));
-    }
-    f.seek(SeekFrom::Start(seq)).map_err(|e| e.to_string())?;
-    let mut line = String::new();
-    BufReader::new(f)
-        .read_line(&mut line)
-        .map_err(|e| e.to_string())?;
-    for ev in parse_line(line.trim_end()) {
+    for ev in ChatLog::at(path).line_at(seq)?.chat_events() {
         if let ChatEvent::ToolResult { tool_use_id: id, .. } = &ev {
             if id == tool_use_id {
                 return Ok(ev);
@@ -262,6 +178,7 @@ pub fn read_single_event(path: &Path, seq: u64, tool_use_id: &str) -> Result<Cha
 mod tests {
     use super::*;
     use crate::types::chat::ContentBlock;
+    use std::fs::File;
     use std::io::Write;
 
     fn write_jsonl(path: &Path, lines: &[&str]) {
@@ -645,21 +562,6 @@ mod tests {
         let p2 = read_page(&p, Some(p1.oldest_seq), 10).unwrap();
         assert!(p2.newest_seq < p1.oldest_seq);
         assert_eq!(p2.events.len(), MAX_PAGE_EVENTS);
-    }
-
-    #[test]
-    fn read_size_grows_with_a_long_partial_line() {
-        const CHUNK: usize = 64 * 1024;
-        // Walk the refills one 8MB line takes; a fixed 64KB step needs 128.
-        let line = 8 * 1024 * 1024usize;
-        let (mut buffered, mut refills) = (0usize, 0);
-        while buffered < line {
-            buffered += next_read_size(CHUNK, buffered, u64::MAX);
-            refills += 1;
-        }
-        assert!(refills <= 10, "took {refills} refills");
-        // Never reads past the file start.
-        assert_eq!(next_read_size(CHUNK, 1 << 20, 100), 100);
     }
 
     #[test]

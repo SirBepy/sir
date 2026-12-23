@@ -6,3 +6,6 @@ pub mod takeover;
 pub mod history;
 pub mod history_page;
 pub mod dashboard_digest;
+
+#[cfg(test)]
+mod history_golden_tests;

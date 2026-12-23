@@ -6,7 +6,8 @@
 //! Phase 2: emits duplicates if both stdout pump and JSONL tail observe
 //! the same turn. Phase 3 adds uuid-based dedup.
 
-use crate::chat::parser::parse_line;
+use crate::chat_core::log::decode_line;
+use crate::chat_core::project::project_all;
 use crate::daemon::broadcast;
 use crate::daemon::session::Session;
 use std::path::PathBuf;
@@ -76,7 +77,7 @@ pub fn spawn(session: Arc<Session>) {
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
                 Ok(_) => {
-                    for ev in parse_line(line.trim_end()) {
+                    for ev in project_all(&decode_line(line.trim_end())) {
                         broadcast::publish(&session, ev);
                     }
                 }
