@@ -138,7 +138,7 @@ where
             AfterState::Blocked(why) => {
                 // The main chat dropped the target itself: it is told once, Joe is not asked.
                 match dropped_targets::check(state, &rec.wait()) {
-                    Check::AskJoe => match blocked_waits::check(&rec.sub_id, true) {
+                    Check::AskJoe => match blocked_waits::check(&rec.sub_id, &blocked_name, !rec.main_id.is_empty()) {
                         blocked_waits::Ask::Joe => raise_decision(state, &rec, &blocked_name, &why).await,
                         blocked_waits::Ask::Quiet => {}
                         blocked_waits::Ask::Wake => waiters.push(blocked_waits::Waiter {

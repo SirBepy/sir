@@ -109,17 +109,28 @@ async fn joes_card_is_the_fallback_when_the_main_chat_does_nothing() {
 #[test]
 fn the_fallback_waits_thirty_minutes_from_the_wake() {
     let _d = TempDataDir::new();
-    assert_eq!(check_at("t-w", true, 5000), Ask::Wake);
-    mark_woken(&["t-w"], 5000);
-    assert_eq!(check_at("t-w", true, 5000 + FALLBACK_SECS - 1), Ask::Quiet);
-    assert_eq!(check_at("t-w", true, 5000 + FALLBACK_SECS), Ask::Joe);
+    assert_eq!(check_at("t-w", "first", true, 5000), Ask::Wake);
+    mark_woken(&[("t-w", "first")], 5000);
+    assert_eq!(check_at("t-w", "first", true, 5000 + FALLBACK_SECS - 1), Ask::Quiet);
+    assert_eq!(check_at("t-w", "first", true, 5000 + FALLBACK_SECS), Ask::Joe);
     assert_eq!(FALLBACK_SECS, 1800);
+}
+
+#[test]
+fn a_wait_that_blocks_on_another_target_is_woken_again_not_carded_on_the_old_clock() {
+    let _d = TempDataDir::new();
+    mark_woken(&[("o-w", "first")], 5000);
+    let late = 5000 + FALLBACK_SECS + 60;
+    assert_eq!(check_at("o-w", "first", true, late), Ask::Joe);
+    assert_eq!(check_at("o-w", "second", true, late), Ask::Wake, "news to the main chat: its own wake first");
+    mark_woken(&[("o-w", "second")], late);
+    assert_eq!(check_at("o-w", "second", true, late + 1), Ask::Quiet);
 }
 
 #[test]
 fn a_waiter_with_no_main_chat_asks_joe_at_once() {
     let _d = TempDataDir::new();
-    assert_eq!(check_at("nm-w", false, 5000), Ask::Joe);
+    assert_eq!(check_at("nm-w", "t", false, 5000), Ask::Joe);
 }
 
 #[tokio::test]
@@ -158,7 +169,7 @@ fn a_store_written_by_an_older_build_with_missing_fields_still_reads() {
     let store = read_unlocked();
     assert_eq!(store["w-bare"], Entry::default());
     assert_eq!(store["w-old"].woken_at, 7);
-    assert_eq!(check_at("w-bare", true, 9_999_999), Ask::Wake, "an entry with no wake time reads as not woken");
+    assert_eq!(check_at("w-bare", "t", true, 9_999_999), Ask::Wake, "an entry with no wake time reads as not woken");
     std::fs::write(&path, "{ not json").unwrap();
     assert!(read_unlocked().is_empty(), "an unreadable file reads as no marks, never as a failure");
 }

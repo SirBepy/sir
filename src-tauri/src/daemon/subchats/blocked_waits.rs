@@ -34,6 +34,11 @@ struct Entry {
     /// Unix seconds the main chat was woken about this waiter; 0 = not yet.
     #[serde(default)]
     woken_at: i64,
+    /// The blocked target's name the wake was about. A wait that later blocks on another
+    /// target is news to the main chat and gets its own wake and its own 30 minutes; an
+    /// empty name (an older entry) matches any target.
+    #[serde(default)]
+    target: String,
 }
 
 type Store = BTreeMap<String, Entry>;
@@ -67,19 +72,19 @@ pub(crate) enum Ask {
     Joe,
 }
 
-/// Judges the blocked wait of `sub_id`. `has_main_chat` is false when the waiter has no
-/// main chat to tell.
-pub(crate) fn check(sub_id: &str, has_main_chat: bool) -> Ask {
-    check_at(sub_id, has_main_chat, chrono::Utc::now().timestamp())
+/// Judges the blocked wait of `sub_id`, blocked on the target named `target`.
+/// `has_main_chat` is false when the waiter has no main chat to tell.
+pub(crate) fn check(sub_id: &str, target: &str, has_main_chat: bool) -> Ask {
+    check_at(sub_id, target, has_main_chat, chrono::Utc::now().timestamp())
 }
 
-fn check_at(sub_id: &str, has_main_chat: bool, now: i64) -> Ask {
+fn check_at(sub_id: &str, target: &str, has_main_chat: bool, now: i64) -> Ask {
     if !has_main_chat {
         return Ask::Joe;
     }
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     match read_unlocked().get(sub_id) {
-        Some(e) if e.woken_at > 0 => {
+        Some(e) if e.woken_at > 0 && (e.target.is_empty() || e.target == target) => {
             if now - e.woken_at >= FALLBACK_SECS {
                 Ask::Joe
             } else {
@@ -104,11 +109,14 @@ pub(crate) fn prune() {
     }
 }
 
-fn mark_woken(sub_ids: &[&str], now: i64) {
+/// Records the wake of each `(waiter id, blocked target name)` at `now`.
+fn mark_woken(woken: &[(&str, &str)], now: i64) {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut store = read_unlocked();
-    for id in sub_ids {
-        store.entry((*id).to_string()).or_default().woken_at = now;
+    for (id, target) in woken {
+        let entry = store.entry((*id).to_string()).or_default();
+        entry.woken_at = now;
+        entry.target = (*target).to_string();
     }
     write_unlocked(&store);
 }
@@ -170,10 +178,15 @@ pub(crate) fn announce(state: &Arc<DaemonState>, waiters: Vec<Waiter>) {
     mains.sort_unstable();
     mains.dedup();
     for main in mains {
+        // A put-away main chat takes only a folded "subs changed" row, never these facts,
+        // so its 30 minutes start when it is back and a pass finds the waiter due again.
+        if super::put_away::is_gated(state, main) {
+            continue;
+        }
         let mine: Vec<&Waiter> = waiters.iter().filter(|w| w.main_id == main).collect();
         super::wake::wake_main_chat(state, main, notice(&mine));
-        let ids: Vec<&str> = mine.iter().map(|w| w.sub_id.as_str()).collect();
-        mark_woken(&ids, chrono::Utc::now().timestamp());
+        let woken: Vec<(&str, &str)> = mine.iter().map(|w| (w.sub_id.as_str(), w.target.as_str())).collect();
+        mark_woken(&woken, chrono::Utc::now().timestamp());
     }
 }
 
@@ -181,7 +194,8 @@ pub(crate) fn announce(state: &Arc<DaemonState>, waiters: Vec<Waiter>) {
 /// fallback card is due on the next pass.
 #[cfg(test)]
 pub(crate) fn due(sub_ids: &[&str]) {
-    mark_woken(sub_ids, 1);
+    let woken: Vec<(&str, &str)> = sub_ids.iter().map(|id| (*id, "")).collect();
+    mark_woken(&woken, 1);
 }
 
 #[cfg(test)]

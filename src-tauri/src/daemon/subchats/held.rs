@@ -1144,7 +1144,7 @@ where
                         // The main chat can start or drop the waiter itself, so it hears first
                         // and Joe's card is the fallback (`blocked_waits`).
                         let main = state.registry.get(&entry.sub_id).and_then(|i| i.subchat_of.clone().map(|m| (m, i.name.clone().unwrap_or_default())));
-                        match super::blocked_waits::check(&entry.sub_id, main.is_some()) {
+                        match super::blocked_waits::check(&entry.sub_id, &blocked_name, main.is_some()) {
                             super::blocked_waits::Ask::Joe => raise_decision(state, &entry, Why::TargetBlocked { target: blocked_name, why }).await,
                             super::blocked_waits::Ask::Quiet => {}
                             super::blocked_waits::Ask::Wake => {
