@@ -56,10 +56,18 @@ pub(in crate::daemon::subchats::worktree) fn orphan_modules_lose_nothing(tree: &
     }
     let entries = module_entries(tree)?;
     let modules: Vec<String> = entries.iter().filter(|(flag, _)| *flag != '-').map(|(_, path)| path.clone()).collect();
-    // A module never cloned here: nothing of it is on disk, or nobody knows what is.
+    // A module not set up here: its folder is empty or missing, and no git dir of its own is left
+    // behind (`git submodule deinit` empties the folder and keeps the commits).
     for (_, path) in entries.iter().filter(|(flag, _)| *flag == '-') {
-        if !std::fs::read_dir(tree.join(path)).map_or(true, |mut d| d.next().is_none()) {
+        let empty = match std::fs::read_dir(tree.join(path)) {
+            Ok(mut d) => d.next().is_none(),
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        if !empty {
             return Err(format!("its submodule {path} is not set up but its folder holds files"));
+        }
+        if has_leftover_git_dir(tree, path, &modules)? {
+            return Err(format!("its submodule {path} is not set up but its git dir is still in the tree's, so commits may be in it"));
         }
     }
     for (path, sha) in recorded {
@@ -91,14 +99,16 @@ pub(in crate::daemon::subchats::worktree) fn orphan_modules_lose_nothing(tree: &
         if !recorded.iter().any(|(p, _)| p == path) && *flag != ' ' {
             return Err(format!("{label} is not at the commit its owner records"));
         }
-        // `uncommitted_in` reads stdout only, so a status that failed would read as clean.
+        // Not `uncommitted_in`: it reads stdout only (a failed status reads as clean) and drops
+        // every path that is a link, which hides an untracked or changed symlink in a module.
+        settle_index(&dir);
         let status = run(&dir, &["status", "--porcelain=v1", "--untracked-files=normal"]);
         if !status.ok {
             return Err(format!("{label} could not be checked for uncommitted work: {}", short(&status.err, 200)));
         }
-        let dirty = uncommitted_in(&dir);
+        let dirty: Vec<&str> = status.out.lines().filter(|l| l.len() > 3).map(|l| l[3..].trim()).collect();
         if !dirty.is_empty() {
-            return Err(format!("{label} has uncommitted work: {}", dirty.iter().take(6).cloned().collect::<Vec<_>>().join(", ")));
+            return Err(format!("{label} has uncommitted work: {}", dirty.iter().take(6).copied().collect::<Vec<_>>().join(", ")));
         }
         let ignored = run(&dir, &["-c", "core.quotepath=false", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory"]);
         if !ignored.ok {
@@ -115,6 +125,30 @@ pub(in crate::daemon::subchats::worktree) fn orphan_modules_lose_nothing(tree: &
         }
     }
     Ok(())
+}
+
+/// Whether the git dir of the module at `path` (kept under its owner's git dir as
+/// `modules/<name>`) is still there. An error when git cannot say, which keeps the tree.
+fn has_leftover_git_dir(tree: &Path, path: &str, modules: &[String]) -> Result<bool, String> {
+    let outer = modules.iter().filter(|m| path.strip_prefix(m.as_str()).is_some_and(|rest| rest.starts_with('/'))).max_by_key(|m| m.len());
+    let (cwd, rel) = match outer {
+        Some(m) => (tree.join(m), path[m.len() + 1..].to_string()),
+        None => (tree.to_path_buf(), path.to_string()),
+    };
+    let names = run(&cwd, &["config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"]);
+    if !names.ok {
+        return Err(format!("its submodule {path} could not be matched to a name: {}", short(&names.err, 200)));
+    }
+    let name = names.out.lines().find_map(|l| {
+        let (key, value) = l.split_once(' ')?;
+        (value.trim() == rel).then(|| key.strip_prefix("submodule")?.strip_suffix(".path").map(|n| n.trim_start_matches('.').to_string())).flatten()
+    });
+    let Some(name) = name else { return Err(format!("its submodule {path} has no entry in .gitmodules")) };
+    let git_dir = run(&cwd, &["rev-parse", "--absolute-git-dir"]);
+    if !git_dir.ok {
+        return Err(format!("the git dir that would hold its submodule {path} could not be found: {}", short(&git_dir.err, 200)));
+    }
+    Ok(Path::new(git_dir.out.trim()).join("modules").join(name).exists())
 }
 
 /// A submodule whose state differs from what its owner (the tree, or the module

@@ -2414,6 +2414,30 @@ node_modules/
         assert!(wt.join("mod").join("base.txt").is_file(), "nothing was deleted");
     }
 
+    /// `git submodule deinit` empties the folder and leaves the module's git dir, with its commits,
+    /// inside the tree's own, which the removal deletes.
+    #[test]
+    fn a_deinitialised_submodule_whose_git_dir_holds_a_commit_no_remote_has_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        commit_file(&o.module, "m.txt", "only in this tree\n");
+        g(&o.wt, &["submodule", "deinit", "-f", "mod"]);
+        assert!(std::fs::read_dir(&o.module).map_or(true, |mut d| d.next().is_none()), "premise: the folder is empty");
+        kept_because(&o, "git dir is still in the tree's");
+    }
+
+    /// A link in a module is no `node_modules` junction to ignore: git sees an untracked entry.
+    #[cfg(windows)]
+    #[test]
+    fn an_untracked_link_inside_a_submodule_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        let outside = tempfile::tempdir().unwrap();
+        put(&outside.path().join("f.txt"), "x\n");
+        make_junction(&o.module.join("linked"), outside.path()).unwrap();
+        kept_because(&o, "its submodule mod has uncommitted work");
+    }
+
     #[test]
     fn a_closed_tree_whose_unset_submodule_folder_holds_files_is_kept() {
         let _data = TempDataDir::new();
