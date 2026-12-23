@@ -33,8 +33,97 @@
   background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-alt));
 }
 
-.view-settings-speech .sp-voice.is-unready .sp-voice-name {
+.view-settings-speech .sp-voice.is-unsupported {
+  cursor: default;
+}
+
+.view-settings-speech .sp-voice.is-unsupported .sp-voice-name {
   color: var(--sb-muted);
+}
+
+.view-settings-speech .sp-note {
+  margin: 0 0 10px;
+  font-size: var(--fs-body);
+  color: var(--sb-muted);
+}
+
+.view-settings-speech .sp-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.view-settings-speech .sp-search {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.view-settings-speech .sp-search:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.view-settings-speech .sp-gender {
+  flex: 0 0 150px;
+}
+
+.view-settings-speech .sp-count {
+  flex: none;
+  min-width: 4.5em;
+  text-align: right;
+  font-size: var(--fs-micro);
+  color: var(--sb-muted);
+}
+
+/* Dozens of voices scroll inside their own box, so the search and the pinned "No spoken asks"
+ * row stay in view and the page itself does not grow with the list. */
+.view-settings-speech .sp-list {
+  max-height: min(60vh, 620px);
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+
+.view-settings-speech .sp-credit {
+  margin: 6px 0 0 28px;
+  font-size: var(--fs-micro);
+  color: var(--sb-muted);
+}
+
+.view-settings-speech .sp-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 22px 12px;
+  color: var(--sb-muted);
+  font-size: var(--fs-body);
+}
+
+.view-settings-speech .sp-setup--ready {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  border-style: solid;
+}
+
+.view-settings-speech .sp-setup--ready .ph-check-circle {
+  color: var(--color-primary);
+}
+
+.view-settings-speech .sp-setup:not(.sp-setup--ready) {
+  margin: 0 0 14px;
 }
 
 @media (hover: hover) {
@@ -80,7 +169,7 @@
   color: var(--color-text);
 }
 
-.view-settings-speech .sp-engine,
+.view-settings-speech .sp-tag,
 .view-settings-speech .sp-verdict,
 .view-settings-speech .sp-needs {
   padding: 1px 7px;

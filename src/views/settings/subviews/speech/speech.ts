@@ -1,13 +1,19 @@
 // Settings > Spoken asks: pick the voice that reads Joe's asks aloud and hear each one first.
-// Nothing is chosen until he picks (docs/architecture/speech.md). Quiet and Stop do not live here:
-// Quiet belongs to the modes popup and Stop is the Pause key plus a square shown while a line is read.
+// The voices come from one list file on Joe's site, each with a short sample clip, so hearing a
+// voice downloads no model and runs nothing on this PC; only the voice he chooses gets the engine's
+// one-time local setup. Nothing is chosen until he picks (docs/architecture/speech.md). Quiet and
+// Stop do not live here: Quiet belongs to the modes popup and Stop is the Pause key plus a square.
 
 import { html, render } from "lit-html";
 import { invoke } from "../../../../shared/ipc";
 import { getSettings } from "../../../../shared/state";
 import { updateSettings } from "../../../../shared/settings-update";
 import { showToast } from "../../../../shared/toast";
-import type { SpeechVoices, VoiceOption } from "../../../../types/ipc.generated";
+import {
+  LOCAL_ENGINES, createClipPlayer, fetchVoiceList, filterVoices,
+  type ClipState, type HostedVoice, type VoiceFilter,
+} from "../../../../shared/speech-voices";
+import type { EngineSetup, SpeechVoices } from "../../../../types/ipc.generated";
 import { settingsHeader } from "../../ui";
 import "./speech.css";
 
@@ -20,10 +26,20 @@ const VERDICT_LABEL: Readonly<Record<string, string>> = {
   not_for_me: "Not for you",
 };
 
+const ENGINE_LABEL: Readonly<Record<string, string>> = { pocket: "Pocket", kokoro: "Kokoro", piper: "Piper" };
+const LICENCE_LABEL: Readonly<Record<string, string>> = { "CC0-1.0": "CC0", "CC-BY-4.0": "CC BY 4.0", "Apache-2.0": "Apache 2.0" };
+const GENDER_LABEL: Readonly<Record<string, string>> = { male: "Male", female: "Female" };
+
 interface Model {
-  voices: SpeechVoices | null;
-  /** The voice id being rendered for a preview, so every Hear button waits for it. */
-  hearing: string | null;
+  /** `null` while the list loads. */
+  voices: HostedVoice[] | null;
+  loadFailed: boolean;
+  /** This PC's engines and Joe's marks; the hosted list knows neither. */
+  local: SpeechVoices | null;
+  filter: VoiceFilter;
+  clip: ClipState | null;
+  /** The chosen voice is being rendered on this PC to test its setup. */
+  testing: boolean;
 }
 
 export function chosenVoice(): string | null {
@@ -31,42 +47,106 @@ export function chosenVoice(): string | null {
   return s?.voice ?? null;
 }
 
-function verdictMark(o: VoiceOption) {
-  const v = o.verdict;
-  if (!v || !VERDICT_LABEL[v]) return "";
-  return html`<span class=${`sp-verdict sp-verdict--${v}`}>${VERDICT_LABEL[v]}</span>`;
+const engineOf = (id: string) => id.split(":")[0] ?? "";
+
+/** The name a voice id shows when the hosted list does not carry it (a stored choice from before, or the list is down). */
+function fallbackName(id: string): string {
+  const key = id.split(":")[1] ?? id;
+  const shown = engineOf(id) === "kokoro" ? key.split("_").slice(1).join("_") || key : key;
+  return shown.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 
-function voiceRow(o: VoiceOption, m: Model, chosen: string | null) {
-  const selected = chosen === o.id;
+function verdictMark(verdict: string | undefined) {
+  if (!verdict || !VERDICT_LABEL[verdict]) return "";
+  return html`<span class=${`sp-verdict sp-verdict--${verdict}`}>${VERDICT_LABEL[verdict]}</span>`;
+}
+
+function clipButton(v: HostedVoice, m: Model) {
+  const s = m.clip?.id === v.id ? m.clip.status : null;
+  const icon = s === "loading" ? "ph-circle-notch sp-spin" : s === "playing" ? "ph-pause" : "ph-play";
+  const label = s === "playing" ? "Stop" : s === "loading" ? "Loading" : "Hear it";
   return html`
-    <div class=${`sp-voice${selected ? " is-selected" : ""}${o.ready ? "" : " is-unready"}`} data-voice=${o.id}>
+    <button type="button" class="btn-secondary sp-hear" data-act="clip" data-voice=${v.id}
+      aria-label=${`${s === "playing" ? "Stop" : "Hear"} ${v.name}`} aria-pressed=${s ? "true" : "false"}>
+      <i class=${`ph ${icon}`} aria-hidden="true"></i> ${label}
+    </button>`;
+}
+
+function voiceRow(v: HostedVoice, m: Model, chosen: string | null, verdicts: ReadonlyMap<string, string>) {
+  const selected = chosen === v.id;
+  const supported = LOCAL_ENGINES.includes(v.engine);
+  return html`
+    <div class=${`sp-voice${selected ? " is-selected" : ""}${supported ? "" : " is-unsupported"}`} data-voice=${supported ? v.id : ""} data-id=${v.id}>
       <div class="sp-voice-head">
-        <div class="sp-voice-pick" data-voice=${o.id} role="radio" aria-checked=${selected ? "true" : "false"} tabindex="0">
+        <div class="sp-voice-pick" data-voice=${supported ? v.id : ""} role="radio" aria-checked=${selected ? "true" : "false"}
+          aria-disabled=${supported ? "false" : "true"} tabindex=${supported ? "0" : "-1"}>
           <i class=${`ph ${selected ? "ph-radio-button" : "ph-circle"} sp-voice-radio`} aria-hidden="true"></i>
-          <span class="sp-voice-name">${o.name}</span>
-          <span class="sp-engine">${o.engine === "pocket" ? "Pocket" : "Piper"}</span>
-          ${verdictMark(o)}
-          ${o.ready ? "" : html`<span class="sp-needs">Needs setup</span>`}
+          <span class="sp-voice-name">${v.name}</span>
+          <span class="sp-tag">${ENGINE_LABEL[v.engine] ?? v.engine}</span>
+          ${GENDER_LABEL[v.gender] ? html`<span class="sp-tag">${GENDER_LABEL[v.gender]}</span>` : ""}
+          ${v.accent ? html`<span class="sp-tag">${v.accent}</span>` : ""}
+          ${verdictMark(verdicts.get(v.id))}
+          ${supported ? "" : html`<span class="sp-needs">Needs a newer app</span>`}
         </div>
-        <button type="button" class="btn-secondary sp-hear" data-act="hear" data-voice=${o.id}
-          ?disabled=${!o.ready || m.hearing !== null}>
-          <i class=${`ph ${m.hearing === o.id ? "ph-circle-notch sp-spin" : "ph-speaker-high"}`} aria-hidden="true"></i>
-          ${m.hearing === o.id ? "Rendering" : "Hear it"}
-        </button>
+        ${clipButton(v, m)}
       </div>
-      <div class="sp-voice-sound">${o.sound}</div>
+      <div class="sp-voice-sound">${v.sound}</div>
       <ul class="sp-points">
-        ${o.pros.map((p) => html`<li class="sp-pro"><i class="ph ph-plus-circle" aria-hidden="true"></i><span>${p}</span></li>`)}
-        ${o.cons.map((c) => html`<li class="sp-con"><i class="ph ph-minus-circle" aria-hidden="true"></i><span>${c}</span></li>`)}
+        ${v.pros.map((p) => html`<li class="sp-pro"><i class="ph ph-plus-circle" aria-hidden="true"></i><span>${p}</span></li>`)}
+        ${v.cons.map((c) => html`<li class="sp-con"><i class="ph ph-minus-circle" aria-hidden="true"></i><span>${c}</span></li>`)}
       </ul>
+      <div class="sp-credit">${LICENCE_LABEL[v.licence] ?? v.licence}${v.credit ? ` · ${v.credit}` : ""}</div>
     </div>`;
+}
+
+/** What the chosen voice needs on this PC: its engine's one-time setup, or a test button once it is ready. */
+function chosenBlock(m: Model, chosen: string | null) {
+  if (!chosen || chosen === VOICE_OFF) return "";
+  const engine = engineOf(chosen);
+  const setup: EngineSetup | undefined = m.local?.engines.find((e) => e.engine === engine);
+  const name = m.voices?.find((v) => v.id === chosen)?.name ?? fallbackName(chosen);
+  if (!setup) return "";
+  if (setup.ready) {
+    return html`
+      <div class="sp-setup sp-setup--ready">
+        <div class="sp-setup-text"><i class="ph ph-check-circle" aria-hidden="true"></i> ${name} is set up on this PC.</div>
+        <button type="button" class="btn-secondary" data-act="test" ?disabled=${m.testing}>
+          <i class=${`ph ${m.testing ? "ph-circle-notch sp-spin" : "ph-speaker-high"}`} aria-hidden="true"></i>
+          ${m.testing ? "Rendering" : "Test it on this PC"}
+        </button>
+      </div>`;
+  }
+  return html`
+    <div class="sp-setup">
+      <div class="sp-setup-text">${name} needs a one-time setup on this PC (${setup.size}, run once). Only the voice you choose is installed.${m.local?.sidecar_found ? "" : " The tts-sidecar folder was not found next to the app."}</div>
+      <div class="sp-setup-cmd">
+        <code>${setup.command}</code>
+        <button type="button" class="btn-secondary" data-act="copy-setup" data-engine=${engine}><i class="ph ph-copy" aria-hidden="true"></i> Copy</button>
+      </div>
+    </div>`;
+}
+
+function listBody(m: Model, chosen: string | null, shown: HostedVoice[], verdicts: ReadonlyMap<string, string>) {
+  if (m.voices === null && !m.loadFailed) {
+    return html`<div class="sp-empty" role="status"><i class="ph ph-circle-notch sp-spin" aria-hidden="true"></i> Loading voices</div>`;
+  }
+  if (m.loadFailed) {
+    return html`
+      <div class="sp-empty" role="alert">
+        <i class="ph ph-wifi-slash" aria-hidden="true"></i>
+        <span>Could not reach the voice list. Check your connection.</span>
+        <button type="button" class="btn-secondary" data-act="retry">Try again</button>
+      </div>`;
+  }
+  if (shown.length === 0) return html`<div class="sp-empty" role="status">No voice matches that.</div>`;
+  return shown.map((v) => voiceRow(v, m, chosen, verdicts));
 }
 
 function template(m: Model) {
   const chosen = chosenVoice();
-  const options = m.voices?.options ?? [];
-  const anyUnready = options.some((o) => !o.ready);
+  const verdicts = new Map((m.local?.marks ?? []).map((k) => [k.id, k.verdict] as const));
+  const all = m.voices ?? [];
+  const shown = filterVoices(all, m.filter);
   return html`
     <div class="view view-settings-speech">
       ${settingsHeader("Spoken asks")}
@@ -78,8 +158,20 @@ function template(m: Model) {
             <span>No voice is chosen, so nothing is read aloud. Pick one below, or choose no spoken asks.</span>
           </div>` : ""}
 
+        ${chosenBlock(m, chosen)}
+
         <div class="kit-section">
           <div class="kit-section-title">Voice</div>
+          <p class="sp-note">Press Hear it to play a short sample. Samples are small recordings hosted online: nothing is installed to listen, and nothing about you is sent.</p>
+          <div class="sp-tools">
+            <input type="search" class="sp-search" placeholder="Search voices" aria-label="Search voices" .value=${m.filter.query} />
+            <cc-select class="sp-gender" aria-label="Show">
+              <option value="all" ?selected=${m.filter.gender === "all"}>All voices</option>
+              <option value="male" ?selected=${m.filter.gender === "male"}>Male</option>
+              <option value="female" ?selected=${m.filter.gender === "female"}>Female</option>
+            </cc-select>
+            <span class="sp-count">${m.voices ? `${shown.length} of ${all.length}` : ""}</span>
+          </div>
           <div role="radiogroup" aria-label="Voice">
             <div class="sp-voice sp-voice--off${chosen === VOICE_OFF ? " is-selected" : ""}" data-voice=${VOICE_OFF}>
               <div class="sp-voice-head">
@@ -90,16 +182,8 @@ function template(m: Model) {
               </div>
               <div class="sp-voice-sound">Asks stay on screen only. Nothing is rendered, so nothing runs on this PC.</div>
             </div>
-            ${options.map((o) => voiceRow(o, m, chosen))}
+            <div class="sp-list" tabindex="-1">${listBody(m, chosen, shown, verdicts)}</div>
           </div>
-          ${anyUnready ? html`
-            <div class="sp-setup">
-              <div class="sp-setup-text">The Pocket voices need a one-time setup on this PC (a few hundred MB, run once).${m.voices?.sidecar_found ? "" : " The tts-sidecar folder was not found next to the app."}</div>
-              <div class="sp-setup-cmd">
-                <code>${m.voices?.setup_command ?? ""}</code>
-                <button type="button" class="btn-secondary" data-act="copy-setup"><i class="ph ph-copy" aria-hidden="true"></i> Copy</button>
-              </div>
-            </div>` : ""}
         </div>
 
       </div>
@@ -107,17 +191,31 @@ function template(m: Model) {
 }
 
 export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
-  const m: Model = { voices: null, hearing: null };
+  const m: Model = { voices: null, loadFailed: false, local: null, filter: { query: "", gender: "all" }, clip: null, testing: false };
   const paint = () => render(template(m), root);
+  const player = createClipPlayer(
+    (s) => { m.clip = s; paint(); },
+    (v) => showToast(`Could not play ${v.name}'s sample. Check your connection.`, { ttlMs: 7000 }),
+  );
+
+  const loadList = async () => {
+    m.loadFailed = false;
+    m.voices = null;
+    paint();
+    try {
+      m.voices = await fetchVoiceList();
+    } catch (e) {
+      console.error("[speech] could not load the voice list", e);
+      m.loadFailed = true;
+    }
+    paint();
+  };
 
   paint();
-  try {
-    m.voices = await invoke<SpeechVoices>("speech_voices");
-  } catch (e) {
-    console.error("[speech] could not load the voices", e);
-    showToast("Could not load the voices.");
-  }
-  paint();
+  const localLoad = invoke<SpeechVoices>("speech_voices")
+    .then((v) => { m.local = v; paint(); })
+    .catch((e) => { console.error("[speech] could not read this PC's voice engines", e); showToast("Could not check this PC's voice setup."); });
+  await Promise.all([loadList(), localLoad]);
 
   const choose = async (id: string) => {
     try {
@@ -129,7 +227,7 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
     paint();
   };
 
-  // One controller removes both handlers when the page closes, so re-entering never stacks them.
+  // One controller removes every handler when the page closes, so re-entering never stacks them.
   const listeners = new AbortController();
   const { signal } = listeners;
 
@@ -139,14 +237,23 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
     if (act) {
       e.stopPropagation();
       const a = act.dataset.act;
-      if (a === "hear" && act.dataset.voice && m.hearing === null) {
-        m.hearing = act.dataset.voice;
+      if (a === "clip") {
+        const v = m.voices?.find((x) => x.id === act.dataset.voice);
+        if (v) player.toggle(v);
+      } else if (a === "retry") {
+        void loadList();
+      } else if (a === "test" && !m.testing) {
+        const id = chosenVoice();
+        if (!id) return;
+        player.stop();
+        m.testing = true;
         paint();
-        invoke("speech_preview", { voiceId: act.dataset.voice })
+        invoke("speech_preview", { voiceId: id })
           .catch((err) => showToast(`Could not play that voice: ${String(err)}`, { ttlMs: 9000 }))
-          .finally(() => { m.hearing = null; paint(); });
-      } else if (a === "copy-setup" && m.voices) {
-        void navigator.clipboard.writeText(m.voices.setup_command).then(() => showToast("Copied."));
+          .finally(() => { m.testing = false; paint(); });
+      } else if (a === "copy-setup") {
+        const setup = m.local?.engines.find((x) => x.engine === act.dataset.engine);
+        if (setup) void navigator.clipboard.writeText(setup.command).then(() => showToast("Copied."));
       }
       return;
     }
@@ -156,9 +263,22 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
   root.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     const pick = (e.target as HTMLElement).closest<HTMLElement>(".sp-voice-pick[data-voice]");
-    if (!pick) return;
+    if (!pick?.dataset.voice) return;
     e.preventDefault();
-    void choose(pick.dataset.voice!);
+    void choose(pick.dataset.voice);
   }, { signal });
-  return () => listeners.abort();
+  root.addEventListener("input", (e) => {
+    const el = e.target as HTMLInputElement;
+    if (!el.classList.contains("sp-search")) return;
+    m.filter = { ...m.filter, query: el.value };
+    paint();
+  }, { signal });
+  root.addEventListener("change", (e) => {
+    const el = e.target as HTMLElement & { value?: string };
+    if (!el.classList.contains("sp-gender")) return;
+    const gender = el.value === "male" || el.value === "female" ? el.value : "all";
+    m.filter = { ...m.filter, gender };
+    paint();
+  }, { signal });
+  return () => { listeners.abort(); player.stop(); };
 }

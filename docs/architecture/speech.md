@@ -8,12 +8,37 @@ The app reads Joe's asks aloud, one line at a time, in the attention queue's own
   - `plan.rs` is pure: what to say next, from the queue, what was already heard and the gates. No clock, no audio.
   - `engine.rs` renders a line to a wav and plays it, stoppable.
   - `runner.rs` polls every 10 s, calls `plan::decide`, then `engine`, and emits the `speech-notice` event.
-  - `catalog.rs` is the list of voices the picker shows, with pros and cons.
+  - `catalog.rs` resolves a stored voice id (`pocket:<key>`, `kokoro:<key>`, `piper:default`) to an engine and a key, and holds Joe's own verdicts (`VERDICTS`). It does not list voices: the picker's list is the hosted one (see "Hosted sample clips").
   - `mod.rs` holds the quiet time (in memory).
 - `src-tauri/src/ipc/speech.rs`: `speech_voices`, `speech_preview`, `speech_stop`, `speech_quiet`, `speech_status`. Desktop only: no `TRANSPORT_TABLE` row, so a phone cannot call them.
 - `Settings.speech.voice` (`types/speech.rs`): `None` never chosen, `"off"` chosen silence, else a catalog id (`pocket:bill_boerst`).
-- Page side: `src/shared/speech.ts` (the fixed Pause Stop key, the stop square, the toast words; `speech-stop.css`), `src/views/settings/subviews/speech/` (the picker: voices only, no Quiet or Stop controls, Joe 2026-12-23).
-- `tts-sidecar/`: `render.py`, `requirements.txt`, `setup.ps1` for the Pocket voices.
+- Page side: `src/shared/speech.ts` (the fixed Pause Stop key, the stop square, the toast words; `speech-stop.css`), `src/shared/speech-voices.ts` (the hosted list: parse, filter, one-clip-at-a-time player), `src/views/settings/subviews/speech/` (the picker: voices only, no Quiet or Stop controls, Joe 2026-12-23).
+- `tts-sidecar/`: `render.py` (`--engine pocket|kokoro`), `requirements.txt` (Pocket), `requirements-kokoro.txt`, `setup.ps1 -Engine pocket|kokoro`.
+- `scripts/voice-samples/render_samples.py`: renders the sample clips and builds `voices.json` (see "Hosted sample clips").
+
+## Hosted sample clips
+
+The picker shows dozens of voices and plays a short clip of each with nothing downloaded. One file, `https://sirbepy.dev/sir-voices/voices.json` (`VOICE_LIST_URL`), lists them; each row's `clip` is a path to a small mp3 beside it.
+
+- **The page sends nothing about Joe.** `fetchVoiceList` is a bare GET (`credentials: "omit"`, `referrerPolicy: "no-referrer"`, no query, no body, no header); a clip is fetched only when its Hear it button is pressed. Joe's own verdicts (suggested, liked, not for him) are NOT in the hosted file: they stay in `catalog.rs` `VERDICTS`, come back from `speech_voices` as `marks`, and are drawn over the hosted rows by id.
+- **A clip must come from the list's own host over https** (`clipUrlFor`), so a list file can never point the app at another server. A row with a bad id, no name or a foreign clip is dropped, never guessed at.
+- **An engine the app cannot render stays listed but cannot be chosen** ("Needs a newer app", `LOCAL_ENGINES`), so a newer list works on an older app.
+- **The choice is stored as the same `<engine>:<key>` id the app resolves**, so the hosted list needs no app catalog. Only the chosen voice's engine gets the one-time setup (`speech_voices` returns one `EngineSetup` row per engine: ready flag, command, download size).
+- The Tauri CSP (`tauri.conf.json` and `src/index.html`) allows `https://sirbepy.dev` in `connect-src` and `media-src` and nothing broader.
+- **Rendering the clips** (`scripts/voice-samples/render_samples.py`, scratch venv under `.for_bepy/voice-samples/`, git-ignored): one voice at a time in a worker process per batch of 5, below-normal priority, one thread, CPU only, a pause between batches; the same sentence for every voice; mp3 (mono, 24 kHz, 48 kbps, loudness-normalised via ffmpeg). Output is `publish/sir-voices/voices.json` plus `clips/`, about 780 KB for 32 voices. The first render of a Pocket voice downloads that voice's embedding from Hugging Face, so a first pass can take minutes.
+- **Publishing is Joe's decision** and is not done by any script here: the folder is copied to the site repo and pushed by hand.
+
+### Licence per voice (checked 2026-12-23)
+
+Only voices whose licence allows hosting a rendered sample are in the list; `voices.json` records `licence`, `licence_url` and `credit` per row and the picker shows them.
+
+| Voices | Licence | Note |
+|---|---|---|
+| Pocket: bill_boerst, caro_davy, peter_yearsley, stuart_bell, marius, javert | CC0 | Voice donations / Voice Zero samples |
+| Pocket: alba and the VCTK voices (anna, azelma, charles, eponine, eve, fantine, george, jane, mary, michael, paul, vera) | CC BY 4.0 | Credit shown in the list row |
+| Kokoro English male: am_adam, am_echo, am_eric, am_fenrir, am_liam, am_michael, am_onyx, am_puck, am_santa, bm_daniel, bm_fable, bm_george, bm_lewis | Apache 2.0 (model) | The model card states no per-voice licence |
+
+Left out on purpose: Pocket cosette (CC BY-NC) and jean (CC BY-NC) because NonCommercial does not clearly allow hosting; giovanni, lola, juergen, rafael, daan (licence unclear); Piper and Kokoro female voices (Joe rejected them). Pocket's weights are CC BY 4.0 with a use restriction (no presenting output as a genuine recording of a person, no impersonation); the clips are labelled as synthetic. Residual risk to know about: Kokoro's training data is described only as permissive and non-copyrighted audio including synthetic audio from closed TTS models, with no per-voice terms, so its clips rest on the Apache 2.0 licence of the model. Pocket voices have no stated gender; `voices.json` estimates it from pitch and says so (`gender_basis`).
 
 ## Rules
 
@@ -39,14 +64,15 @@ The app reads Joe's asks aloud, one line at a time, in the attention queue's own
 
 ## Setup
 
-`tts-sidecar/setup.ps1` makes `tts-sidecar/.venv` (CPU torch, `pocket-tts==4.0.1`, `tokenizers<1`, `scipy`) and writes `<app data>/voice/tts-sidecar-path.txt` so an installed app finds the folder (same order as the STT sidecar: `CC_TTS_SIDECAR_DIR`, that file, then up from the exe and the working folder). A voice is "ready" when the folder and its venv exist; the picker checks files only and never starts Python. Pocket's weights are fetched on the first render (the main Kyutai repo is gated; the library falls back to `kyutai/pocket-tts-without-voice-cloning`).
+`tts-sidecar/setup.ps1 -Engine pocket|kokoro` makes `tts-sidecar/.venv` (Pocket: CPU torch, `pocket-tts==4.0.1`, `tokenizers<1`, `scipy`; Kokoro: `requirements-kokoro.txt`, plus the int8 model and voices file into `tts-sidecar/models/`, about 120 MB) and writes `<app data>/voice/tts-sidecar-path.txt` so an installed app finds the folder (same order as the STT sidecar: `CC_TTS_SIDECAR_DIR`, that file, then up from the exe and the working folder). Each engine leaves a `.venv/ready-<engine>.txt` marker; an engine is "ready" when the folder, the venv python and its marker exist (Kokoro also needs its two model files). The picker checks files only and never starts Python. The two engines share one venv. Pocket's weights are fetched on the first render (the main Kyutai repo is gated; the library falls back to `kyutai/pocket-tts-without-voice-cloning`).
 
 ## Limits (UNVERIFIED unless stated)
 
 - UNVERIFIED: a live Pocket render through `render.py` on Joe's PC (time to load the model each line, that the string names in the catalog resolve in `get_state_for_audio_prompt`). The numbers above are from the earlier listening round, not from this code path.
 - UNVERIFIED: real audio out of the speakers, and anything on a Mac. Playback uses rodio on the shared output handle (`AudioStreamCtrl`).
 - The Pause key and the stop square work while the app window is focused. A global OS shortcut needs a plugin the app does not have; not added.
-- Hosted sample clips (Joe, 2026-12-23: yes, host clips of many voices on his site so people hear them without installing a model) are not built; todo pc-2026.
+- Hosted sample clips are built and rendered locally but NOT published: until Joe approves and the folder is on sirbepy.dev, the picker shows "Could not reach the voice list" with Try again (the pinned "No spoken asks" still works). The final folder name and URL are `VOICE_LIST_URL`'s guess (`/sir-voices/`) until he confirms. Todo pc-2026.
+- UNVERIFIED: a live render of a Kokoro voice through the app (the `render.py --engine kokoro` path was run once by hand with `bm_george`, 209 KB wav, exit 0), `setup.ps1 -Engine kokoro` end to end, and the picker on a Mac.
 - The voice reads every project and every kind (plan.md: until S5 the levels are hardcoded). Modes (S2: Sleep, Away, Hands-off) own "voice only if Hands-off"; gaming mode is not read here.
 - Heard state is in memory: a restart marks the backlog heard instead of reading it.
-- Kokoro is not offered (Joe rejected the female voices; a male Kokoro voice was not part of the listening round).
+- Kokoro is offered for its English male voices only (Joe rejected the female ones); they were not part of his earlier listening round, so none carries a verdict.
