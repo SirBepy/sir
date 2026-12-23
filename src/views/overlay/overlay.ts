@@ -149,14 +149,15 @@ export async function renderOverlay(root: HTMLElement): Promise<() => void> {
     rowsEl.classList.toggle("oc-card", cardMode);
     const cellOf = (e: (typeof rows)[number]): string => (e.kind === "credit" ? creditCellHtml(e.row, settings, !cardMode)
       : e.kind === "provider" ? providerCellHtml(e.row, settings, !cardMode)
-      // A Google dial's click re-reads the daemon's `agy usage` poll, like a provider dial's.
-      : e.kind === "google" ? cellHtml(e.row, settings, !cardMode, 1.2, false, "provider")
+      // A Google or ChatGPT dial's click re-reads the daemon's own poll, like a provider dial's.
+      : e.kind === "google" || e.kind === "codex" ? cellHtml(e.row, settings, !cardMode, 1.2, false, "provider")
       : cellHtml(e.row, settings, !cardMode));
     // Claude's dials and Google's side by side, a hairline and a small grey name apart; one
     // provider alone draws the row exactly as before.
     rowsEl.innerHTML = providerGroupsHtml([
-      { name: "Claude", cells: rows.filter((e) => e.kind !== "google").map(cellOf).join("") },
+      { name: "Claude", cells: rows.filter((e) => e.kind !== "google" && e.kind !== "codex").map(cellOf).join("") },
       { name: "Gemini", cells: rows.filter((e) => e.kind === "google").map(cellOf).join("") },
+      { name: "ChatGPT", cells: rows.filter((e) => e.kind === "codex").map(cellOf).join("") },
     ], true);
     syncSize();
   }

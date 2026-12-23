@@ -776,6 +776,9 @@ export const api = {
   /** Starts agy once, reads the models and efforts the account reports and saves the one Google account. Rejects with a plain message. */
   harnessAddGoogle: (): Promise<Account> => invoke("harness_add_google"),
   harnessRemoveGoogle: (): Promise<void> => invoke("harness_remove_google"),
+  harnessCodexInstalled: (): Promise<boolean> => invoke("harness_codex_installed"),
+  harnessAddCodex: (): Promise<Account> => invoke("harness_add_codex"),
+  harnessRemoveCodex: (): Promise<void> => invoke("harness_remove_codex"),
   /** Opens a browser login on platform.claude.com and resolves with the
    * balance read through the captured session; the figures' `error` says so
    * when the login did not take. */

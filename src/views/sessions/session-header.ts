@@ -8,7 +8,7 @@ import { groupOfMainChat, movingTo, onProjectMainChatsChange } from "./project-m
 import { state } from "./state";
 import { getCachedAccount, listCachedAccounts, setCachedAccounts } from "../../shared/accounts-cache";
 import { headerAccountChipHtml } from "./header-account-chip";
-import { isHarnessAccount } from "../../shared/account-chip";
+import { isCodexAccount, isHarnessAccount } from "../../shared/account-chip";
 import { chatKindGlyphHtml } from "./chat-kind-glyph";
 import { sessionSubtitle } from "./sessions-helpers";
 import type { Instance } from "../../types/ipc.generated";
@@ -220,9 +220,14 @@ export class SessionHeader {
     this._cfgSepEl.hidden = !(modelText && effort);
   }
 
-  /** Shows Google's mark beside the project name (phone only, via CSS) while the chat runs on a Google account. */
+  /** Shows the provider's mark (Google's or OpenAI's) beside the project name (phone only, via CSS) while the chat runs on a harness account. */
   setProvider(accountId: string | null): void {
-    this._provEl.hidden = !isHarnessAccount(getCachedAccount(accountId));
+    const account = getCachedAccount(accountId);
+    const codex = isCodexAccount(account);
+    this._provEl.hidden = !isHarnessAccount(account);
+    this._provEl.classList.toggle("ph-open-ai-logo", codex);
+    this._provEl.classList.toggle("ph-google-logo", !codex);
+    this._provEl.title = codex ? "ChatGPT model" : "Google model";
   }
 
   private setConfigPart(el: HTMLElement, clickable: boolean, title: string, lockedTitle: string): void {

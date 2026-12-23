@@ -10,9 +10,10 @@ import { afterPaint } from "../../../../shared/after-paint";
 import { escapeHtml } from "../../../../shared/escape-html";
 import { api } from "../../../../shared/api";
 import type { Account, AccountIdentity, AuthState, OauthAccountInfo } from "../../../../shared/api";
-import { accountIconBadgeHtml, isApiCreditAccount, isEndpointAccount, isHarnessAccount } from "../../../../shared/account-chip";
+import { accountIconBadgeHtml, isApiCreditAccount, isCodexAccount, isEndpointAccount, isGoogleAccount, isHarnessAccount } from "../../../../shared/account-chip";
 import { openAddAccountFlow } from "./add-account-flow";
 import { openAddGoogleModal } from "./add-google-modal";
+import { openAddCodexModal } from "./add-codex-modal";
 import { openEditAccountModal } from "./edit-account-modal";
 import { apiCreditRowHtml, ensureCreditWatch, resetCreditRows, wireConnectConsoleLink, wireCreditRowMenus } from "./api-credit-rows";
 import { askConfirm } from "../../../../shared/confirm";
@@ -144,6 +145,8 @@ async function refreshList(root: HTMLElement): Promise<void> {
   }
   // The Add Google row appears only where the agy program is installed (or a Google account already exists, so it can be removed).
   const agyInstalled = isRemote() ? false : await api.harnessAgyInstalled().catch(() => false);
+  // Same for the ChatGPT row: the Codex program must be on this machine, or the dim "coming later" row stays.
+  const codexInstalled = isRemote() ? false : await api.harnessCodexInstalled().catch(() => false);
   hasLoadedOnce = true;
   lastAccounts = accounts;
   lastSurfaces = Object.fromEntries(
@@ -156,7 +159,8 @@ async function refreshList(root: HTMLElement): Promise<void> {
   // never lists one even when the PC has some.
   const shown = isRemote() ? accounts.filter((a) => !isEndpointAccount(a) && !isHarnessAccount(a)) : accounts;
   const rowsOf = (pick: (a: Account) => boolean, draw: (a: Account) => string): string[] => shown.filter(pick).map(draw);
-  const googleRows = rowsOf(isHarnessAccount, endpointRowHtml);
+  const googleRows = rowsOf(isGoogleAccount, endpointRowHtml);
+  const codexRows = rowsOf(isCodexAccount, endpointRowHtml);
   list.innerHTML = legendHtml(isRemote())
     + sectionHtml({
       target: "anthropic",
@@ -171,7 +175,7 @@ async function refreshList(root: HTMLElement): Promise<void> {
       rows: rowsOf((a) => isEndpointAccount(a) && (a.endpoint?.preset ?? "custom") === preset, endpointRowHtml),
     })).join("")
       + (agyInstalled || googleRows.length > 0 ? sectionHtml({ target: "google", rows: googleRows, oneOnly: true }) : "")
-      + codexSectionHtml());
+      + (codexInstalled || codexRows.length > 0 ? sectionHtml({ target: "codex", rows: codexRows, oneOnly: true }) : codexSectionHtml()));
   ensureCreditWatch(root, accounts);
   if (!isRemote()) ensureProviderUsage(root, accounts);
   paintTerminal(root);
@@ -367,9 +371,10 @@ async function runEndpointAction(root: HTMLElement, act: string, account: Accoun
     } else if (act === "key") {
       if (await openReplaceEndpointKeyModal(account)) showToast("API key replaced.");
     } else if (act === "remove" && isHarnessAccount(account)) {
-      const text = `Remove ${account.label}? Chats on it can no longer be started. Your Antigravity sign-in stays as it is.`;
+      const codex = isCodexAccount(account);
+      const text = `Remove ${account.label}? Chats on it can no longer be started. Your ${codex ? "Codex" : "Antigravity"} sign-in stays as it is.`;
       if (!(await askConfirm(text, { confirmLabel: "Remove" }))) return;
-      await api.harnessRemoveGoogle();
+      await (codex ? api.harnessRemoveCodex() : api.harnessRemoveGoogle());
       await refreshList(root);
     } else if (act === "remove") {
       const text = `Remove ${account.label}? Its stored key is deleted. A role that uses it goes back to the default.`;
@@ -388,7 +393,8 @@ async function addFor(root: HTMLElement, target: AddTarget): Promise<void> {
   const existing = await api.listAccounts();
   const created = target === "anthropic"
     ? await openAddAccountFlow(existing)
-    : target === "google" ? await openAddGoogleModal() : await openAddEndpointModal(target);
+    : target === "google" ? await openAddGoogleModal()
+    : target === "codex" ? await openAddCodexModal() : await openAddEndpointModal(target);
   if (created) await refreshList(root);
 }
 

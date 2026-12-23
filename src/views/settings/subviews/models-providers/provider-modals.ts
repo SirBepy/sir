@@ -149,7 +149,7 @@ function checkedModels(card: HTMLElement): string[] {
 }
 
 function presetLine(provider: ProviderId): string {
-  if (provider === "claude" || provider === "custom" || provider === "api_credit" || provider === "google") return "";
+  if (provider === "claude" || provider === "custom" || provider === "api_credit" || provider === "google" || provider === "codex") return "";
   const p = ENDPOINT_PRESETS[provider];
   const models = p.models.length ? ` Models: ${p.models.join(", ")}.` : " Any model id works.";
   return `Talks to ${p.baseUrl} with ${p.authStyle === "bearer" ? "a bearer token" : "an x-api-key header"}.${models} The preset comes from the vendor's docs and stays unconfirmed until a key is tried. Edit it afterwards if it is off.`;

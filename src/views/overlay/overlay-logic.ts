@@ -6,8 +6,8 @@
 // HTML for their own (differently-shaped) markup.
 
 import { computeSafePacePct, pctInForce, windowPctOrNull, SESSION_WINDOW_MS, WEEKLY_WINDOW_MS } from "../../shared/formatters";
-import { isApiCreditAccount, isEndpointAccount, isHarnessAccount, isPlanAccount, type AccountLite } from "../../shared/account-chip";
-import { geminiGroup, googleGroups } from "../../shared/google-usage";
+import { isApiCreditAccount, isCodexAccount, isEndpointAccount, isGoogleAccount, isPlanAccount, type AccountLite } from "../../shared/account-chip";
+import { accountGroup } from "../../shared/google-usage";
 import { apiCreditLine, grantRemainingFraction } from "../../shared/api-credit-format";
 import { providerLine } from "../../shared/provider-usage-format";
 import type { ApiCreditStatus, ProviderUsage } from "../../types/ipc.generated";
@@ -107,16 +107,18 @@ export interface OverlayCreditRow {
   left: string | null;
 }
 
-/** A Google (Antigravity) account's dial: the same 5h outer and weekly inner rings, over
- * the Gemini models' window pair of its `agy usage` read. No read draws the empty dial. */
+/** A Google (Antigravity) or ChatGPT (Codex) account's dial: the same 5h outer and weekly inner
+ * rings, over the Gemini models' window pair of its `agy usage` read, or over Codex's one pair.
+ * No read draws the empty dial. */
 export function buildOverlayGoogleRow(account: OverlayAccountLite, usage: ProviderUsage | undefined, now: number = Date.now()): OverlayRow {
-  const group = geminiGroup(googleGroups(usage, now));
+  const codex = isCodexAccount(account);
+  const group = accountGroup(codex ? "codex" : "google", usage, now);
   return {
     id: account.id,
     label: account.label,
     colour: account.colour,
-    // The Google mark is how every other surface marks this kind (accountIconBadgeHtml).
-    icon: "google-logo",
+    // The provider's mark is how every other surface marks this kind (accountIconBadgeHtml).
+    icon: codex ? "open-ai-logo" : "google-logo",
     hasData: group !== null,
     sessionLimited: true,
     session: group?.five ?? { pct: null, safePct: null, resetIso: null },
@@ -130,13 +132,24 @@ export function buildOverlayGoogleRows(
   providerByAccount: Partial<Record<string, ProviderUsage>>,
   now: number = Date.now(),
 ): OverlayRow[] {
-  return accounts.filter(isHarnessAccount).map((a) => buildOverlayGoogleRow(a, providerByAccount[a.id], now));
+  return accounts.filter(isGoogleAccount).map((a) => buildOverlayGoogleRow(a, providerByAccount[a.id], now));
+}
+
+/** The ChatGPT accounts' dial rows in registry order: the phone header's third dial group. */
+export function buildOverlayCodexRows(
+  accounts: readonly OverlayAccountLite[],
+  providerByAccount: Partial<Record<string, ProviderUsage>>,
+  now: number = Date.now(),
+): OverlayRow[] {
+  return accounts.filter(isCodexAccount).map((a) => buildOverlayGoogleRow(a, providerByAccount[a.id], now));
 }
 
 export type OverlayEntry =
   | { kind: "plan"; row: OverlayRow }
   /** A Google account: Gemini's two windows. Drawn after the Claude dials, set apart by a hairline. */
   | { kind: "google"; row: OverlayRow }
+  /** A ChatGPT account: Codex's two windows, under its own provider name. */
+  | { kind: "codex"; row: OverlayRow }
   | { kind: "credit"; row: OverlayCreditRow }
   /** An Endpoint account whose provider reports a capped window (an OpenRouter key limit):
    * the same ring as a credit account, over what is left of the cap. */
@@ -184,7 +197,8 @@ export function buildOverlayEntries(
   // An Endpoint account has no claude.ai usage: it gets a dial only when its provider
   // reports a capped window.
   return accounts.flatMap((a): OverlayEntry[] => {
-    if (isHarnessAccount(a)) return [{ kind: "google", row: buildOverlayGoogleRow(a, providerByAccount[a.id], now) }];
+    if (isCodexAccount(a)) return [{ kind: "codex", row: buildOverlayGoogleRow(a, providerByAccount[a.id], now) }];
+    if (isGoogleAccount(a)) return [{ kind: "google", row: buildOverlayGoogleRow(a, providerByAccount[a.id], now) }];
     if (isEndpointAccount(a)) {
       const row = buildOverlayProviderRow(a, providerByAccount[a.id]);
       return row ? [{ kind: "provider", row }] : [];

@@ -389,3 +389,4 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-23 (a missed question lapses after a week and a day-old line has a Dismiss): what this spec asserts is unchanged, run after it and passing.
 // reviewed for the Jarvis screen zones (S4): the contract asserted here is unchanged
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

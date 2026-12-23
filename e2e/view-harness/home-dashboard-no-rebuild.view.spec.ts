@@ -306,3 +306,4 @@ test("a widget redrawn for a changed column width has its new body watched by th
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 // pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.
 // Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

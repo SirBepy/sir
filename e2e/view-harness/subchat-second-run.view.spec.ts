@@ -190,3 +190,4 @@ test.describe("view-harness / second subchats run (desktop hover)", () => {
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

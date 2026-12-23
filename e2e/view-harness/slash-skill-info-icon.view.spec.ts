@@ -97,3 +97,4 @@ test.describe("view-harness / slash menu skill info icon", () => {
 });
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-23 (an available_commands notification is no transcript row; Google slash rows in the popup): what this spec asserts is unchanged, run after it and passing.
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

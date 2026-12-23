@@ -7,17 +7,20 @@
 
 import type { SlashEntry } from "../../types/ipc.generated";
 import { getCachedAccount } from "../accounts-cache";
-import { isHarnessAccount } from "../account-chip";
+import { isCodexAccount, isHarnessAccount } from "../account-chip";
 
-/** The two runtimes whose own commands the popup tells apart. */
-export type SlashProviderId = "claude" | "google";
+/** The runtimes whose own commands the popup tells apart. Codex announces none (it has `skills/list`, no
+ * `available_commands` feed), so a ChatGPT chat has no provider commands of its own: only the other
+ * providers' built-ins show, dimmed. */
+export type SlashProviderId = "claude" | "google" | "codex";
 
 const bySession = new Map<string, SlashEntry[]>();
 const listeners = new Set<(sessionId: string) => void>();
 
-/** The provider a chat runs on, from its account: a Google (harness) account is Google, every other one is Claude. */
+/** The provider a chat runs on, from its account: a ChatGPT (Codex) account is Codex, any other harness account is Google, every other one is Claude. */
 export function slashProviderOfAccount(accountId: string | null | undefined): SlashProviderId {
-  return isHarnessAccount(getCachedAccount(accountId ?? null)) ? "google" : "claude";
+  const account = getCachedAccount(accountId ?? null);
+  return isCodexAccount(account) ? "codex" : isHarnessAccount(account) ? "google" : "claude";
 }
 
 /** The notification's body (a JSON list of `{name, description, args}`) as popup entries, each marked Google's own. */
@@ -59,7 +62,7 @@ export function providerCommands(sessionId: string | null | undefined): readonly
   return (sessionId && bySession.get(sessionId)) || [];
 }
 
-/** Every Google chat's commands, one entry per name: what a Claude chat lists (dimmed) for the other provider. */
+/** Every Google chat's commands, one entry per name: what a Claude or ChatGPT chat lists (dimmed) for the other provider. */
 export function allProviderCommands(): readonly SlashEntry[] {
   const seen = new Map<string, SlashEntry>();
   for (const list of bySession.values()) for (const e of list) if (!seen.has(e.name)) seen.set(e.name, e);

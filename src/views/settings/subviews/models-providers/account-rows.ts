@@ -19,7 +19,8 @@ function statusLine(a: Account): string {
   if (a.kind === "harness") {
     const n = a.harness?.models.length ?? 0;
     const tier = a.harness?.tier ? ` · ${a.harness.tier}` : "";
-    return `Signed in through agy · ${n} model${n === 1 ? "" : "s"}${tier}`;
+    const models = `${n} model${n === 1 ? "" : "s"}${tier}`;
+    return a.harness?.provider === "codex" ? `Signed in with ChatGPT · ${models}` : `Signed in through agy · ${models}`;
   }
   if (a.kind === "endpoint") {
     const cfg = a.endpoint;
@@ -33,7 +34,7 @@ function statusLine(a: Account): string {
 function menuItems(a: Account): string {
   const item = (act: string, icon: string, text: string, danger = false): string =>
     `<button class="menu-item${danger ? " danger" : ""}" data-act="${act}" data-id="${escapeHtml(a.id)}"><i class="ph ${icon}"></i> ${text}</button>`;
-  // A Google account has nothing of ours to edit (no key, URL or model list of our own): it is removed and added again.
+  // A Google or ChatGPT account has nothing of ours to edit (no key, URL or model list of our own): it is removed and added again.
   if (a.kind === "harness") return item("remove", "ph-trash", "Remove", true);
   const edit = item("edit", "ph-pencil-simple", "Edit");
   if (a.kind === "endpoint" || a.kind === "api_credit") {
@@ -51,7 +52,7 @@ export function accountRowHtml(a: Account): string {
       <div class="menu-popover hidden">${menuItems(a)}</div></div></span></div>`;
 }
 
-/** The one provider that is not buildable yet, drawn dashed so it reads as a promise, not a row. */
+/** The ChatGPT section while Codex is not installed on this machine: drawn dashed so it reads as a promise, not a row. */
 export function codexRowHtml(): string {
   return `<div class="acc-row mp-static mp-later" style="--acc:var(--sb-muted)"><span class="mp-ab is-none"><i class="ph ph-robot"></i></span>
     <span class="acc-info"><span class="acc-label">ChatGPT / Codex: coming later</span><span class="acc-sub">Not available yet</span></span></div>`;

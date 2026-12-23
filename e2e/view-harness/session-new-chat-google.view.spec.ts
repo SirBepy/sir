@@ -127,3 +127,4 @@ test.describe("view-harness / live Google chat on a phone", () => {
     await capture(page, "session-new-chat-google-subchats-phone");
   });
 });
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

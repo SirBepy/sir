@@ -114,3 +114,4 @@ test.describe("view-harness / Settings > Accounts: Google account on the phone",
 });
 
 // CU1: accounts.ts no longer renders the cookie recapture row; contract rechecked and passing (2026-12-21).
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

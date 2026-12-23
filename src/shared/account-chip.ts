@@ -15,6 +15,8 @@ export interface AccountChipInfo {
   /** Absent means a subscription account (older daemons and peer machines
    * never send it). */
   kind?: AccountKindLite;
+  /** Which program a harness account drives; absent or anything but "codex" is Google's agy. */
+  harness?: { provider?: string } | null;
 }
 
 /** The 4-field "lite account" shape shared by the dashboard account-selector,
@@ -30,6 +32,7 @@ export interface AccountLite {
   /** Present on a full account and on a peer's lite one; links an API-credit
    * account to its plan account (see linkedPlanAccount). */
   email?: string;
+  harness?: { provider?: string } | null;
 }
 
 /** An API-credit account bills the Max plan's monthly API credit, never the
@@ -48,6 +51,17 @@ export function isEndpointAccount(a: { kind?: AccountKindLite } | null | undefin
  * has no Claude plan, no 5h/7d usage and no OAuth login of ours. */
 export function isHarnessAccount(a: { kind?: AccountKindLite } | null | undefined): boolean {
   return a?.kind === "harness";
+}
+
+/** A ChatGPT (Codex) account: a harness account whose provider is "codex". It has its own
+ * provider look (mark, colour, usage section); every other harness account is Google's. */
+export function isCodexAccount(a: { kind?: AccountKindLite; harness?: { provider?: string } | null } | null | undefined): boolean {
+  return isHarnessAccount(a) && a?.harness?.provider === "codex";
+}
+
+/** A Google (Antigravity) account: a harness account that is not Codex. */
+export function isGoogleAccount(a: { kind?: AccountKindLite; harness?: { provider?: string } | null } | null | undefined): boolean {
+  return isHarnessAccount(a) && !isCodexAccount(a);
 }
 
 /** A Claude plan account: the only kind with 5h/7d usage to show and a plan to
@@ -107,8 +121,8 @@ export function apiCreditLinkedName(
 export function accountIconBadgeHtml(a: AccountChipInfo): string {
   // The key marks the billing kind everywhere an account is drawn, whatever
   // icon the account row stores.
-  // A Google account always wears the Google mark (its stored icon is the generic default).
-  const icon = isApiCreditAccount(a) ? "key" : isHarnessAccount(a) ? "google-logo" : a.icon;
+  // A harness account always wears its provider's mark (its stored icon is the generic default).
+  const icon = isApiCreditAccount(a) ? "key" : isCodexAccount(a) ? "open-ai-logo" : isHarnessAccount(a) ? "google-logo" : a.icon;
   return `<span class="account-icon-badge" style="--acc:${escapeHtml(a.colour)}"><i class="ph ph-${escapeHtml(icon)}"></i></span>`;
 }
 

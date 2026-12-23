@@ -11,7 +11,7 @@ import "../../../../shared/billing-chip.css";
 import { APP_NAME } from "../../../../shared/app-name";
 
 /** What a section's Add button or dashed row asks the page to open. */
-export type AddTarget = "anthropic" | "google" | EndpointPreset;
+export type AddTarget = "anthropic" | "google" | "codex" | EndpointPreset;
 
 interface CompanyText {
   /** Under the name, beside the Add button. */
@@ -24,6 +24,7 @@ interface CompanyText {
 const TEXT: Readonly<Record<AddTarget, CompanyText>> = {
   anthropic: { sub: "Sign in with a plan, or use an API key on your Max credit", none: "Sign in with a Pro or Max plan, or add an API-credit key." },
   google: { sub: "Experimental, signs in through Antigravity (agy)", none: "Run chats on Gemini with your own Google sign-in." },
+  codex: { sub: "Experimental, signs in through Codex", none: "Sign in with your ChatGPT plan, no API key" },
   kimi_code: { sub: "Coding subscription", none: "Run chats on Kimi with your subscription key." },
   deepseek: { sub: "Pay per token", none: "Run chats on DeepSeek with an API key." },
   openrouter: { sub: "Many companies behind one key", none: "One key, models from many companies." },
@@ -37,6 +38,7 @@ const providerOf = (t: AddTarget): ProviderId => (t === "anthropic" ? "claude" :
 
 export function addLabel(t: AddTarget): string {
   if (t === "google") return "Add Google account";
+  if (t === "codex") return "Add ChatGPT account";
   return t === "anthropic" ? "Add account" : `Add ${PROVIDER_META[t].label}`;
 }
 
@@ -53,7 +55,7 @@ export interface SectionInput {
   rows: readonly string[];
   /** Always drawn after the rows, and never counted as one (the Terminal row of Anthropic). */
   trailing?: string;
-  /** At most one account of this company (Google): no Add button once it has a row. */
+  /** At most one account of this company (Google, ChatGPT): no Add button once it has a row. */
   oneOnly?: boolean;
 }
 
@@ -70,7 +72,7 @@ export function sectionHtml(o: SectionInput): string {
     <div class="acc-list">${has ? o.rows.join("") : `<button type="button" class="acm-add-row" data-add="${o.target}"><i class="ph ph-plus"></i><span><b>${escapeHtml(label)}</b><small>${escapeHtml(text.none)}</small></span></button>`}${o.trailing ?? ""}</div></div>`;
 }
 
-/** The dim promise row, drawn as its own section so it reads like the others. */
+/** The dim promise row of a machine with no Codex program, drawn as its own section so it reads like the others. */
 export function codexSectionHtml(): string {
   return `<div class="acm-prov acm-prov-later">${codexRowHtml()}</div>`;
 }

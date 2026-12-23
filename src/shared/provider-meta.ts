@@ -5,9 +5,9 @@
 // A Claude plan account keeps the icon and colour its owner picked (they are
 // stored on the account); only the kinds without such a choice live here.
 
-import type { Account, EndpointAuth, EndpointPreset } from "../types/ipc.generated";
+import type { EndpointAuth, EndpointPreset } from "../types/ipc.generated";
 
-export type ProviderId = "claude" | "api_credit" | "google" | EndpointPreset;
+export type ProviderId = "claude" | "api_credit" | "google" | "codex" | EndpointPreset;
 /** The three ways a chat is billed. A flat fee with limits set by the provider is one label whether it is a Claude plan or Kimi Code. */
 export type AccountBadge = "Subscription" | "Included credit" | "Pay per token";
 
@@ -48,6 +48,8 @@ export const PROVIDER_META: Readonly<Record<ProviderId, ProviderMeta>> = {
   claude: { id: "claude", label: "Claude subscription", icon: "ph-fill ph-sparkle", colour: "#d97757", badge: "Subscription" },
   api_credit: { id: "api_credit", label: "API credit", icon: "ph ph-key", colour: "#10b981", badge: "Included credit" },
   google: { id: "google", label: "Google", icon: "ph ph-google-logo", colour: "#4285f4", badge: "Subscription" },
+  // OpenAI green (docs/design/codex-ui/decisions.md, Claude's call 2).
+  codex: { id: "codex", label: "ChatGPT", icon: "ph ph-open-ai-logo", colour: "#10a37f", badge: "Subscription" },
   kimi_code: { id: "kimi_code", label: "Kimi Code", icon: "ph-fill ph-moon-stars", colour: "#4ea1ff", badge: "Subscription" },
   deepseek: { id: "deepseek", label: "DeepSeek", icon: "ph-fill ph-fish", colour: "#6f86ff", badge: "Pay per token" },
   openrouter: { id: "openrouter", label: "OpenRouter", icon: "ph-fill ph-shuffle", colour: "#9a7dfc", badge: "Pay per token" },
@@ -69,10 +71,10 @@ export const ENDPOINT_PRESETS: Readonly<Record<Exclude<EndpointPreset, "custom">
 };
 
 /** The provider an account belongs to. A missing `kind` is a subscription (older daemons and peers). */
-export function providerIdOf(a: Pick<Account, "kind" | "endpoint"> | { kind?: string; endpoint?: { preset?: EndpointPreset } | null }): ProviderId {
+export function providerIdOf(a: { kind?: string; endpoint?: { preset?: EndpointPreset } | null; harness?: { provider?: string } | null }): ProviderId {
   if (a.kind === "api_credit") return "api_credit";
   if (a.kind === "endpoint") return a.endpoint?.preset ?? "custom";
-  if (a.kind === "harness") return "google";
+  if (a.kind === "harness") return a.harness?.provider === "codex" ? "codex" : "google";
   return "claude";
 }
 
@@ -83,7 +85,7 @@ export interface AccountLook {
 }
 
 /** How one account draws: its own stored icon and colour for a Claude plan, the table's for the rest. */
-export function accountLook(a: { kind?: string; icon?: string; colour?: string; endpoint?: { preset?: EndpointPreset } | null }): AccountLook {
+export function accountLook(a: { kind?: string; icon?: string; colour?: string; endpoint?: { preset?: EndpointPreset } | null; harness?: { provider?: string } | null }): AccountLook {
   const id = providerIdOf(a);
   const meta = PROVIDER_META[id];
   if (id === "claude") {

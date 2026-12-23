@@ -63,3 +63,4 @@ test.describe("view-harness / account chip: a Google account is not a Claude pla
     await capture(card, "google-account-picker");
   });
 });
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

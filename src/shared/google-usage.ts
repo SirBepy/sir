@@ -57,10 +57,29 @@ export function geminiGroup(groups: readonly GoogleGroup[]): GoogleGroup | null 
   return groups.find((g) => g.name.startsWith("Gemini")) ?? null;
 }
 
-/** The quiet line under the Google account on Settings > Accounts: the Gemini
- * models' 5h and weekly figures. "Usage unknown" while nothing is read. */
-export function googleLine(usage: ProviderUsage | undefined, now: number = Date.now()): { text: string; error: string | null } {
-  const g = geminiGroup(googleGroups(usage, now));
+/** A ChatGPT (Codex) account's one pair of windows (`account/rateLimits/read` primary and
+ * secondary: a 5h and a weekly one), named "ChatGPT". Codex reports no model groups, so unlike
+ * `googleGroups` the windows need no `group`; they are found by label ("5h ...", "Weekly ...").
+ * Null with no read, a failed one, or no such window: an unknown figure is never drawn as 0%.
+ * The labels are UNVERIFIED until round C2c reads the real response (decisions.md of DC3). */
+export function codexGroup(usage: ProviderUsage | undefined, now: number = Date.now()): GoogleGroup | null {
+  if (!usage || usage.error) return null;
+  const five = usage.windows.find((w) => w.label.startsWith("5h"));
+  const week = usage.windows.find((w) => w.label.startsWith("Weekly"));
+  if (!five && !week) return null;
+  return { name: "ChatGPT", five: metric(five, SESSION_WINDOW_MS, now), week: metric(week, WEEKLY_WINDOW_MS, now) };
+}
+
+/** The group a harness account's dials and card read: Gemini's for a Google account, the one
+ * pair for a ChatGPT one. Null while nothing is read. */
+export function accountGroup(provider: "google" | "codex", usage: ProviderUsage | undefined, now: number = Date.now()): GoogleGroup | null {
+  return provider === "codex" ? codexGroup(usage, now) : geminiGroup(googleGroups(usage, now));
+}
+
+/** The quiet line under the Google or ChatGPT account on Settings > Accounts: the 5h and
+ * weekly figures. "Usage unknown" while nothing is read. */
+export function googleLine(usage: ProviderUsage | undefined, now: number = Date.now(), provider: "google" | "codex" = "google"): { text: string; error: string | null } {
+  const g = accountGroup(provider, usage, now);
   const error = usage?.error ?? null;
   if (!g || (g.five.pct === null && g.week.pct === null)) return { text: "Usage unknown", error };
   const parts: string[] = [];

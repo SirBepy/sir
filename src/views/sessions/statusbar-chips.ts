@@ -9,7 +9,7 @@ import type { SessionMeta } from "../../shared/chat/chat-renderer";
 import type { Account, GitInfo, ContextStatus } from "../../types/ipc.generated";
 import { type ChipType, isToolChip, chipToolName } from "./statusline-catalog";
 import { getCachedAccount, listCachedAccounts, capitalize } from "../../shared/accounts-cache";
-import { isHarnessAccount } from "../../shared/account-chip";
+import { isCodexAccount, isHarnessAccount } from "../../shared/account-chip";
 import { formatDuration, shortModelName, windowKnown, type SessionCounts } from "./session-statusbar-helpers";
 import { groupGitTotals, type GroupGitView } from "./group-git";
 
@@ -94,12 +94,13 @@ export function clockText(): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** The model chip's icon: Google's mark on a Google chat (grey, the primary colour on hover:
- *  session-statusbar.css), the robot otherwise. A chat on a paired machine keeps the robot:
+/** The model chip's icon: the provider's mark (Google's, OpenAI's) on a harness chat (grey, the
+ *  primary colour on hover: session-statusbar.css), the robot otherwise. A chat on a paired machine keeps the robot:
  *  its account id names one of that machine's accounts, whose kind this list does not carry. */
 function modelIcon(ctx: ChipRenderCtx): string {
-  if (!ctx.hostAccounts && isHarnessAccount(getCachedAccount(ctx.accountId))) {
-    return `<i class="ph ph-google-logo sb-prov-mark" aria-hidden="true"></i>`;
+  const account = ctx.hostAccounts ? undefined : getCachedAccount(ctx.accountId);
+  if (isHarnessAccount(account)) {
+    return `<i class="ph ${isCodexAccount(account) ? "ph-open-ai-logo" : "ph-google-logo"} sb-prov-mark" aria-hidden="true"></i>`;
   }
   return `<i class="ph ph-robot"></i>`;
 }

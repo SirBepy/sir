@@ -17,7 +17,7 @@ import { getSettings } from "../../shared/state";
 import "../overlay/overlay.css";
 import "../dashboard/dashboard.css";
 import { cellHtml, providerGroupsHtml, tickOverlayResetPopups } from "../../shared/usage-dial";
-import { buildOverlayGoogleRows, buildOverlayRows, type OverlayRow } from "../overlay/overlay-logic";
+import { buildOverlayCodexRows, buildOverlayGoogleRows, buildOverlayRows, type OverlayRow } from "../overlay/overlay-logic";
 import { visibleInterval } from "../../shared/visible-interval";
 import { createMoreMenu } from "./more-menu-base";
 import { buildAccountCardsHTML, buildGoogleCardsHTML, wireAccountCardClicks, wireGoogleCardClicks, tickAccountCardCountdowns } from "../dashboard/account-selector";
@@ -70,7 +70,7 @@ const usageDetailMenu = createMoreMenu<[Account, UsageRecord | undefined, Provid
   className: "session-more-menu usage-detail-menu",
   build: (menu, close, account, usage, providerUsage, render) => {
     const settings = getSettings();
-    // A Google account's card holds its groups of models; a tap on it only reads the limits again.
+    // A Google or ChatGPT account's card holds its groups of models; a tap on it only reads the limits again.
     if (isHarnessAccount(account)) {
       menu.innerHTML = `<div class="view-dashboard">${buildGoogleCardsHTML([account], { [account.id]: providerUsage }, settings)}</div>`;
       wireGoogleCardClicks(menu, () => {
@@ -108,13 +108,15 @@ export function mountUsageDials(host: HTMLElement): () => void {
     const settings = getSettings();
     const rows: OverlayRow[] = buildOverlayRows(accounts, usageMap);
     const googleRows: OverlayRow[] = buildOverlayGoogleRows(accounts, providerUsage);
+    const codexRows: OverlayRow[] = buildOverlayCodexRows(accounts, providerUsage);
     const cellOf = (r: OverlayRow): string => cellHtml(r, settings, false, DIAL_SCALE, true);
-    // Google's dials follow Claude's behind a hairline; no provider name, a phone header has no room.
+    // Google's and ChatGPT's dials follow Claude's behind a hairline; no provider name, a phone header has no room.
     host.innerHTML = providerGroupsHtml([
       { name: "Claude", cells: rows.map(cellOf).join("") },
       { name: "Gemini", cells: googleRows.map(cellOf).join("") },
+      { name: "ChatGPT", cells: codexRows.map(cellOf).join("") },
     ], false);
-    host.hidden = rows.length + googleRows.length === 0;
+    host.hidden = rows.length + googleRows.length + codexRows.length === 0;
   };
 
   const render = async (): Promise<void> => {

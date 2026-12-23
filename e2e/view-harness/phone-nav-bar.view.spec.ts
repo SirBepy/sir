@@ -248,3 +248,4 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
 
 // pc-2007 P6: re-checked against the bar-screen slide transition (router.ts, phone-nav.css); contract unchanged.
 // Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

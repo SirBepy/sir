@@ -6,11 +6,11 @@
 // rules this wires up.
 
 import { escapeHtml } from "../../shared/escape-html";
-import { accountIconBadgeHtml } from "../../shared/account-chip";
+import { accountIconBadgeHtml, isCodexAccount } from "../../shared/account-chip";
 import { fmtResetDisplay, valueColor, computeSafePacePct, formatRelativeMinutes, pctInForce, windowPctOrNull, SESSION_WINDOW_MS, WEEKLY_WINDOW_MS } from "../../shared/formatters";
 import type { ValueColorSettings } from "../../shared/formatters";
 import type { Account, AuthState, UsageRecord } from "../../shared/api";
-import { googleGroups, type GoogleGroup } from "../../shared/google-usage";
+import { codexGroup, googleGroups, type GoogleGroup } from "../../shared/google-usage";
 import type { ProviderUsage } from "../../types/ipc.generated";
 import { navigateTo } from "../../router";
 import { formatElapsed } from "../../shared/time";
@@ -203,19 +203,22 @@ export function buildAccountCardsHTML(
     .join("")}</div>`;
 }
 
-/** One Google (Antigravity) account's card: a pair of rings (5h, 7d) per group of models agy
- * reports, each pair under the group's small grey name. Its own class, not `dash-acard`: a
- * Google account is no plan account, so the plan cards' select handler never sees it (a click
+/** One Google (Antigravity) or ChatGPT (Codex) account's card: a pair of rings (5h, 7d) per group of
+ * models agy reports, each pair under the group's small grey name. A ChatGPT card has one pair and
+ * no group name: its provider heading above already says it. Its own class, not `dash-acard`: a
+ * harness account is no plan account, so the plan cards' select handler never sees it (a click
  * re-reads the figures instead, see `wireGoogleCardClicks`). A window nobody started reads 0%
  * with no safe-pace line, never `--`. */
 export function googleCardHtml(account: Account, usage: ProviderUsage | undefined, settings: ValueColorSettings, now: number = Date.now()): string {
-  const groups = googleGroups(usage, now);
+  const codex = isCodexAccount(account);
+  const one = codex ? codexGroup(usage, now) : null;
+  const groups = codex ? (one ? [one] : []) : googleGroups(usage, now);
   const ringsOf = (g: GoogleGroup): string => `<div class="dash-ring-row">
       ${ringHtml("5h", g.five.pct, g.five.safePct, g.five.resetIso, settings)}
       ${ringHtml("7d", g.week.pct, g.week.safePct, g.week.resetIso, settings)}
     </div>`;
   const body = groups.length
-    ? groups.map((g) => `<div class="dash-gname">${escapeHtml(g.name)}</div>${ringsOf(g)}`).join("")
+    ? groups.map((g) => `${codex ? "" : `<div class="dash-gname">${escapeHtml(g.name)}</div>`}${ringsOf(g)}`).join("")
     : `<div class="dash-ring-empty">${usage?.error ? "Usage unknown" : "No data yet"}</div>`;
   return `<div class="dash-gcard v-card v-focusable" role="button" tabindex="0" title="Click to read the limits again" data-g-id="${escapeHtml(account.id)}" style="--acc:${escapeHtml(account.colour)}">
     <div class="dash-ah">${accountIconBadgeHtml(account)}<span class="dash-who">${escapeHtml(account.label)}</span></div>

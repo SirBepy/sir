@@ -9,10 +9,10 @@ import { updateSettings } from "../../shared/settings-update";
 import { isRemote } from "../../shared/transport";
 import type { Account, AuthState, UsageRecord } from "../../shared/api";
 import { setCachedAccounts, listCachedAccounts } from "../../shared/accounts-cache";
-import { isHarnessAccount, isPlanAccount } from "../../shared/account-chip";
+import { isCodexAccount, isGoogleAccount, isHarnessAccount, isPlanAccount } from "../../shared/account-chip";
 import { ensureApiCreditWatch, type ApiCreditStatusMap } from "../../shared/api-credit-watch";
 import { ensureProviderUsageWatch, type ProviderUsageMap, type ProviderUsageWatch } from "../../shared/provider-usage-watch";
-import { googleGroups } from "../../shared/google-usage";
+import { codexGroup, googleGroups } from "../../shared/google-usage";
 import { apiCreditMeterHtml } from "./api-credit-meter";
 import { loadTokenHistory } from "../../shared/token-history";
 import { navigateTo } from "../../router";
@@ -404,8 +404,9 @@ function buildShellHtml(): string {
   // A Google account's card sits beside Claude's, each under its provider's heading; Claude alone
   // keeps the plain row.
   const googleCardsHtml = buildGoogleCardsHTML(googleAccounts(), providerUsageCache.usage, getSettings());
-  const cardsHtml = googleCardsHtml
-    ? providerSectionsHtml([{ name: "Claude", html: planCardsHtml }, { name: "Gemini", html: googleCardsHtml }])
+  const codexCardsHtml = buildGoogleCardsHTML(codexAccounts(), providerUsageCache.usage, getSettings());
+  const cardsHtml = googleCardsHtml || codexCardsHtml
+    ? providerSectionsHtml([{ name: "Claude", html: planCardsHtml }, { name: "Gemini", html: googleCardsHtml }, { name: "ChatGPT", html: codexCardsHtml }])
     : planCardsHtml;
 
   const enabled = dashboardWidgets.filter((e) => e.enabled && getWidget(e.id));
@@ -515,7 +516,10 @@ function shellKeyParts(): unknown[] {
 /** What the Google cards draw, as numbers: the percents and safe-pace lines move with the clock, so
  *  the key changes only when a drawn figure does. */
 function googleKey(now: number): unknown[] {
-  return googleAccounts().map((a) => [a.id, providerUsageCache.usage[a.id]?.error ?? null, googleGroups(providerUsageCache.usage[a.id], now)]);
+  return [...googleAccounts(), ...codexAccounts()].map((a) => {
+    const usage = providerUsageCache.usage[a.id];
+    return [a.id, usage?.error ?? null, isCodexAccount(a) ? codexGroup(usage, now) : googleGroups(usage, now)];
+  });
 }
 
 // Slots of `shellKeyParts` that an in-place edit keeps current in the recorded build.
@@ -568,11 +572,16 @@ function planUsageAccounts(): Account[] {
 
 /** The Google (Antigravity) accounts: they have `agy usage` figures, not claude.ai plan usage. */
 function googleAccounts(): Account[] {
-  return listCachedAccounts().filter(isHarnessAccount);
+  return listCachedAccounts().filter(isGoogleAccount);
+}
+
+/** The ChatGPT (Codex) accounts: one section of their own beside Claude and Gemini. */
+function codexAccounts(): Account[] {
+  return listCachedAccounts().filter(isCodexAccount);
 }
 
 function ensureGoogleWatch(): void {
-  providerWatch = ensureProviderUsageWatch(providerWatch, googleAccounts(), (map) => {
+  providerWatch = ensureProviderUsageWatch(providerWatch, listCachedAccounts().filter(isHarnessAccount), (map) => {
     providerUsageCache = map;
     // The cards draw from this cache: a changed figure rebuilds the shell (drawFromState skips an unchanged one).
     if (mountedContainer) drawFromState(mountedContainer);

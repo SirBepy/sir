@@ -22,6 +22,7 @@ const { apiMock, flowMock, modalMock } = vi.hoisted(() => ({
     listProjects: vi.fn(),
     removeAccount: vi.fn(),
     harnessAgyInstalled: vi.fn(),
+    harnessCodexInstalled: vi.fn(),
   },
   flowMock: { openAddAccountFlow: vi.fn() },
   modalMock: { openAddEndpointModal: vi.fn(), openEditEndpointModal: vi.fn(), openReplaceEndpointKeyModal: vi.fn() },
@@ -76,6 +77,7 @@ beforeEach(() => {
   apiMock.getAuthStateMap.mockResolvedValue({});
   apiMock.getApiCreditStatus.mockResolvedValue({});
   apiMock.harnessAgyInstalled.mockResolvedValue(false);
+  apiMock.harnessCodexInstalled.mockResolvedValue(false);
   apiMock.onApiCreditStatusChanged.mockReturnValue(() => {});
   apiMock.getProviderUsage.mockResolvedValue({ usage: {}, tokens: {} });
   apiMock.onProviderUsageChanged.mockReturnValue(() => {});

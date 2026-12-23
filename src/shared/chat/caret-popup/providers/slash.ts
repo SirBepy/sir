@@ -30,6 +30,7 @@ export class SlashProvider implements SuggestProvider<SlashEntry> {
     this.offCommands = onProviderCommands((sessionId) => {
       const c = this.chat();
       if (c.provider === "google" && c.sessionId !== sessionId) return;
+      // A ChatGPT chat lists no commands of its own, but the other providers' (dimmed) like a Claude chat.
       this.notify?.();
     });
     await this.refetch();
@@ -102,6 +103,7 @@ export class SlashProvider implements SuggestProvider<SlashEntry> {
    *  ~/.gemini/skills as commands too. */
   private listed(): SlashEntry[] {
     const { provider, sessionId } = this.chat();
+    // A Codex chat has no own commands (see SlashProviderId); it lists the others' like a Claude chat does.
     const extra = provider === "google" ? providerCommands(sessionId) : allProviderCommands();
     if (!extra.length) return this.cache;
     const shared = new Set(this.cache.filter((e) => !e.provider).map((e) => e.name));
@@ -114,14 +116,14 @@ export class SlashProvider implements SuggestProvider<SlashEntry> {
     row.className = [selected ? "row selected" : "row", e.off_here ? "off-here" : "", foreign ? "foreign" : ""].join(" ").trim();
     if (foreign) {
       row.setAttribute("aria-disabled", "true");
-      row.dataset.tip = e.provider === "google" ? "Only for Google models" : "Only for Claude models";
+      row.dataset.tip = e.provider === "google" ? "Only for Google models" : e.provider === "codex" ? "Only for ChatGPT models" : "Only for Claude models";
     }
 
     const head = document.createElement("div");
     head.className = "head";
     const fullName = slashEntryQualifiedName(e) ?? e.name;
     head.textContent = e.args ? `/${fullName} ${e.args}` : `/${fullName}`;
-    if (e.provider === "claude" || e.provider === "google") {
+    if (e.provider === "claude" || e.provider === "google" || e.provider === "codex") {
       // A provider's own command wears that provider's coloured mark, after the name.
       const holder = document.createElement("span");
       holder.className = "prov-mark";

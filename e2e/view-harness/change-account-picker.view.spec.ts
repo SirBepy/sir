@@ -186,3 +186,4 @@ test.describe("view-harness / Change account picker (B trimmed)", () => {
   });
 });
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

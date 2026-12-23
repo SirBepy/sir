@@ -174,7 +174,7 @@ export function modelsForAccount(
 type AccountWithLists = {
   kind?: string;
   endpoint?: { models?: string[] } | null;
-  harness?: { models?: { id: string; efforts?: string[] }[]; default_model?: string | null } | null;
+  harness?: { provider?: string; models?: { id: string; efforts?: string[] }[]; default_model?: string | null } | null;
 };
 
 /** The efforts a chat on `account` can pick between. A Google (Harness) account

@@ -191,3 +191,4 @@ test.describe("view-harness / Gemini limits: Settings > Accounts", () => {
     await expect(page.locator('.acc-row[data-id="acc-google"] .mp-usage')).toHaveText("Usage unknown");
   });
 });
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

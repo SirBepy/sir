@@ -573,3 +573,4 @@ test.describe("view-harness / Accounts & models clip", () => {
 // Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.
 
 // CU1: accounts.ts no longer renders the cookie recapture row; contract rechecked and passing (2026-12-21).
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

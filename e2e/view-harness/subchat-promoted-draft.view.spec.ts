@@ -175,3 +175,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
 // Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
+// Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
