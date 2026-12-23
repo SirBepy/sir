@@ -85,6 +85,35 @@ pub fn register_worktrees(router: &mut Router, state: Arc<DaemonState>) {
         });
     }
 
+    // "Clean up now" in a project's settings: removes the repo's idle merged sub trees and
+    // frees their build folders, then answers the bytes that gave back. Desktop pipe only
+    // (absent from `remote_transport_table` on purpose): a rare, disk-deleting action that
+    // belongs at the desk, not on the phone.
+    {
+        let state = state.clone();
+        router.register("clean_up_worktrees", move |params, _ctx| {
+            let state = state.clone();
+            async move {
+                #[derive(serde::Deserialize)]
+                struct P {
+                    cwd: String,
+                }
+                let p: P = serde_json::from_value(params.unwrap_or(serde_json::Value::Null))
+                    .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                // The repo the project's trees hang off, whichever of its folders the caller named.
+                let repo = crate::settings::identity::project_root(std::path::Path::new(&p.cwd)).to_string_lossy().into_owned();
+                reject_unknown(&state, &repo)?;
+                let report = tokio::task::spawn_blocking(move || {
+                    crate::daemon::subchats::worktree::clean_up_now(&state, &repo, std::time::SystemTime::now())
+                })
+                .await
+                .map_err(|e| RpcError::internal(format!("clean up join error: {e}")))?
+                .map_err(RpcError::internal)?;
+                Ok(json!(report))
+            }
+        });
+    }
+
     // Needed by the picker's "New worktree" base-branch field; not part of
     // `ipc::worktrees` itself but has no other remote path either.
     router.register("get_recent_branches", move |params, ctx| {
@@ -193,6 +222,7 @@ mod tests {
             ("create_worktree", json!({"repo_path": "C:\\nope", "branch_name": "x", "worktree_name": null, "base_branch": null})),
             ("remove_worktree", json!({"repo_path": "C:\\nope", "worktree_path": "C:\\nope\\wt", "force": true})),
             ("get_recent_branches", json!({"cwd": "C:\\nope\\not\\registered"})),
+            ("clean_up_worktrees", json!({"cwd": "C:\\nope\\not\\registered"})),
         ];
         for (method, params) in cases {
             let resp = call(state(), method, params).await;
@@ -212,5 +242,29 @@ mod tests {
         )
         .await;
         assert!(resp.error.is_some(), "a known repo must not authorise deleting an unknown path");
+    }
+
+    /// The Clean up now button's method answers a report for a known project, and the phone
+    /// cannot reach it (it deletes folders: desktop pipe only).
+    #[tokio::test]
+    async fn clean_up_worktrees_answers_a_report_for_a_known_project_and_is_desktop_only() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        // A scratch repo, never the checkout the tests run in: its `.claude/worktrees` holds
+        // other chats' real trees, which the pass would measure and sweep.
+        let (_dir, repo) = crate::daemon::subchats::git::test_repo::init();
+        let project = json!({"id": "p1", "path": repo, "name": "p", "created_at": "2026-01-01T00:00:00Z"});
+        let settings = Settings { projects: vec![serde_json::from_value(project).unwrap()], ..Settings::default() };
+        let st = DaemonState::new(new_session_map(), SettingsCache::new(settings));
+        let cwd = repo;
+        let resp = call(st, "clean_up_worktrees", json!({"cwd": cwd.to_string_lossy()})).await;
+        assert!(resp.error.is_none(), "got {:?}", resp.error);
+        let report = resp.result.unwrap();
+        assert_eq!(report["removed_trees"], 0);
+        assert_eq!(report["freed_bytes"], 0);
+        assert_eq!(report["cap"], 4, "the default cap is reported");
+        assert!(
+            !crate::daemon::remote_transport_table::TRANSPORT_TABLE.iter().any(|(m, _)| *m == "clean_up_worktrees"),
+            "a phone or peer must never be able to start a deletion"
+        );
     }
 }

@@ -113,3 +113,4 @@ test.describe("view-harness / browser per project", () => {
 
 // Re-run green 2026-12-10 after the when-done and linked-page leftovers (pc-1954, pc-1955); contract unchanged.
 // Checked after the visible app name became Sir: nothing here asserts the old name.
+// Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.

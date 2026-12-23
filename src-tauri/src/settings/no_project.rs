@@ -77,6 +77,7 @@ pub fn ensure(settings: &mut Settings, data_dir: &Path) -> bool {
         payment_group: None,
         routing_overrides: Default::default(),
         feed_kinds: Default::default(),
+        sub_tree_cap: None,
     });
     settings.bump_generation();
     true

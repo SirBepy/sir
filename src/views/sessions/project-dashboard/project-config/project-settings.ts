@@ -1,7 +1,7 @@
 import { html, nothing, render } from "lit-html";
 import { renderChatDefaultsRow } from "./chat-defaults-row";
 import {
-  renderAccountRow, renderBrowserRow, renderCompactionRow, renderConnectorsRow, renderTrackerRow,
+  renderAccountRow, renderBrowserRow, renderCompactionRow, renderConnectorsRow, renderTrackerRow, renderWorktreesRow,
 } from "./rows";
 import { renderMcpServersRow } from "./mcp-servers-row";
 import { renderBrokerRow } from "./broker-row";
@@ -29,6 +29,7 @@ export async function renderProjectSettings(root: HTMLElement, cwd: string): Pro
   await renderMcpServersRow(cwd);
   await renderBrokerRow(cwd);
   await renderCompactionRow(cwd);
+  await renderWorktreesRow(cwd);
   await renderGroupSources(cwd, () => renderProjectSettings(root, cwd));
 }
 
@@ -107,6 +108,16 @@ function template() {
           <span class="ps-label" title="Compact once the chat holds this many thousand tokens">Compact at (K tokens)</span>
           <input type="number" id="compactK" class="inline-input" min="1" max="10000" step="1">
         </div>
+      </div>
+      <div class="ps-group">
+        <div class="ps-group-title" title="The folders subs work in. Finished ones that are merged and clean are removed on their own once they sit idle; the branch stays and the next message to that sub makes the folder again.">Worktrees</div>
+        <div class="ps-line">
+          <span class="ps-label" title="How many worktrees this project keeps on disk. Past it, the oldest finished, merged, clean ones are removed. 0 keeps every one.">Keep at most</span>
+          <input type="number" id="treeCap" class="inline-input" min="0" max="99" step="1" placeholder="4" aria-label="Worktrees to keep">
+        </div>
+        <div class="ps-hint">Past this, the oldest idle merged ones go. A tree with work in it or a running chat always stays.</div>
+        <button type="button" class="ps-add" id="treeCleanup"><i class="ph ph-broom"></i><span class="ps-add-text">Clean up now</span></button>
+        <div class="ps-hint ps-result" id="treeCleanupResult" role="status" hidden></div>
       </div>
     </div>
   `;

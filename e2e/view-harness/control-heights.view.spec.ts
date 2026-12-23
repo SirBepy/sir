@@ -470,3 +470,4 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
+// Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.

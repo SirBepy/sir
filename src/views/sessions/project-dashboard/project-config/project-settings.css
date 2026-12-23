@@ -142,6 +142,14 @@
   transition: color var(--motion-fast) ease, background var(--motion-fast) ease;
 }
 .ps-add:active { background: var(--color-surface-alt); }
+.ps-add:disabled { cursor: progress; color: var(--color-text-muted); }
+.ps-add .ph-spinner-gap { animation: ps-spin 0.7s linear infinite; }
+@keyframes ps-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ps-add .ph-spinner-gap { animation: none; } }
+/* What a cleanup did, under its button: a hint line, red when it failed. */
+.ps-hint.ps-result { margin-top: 0; color: var(--color-text); }
+.ps-hint.ps-result.is-error { color: var(--color-danger, #e05252); }
+.ps-hint[hidden] { display: none; }
 @media (hover: hover) { .ps-add:hover { color: var(--color-primary); background: var(--color-surface-alt); } }
 .view-project-settings .ps-menu-wrap { display: block; position: relative; }
 .ps-menu-wrap .menu-popover {

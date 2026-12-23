@@ -31,7 +31,10 @@
 //!    daemon was down or whose removal failed, and the hourly [`sweep_ended`] does
 //!    again. A finished sub's merged, clean tree that sat idle for `Settings.sub_tree_idle_hours`
 //!    (12) is removed too, branch kept, while its row is still open (`sweep_idle_trees`); the
-//!    next continue or respawn makes it again at the same path (`rebuild_tree`).
+//!    next continue or respawn makes it again at the same path (`rebuild_tree`). A project
+//!    that keeps more live trees than `ProjectConfig.sub_tree_cap` (4) loses its oldest idle
+//!    ones the same way, and the project settings' "Clean up now" runs that pass on demand
+//!    and reports the bytes freed (`budget.rs`: [`clean_up_now`], `sweep_over_cap`, `measure`).
 //! 6. Left on disk: the same sweep also walks `<repo>/.claude/worktrees` itself
 //!    ([`sweep_orphans`], `worktree/orphans.rs`). A `sub-<id>` folder with a `closed`
 //!    mark older than the idle time that no registry row names is removed, junctions
@@ -61,8 +64,11 @@ mod update;
 mod land;
 mod sweep;
 mod orphans;
+mod budget;
 mod launch;
 mod leave;
+pub use budget::{clean_up_now, CleanupReport};
+pub(super) use budget::*;
 pub use create::*;
 pub use setup::*;
 pub(crate) use update::*;
@@ -333,3 +339,5 @@ pub fn is_worktree_sub(sub_id: &str) -> bool {
 mod tests;
 #[cfg(test)]
 mod idle_tests;
+#[cfg(test)]
+mod budget_tests;

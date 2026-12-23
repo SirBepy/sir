@@ -195,3 +195,4 @@ test.describe("view-harness / project groups", () => {
   });
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
+// Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.

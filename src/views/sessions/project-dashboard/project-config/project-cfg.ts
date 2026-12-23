@@ -18,4 +18,6 @@ export interface ProjectCfg {
   subchat_check?: SubchatCheck;
   payment_group?: string | null;
   routing_overrides?: RouteOverrides;
+  /** Worktrees kept on disk; `null`/absent = the default of 4, 0 = no cap. */
+  sub_tree_cap?: number | null;
 }

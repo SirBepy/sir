@@ -341,6 +341,7 @@ mod tests {
             payment_group: None,
             routing_overrides: Default::default(),
             feed_kinds: Default::default(),
+            sub_tree_cap: None,
         });
         let state = DaemonState::new(new_session_map(), SettingsCache::new(settings));
         state.init_machines(dir.path().to_path_buf());

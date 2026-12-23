@@ -76,6 +76,7 @@ pub fn project_at(path: &Path) -> crate::types::ProjectConfig {
         payment_group: None,
         routing_overrides: Default::default(),
         feed_kinds: Default::default(),
+        sub_tree_cap: None,
     }
 }
 

@@ -144,3 +144,4 @@ test("project settings rows draw no divider lines", async ({ page }) => {
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
 // Re-run green 2026-12-15 after the project rail's account, tracker, browser and payment group selects became cc-select; contract unchanged.
+// Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.

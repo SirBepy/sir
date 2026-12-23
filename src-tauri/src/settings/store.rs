@@ -203,6 +203,7 @@ pub fn upsert_project_for_cwd(
         payment_group: None,
         routing_overrides: Default::default(),
         feed_kinds: Default::default(),
+        sub_tree_cap: None,
     });
     settings.bump_generation();
     (id, true)
@@ -260,6 +261,7 @@ pub fn upsert_project_with_id_for_cwd(
         payment_group: None,
         routing_overrides: Default::default(),
         feed_kinds: Default::default(),
+        sub_tree_cap: None,
     });
     settings.bump_generation();
 }

@@ -92,7 +92,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect(host.getByText("Run in gaming mode")).toHaveCount(0);
 
       await expect(host.getByLabel("claude.ai connectors")).toHaveCount(1);
-      const hint = host.locator(".ps-hint");
+      const hint = host.locator(".ps-hint", { hasText: "Google Drive" });
       await expect(hint).toBeVisible();
       await expect(hint).toContainText("Google Drive");
       // Nothing spills out of the 270px rail.

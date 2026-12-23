@@ -74,7 +74,11 @@ pub(super) fn sweep_ended_at(state: &Arc<DaemonState>, now: std::time::SystemTim
         }
         sweep_orphans(&state, &roots, now);
         match crate::settings::paths::data_dir() {
-            Ok(data) => sweep_idle_trees(&state, &data, chrono::DateTime::<chrono::Utc>::from(now)),
+            Ok(data) => {
+                let now = chrono::DateTime::<chrono::Utc>::from(now);
+                sweep_idle_trees(&state, &data, now);
+                sweep_over_cap(&state, &data, now, None);
+            }
             Err(e) => log::warn!("subchats: the idle tree sweep needs the data folder and could not read it: {e}"),
         }
         sweep_targets(&state, &roots, now);
@@ -172,7 +176,7 @@ pub(super) const TREE_IDLE_DEFAULT: Duration = Duration::from_secs(12 * 3600);
 /// finished, so a continued sub is never mistaken for an old one), no child holds its
 /// folder, no task, hold or merge is open, and no other chat works inside its tree.
 /// `data_root` is the data folder the finish record lives in.
-fn tree_is_idle(state: &DaemonState, data_root: &Path, sub_id: &str, info: &WorktreeInfo, now: chrono::DateTime<chrono::Utc>, idle: Duration) -> bool {
+pub(super) fn tree_is_idle(state: &DaemonState, data_root: &Path, sub_id: &str, info: &WorktreeInfo, now: chrono::DateTime<chrono::Utc>, idle: Duration) -> bool {
     let Some(row) = state.registry.get(sub_id) else { return false };
     if row.subchat_of.is_none() || row.ended_at.is_some() || !row.subchat_finished || row.busy || row.local_task_running {
         return false;
@@ -208,25 +212,54 @@ fn tree_is_idle(state: &DaemonState, data_root: &Path, sub_id: &str, info: &Work
 /// check of a normal removal still holds: unmerged commits, uncommitted or ignored work,
 /// a detached HEAD, a submodule's commits and anything git cannot read keep the tree.
 pub(super) fn sweep_idle_trees(state: &DaemonState, data_root: &Path, now: chrono::DateTime<chrono::Utc>) {
-    let Some(idle) = tree_idle_age(state) else { return };
+    sweep_idle_trees_in(state, data_root, now, None);
+}
+
+/// [`sweep_idle_trees`], limited to the trees of one repo when `only_repo` is set (the
+/// "Clean up now" button's pass).
+pub(super) fn sweep_idle_trees_in(state: &DaemonState, data_root: &Path, now: chrono::DateTime<chrono::Utc>, only_repo: Option<&str>) -> u32 {
+    let Some(idle) = tree_idle_age(state) else { return 0 };
+    let mut removed = 0;
     for row in state.registry.list() {
         let id = row.session_id;
         let Some(info) = info_of(&id) else { continue };
-        if !Path::new(&info.path).join(".git").exists() || !tree_is_idle(state, data_root, &id, &info, now, idle) {
+        if only_repo.is_some_and(|repo| path_key(&info.repo) != path_key(repo)) {
             continue;
         }
-        // The guard a continue takes first: a continue that began is waited for, one that
-        // came after the checks above makes the count differ and skips this removal.
-        let seen = continued_count(&id);
-        let guard = build_guard(&id);
-        let _removing = guard.delete.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.continued.load(std::sync::atomic::Ordering::SeqCst) != seen || !tree_is_idle(state, data_root, &id, &info, now, idle) {
-            continue;
+        if remove_idle_tree(state, data_root, &id, &info, now, idle) {
+            removed += 1;
         }
-        match remove_tree_keep_branch(&info) {
-            Removal::Removed => log::info!("subchats: removed the idle merged worktree of sub {id} at {} (branch {} stays)", info.path, info.branch),
-            Removal::BuildLeft(why) => log::warn!("subchats: idle worktree of sub {id} at {} is gone but its folder was left: {why}", info.path),
-            Removal::Kept(why) => log::debug!("subchats: idle worktree of sub {id} at {} stays: {why}", info.path),
+    }
+    removed
+}
+
+/// Removes `info`'s tree (branch kept) when `sub_id` has been [`tree_is_idle`] for `idle`.
+/// `true` when the tree is gone. Shared by the age sweep and the cap sweep (`budget.rs`),
+/// which differ only in how long a sub must have been idle.
+pub(super) fn remove_idle_tree(state: &DaemonState, data_root: &Path, id: &str, info: &WorktreeInfo, now: chrono::DateTime<chrono::Utc>, idle: Duration) -> bool {
+    if !Path::new(&info.path).join(".git").exists() || !tree_is_idle(state, data_root, id, info, now, idle) {
+        return false;
+    }
+    // The guard a continue takes first: a continue that began is waited for, one that
+    // came after the checks above makes the count differ and skips this removal.
+    let seen = continued_count(id);
+    let guard = build_guard(id);
+    let _removing = guard.delete.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.continued.load(std::sync::atomic::Ordering::SeqCst) != seen || !tree_is_idle(state, data_root, id, info, now, idle) {
+        return false;
+    }
+    match remove_tree_keep_branch(info) {
+        Removal::Removed => {
+            log::info!("subchats: removed the idle merged worktree of sub {id} at {} (branch {} stays)", info.path, info.branch);
+            true
+        }
+        Removal::BuildLeft(why) => {
+            log::warn!("subchats: idle worktree of sub {id} at {} is gone but its folder was left: {why}", info.path);
+            false
+        }
+        Removal::Kept(why) => {
+            log::debug!("subchats: idle worktree of sub {id} at {} stays: {why}", info.path);
+            false
         }
     }
 }

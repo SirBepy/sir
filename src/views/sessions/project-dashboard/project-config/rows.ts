@@ -8,7 +8,9 @@ import { updateSettings } from "../../../../shared/settings-update";
 import { kToTokens, readAutoCompact, tokensToK, withAutoCompact } from "../../../../shared/auto-compact";
 import type { AutoCompact } from "../../../../shared/auto-compact";
 import { forgetTicketTracker, normalizeTrelloBoard } from "../../../../shared/chat/ticket-refs";
-import type { TrackerInfo } from "../../../../types/ipc.generated";
+import type { CleanupReport, TrackerInfo } from "../../../../types/ipc.generated";
+import { formatBytes } from "../../../../shared/formatters";
+import { isRemote } from "../../../../shared/transport";
 import { defaultSource, groupOfProject, listCachedRepoGroups } from "../../../../shared/repo-groups";
 import { browserLabel, browserOptions, defaultBrowserId, listBrowsers } from "../../../../shared/browsers";
 import type { GroupDefaultField } from "../../../../shared/repo-groups";
@@ -318,6 +320,82 @@ export async function renderBrowserRow(cwd: string): Promise<void> {
         showToast(`Could not update the browser: ${e}`);
       } finally {
         await renderBrowserRow(cwd);
+      }
+    })();
+  };
+}
+
+const TREE_CAP_DEFAULT = 4;
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** What "Clean up now" did, as one line. */
+export function cleanupSummary(r: CleanupReport): string {
+  const left = `${plural(r.live_trees, "worktree")} left, ${formatBytes(r.real_bytes)} on disk.`;
+  if (r.removed_trees === 0 && r.freed_bytes === 0) return `Nothing to clean up. ${left}`;
+  const removed = r.removed_trees ? ` (${plural(r.removed_trees, "worktree")} removed)` : " (build folders)";
+  return `Freed ${formatBytes(r.freed_bytes)}${removed}. ${left}`;
+}
+
+/** The project's worktree cap, and a "Clean up now" that removes the idle merged ones past it
+ *  (and the aged ones) and says how much disk that gave back. The cleanup is a desktop-only
+ *  daemon method, so the button is not drawn on the phone. */
+export async function renderWorktreesRow(cwd: string): Promise<void> {
+  const capInput = document.getElementById("treeCap") as HTMLInputElement | null;
+  const button = document.getElementById("treeCleanup") as HTMLButtonElement | null;
+  const result = document.getElementById("treeCleanupResult");
+  if (!cwd || !capInput || !button || !result) return;
+  const projects = (await api.listProjects()) as unknown as ProjectCfg[];
+  const proj = projects.find((p) => p.path === cwd);
+  capInput.value = proj?.sub_tree_cap == null ? "" : String(proj.sub_tree_cap);
+  capInput.placeholder = String(TREE_CAP_DEFAULT);
+  capInput.onchange = () => {
+    const raw = capInput.value.trim();
+    const cap = raw === "" ? null : Number(raw);
+    if (cap !== null && (!Number.isInteger(cap) || cap < 0 || cap > 99)) {
+      capInput.value = proj?.sub_tree_cap == null ? "" : String(proj.sub_tree_cap);
+      showToast("Worktrees to keep: a whole number from 0 to 99.");
+      return;
+    }
+    void (async () => {
+      capInput.disabled = true;
+      try {
+        const id = proj?.id ?? (await api.ensureProject(cwd)).id;
+        await api.updateProject(id, { sub_tree_cap: cap });
+        showToast(cap === 0 ? "Worktrees are no longer capped." : "Worktree cap updated.");
+      } catch (e) {
+        console.error("[project-settings] update worktree cap failed", e);
+        showToast(`Could not update the worktree cap: ${e}`);
+      } finally {
+        capInput.disabled = false;
+        await renderWorktreesRow(cwd);
+      }
+    })();
+  };
+
+  button.hidden = isRemote();
+  const icon = button.querySelector("i");
+  const label = button.querySelector(".ps-add-text");
+  const showResult = (text: string, isError = false) => {
+    result.hidden = false;
+    result.textContent = text;
+    result.classList.toggle("is-error", isError);
+  };
+  button.onclick = () => {
+    void (async () => {
+      button.disabled = true;
+      icon?.setAttribute("class", "ph ph-spinner-gap ps-spin");
+      if (label) label.textContent = "Cleaning up...";
+      result.hidden = true;
+      try {
+        showResult(cleanupSummary(await invoke<CleanupReport>("clean_up_worktrees", { cwd })));
+      } catch (e) {
+        console.error("[project-settings] clean up worktrees failed", e);
+        showResult(`Could not clean up: ${e}`, true);
+      } finally {
+        button.disabled = false;
+        icon?.setAttribute("class", "ph ph-broom");
+        if (label) label.textContent = "Clean up now";
       }
     })();
   };

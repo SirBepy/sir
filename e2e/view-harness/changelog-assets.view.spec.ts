@@ -2626,3 +2626,4 @@ test("0.2.181 a missed question a few days old has a Dismiss on its line", async
   await shoot(page, page.locator("#session-pane .cdash-plan"), V181, "missed-question-dismiss", 20);
 });
 // 0.2.181 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
+// Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.

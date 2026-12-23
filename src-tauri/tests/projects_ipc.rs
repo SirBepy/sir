@@ -34,6 +34,7 @@ fn sample_project(id: &str, path: &str) -> ProjectConfig {
         payment_group: None,
         routing_overrides: Default::default(),
         feed_kinds: Default::default(),
+        sub_tree_cap: None,
     }
 }
 

@@ -24,6 +24,7 @@ use claude_conductor_lib::ipc::gaming_mode::GamingModeView;
 use claude_conductor_lib::ipc::servers::ServerInfo;
 use claude_conductor_lib::ipc::git::{BranchEntry, GitInfo};
 use claude_conductor_lib::ipc::worktrees::WorktreeDetail;
+use claude_conductor_lib::daemon::subchats::worktree::CleanupReport;
 use claude_conductor_lib::ipc::claude_scopes::ClaudeMdScope;
 use claude_conductor_lib::ipc::git_diff::PrFileChange;
 use claude_conductor_lib::ipc::git_commit_refs::CommitRef;
@@ -133,6 +134,7 @@ fn emit_ipc_types() {
     out.push_str(&decl::<ProjectGroup>());
     out.push_str(&decl::<WorktreeSummary>());
     out.push_str(&decl::<WorktreeDetail>());
+    out.push_str(&decl::<CleanupReport>());
     out.push_str(&decl::<ClaudeMdScope>());
 
     // sessions

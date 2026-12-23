@@ -231,6 +231,12 @@ pub fn resolve_project_browser(projects: &[crate::types::ProjectConfig], path: &
     resolve_project_setting(projects, path, |p| p.browser.clone())
 }
 
+/// The worktree cap set on the project owning `path` (or its parent repo); `None` means
+/// the project set none.
+pub fn resolve_sub_tree_cap(projects: &[crate::types::ProjectConfig], path: &std::path::Path) -> Option<u32> {
+    resolve_project_setting(projects, path, |p| p.sub_tree_cap)
+}
+
 /// The Conductor project id owning `path`, own project first, then the parent
 /// repo of an unbound worktree.
 pub fn resolve_project_id(projects: &[crate::types::ProjectConfig], path: &std::path::Path) -> Option<String> {
@@ -386,6 +392,7 @@ mod tests {
             payment_group: None,
             routing_overrides: Default::default(),
             feed_kinds: Default::default(),
+            sub_tree_cap: None,
         }
     }
 

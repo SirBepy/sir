@@ -67,3 +67,12 @@ pub async fn compact_now(session_id: String, state: State<'_, AppState>) -> Resu
     let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
     client.call("compact_now", json!({"session_id": session_id})).await.map_err(|e| e.to_string())
 }
+
+/// A project's "Clean up now": removes its idle merged sub trees and frees their build
+/// folders, answering a `CleanupReport`. Desktop only: the daemon method is absent from the
+/// remote transport table.
+#[tauri::command]
+pub async fn clean_up_worktrees(cwd: String, state: State<'_, AppState>) -> Result<Value, String> {
+    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    client.call("clean_up_worktrees", json!({"cwd": cwd})).await.map_err(|e| e.to_string())
+}

@@ -148,6 +148,12 @@ pub struct ProjectConfig {
     /// one odd value never costs the whole project entry.
     #[serde(default, deserialize_with = "super::notifications::deserialize_lenient_feed_kinds")]
     pub feed_kinds: std::collections::BTreeMap<String, String>,
+    /// How many worktree trees of this project may sit on disk at once. Over it, the
+    /// sweeper removes the oldest merged, clean, idle ones (`subchats::worktree::budget`).
+    /// `None` is the default of 4, `Some(0)` turns the cap off. Never a limit on how many
+    /// subs may run: a dirty, unmerged or running tree is never removed to meet it.
+    #[serde(default)]
+    pub sub_tree_cap: Option<u32>,
 }
 
 /// Project setting "Check a sub's work". `FactsAndReviewer` is the default:
@@ -629,6 +635,7 @@ mod tests {
             payment_group: None,
             routing_overrides: Default::default(),
             feed_kinds: Default::default(),
+            sub_tree_cap: None,
         };
         let raw = serde_json::to_string(&p).unwrap();
         assert!(raw.contains(r#""subchat_check":"facts_only""#) && raw.contains(r#""subchat_writers":"worktree_each""#));
@@ -678,6 +685,25 @@ mod tests {
             assert_eq!(back.projects[0].broker_services, stored, "{raw}");
             assert_eq!(back.projects[0], settings.projects[0]);
         }
+    }
+
+    /// A settings.json from before the worktree cap has no `sub_tree_cap`: the whole file
+    /// keeps loading (a present-but-incomplete project would otherwise cost every setting),
+    /// the cap reads as unset, and a number or an explicit 0 survives a save and reload.
+    #[test]
+    fn an_old_settings_file_without_the_worktree_cap_still_loads_and_the_cap_round_trips() {
+        let old = r#"{"projects":[{"id":"abc","path":"C:/x/y","name":"Y","created_at":"2026-04-21T00:00:00Z"}]}"#;
+        let settings: crate::types::Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(settings.projects[0].sub_tree_cap, None, "unset means the default of 4");
+        for stored in [None, Some(0), Some(6)] {
+            let mut s = settings.clone();
+            s.projects[0].sub_tree_cap = stored;
+            let raw = serde_json::to_string(&s).unwrap();
+            let back: crate::types::Settings = serde_json::from_str(&raw).unwrap();
+            assert_eq!(back.projects[0].sub_tree_cap, stored, "{raw}");
+        }
+        let chosen: ProjectConfig = serde_json::from_str(r#"{"id":"a","path":"/x","name":"x","created_at":"t","sub_tree_cap":3}"#).unwrap();
+        assert_eq!(chosen.sub_tree_cap, Some(3));
     }
 
     #[test]

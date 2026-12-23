@@ -399,6 +399,7 @@ mod build_groups_tests {
             payment_group: None,
             routing_overrides: Default::default(),
             feed_kinds: Default::default(),
+            sub_tree_cap: None,
         }];
         let groups = build_groups(&projects, &history, &[], 0);
         assert_eq!(groups.len(), 1);
