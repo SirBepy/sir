@@ -141,7 +141,8 @@ impl ClaudeDecoder {
         let text = v.get("result").and_then(Value::as_str).unwrap_or("");
         let usage = v.get("usage");
         let n = |key: &str| usage.and_then(|u| u.get(key)).and_then(Value::as_u64).unwrap_or(0);
-        let is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+        let stated = v.get("is_error").and_then(Value::as_bool);
+        let is_error = stated.unwrap_or(false);
         CcpEvent::TurnEnd(TurnEnd {
             stop_reason: stop_reason(v),
             usage: TokenUsage {
@@ -151,6 +152,7 @@ impl ClaudeDecoder {
                 cache_read: n("cache_read_input_tokens"),
             },
             is_error,
+            ok_stated: stated == Some(false),
             error_kind: is_error.then(|| error_kind(text)),
             interrupted: false,
             awaiting: detect_awaiting(text),

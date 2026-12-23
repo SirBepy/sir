@@ -590,6 +590,23 @@
         assert_eq!(chats().get("cp-retry").unwrap().retry_at, None, "a real compaction clears it");
     }
 
+    /// The pump feeds the manager from CCP events (K2): the figures land where the raw-line
+    /// reader put them, and a boundary that names no post-compaction size changes nothing, as the
+    /// raw-line reader never read one.
+    #[test]
+    fn ccp_context_figures_land_as_the_raw_line_reader_put_them() {
+        let _ = note_child("cp-ccp", 61, false, true);
+        note_activity("cp-ccp");
+        note_context_used("cp-ccp", 125);
+        assert_eq!(occupancy("cp-ccp"), Some(125));
+        note_compacted("cp-ccp", 9_000, 900);
+        assert_eq!((occupancy("cp-ccp"), round_compactions("cp-ccp")), (Some(900), 1));
+        // A boundary line with no `post_tokens`: the decoder reads it as a 0 figure.
+        note_compacted("cp-ccp", 0, 0);
+        note_line("cp-ccp", br#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"pre_tokens":5}}"#);
+        assert_eq!((occupancy("cp-ccp"), round_compactions("cp-ccp")), (Some(900), 1), "ignored");
+    }
+
     /// A child that dies mid-compaction does not take Joe's typed message with it.
     #[tokio::test]
     async fn a_child_that_exits_mid_compaction_moves_the_typed_message_to_the_held_queue() {

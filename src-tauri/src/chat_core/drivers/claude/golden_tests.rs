@@ -257,8 +257,13 @@ fn turn_end_carries_what_the_pump_reads_off_the_result_line() {
                 if let Some(text) = transient {
                     assert_eq!(text, crate::daemon::net_retry::classify::clip(end.result_text.trim()), "{name}");
                 }
+                // The pump reads the end, not the line (K2): the same answer, text included.
+                assert_eq!(crate::daemon::net_retry::classify::transient_from_turn_end(&end), transient_from_result_line(line.as_bytes()), "{name}: {line}");
                 // The expired-login card's test.
                 assert_eq!(end.error_kind == Some(ErrorKind::Auth), crate::harness::shim::is_login_expired_result(line), "{name}: {line}");
+                assert_eq!(crate::harness::shim::is_login_expired_end(&end), crate::harness::shim::is_login_expired_result(line), "{name}: {line}");
+                // `settle` and the sign-in card ask for the proof of success, not the lack of an error.
+                assert_eq!(end.ok_stated, v["is_error"].as_bool() == Some(false), "{name}: {line}");
                 // A good result carries no error kind.
                 assert_eq!(end.error_kind.is_none(), !end.is_error, "{name}: {line}");
                 assert!(!end.interrupted, "only the driver that sent an interrupt knows it");

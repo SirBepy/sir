@@ -43,6 +43,7 @@ fn one_of_each() -> Vec<CcpEvent> {
             stop_reason: StopReason::Cancelled,
             usage,
             is_error: true,
+            ok_stated: false,
             error_kind: Some(ErrorKind::UsageLimit { reset: Some(1_781_274_600) }),
             interrupted: true,
             awaiting: Some("question".into()),

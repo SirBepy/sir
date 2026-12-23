@@ -6,7 +6,7 @@
 //! the spike found the rest of the daemon does wrong around a compaction.
 //!
 //! - **When.** The pump reports each main-conversation assistant line's usage
-//!   ([`note_line`]); a few seconds after a live turn ends ([`after_turn`]) the
+//!   ([`note_context_used`], from CCP `usage_update`); a few seconds after a live turn ends ([`after_turn`]) the
 //!   chat is compacted if it is past its threshold and idle: not busy, no card
 //!   in its window, no held message, no line back waiting for Joe's next
 //!   message, no scheduled message due within [`SCHEDULE_MARGIN_SECS`]. On by

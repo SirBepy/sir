@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use crate::accounts::Account;
+use crate::chat_core::ext::TurnEnd;
 use crate::daemon::state::DaemonState;
 use crate::daemon::subchats::cards::{raise_card, withdraw_card, CardOption, RaisedCard};
 
@@ -116,17 +117,17 @@ fn with_expired<R>(f: impl FnOnce(&mut HashMap<String, Option<String>>) -> R) ->
     f(guard.get_or_insert_with(HashMap::new))
 }
 
-/// One result line waiting to be read.
+/// One turn end waiting to be read.
 struct Job {
     state: Arc<DaemonState>,
     account_id: String,
     session_id: String,
-    line: String,
+    end: TurnEnd,
     good_turn: bool,
 }
 
-/// Lines in the order the pumps saw them. The pump hands a line over synchronously and the task
-/// that reads it runs later, so reading the oldest queued line (never "my own") keeps a failure
+/// Turn ends in the order the pumps saw them. The pump hands one over synchronously and the task
+/// that reads it runs later, so reading the oldest queued end (never "my own") keeps a failure
 /// and a good turn of two chats of one account in the order they happened.
 static QUEUE: Mutex<std::collections::VecDeque<Job>> = Mutex::new(std::collections::VecDeque::new());
 
@@ -134,16 +135,16 @@ static QUEUE: Mutex<std::collections::VecDeque<Job>> = Mutex::new(std::collectio
 /// at a time.
 static READING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Queues a result line the pump found [`interested`] in and reads it in the background (the
+/// Queues a turn end the pump found [`interested`] in and reads it in the background (the
 /// pump must go on to settle the turn first, so the card it raises is not overwritten).
-pub(crate) fn enqueue(state: &Arc<DaemonState>, account_id: &str, session_id: &str, line: &str, good_turn: bool) {
-    let job = Job { state: state.clone(), account_id: account_id.to_string(), session_id: session_id.to_string(), line: line.to_string(), good_turn };
+pub(crate) fn enqueue(state: &Arc<DaemonState>, account_id: &str, session_id: &str, end: &TurnEnd, good_turn: bool) {
+    let job = Job { state: state.clone(), account_id: account_id.to_string(), session_id: session_id.to_string(), end: end.clone(), good_turn };
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(job);
     tokio::spawn(async {
         let _reading = READING.lock().await;
         let job = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
         if let Some(job) = job {
-            on_result_line(&job.state, &job.account_id, &job.session_id, &job.line, job.good_turn).await;
+            on_turn_end(&job.state, &job.account_id, &job.session_id, &job.end, job.good_turn).await;
         }
     });
 }
@@ -173,12 +174,12 @@ fn login_expired_card(display: String, sub_id: Option<String>) -> RaisedCard {
     }
 }
 
-/// Whether [`on_result_line`] has anything to do with `line`: it names the expired-login text, or
-/// the account is one a failure flagged. Lets the pump skip the queue for every Claude result
-/// line. A line that names the text puts the account in the set at once, so a good turn the
+/// Whether [`on_turn_end`] has anything to do with `end`: its text names the expired-login text, or
+/// the account is one a failure flagged. Lets the pump skip the queue for every Claude turn
+/// end. An end that names the text puts the account in the set at once, so a good turn the
 /// pump sees before the failure is read is not skipped.
-pub(crate) fn interested(account_id: &str, line: &str) -> bool {
-    let failure = line.contains(crate::harness::shim::AUTH_REQUIRED_TEXT);
+pub(crate) fn interested(account_id: &str, end: &TurnEnd) -> bool {
+    let failure = end.result_text.contains(crate::harness::shim::AUTH_REQUIRED_TEXT);
     with_expired(|m| {
         if failure {
             m.entry(account_id.to_string()).or_insert(None);
@@ -187,20 +188,15 @@ pub(crate) fn interested(account_id: &str, line: &str) -> bool {
     })
 }
 
-/// Reads one `result` line of a Google chat's shim (`line` is the raw line): an expired login
-/// flags the account and raises the card once; a good turn clears both. Anything else does
-/// nothing. `good_turn` is the pump's verdict that this line ended a live turn that was neither
-/// interrupted nor refused.
-pub(crate) async fn on_result_line(state: &Arc<DaemonState>, account_id: &str, session_id: &str, line: &str, good_turn: bool) {
-    if line.contains(crate::harness::shim::AUTH_REQUIRED_TEXT) && crate::harness::shim::is_login_expired_result(line) {
+/// Reads the end of a turn of a Google chat: an expired login flags the account and raises the
+/// card once; a good turn clears both. Anything else does nothing. `good_turn` is the pump's
+/// verdict that this end closed a live turn that was neither interrupted nor refused.
+pub(crate) async fn on_turn_end(state: &Arc<DaemonState>, account_id: &str, session_id: &str, end: &TurnEnd, good_turn: bool) {
+    if crate::harness::shim::is_login_expired_end(end) {
         on_login_expired(state, account_id, session_id).await;
-    } else if good_turn && is_success(line) {
+    } else if good_turn && end.ok_stated {
         on_good_turn(state, account_id).await;
     }
-}
-
-fn is_success(line: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(line).ok().and_then(|v| v.get("is_error").and_then(|e| e.as_bool())) == Some(false)
 }
 
 /// Callers read one line at a time (`READING`), so no other line changes the set meanwhile.
@@ -233,7 +229,7 @@ async fn on_good_turn(state: &Arc<DaemonState>, account_id: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
-        .any(|j| j.account_id == account_id && crate::harness::shim::is_login_expired_result(&j.line));
+        .any(|j| j.account_id == account_id && crate::harness::shim::is_login_expired_end(&j.end));
     if failure_queued {
         return;
     }

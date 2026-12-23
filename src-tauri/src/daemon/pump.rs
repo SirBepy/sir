@@ -5,7 +5,13 @@
 //! owns spawning the child and handing this task the stdout/child handles
 //! for the rest of the session's natural lifetime.
 
+// The tests below drive the parser by hand to mirror the pump's gating; production reads CCP.
+#[cfg(test)]
 use crate::chat::parser::ParserContext;
+use crate::chat_core::drivers::claude::decode::ClaudeDecoder;
+use crate::chat_core::event::CcpEvent;
+use crate::chat_core::ext::{ErrorKind, TurnEnd};
+use crate::chat_core::project::project;
 use crate::daemon::broadcast;
 use crate::daemon::session::{Session, SessionMap};
 use crate::daemon::state::DaemonState;
@@ -17,10 +23,21 @@ pub(crate) mod close;
 mod exit;
 mod last_action;
 pub(crate) mod no_stop_hook;
+#[cfg(test)]
+mod recorded_turn_tests;
 pub(crate) mod turn_boundary;
 use close::finalize_close;
 use exit::run_pump_exit;
-use turn_boundary::{interrupt_ack, TurnAction, TurnBoundary};
+use turn_boundary::{TurnAction, TurnBoundary};
+
+/// What a projected `ChatEvent` still needs from the CCP event it came from, which `ChatEvent`
+/// has no room for: the whole turn end (the pump settles the turn from it) or the rejection's
+/// own figures. Rides on the last event a CCP event projected to.
+enum Carry {
+    None,
+    TurnEnd(Box<TurnEnd>),
+    RateLimit { info: serde_json::Value, resets_at: Option<i64> },
+}
 
 /// Flush the pump's held delta buffer (ai_todo 186): fold it into the
 /// session's shared `StreamingText` accumulator (which assigns the emit
@@ -74,8 +91,11 @@ pub(crate) async fn run_stdout_pump(
     state_for_pump: Arc<DaemonState>,
     resumed: bool,
 ) {
-    let mut ctx = ParserContext::new_live();
+    let mut decoder = ClaudeDecoder::new_live();
     let mut buf_reader = BufReader::new(stdout);
+    // Framing only: one stdout line at a time goes to the decoder, and the turn logic below reads
+    // CCP events, never the line. The line itself is still needed for what is not CCP (the
+    // workspace-trust prompt, the trace and idle logs).
     let mut line_buf = Vec::new();
     // Owns the turn-sound gate and, since chat 20176, the `busy` flag.
     let mut turn = TurnBoundary::new(resumed);
@@ -106,6 +126,8 @@ pub(crate) async fn run_stdout_pump(
     // rejected turn with a `result` line, which must not read as a completed
     // turn and lift the block the rejection just recorded.
     let mut turn_rate_limited = false;
+    // The rejection's `resetsAt`, kept for the `ErrorKind::UsageLimit` of the turn end it precedes.
+    let mut turn_limit_reset: Option<i64> = None;
     loop {
         tokio::select! {
             result = buf_reader.read_until(b'\n', &mut line_buf) => {
@@ -117,9 +139,9 @@ pub(crate) async fn run_stdout_pump(
                     Ok(_) => {
                         // Watchdog signal: any stdout line at all counts as activity.
                         state_for_pump.registry.touch_activity(&pump_session.session_id);
-                        // The compaction manager's view of the context: each
-                        // assistant line's usage and a compaction's boundary.
-                        crate::daemon::subchats::compaction::note_line(&pump_session.session_id, &line_buf);
+                        // The compaction manager's view of the chat: a line arrived, so it
+                        // is not quiet. Its context figures come with the CCP events below.
+                        crate::daemon::subchats::compaction::note_activity(&pump_session.session_id);
                         if !pump_turn_gen_captured {
                             // Trailing and spawn-banner lines find nothing pending.
                             if let Some(gen) = state_for_pump
@@ -159,18 +181,14 @@ pub(crate) async fn run_stdout_pump(
                             let cut = raw.char_indices().nth(2000).map(|(i, _)| i).unwrap_or(raw.len());
                             log::trace!("daemon stdout[{}]: {}", pump_session.session_id, &raw[..cut]);
                         }
-                        // Before the feed and before any `result` line is judged: claude
-                        // writes the interrupt's answer ahead of the `result` it causes.
-                        if let Some((request_id, ok)) = interrupt_ack(&line_buf) {
-                            pump_session.settle_interrupt(&request_id, ok);
-                        }
-                        let feed_events = ctx.feed(&line_buf);
-                        // Drained on EVERY line, never from behind `turn.is_live()`. The flag is
-                        // re-set by every `stream_event` of the running turn, so short-circuiting
-                        // past the take leaves it latched at turn end: the next line the child
-                        // writes - a trailing frame, a control line - then reads as a fresh turn
-                        // and pins `busy` on with nothing running and no result line coming.
-                        let stream_event_seen = ctx.take_stream_event_seen();
+                        let ccp_events = decoder.decode_chunk(&line_buf);
+                        // The decoder says `TurnStarted` once per turn, on its first
+                        // `stream_event`, and not again until a `result` line has closed the
+                        // turn. So a trailing frame the child writes after the result (a
+                        // control line, an idle frame) never reads as a fresh turn and never
+                        // pins `busy` on with nothing running and no result line coming (the
+                        // 5th "stuck In progress" recurrence, todos 475, 525, 621).
+                        let stream_event_seen = ccp_events.iter().any(|e| matches!(e, CcpEvent::TurnStarted));
                         // A line on an idle child, after its turn's result and before
                         // the next turn streams. Logged at info so the live install
                         // captures it without trace's per-token volume, which would
@@ -199,14 +217,51 @@ pub(crate) async fn run_stdout_pump(
                                 crate::daemon::machines::publish_instances_changed(&state_for_pump);
                             }
                         }
-                        for ev in feed_events {
-                            // Suppress SessionStarted: claude re-emits a system/init
-                            // line at the start of EVERY turn. The app shows the
-                            // session via its own synthetic SessionStarted handoff,
-                            // so forwarding these spams "Session started" each turn.
-                            if matches!(ev, ChatEvent::SessionStarted { .. }) {
-                                continue;
+                        // What each CCP event does to the daemon's own state happens here,
+                        // before the line's projections are published (a Claude line decodes
+                        // to one such event, so the order within a line is moot); what it
+                        // shows the frontend is its projection, below.
+                        let mut work: Vec<(ChatEvent, Carry)> = Vec::new();
+                        for cev in ccp_events {
+                            match &cev {
+                                // Before any `result` line is judged: claude writes the
+                                // interrupt's answer ahead of the `result` it causes.
+                                CcpEvent::InterruptAck { request_id, ok } => {
+                                    pump_session.settle_interrupt(request_id, *ok);
+                                }
+                                // The compaction manager's view of the context: each
+                                // assistant line's usage and a compaction's boundary.
+                                CcpEvent::UsageUpdate { used, .. } => {
+                                    crate::daemon::subchats::compaction::note_context_used(&pump_session.session_id, *used);
+                                }
+                                CcpEvent::Compacted { pre_tokens, post_tokens, .. } => {
+                                    crate::daemon::subchats::compaction::note_compacted(
+                                        &pump_session.session_id,
+                                        *pre_tokens,
+                                        *post_tokens,
+                                    );
+                                }
+                                // Suppress SessionStarted: claude re-emits a system/init
+                                // line at the start of EVERY turn. The app shows the
+                                // session via its own synthetic SessionStarted handoff,
+                                // so forwarding these spams "Session started" each turn.
+                                CcpEvent::SessionStarted { .. } => continue,
+                                _ => {}
                             }
+                            let projected = project(&cev);
+                            let last = projected.len().saturating_sub(1);
+                            for (i, ev) in projected.into_iter().enumerate() {
+                                let carry = match &cev {
+                                    CcpEvent::TurnEnd(end) if i == last => Carry::TurnEnd(Box::new(end.clone())),
+                                    CcpEvent::RateLimit { info, resets_at } => {
+                                        Carry::RateLimit { info: info.clone(), resets_at: *resets_at }
+                                    }
+                                    _ => Carry::None,
+                                };
+                                work.push((ev, carry));
+                            }
+                        }
+                        for (ev, carry) in work {
                             let ev = match ev {
                                 ChatEvent::AssistantDelta { text, block, timestamp, .. } => {
                                     turn_text.push_str(&text);
@@ -234,31 +289,30 @@ pub(crate) async fn run_stdout_pump(
                                 flush_deadline = None;
                                 flush_pending_delta(&pump_session, &mut pending_delta);
                             }
-                            // A `result` line parses to TurnUsage and marks the turn
+                            // A `result` line is a CCP turn end and marks the turn
                             // complete: update awaiting status, clear busy, and
                             // broadcast the registry change.
-                            let (turn_done_awaiting, turn_autopilot_changed) =
-                                if let ChatEvent::TurnUsage { ref awaiting, ref autopilot_changed, .. } = ev {
-                                    (Some(awaiting.clone()), *autopilot_changed)
-                                } else {
-                                    (None, None)
-                                };
-                            // The account ran out of quota mid-turn. Mark it
-                            // blocked and queue the resume before the event
-                            // is published, so the webview's first sight of
-                            // the rejection already has the state behind it.
-                            if let ChatEvent::Notification { ref kind, ref body } = ev {
-                                if kind == "rate_limit"
-                                    && crate::daemon::rate_limit::handle_rate_limit_rejection(
+                            let mut turn_end = None;
+                            match carry {
+                                Carry::TurnEnd(end) => turn_end = Some(*end),
+                                // The account ran out of quota mid-turn. Mark it
+                                // blocked and queue the resume before the event
+                                // is published, so the webview's first sight of
+                                // the rejection already has the state behind it.
+                                Carry::RateLimit { info, resets_at } => {
+                                    if crate::daemon::rate_limit::handle_rate_limit(
                                         &state_for_pump,
                                         &pump_session,
-                                        body,
+                                        &info,
+                                        resets_at,
                                         turn.is_live(),
                                         pump_turn_gen,
-                                    )
-                                {
-                                    turn_rate_limited = true;
+                                    ) {
+                                        turn_rate_limited = true;
+                                        turn_limit_reset = resets_at;
+                                    }
                                 }
+                                Carry::None => {}
                             }
                             if log::log_enabled!(log::Level::Debug) {
                                 let variant = serde_json::to_value(&ev)
@@ -270,7 +324,8 @@ pub(crate) async fn run_stdout_pump(
                             pump_session.note_tool_event(&ev);
                             last_action::note(&state_for_pump, &pump_session.session_id, turn.is_live(), &ev);
                             broadcast::publish(&pump_session, ev);
-                            if let Some(awaiting) = turn_done_awaiting {
+                            if let Some(mut end) = turn_end {
+                                let awaiting = end.awaiting.clone();
                                 // Turn over: drop the shared stream accumulator so a
                                 // client attaching between turns doesn't get a stale
                                 // resync snapshot of the finished turn's text.
@@ -300,6 +355,7 @@ pub(crate) async fn run_stdout_pump(
                                 // leaves the unacknowledged entry for the ack still to
                                 // come. An acknowledged one is consumed by this line.
                                 let interrupted = pump_session.take_acked_interrupt();
+                                end.interrupted = interrupted;
                                 let action = if interrupted {
                                     turn.on_interrupted_result_line()
                                 } else {
@@ -308,6 +364,12 @@ pub(crate) async fn run_stdout_pump(
                                 let live_turn = action == TurnAction::TurnEnded;
                                 // Taken on every result line.
                                 let turn_was_rejected = std::mem::take(&mut turn_rate_limited);
+                                let rejection_reset = turn_limit_reset.take();
+                                // The decoder cannot know a turn was refused for the plan's limit:
+                                // the rate-limit event came on an earlier line.
+                                if turn_was_rejected && end.is_error {
+                                    end.error_kind = Some(ErrorKind::UsageLimit { reset: rejection_reset });
+                                }
                                 // Keeps `pump_turn_gen`: a replayed result line must
                                 // not strand the live turn it sits inside without one.
                                 pump_turn_gen_captured = false;
@@ -340,7 +402,7 @@ pub(crate) async fn run_stdout_pump(
                                     awaiting
                                 };
                                 let awaiting = if live_turn {
-                                    no_stop_hook::settle(&pump_session, awaiting, &String::from_utf8_lossy(&line_buf), !interrupted && !turn_was_rejected)
+                                    no_stop_hook::settle(&pump_session, awaiting, &end, !interrupted && !turn_was_rejected)
                                 } else {
                                     awaiting
                                 };
@@ -348,14 +410,13 @@ pub(crate) async fn run_stdout_pump(
                                 // read off every result line, not only a live turn's, because a
                                 // chat that fails to start answers with a result and no turn.
                                 {
-                                    let line = String::from_utf8_lossy(&line_buf);
                                     let good = live_turn && !interrupted && !turn_was_rejected;
-                                    if crate::daemon::lifecycle::harness_cards::interested(&pump_session.account_id, &line) {
+                                    if crate::daemon::lifecycle::harness_cards::interested(&pump_session.account_id, &end) {
                                         crate::daemon::lifecycle::harness_cards::enqueue(
                                             &state_for_pump,
                                             &pump_session.account_id,
                                             &pump_session.session_id,
-                                            &line,
+                                            &end,
                                             good,
                                         );
                                     }
@@ -501,7 +562,7 @@ pub(crate) async fn run_stdout_pump(
                                     crate::daemon::net_retry::after_turn(
                                         &state_for_pump,
                                         &pump_session.session_id,
-                                        crate::daemon::net_retry::classify::transient_from_result_line(&line_buf).as_deref(),
+                                        crate::daemon::net_retry::classify::transient_from_turn_end(&end).as_deref(),
                                         turn_was_rejected || interrupted,
                                         pump_turn_gen,
                                     );
@@ -549,7 +610,7 @@ pub(crate) async fn run_stdout_pump(
                                     // Same for a provider account: its balance or key cap moved.
                                     crate::daemon::provider_usage::nudge_after_turn(&state_for_pump, &pump_session.account_id);
                                 }
-                                if let Some(active) = turn_autopilot_changed {
+                                if let Some(active) = end.autopilot_changed {
                                     state_for_pump.registry.set_autopilot(&pump_session.session_id, active);
                                 }
                                 // Close teardown, daemon-authoritative: the

@@ -73,12 +73,22 @@ async fn cards(st: &Arc<DaemonState>, kind: &str) -> Vec<Value> {
     st.list_prompts().await.into_iter().filter(|p| p["payload"]["card_kind"] == kind).collect()
 }
 
-fn expired_line() -> String {
-    json!({"type": "result", "is_error": true, "result": AUTH_REQUIRED_TEXT}).to_string()
+/// The CCP end the pump hands the cards for one `result` line of the shim.
+fn end_of(line: Value) -> crate::chat_core::ext::TurnEnd {
+    use crate::chat_core::{drivers::claude::decode::ClaudeDecoder, event::CcpEvent};
+    ClaudeDecoder::new_live()
+        .decode_line(&line.to_string())
+        .into_iter()
+        .find_map(|e| if let CcpEvent::TurnEnd(end) = e { Some(end) } else { None })
+        .expect("a result line decodes to a turn end")
 }
 
-fn ok_line() -> String {
-    json!({"type": "result", "is_error": false, "result": "hi"}).to_string()
+fn expired_line() -> crate::chat_core::ext::TurnEnd {
+    end_of(json!({"type": "result", "is_error": true, "result": AUTH_REQUIRED_TEXT}))
+}
+
+fn ok_line() -> crate::chat_core::ext::TurnEnd {
+    end_of(json!({"type": "result", "is_error": false, "result": "hi"}))
 }
 
 // ---- the client-code notice ---------------------------------------------------
@@ -173,8 +183,8 @@ async fn an_expired_login_flags_the_account_and_raises_one_card_however_often_it
     let f = fx(&cwd, None, &["e-1", "e-2"]);
     save(&account("g3a-exp", false));
 
-    on_result_line(&f.st, "g3a-exp", "e-1", &expired_line(), true).await;
-    on_result_line(&f.st, "g3a-exp", "e-2", &expired_line(), true).await;
+    on_turn_end(&f.st, "g3a-exp", "e-1", &expired_line(), true).await;
+    on_turn_end(&f.st, "g3a-exp", "e-2", &expired_line(), true).await;
     let listed = cards(&f.st, LOGIN_EXPIRED_KIND).await;
     assert_eq!(listed.len(), 1, "one card per outage: {listed:?}");
     assert_eq!(listed[0]["payload"]["display_session_id"], "e-1");
@@ -189,7 +199,7 @@ async fn a_subs_expired_login_card_shows_in_its_main_chats_window() {
     f.st.registry.set_subchat_of("xs-1", Some("xm-1".into()));
     save(&account("g3a-expsub", false));
 
-    on_result_line(&f.st, "g3a-expsub", "xs-1", &expired_line(), true).await;
+    on_turn_end(&f.st, "g3a-expsub", "xs-1", &expired_line(), true).await;
     let listed = cards(&f.st, LOGIN_EXPIRED_KIND).await;
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0]["payload"]["display_session_id"], "xm-1");
@@ -201,23 +211,23 @@ async fn a_good_turn_clears_the_flag_and_takes_the_card_away_and_a_later_outage_
     let f = fx(&cwd, None, &["k-1"]);
     save(&account("g3a-clear", false));
 
-    on_result_line(&f.st, "g3a-clear", "k-1", &expired_line(), true).await;
+    on_turn_end(&f.st, "g3a-clear", "k-1", &expired_line(), true).await;
     assert_eq!(cards(&f.st, LOGIN_EXPIRED_KIND).await.len(), 1);
 
     // A turn that was interrupted, refused or not live proves nothing about the login.
-    on_result_line(&f.st, "g3a-clear", "k-1", &ok_line(), false).await;
+    on_turn_end(&f.st, "g3a-clear", "k-1", &ok_line(), false).await;
     assert_eq!(cards(&f.st, LOGIN_EXPIRED_KIND).await.len(), 1);
     assert!(stored("g3a-clear").login_expired);
     // Neither does a failure that is not the expired login.
-    let other = json!({"type": "result", "is_error": true, "result": "Usage limit reached"}).to_string();
-    on_result_line(&f.st, "g3a-clear", "k-1", &other, true).await;
+    let other = end_of(json!({"type": "result", "is_error": true, "result": "Usage limit reached"}));
+    on_turn_end(&f.st, "g3a-clear", "k-1", &other, true).await;
     assert_eq!(cards(&f.st, LOGIN_EXPIRED_KIND).await.len(), 1);
 
-    on_result_line(&f.st, "g3a-clear", "k-1", &ok_line(), true).await;
+    on_turn_end(&f.st, "g3a-clear", "k-1", &ok_line(), true).await;
     assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty(), "the card goes with the first good turn");
     assert!(!stored("g3a-clear").login_expired);
 
-    on_result_line(&f.st, "g3a-clear", "k-1", &expired_line(), true).await;
+    on_turn_end(&f.st, "g3a-clear", "k-1", &expired_line(), true).await;
     assert_eq!(cards(&f.st, LOGIN_EXPIRED_KIND).await.len(), 1, "a new outage asks again");
 }
 
@@ -233,7 +243,7 @@ async fn a_flag_set_before_a_restart_is_cleared_by_the_next_good_turn() {
 
     remember_if_expired(&flagged);
     assert!(interested("g3a-restart", &ok_line()));
-    on_result_line(&f.st, "g3a-restart", "r-1", &ok_line(), true).await;
+    on_turn_end(&f.st, "g3a-restart", "r-1", &ok_line(), true).await;
     assert!(!stored("g3a-restart").login_expired);
     assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty());
     assert!(!interested("g3a-restart", &ok_line()), "forgotten once cleared");
@@ -283,7 +293,7 @@ async fn a_good_turn_read_before_a_queued_failure_keeps_the_account_in_the_set()
     let hold = READING.lock().await; // nothing is read until it is released
     assert!(interested("g3a-queued", &expired_line()));
     enqueue(&f.st, "g3a-queued", "q-1", &expired_line(), true);
-    on_result_line(&f.st, "g3a-queued", "q-2", &ok_line(), true).await;
+    on_turn_end(&f.st, "g3a-queued", "q-2", &ok_line(), true).await;
     assert!(interested("g3a-queued", &ok_line()), "the entry the failure made is still there");
     drop(hold);
 
@@ -295,7 +305,7 @@ async fn a_good_turn_read_before_a_queued_failure_keeps_the_account_in_the_set()
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert_eq!(cards(&f.st, LOGIN_EXPIRED_KIND).await.len(), 1, "the queued failure was read afterwards and raised its card");
-    on_result_line(&f.st, "g3a-queued", "q-2", &ok_line(), true).await;
+    on_turn_end(&f.st, "g3a-queued", "q-2", &ok_line(), true).await;
     assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty());
 }
 

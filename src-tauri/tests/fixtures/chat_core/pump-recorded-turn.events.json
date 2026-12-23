@@ -1,0 +1,10 @@
+[
+  {"type": "assistant_delta", "block": 1, "snapshot": false, "text": "Looking at it.", "timestamp": 3},
+  {"type": "tool_use", "id": "toolu_1", "input": {"command": "ls"}, "parent_tool_use_id": null, "timestamp": 5, "tool_name": "Bash"},
+  {"type": "user_message", "author_session_id": null, "client_msg_id": null, "content": [], "is_meta": false, "remote_echo": false, "timestamp": 6},
+  {"type": "tool_result", "full_seq": null, "is_error": false, "output": {"text": "a.rs", "type": "text"}, "output_bytes": null, "output_truncated": false, "timestamp": 6, "tool_use_id": "toolu_1"},
+  {"type": "compacted", "duration_ms": 0, "post_tokens": 900, "pre_tokens": 9000, "timestamp": 7, "trigger": "auto"},
+  {"type": "assistant_delta", "block": 2, "snapshot": false, "text": "All done.", "timestamp": 9},
+  {"type": "assistant_message", "content": [{"text": "All done. <cc-status:done>", "type": "text"}], "streaming": false, "timestamp": 10},
+  {"type": "turn_usage", "autopilot_changed": null, "awaiting": "done", "cache_creation_input_tokens": 20, "cache_read_input_tokens": 100, "duration_ms": 1200, "has_thinking": false, "input_tokens": 7, "model": null, "output_tokens": 9, "total_cost_usd": 0.25}
+]

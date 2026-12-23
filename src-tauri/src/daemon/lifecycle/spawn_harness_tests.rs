@@ -480,16 +480,27 @@ async fn only_a_chat_with_no_stop_hook_is_settled_by_the_pump() {
         let state = test_state();
         crate::daemon::lifecycle::probe::live_session(&state, "claude-chat", ("opus", "high"), ("opus", "high"))
     };
-    let ok = r#"{"type":"result","is_error":false}"#;
+    let ok = &turn_end_of(r#"{"type":"result","is_error":false}"#);
     assert_eq!(settle(&session, None, ok, true), None, "a Claude chat keeps what its Stop hook said");
     session.no_stop_hook.store(true, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(settle(&session, None, ok, true).as_deref(), Some("done"));
     assert_eq!(settle(&session, Some("question".into()), ok, true).as_deref(), Some("question"), "a reported verdict wins");
-    assert_eq!(settle(&session, None, r#"{"type":"result","is_error":true}"#, true), None, "a failed turn");
+    assert_eq!(settle(&session, None, &turn_end_of(r#"{"type":"result","is_error":true}"#), true), None, "a failed turn");
     assert_eq!(settle(&session, None, ok, false), None, "an interrupted or rejected turn");
-    assert_eq!(settle(&session, None, r#"{"type":"result"}"#, true), None, "no is_error key is no proof of success");
-    assert_eq!(settle(&session, None, "not json", true), None, "an unreadable line is no proof of success");
+    assert_eq!(settle(&session, None, &turn_end_of(r#"{"type":"result"}"#), true), None, "no is_error key is no proof of success");
+    // The pump settles only what the decoder read as a turn end: an unreadable line is none.
+    assert!(crate::chat_core::drivers::claude::decode::ClaudeDecoder::new_live().decode_line("not json").is_empty());
     let _ = child.start_kill();
+}
+
+/// The CCP end of one `result` line, as the pump hands it to `settle`.
+fn turn_end_of(line: &str) -> crate::chat_core::ext::TurnEnd {
+    use crate::chat_core::{drivers::claude::decode::ClaudeDecoder, event::CcpEvent};
+    ClaudeDecoder::new_live()
+        .decode_line(line)
+        .into_iter()
+        .find_map(|e| if let CcpEvent::TurnEnd(end) = e { Some(end) } else { None })
+        .expect("a result line decodes to a turn end")
 }
 
 // ---- the client-code notice (round G3a) ---------------------------------------
@@ -619,7 +630,7 @@ async fn a_turn_the_stop_route_ruled_on_is_not_settled_by_the_pump() {
         crate::daemon::lifecycle::probe::live_session(&state, "g-stop", ("opus", "high"), ("opus", "high"))
     };
     session.no_stop_hook.store(true, SeqCst);
-    let ok = r#"{"type":"result","is_error":false}"#;
+    let ok = &turn_end_of(r#"{"type":"result","is_error":false}"#);
     session.stop_seen.store(true, SeqCst);
     assert_eq!(settle(&session, None, ok, true), None, "the route ruled: the pump adds nothing");
     assert!(!session.stop_seen.load(SeqCst), "the mark is spent by the result line");

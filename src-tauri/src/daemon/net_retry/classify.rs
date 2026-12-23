@@ -98,9 +98,21 @@ pub(crate) fn is_transient(text: &str) -> bool {
     TRANSIENT.iter().any(|w| lower.contains(w))
 }
 
-/// The error text of a stream-json `line` when it is a `result` that ended on a
-/// transient error; `None` for every other line. The substring test keeps a JSON
-/// parse off the other stdout lines, and the parsed fields decide.
+/// The error text of a turn that ended on a transient error (clipped for the marker);
+/// `None` for a turn that ended well or on any other error. `end` is the CCP end of the
+/// turn, so no raw line is read.
+pub(crate) fn transient_from_turn_end(end: &crate::chat_core::ext::TurnEnd) -> Option<String> {
+    if !end.is_error {
+        return None;
+    }
+    let text = end.result_text.trim();
+    is_transient(text).then(|| clip(text))
+}
+
+/// The same read off a raw stream-json `line`: the oracle `transient_from_turn_end` is
+/// compared with (`chat_core` golden tests), and what the tests of the retry loop feed.
+/// The substring test keeps a JSON parse off the other stdout lines, and the parsed fields decide.
+#[cfg(test)]
 pub(crate) fn transient_from_result_line(line: &[u8]) -> Option<String> {
     const FLAG: &[u8] = b"\"is_error\":true";
     const FLAG_SPACED: &[u8] = b"\"is_error\": true";

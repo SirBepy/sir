@@ -1,6 +1,6 @@
 # Chat core (CCP)
 
-Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `ClaudeDecoder` or the golden pin. The app's own chat language: ACP `session/update` kinds plus `_conductor/*` extension kinds, one flat serde enum, `CcpEvent` (`src-tauri/src/chat_core/event.rs`). Plan: `docs/design/acp-core/plan.md`. This is round K1: the types, the Claude decoder and the golden pin. Nothing in production calls it yet; the pump and the parser still run the Claude path. K2 moves the pump onto it.
+Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `ClaudeDecoder` or the golden pin. The app's own chat language: ACP `session/update` kinds plus `_conductor/*` extension kinds, one flat serde enum, `CcpEvent` (`src-tauri/src/chat_core/event.rs`). Plan: `docs/design/acp-core/plan.md`. K1 added the types, the Claude decoder and the golden pin; K2 moved the stdout pump onto them (see "The pump reads CCP" below). `ParserContext` is still what the history readers use; the pump no longer calls it.
 
 ## Layout
 
@@ -64,16 +64,27 @@ Every field `ChatEvent` or the pump reads from a raw line:
 
 The decoder fills only what a result line shows: `Transient` when `net_retry::classify::is_transient` accepts the trimmed text, `Auth` when the text is exactly `harness::shim::AUTH_REQUIRED_TEXT`, else `Other`. `UsageLimit { reset }` and `Died` are set by the pump or a driver, as is `interrupted` (the decoder always writes false).
 
-**Fidelity note:** a result line with no `is_error` key decodes as not an error. `no_stop_hook::settle` and `harness_cards::is_success` read a missing key as neither; they only run on Google shim lines, which always carry it. K2 owns this.
+**Missing `is_error`:** a result line with no `is_error` key decodes as not an error (`is_error` false) but is no proof of success either. `TurnEnd.okStated` is true only when the line said `is_error: false` in so many words; `no_stop_hook::settle` and the sign-in card read that, as they read the key before. (`okStated` has `#[serde(default)]`.)
 
 ## Journal envelope
 
 One line per event: `{"seq":7,"ts":1700000000123,"event":{...CcpEvent...}}` (`journal_fmt::encode`). `decode` returns `None` for a blank or torn line. The path is `<data_dir>/journal/<session>.jsonl` from `journal_path`, which refuses a session id that is not alphanumeric, `-` or `_`, or is over 128 characters. Claude chats write no journal.
 
-## What K2 needs
+## The pump reads CCP (K2)
 
-- The pump reads CCP, not raw lines: turn start from `TurnStarted`, the result fields from `TurnEnd` (replacing the raw `line_buf` reads in `no_stop_hook::settle`, `transient_from_result_line`, `harness_cards` and `interrupt_ack`), `RateLimit.resets_at`, and `UsageUpdate`/`Compacted` in place of `compaction::note_line`.
-- Whoever feeds the decoder owns line buffering, or uses `ClaudeDecoder::decode_chunk`.
-- `interrupted`, `UsageLimit` and `Died` are the pump's to set.
-- The missing `is_error` default above.
-- Pins to keep: every `daemon::pump` test unchanged, `spawn_pin_tests.rs`, and the golden here.
+`run_stdout_pump` (`daemon/pump.rs`) frames one stdout line at a time (`read_until`), hands it to a `ClaudeDecoder::new_live().decode_chunk`, and works from the `CcpEvent`s. `line_buf` survives only as the framing buffer and for what is not CCP: the workspace-trust "Enter to confirm" line (a K4 driver concern), the trace log and the idle-line log. No turn logic reads it.
+
+| Pump step | Reads |
+|---|---|
+| turn start (`mark_turn_live`, busy, notify gate, net_retry marker) | `TurnStarted`, once per turn, so a trailing idle frame after the result starts nothing |
+| interrupt answer (`settle_interrupt`) | `InterruptAck` |
+| the compaction manager | `compaction::note_activity` per line; `UsageUpdate.used` to `note_context_used`; `Compacted` to `note_compacted` (a boundary with no post-compaction figure is ignored, as the raw reader ignored it) |
+| usage-limit rejection | `RateLimit { info, resets_at }` to `rate_limit::handle_rate_limit` (`handle_rate_limit_rejection` keeps the body-text entry for the debug method) |
+| turn end | `TurnEnd`: `awaiting`, `autopilot_changed`, then `no_stop_hook::settle(&TurnEnd)`, `harness_cards::{interested, enqueue}(&TurnEnd)` and `net_retry::classify::transient_from_turn_end(&TurnEnd)` |
+| the broadcast | `chat_core::project::project(&CcpEvent)`, one `ChatEvent` per projection; `SessionStarted` is dropped as before; deltas are still coalesced by the pump |
+
+The pump sets `TurnEnd.interrupted` (the acknowledged interrupt) and `ErrorKind::UsageLimit { reset }` (a refused turn's error end) itself, since the rate-limit event came on an earlier line; `Died` is K3b's. A projected `ChatEvent` carries what `ChatEvent` has no room for (`Carry` in `pump.rs`: the whole turn end, or the rejection's figures) so the turn-end block that K3a extracts takes a `TurnEnd`.
+
+The raw-line readers that K2 retired from production stay as `#[cfg(test)]` oracles the golden tests compare the CCP fields with: `turn_boundary::interrupt_ack`, `classify::transient_from_result_line`, `compaction::note_line`, `shim::is_login_expired_result`.
+
+**Pins:** every `daemon::pump` test unchanged, `spawn_pin_tests.rs`, the golden here, and `daemon/pump/recorded_turn_tests.rs`: a recorded Claude turn (init, streamed text, a tool call, its result, a compaction, a heartbeat, a second block, the result) goes through the real pump on a probe child and must broadcast the `ChatEvent`s in `tests/fixtures/chat_core/pump-recorded-turn.events.json` (captured from the raw-line pump before K2; adjacent deltas of one block are merged and `seq` dropped, because the 100 ms coalescing timer decides how a burst splits) and leave the same `busy`, `awaiting` and compaction context.

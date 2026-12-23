@@ -57,8 +57,23 @@ pub(crate) fn handle_rate_limit_rejection(
         log::warn!("daemon: rate_limit body was not JSON: {body}");
         return false;
     };
-    let Some(resets_at) = info.get("resetsAt").and_then(|v| v.as_i64()) else {
-        log::warn!("daemon: rate_limit body has no resetsAt: {body}");
+    let resets_at = info.get("resetsAt").and_then(|v| v.as_i64());
+    handle_rate_limit(state, session, &info, resets_at, saw_stream_turn, pump_turn_gen)
+}
+
+/// [`handle_rate_limit_rejection`] for a rejection already read: `info` is the CLI's
+/// `rate_limit_info` and `resets_at` its `resetsAt` (CCP `_conductor/rate_limit`), so the pump
+/// parses no text.
+pub(crate) fn handle_rate_limit(
+    state: &Arc<DaemonState>,
+    session: &Arc<Session>,
+    info: &serde_json::Value,
+    resets_at: Option<i64>,
+    saw_stream_turn: bool,
+    pump_turn_gen: u64,
+) -> bool {
+    let Some(resets_at) = resets_at else {
+        log::warn!("daemon: rate_limit body has no resetsAt: {info}");
         return false;
     };
     // A rejection whose window has already reset cannot be live: a `--resume`

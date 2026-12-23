@@ -92,25 +92,49 @@ pub fn note_child(session_id: &str, pid: u32, resumed: bool, argv_main_prompt: b
     orphaned
 }
 
-/// One raw stdout line of `session_id`'s child (the pump calls this per line).
-pub fn note_line(session_id: &str, line: &[u8]) {
-    use crate::context_status::StreamContext;
+/// One stdout line of `session_id`'s child arrived (the pump calls this per line, whatever the
+/// line says): the chat is not quiet.
+pub fn note_activity(session_id: &str) {
     let mut all = chats();
     let chat = all.entry(session_id.to_string()).or_default();
     chat.last_activity = Some(Instant::now());
     chat.idle_tried = false;
-    let Some(seen) = crate::context_status::stream_line_context(line) else { return };
-    match seen {
-        StreamContext::Usage(occ) => chat.occupancy = Some(occ),
-        StreamContext::Compacted { pre, post } => {
-            log::info!("compaction: session {session_id} compacted {pre} -> {post} tokens");
-            chat.occupancy = Some(post);
-            chat.round_compactions += 1;
-            chat.retry_at = None;
-            if let Some(flight) = chat.in_flight.as_mut() {
-                flight.boundary_seen = true;
-            }
-        }
+}
+
+/// The context size the child's newest main-conversation assistant line reports (CCP
+/// `usage_update`, which the decoder raises only for such lines and only above zero).
+pub fn note_context_used(session_id: &str, used: u64) {
+    chats().entry(session_id.to_string()).or_default().occupancy = Some(used);
+}
+
+/// The CLI compacted `session_id`'s conversation in place (CCP `_conductor/compacted`). A
+/// boundary that names no post-compaction size says nothing about the context and is ignored,
+/// as the raw-line reader always did.
+pub fn note_compacted(session_id: &str, pre: u64, post: u64) {
+    if post == 0 {
+        return;
+    }
+    let mut all = chats();
+    let chat = all.entry(session_id.to_string()).or_default();
+    log::info!("compaction: session {session_id} compacted {pre} -> {post} tokens");
+    chat.occupancy = Some(post);
+    chat.round_compactions += 1;
+    chat.retry_at = None;
+    if let Some(flight) = chat.in_flight.as_mut() {
+        flight.boundary_seen = true;
+    }
+}
+
+/// [`note_activity`] and the context figure of one raw stdout line. The pump reads CCP events
+/// instead; the tests feed raw lines, which also pins the two readers against each other.
+#[cfg(test)]
+pub fn note_line(session_id: &str, line: &[u8]) {
+    use crate::context_status::StreamContext;
+    note_activity(session_id);
+    match crate::context_status::stream_line_context(line) {
+        Some(StreamContext::Usage(occ)) => note_context_used(session_id, occ),
+        Some(StreamContext::Compacted { pre, post }) => note_compacted(session_id, pre, post),
+        None => {}
     }
 }
 

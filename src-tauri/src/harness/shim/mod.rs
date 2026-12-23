@@ -187,10 +187,16 @@ pub fn system_append(rules: &str, daemon_append: Option<&str>) -> String {
 }
 
 /// The `result` text of an expired Google login (`-32000`). The daemon recognises the failure by
-/// this exact text on an error result (`is_login_expired_result`), so the shim and the daemon,
+/// this exact text on an error result (`is_login_expired_end`), so the shim and the daemon,
 /// one executable, cannot disagree about it.
 pub const AUTH_REQUIRED_TEXT: &str =
     "Antigravity is not signed in. Run `agy` in a terminal, sign in with your Google account, then send your message again.";
+
+/// Whether a turn's CCP end is the error result of an expired login: the same test as
+/// [`is_login_expired_result`] on the line the end was decoded from.
+pub fn is_login_expired_end(end: &crate::chat_core::ext::TurnEnd) -> bool {
+    end.is_error && end.result_text == AUTH_REQUIRED_TEXT
+}
 
 /// Whether `line` (one stream-json line from the shim) is the error `result` of an expired login.
 pub fn is_login_expired_result(line: &str) -> bool {

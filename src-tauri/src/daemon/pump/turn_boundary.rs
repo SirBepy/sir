@@ -23,6 +23,10 @@ pub(crate) enum TurnAction {
 /// answering `cancel_turn`'s interrupt, always before the `result` line the
 /// interrupt ends the turn with:
 /// `{"type":"control_response","response":{"subtype":"success","request_id":"interrupt-<uuid>","response":{"still_queued":[]}}}`.
+///
+/// The pump reads the ack as CCP `_conductor/interrupt_ack` now; this raw-line reader is the
+/// oracle the decoder is compared with (`chat_core` golden tests) and what the shim's tests use.
+#[cfg(test)]
 pub(crate) fn interrupt_ack(line: &[u8]) -> Option<(String, bool)> {
     // The cheap substring test keeps a JSON parse off every other stdout line, and
     // the parsed `type` decides, so key order and spacing do not matter.

@@ -37,6 +37,11 @@ pub struct TurnEnd {
     pub stop_reason: StopReason,
     pub usage: TokenUsage,
     pub is_error: bool,
+    /// The line said `is_error: false` in so many words. A line with no `is_error` key is not an
+    /// error (`is_error` above is false) but it is no proof of success either, and the Google
+    /// chat's fallback verdict and its sign-in card ask for the proof.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ok_stated: bool,
     pub error_kind: Option<ErrorKind>,
     /// True when the child acknowledged an interrupt for this turn. A decoder leaves it false.
     pub interrupted: bool,
