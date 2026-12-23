@@ -1,0 +1,355 @@
+// asserts: src/shared/provider-meta.ts
+import { test, type Page } from "@playwright/test";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+
+// DC3 scratch: draws Codex's UI by feeding the REAL Google (Harness) components a ChatGPT-shaped account and
+// swapping only what has no Codex path yet: the mark class (ph-google-logo -> ph-open-ai-logo), the provider
+// words and the account colour. Nothing else is painted by hand. Not part of the suite: run through
+// `pnpm run visual-review -- e2e/view-harness/codex-design.view.spec.ts`.
+
+const CODEX_COLOUR = "#10a37f";
+const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "2026-12-23T00:00:00Z", fleet_eligible: false };
+const PERSONAL = { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription", email: "joe@example.com", subscription_tier: "claude_max" };
+const GOOGLE = {
+  ...base, id: "acc-google", label: "Google", colour: "#4285f4", icon: "user", kind: "harness",
+  harness: { provider: "google", models: [{ id: "neon", label: "Neon", efforts: ["low", "high"] }], default_model: "neon", tier: "Ultra" },
+};
+// Illustrative ids and efforts: Codex is not installed on this PC (UNVERIFIED until C1).
+const CODEX = {
+  ...base, id: "acc-codex", label: "ChatGPT", colour: CODEX_COLOUR, icon: "user", kind: "harness",
+  harness: {
+    provider: "google",
+    models: [
+      { id: "gpt-codex", label: "GPT Codex", efforts: ["low", "medium", "high", "xhigh"] },
+      { id: "gpt-mini", label: "GPT Mini", efforts: ["minimal", "low", "medium", "high"] },
+    ],
+    default_model: "gpt-codex", tier: "Plus",
+  },
+};
+
+const slashRow = (name: string, description: string, over: Record<string, unknown> = {}) =>
+  ({ name, args: null, description, source: { kind: "user-skill" }, path: null, menu_hidden: false, scope_key: null, off_here: false, provider: null, ...over });
+const SLASH = [
+  slashRow("compact", "Summarise the conversation to free context", { source: { kind: "builtin" } }),
+  slashRow("commit", "Commit changes"),
+  slashRow("security-review", "Review pending changes for security", { source: { kind: "builtin" }, provider: "claude" }),
+  slashRow("ultrareview", "Multi-agent review in the cloud", { source: { kind: "builtin" }, provider: "claude" }),
+];
+
+const inHours =(h: number): string => new Date(Date.now() + h * 3_600_000).toISOString();
+const win = (group: string, label: string, used: number, resets: string | null = null) =>
+  ({ label, used_pct: used, used: null, limit: null, resets_at: resets, group });
+const usage = (five: number, seven: number) => ({
+  captured_at: new Date().toISOString(),
+  five_hour: { utilization: five, resets_at: inHours(3) },
+  seven_day: { utilization: seven, resets_at: inHours(96) },
+});
+// One pair of windows (Codex's primary 5h and secondary weekly); the group name is agy's slot, patched in the picture.
+const CODEX_READ = {
+  account_id: "acc-codex", fetched_at: new Date().toISOString(), balances: [], spend: null, available: null, error: null, source: "antigravity",
+  windows: [win("Gemini Models", "5h limit", 32, inHours(2.1)), win("Gemini Models", "Weekly limit", 11, inHours(130))],
+};
+const GOOGLE_READ = {
+  account_id: "acc-google", fetched_at: new Date().toISOString(), balances: [], spend: null, available: null, error: null, source: "antigravity",
+  windows: [win("Gemini Models", "5h limit", 4.5, inHours(4.4)), win("Gemini Models", "Weekly limit", 21.4, inHours(102.6))],
+};
+
+/** The scratch swap: Google's mark becomes OpenAI's, words that name the provider become "ChatGPT". */
+async function toCodex(page: Page, scope = "body", words: Array<[string, string]> = []): Promise<void> {
+  await page.evaluate(([sel, pairs]) => {
+    const root = document.querySelector(sel as string) ?? document.body;
+    root.querySelectorAll(".ph-google-logo").forEach((e) => { e.classList.remove("ph-google-logo"); e.classList.add("ph-open-ai-logo"); });
+    for (const [find, put] of pairs as Array<[string, string]>) {
+      root.querySelectorAll(find).forEach((e) => { e.textContent = put; });
+    }
+  }, [scope, words] as [string, Array<[string, string]>]);
+}
+
+/** Scratch regroup: the dashboard groups by account kind today, so the ChatGPT card sits under "Gemini". The picture
+ *  moves it under its own heading (what the build must do: one heading per provider) and drops the group name (a
+ *  Codex read has one group, so the card needs no name under the head). */
+async function splitChatGpt(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const gemini = [...document.querySelectorAll("section.dash-prov")].find((s) => s.querySelector(".dash-prov-h")?.textContent === "Gemini")!;
+    const cards = gemini.querySelectorAll(".dash-gcard");
+    const card = cards[cards.length - 1] as HTMLElement;
+    const section = document.createElement("section");
+    section.className = "dash-prov";
+    section.innerHTML = `<h3 class="dash-prov-h">ChatGPT</h3><div class="dash-sel-row"></div>`;
+    section.querySelector(".dash-sel-row")!.appendChild(card);
+    gemini.after(section);
+    card.querySelector(".dash-gname")?.remove();
+    card.querySelectorAll(".ph-google-logo").forEach((e) => { e.classList.remove("ph-google-logo"); e.classList.add("ph-open-ai-logo"); });
+  });
+}
+
+async function markProbe(page: Page): Promise<void> {
+  const r = await page.evaluate(() => {
+    const i = document.createElement("i");
+    i.className = "ph ph-open-ai-logo";
+    document.body.appendChild(i);
+    const content = getComputedStyle(i, "::before").content;
+    i.remove();
+    return content;
+  });
+  console.log(`[probe] ph-open-ai-logo ::before content = ${r}`);
+}
+
+const SETTINGS = (accounts: unknown[], usageMap: Record<string, unknown> = {}) => ({
+  list_accounts: accounts,
+  get_settings: { theme: "void", default_account_id: "acc-personal" },
+  get_auth_state_map: {},
+  get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
+  get_terminal_identity: null, list_api_keys: [], get_api_credit_status: {}, list_provider_usage: {}, get_usage_map: {},
+  list_auto_accept: [], list_subchats_on: [], harness_agy_installed: true,
+  get_provider_usage: { usage: usageMap, tokens: {}, plan_usage: {} },
+});
+
+test.describe("codex design pictures, desktop", () => {
+  test("settings: today's dashed row, the add row, the account row", async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await mountView(page, { view: "settings-accounts", invoke: SETTINGS([PERSONAL]) });
+    await page.locator(".acm-prov-later").waitFor();
+    await markProbe(page);
+    await capture(page.locator(".acm-prov-later"), "desktop-settings-0-today");
+
+    // The add row: the real Google add row, its words and mark swapped.
+    await toCodex(page, '.acm-prov[data-company="google"]', [
+      [".acm-prov-name", "ChatGPT"],
+      [".acm-prov-sub", "Experimental, signs in through Codex"],
+      [".acm-add-row b", "Add ChatGPT account"],
+      [".acm-add-row small", "Sign in with your ChatGPT plan, no API key"],
+    ]);
+    await capture(page.locator('.acm-prov[data-company="google"]'), "desktop-settings-1-add-row");
+
+    // The account row: the real harness row with one quiet usage line.
+    await page.goto("about:blank");
+    await mountView(page, { view: "settings-accounts", invoke: SETTINGS([PERSONAL, CODEX], { "acc-codex": CODEX_READ }) });
+    const sec = page.locator('.acm-prov[data-company="google"]');
+    await sec.locator(".acc-row").waitFor();
+    await toCodex(page, '.acm-prov[data-company="google"]', [
+      [".acm-prov-name", "ChatGPT"],
+      [".acm-prov-sub", "Experimental, signs in through Codex"],
+      [".acc-sub .mp-ok", "Signed in with ChatGPT · 2 models · Plus"],
+    ]);
+    await page.evaluate(() => {
+      const prov = document.querySelector('.acm-prov[data-company="google"]') as HTMLElement | null;
+      prov?.style.setProperty("--acc", "#10a37f");
+      (document.querySelector('.acc-row[data-id="acc-codex"]') as HTMLElement | null)?.style.setProperty("--acc", "#10a37f");
+      document.querySelectorAll('.acc-row[data-id="acc-codex"] .mp-ab, .acc-row[data-id="acc-codex"] .mp-ab i').forEach((e) => (e as HTMLElement).style.setProperty("color", "#10a37f"));
+    });
+    await capture(sec, "desktop-settings-2-row");
+  });
+
+  test("settings: the add card, the new-chat account picker", async ({ page }) => {
+    test.skip(!!process.env.ONLY && process.env.ONLY !== "card");
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await mountView(page, { view: "settings-accounts", invoke: SETTINGS([PERSONAL]) });
+    await page.locator('.acm-add-row[data-add="google"]').click();
+    const card = page.locator(".aikm-modal-card");
+    await card.waitFor();
+    await page.evaluate(() => {
+      const c = document.querySelector(".aikm-modal-card")!;
+      c.querySelectorAll(".ph-google-logo").forEach((e) => { e.classList.remove("ph-google-logo"); e.classList.add("ph-open-ai-logo"); });
+      const h = c.querySelector("h3")!;
+      h.childNodes[0].textContent = "Add ChatGPT account ";
+      const p = c.querySelectorAll("p");
+      p[0].textContent = "Chats on this account run OpenAI's Codex program under your own ChatGPT sign-in. If you have not signed in yet, run codex login in a terminal first.";
+      p[2].textContent = "OpenAI's terms apply to this use of your plan. Only the unmodified Codex program runs, and Conductor never reads its login.";
+      p[3].textContent = "In a client's project this sends the client's code to your personal ChatGPT plan.";
+    });
+    await capture(card, "desktop-settings-3-add-card");
+
+    await page.goto("about:blank");
+    const PROJECT = {
+      id: "proj1", path: "C:/repo", name: "repo", parent_segment: null, avatar: { kind: "none" }, tokens_7d: 0, live: 0,
+      any_automated: false, last_active_at: null, path_exists: true, worktrees: [], last_worktree_path: null, last_start_folder_rel: null,
+    };
+    await mountView(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [], get_active_sessions: [],
+        list_project_groups: [PROJECT], list_projects: [], list_accounts: [PERSONAL, GOOGLE, CODEX],
+        resolve_project_account: null, project_last_activity_at: 0, count_ai_todos: 0,
+        list_claude_md_scopes: [{ rel_path: "", label: "Repo root", nested: false }],
+        get_settings: { theme: "void", default_account_id: "acc-personal" },
+        get_history: [], list_subchats_on: [],
+        get_usage_map: { "acc-personal": usage(0, 15) },
+        get_provider_usage: { usage: { "acc-google": GOOGLE_READ, "acc-codex": CODEX_READ }, tokens: {}, plan_usage: {} },
+        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+      },
+    });
+    await page.locator(".view-sessions .view-header").waitFor();
+    await page.keyboard.press("Control+n");
+    await page.locator(".project-picker-row").click();
+    await page.locator("#session-pane .session-composer .composer-textarea").waitFor();
+    await page.locator("#session-pane .sb-account-btn").click();
+    const picker = page.locator(".cam-modal-card");
+    await picker.waitFor();
+    await toCodex(page, ".cam-modal-card");
+    await capture(picker, "desktop-account-picker");
+  });
+
+  const SLASH_INVOKE = (chat: unknown) => ({
+    ...SESSIONS_BASE_INVOKE,
+    list_accounts: [CODEX, PERSONAL],
+    list_instances: [chat], get_active_sessions: [chat],
+    list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+    list_subchats_on: [],
+    list_slash_commands: SLASH,
+    get_settings: { theme: "void" },
+    load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+  });
+  const CHAT = sessionInstance({ session_id: "x", name: "Write the migration", pid: 101, model: "gpt-codex", effort: "high", cwd: "C:/Projects/zng-app", project_id: "p1", account_id: "acc-codex" });
+
+  test("chat: model chip, model and effort picker, slash popup", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mountView(page, { view: "sessions", invoke: SLASH_INVOKE(CHAT) });
+    await page.locator('#sessions-list li[data-session-id="x"]').click();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await waitForPaneSettled(page);
+    await toCodex(page, "#session-pane");
+    await capture(page.locator("#session-pane .session-statusbar"), "desktop-chip-rest");
+    const chip = page.locator("#session-pane .sb-model-effort-btn");
+    await chip.hover();
+    await capture(page.locator("#session-pane .session-statusbar"), "desktop-chip-hover");
+    await chip.click();
+    await page.waitForTimeout(500);
+    await toCodex(page, "body");
+    await capture(page, "desktop-model-picker");
+    await page.keyboard.press("Escape");
+    const box = page.locator("#session-pane .session-composer .composer-textarea");
+    await box.fill("/");
+    await page.locator(".caret-popup .row").first().waitFor();
+    await toCodex(page, ".caret-popup");
+    // The foreign (Claude) rows keep Claude's own mark; hover the first one for its tooltip.
+    await page.locator(".caret-popup .row", { hasText: "/security-review" }).hover();
+    await capture(page.locator("#session-pane"), "desktop-slash-codex");
+  });
+
+  test("usage: tray, dashboard", async ({ page }) => {
+    test.skip(!!process.env.ONLY && process.env.ONLY !== "usage");
+    await mountView(page, {
+      entry: "overlay",
+      invoke: { list_accounts: [PERSONAL, CODEX], get_usage_map: { "acc-personal": usage(0, 15) }, get_provider_usage: { usage: { "acc-codex": CODEX_READ }, tokens: {}, plan_usage: {} } },
+    });
+    await page.locator(".oc-prov").first().waitFor();
+    await toCodex(page, "#ocPanel");
+    await page.evaluate(() => {
+      const n = document.querySelectorAll(".oc-prov-name");
+      if (n[1]) n[1].textContent = "ChatGPT";
+    });
+    await capture(page.locator("#ocPanel"), "desktop-usage-tray-rest");
+    await page.locator(".oc-cell[data-acc-id='acc-codex']").hover();
+    await capture(page.locator("#ocPanel"), "desktop-usage-tray-hover");
+
+    await page.goto("about:blank");
+    await page.setViewportSize({ width: 900, height: 800 });
+    await mountView(page, {
+      view: "dashboard",
+      invoke: {
+        get_accounts_setup_prompt_state: { shouldShow: false },
+        list_accounts: [PERSONAL, GOOGLE, CODEX],
+        get_usage_map: { "acc-personal": usage(0, 15) }, get_auth_state_map: {},
+        get_skill_usage_week: { entries: [], total_sessions: 0 }, list_instances: [], poll_now: null, schedule_list: [], schedule_list_external: [],
+        get_provider_usage: { usage: { "acc-google": GOOGLE_READ, "acc-codex": CODEX_READ }, tokens: {}, plan_usage: {} },
+      },
+    });
+    await page.locator(".dash-gcard .dash-ring").first().waitFor();
+    await splitChatGpt(page);
+    await capture(page.locator(".dash-prov-row"), "desktop-usage-dashboard");
+  });
+
+  // Joe's pick between the account colours: the same two surfaces that wear it, once per colour.
+  for (const [tag, colour] of [["A", "#10a37f"], ["B", "#74aa9c"], ["C", "#b8bdd0"]] as const) {
+    test(`colour ${tag}`, async ({ page }) => {
+      test.skip(!!process.env.ONLY && process.env.ONLY !== "colour");
+      const acct = { ...CODEX, colour };
+      await mountView(page, {
+        entry: "overlay",
+        invoke: { list_accounts: [PERSONAL, acct], get_usage_map: { "acc-personal": usage(0, 15) }, get_provider_usage: { usage: { "acc-codex": CODEX_READ }, tokens: {}, plan_usage: {} } },
+      });
+      await page.locator(".oc-prov").first().waitFor();
+      await toCodex(page, "#ocPanel");
+      await capture(page.locator(".oc-cell[data-acc-id='acc-codex']"), `desktop-colour-${tag}-tray`);
+      await page.goto("about:blank");
+      await page.setViewportSize({ width: 900, height: 800 });
+      await mountView(page, {
+        view: "dashboard",
+        invoke: {
+          get_accounts_setup_prompt_state: { shouldShow: false },
+          list_accounts: [PERSONAL, GOOGLE, acct],
+          get_usage_map: { "acc-personal": usage(0, 15) }, get_auth_state_map: {},
+          get_skill_usage_week: { entries: [], total_sessions: 0 }, list_instances: [], poll_now: null, schedule_list: [], schedule_list_external: [],
+          get_provider_usage: { usage: { "acc-google": GOOGLE_READ, "acc-codex": CODEX_READ }, tokens: {}, plan_usage: {} },
+        },
+      });
+      await page.locator(".dash-gcard .dash-ring").first().waitFor();
+      await splitChatGpt(page);
+      console.log(`[probe] ${tag} border=${await page.locator(".dash-prov").nth(2).locator(".dash-gcard").evaluate((e) => `${getComputedStyle(e).borderTopColor} acc=${(e as HTMLElement).style.getPropertyValue("--acc")}`)}`);
+      await capture(page.locator(".dash-prov").nth(2), `desktop-colour-${tag}-card`);
+    });
+  }
+});
+
+test.describe("codex design pictures, phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+  test("chat header and usage", async ({ page }) => {
+    const chat = sessionInstance({ session_id: "x", name: "Write the migration", pid: 101, model: "gpt-codex", effort: "high", cwd: "C:/Projects/zng-app", project_id: "p1", account_id: "acc-codex" });
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_accounts: [PERSONAL, CODEX],
+        list_instances: [chat], get_active_sessions: [chat],
+        list_session_characters: {}, get_project_icon: null, get_project_tech: null, list_subchats_on: [],
+        get_usage_map: { "acc-personal": usage(0, 15) },
+        get_provider_usage: { usage: { "acc-codex": CODEX_READ }, tokens: {}, plan_usage: {} },
+        get_settings: { theme: "void" },
+        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+      },
+    });
+    await page.locator("#usage-dial-host .oc-cell").first().waitFor();
+    await page.locator("#usage-dial-host").waitFor();
+    await toCodex(page, "#usage-dial-host");
+    await capture(page, "phone-usage-rest");
+    const tapAt = async (selector: string): Promise<void> => {
+      const box = (await page.locator(selector).boundingBox())!;
+      const cdp = await page.context().newCDPSession(page);
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await tapAt("#usage-dial-host .oc-cell[data-acc-id='acc-codex']");
+    await page.locator(".usage-detail-menu .dash-gcard").waitFor();
+    await toCodex(page, "body");
+    await page.evaluate(() => document.querySelectorAll(".usage-detail-menu .dash-gname").forEach((e) => e.remove()));
+    await capture(page, "phone-usage-tap");
+    await page.keyboard.press("Escape");
+    await page.goto("about:blank");
+
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_accounts: [PERSONAL, CODEX],
+        list_instances: [chat], get_active_sessions: [chat],
+        list_session_characters: {}, get_project_icon: null, get_project_tech: null, list_subchats_on: [],
+        list_slash_commands: SLASH,
+        get_settings: { theme: "void" },
+        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="x"]').first().tap();
+    await page.locator("#session-pane .session-composer textarea").waitFor();
+    await waitForPaneSettled(page);
+    await toCodex(page, "#session-pane");
+    await capture(page.locator("#session-pane .session-header"), "phone-chat-header");
+    await page.locator("#session-pane .session-composer .composer-textarea").fill("/");
+    await page.locator(".caret-popup .row").first().waitFor();
+    await toCodex(page, ".caret-popup");
+    await capture(page.locator("#session-pane"), "phone-slash-codex");
+  });
+});
