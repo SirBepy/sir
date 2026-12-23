@@ -14,7 +14,7 @@ import { readModels } from "../../../../shared/effort-presets";
 import { updateSettings } from "../../../../shared/settings-update";
 import { showToast } from "../../../../shared/toast";
 import { routingKind } from "../../../../shared/routing-kinds";
-import { PAYMENT_GROUPS, applyToKinds, projectGroup, readRule, writeRule, type BulkPatch } from "../../../../shared/routing-rules";
+import { PAYMENT_GROUPS, applyToKinds, projectGroup, readRule, resetKinds, restoreKinds, writeRule, type BulkPatch } from "../../../../shared/routing-rules";
 import { bulkIds, bulkResultText, bulkStripHtml, JOB_KIND_IDS } from "./bulk-strip";
 import { cardsHtml, defaultSpec, type DefaultSpec } from "./role-cards";
 import type { SheetCtx } from "./role-sheet";
@@ -93,6 +93,23 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
     q<HTMLButtonElement>(`#${id.apply}`).disabled = !bulkVal(id.model) && !bulkVal(id.effort);
   };
 
+  /** Writes the strip's change to the group's 11 job rules and offers an Undo that puts those rules back. `change` is re-run on the stored routing so a rule another window wrote meanwhile is kept. */
+  function bulkWrite(group: string, change: (r: RoutingConfig | undefined) => RoutingConfig, text: string): void {
+    const before = routing;
+    const save = (fn: (r: RoutingConfig | undefined) => RoutingConfig): void => {
+      routing = fn(routing);
+      saveChain = saveChain.then(() => updateSettings((s) => {
+        s["routing"] = fn(s["routing"] as RoutingConfig | undefined);
+      })).catch((e) => {
+        console.error("[models-providers] saving the bulk rules failed", e);
+        showToast("Couldn't save the rules - see the console.");
+      });
+      paintCards();
+    };
+    save(change);
+    showToast(text, { action: { label: "Undo", onClick: () => save((r) => restoreKinds(r, group, JOB_KIND_IDS, before)) } });
+  }
+
   function applyBulk(group: string): void {
     const id = bulkIds(group);
     const patch: BulkPatch = {};
@@ -100,16 +117,11 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
     if (bulkVal(id.effort)) patch.effort = bulkVal(id.effort);
     if (!patch.model && !patch.effort) return;
     const res = applyToKinds(routing, group, JOB_KIND_IDS, patch, accounts, claudeModels);
-    routing = res.routing;
-    // The save re-applies the patch to the stored routing, so a rule another window wrote meanwhile is kept.
-    saveChain = saveChain.then(() => updateSettings((s) => {
-      s["routing"] = applyToKinds(s["routing"] as RoutingConfig | undefined, group, JOB_KIND_IDS, patch, accounts, claudeModels).routing;
-    })).catch((e) => {
-      console.error("[models-providers] saving the bulk rules failed", e);
-      showToast("Couldn't save the rules - see the console.");
-    });
-    paintCards();
-    showToast(bulkResultText(patch, res.applied, res.skipped));
+    bulkWrite(group, (r) => applyToKinds(r, group, JOB_KIND_IDS, patch, accounts, claudeModels).routing, bulkResultText(patch, res.applied, res.skipped));
+  }
+
+  function resetBulk(group: string): void {
+    bulkWrite(group, (r) => resetKinds(r, group, JOB_KIND_IDS), `Every job in ${PAYMENT_GROUPS.find((g) => g.id === group)?.label ?? group} is back on its default model and effort.`);
   }
 
   root.addEventListener("change", (e) => {
@@ -119,6 +131,8 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
   root.addEventListener("click", (e) => {
     const go = (e.target as HTMLElement).closest<HTMLButtonElement>(".mp-bulk-go");
     if (go && !go.disabled) applyBulk(go.closest<HTMLElement>(".mp-bulk")!.id.slice("mp-bulk-".length));
+    const reset = (e.target as HTMLElement).closest<HTMLButtonElement>(".mp-bulk-reset");
+    if (reset) resetBulk(reset.closest<HTMLElement>(".mp-bulk")!.id.slice("mp-bulk-".length));
   });
 
   const panels = q("#mp-panels");

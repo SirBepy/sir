@@ -14,10 +14,11 @@ export const JOB_KIND_IDS: readonly string[] = ROUTING_KINDS.filter((k) => k.gro
 const KEEP = "";
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-export const bulkIds = (group: string): { model: string; effort: string; apply: string } => ({
+export const bulkIds = (group: string): { model: string; effort: string; apply: string; reset: string } => ({
   model: `mp-bulk-model-${group}`,
   effort: `mp-bulk-effort-${group}`,
   apply: `mp-bulk-go-${group}`,
+  reset: `mp-bulk-reset-${group}`,
 });
 
 /** The strip's inside; the panel draws an empty host for it before the models are known. */
@@ -29,6 +30,7 @@ export function bulkStripHtml(group: string, claudeModels: readonly string[]): s
     <span class="mp-bulk-title"><i class="ph ph-stack"></i><b>Every job</b></span>
     <div class="mp-bulk-f"><span>Model</span>${selectHtml({ id: id.model, className: "mp-kit-sel", options: models, selected: KEEP })}</div>
     <div class="mp-bulk-f"><span>Effort</span>${selectHtml({ id: id.effort, className: "mp-kit-sel", options: efforts, selected: KEEP })}</div>
+    <button type="button" class="btn-secondary mp-bulk-reset" id="${id.reset}" title="Every job in this group goes back to its default model and effort">Reset all</button>
     <button type="button" class="btn-primary mp-bulk-go" id="${id.apply}" disabled>Set all ${JOB_KIND_IDS.length}</button>
     <p class="hint mp-bulk-hint">Changes the model and effort of every job in this group. Accounts, limits and flexible ranges stay as they are. On a Claude account a sub runs Sonnet or Opus, Opus only at high and never for a job that writes code; any other pick falls back to the main chat's.</p>`;
 }

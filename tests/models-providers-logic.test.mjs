@@ -209,6 +209,31 @@ describe("Every job strip", () => {
     expect(rules.applyToKinds(old, "personal", ["fix"], { model: "opus", effort: "high" }, ACCOUNTS, MODELS4).routing.groups.personal.fix).toEqual({ account_id: "gone", model: "opus", effort: "high" });
   });
 
+  it("reset drops only model and effort, removes a rule left empty and leaves chats and the other group alone", () => {
+    const before = { groups: { personal: {
+      build: { account_id: "s", model: "opus", effort: "high", fallback: { kind: "wait" } },
+      fix: { model: "opus", effort: "high" },
+      main_chat: { model: "opus", effort: "high" },
+    }, client: { fix: { model: "haiku" } } } };
+    const res = rules.resetKinds(before, "personal", JOBS);
+    expect(res.groups.personal.build).toEqual({ account_id: "s", fallback: { kind: "wait" } });
+    expect(res.groups.personal.fix).toBeUndefined();
+    expect(res.groups.personal.main_chat).toEqual({ model: "opus", effort: "high" });
+    expect(res.groups.client.fix).toEqual({ model: "haiku" });
+    expect(before.groups.personal.fix).toEqual({ model: "opus", effort: "high" });
+    expect(rules.resetKinds(undefined, "personal", JOBS)).toEqual({ groups: { personal: {} } });
+  });
+
+  it("undo puts the group's job rules back, even the ones the write created", () => {
+    const before = { groups: { personal: { build: { account_id: "s", model: "sonnet" }, main_chat: { model: "haiku" } } } };
+    const after = rules.applyToKinds(before, "personal", JOBS, { model: "opus", effort: "high" }, ACCOUNTS, MODELS4).routing;
+    const undone = rules.restoreKinds(after, "personal", JOBS, before);
+    expect(undone.groups.personal).toEqual({ build: { account_id: "s", model: "sonnet" }, main_chat: { model: "haiku" } });
+    // A chat rule edited after the write is not rolled back.
+    const edited = rules.writeRule(after, "personal", "main_chat", { model: "fable" });
+    expect(rules.restoreKinds(edited, "personal", JOBS, before).groups.personal.main_chat).toEqual({ model: "fable" });
+  });
+
   it("draws one strip per call with the Claude models, a Keep each choice and a dim button", async () => {
     const strip = await import("../src/views/settings/subviews/models-providers/bulk-strip.ts");
     expect(strip.JOB_KIND_IDS).toEqual(JOBS);

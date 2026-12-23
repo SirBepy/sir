@@ -274,6 +274,28 @@ test.describe("view-harness / Accounts & models", () => {
     await capture(page, "mp-bulk-applied");
   });
 
+  test("Reset all drops the model and effort of the group's jobs, and Undo on the toast brings them back", async ({ page }) => {
+    await mountWho(page);
+    await pickCc(page.locator("#mp-bulk-model-personal"), "opus");
+    await page.locator("#mp-bulk-go-personal").click();
+    await expect(card(page, "research")).toContainText("Opus");
+    await page.locator("#mp-bulk-reset-personal").click();
+    await expect(card(page, "research")).toHaveClass(/\bis-default\b/);
+    const saved = async (): Promise<Record<string, Record<string, unknown>>> => {
+      const calls = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings");
+      return (calls[calls.length - 1]!.args as { updated: { routing: { groups: Record<string, Record<string, Record<string, unknown>>> } } }).updated.routing.groups["personal"]!;
+    };
+    await expect.poll(async () => (await saved())["research"]).toBeUndefined();
+    // Build and Plan keep their account, fallback and range; only the model and effort went.
+    expect((await saved())["build"]).toEqual({ account_id: "acct-ds", fallback: { kind: "wait" } });
+    expect((await saved())["plan"]).toEqual({ account_id: "acct-sub", range: { min_model: "sonnet", max_model: "opus" } });
+    await capture(page, "mp-bulk-reset");
+    await page.locator(".toast .toast-act").last().click();
+    await expect.poll(async () => (await saved())["build"]).toEqual({ account_id: "acct-ds", model: "deepseek-v4-pro", effort: "high", fallback: { kind: "wait" } });
+    expect((await saved())["plan"]).toEqual({ account_id: "acct-sub", model: "opus", effort: "xhigh", range: { min_model: "sonnet", max_model: "opus" } });
+    await expect(card(page, "research")).toContainText("Opus");
+  });
+
   test("each payment group tab has its own strip, and a field left on Keep each is not written", async ({ page }) => {
     await mountWho(page);
     await page.locator("#mp-tab-client").click();

@@ -104,7 +104,8 @@
 .view-settings-models-providers .mp-bulk-title i { color: var(--sb-muted); font-size: 1.1em; }
 .view-settings-models-providers .mp-bulk-f { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-micro); color: var(--sb-muted); }
 .view-settings-models-providers .mp-bulk-f .mp-kit-sel { min-width: 150px; width: 190px; }
-.view-settings-models-providers .mp-bulk-go { flex: none; min-width: 104px; }
+.view-settings-models-providers .mp-bulk-go,
+.view-settings-models-providers .mp-bulk-reset { flex: none; min-width: 104px; }
 .view-settings-models-providers .mp-bulk-go:disabled { opacity: .45; cursor: not-allowed; }
 .view-settings-models-providers .mp-bulk-hint { flex: 1 1 100%; margin: 0; }
 

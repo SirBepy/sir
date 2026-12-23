@@ -103,6 +103,25 @@ export function applyToKinds(
   return { routing: next, applied, skipped };
 }
 
+/** The Every job strip's reset: drops the model and effort of each kind's rule so the kind runs on the default again. An account, fallback and range stay; a rule left empty is removed. Never mutates its input. */
+export function resetKinds(routing: RoutingConfig | undefined, group: string, kinds: readonly string[]): RoutingConfig {
+  let next = routing ?? { groups: {} };
+  for (const kind of kinds) {
+    const rule: RouteRule = { ...(readRule(next, group, kind) ?? {}) };
+    delete rule.model;
+    delete rule.effort;
+    next = writeRule(next, group, kind, rule);
+  }
+  return next;
+}
+
+/** Puts the rules of `kinds` in one group back to what `before` had, leaving every other kind and group of `routing` as it is: the undo of a bulk write. */
+export function restoreKinds(routing: RoutingConfig | undefined, group: string, kinds: readonly string[], before: RoutingConfig | undefined): RoutingConfig {
+  let next = routing ?? { groups: {} };
+  for (const kind of kinds) next = writeRule(next, group, kind, readRule(before, group, kind) ?? null);
+  return next;
+}
+
 /** Whether a rule can name this account: every kind except API credit (the daemon refuses it) and a Google account (its model and effort lists are its own, not a rule's to pick). */
 export function isRoutableAccount(a: { kind?: string }): boolean {
   return a.kind !== "api_credit" && a.kind !== "harness";

@@ -14,9 +14,10 @@
   .sel::after { content: "⌄"; color: var(--muted); }
   .go { min-width: 104px; height: 36px; border: 0; border-radius: 8px; background: var(--primary); color: #17132b; font: 600 13px system-ui; }
   .go[disabled] { opacity: .45; }
+  .rs { min-width: 104px; height: 36px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font: 600 13px system-ui; }
   .hint { flex: 1 1 100%; margin: 0; font-size: 11.5px; color: var(--muted); }
   .toast { margin-top: 10px; width: 330px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--muted); }
-  body.narrow { width: 646px; }
+  body.narrow { width: 760px; }
   .row { margin-top: 8px; padding: 10px 12px; display: flex; justify-content: space-between; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
   .row small { color: var(--muted); }
 </style></head>
@@ -25,6 +26,7 @@
   <span class="title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9a98ad" stroke-width="2"><path d="M12 3 3 8l9 5 9-5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg>Every job</span>
   <div class="f">Model <div class="sel" id="m">Keep each</div></div>
   <div class="f">Effort <div class="sel" id="e">Keep each</div></div>
+  <button class="rs">Reset all</button>
   <button class="go" id="go" disabled>Set all 11</button>
   <p class="hint">Changes the model and effort of every job in this group. Accounts, limits and flexible ranges stay as they are. On a Claude account a sub runs Sonnet or Opus, Opus only at high and never for a job that writes code; any other pick falls back to the main chat's.</p>
 </div>
