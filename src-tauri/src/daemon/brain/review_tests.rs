@@ -1748,6 +1748,54 @@ fn a_no_remote_repository_on_the_personal_list_is_reviewed_and_any_other_stays_s
 }
 
 #[test]
+fn a_worktree_of_a_listed_no_remote_repository_is_personal_and_any_other_worktree_is_not() {
+    use review_clients::Folder::{Personal, Repo};
+    let dir = tempfile::tempdir().unwrap();
+    let init = |name: &str, remote: Option<&str>| {
+        let p = dir.path().join(name);
+        std::fs::create_dir_all(&p).unwrap();
+        git_in(&p, &["init", "-q"]);
+        if let Some(r) = remote {
+            git_in(&p, &["remote", "add", "origin", r]);
+        }
+        git_in(&p, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        p
+    };
+    let tree_of = |main: &Path, name: &str| {
+        let t = dir.path().join(name);
+        git_in(main, &["worktree", "add", "-q", "-b", name, &t.to_string_lossy()]);
+        t
+    };
+    let brain = init("brain", None);
+    let other = init("other", None);
+    let client = init("client", Some("git@github.com:Acme/App.git"));
+    let brain_tree = tree_of(&brain, "brain-sub");
+    let other_tree = tree_of(&other, "other-sub");
+    let client_tree = tree_of(&client, "client-sub");
+    // The client's own checkout is listed too: its worktree still carries the client's remote.
+    let personal = vec![brain.display().to_string(), client.display().to_string()]
+        .iter()
+        .map(|p| {
+            let refs = dir.path().join("refs");
+            std::fs::create_dir_all(&refs).unwrap();
+            std::fs::write(refs.join("personal-repos.txt"), format!("{}\n", p)).unwrap();
+            review_clients::load_personal(&review_clients::places(Some(&refs.join("client-repos.txt").to_string_lossy()), None, None))
+        })
+        .fold(Vec::new(), |mut a, b| {
+            a.extend(b);
+            a
+        });
+    assert_eq!(review_clients::locate_with(&brain_tree, &personal), Some(Personal), "a worktree of a listed repository");
+    assert_eq!(review_clients::locate_with(&brain_tree.join(".git").parent().unwrap().to_path_buf(), &personal), Some(Personal));
+    assert_eq!(review_clients::locate_with(&other_tree, &personal), Some(Repo(Vec::new())), "a worktree of an unlisted one stays unknown");
+    assert!(matches!(review_clients::locate_with(&client_tree, &personal), Some(Repo(r)) if r.len() == 1), "a client's worktree stays judged by its remote");
+
+    // A worktree whose main checkout moved is not proof of anything: skipped.
+    std::fs::rename(&brain, dir.path().join("brain-moved")).unwrap();
+    assert_eq!(review_clients::locate_with(&brain_tree, &personal), None);
+}
+
+#[test]
 fn a_repository_with_no_remote_is_unknown_and_skipped_however_the_chat_started() {
     use review_clients::Folder::{NoRepo, Repo};
     let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };

@@ -168,7 +168,9 @@ fn mark_personal(folder: Folder, dir: &Path, personal: &[String]) -> Folder {
         Folder::Repo(r)
             if r.is_empty()
                 && !dir.components().any(|c| matches!(c, std::path::Component::ParentDir))
-                && checkout_root(dir).is_some_and(|root| is_personal(personal, &root)) =>
+                && checkout_root(dir).is_some_and(|root| {
+                    is_personal(personal, &root) || main_checkout(&root).is_some_and(|main| is_personal(personal, &main))
+                }) =>
         {
             Folder::Personal
         }
@@ -203,6 +205,22 @@ fn locate_raw(dir: &Path) -> Option<Folder> {
 /// The nearest folder at or above `dir` that holds a `.git` entry (a directory, or the file a worktree has).
 fn checkout_root(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().find(|a| a.join(".git").symlink_metadata().is_ok()).map(Path::to_path_buf)
+}
+
+/// The main checkout a worktree at `root` belongs to, read from its `.git` file and the `commondir` beside the admin
+/// folder it names (no git run). `None` for a plain checkout (its `.git` is a directory), and for anything unreadable or
+/// not shaped like `<main>/.git`: the caller then has no proof, so it never clears the folder.
+fn main_checkout(root: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(root.join(".git")).ok()?;
+    let target = text.lines().find_map(|l| l.trim().strip_prefix("gitdir:"))?.trim();
+    let gitdir = root.join(target);
+    let common = gitdir.join(std::fs::read_to_string(gitdir.join("commondir")).ok()?.trim());
+    let common = lexical(&common);
+    // The main checkout's `.git` must really be there: a stale or forged pointer names no repository.
+    if common.file_name()? != ".git" || !common.is_dir() {
+        return None;
+    }
+    common.parent().map(Path::to_path_buf)
 }
 
 /// `dir` is somewhere git says is no repository. With no `.git` anywhere above it, it is none. With a worktree's `.git`
