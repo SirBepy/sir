@@ -43,7 +43,17 @@
   }
 }
 
-.view-settings-speech .sp-voice:focus-visible {
+.view-settings-speech .sp-voice-pick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
+  border-radius: 8px;
+}
+
+.view-settings-speech .sp-voice-pick:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }

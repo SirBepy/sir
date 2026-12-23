@@ -53,8 +53,12 @@ pub async fn speech_preview(app: AppHandle, voice_id: String) -> Result<(), Stri
     engine::stop();
     let generation = engine::generation();
     let wav = engine::render(&app_data, &voice_id, "A chat asks: should this ship? And two more.")
-        .await
-        .map_err(|e| format!("{e:#}"))?;
+        .await;
+    let wav = match wav {
+        Ok(p) => p,
+        Err(e) if engine::was_stopped(&e) => return Ok(()),
+        Err(e) => return Err(format!("{e:#}")),
+    };
     if engine::generation() != generation {
         let _ = std::fs::remove_file(&wav);
         return Ok(());
@@ -62,7 +66,7 @@ pub async fn speech_preview(app: AppHandle, voice_id: String) -> Result<(), Stri
     let handle = app.state::<AppState>().audio_stream.handle_arc();
     let played = {
         let wav = wav.clone();
-        tauri::async_runtime::spawn_blocking(move || engine::play_blocking(&handle, &wav)).await
+        tauri::async_runtime::spawn_blocking(move || engine::play_blocking(&handle, &wav, generation)).await
     };
     let _ = std::fs::remove_file(&wav);
     played.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))

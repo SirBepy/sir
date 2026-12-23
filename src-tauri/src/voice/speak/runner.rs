@@ -28,10 +28,16 @@ pub fn spawn(app: AppHandle) {
         let mut heard = Heard::default();
         let mut seeded = false;
         let mut told: HashSet<&'static str> = HashSet::new();
+        let mut empty_polls = 0u32;
         loop {
             tokio::time::sleep(POLL).await;
             let Some(queue) = read_queue(&app).await else { continue };
-            heard.retain_in(&queue);
+            // An empty list is believed only on its second poll in a row: the daemon can answer
+            // empty for a moment while it loads, and forgetting everything then would read it all again.
+            empty_polls = if queue.is_empty() { empty_polls + 1 } else { 0 };
+            if !queue.is_empty() || empty_polls >= 2 {
+                heard.retain_in(&queue);
+            }
             // The first read after the app starts is the backlog Joe already knows about: counted as
             // heard so a restart never reads out everything waiting.
             if !seeded {
@@ -99,6 +105,7 @@ async fn speak(app: &AppHandle, told: &mut HashSet<&'static str>, voice: &str, t
     let generation = engine::generation();
     let wav = match engine::render(&app_data, voice, text).await {
         Ok(p) => p,
+        Err(e) if engine::was_stopped(&e) => return,
         Err(e) => {
             log::warn!("spoken ask: render failed: {e:#}");
             notify(app, told, "failed", &e.to_string());
@@ -113,11 +120,14 @@ async fn speak(app: &AppHandle, told: &mut HashSet<&'static str>, voice: &str, t
     let handle = app.state::<AppState>().audio_stream.handle_arc();
     let played = {
         let wav = wav.clone();
-        tauri::async_runtime::spawn_blocking(move || engine::play_blocking(&handle, &wav)).await
+        tauri::async_runtime::spawn_blocking(move || engine::play_blocking(&handle, &wav, generation)).await
     };
     let _ = std::fs::remove_file(&wav);
     match played {
-        Ok(Ok(())) => {}
+        Ok(Ok(())) => {
+            // A later failure is news again once a line has gone through.
+            told.remove("failed");
+        }
         Ok(Err(e)) => {
             log::warn!("spoken ask: playback failed: {e:#}");
             notify(app, told, "failed", &e.to_string());

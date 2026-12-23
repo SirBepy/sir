@@ -35,8 +35,28 @@ export function setStopKey(k: StopKey | null): void {
   }
 }
 
-export function stopKeyMatches(k: StopKey | null, e: KeyboardEvent): boolean {
+export function stopKeyMatches(k: StopKey | null, e: Pick<KeyboardEvent, "code" | "repeat">): boolean {
   return !!k && !e.repeat && k.code === e.code;
+}
+
+const MODIFIER_CODES = /^(Shift|Control|Alt|Meta|OS)(Left|Right)$|^(CapsLock|NumLock|ScrollLock|Fn)$/;
+
+/** A key that can be the Stop key: not a lone modifier, and not Tab, Enter or Escape (those do other jobs). */
+export function stopKeyAllowed(code: string): boolean {
+  return !MODIFIER_CODES.test(code) && !["Tab", "Enter", "NumpadEnter", "Escape"].includes(code);
+}
+
+/** Keys that type nothing, so they stop the voice even while a text box has focus. */
+function typesNothing(code: string): boolean {
+  return /^F\d{1,2}$/.test(code) || code === "Pause";
+}
+
+/** A key bound to something that types (a letter) must not fire while Joe types in a text box. */
+export function stopKeyShouldFire(k: StopKey | null, e: Pick<KeyboardEvent, "code" | "repeat">, target: EventTarget | null): boolean {
+  if (!stopKeyMatches(k, e)) return false;
+  const el = target as HTMLElement | null;
+  const editing = !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+  return !editing || typesNothing(e.code);
 }
 
 export interface SpeechNotice { kind: string; detail?: string }
@@ -63,6 +83,6 @@ export function setupSpeech(): void {
     showToast(noticeText(n), { onClick: () => showView("settings-speech"), ttlMs: 12000 });
   });
   document.addEventListener("keydown", (e) => {
-    if (stopKeyMatches(getStopKey(), e)) void invoke("speech_stop");
+    if (stopKeyShouldFire(getStopKey(), e, e.target)) void invoke("speech_stop");
   });
 }

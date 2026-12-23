@@ -24,7 +24,10 @@ The app reads Joe's asks aloud, one line at a time, in the attention queue's own
 - **No voice chosen is a toast, never a silent fallback and never another voice.** One toast per app run per kind (`no_voice`, `not_ready`, `failed`); clicking it opens the picker. The item is marked heard so the toast does not repeat.
 - **Gates hold a line back without marking it heard**: a debug build (it shares the PC with the installed app; `CC_SPEAK_IN_DEBUG=1` overrides), quiet time, a meeting (`AppState.meeting_active` and the "pause notifications in meetings" setting). It is read when the gate opens.
 - **Quiet 30 minutes** also cuts the line being read. In memory only.
-- **Stop** cuts the line and any render still running (a generation counter: a render that finishes after a stop drops its file).
+- **Stop** cuts the line and ends any render still running (a generation counter: the render's wait loop sees the new number within 250 ms and kills the helper; `play_blocking` takes the number read before the render and drops the line under the same lock that publishes its flag, so a stop between render and playback is never lost). A stopped render comes back as `engine::Stopped`, never as a failure toast.
+- **A failed line is not retried** (it stays marked heard, so a broken helper is not started every 10 s). The "failed" toast is armed again after the next line that plays.
+- **An empty queue is believed on its second poll in a row**, so a daemon that answers empty while it loads does not make everything read again.
+- **The Stop key** cannot be a lone modifier, Tab, Enter or Escape, and a key that types (a letter) does not fire while a text box has focus; Pause and F-keys always fire.
 
 ## Gentle on the PC
 

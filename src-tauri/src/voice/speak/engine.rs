@@ -104,6 +104,7 @@ async fn render_pocket(app_data: &Path, key: &str, text: &str) -> Result<PathBuf
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    let started_under = generation();
     let mut child = cmd.spawn().context("start the Pocket helper")?;
     {
         use tokio::io::AsyncWriteExt;
@@ -111,30 +112,75 @@ async fn render_pocket(app_data: &Path, key: &str, text: &str) -> Result<PathBuf
         stdin.write_all(text.as_bytes()).await?;
         stdin.shutdown().await?;
     }
-    let result = tokio::time::timeout(RENDER_LIMIT, child.wait_with_output()).await;
-    let output = match result {
-        Ok(o) => o?,
-        Err(_) => {
-            let _ = std::fs::remove_file(&out);
-            bail!("Pocket took longer than {} s", RENDER_LIMIT.as_secs());
+    // Read stderr on its own task so a chatty helper never blocks on a full pipe while we wait.
+    let stderr = child.stderr.take();
+    let stderr_text = tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        let mut s = String::new();
+        if let Some(mut e) = stderr {
+            let _ = e.read_to_string(&mut s).await;
+        }
+        s
+    });
+    let deadline = tokio::time::Instant::now() + RENDER_LIMIT;
+    let status = loop {
+        tokio::select! {
+            r = child.wait() => break r?,
+            _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                // A stop or quiet ends the render now, so the next line is not queued behind a
+                // render nobody will hear.
+                if generation() != started_under {
+                    let _ = child.kill().await;
+                    let _ = std::fs::remove_file(&out);
+                    return Err(Stopped.into());
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    let _ = child.kill().await;
+                    let _ = std::fs::remove_file(&out);
+                    bail!("Pocket took longer than {} s", RENDER_LIMIT.as_secs());
+                }
+            }
         }
     };
-    if !output.status.success() {
+    if !status.success() {
         let _ = std::fs::remove_file(&out);
-        let tail: String = String::from_utf8_lossy(&output.stderr).lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
-        bail!("Pocket helper exited {}: {tail}", output.status);
+        let text = stderr_text.await.unwrap_or_default();
+        let tail: String = text.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
+        bail!("Pocket helper exited {status}: {tail}");
     }
     Ok(out)
 }
+
+/// A render that was ended on purpose by a stop; callers drop it without a word.
+#[derive(Debug)]
+pub struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("stopped")
+    }
+}
+
+impl std::error::Error for Stopped {}
+
+pub fn was_stopped(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Stopped>().is_some()
+}
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+/// Process creation flags for the helper: no console window, below-normal priority.
+#[cfg(windows)]
+const HELPER_FLAGS: u32 = CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
 
 /// The helper at below-normal priority so a render never competes with what Joe is doing.
 fn low_priority_command(program: &Path) -> tokio::process::Command {
     #[cfg(windows)]
     {
         let mut cmd = tokio::process::Command::new(program);
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
-        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+        cmd.creation_flags(HELPER_FLAGS);
         cmd
     }
     #[cfg(not(windows))]
@@ -160,10 +206,19 @@ pub async fn render(app_data: &Path, id: &str, text: &str) -> Result<PathBuf> {
 }
 
 /// Plays a wav to the end or until `stop`. Blocking: call it from `spawn_blocking`.
-pub fn play_blocking(handle: &tauri_kit_audio::SharedHandle, wav: &Path) -> Result<()> {
+/// `expected_generation` is the number read before the render started: a stop that landed since
+/// then means this line is dropped instead of played late.
+pub fn play_blocking(handle: &tauri_kit_audio::SharedHandle, wav: &Path, expected_generation: u64) -> Result<()> {
     use rodio::Sink;
     let flag = Arc::new(AtomicBool::new(false));
-    *CURRENT_PLAYBACK.lock().unwrap() = Some(Arc::clone(&flag));
+    {
+        // The check and the publish share one lock, so a stop cannot land between them unseen.
+        let mut slot = CURRENT_PLAYBACK.lock().unwrap();
+        if generation() != expected_generation {
+            return Ok(());
+        }
+        *slot = Some(Arc::clone(&flag));
+    }
     let result = (|| -> Result<()> {
         let h = handle.lock().unwrap().clone().context("no audio output device")?;
         let sink = Sink::try_new(&h).context("open the audio output")?;
@@ -177,7 +232,11 @@ pub fn play_blocking(handle: &tauri_kit_audio::SharedHandle, wav: &Path) -> Resu
         }
         Ok(())
     })();
-    *CURRENT_PLAYBACK.lock().unwrap() = None;
+    // Clear only our own flag: another line may have taken the slot while this one finished.
+    let mut slot = CURRENT_PLAYBACK.lock().unwrap();
+    if slot.as_ref().is_some_and(|f| Arc::ptr_eq(f, &flag)) {
+        *slot = None;
+    }
     result
 }
 
@@ -185,8 +244,12 @@ pub fn play_blocking(handle: &tauri_kit_audio::SharedHandle, wav: &Path) -> Resu
 mod tests {
     use super::*;
 
+    /// The playback slot and the stop counter are process-wide, so the tests that touch them take turns.
+    static STATE_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn stop_moves_the_generation_and_cuts_a_playing_line() {
+        let _serial = STATE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let before = generation();
         let flag = Arc::new(AtomicBool::new(false));
         *CURRENT_PLAYBACK.lock().unwrap() = Some(Arc::clone(&flag));
@@ -224,12 +287,35 @@ mod tests {
 
     #[test]
     fn the_helper_runs_below_normal_priority() {
-        let cmd = low_priority_command(Path::new("python"));
         #[cfg(windows)]
         {
-            let _ = cmd;
+            assert_ne!(HELPER_FLAGS & BELOW_NORMAL_PRIORITY_CLASS, 0, "the helper starts below normal priority");
+            assert_ne!(HELPER_FLAGS & CREATE_NO_WINDOW, 0, "the helper opens no console window");
         }
         #[cfg(not(windows))]
-        assert_eq!(cmd.as_std().get_program(), "nice");
+        {
+            let cmd = low_priority_command(Path::new("python"));
+            assert_eq!(cmd.as_std().get_program(), "nice");
+        }
+    }
+
+    #[test]
+    fn a_stop_that_landed_before_playback_drops_the_line() {
+        let _serial = STATE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let handle: tauri_kit_audio::SharedHandle = Default::default();
+        let old = generation();
+        stop();
+        // No audio device is needed: the generation check returns before the output is opened.
+        assert!(play_blocking(&handle, Path::new("missing.wav"), old).is_ok());
+        assert!(!speaking(), "a dropped line never publishes a playback flag");
+    }
+
+    #[test]
+    fn a_line_that_fails_to_open_the_output_leaves_no_flag_behind() {
+        let _serial = STATE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let handle: tauri_kit_audio::SharedHandle = Default::default();
+        // The shared handle holds no device, so this line fails after publishing its flag.
+        assert!(play_blocking(&handle, Path::new("missing.wav"), generation()).is_err());
+        assert!(!speaking(), "the failed line cleared its own flag");
     }
 }

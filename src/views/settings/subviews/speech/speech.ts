@@ -7,7 +7,7 @@ import { getSettings } from "../../../../shared/state";
 import { updateSettings } from "../../../../shared/settings-update";
 import { showToast } from "../../../../shared/toast";
 import { keyCodeLabel } from "../../../../shared/chat/voice/push-to-talk";
-import { getStopKey, setStopKey } from "../../../../shared/speech";
+import { getStopKey, setStopKey, stopKeyAllowed } from "../../../../shared/speech";
 import type { SpeechStatus, SpeechVoices, VoiceOption } from "../../../../types/ipc.generated";
 import { settingsHeader } from "../../ui";
 import "./speech.css";
@@ -43,14 +43,15 @@ function verdictMark(o: VoiceOption) {
 function voiceRow(o: VoiceOption, m: Model, chosen: string | null) {
   const selected = chosen === o.id;
   return html`
-    <div class=${`sp-voice${selected ? " is-selected" : ""}${o.ready ? "" : " is-unready"}`} data-voice=${o.id}
-      role="radio" aria-checked=${selected ? "true" : "false"} tabindex="0">
+    <div class=${`sp-voice${selected ? " is-selected" : ""}${o.ready ? "" : " is-unready"}`} data-voice=${o.id}>
       <div class="sp-voice-head">
-        <i class=${`ph ${selected ? "ph-radio-button" : "ph-circle"} sp-voice-radio`} aria-hidden="true"></i>
-        <span class="sp-voice-name">${o.name}</span>
-        <span class="sp-engine">${o.engine === "pocket" ? "Pocket" : "Piper"}</span>
-        ${verdictMark(o)}
-        ${o.ready ? "" : html`<span class="sp-needs">Needs setup</span>`}
+        <div class="sp-voice-pick" data-voice=${o.id} role="radio" aria-checked=${selected ? "true" : "false"} tabindex="0">
+          <i class=${`ph ${selected ? "ph-radio-button" : "ph-circle"} sp-voice-radio`} aria-hidden="true"></i>
+          <span class="sp-voice-name">${o.name}</span>
+          <span class="sp-engine">${o.engine === "pocket" ? "Pocket" : "Piper"}</span>
+          ${verdictMark(o)}
+          ${o.ready ? "" : html`<span class="sp-needs">Needs setup</span>`}
+        </div>
         <button type="button" class="btn-secondary sp-hear" data-act="hear" data-voice=${o.id}
           ?disabled=${!o.ready || m.hearing !== null}>
           <i class=${`ph ${m.hearing === o.id ? "ph-circle-notch sp-spin" : "ph-speaker-high"}`} aria-hidden="true"></i>
@@ -89,15 +90,18 @@ function template(m: Model) {
 
         <div class="kit-section">
           <div class="kit-section-title">Voice</div>
-          <div class="sp-voice sp-voice--off${chosen === VOICE_OFF ? " is-selected" : ""}" data-voice=${VOICE_OFF}
-            role="radio" aria-checked=${chosen === VOICE_OFF ? "true" : "false"} tabindex="0">
-            <div class="sp-voice-head">
-              <i class=${`ph ${chosen === VOICE_OFF ? "ph-radio-button" : "ph-circle"} sp-voice-radio`} aria-hidden="true"></i>
-              <span class="sp-voice-name">No spoken asks</span>
+          <div role="radiogroup" aria-label="Voice">
+            <div class="sp-voice sp-voice--off${chosen === VOICE_OFF ? " is-selected" : ""}" data-voice=${VOICE_OFF}>
+              <div class="sp-voice-head">
+                <div class="sp-voice-pick" data-voice=${VOICE_OFF} role="radio" aria-checked=${chosen === VOICE_OFF ? "true" : "false"} tabindex="0">
+                  <i class=${`ph ${chosen === VOICE_OFF ? "ph-radio-button" : "ph-circle"} sp-voice-radio`} aria-hidden="true"></i>
+                  <span class="sp-voice-name">No spoken asks</span>
+                </div>
+              </div>
+              <div class="sp-voice-sound">Asks stay on screen only. Nothing is rendered, so nothing runs on this PC.</div>
             </div>
-            <div class="sp-voice-sound">Asks stay on screen only. Nothing is rendered, so nothing runs on this PC.</div>
+            ${options.map((o) => voiceRow(o, m, chosen))}
           </div>
-          <div role="radiogroup" aria-label="Voice">${options.map((o) => voiceRow(o, m, chosen))}</div>
           ${anyUnready ? html`
             <div class="sp-setup">
               <div class="sp-setup-text">The Pocket voices need a one-time setup on this PC (a few hundred MB, run once).${m.voices?.sidecar_found ? "" : " The tts-sidecar folder was not found next to the app."}</div>
@@ -155,6 +159,10 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
     paint();
   };
 
+  // One controller removes both handlers when the page closes, so re-entering never stacks them.
+  const listeners = new AbortController();
+  const { signal } = listeners;
+
   root.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     const act = t.closest<HTMLElement>("[data-act]");
@@ -180,6 +188,12 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
         const onKey = (ev: KeyboardEvent) => {
           ev.preventDefault();
           ev.stopPropagation();
+          // A modifier alone is only half a chord, so keep waiting for the real key.
+          if (ev.code !== "Escape" && !stopKeyAllowed(ev.code)) {
+            if (/^(Shift|Control|Alt|Meta|OS|CapsLock|NumLock|ScrollLock|Fn)/.test(ev.code)) return;
+            showToast("That key does something else. Pick another, or press Esc to cancel.");
+            return;
+          }
           if (ev.code !== "Escape") setStopKey({ code: ev.code, label: keyCodeLabel(ev.code) });
           endCapture();
         };
@@ -190,13 +204,13 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
     }
     const row = t.closest<HTMLElement>("[data-voice]");
     if (row?.dataset.voice) void choose(row.dataset.voice);
-  });
+  }, { signal });
   root.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
-    const row = (e.target as HTMLElement).closest<HTMLElement>(".sp-voice[data-voice]");
-    if (!row || (e.target as HTMLElement).closest("button")) return;
+    const pick = (e.target as HTMLElement).closest<HTMLElement>(".sp-voice-pick[data-voice]");
+    if (!pick) return;
     e.preventDefault();
-    void choose(row.dataset.voice!);
-  });
-  return () => captureOff?.();
+    void choose(pick.dataset.voice!);
+  }, { signal });
+  return () => { captureOff?.(); listeners.abort(); };
 }

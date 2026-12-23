@@ -40,7 +40,10 @@ test.describe("view-harness / Settings Spoken asks", () => {
 
     // No voice is chosen: the banner says so and no row is selected.
     await expect(page.locator(".sp-banner")).toContainText("No voice is chosen");
-    await expect(page.locator(".sp-voice[aria-checked='true']")).toHaveCount(0);
+    await expect(page.locator(".sp-voice-pick[aria-checked='true']")).toHaveCount(0);
+    // The Hear it button is a sibling of the radio, never inside it.
+    await expect(page.locator("[role='radio'] button")).toHaveCount(0);
+    await expect(page.locator("[role='radiogroup'] [role='radio']")).toHaveCount(5);
 
     const bill = page.locator(".sp-voice[data-voice='pocket:bill_boerst']");
     await expect(bill.locator(".sp-verdict")).toHaveText("Suggested");
@@ -52,7 +55,7 @@ test.describe("view-harness / Settings Spoken asks", () => {
     await capture(page.locator(".view-settings-speech"), "settings-speech-desktop");
 
     await page.locator(".sp-voice[data-voice='pocket:alba']").click();
-    await expect(page.locator(".sp-voice[data-voice='pocket:alba']")).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator(".sp-voice-pick[data-voice='pocket:alba']")).toHaveAttribute("aria-checked", "true");
     await expect(page.locator(".sp-banner")).toHaveCount(0);
     await expect.poll(async () => {
       const saved = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings").at(-1)?.args as { updated?: Record<string, unknown> } | undefined;
@@ -88,7 +91,7 @@ test.describe("view-harness / Settings Spoken asks", () => {
     await mountView(page, { view: "settings-speech", invoke: { ...INVOKE, get_settings: { ...SETTINGS, speech: { voice: "pocket:bill_boerst" } } } });
     await page.locator(".sp-voice[data-voice='pocket:alba']").waitFor();
     await expect(page.locator(".sp-banner")).toHaveCount(0);
-    await expect(page.locator(".sp-voice[data-voice='pocket:bill_boerst']")).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator(".sp-voice-pick[data-voice='pocket:bill_boerst']")).toHaveAttribute("aria-checked", "true");
 
     await page.locator("[data-act='quiet']").click();
     await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "speech_quiet").at(-1)?.args).toEqual({ on: true });
