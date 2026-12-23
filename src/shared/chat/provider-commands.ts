@@ -1,7 +1,9 @@
 // The slash commands a Google chat's agent (agy) announces with `available_commands_update`. The shim turns
 // each announcement into a `notification{kind:"available_commands"}` (harness/shim/out_stream.rs
 // `commands_line`); the event store hands it here instead of drawing it, and the chat's slash popup reads it
-// back per session. In memory only: agy announces its list again whenever a session starts.
+// back per session. In memory only, and announced once when the agy process starts: a page reload while the
+// process keeps running shows no agy commands until the chat's process starts again. A session that leaves the
+// live registry is dropped (event-store-eviction.ts `evictEnded`).
 
 import type { SlashEntry } from "../../types/ipc.generated";
 import { getCachedAccount } from "../accounts-cache";

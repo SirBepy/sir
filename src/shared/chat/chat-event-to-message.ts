@@ -295,6 +295,8 @@ export function eventToRenderedMessage(ev: ChatEvent): RenderedMessage | null {
       if (ev.kind === CHAIN_DIVIDER_KIND) {
         return { kind: "system", text: "Previous chat", chainDivider: true, ts: 0 };
       }
+      // A Google chat's command list feeds the slash popup (provider-commands.ts), never a row.
+      if (ev.kind === "available_commands") return null;
       return { kind: "notification", text: ev.body, ts: Date.now() };
     case "session_ended":
       return { kind: "system", text: `Session ended${ev.exit_code !== null ? ` (exit ${ev.exit_code})` : ""}`, ts };

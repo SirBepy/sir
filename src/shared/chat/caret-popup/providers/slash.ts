@@ -26,7 +26,12 @@ export class SlashProvider implements SuggestProvider<SlashEntry> {
     this.stopped = false;
     // A Google chat's command list lands after the box opens: an open popup re-reads it.
     this.offCommands?.();
-    this.offCommands = onProviderCommands(() => this.notify?.());
+    // A Google chat re-reads for its own session only; a Claude chat lists every Google session's commands.
+    this.offCommands = onProviderCommands((sessionId) => {
+      const c = this.chat();
+      if (c.provider === "google" && c.sessionId !== sessionId) return;
+      this.notify?.();
+    });
     await this.refetch();
     const off = await getTransport().listen("slash-commands-changed", () => {
       void this.refetch();

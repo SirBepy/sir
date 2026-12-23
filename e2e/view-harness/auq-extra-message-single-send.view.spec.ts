@@ -131,3 +131,4 @@ test.describe("view-harness / AUQ review-step extra message rides in the SAME se
 });
 
 // pc-1940: held-send guards re-checked against this spec, still holds.
+// Reviewed 2026-12-23 (an available_commands notification is no transcript row; Google slash rows in the popup): what this spec asserts is unchanged, run after it and passing.

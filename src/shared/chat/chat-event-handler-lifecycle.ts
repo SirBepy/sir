@@ -59,6 +59,8 @@ export function handleNotificationEvent(r: ChatRenderer, ev: Extract<ChatEvent, 
     r.setActivity(ev.body ? `Retrying, hit a server error (${ev.body})…` : "Retrying, hit a server error…");
     return { touched: true, coalesce: false };
   }
+  // The event store keeps a Google chat's command list for the slash popup; a copy that gets here is no row.
+  if (ev.kind === "available_commands") return { touched: false, coalesce: false };
   r.messages.push({ kind: "notification", text: ev.body, ts: Date.now() });
   return { touched: true, coalesce: false };
 }

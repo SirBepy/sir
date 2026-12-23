@@ -54,6 +54,33 @@ describe("the available_commands notification", () => {
   });
 });
 
+describe("the list's lifetime and the transcript", () => {
+  it("an ended session drops its list, and a Google popup re-reads only for its own session", async () => {
+    const { sessionEvents } = await import("../src/shared/chat/event-store.ts");
+    pc.setProviderCommands("g1", pc.parseProviderCommands(body(["boost", "Deep reasoning"])));
+    sessionEvents.evictEnded("g1");
+    expect(pc.providerCommands("g1")).toEqual([]);
+
+    const p = new SlashProvider();
+    p.setChat(() => ({ provider: "google", sessionId: "g1" }));
+    const notify = vi.fn();
+    p.onReady(notify);
+    await p.start(null);
+    pc.setProviderCommands("g2", pc.parseProviderCommands(body(["swarm", "Many"])));
+    expect(notify).not.toHaveBeenCalled();
+    pc.setProviderCommands("g1", pc.parseProviderCommands(body(["boost", "Deep reasoning"])));
+    expect(notify).toHaveBeenCalledTimes(1);
+    p.stop();
+  });
+
+  it("a replayed or reloaded available_commands notification never becomes a transcript row", async () => {
+    const { eventToRenderedMessage } = await import("../src/shared/chat/chat-event-to-message.ts");
+    const ev = { type: "notification", kind: "available_commands", body: body(["boost", "Deep reasoning"]) };
+    expect(eventToRenderedMessage(ev)).toBeNull();
+    expect(eventToRenderedMessage({ type: "notification", kind: "other", body: "hi" })).not.toBeNull();
+  });
+});
+
 describe("SlashProvider in a Google chat", () => {
   it("lists agy's commands with a coloured Google mark, and a shared skill of the same name wins without one", async () => {
     daemonList = [entry("commit"), builtin("compact", null), builtin("security-review", "claude")];

@@ -8,6 +8,7 @@
 
 import type { CacheEntry } from "./event-store";
 import { visibleInterval } from "../visible-interval";
+import { clearProviderCommands } from "./provider-commands";
 
 // Eviction (ai_todo perf fix): a session ever opened stays cached forever
 // (see event-store.ts's file header) unless reclaimed. An entry is eligible
@@ -86,6 +87,8 @@ export class EvictionPolicy {
    * blanking a transcript the user is looking at.
    */
   evictEnded(sessionId: string): void {
+    // A session that left the live registry no longer offers its Google slash commands (a resumed one announces again).
+    clearProviderCommands(sessionId);
     const entry = this.cache.get(sessionId);
     if (!entry) return;
     entry.ended = true;
