@@ -100,4 +100,15 @@ describe.skipIf(!isWindows)("bootstrap-worktree.ps1 Copy-TreeLinked", () => {
     expect(out).toBe("1,0");
     expect(readFileSync(join(dest, "msedgedriver.exe"), "utf8")).toBe("local-build");
   });
+
+  // A CI runner's temp folder is an 8.3 short path (C:\Users\RUNNER~1) while the files under it
+  // list with long names; the mirror must not derive a target from the source root's length.
+  it("mirrors a source given by its 8.3 short path to the same layout", () => {
+    const { src, dest } = seed("a-long-folder-name-for-a-short-path");
+    const short = run(`(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${src}').ShortPath`);
+    expect(short.length).toBeLessThan(src.length);
+    const out = run(`$r = Copy-TreeLinked '${short}' '${dest}'; "$($r.Linked),$($r.Copied)"`);
+    expect(out).toBe("2,0");
+    expect(readFileSync(join(dest, "sub", "notes.txt"), "utf8")).toBe("notes");
+  });
 });
