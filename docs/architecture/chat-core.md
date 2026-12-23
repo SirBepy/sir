@@ -21,6 +21,8 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/drivers/claude/golden_tests.rs` | the golden pin |
 | `chat_core/drivers/acp/env.rs` | `AcpEnv`: the guarded `agy acp` command, built once through the billing guard (K8a1) |
 | `chat_core/drivers/acp/open.rs` | `open`: spawn, initialize, resume or load or new, the mode pin, model and effort apply (K8a1); tests in `open_tests.rs` |
+| `chat_core/drivers/acp/decode.rs` | `AcpDecoder`: ACP `session/update` and a turn's end to `CcpEvent`, tool names, quota (K8a2); the shim parity pin in `decode_tests.rs` |
+| `chat_core/drivers/acp/inputs.rs` | `mcp_setup`, `own_env`, `system_prompt`: what agy is handed at open, from the shim's own library code (K8a2) |
 
 `ChatEvent` (`types/chat.rs`) stays the outward wire. CCP is what drivers speak; `project` is the only way CCP becomes a `ChatEvent`.
 

@@ -176,7 +176,7 @@ fn stop_reason(v: &Value) -> StopReason {
 
 /// What a failed result line's text shows. The Google shim writes its expired-login text exactly;
 /// `net_retry::classify` is the one judge of a transport blip.
-fn error_kind(text: &str) -> ErrorKind {
+pub(crate) fn error_kind(text: &str) -> ErrorKind {
     if text == crate::harness::shim::AUTH_REQUIRED_TEXT {
         ErrorKind::Auth
     } else if crate::daemon::net_retry::classify::is_transient(text.trim()) {
