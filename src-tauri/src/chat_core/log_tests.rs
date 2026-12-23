@@ -61,6 +61,24 @@ fn forward_lines_start_mid_file_and_leave_a_partial_last_line_unless_taken() {
 }
 
 #[test]
+fn take_if_json_reads_a_finished_last_line_with_no_newline_and_leaves_a_half_written_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = format!("{}\n", user("a"));
+    let whole = format!("{first}{}", user("b"));
+    let log = ChatLog::at(write(dir.path(), "whole.jsonl", whole.as_bytes()));
+    let mut lines = log.lines_from(0, Partial::TakeIfJson).unwrap();
+    let got: Vec<String> = lines.by_ref().map(|l| l.unwrap().raw).collect();
+    assert_eq!(got, vec![user("a"), user("b")]);
+    assert_eq!(lines.consumed(), whole.len() as u64);
+
+    let half = format!("{first}{}", &user("b")[..20]);
+    let log = ChatLog::at(write(dir.path(), "half.jsonl", half.as_bytes()));
+    let mut lines = log.lines_from(0, Partial::TakeIfJson).unwrap();
+    assert_eq!(lines.by_ref().count(), 1);
+    assert_eq!(lines.consumed(), first.len() as u64, "the half line stays for the next read");
+}
+
+#[test]
 fn a_line_that_is_not_utf8_yields_nothing_and_does_not_stop_the_read() {
     let dir = tempfile::tempdir().unwrap();
     let mut body = user("a").into_bytes();

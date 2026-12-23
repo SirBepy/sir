@@ -50,6 +50,10 @@ pub enum Partial {
     Skip,
     /// Read it as a line (a whole-file read).
     Take,
+    /// Read it only when it is already a whole JSON value: a half-written line never is (an object
+    /// stays unclosed until its last byte), so a live tail neither loses a finished last line that
+    /// has no `\n` yet nor reads a partial one.
+    TakeIfJson,
 }
 
 pub struct ChatLog {
@@ -171,8 +175,12 @@ impl Iterator for ForwardLines {
                 Err(e) => return Some(Err(e)),
             };
             let terminated = self.buf.last() == Some(&b'\n');
-            if !terminated && self.partial == Partial::Skip {
-                return None;
+            if !terminated {
+                match self.partial {
+                    Partial::Skip => return None,
+                    Partial::TakeIfJson if serde_json::from_slice::<serde::de::IgnoredAny>(&self.buf).is_err() => return None,
+                    Partial::Take | Partial::TakeIfJson => {}
+                }
             }
             let offset = self.next;
             self.next += n as u64;

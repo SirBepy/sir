@@ -91,7 +91,7 @@ impl ClaudeDecoder {
                 "assistant" => {
                     let mut out = api_retry(&v);
                     out.extend(tool_calls(&v, ts));
-                    out.extend(context_usage(&v));
+                    out.extend(context_usage(&v, Mode::Live));
                     return out;
                 }
                 _ => {}
@@ -294,8 +294,12 @@ fn user(v: &Value, ts: i64) -> Vec<CcpEvent> {
 /// A persisted assistant line: its text (one message per text block), its tool calls, then the
 /// usage and model it carries.
 fn assistant(v: &Value, ts: i64) -> Vec<CcpEvent> {
-    let Some(message) = v.get("message") else { return vec![] };
-    let Some(content_val) = message.get("content") else { return vec![] };
+    // A line with no content raises no message, but its usage row still counts for the context
+    // readers (`context_status`), so the figure is read before either early return.
+    let Some(message) = v.get("message") else { return context_usage(v, Mode::History).into_iter().collect() };
+    let Some(content_val) = message.get("content") else {
+        return context_usage(v, Mode::History).into_iter().collect();
+    };
     let has_thinking = content_val
         .as_array()
         .map(|arr| arr.iter().any(|b| b.get("type").and_then(Value::as_str) == Some("thinking")))
@@ -356,7 +360,7 @@ fn assistant(v: &Value, ts: i64) -> Vec<CcpEvent> {
             awaiting,
         }));
     }
-    out.extend(context_usage(v));
+    out.extend(context_usage(v, Mode::History));
     out
 }
 
@@ -396,14 +400,17 @@ fn api_retry(v: &Value) -> Vec<CcpEvent> {
     vec![CcpEvent::ApiRetry { status }]
 }
 
-/// The context size of a main-conversation assistant line. A subagent's line (its own context)
-/// and a zero row (the CLI's synthetic error line) say nothing about this chat's.
-fn context_usage(v: &Value) -> Option<CcpEvent> {
-    if v.get("parent_tool_use_id").is_some_and(|p| !p.is_null()) {
+/// The context size of an assistant line. `Live` is the question "what is this chat's context
+/// now": a subagent's line (its own context) and a zero row (the CLI's synthetic error line) say
+/// nothing about it. `History` is the transcript's record, which the context readers fold row by
+/// row exactly as they always have: every row that states `input_tokens` counts, zero rows and
+/// their `<synthetic>` model included.
+fn context_usage(v: &Value, mode: Mode) -> Option<CcpEvent> {
+    if mode == Mode::Live && v.get("parent_tool_use_id").is_some_and(|p| !p.is_null()) {
         return None;
     }
-    let (used, _) = crate::context_status::usage_from_line(v)?;
-    (used > 0).then_some(CcpEvent::UsageUpdate { used, size: None })
+    let (used, model) = crate::context_status::usage_from_line(v)?;
+    (mode == Mode::History || used > 0).then_some(CcpEvent::UsageUpdate { used, size: None, model })
 }
 
 /// A finished `tool_use` block of an assistant line, each as a `ToolCall`. The envelope's

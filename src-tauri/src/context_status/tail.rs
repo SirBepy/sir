@@ -1,4 +1,6 @@
-use super::{compact_boundary_tokens, score_parts, usage_from_line, ContextStatus};
+use super::{score_parts, ContextStatus};
+use crate::chat_core::event::CcpEvent;
+use crate::chat_core::log::{ChatLog, LogLine, Partial};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -47,21 +49,43 @@ pub struct TailReader {
     pub reset: bool,
 }
 
+/// `from` if it still fits `file`, else the start of the file and `true` (shrunk or replaced).
+fn check_pos(file: &mut std::fs::File, from: &TailPos) -> Option<(TailPos, bool)> {
+    let len = file.metadata().ok()?.len();
+    if from.offset > 0 {
+        let same = from.offset <= len
+            && from.head_len <= len
+            && head_hash(file, from.head_len) == Some(from.head_hash);
+        if !same {
+            return Some((TailPos::default(), true));
+        }
+    }
+    Some((from.clone(), false))
+}
+
+/// The position that resumes at `offset`: `base` with the head fingerprint refreshed when the
+/// offset is far enough in to cover more of the head than it did.
+fn pos_at(file: &mut std::fs::File, base: TailPos, offset: u64) -> TailPos {
+    let want = offset.min(HEAD_BYTES);
+    let mut pos = TailPos { offset, ..base };
+    if pos.head_len != want {
+        match head_hash(file, want) {
+            Some(h) => {
+                pos.head_len = want;
+                pos.head_hash = h;
+            }
+            // Unreadable head: restart from 0 next time, never trust a
+            // position that cannot be checked.
+            None => pos = TailPos::default(),
+        }
+    }
+    pos
+}
+
 impl TailReader {
     pub fn open(path: &Path, from: &TailPos) -> Option<Self> {
         let mut file = std::fs::File::open(path).ok()?;
-        let len = file.metadata().ok()?.len();
-        let mut pos = from.clone();
-        let mut reset = false;
-        if pos.offset > 0 {
-            let same = pos.offset <= len
-                && pos.head_len <= len
-                && head_hash(&mut file, pos.head_len) == Some(pos.head_hash);
-            if !same {
-                pos = TailPos::default();
-                reset = true;
-            }
-        }
+        let (pos, reset) = check_pos(&mut file, from)?;
         file.seek(SeekFrom::Start(pos.offset)).ok()?;
         Some(Self { reader: BufReader::new(file), pos, bytes: Vec::new(), reset })
     }
@@ -89,21 +113,7 @@ impl TailReader {
     /// caller that must re-read its last lines passes an earlier boundary).
     pub fn finish(self, offset: Option<u64>) -> TailPos {
         let offset = offset.unwrap_or(self.pos.offset).min(self.pos.offset);
-        let want = offset.min(HEAD_BYTES);
-        let mut pos = TailPos { offset, ..self.pos };
-        if pos.head_len != want {
-            let mut file = self.reader.into_inner();
-            match head_hash(&mut file, want) {
-                Some(h) => {
-                    pos.head_len = want;
-                    pos.head_hash = h;
-                }
-                // Unreadable head: restart from 0 next time, never trust a
-                // position that cannot be checked.
-                None => pos = TailPos::default(),
-            }
-        }
-        pos
+        pos_at(&mut self.reader.into_inner(), self.pos, offset)
     }
 }
 
@@ -137,61 +147,78 @@ pub struct ContextCursor {
 /// Occupancy below which a halving is too small to read as a compaction.
 const SHRINK_FLOOR: u64 = 20_000;
 
-/// A compaction marker: the CLI's `compact_boundary` system line or the
-/// summary message's `isCompactSummary`. One compaction writes both
-/// (docs/research/compact-spike.md section 3), so the epoch moves by two; a
-/// count that only has to CHANGE when a compaction happens does not mind.
-fn is_compaction_line(line: &str) -> bool {
-    (line.contains("compact_boundary") || line.contains("isCompactSummary"))
-        && serde_json::from_str::<serde_json::Value>(line.trim()).is_ok_and(|v| {
-            v.get("subtype").and_then(|s| s.as_str()) == Some("compact_boundary")
-                || v.get("isCompactSummary").and_then(|b| b.as_bool()) == Some(true)
-        })
+/// The summary message a compaction writes (`isCompactSummary`). The CCP decoder drops that user
+/// line, so this one marker is read off the raw text: a Claude-only field.
+fn is_compact_summary(raw: &str) -> bool {
+    raw.contains("isCompactSummary")
+        && serde_json::from_str::<serde_json::Value>(raw.trim())
+            .is_ok_and(|v| v.get("isCompactSummary").and_then(|b| b.as_bool()) == Some(true))
 }
 
 impl ContextCursor {
     /// Folds in the lines appended since the last call. `flag_of` is the
-    /// caller's per-line test whose first hit is remembered. False when the
-    /// file cannot be opened (the state is left alone).
+    /// caller's per-line test (on the line's raw text, for a Claude-only field
+    /// CCP has no event for) whose first hit is remembered. False when the file
+    /// cannot be opened (the state is left alone).
     pub fn advance(&mut self, path: &Path, mut flag_of: impl FnMut(&str) -> bool) -> bool {
-        let Some(mut reader) = TailReader::open(path, &self.pos) else { return false };
-        if reader.reset {
+        let Ok(mut file) = std::fs::File::open(path) else { return false };
+        let Some((pos, reset)) = check_pos(&mut file, &self.pos) else { return false };
+        let Ok(mut lines) = ChatLog::at(path).lines_from(pos.offset, Partial::TakeIfJson) else { return false };
+        if reset {
             let epoch = self.epoch + 1;
             *self = Self::default();
             self.epoch = epoch;
         }
-        let mut line = String::new();
-        while reader.next_line(&mut line).is_some() {
-            if !self.flagged && flag_of(&line) {
-                self.flagged = true;
-            }
-            if is_compaction_line(&line) {
-                self.epoch += 1;
-            }
-            // The boundary's own count stands until the next assistant line,
-            // which is where the usage of the stale pre-compaction row ends.
-            // It also becomes the row the collapse test compares against, so
-            // the first real row after it is not read as a second compaction.
-            if line.contains("compact_boundary") {
-                if let Some((_, post)) = serde_json::from_str::<serde_json::Value>(line.trim())
-                    .ok()
-                    .as_ref()
-                    .and_then(compact_boundary_tokens)
-                {
-                    self.last = Some(post);
-                    if post > 0 {
-                        self.last_nonzero = post;
-                    }
-                    continue;
-                }
-            }
-            // Same exact prefilter as the full read: only a line holding
-            // "input_tokens" can carry a usage block.
-            if !line.contains("input_tokens") {
-                continue;
-            }
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
-            let Some((occ, model)) = usage_from_line(&v) else { continue };
+        while let Some(Ok(line)) = lines.next() {
+            self.fold(&line, &mut flag_of);
+        }
+        self.pos = pos_at(&mut file, pos, lines.consumed());
+        true
+    }
+
+    /// The state after every line of the file, read whole (a last line with no `\n` included).
+    /// Each raw line is also handed to `visit`. None when the file cannot be opened.
+    pub(crate) fn read_whole(path: &Path, mut visit: impl FnMut(&str)) -> Option<Self> {
+        let lines = ChatLog::at(path).lines_from(0, Partial::Take).ok()?;
+        let mut cursor = Self::default();
+        for line in lines {
+            let Ok(line) = line else { break };
+            visit(&line.raw);
+            cursor.fold(&line, &mut |_| false);
+        }
+        Some(cursor)
+    }
+
+    /// One transcript line into the running state. The usage rows and the compaction boundary
+    /// come off the line's CCP events; `flag_of` and the compact-summary marker read the raw text.
+    fn fold(&mut self, line: &LogLine, flag_of: &mut impl FnMut(&str) -> bool) {
+        if !self.flagged && flag_of(&line.raw) {
+            self.flagged = true;
+        }
+        // One compaction writes a boundary line and a summary line
+        // (docs/research/compact-spike.md section 3), so the epoch moves by two; a
+        // count that only has to CHANGE when a compaction happens does not mind.
+        let boundary = line.events.iter().find_map(|e| match e {
+            CcpEvent::Compacted { post_tokens, .. } => Some(*post_tokens),
+            _ => None,
+        });
+        if boundary.is_some() || is_compact_summary(&line.raw) {
+            self.epoch += 1;
+        }
+        // The boundary's own count stands until the next assistant line,
+        // which is where the usage of the stale pre-compaction row ends.
+        // It also becomes the row the collapse test compares against, so
+        // the first real row after it is not read as a second compaction.
+        // A boundary with no post-compaction figure has nothing to stand for.
+        if let Some(post) = boundary.filter(|p| *p > 0) {
+            self.last = Some(post);
+            self.last_nonzero = post;
+            self.max = self.max.max(post);
+            return;
+        }
+        for event in &line.events {
+            let CcpEvent::UsageUpdate { used: occ, model, .. } = event else { continue };
+            let occ = *occ;
             // A compaction needs no marker to be noticed: the context
             // collapses between two consecutive usage rows, which normal
             // growth never does. It is seen on the first row written AFTER
@@ -208,11 +235,9 @@ impl ContextCursor {
             self.last = Some(occ);
             self.max = self.max.max(occ);
             if model.is_some() {
-                self.model = model;
+                self.model = model.clone();
             }
         }
-        self.pos = reader.finish(None);
-        true
     }
 
     pub fn status(&self) -> Option<ContextStatus> {

@@ -7,7 +7,6 @@
 //! server so every surface reads the same number.
 
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
@@ -311,60 +310,14 @@ pub fn compute_context_status(transcript_path: &Path) -> Option<ContextStatus> {
 /// streaming pass instead of opening the file again.
 pub(crate) fn compute_context_status_visiting(
     transcript_path: &Path,
-    mut visit: impl FnMut(&str),
+    visit: impl FnMut(&str),
 ) -> Option<ContextStatus> {
-    let file = std::fs::File::open(transcript_path).ok()?;
-    let mut reader = BufReader::new(file);
-
-    let mut occupancies: Vec<u64> = Vec::new();
-    // model = the model from the LAST usage line that has one (avoids the
-    // frontend's null-default-on-early-turns bug, where the first assistant
-    // line may omit the model).
-    let mut model: Option<String> = None;
-
-    // One reused buffer and a substring prefilter instead of a String per line
-    // and a serde_json::Value per line. `usage_from_line` can only match a line
-    // containing "input_tokens", so skipping the rest unparsed is exact, not an
-    // approximation. It matters because a tool-heavy transcript runs to tens of
-    // megabytes of tool output, and this recomputes on every turn.
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => break,
-        }
-        visit(&line);
-        // A compaction rewrote the context: until the next assistant line the
-        // boundary's own count is the only true one, and the last usage line
-        // above it still holds the size from before.
-        if line.contains("compact_boundary") {
-            if let Some((_, post)) = serde_json::from_str::<serde_json::Value>(line.trim())
-                .ok()
-                .as_ref()
-                .and_then(compact_boundary_tokens)
-            {
-                occupancies.push(post);
-                continue;
-            }
-        }
-        if !line.contains("input_tokens") {
-            continue;
-        }
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-            continue;
-        };
-        let Some((occ, line_model)) = usage_from_line(&v) else {
-            continue;
-        };
-        occupancies.push(occ);
-        if let Some(m) = line_model {
-            model = Some(m);
-        }
-    }
-
-    score_context(&occupancies, model.as_deref().unwrap_or(""))
+    // The same fold the per-turn cursor runs over appended lines, over every line of the file
+    // read through `ChatLog`, so the two cannot disagree: a compaction boundary rewrote the
+    // context and its own count stands until the next assistant line, and the model is the one
+    // from the LAST usage line that names one (avoids the frontend's null-default-on-early-turns
+    // bug, where the first assistant line may omit the model).
+    tail::ContextCursor::read_whole(transcript_path, visit)?.status()
 }
 
 /// A per-turn reader that only looks at the bytes appended to a transcript since
@@ -374,6 +327,9 @@ pub(crate) fn compute_context_status_visiting(
 /// forget a peak that lies behind it and flip the window back to 200K. It is
 /// persisted for the same reason: a daemon restart must not lose the peak.
 pub(crate) mod tail;
+
+#[cfg(test)]
+mod parity_tests;
 
 /// Boot-time prune of `cursor_dir()`: forgets the cursors of chats whose
 /// transcript is gone. A missing transcript tree is `Unknown`, never `Gone`, so

@@ -33,7 +33,7 @@ fn one_of_each() -> Vec<CcpEvent> {
             timestamp: 4,
         }),
         CcpEvent::Plan { entries: vec![PlanEntry { content: "c".into(), priority: "high".into(), status: "pending".into() }] },
-        CcpEvent::UsageUpdate { used: 10, size: Some(1_048_576) },
+        CcpEvent::UsageUpdate { used: 10, size: Some(1_048_576), model: Some("m".into()) },
         CcpEvent::SessionInfoUpdate { title: Some("a title".into()) },
         CcpEvent::AvailableCommandsUpdate { available_commands: json!([{"name": "goal"}]) },
         CcpEvent::ConfigOptionUpdate { config_options: json!({"mode": "default"}) },

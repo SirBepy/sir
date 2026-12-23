@@ -29,8 +29,14 @@ pub enum CcpEvent {
     ToolCallUpdate(ToolCallUpdate),
     Plan { entries: Vec<PlanEntry> },
     /// The context window: `used` tokens of `size` (when the driver knows it). Not a turn's
-    /// token bill, which rides on `TurnEnd`.
-    UsageUpdate { used: u64, size: Option<u64> },
+    /// token bill, which rides on `TurnEnd`. `model` is the model the line named, when it did:
+    /// the context readers take their window from the last one.
+    UsageUpdate {
+        used: u64,
+        size: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
     SessionInfoUpdate { title: Option<String> },
     /// A provider's slash commands, verbatim (`name`, `description`, `input.hint`).
     AvailableCommandsUpdate { available_commands: Value },
