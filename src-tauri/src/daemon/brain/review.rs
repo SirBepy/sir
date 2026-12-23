@@ -35,8 +35,10 @@
 //!
 //! **Client repositories are never reviewed** (`review_clients`): a chat whose repository has a remote on the person's
 //! `refs/client-repos.txt` is skipped before its transcript is read, by the same remote match the brain uses. A missing
-//! or unreadable list skips every chat, and so does a git that cannot run. Each skip is counted in the state file
-//! (`client_skips`).
+//! or unreadable list skips every chat, and so does a git that cannot run. A worktree whose main checkout moved is read
+//! from its own `.git` file, else skipped; every chat is also judged by the checkouts its transcript shows it worked in
+//! (a client's one skips it), and one launched outside every repository needs a personal one among them. Each skip is counted in the state file (`client_skips`), and so is each
+//! look let through on a readable but empty list (`empty_list_looks`): "no clients" is believed but reported.
 //!
 //! Skipped chats: Jarvis and its workers, subs (their rows go in through `feed`), a chat moving under a main chat,
 //! external chats, a chat that lives on or is mirrored from another machine, ended or closing chats, anything with a
@@ -135,6 +137,10 @@ pub(crate) struct State {
     /// total: a chat looked at again after its gap counts again. The review's own status: a nonzero count with the switch on is the proof the guard is working.
     #[serde(default)]
     pub client_skips: u32,
+    /// Looks at chats that were let through only because the client list was readable and held no client. A nonzero
+    /// count means nothing was checked for those looks: the person should see it and confirm the list is meant to be empty.
+    #[serde(default)]
+    pub empty_list_looks: u32,
     #[serde(default)]
     pub chats: BTreeMap<String, Mark>,
 }
@@ -541,8 +547,8 @@ pub(crate) struct Deps {
     pub vault: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     /// The person's client list, read afresh for each chat (an edit to it takes effect at once).
     pub client_list: Box<dyn Fn() -> review_clients::ClientList + Send + Sync>,
-    /// Every remote URL of the repository a folder is in; None when git could not be run (the chat is skipped).
-    pub remotes: Box<dyn Fn(&Path) -> Option<Vec<String>> + Send + Sync>,
+    /// What a folder is (a repository with its remote URLs, or none); None when that could not be told (the chat is skipped).
+    pub remotes: Box<dyn Fn(&Path) -> Option<review_clients::Folder> + Send + Sync>,
 }
 
 impl Deps {
@@ -558,7 +564,7 @@ impl Deps {
             brain_script: Box::new(|| crate::daemon::methods::brain_health::plugin_script(&dirs::home_dir()?.join(".claude"))),
             vault: Box::new(crate::people::vault_dir),
             client_list: Box::new(review_clients::real_list),
-            remotes: Box::new(review_clients::remotes_of),
+            remotes: Box::new(review_clients::locate),
         })
     }
 }
@@ -667,7 +673,14 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
     let (now, today) = (clock.ts, clock.day().to_string());
     // First, before any transcript is read: client work must never reach the model or the notes. Not asked of a chat the
     // later checks would skip anyway, but cheap (one list read, one git call), so it is simply asked of every chat.
-    if let Some(why) = client_skip(deps, chat) {
+    let list = (deps.client_list)();
+    if !list.broken && list.slugs.is_empty() {
+        // A readable list with no client in it is believed (the person may truly have none), but it is the one answer a
+        // wrong file can fake, so every look it governed is counted in the status next to the skips.
+        let _ = edit(root, &today, cap, |s| s.empty_list_looks += 1);
+        log::warn!("brain review: {id} reviewed on an empty client list; nothing was checked");
+    }
+    if let Some(why) = client_skip(deps, &list, chat) {
         let _ = edit(root, &today, cap, |s| {
             s.client_skips += 1;
             s.chats.entry(id.clone()).or_default().at = now;
@@ -769,8 +782,15 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
 }
 
 /// Why `chat` may not be reviewed because of where it lives, None when it may.
-fn client_skip(deps: &Deps, chat: &Instance) -> Option<&'static str> {
-    review_clients::skip_reason(&(deps.client_list)(), || (deps.remotes)(&chat.cwd))
+fn client_skip(deps: &Deps, list: &review_clients::ClientList, chat: &Instance) -> Option<&'static str> {
+    review_clients::skip_reason(
+        list,
+        || (deps.remotes)(&chat.cwd),
+        || {
+            let jsonl = read_transcript(&(deps.transcript)(chat)?)?;
+            Some(review_clients::touched_roots(&jsonl)?.iter().map(|root| (deps.remotes)(root)).collect())
+        },
+    )
 }
 
 /// The cursor of `chat` moves to `tail`; its failure record is cleared. `reviewed` is a real, successful model call: only

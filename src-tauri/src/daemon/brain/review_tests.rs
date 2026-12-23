@@ -548,7 +548,7 @@ fn rig(chats: &[&str], plan: Plan, review_on: bool, cap: Option<u32>, joes: Vec<
         vault: Box::new(|| Some(PathBuf::from("C:/vault"))),
         // A readable list naming one client, and a personal remote for every folder: the plain rig reviews its chats.
         client_list: Box::new(|| review_clients::ClientList { slugs: vec!["acme/app".into()], broken: false }),
-        remotes: Box::new(|_| Some(vec!["git@github.com:SirBepy/sir.git".into()])),
+        remotes: Box::new(|_| Some(review_clients::Folder::Repo(vec!["git@github.com:SirBepy/sir.git".into()]))),
     });
     Rig { state, host, brain, deps, clock, root: tempfile::tempdir().unwrap(), files }
 }
@@ -1204,7 +1204,7 @@ fn client_rig(chats: &[&str], list: review_clients::ClientList) -> Rig {
     deps.client_list = Box::new(move || list.clone());
     deps.remotes = Box::new(|dir| {
         let client = dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with("work-client-"));
-        Some(if client { vec!["https://github.com/Acme/App.git".to_string()] } else { vec!["git@github.com:SirBepy/sir.git".to_string()] })
+        Some(review_clients::Folder::Repo(if client { vec!["https://github.com/Acme/App.git".to_string()] } else { vec!["git@github.com:SirBepy/sir.git".to_string()] }))
     });
     r
 }
@@ -1268,6 +1268,85 @@ async fn git_that_cannot_run_skips_the_chat_and_a_readable_empty_list_reviews_it
 
     let r = client_rig(&["client-a"], review_clients::ClientList { slugs: Vec::new(), broken: false });
     assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 1, cards: 1 }), "a list the person wrote with no client in it names none");
+}
+
+/// A rig whose one chat was launched outside every repository (`work-*` is no repository) and whose transcript shows it
+/// worked in each of `touched` (folders of the rig's files that hold a `.git`; `clientrepo` is the client's, the others
+/// are Joe's own).
+fn outside_rig(touched: &[&str], list: review_clients::ClientList) -> Rig {
+    let mut r = rig(&["chat-a"], report_one(), true, None, joe());
+    let deps = Arc::get_mut(&mut r.deps).expect("the rig holds the only handle");
+    deps.client_list = Box::new(move || list.clone());
+    deps.remotes = Box::new(|dir| {
+        let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        Some(match name.as_str() {
+            n if n.starts_with("work-") => review_clients::Folder::NoRepo,
+            "clientrepo" => review_clients::Folder::Repo(vec!["https://github.com/Acme/App.git".to_string()]),
+            _ => review_clients::Folder::Repo(vec!["git@github.com:SirBepy/sir.git".to_string()]),
+        })
+    });
+    let path = r.files.path().join("chat-a.jsonl");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    for name in touched {
+        let root = r.files.path().join(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        text.push('\n');
+        text.push_str(&json!({"uuid": format!("t-{name}"), "type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": root.join("a.rs")}}]}}).to_string());
+    }
+    std::fs::write(path, text).unwrap();
+    r
+}
+
+#[tokio::test]
+async fn a_chat_launched_outside_a_repository_that_worked_in_a_client_repository_is_skipped() {
+    let _data = TempDataDir::new();
+    for touched in [&["clientrepo"][..], &["mine", "clientrepo"][..]] {
+        let r = outside_rig(touched, acme());
+        assert_eq!(r.sweep().await, Some(Outcome::ClientSkipped), "{touched:?}");
+        assert_eq!(r.host.launches(), 0, "{touched:?}");
+        assert_eq!(r.stored().client_skips, 1);
+    }
+}
+
+#[tokio::test]
+async fn a_chat_launched_in_a_personal_repository_is_skipped_once_it_worked_in_a_client_repository() {
+    let _data = TempDataDir::new();
+    for (touched, outcome) in [(&["clientrepo"][..], Outcome::ClientSkipped), (&["mine"][..], Outcome::Reviewed { breaks: 1, cards: 1 }), (&[][..], Outcome::Reviewed { breaks: 1, cards: 1 })] {
+        let mut r = outside_rig(touched, acme());
+        // Launched in a personal repository rather than outside every one.
+        Arc::get_mut(&mut r.deps).unwrap().remotes = Box::new(|dir| {
+            let client = dir.file_name().is_some_and(|n| n == "clientrepo");
+            Some(review_clients::Folder::Repo(vec![if client { "https://github.com/Acme/App.git" } else { "git@github.com:SirBepy/sir.git" }.to_string()]))
+        });
+        assert_eq!(r.sweep().await, Some(outcome), "{touched:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_chat_launched_outside_a_repository_is_reviewed_only_when_it_worked_in_a_personal_one() {
+    let _data = TempDataDir::new();
+    let r = outside_rig(&["mine"], acme());
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 1, cards: 1 }));
+
+    let r = outside_rig(&[], acme());
+    assert_eq!(r.sweep().await, Some(Outcome::ClientSkipped), "it touched no repository, so nothing says it is not a client's");
+    assert_eq!(r.host.launches(), 0);
+}
+
+#[tokio::test]
+async fn a_readable_empty_client_list_is_believed_but_reported_in_the_status() {
+    let _data = TempDataDir::new();
+    let r = outside_rig(&[], review_clients::ClientList { slugs: Vec::new(), broken: false });
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 1, cards: 1 }));
+    let stored = r.stored();
+    assert_eq!((stored.empty_list_looks, stored.client_skips), (1, 0), "the look the empty list governed is counted");
+
+    let r = outside_rig(&["mine"], acme());
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 1, cards: 1 }));
+    assert_eq!(r.stored().empty_list_looks, 0, "a list with a client in it is not reported");
+    let broken = outside_rig(&[], review_clients::ClientList { slugs: Vec::new(), broken: true });
+    assert_eq!(broken.sweep().await, Some(Outcome::ClientSkipped));
+    assert_eq!(broken.stored().empty_list_looks, 0, "a list that cannot be read is a skip, not an empty list");
 }
 
 #[tokio::test]
@@ -1336,12 +1415,41 @@ fn a_list_with_a_bom_or_dot_git_lines_still_names_its_repositories_and_a_utf16_l
 
 #[test]
 fn skip_reason_fails_closed_and_asks_git_only_when_it_has_to() {
+    use review_clients::Folder::Repo;
     let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };
-    assert!(review_clients::skip_reason(&list, || None).is_some(), "git did not run");
-    assert!(review_clients::skip_reason(&list, || Some(s(&["https://github.com/acme/app"]))).is_some());
-    assert_eq!(review_clients::skip_reason(&list, || Some(s(&["https://github.com/sirbepy/sir"]))), None);
-    assert!(review_clients::skip_reason(&review_clients::ClientList { slugs: Vec::new(), broken: true }, || panic!("no need")).is_some());
-    assert_eq!(review_clients::skip_reason(&review_clients::ClientList::default(), || panic!("an empty readable list needs no git")), None);
+    let never = || -> Option<Vec<Option<review_clients::Folder>>> { panic!("a repository's own remotes settle it") };
+    assert!(review_clients::skip_reason(&list, || None, never).is_some(), "git did not run");
+    assert!(review_clients::skip_reason(&list, || Some(Repo(s(&["https://github.com/acme/app"]))), never).is_some());
+    let mine = || Some(Repo(s(&["https://github.com/sirbepy/sir"])));
+    let client = || Some(Repo(s(&["https://github.com/acme/app"])));
+    assert_eq!(review_clients::skip_reason(&list, mine, || Some(vec![mine()])), None);
+    assert_eq!(review_clients::skip_reason(&list, mine, || Some(Vec::new())), None, "a personal launch repository needs no evidence");
+    // A chat started in a personal repository is still a client's once it worked in a client's.
+    assert!(review_clients::skip_reason(&list, mine, || Some(vec![mine(), client()])).is_some());
+    assert!(review_clients::skip_reason(&list, mine, || Some(vec![None])).is_some(), "a checkout git could not read");
+    assert!(review_clients::skip_reason(&list, mine, || None).is_some(), "a transcript that could not be read or names too many");
+    assert!(review_clients::skip_reason(&review_clients::ClientList { slugs: Vec::new(), broken: true }, || panic!("no need"), never).is_some());
+    assert_eq!(review_clients::skip_reason(&review_clients::ClientList::default(), || panic!("an empty readable list needs no git"), never), None);
+}
+
+#[test]
+fn a_chat_launched_outside_every_repository_is_judged_by_the_repositories_it_touched() {
+    use review_clients::Folder::{NoRepo, Repo};
+    let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };
+    let client = || Some(Repo(s(&["git@github.com:Acme/App.git"])));
+    let mine = || Some(Repo(s(&["git@github.com:SirBepy/sir.git"])));
+    let judge = |touched: Option<Vec<Option<review_clients::Folder>>>| review_clients::skip_reason(&list, || Some(NoRepo), || touched);
+    assert!(judge(Some(vec![mine(), client()])).is_some(), "one client repository among the ones it worked in is enough");
+    assert!(judge(Some(vec![client()])).is_some());
+    assert_eq!(judge(Some(vec![mine()])), None, "it worked only in a personal repository");
+    assert_eq!(judge(Some(vec![mine(), Some(NoRepo)])), None);
+    assert!(judge(Some(vec![Some(Repo(Vec::new()))])).is_some(), "a repository with no remote cannot be told from a client's clone whose remote was removed");
+    assert!(judge(Some(Vec::new())).is_some(), "it touched no repository: nothing says it is not a client's");
+    assert!(judge(Some(vec![Some(NoRepo)])).is_some());
+    assert!(judge(None).is_some(), "an unreadable transcript says nothing");
+    assert!(judge(Some(vec![mine(), None])).is_some(), "a checkout git could not read fails closed");
+    // A readable empty list trusts the folder as before: no git, no transcript.
+    assert_eq!(review_clients::skip_reason(&review_clients::ClientList::default(), || panic!("no git"), || panic!("no transcript")), None);
 }
 
 fn git_in(dir: &Path, args: &[&str]) {
@@ -1364,9 +1472,112 @@ fn a_real_repository_and_its_worktree_report_the_same_remotes_and_a_plain_folder
 
     let list = s(&["acme/app"]);
     for folder in [&repo, &tree] {
-        let remotes = review_clients::remotes_of(folder).expect("git runs");
+        let Some(review_clients::Folder::Repo(remotes)) = review_clients::locate(folder) else { panic!("{} is a repository", folder.display()) };
         assert_eq!(remotes, s(&["git@github.com:Acme/App.git"]), "{}", folder.display());
         assert!(review_clients::on_list(&list, &remotes), "a worktree is the same repository");
     }
-    assert_eq!(review_clients::remotes_of(&plain), Some(Vec::new()), "a folder outside any repository has no remote");
+    assert_eq!(review_clients::locate(&plain), Some(review_clients::Folder::NoRepo), "a folder outside any repository is none");
+}
+
+#[test]
+fn a_worktree_whose_main_checkout_moved_is_not_read_as_personal() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git_in(&repo, &["init", "-q"]);
+    git_in(&repo, &["remote", "add", "origin", "git@github.com:Acme/App.git"]);
+    git_in(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let tree = dir.path().join("tree");
+    git_in(&repo, &["worktree", "add", "-q", "-b", "side", &tree.to_string_lossy()]);
+    std::fs::rename(&repo, dir.path().join("moved")).unwrap();
+    // Git now says "not a git repository" for the worktree; that is not proof it is personal.
+    assert_eq!(review_clients::locate(&tree), None, "the remotes cannot be found, so the folder cannot be cleared");
+    let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };
+    assert!(review_clients::skip_reason(&list, || review_clients::locate(&tree), || panic!("not outside a repository")).is_some());
+}
+
+#[test]
+fn a_checkout_git_cannot_open_is_read_from_its_dot_git_file_or_fails_closed() {
+    use review_clients::Folder::{NoRepo, Repo};
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join("main");
+    let admin = main.join(".git").join("worktrees").join("wt");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(main.join(".git").join("config"), "[core]\n\turl = nope\n[remote \"origin\"]\n\turl = git@github.com:Acme/App.git ; the client\n[remote.fork]\n\turl = https://github.com/me/app\n[branch \"x\"]\n\tremote = origin\n").unwrap();
+    let wt = dir.path().join("wt");
+    let nested = wt.join("src");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(wt.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    assert_eq!(review_clients::without_git(&nested), Some(Repo(s(&["git@github.com:Acme/App.git", "https://github.com/me/app"]))), "the .git file leads to the shared config");
+
+    // The same file with a relative target, and a target that is gone.
+    std::fs::write(wt.join(".git"), "gitdir: ../main/.git/worktrees/wt\n").unwrap();
+    assert!(matches!(review_clients::without_git(&wt), Some(Repo(r)) if r.len() == 2));
+    std::fs::rename(&main, dir.path().join("elsewhere")).unwrap();
+    assert_eq!(review_clients::without_git(&wt), None, "the main checkout moved and nothing else says where the remotes are");
+
+    // A `.git` directory git refused, a `.git` file with no gitdir, and a folder with no `.git` anywhere.
+    let odd = dir.path().join("odd");
+    std::fs::create_dir_all(odd.join(".git")).unwrap();
+    assert_eq!(review_clients::without_git(&odd), None);
+    let junk = dir.path().join("junk");
+    std::fs::create_dir_all(&junk).unwrap();
+    std::fs::write(junk.join(".git"), "not a pointer").unwrap();
+    assert_eq!(review_clients::without_git(&junk), None);
+    let plain = tempfile::tempdir().unwrap();
+    assert_eq!(review_clients::without_git(plain.path()), Some(NoRepo));
+}
+
+#[test]
+fn the_checkouts_a_transcript_worked_in_come_from_its_cwds_tool_paths_and_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let make = |name: &str| {
+        let root = dir.path().join(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src").join("a.rs"), "x").unwrap();
+        root
+    };
+    let (by_cwd, by_tool, by_cmd, gone) = (make("by-cwd"), make("by-tool"), make("by-cmd"), make("gone"));
+    let mut lines = vec![
+        json!({"uuid": "1", "type": "user", "cwd": by_cwd, "message": {"content": "hi"}}).to_string(),
+        json!({"uuid": "2", "type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": by_tool.join("src").join("a.rs")}}]}}).to_string(),
+        json!({"uuid": "3", "type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": format!("cd \"{}\" && git status; echo done", by_cmd.join("src").display())}}]}}).to_string(),
+        // A path that no longer exists climbs to what is left of it; a file in no checkout names none.
+        json!({"uuid": "4", "type": "assistant", "message": {"content": [{"type": "tool_use", "input": {"path": gone.join("src").join("deleted").join("b.rs")}}]}}).to_string(),
+        json!({"uuid": "5", "type": "assistant", "message": {"content": [{"type": "tool_use", "input": {"file_path": "relative/x.rs"}}]}}).to_string(),
+        "not json at all path".to_string(),
+    ];
+    let outside = tempfile::tempdir().unwrap();
+    lines.push(json!({"uuid": "6", "type": "assistant", "cwd": outside.path()}).to_string());
+    // A path with spaces in a quoted command, text a tool returned, a key no one listed, and a Git Bash path.
+    let spaced = make("my client");
+    let (by_result, by_key) = (make("by-result"), make("by-key"));
+    lines.push(json!({"uuid": "7", "type": "assistant", "message": {"content": [{"type": "tool_use", "input": {"command": format!("cd \"{}\" && ls", spaced.join("src").display())}}]}}).to_string());
+    lines.push(json!({"uuid": "8", "type": "user", "message": {"content": [{"type": "tool_result", "content": format!("wrote {} ok", by_result.join("src").join("a.rs").display())}]}}).to_string());
+    lines.push(json!({"uuid": "9", "type": "assistant", "message": {"content": [{"type": "tool_use", "input": {"repo_dir": by_key}}]}}).to_string());
+    let mut want_extra = vec![spaced, by_result, by_key];
+    if cfg!(windows) {
+        let bash = make("by-bash");
+        let text = bash.join("src").to_string_lossy().replace('\\', "/");
+        let (drive, rest) = text.split_at(2);
+        lines.push(json!({"uuid": "10", "type": "assistant", "message": {"content": [{"type": "tool_use", "input": {"command": format!("cd /{}{} && git log", drive[..1].to_lowercase(), rest)}}]}}).to_string());
+        want_extra.push(bash);
+    }
+    let mut roots = review_clients::touched_roots(&lines.join("\n")).expect("few enough");
+    roots.sort();
+    let mut want = vec![by_cwd, by_tool, by_cmd, gone];
+    want.extend(want_extra);
+    want.sort();
+    assert_eq!(roots, want);
+
+    let many: Vec<String> = (0..60)
+        .map(|i| {
+            let root = dir.path().join(format!("many-{i}"));
+            std::fs::create_dir_all(root.join(".git")).unwrap();
+            json!({"cwd": root}).to_string()
+        })
+        .collect();
+    assert_eq!(review_clients::touched_roots(&many.join("\n")), None, "too many to look up one by one");
 }
