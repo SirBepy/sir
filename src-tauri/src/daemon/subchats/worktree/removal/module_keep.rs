@@ -151,7 +151,9 @@ fn scan_module_git_dirs(dir: &Path) -> Result<(), String> {
         if !path.is_dir() {
             continue;
         }
-        if !path.join("HEAD").is_file() {
+        // A folder with none of a git dir's own entries only groups names; one that has some
+        // but lost its `HEAD` is a damaged git dir, which the rev-list below fails on.
+        if !["HEAD", "objects", "refs"].iter().any(|e| path.join(e).exists()) {
             scan_module_git_dirs(&path)?;
             continue;
         }
@@ -164,7 +166,14 @@ fn scan_module_git_dirs(dir: &Path) -> Result<(), String> {
         if !unpublished.out.trim().is_empty() {
             return Err(format!("a submodule git dir {} holds commits no remote has", path.display()));
         }
-        scan_module_git_dirs(&path.join("modules"))?;
+        // Git dirs of the module's own modules, and of a module named under this one (`a`, `a/b`).
+        let inside = std::fs::read_dir(&path).map_err(|e| format!("a submodule git dir {} could not be read: {e}", path.display()))?;
+        for sub in inside.flatten() {
+            let name = sub.file_name().to_string_lossy().to_string();
+            if sub.path().is_dir() && !["objects", "refs", "logs", "hooks", "info"].contains(&name.as_str()) {
+                scan_module_git_dirs(&sub.path())?;
+            }
+        }
     }
     Ok(())
 }
