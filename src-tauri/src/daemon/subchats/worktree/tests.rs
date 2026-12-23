@@ -2426,6 +2426,29 @@ node_modules/
         kept_because(&o, "git dir is still in the tree's");
     }
 
+    /// A module whose name starts with a dot is still found under the tree's git dir.
+    #[test]
+    fn a_deinitialised_submodule_named_with_a_leading_dot_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let (_i, _inner, _d, root) = repo_with_module();
+        let (_j, other) = test_repo::init();
+        let url = other.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
+        g(&root, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &url, ".dot/x"]);
+        g(&root, &["commit", "-q", "-m", "add a module named with a leading dot"]);
+        let info = closed_orphan(&root);
+        let wt = PathBuf::from(&info.path);
+        g(&wt, &["-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q", ".dot/x"]);
+        let module = wt.join(".dot").join("x");
+        for (k, v) in [("user.email", "t@example.com"), ("user.name", "t"), ("commit.gpgsign", "false")] {
+            g(&module, &["config", k, v]);
+        }
+        commit_file(&module, "m.txt", "only in this tree\n");
+        g(&wt, &["submodule", "deinit", "-f", ".dot/x"]);
+        let (wts, holder) = (root.join(".claude").join("worktrees"), holder_of(&info).unwrap());
+        assert!(matches!(remove_orphan(&wts, &holder), Orphan::Kept(why) if why.contains("git dir is still in the tree's")));
+        assert!(wt.join("base.txt").is_file(), "nothing was deleted");
+    }
+
     /// A link in a module is no `node_modules` junction to ignore: git sees an untracked entry.
     #[cfg(windows)]
     #[test]

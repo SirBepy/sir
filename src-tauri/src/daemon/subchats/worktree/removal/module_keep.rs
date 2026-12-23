@@ -141,14 +141,17 @@ fn has_leftover_git_dir(tree: &Path, path: &str, modules: &[String]) -> Result<b
     }
     let name = names.out.lines().find_map(|l| {
         let (key, value) = l.split_once(' ')?;
-        (value.trim() == rel).then(|| key.strip_prefix("submodule")?.strip_suffix(".path").map(|n| n.trim_start_matches('.').to_string())).flatten()
+        // Exactly one separator goes: a name may start with a dot (`.claude/x`).
+        (value.trim() == rel).then(|| key.strip_prefix("submodule.")?.strip_suffix(".path").map(str::to_string)).flatten()
     });
     let Some(name) = name else { return Err(format!("its submodule {path} has no entry in .gitmodules")) };
     let git_dir = run(&cwd, &["rev-parse", "--absolute-git-dir"]);
     if !git_dir.ok {
         return Err(format!("the git dir that would hold its submodule {path} could not be found: {}", short(&git_dir.err, 200)));
     }
-    Ok(Path::new(git_dir.out.trim()).join("modules").join(name).exists())
+    // The path too: git names a module after its path unless told otherwise.
+    let modules_dir = Path::new(git_dir.out.trim()).join("modules");
+    Ok(modules_dir.join(&name).exists() || modules_dir.join(&rel).exists())
 }
 
 /// A submodule whose state differs from what its owner (the tree, or the module
