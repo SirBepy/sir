@@ -264,6 +264,33 @@ pub(super) fn handle_repo_groups_set(app: &tauri::AppHandle, params: serde_json:
     });
 }
 
+/// Jarvis's `job_defaults` tool wrote model and effort rules (`daemon::methods::jarvis_defaults`).
+/// The daemon already holds them in its own cache; the app process applies the same patch with
+/// the same function and persists it, then puts the daemon cache back in line like a repo-group
+/// edit does, so an unrelated settings push that landed first cannot revert it.
+pub(super) fn handle_job_defaults_set(app: &tauri::AppHandle, params: serde_json::Value) {
+    use tauri::Manager;
+    let Some(patch) = params
+        .get("patch")
+        .and_then(|v| serde_json::from_value::<crate::settings::job_defaults::Patch>(v.clone()).ok())
+    else {
+        return;
+    };
+    let state = app.state::<crate::state::AppState>();
+    let mut settings_guard = state.settings.lock().unwrap();
+    if !crate::settings::job_defaults::apply_patch(&mut settings_guard, &patch) {
+        return;
+    }
+    let snapshot = settings_guard.clone();
+    drop(settings_guard);
+    crate::settings::persist(app, &snapshot);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<crate::state::AppState>();
+        crate::daemon_link::push_settings_to_daemon(&state, &snapshot).await;
+    });
+}
+
 /// The daemon assigned a character to a session created on the remote
 /// (phone/browser) transport, where there is no app-process Tauri command to
 /// do this in-process (ipc/characters.rs's `ensure_session_character`).

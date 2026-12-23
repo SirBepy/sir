@@ -22,6 +22,7 @@ use super::rejected_sends;
 use super::validated_json::ValidatedJson;
 use super::HookCtx;
 use crate::daemon::methods::jarvis as jarvis_methods;
+use crate::daemon::methods::jarvis_defaults;
 use axum::{extract::State as AxState, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -141,6 +142,43 @@ pub(super) async fn on_respond_worker_prompt(
     }
 }
 
+#[derive(Deserialize)]
+pub(super) struct SetJobDefaultsBody {
+    jarvis_session_id: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+    #[serde(default)]
+    reset: Option<bool>,
+    #[serde(default)]
+    kinds: Option<Vec<String>>,
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    group: Option<String>,
+}
+
+pub(super) async fn on_set_job_defaults(
+    AxState(ctx): AxState<Arc<HookCtx>>,
+    ValidatedJson(body): ValidatedJson<SetJobDefaultsBody>,
+) -> impl IntoResponse {
+    // Reachable only via the MCP `job_defaults` tool.
+    super::mark_mcp_tool_used(&ctx, &body.jarvis_session_id);
+    let req = crate::settings::job_defaults::Request {
+        model: body.model,
+        effort: body.effort,
+        reset: body.reset.unwrap_or(false),
+        kinds: body.kinds,
+        project: body.project,
+        group: body.group,
+    };
+    match jarvis_defaults::set_job_defaults(&ctx.state, &body.jarvis_session_id, req) {
+        Ok(v) => (StatusCode::OK, Json(v)),
+        Err(e) => rejected_sends::reply("/jarvis/set-job-defaults", &body.jarvis_session_id, e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +218,34 @@ mod tests {
         let v = body_json(resp).await;
         assert_eq!(v["ok"], false);
         assert!(v["error"].as_str().unwrap().contains("not the Jarvis session"));
+    }
+
+    /// The route's own gate: a main chat, a sub and an unknown id are each refused by the daemon
+    /// even though the model was never shown the tool, and nothing is written.
+    #[tokio::test]
+    async fn set_job_defaults_rejects_every_non_jarvis_caller() {
+        let c = ctx();
+        for id in ["main-chat", "a-sub", "unknown"] {
+            c.state.registry.upsert_interactive(id, std::path::Path::new("."), "proj-x", "2026-12-23T00:00:00Z");
+        }
+        c.state.registry.set_subchat_of("a-sub", Some("main-chat".to_string()));
+        for id in ["main-chat", "a-sub", "unknown", ""] {
+            let body = SetJobDefaultsBody {
+                jarvis_session_id: id.to_string(),
+                model: Some("opus".into()),
+                effort: Some("high".into()),
+                reset: None,
+                kinds: None,
+                project: None,
+                group: None,
+            };
+            let resp = on_set_job_defaults(AxState(c.clone()), ValidatedJson(body)).await.into_response();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let v = body_json(resp).await;
+            assert_eq!(v["ok"], false, "{id}");
+            assert!(v["error"].as_str().unwrap().contains("not the Jarvis session"), "{id}: {v}");
+        }
+        assert!(c.state.settings.snapshot().routing.groups.is_empty());
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@ pub const TOOL_SPAWN_WORKER: &str = "spawn_worker";
 pub const TOOL_SEND_TO_SESSION: &str = "send_to_session";
 pub const TOOL_FLEET_STATUS: &str = "fleet_status";
 pub const TOOL_RESPOND_WORKER_PROMPT: &str = "respond_worker_prompt";
+pub const TOOL_JOB_DEFAULTS: &str = "job_defaults";
 
 pub fn jarvis_schemas() -> Vec<Value> {
     vec![
@@ -57,6 +58,21 @@ pub fn jarvis_schemas() -> Vec<Value> {
                     "updated_input": {"type": "object"}
                 },
                 "required": ["request_id", "allow"]
+            }
+        }),
+        json!({
+            "name": TOOL_JOB_DEFAULTS,
+            "description": "Set the default model and effort of the 11 job kinds (talk, plan, build, review, release, fix, gate, test, triage, research, errand) the way Joe asked: for every payment group, for one group, or for ONE project's overrides. Only Jarvis may call this. It moves only model and effort: each rule's account, fallback and range stay, a kind with no rule gets one, and the chat kinds are never touched. A rule on an Endpoint account that cannot serve a field is skipped and named. A rule with a range does not bind a sub (the main chat's own pick still stands there), and with no project, a project's own override of the same field still wins there: both are named in the result. Use project to answer \"for this project only\"; leave it out for \"everywhere\". Returns {ok, scope, applied, skipped, ...} or {ok:false, error}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "model": {"type": "string", "description": "haiku, sonnet, opus or fable (or a full model id). Leave out to keep each rule's model."},
+                    "effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "description": "Leave out to keep each rule's effort."},
+                    "reset": {"type": "boolean", "description": "true drops the model and effort of each rule so the kind runs on today's default again. Cannot come with model or effort."},
+                    "kinds": {"type": "array", "items": {"type": "string"}, "description": "A subset of the 11 job kinds. Omit for all 11."},
+                    "project": {"type": "string", "description": "A project's id, name or folder: write only that project's overrides. Omit to write the payment groups' rules."},
+                    "group": {"type": "string", "description": "One payment group (personal, client, ...). Omit for every group. Not with project."}
+                }
             }
         }),
     ]

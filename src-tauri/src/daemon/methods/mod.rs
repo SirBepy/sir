@@ -52,6 +52,9 @@ pub(crate) mod injection_util;
 // enough; `hooks_server` is a sibling of `daemon::methods`, not a descendant.
 pub(crate) mod jarvis;
 mod jarvis_assets;
+// pub(crate): `hooks_server::jarvis`'s `/jarvis/set-job-defaults` route calls it directly, the
+// same non-RPC shape as `jarvis` above (no `TRANSPORT_TABLE` row: see the note there).
+pub(crate) mod jarvis_defaults;
 mod jarvis_fleet;
 mod chat_heads_order;
 mod feed_kind;

@@ -339,6 +339,19 @@
         }
     }
 
+    /// Jarvis's `job_defaults` tool reaches the daemon over a hooks route, never as an RPC method, and
+    /// a phone or paired machine must never be able to rewrite which model and effort every sub runs on.
+    #[test]
+    fn job_defaults_is_not_a_remote_method() {
+        for m in ["job_defaults", "set_job_defaults", "set_job_default", "jarvis_set_job_defaults"] {
+            assert!(!allowed(m, &Transport::Phone), "{m} must not be callable by a phone");
+            assert!(!allowed(m, &Transport::PeerMachine("x".into())), "{m} must not be callable by a peer machine");
+        }
+        for (m, _) in TRANSPORT_TABLE {
+            assert!(!m.contains("job_default"), "{m} looks like the job defaults writer: it must stay off the remote allowlist");
+        }
+    }
+
     /// Send posts as Joe through the broker: his desktop and his own phone may click it, a paired machine
     /// never (it would post for a chat it mirrors), and the row is `P`, not `PM`.
     #[test]

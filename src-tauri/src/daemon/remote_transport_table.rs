@@ -980,6 +980,12 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // home (`sub_start`, `sub_drop`).
     ("start_queued_sub", P),
     ("drop_queued_sub", P),
+    // Deliberately absent: Jarvis's `job_defaults` tool (`methods/jarvis_defaults.rs`). It is no RPC
+    // method at all: Jarvis's own MCP child relays it to the loopback hooks route
+    // `/jarvis/set-job-defaults`, where the daemon checks the session is the Jarvis singleton and
+    // not a sub. A row would let a phone token or a paired machine rewrite which model and effort
+    // every sub runs on (a spend decision) with a session id it names itself, and a rule names this
+    // machine's accounts. `job_defaults_is_not_a_remote_method` names the methods that must never get a row.
     // Deliberately absent (desktop-pipe only): the API broker (`daemon/broker/`). A chat
     // reaches it through the `api_read` / `api_write` MCP tools, which relay to the loopback
     // hooks route `/hooks/api-broker` from the chat's own MCP child, so a phone-driven chat on

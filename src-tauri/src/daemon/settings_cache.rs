@@ -86,6 +86,17 @@ impl SettingsCache {
         Ok((result, groups))
     }
 
+    /// Runs one edit against a copy of the cache and commits it only when it succeeds, so a
+    /// refused edit changes nothing. The caller publishes whatever tells the app process to
+    /// persist the same change (`job_defaults_set`).
+    pub fn edit<R>(&self, edit: impl FnOnce(&mut Settings) -> Result<R, String>) -> Result<R, String> {
+        let mut g = self.inner.lock().unwrap();
+        let mut candidate = g.clone();
+        let result = edit(&mut candidate)?;
+        *g = candidate;
+        Ok(result)
+    }
+
     /// Mirror of `ipc::characters::ensure_session_character` but operating on
     /// the cache directly, so the daemon can assign an avatar to a
     /// remote-started session without a Tauri app process in the loop.
