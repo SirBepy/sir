@@ -32,9 +32,15 @@ Method: scratch copy of the repo under `.for_bepy/r0` (src-tauri, crates, vendor
 | Incremental OFF | 561 s | 251 s | 285 s | 312 s | **about 283 s** | 0 MB | 4924 MB |
 
 - Edit-and-rebuild is **about 2.8x slower** with incremental off (+183 percent), far over the 25 percent line.
-- Disk: off saves about 2.6 GB of 7.5 GB (35 percent) in `debug`; the rest is the copied deps and non-incremental output. (The ON incremental dir is 2.6 GB here vs 6.2 GB in the real biggest sub: that sub has had many more edits and builds.)
+- Disk: off saves about 2.6 GB of 7.5 GB (34 percent) in `debug`; the rest is the copied deps and non-incremental output. (The ON incremental dir is 2.6 GB here vs 6.2 GB in the real biggest sub: that sub has had many more edits and builds.)
 - Base builds are equal (548 vs 561 s), so the machine load was comparable between runs.
 
 ### R2 verdict: NO
 
 Turning incremental off for sub worktrees is **not acceptable**: the rebuild gets slower by far more than 25 percent. R2 keeps only the `e2e/drivers` hardlink change; `write_build_config` stays as is. The disk win from the incremental cache comes from R6 instead (delete `target/debug/incremental` once a sub is idle or finished, so live subs keep fast rebuilds).
+
+Caveats (reviewer findings, not measured here):
+- R6 only avoids the slowdown if cleared trees are rarely rebuilt: the first rebuild after the delete has no cache, so expect roughly the OFF cost (about 250-310 s) once, then fast again. That post-delete rebuild was not timed; measure it when building R6.
+- Single run per configuration, three edits each, ON run before OFF; the OFF edits trend upward (251, 285, 312). The fastest OFF edit is still 2.5x the slowest ON edit, so the verdict holds.
+- The 85 percent incremental share is from the real sub (6.2/7.4 GB). This benchmark reproduces a smaller share (2651 of 7507 MB, about 70 percent of the own build once the copied 3.7 GB of deps is excluded), because the scratch tree had only a few edits.
+- The 9.5 GB worst case is the earlier estimate from the approved plan; its derivation (4-tree cap, 3.4 GB shared base, per-tree size after R6) is not redone in R0.
