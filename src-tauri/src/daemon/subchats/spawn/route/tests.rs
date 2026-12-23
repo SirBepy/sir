@@ -234,6 +234,11 @@ fn a_rule_never_replaces_a_model_or_effort_the_google_account_has_with_one_it_la
     // opus is no Google model, and fake-hydrogen offers no "high": the pick stands.
     let p = plan_on(&st, "pg-bind", "sub-1", &with_provider(Some("google")), Some("fake-hydrogen"), Some("deep"), &accounts).unwrap();
     assert_eq!((p.model.as_str(), p.effort.as_str()), ("fake-hydrogen", "deep"));
+    // A Google account with no model list serves any id, yet a rule's Claude tier still does not replace the pick.
+    let mut open = google();
+    open.harness.as_mut().unwrap().models.clear();
+    let p = plan_on(&st, "pg-bind-open", "sub-1", &with_provider(Some("google")), Some("fake-neon"), Some("low"), &[subscription(), open]).unwrap();
+    assert_eq!(p.model.as_str(), "fake-neon");
     // fake-neon offers high, so an effort rule binds there.
     let st = state_with(&[("research", rule(None, None, Some("high")))]);
     let p = plan_on(&st, "pg-bind2", "sub-1", &with_provider(Some("google")), Some("fake-neon"), Some("low"), &accounts).unwrap();

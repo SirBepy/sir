@@ -318,10 +318,13 @@ pub fn resolve_with(
     let rule_pick = rule_model();
     // A rule's model only beats the pick on an account that serves it: `is_valid_model_for` is
     // a syntax check for Endpoint and Google accounts, and a Claude tier would otherwise
-    // replace a model that account really has.
+    // replace a model that account really has. An empty list serves any id, which counts only
+    // when a rule chose the account (a Claude tier is then Joe's own choice for it); on an account
+    // the caller or the chat brought, the model must be listed.
+    let rule_account = matches!(account_src, Source::ProjectOverride | Source::GroupRule);
     let serves = |m: &str| match effective {
-        Some(a) if a.is_endpoint() => a.endpoint.as_ref().is_none_or(|e| e.models.is_empty() || e.models.iter().any(|x| x == m)),
-        Some(a) if a.is_harness() => a.harness.as_ref().is_none_or(|h| h.models.is_empty() || h.models.iter().any(|x| x.id == m)),
+        Some(a) if a.is_endpoint() => a.endpoint.as_ref().is_some_and(|e| e.models.iter().any(|x| x == m) || (e.models.is_empty() && rule_account)),
+        Some(a) if a.is_harness() => a.harness.as_ref().is_some_and(|h| h.models.iter().any(|x| x.id == m) || (h.models.is_empty() && rule_account)),
         _ => true,
     };
     let model_bound = binds && rule_pick.is_some_and(|(_, m)| serves(m));
