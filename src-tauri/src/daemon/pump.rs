@@ -354,8 +354,10 @@ pub(crate) async fn run_stdout_pump(
                                         let (state, account_id, session_id) =
                                             (state_for_pump.clone(), pump_session.account_id.clone(), pump_session.session_id.clone());
                                         let line = line.into_owned();
+                                        // Stamped here, in line order, because the tasks below run in any order.
+                                        let seq = crate::daemon::lifecycle::harness_cards::next_seq();
                                         tokio::spawn(async move {
-                                            crate::daemon::lifecycle::harness_cards::on_result_line(&state, &account_id, &session_id, &line, good).await;
+                                            crate::daemon::lifecycle::harness_cards::on_result_line(&state, &account_id, &session_id, &line, good, seq).await;
                                         });
                                     }
                                 }

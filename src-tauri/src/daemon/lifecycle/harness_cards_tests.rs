@@ -73,6 +73,12 @@ async fn cards(st: &Arc<DaemonState>, kind: &str) -> Vec<Value> {
     st.list_prompts().await.into_iter().filter(|p| p["payload"]["card_kind"] == kind).collect()
 }
 
+/// A line read in order: stamped when it is read, as the pump stamps it. The stale-order test
+/// calls `super::on_result_line` with its own stamps.
+async fn on_result_line(st: &Arc<DaemonState>, account: &str, session: &str, line: &str, good: bool) {
+    super::on_result_line(st, account, session, line, good, next_seq()).await;
+}
+
 fn expired_line() -> String {
     json!({"type": "result", "is_error": true, "result": AUTH_REQUIRED_TEXT}).to_string()
 }
@@ -237,6 +243,32 @@ async fn a_flag_set_before_a_restart_is_cleared_by_the_next_good_turn() {
     assert!(!stored("g3a-restart").login_expired);
     assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty());
     assert!(!interested("g3a-restart", &ok_line()), "forgotten once cleared");
+}
+
+/// The pump spawns one task per line and tasks run in any order: a good turn that ended before a
+/// failure, read after it, must not take down the outage the failure reported.
+#[tokio::test]
+async fn a_good_turn_stamped_before_a_failure_does_not_clear_it_even_when_read_after() {
+    let cwd = PathBuf::from("C:/proj/stale-g3a");
+    let f = fx(&cwd, None, &["st-1"]);
+    save(&account("g3a-stale", false));
+    let (good_seq, fail_seq) = (next_seq(), next_seq());
+
+    super::on_result_line(&f.st, "g3a-stale", "st-1", &expired_line(), true, fail_seq).await;
+    super::on_result_line(&f.st, "g3a-stale", "st-1", &ok_line(), true, good_seq).await;
+    assert_eq!(cards(&f.st, LOGIN_EXPIRED_KIND).await.len(), 1, "the older good turn changed nothing");
+    assert!(stored("g3a-stale").login_expired);
+
+    super::on_result_line(&f.st, "g3a-stale", "st-1", &ok_line(), true, next_seq()).await;
+    assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty(), "a later good turn does clear it");
+}
+
+/// A notice whose acknowledgement could not be saved is still raised, once per run of the daemon.
+#[test]
+fn an_unsaved_acknowledgement_is_still_warned_once_per_run() {
+    assert!(first_unrecorded_this_run("g3a-unsaved", "c:/clients/x"));
+    assert!(!first_unrecorded_this_run("g3a-unsaved", "c:/clients/x"));
+    assert!(first_unrecorded_this_run("g3a-unsaved", "c:/clients/y"), "another project is warned separately");
 }
 
 #[test]
