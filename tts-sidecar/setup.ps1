@@ -1,18 +1,36 @@
-# One-time setup for the Pocket voices of spoken asks (docs/architecture/speech.md).
-# Makes tts-sidecar/.venv with the CPU build of torch and pocket-tts, and records this folder so an
-# installed app finds it. Downloads a few hundred MB once; the voice model itself is fetched on the
-# first render. Safe to run again.
+# One-time setup for ONE engine of spoken asks (docs/architecture/speech.md): the engine of the
+# voice Joe chose, so nothing is installed for voices he did not pick.
+#   -Engine pocket (default): CPU torch + pocket-tts, a few hundred MB; the voice model is fetched on the first render.
+#   -Engine kokoro: onnxruntime + kokoro-onnx and two model files (about 120 MB), no torch.
+# Makes tts-sidecar/.venv, marks the engine ready, and records this folder so an installed app
+# finds it. Safe to run again.
+param([ValidateSet('pocket', 'kokoro')][string]$Engine = 'pocket')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $venv = Join-Path $here '.venv'
 if (-not (Test-Path $venv)) { python -m venv $venv }
 $py = Join-Path $venv 'Scripts/python.exe'
 & $py -m pip install --upgrade pip
-& $py -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-& $py -m pip install -r (Join-Path $here 'requirements.txt')
+
+if ($Engine -eq 'pocket') {
+    & $py -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+    & $py -m pip install -r (Join-Path $here 'requirements.txt')
+} else {
+    & $py -m pip install -r (Join-Path $here 'requirements-kokoro.txt')
+    $models = Join-Path $here 'models'
+    New-Item -ItemType Directory -Force $models | Out-Null
+    $base = 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0'
+    foreach ($f in 'kokoro-v1.0.int8.onnx', 'voices-v1.0.bin') {
+        $dest = Join-Path $models $f
+        if (-not (Test-Path $dest)) { Invoke-WebRequest -Uri "$base/$f" -OutFile $dest }
+    }
+}
+
+# The page reads this marker, so a half-finished setup never shows as ready.
+[System.IO.File]::WriteAllText((Join-Path $venv "ready-$Engine.txt"), 'ok')
 
 # The installed app looks here when the folder is not next to it.
 $data = Join-Path $env:APPDATA 'claude-conductor/voice'
 New-Item -ItemType Directory -Force $data | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $data 'tts-sidecar-path.txt'), $here)
-Write-Host "Pocket voices are set up. Pick one in Settings, Spoken asks."
+Write-Host "The $Engine voices are set up. Pick one in Settings, Spoken asks."

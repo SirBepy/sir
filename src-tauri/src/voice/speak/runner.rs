@@ -2,7 +2,7 @@
 //! to say, renders and plays it, and tells the page when it cannot (no voice chosen, engine not set
 //! up, a render that failed). It never falls back to another voice or stays silent without a word.
 
-use super::catalog::{resolve, Engine};
+use super::catalog::resolve;
 use super::plan::{decide, Action, Gates, Heard, Notice, QueueItem};
 use super::{engine, quiet_until_ms};
 use crate::state::AppState;
@@ -102,11 +102,7 @@ async fn speak(app: &AppHandle, told: &mut HashSet<&'static str>, voice: &str, t
         notify(app, told, "not_ready", "That voice is not in the list any more");
         return;
     };
-    let ready = match resolved.engine {
-        Engine::Pocket => engine::pocket_ready(&app_data),
-        Engine::Piper => engine::piper_ready(),
-    };
-    if !ready {
+    if !engine::ready(&app_data, resolved.engine) {
         notify(app, told, "not_ready", &resolved.name);
         return;
     }

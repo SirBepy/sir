@@ -1,0 +1,6 @@
+# Kokoro voices (Apache 2.0 weights) run through onnxruntime on the CPU: no torch, no GPU runtime.
+# Pinned to what rendered the hosted sample clips on 2026-12-23. Needs the two model files that
+# setup.ps1 -Engine kokoro downloads into tts-sidecar/models/.
+kokoro-onnx==0.6.1
+onnxruntime==1.32.0
+scipy

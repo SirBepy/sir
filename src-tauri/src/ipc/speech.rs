@@ -2,20 +2,38 @@
 //! plays on this PC's speakers, so no phone transport row exists for these.
 
 use crate::state::AppState;
-use crate::voice::speak::catalog::{options, resolve, VoiceOption};
+use crate::voice::speak::catalog::{marks, resolve, Engine, VoiceMark};
 use crate::voice::speak::{engine, quiet_for, quiet_until_ms, resume, QUIET_MINUTES};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-/// What the picker draws.
+/// One engine's one-time local setup, shown only for the voice Joe chose.
+#[derive(Serialize, Clone, Debug, PartialEq, ts_rs::TS)]
+#[ts(export_to = "../../src/types/ipc.generated.ts")]
+pub struct EngineSetup {
+    /// `pocket`, `kokoro` or `piper`: the word before the colon in a voice id.
+    pub engine: String,
+    pub ready: bool,
+    /// What to run to set it up; empty for Piper, which the sound-alert Voice mode manages.
+    pub command: String,
+    /// How much it downloads, in plain words.
+    pub size: String,
+}
+
+/// What the picker adds to the hosted voice list: this PC's engines and Joe's own marks. The list
+/// itself (names, pros, cons, clips) is fetched by the page, never by the app.
 #[derive(Serialize, Clone, Debug, ts_rs::TS)]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
 pub struct SpeechVoices {
-    pub options: Vec<VoiceOption>,
-    /// The `tts-sidecar/` folder was found, so the Pocket voices only lack their one-time setup.
+    pub engines: Vec<EngineSetup>,
+    pub marks: Vec<VoiceMark>,
+    /// The `tts-sidecar/` folder was found, so a voice only lacks its engine's one-time setup.
     pub sidecar_found: bool,
-    /// What to run to set Pocket up, shown with a Copy button when Pocket is not ready.
-    pub setup_command: String,
+}
+
+fn setup_command(dir: Option<&std::path::Path>, engine: Engine) -> String {
+    let script = dir.map_or("tts-sidecar/setup.ps1".to_string(), |d| format!("\"{}\"", d.join("setup.ps1").display()));
+    format!("powershell -ExecutionPolicy Bypass -File {script} -Engine {}", engine.prefix())
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, ts_rs::TS)]
@@ -34,14 +52,20 @@ fn status() -> SpeechStatus {
 pub async fn speech_voices() -> Result<SpeechVoices, String> {
     let app_data = crate::settings::paths::data_dir().map_err(|e| e.to_string())?;
     let dir = engine::sidecar_dir(&app_data);
-    let setup_command = match &dir {
-        Some(d) => format!("powershell -ExecutionPolicy Bypass -File \"{}\"", d.join("setup.ps1").display()),
-        None => "powershell -ExecutionPolicy Bypass -File tts-sidecar/setup.ps1".to_string(),
+    let row = |e: Engine, size: &str| EngineSetup {
+        engine: e.prefix().to_string(),
+        ready: engine::ready(&app_data, e),
+        command: if e == Engine::Piper { String::new() } else { setup_command(dir.as_deref(), e) },
+        size: size.to_string(),
     };
     Ok(SpeechVoices {
-        options: options(engine::pocket_ready(&app_data), engine::piper_ready()),
+        engines: vec![
+            row(Engine::Pocket, "a few hundred MB"),
+            row(Engine::Kokoro, "about 120 MB"),
+            row(Engine::Piper, "nothing to download"),
+        ],
+        marks: marks(),
         sidecar_found: dir.is_some(),
-        setup_command,
     })
 }
 

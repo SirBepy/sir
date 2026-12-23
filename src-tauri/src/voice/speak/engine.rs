@@ -72,10 +72,24 @@ fn venv_python(dir: &Path) -> PathBuf {
     dir.join(".venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" })
 }
 
-/// Pocket can run: the helper folder and its venv are there. A file check only, so the Settings
-/// page can ask as often as it likes without starting Python.
+/// One engine of the helper can run: the folder, its venv and the marker `setup.ps1 -Engine <name>`
+/// writes last are there. Files only, so the Settings page can ask as often as it likes without
+/// starting Python. Kokoro also needs its two model files.
+fn sidecar_engine_ready(app_data: &Path, engine: Engine) -> bool {
+    let Some(dir) = sidecar_dir(app_data) else { return false };
+    if !venv_python(&dir).exists() || !dir.join(".venv").join(format!("ready-{}.txt", engine.prefix())).exists() {
+        return false;
+    }
+    engine != Engine::Kokoro
+        || ["kokoro-v1.0.int8.onnx", "voices-v1.0.bin"].iter().all(|f| dir.join("models").join(f).exists())
+}
+
 pub fn pocket_ready(app_data: &Path) -> bool {
-    sidecar_dir(app_data).is_some_and(|d| venv_python(&d).exists())
+    sidecar_engine_ready(app_data, Engine::Pocket)
+}
+
+pub fn kokoro_ready(app_data: &Path) -> bool {
+    sidecar_engine_ready(app_data, Engine::Kokoro)
 }
 
 pub fn piper_ready() -> bool {
@@ -83,16 +97,26 @@ pub fn piper_ready() -> bool {
     s.installed && s.voices.iter().any(|v| v.installed)
 }
 
-async fn render_pocket(app_data: &Path, key: &str, text: &str) -> Result<PathBuf> {
+/// Whether the engine behind a voice can render now.
+pub fn ready(app_data: &Path, engine: Engine) -> bool {
+    match engine {
+        Engine::Pocket => pocket_ready(app_data),
+        Engine::Kokoro => kokoro_ready(app_data),
+        Engine::Piper => piper_ready(),
+    }
+}
+
+async fn render_sidecar(app_data: &Path, engine: Engine, key: &str, text: &str) -> Result<PathBuf> {
+    let label = engine.prefix();
     let dir = sidecar_dir(app_data).context("tts-sidecar folder not found")?;
     let python = venv_python(&dir);
-    if !python.exists() {
-        bail!("Pocket is not set up: run tts-sidecar/setup.ps1");
+    if !sidecar_engine_ready(app_data, engine) {
+        bail!("{label} is not set up: run tts-sidecar/setup.ps1 -Engine {label}");
     }
     let out = std::env::temp_dir().join(format!("cc-speak-{}.wav", rand::random::<u64>()));
     let mut cmd = low_priority_command(&python);
     cmd.arg(dir.join("render.py"))
-        .args(["--voice", key, "--out"])
+        .args(["--engine", label, "--voice", key, "--out"])
         .arg(&out)
         .current_dir(&dir)
         .env("OMP_NUM_THREADS", "1")
@@ -105,7 +129,7 @@ async fn render_pocket(app_data: &Path, key: &str, text: &str) -> Result<PathBuf
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
     let started_under = generation();
-    let mut child = cmd.spawn().context("start the Pocket helper")?;
+    let mut child = cmd.spawn().with_context(|| format!("start the {label} helper"))?;
     {
         use tokio::io::AsyncWriteExt;
         let mut stdin = child.stdin.take().context("helper stdin")?;
@@ -137,7 +161,7 @@ async fn render_pocket(app_data: &Path, key: &str, text: &str) -> Result<PathBuf
                 if tokio::time::Instant::now() >= deadline {
                     let _ = child.kill().await;
                     let _ = std::fs::remove_file(&out);
-                    bail!("Pocket took longer than {} s", RENDER_LIMIT.as_secs());
+                    bail!("{label} took longer than {} s", RENDER_LIMIT.as_secs());
                 }
             }
         }
@@ -146,7 +170,7 @@ async fn render_pocket(app_data: &Path, key: &str, text: &str) -> Result<PathBuf
         let _ = std::fs::remove_file(&out);
         let text = stderr_text.await.unwrap_or_default();
         let tail: String = text.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
-        bail!("Pocket helper exited {status}: {tail}");
+        bail!("{label} helper exited {status}: {tail}");
     }
     Ok(out)
 }
@@ -196,7 +220,7 @@ pub async fn render(app_data: &Path, id: &str, text: &str) -> Result<PathBuf> {
     let ResolvedVoice { engine, key, .. } = resolve(id).with_context(|| format!("unknown voice {id}"))?;
     let _one_at_a_time = RENDER_LOCK.lock().await;
     match engine {
-        Engine::Pocket => render_pocket(app_data, &key, text).await,
+        Engine::Pocket | Engine::Kokoro => render_sidecar(app_data, engine, &key, text).await,
         Engine::Piper => {
             let status = crate::notifications::piper::status();
             let installed = status.voices.iter().find(|v| v.installed).context("no Piper voice is installed")?;
@@ -272,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn pocket_is_ready_only_with_its_venv() {
+    fn an_engine_is_ready_only_with_its_venv_and_its_own_marker() {
         let app = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         std::fs::write(repo.path().join("render.py"), "").unwrap();
@@ -282,7 +306,32 @@ mod tests {
         let py = venv_python(repo.path());
         std::fs::create_dir_all(py.parent().unwrap()).unwrap();
         std::fs::write(&py, "").unwrap();
+        assert!(!pocket_ready(app.path()), "a venv without the marker is a half-finished setup");
+        let venv = repo.path().join(".venv");
+        std::fs::write(venv.join("ready-pocket.txt"), "ok").unwrap();
         assert!(pocket_ready(app.path()));
+        assert!(!kokoro_ready(app.path()), "setting one engine up never marks the other");
+    }
+
+    #[test]
+    fn kokoro_also_needs_its_two_model_files() {
+        let app = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::write(repo.path().join("render.py"), "").unwrap();
+        std::fs::create_dir_all(app.path().join("voice")).unwrap();
+        std::fs::write(app.path().join("voice").join("tts-sidecar-path.txt"), repo.path().display().to_string()).unwrap();
+        let py = venv_python(repo.path());
+        std::fs::create_dir_all(py.parent().unwrap()).unwrap();
+        std::fs::write(&py, "").unwrap();
+        std::fs::write(repo.path().join(".venv").join("ready-kokoro.txt"), "ok").unwrap();
+        assert!(!kokoro_ready(app.path()));
+        let models = repo.path().join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("kokoro-v1.0.int8.onnx"), "").unwrap();
+        assert!(!kokoro_ready(app.path()));
+        std::fs::write(models.join("voices-v1.0.bin"), "").unwrap();
+        assert!(kokoro_ready(app.path()));
+        assert!(!pocket_ready(app.path()));
     }
 
     #[test]

@@ -104,7 +104,8 @@ fn emit_ipc_types() {
     out.push_str(&decl::<AttentionConfig>());
     // spoken asks (Settings.speech, ipc/speech.rs)
     out.push_str(&decl::<SpeechConfig>());
-    out.push_str(&decl::<claude_conductor_lib::voice::speak::catalog::VoiceOption>());
+    out.push_str(&decl::<claude_conductor_lib::voice::speak::catalog::VoiceMark>());
+    out.push_str(&decl::<claude_conductor_lib::ipc::EngineSetup>());
     out.push_str(&decl::<claude_conductor_lib::ipc::SpeechVoices>());
     out.push_str(&decl::<claude_conductor_lib::ipc::SpeechStatus>());
     out.push_str(&decl::<claude_conductor_lib::daemon::attention::AttentionKind>());
