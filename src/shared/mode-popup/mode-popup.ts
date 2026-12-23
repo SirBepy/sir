@@ -35,9 +35,14 @@ interface Model {
   open: Set<string>;
   busy: boolean;
   error: string;
+  /** A preview is in flight: Apply waits so Joe never switches before he can read what it pauses. */
+  loading: boolean;
+  previewFailed: boolean;
 }
 
 let openPopup: (() => void) | null = null;
+/** The mode read is in flight, so a second shortcut press is not a second popup. */
+let opening = false;
 
 /** Opens the popup; a second call while it is open closes it (the shortcut toggles). */
 export function toggleModePopup(): void {
@@ -50,10 +55,32 @@ export function toggleModePopup(): void {
 
 export async function openModePopup(): Promise<void> {
   if (openPopup) return;
-  const stored = await invoke<StoredMode>("get_mode").catch(() => null);
+  if (opening) return;
+  opening = true;
+  let stored: StoredMode | null = null;
+  let readFailed = false;
+  try {
+    stored = await invoke<StoredMode>("get_mode");
+  } catch {
+    readFailed = true;
+  } finally {
+    opening = false;
+  }
   if (openPopup) return;
-  const current = pickedOf(stored);
-  const m: Model = { current, picked: current, preview: null, detailsOpen: false, open: new Set(), busy: false, error: "" };
+  // An unreadable mode is "unknown", never Normal: a popup that guessed Normal would disable Apply on Normal
+  // while Sleep or Gaming is really on.
+  const current = readFailed ? null : pickedOf(stored);
+  const m: Model = {
+    current,
+    picked: current,
+    preview: null,
+    detailsOpen: false,
+    open: new Set(),
+    busy: false,
+    error: readFailed ? "Could not read the current mode" : "",
+    loading: false,
+    previewFailed: false,
+  };
 
   const overlay = document.createElement("div");
   overlay.className = "mode-popup-overlay";
@@ -94,15 +121,19 @@ export async function openModePopup(): Promise<void> {
     m.error = "";
     const mine = ++asked;
     m.preview = null;
+    m.loading = true;
+    m.previewFailed = false;
     draw();
     const p = await invoke<ModePreview>("mode_preview", { mode: id }).catch(() => null);
     if (mine !== asked || !openPopup) return;
     m.preview = p;
+    m.loading = false;
+    m.previewFailed = p === null;
     draw();
   }
 
   async function apply(): Promise<void> {
-    if (!m.picked || m.picked === m.current || m.busy) return;
+    if (!m.picked || m.picked === m.current || m.busy || m.loading) return;
     m.busy = true;
     m.error = "";
     draw();
@@ -166,7 +197,7 @@ function view(m: Model, a: Actions): TemplateResult {
     ${m.error ? html`<p class="mode-error" role="alert">${m.error}</p>` : nothing}
     <div class="mode-actions">
       <button type="button" class="btn-secondary mode-cancel" @click=${() => a.close()}>Cancel</button>
-      <button type="button" class="btn-primary mode-apply" ?disabled=${!changed || m.busy} @click=${() => void a.apply()}>Apply</button>
+      <button type="button" class="btn-primary mode-apply" ?disabled=${!changed || m.busy || m.loading} @click=${() => void a.apply()}>Apply</button>
     </div>
   `;
 }
@@ -178,7 +209,15 @@ function view(m: Model, a: Actions): TemplateResult {
 function warning(m: Model, a: Actions): TemplateResult {
   const p = m.preview;
   if (!p || !p.headline) {
-    const text = !p && m.picked && m.picked !== "normal" ? "Looking at your chats" : m.picked === null ? "Away is set in Settings" : "Nothing changes: chats run as usual";
+    const text = m.previewFailed
+      ? "Could not read what this pauses"
+      : !p && m.picked && m.picked !== "normal"
+        ? "Looking at your chats"
+        : m.picked === null
+          ? m.error
+            ? "Pick the mode to switch to"
+            : "Away is set in Settings"
+          : "Nothing changes: chats run as usual";
     return html`<div class="mode-warn mode-warn-quiet"><div class="mode-line"><span>${text}</span></div></div>`;
   }
   // The badges are the projects whose chats pause; the ones that keep going are in Details.

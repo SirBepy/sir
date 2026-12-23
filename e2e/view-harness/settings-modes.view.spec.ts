@@ -49,4 +49,22 @@ test.describe("view-harness / Settings > Modes", () => {
       { time: "09:00", rule: { type: "daily" } },
     ]);
   });
+
+  test("a failed second item removes the first, so no Sleep is left without its Normal", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      const core = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a?: unknown) => Promise<unknown> } } }).__TAURI__.core;
+      const orig = core.invoke;
+      let creates = 0;
+      core.invoke = (c, a) => {
+        if (c === "schedule_create") return ++creates === 1 ? orig(c, a) : Promise.reject(new Error("disk full"));
+        return orig(c, a);
+      };
+    });
+    await page.locator("#sleepSchedule").click();
+    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "schedule_delete").length).toBe(1);
+    const del = (await invokeCalls(page)).find((c) => c.cmd === "schedule_delete")!;
+    expect(del.args).toEqual({ id: "s1" });
+    await expect(page.locator("#sleepSchedule")).toBeEnabled();
+  });
 });

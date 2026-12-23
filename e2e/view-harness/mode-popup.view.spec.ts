@@ -146,6 +146,38 @@ test.describe("view-harness / the mode popup", () => {
     await expect(page.locator(".mode-card.is-picked")).toHaveCount(0);
     await expect(page.locator(".mode-warn-quiet")).toContainText("Away is set in Settings");
   });
+
+  /** Makes one command reject on the page, as a daemon that could not answer it would. */
+  async function failing(page: Page, cmd: string): Promise<void> {
+    await page.evaluate((name) => {
+      const core = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a?: unknown) => Promise<unknown> } } }).__TAURI__.core;
+      const orig = core.invoke;
+      core.invoke = (c, a) => (c === name ? Promise.reject(new Error("daemon unavailable")) : orig(c, a));
+    }, cmd);
+  }
+
+  test("a preview that cannot be read says so and still lets Joe switch", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mountView(page, { view: "dashboard", invoke: { get_mode: { mode: null, flags: [] }, set_mode: { mode: "sleep", flags: [] } } });
+    await failing(page, "mode_preview");
+    await runPaletteCommand(page, "Mode");
+    await page.locator(".mode-popup").waitFor();
+    await card(page, "sleep").click();
+    await expect(page.locator(".mode-warn-quiet")).toContainText("Could not read what this pauses");
+    await expect(page.locator(".mode-apply")).toBeEnabled();
+  });
+
+  test("a mode that cannot be read is unknown, not Normal: Normal can be applied", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mountView(page, { view: "dashboard", invoke: { set_mode: { mode: "normal", flags: [] } } });
+    await failing(page, "get_mode");
+    await runPaletteCommand(page, "Mode");
+    await page.locator(".mode-popup").waitFor();
+    await expect(page.locator(".mode-error")).toHaveText("Could not read the current mode");
+    await expect(page.locator(".mode-card.is-picked")).toHaveCount(0);
+    await card(page, "normal").click();
+    await expect(page.locator(".mode-apply")).toBeEnabled();
+  });
 });
 
 test.describe("view-harness / the mode popup in a 390 px window with touch", () => {

@@ -118,9 +118,23 @@ export async function renderModesSettingsView(root: HTMLElement): Promise<() => 
       invoke<ScheduledItem>("schedule_create", { kind, prompt: "", fireAt, recurrence: daily(time) });
     const fromTime = (root.querySelector("#sleepFrom") as HTMLInputElement).value;
     const untilTime = (root.querySelector("#sleepUntil") as HTMLInputElement).value;
-    void Promise.all([add({ type: "set_mode", mode: "sleep" }, from, fromTime), add({ type: "set_mode", mode: "normal" }, until, untilTime)])
-      .then(() => showToast(`Sleep scheduled every day from ${fromTime} until ${untilTime}`))
-      .catch((err) => showToast(`Could not schedule Sleep: ${err}`));
+    // One after the other, with the button off while it runs: a Sleep with no Normal after it would sleep
+    // every day and never end, and a second click would add a second pair.
+    const button = root.querySelector<HTMLButtonElement>("#sleepSchedule")!;
+    button.disabled = true;
+    void (async () => {
+      let sleepId: string | null = null;
+      try {
+        sleepId = (await add({ type: "set_mode", mode: "sleep" }, from, fromTime)).id;
+        await add({ type: "set_mode", mode: "normal" }, until, untilTime);
+        showToast(`Sleep scheduled every day from ${fromTime} until ${untilTime}`);
+      } catch (err) {
+        if (sleepId) await invoke("schedule_delete", { id: sleepId }).catch((e) => console.error("[settings-modes] removing the half-made Sleep item failed", e));
+        showToast(`Could not schedule Sleep: ${err}`);
+      } finally {
+        button.disabled = false;
+      }
+    })();
   });
   return () => { /* nothing to tear down */ };
 }
