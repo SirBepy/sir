@@ -5,9 +5,10 @@
 //!   `node_modules` links, the shared build base) is counted once, and a link into a folder
 //!   outside the measured one is told apart from a file the folder alone holds.
 //! - [`sweep_over_cap`] removes the oldest idle trees of a project that has more live trees than
-//!   its cap (`ProjectConfig.sub_tree_cap`, 4 when unset, 0 for none). It only ever takes the
-//!   same trees the age sweep may (`remove_idle_tree`): merged, clean, finished, used by no
-//!   chat. A tree that holds work or is running keeps counting against the cap and stays.
+//!   its cap (`ProjectConfig.sub_tree_cap`, 4 when unset, 0 for none; a repo no project owns has
+//!   none). It only ever takes the same trees the age sweep may (`remove_idle_tree`): merged,
+//!   clean, finished for at least an hour, used by no chat, and never while the daemon's tree
+//!   removal is switched off (`sub_tree_idle_hours` 0). A tree that holds work or is running keeps counting against the cap and stays.
 //! - [`clean_up_now`] is the button: the age sweep, the cap sweep and the build-folder sweep for
 //!   one repo, reporting the bytes they freed.
 
@@ -130,9 +131,15 @@ fn worktrees_dir(repo: &str) -> PathBuf {
     Path::new(repo).join(WORKTREES_DIR)
 }
 
-/// How many trees `repo` keeps: `None` when its project turned the cap off.
+/// How long a sub must have been finished before the cap may take its tree: a sub Joe just
+/// saw finish is likely to get a reply, and a continue would rebuild the tree at once.
+const CAP_GRACE: Duration = Duration::from_secs(3600);
+
+/// How many trees `repo` keeps: `None` when its project turned the cap off, and when no
+/// project owns the repo (a cap is a project setting, so a repo with no project has none).
 pub(super) fn tree_cap(state: &DaemonState, repo: &str) -> Option<usize> {
     let projects = state.settings.snapshot().effective_projects();
+    crate::settings::identity::resolve_project_id(&projects, Path::new(repo))?;
     match crate::settings::identity::resolve_sub_tree_cap(&projects, Path::new(repo)) {
         Some(0) => None,
         Some(n) => Some(n as usize),
@@ -150,6 +157,10 @@ pub(super) fn sweep_over_cap(state: &DaemonState, data_root: &Path, now: chrono:
         id: String,
         info: WorktreeInfo,
         open: bool,
+    }
+    // Tree removal turned off for the whole daemon stays off, the cap included.
+    if tree_idle_age(state).is_none() {
+        return 0;
     }
     let mut by_repo: HashMap<String, Vec<Live>> = HashMap::new();
     let mut seen_trees = std::collections::HashSet::new();
@@ -186,7 +197,7 @@ pub(super) fn sweep_over_cap(state: &DaemonState, data_root: &Path, now: chrono:
             if live <= cap {
                 break;
             }
-            if remove_idle_tree(state, data_root, &t.id, &t.info, now, Duration::ZERO) {
+            if remove_idle_tree(state, data_root, &t.id, &t.info, now, CAP_GRACE) {
                 live -= 1;
                 removed += 1;
             }

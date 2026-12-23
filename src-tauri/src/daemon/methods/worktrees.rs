@@ -100,6 +100,7 @@ pub fn register_worktrees(router: &mut Router, state: Arc<DaemonState>) {
                 }
                 let p: P = serde_json::from_value(params.unwrap_or(serde_json::Value::Null))
                     .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                reject_unknown(&state, &p.cwd)?;
                 // The repo the project's trees hang off, whichever of its folders the caller named.
                 let repo = crate::settings::identity::project_root(std::path::Path::new(&p.cwd)).to_string_lossy().into_owned();
                 reject_unknown(&state, &repo)?;

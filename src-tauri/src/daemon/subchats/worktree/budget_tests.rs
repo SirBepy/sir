@@ -111,6 +111,51 @@ fn the_cap_is_the_projects_own_number_and_zero_turns_it_off() {
     assert!(kept.iter().all(|(_, info)| Path::new(&info.path).is_dir()));
 }
 
+/// A sub that finished minutes ago may still get a reply, so the cap leaves it, and the next
+/// oldest goes instead.
+#[test]
+fn the_cap_leaves_a_sub_that_finished_minutes_ago() {
+    let data = TempDataDir::new();
+    let (_d, root) = test_repo::init();
+    let st = state_with_cap(&root, Some(1));
+    let now = Utc::now();
+    let (_, old) = merged_sub(&st, data.path(), &root, "g-old", now, hours(5));
+    let (_, fresh) = merged_sub(&st, data.path(), &root, "g-fresh", now, chrono::Duration::minutes(10));
+    assert_eq!(sweep_over_cap(&st, data.path(), now, None), 1);
+    assert!(gone(&old) && Path::new(&fresh.path).is_dir());
+
+    let (_, fresh2) = merged_sub(&st, data.path(), &root, "g-fresh2", now, chrono::Duration::minutes(5));
+    assert_eq!(sweep_over_cap(&st, data.path(), now, None), 0, "two live trees over a cap of one, both too new to take");
+    assert!(Path::new(&fresh.path).is_dir() && Path::new(&fresh2.path).is_dir());
+}
+
+/// Joe's switch for tree removal (`sub_tree_idle_hours` 0) stops every removal, the cap's too.
+#[test]
+fn the_cap_removes_nothing_while_tree_removal_is_switched_off() {
+    let data = TempDataDir::new();
+    let (_d, root) = test_repo::init();
+    let project = serde_json::json!({"id": "p1", "path": root, "name": "p", "created_at": "2026-11-05T00:00:00Z", "sub_tree_cap": 1});
+    let settings = Settings { projects: vec![serde_json::from_value(project).unwrap()], sub_tree_idle_hours: Some(0), ..Settings::default() };
+    let st = DaemonState::new(new_session_map(), SettingsCache::new(settings));
+    let now = Utc::now();
+    let subs: Vec<_> = [30, 20, 10].iter().map(|age| merged_sub(&st, data.path(), &root, &format!("off-sw-{age}"), now, hours(*age))).collect();
+    assert_eq!(sweep_over_cap(&st, data.path(), now, None), 0);
+    assert!(subs.iter().all(|(_, info)| Path::new(&info.path).is_dir()));
+}
+
+/// The cap is a project setting: a repo no project owns has none, not the default of four.
+#[test]
+fn a_repo_no_project_owns_has_no_cap() {
+    let data = TempDataDir::new();
+    let (_d, root) = test_repo::init();
+    let st = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+    let now = Utc::now();
+    let subs: Vec<_> = [60, 50, 40, 30, 20, 10].iter().map(|age| merged_sub(&st, data.path(), &root, &format!("np-{age}"), now, hours(*age))).collect();
+    assert_eq!(tree_cap(&st, &root.to_string_lossy()), None);
+    assert_eq!(sweep_over_cap(&st, data.path(), now, None), 0);
+    assert!(subs.iter().all(|(_, info)| Path::new(&info.path).is_dir()));
+}
+
 /// Work and running chats keep their tree even when that leaves the project over its cap, and
 /// the sweep takes the next-oldest clean one instead.
 #[test]

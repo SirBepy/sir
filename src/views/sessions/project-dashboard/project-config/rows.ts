@@ -345,6 +345,12 @@ export async function renderWorktreesRow(cwd: string): Promise<void> {
   const button = document.getElementById("treeCleanup") as HTMLButtonElement | null;
   const result = document.getElementById("treeCleanupResult");
   if (!cwd || !capInput || !button || !result) return;
+  // A figure from before a re-render (another cap, another project) no longer holds; a run
+  // in flight keeps its place and writes its own line when it ends.
+  if (!button.disabled) {
+    result.hidden = true;
+    result.textContent = "";
+  }
   const projects = (await api.listProjects()) as unknown as ProjectCfg[];
   const proj = projects.find((p) => p.path === cwd);
   capInput.value = proj?.sub_tree_cap == null ? "" : String(proj.sub_tree_cap);
