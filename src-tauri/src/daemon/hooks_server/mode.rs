@@ -47,7 +47,8 @@ pub(super) fn parse_body(bytes: &[u8]) -> Result<ModeRequest, String> {
         Some(Value::String(s)) => Ok(Some(s.clone())),
         Some(_) => Err(format!("{key} must be a string")),
     };
-    Ok(ModeRequest { mode, flags, until: text("until")?, set_by: text("set_by")? })
+    // `in_app` stays false: this route can never carry the flags the daemon acts on (`normalize` refuses them).
+    Ok(ModeRequest { mode, flags, until: text("until")?, set_by: text("set_by")?, ..Default::default() })
 }
 
 pub(super) async fn on_mode_set(AxState(ctx): AxState<Arc<HookCtx>>, body: Bytes) -> Response {

@@ -12,6 +12,7 @@ fn req(mode: &str, flags: &[&str], until: Option<DateTime<Utc>>) -> ModeRequest 
         flags: flags.iter().map(|f| f.to_string()).collect(),
         until: until.map(|u| u.to_rfc3339()),
         set_by: None,
+        ..Default::default()
     }
 }
 
@@ -427,5 +428,105 @@ fn gaming_that_was_on_before_modes_existed_becomes_the_current_mode_once() {
         persist::save(&normalize(&req("sleep", &[], None), now()).unwrap().state);
         adopt_running_gaming(true, now());
         assert_eq!(current().mode.as_deref(), Some("sleep"));
+    });
+}
+
+fn in_app(mode: &str, until: Option<DateTime<Utc>>) -> ModeRequest {
+    ModeRequest::for_mode_id(mode, until.map(|u| u.to_rfc3339()), true, "test").unwrap()
+}
+
+#[test]
+fn the_route_never_carries_the_flags_the_daemon_acts_on_and_the_refusal_names_the_fix() {
+    for flag in DAEMON_ACTING_FLAGS {
+        let err = normalize(&req("sleep", &[flag], None), now()).unwrap_err();
+        assert!(err.contains(flag) && err.contains("inside Conductor"), "{err}");
+    }
+    // Case and spacing do not slip past the check.
+    assert!(normalize(&req("sleep", &["  HOLD_Questions "], None), now()).is_err());
+    // The same list is not part of the vocabulary a script may use.
+    for flag in DAEMON_ACTING_FLAGS {
+        assert!(!KNOWN_FLAGS.contains(flag));
+    }
+    // An outside "sleep" with the old prompt flags still works and never makes the daemon act.
+    let n = normalize(&req("sleep", &[TEST_WITHOUT_ASKING, PARK_BLOCKERS], None), now()).unwrap();
+    assert!(!n.state.daemon_acts(now()));
+}
+
+#[test]
+fn the_in_app_sleep_carries_the_acting_flags_and_the_prompt_flags_and_nothing_that_answers_for_joe() {
+    let n = normalize(&in_app(SLEEP, None), now()).unwrap();
+    assert!(n.state.daemon_acts(now()));
+    for f in [HOLD_QUESTIONS, AUTO_GOOD_STAMPS, TEST_WITHOUT_ASKING, PARK_BLOCKERS, STOP_SERVERS_WHEN_DONE, MUTE_CONDUCTOR] {
+        assert!(n.state.has_flag(f), "{f}");
+    }
+    assert!(!n.state.has_flag(TAKE_OBVIOUS_ANSWER), "Sleep never tells a chat to take the obvious answer");
+    let prompt_only = ModeRequest::for_mode_id(SLEEP, None, false, "test").unwrap();
+    assert!(!normalize(&prompt_only, now()).unwrap().state.daemon_acts(now()));
+    assert!(ModeRequest::for_mode_id("unheard-of", None, true, "test").is_none());
+    assert_eq!(normalize(&ModeRequest::for_mode_id(NORMAL, None, true, "t").unwrap(), now()).unwrap().state.mode, None);
+    let away = normalize(&ModeRequest::for_mode_id(AWAY, None, true, "t").unwrap(), now()).unwrap();
+    assert_eq!(away.state.mode.as_deref(), Some(AWAY));
+    assert!(!away.state.daemon_acts(now()));
+}
+
+#[test]
+fn an_expired_sleep_no_longer_holds() {
+    let n = normalize(&in_app(SLEEP, Some(now() + Span::hours(8))), now()).unwrap();
+    assert!(n.state.daemon_acts(now() + Span::hours(1)));
+    assert!(!n.state.daemon_acts(now() + Span::hours(9)));
+}
+
+#[test]
+fn gaming_over_sleep_parks_chats_and_leaves_sleeps_holding_on_then_gaming_off_ends_only_its_slot() {
+    in_scratch_dir(|| {
+        let fx = Recorder::default();
+        apply_with(&in_app(SLEEP, None), now(), &fx).unwrap();
+        let on = apply_with(&ModeRequest::gaming(), now(), &fx).unwrap();
+        assert_eq!(on.state.mode.as_deref(), Some(SLEEP), "Sleep stays the main mode");
+        assert_eq!(on.state.event.as_deref(), Some(GAMING));
+        assert!(on.state.daemon_acts(now()), "Gaming must not switch Sleep's holding off");
+        assert!(on.state.has_flag(PAUSE_CHATS));
+        assert_eq!(fx.calls(), vec![true], "chats parked once");
+        let off = apply_with(&ModeRequest::clear_event(), now(), &fx).unwrap();
+        assert_eq!(off.state.mode.as_deref(), Some(SLEEP));
+        assert_eq!(off.state.event, None);
+        assert!(off.state.daemon_acts(now()));
+        assert_eq!(fx.calls(), vec![true, false], "chats resumed, Sleep still on");
+    });
+}
+
+#[test]
+fn sleep_ending_while_gaming_sits_over_it_leaves_gaming_as_the_mode() {
+    in_scratch_dir(|| {
+        let fx = Recorder::default();
+        apply_with(&in_app(SLEEP, Some(now() + Span::hours(1))), now(), &fx).unwrap();
+        apply_with(&ModeRequest::gaming(), now(), &fx).unwrap();
+        let ended = expire_with(now() + Span::hours(2), &fx).unwrap();
+        assert_eq!(ended.state.mode.as_deref(), Some(GAMING));
+        assert_eq!(ended.state.event, None);
+        assert_eq!(fx.calls(), vec![true], "the chats were never resumed in between");
+    });
+}
+
+#[test]
+fn sleep_switched_on_while_gaming_keeps_chats_parked() {
+    in_scratch_dir(|| {
+        let fx = Recorder::default();
+        apply_with(&ModeRequest::gaming(), now(), &fx).unwrap();
+        let s = apply_with(&in_app(SLEEP, None), now(), &fx).unwrap();
+        assert_eq!(s.state.mode.as_deref(), Some(SLEEP));
+        assert_eq!(s.state.event.as_deref(), Some(GAMING));
+        assert_eq!(fx.calls(), vec![true]);
+    });
+}
+
+#[test]
+fn a_mode_file_written_before_the_event_slot_still_loads() {
+    in_scratch_dir(|| {
+        std::fs::write(persist::config_path().unwrap(), r#"{"mode":"sleep","flags":["park_blockers"],"until":null,"set_at":"2026-11-15T22:00:00Z","set_by":"timers"}"#).unwrap();
+        let s = current();
+        assert_eq!(s.mode.as_deref(), Some("sleep"));
+        assert_eq!(s.event, None);
+        assert!(!s.daemon_acts(now()));
     });
 }

@@ -35,10 +35,24 @@ pub const TAKE_OBVIOUS_ANSWER: &str = "take_obvious_answer";
 pub const PARK_BLOCKERS: &str = "park_blockers";
 pub const STOP_SERVERS_WHEN_DONE: &str = "stop_servers_when_done";
 
+/// The two flags the DAEMON acts on in Sleep (docs/design/jarvis-dashboard/plan.md section 4): it holds
+/// questions in the attention queue and answers a final stamp Joe allowed. They sit in their own list,
+/// never in [`KNOWN_FLAGS`]: a script that can reach `POST /hooks/mode` must not be able to switch the
+/// daemon into answering for Joe, so only the in-app path ([`ModeRequest::in_app`]) may carry them.
+pub const HOLD_QUESTIONS: &str = "hold_questions";
+pub const AUTO_GOOD_STAMPS: &str = "auto_good_stamps";
+pub const DAEMON_ACTING_FLAGS: &[&str] = &[HOLD_QUESTIONS, AUTO_GOOD_STAMPS];
+
 /// The fixed vocabulary. Anything else a caller sends is dropped and logged,
 /// never an error, so a newer timers app does not break against an older daemon.
 pub const KNOWN_FLAGS: &[&str] =
     &[PAUSE_CHATS, MUTE_CONDUCTOR, TEST_WITHOUT_ASKING, TAKE_OBVIOUS_ANSWER, PARK_BLOCKERS, STOP_SERVERS_WHEN_DONE];
+
+/// The modes Settings and the popup offer. Any other name still works through the route (a timers app
+/// names its own), but only these have a definition the daemon builds itself.
+pub const NORMAL: &str = "normal";
+pub const SLEEP: &str = "sleep";
+pub const AWAY: &str = "away";
 
 /// The mode whose name always implies `pause_chats`, so the tray check item and
 /// `get_gaming_mode` always match a mode of this name.
@@ -74,11 +88,22 @@ pub struct ModeState {
     /// A short label for the log; never part of any chat text.
     #[serde(default)]
     pub set_by: Option<String>,
+    /// A second, quieter slot: Gaming switched on while Sleep (or any mode with daemon-acting flags) is
+    /// the main mode. It adds `pause_chats` (and silence) and never clears Sleep's acting flags, so
+    /// "sleep and gaming" cannot turn Sleep's holding off. Mode precedence is manual, then event, then clock.
+    #[serde(default)]
+    pub event: Option<String>,
 }
 
 impl ModeState {
     pub fn has_flag(&self, flag: &str) -> bool {
-        self.mode.is_some() && self.flags.iter().any(|f| f == flag)
+        self.mode.is_some()
+            && (self.flags.iter().any(|f| f == flag) || (self.event.as_deref() == Some(GAMING) && (flag == PAUSE_CHATS || flag == MUTE_CONDUCTOR)))
+    }
+
+    /// The daemon holds questions and answers allowed stamps while this is true (never for an expired mode).
+    pub fn daemon_acts(&self, now: DateTime<Utc>) -> bool {
+        !self.is_expired(now) && DAEMON_ACTING_FLAGS.iter().any(|f| self.mode.is_some() && self.flags.iter().any(|g| g == f))
     }
 
     fn until_at(&self) -> Option<DateTime<Utc>> {
@@ -103,6 +128,11 @@ pub struct ModeRequest {
     pub flags: Vec<String>,
     pub until: Option<String>,
     pub set_by: Option<String>,
+    /// True only for a request that came from Joe's own app (the popup, Settings, a scheduled `SetMode`
+    /// item): the one path allowed to carry [`DAEMON_ACTING_FLAGS`]. The route builds every request with false.
+    pub in_app: bool,
+    /// Ends only the event slot (Gaming over Sleep) and leaves the main mode as it is.
+    pub clear_event: bool,
 }
 
 impl ModeRequest {
@@ -111,7 +141,41 @@ impl ModeRequest {
     }
 
     pub fn gaming() -> Self {
-        ModeRequest { mode: Some(GAMING.to_string()), flags: vec![PAUSE_CHATS.to_string()], until: None, set_by: Some("gaming-toggle".into()) }
+        ModeRequest { mode: Some(GAMING.to_string()), flags: vec![PAUSE_CHATS.to_string()], set_by: Some("gaming-toggle".into()), ..Default::default() }
+    }
+
+    /// Ends only the Gaming slot over a main mode.
+    pub fn clear_event() -> Self {
+        ModeRequest { clear_event: true, set_by: Some("gaming-toggle".into()), ..Default::default() }
+    }
+
+    /// The in-app definition of a mode by id (`normal`, `gaming`, `sleep`, `away`), the one place the flag
+    /// lists live. Sleep: the prompt flags a chat reads, quiet, and the two daemon-acting flags. Away carries no
+    /// flags in this slice (it needs the phone link's presence, plan.md section 4, so it only names the mode).
+    /// `acting` false builds Sleep without the acting flags: a scheduled Sleep whose idle check could not be
+    /// read stays prompt-only. `None` for an id this app does not define.
+    pub fn for_mode_id(id: &str, until: Option<String>, acting: bool, set_by: &str) -> Option<Self> {
+        let flags: Vec<&str> = match id {
+            NORMAL => return Some(ModeRequest { in_app: true, set_by: Some(set_by.into()), ..Default::default() }),
+            GAMING => return Some(ModeRequest { until, in_app: true, set_by: Some(set_by.into()), ..Self::gaming() }),
+            SLEEP => {
+                let mut f = vec![TEST_WITHOUT_ASKING, PARK_BLOCKERS, STOP_SERVERS_WHEN_DONE, MUTE_CONDUCTOR];
+                if acting {
+                    f.extend(DAEMON_ACTING_FLAGS);
+                }
+                f
+            }
+            AWAY => Vec::new(),
+            _ => return None,
+        };
+        Some(ModeRequest {
+            mode: Some(id.to_string()),
+            flags: flags.into_iter().map(str::to_string).collect(),
+            until,
+            set_by: Some(set_by.into()),
+            in_app: true,
+            clear_event: false,
+        })
     }
 }
 
@@ -125,6 +189,13 @@ pub struct Normalized {
 
 /// Validates a request. `Err` is the reason, sent back as a 400.
 pub fn normalize(req: &ModeRequest, now: DateTime<Utc>) -> Result<Normalized, String> {
+    if !req.in_app {
+        if let Some(f) = req.flags.iter().map(|f| f.trim().to_ascii_lowercase()).find(|f| DAEMON_ACTING_FLAGS.contains(&f.as_str())) {
+            return Err(format!(
+                "{f} can only be set from inside Conductor (the Mode popup or Settings), not through this route; send the prompt flags and pick Sleep in the app to let the daemon hold questions"
+            ));
+        }
+    }
     let Some(raw_name) = req.mode.as_deref() else {
         return Ok(Normalized { state: ModeState::default(), dropped: Vec::new() });
     };
@@ -148,7 +219,7 @@ pub fn normalize(req: &ModeRequest, now: DateTime<Utc>) -> Result<Normalized, St
     let mut dropped: Vec<String> = Vec::new();
     for flag in &req.flags {
         let flag = flag.trim().to_ascii_lowercase();
-        if KNOWN_FLAGS.contains(&flag.as_str()) {
+        if KNOWN_FLAGS.contains(&flag.as_str()) || (req.in_app && DAEMON_ACTING_FLAGS.contains(&flag.as_str())) {
             if !flags.contains(&flag) {
                 flags.push(flag);
             }
@@ -161,7 +232,7 @@ pub fn normalize(req: &ModeRequest, now: DateTime<Utc>) -> Result<Normalized, St
     }
 
     let set_by = req.set_by.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(SET_BY_MAX).collect());
-    Ok(Normalized { state: ModeState { mode: Some(name), flags, until, set_at: Some(now.to_rfc3339()), set_by }, dropped })
+    Ok(Normalized { state: ModeState { mode: Some(name), flags, until, set_at: Some(now.to_rfc3339()), set_by, event: None }, dropped })
 }
 
 /// What `pause_chats` must do to get from `old` to `new`. Two modes that both
@@ -244,7 +315,7 @@ fn apply_announcing(
 static MODE_LOCK: Mutex<()> = Mutex::new(());
 
 fn apply_locked(req: &ModeRequest, now: DateTime<Utc>, effects: &dyn PauseEffects) -> Result<Applied, String> {
-    let normalized = normalize(req, now)?;
+    let mut normalized = normalize(req, now)?;
     // A stored mode that cannot be read (not merely absent) stops the transition: with
     // an unknown old mode `pause_chats` could not be resumed, and saving would
     // overwrite the record that says chats are parked.
@@ -253,6 +324,7 @@ fn apply_locked(req: &ModeRequest, now: DateTime<Utc>, effects: &dyn PauseEffect
         Loaded::Missing | Loaded::Bad => ModeState::default(),
         Loaded::Unreadable => return Err(UNREADABLE.to_string()),
     };
+    normalized.state = with_event_slot(req, &old, normalized.state, now);
     let step = reconciled_step(pause_step(&old, &normalized.state), &old, &normalized.state, effects.is_paused());
     let mut gaming = None;
     // Stored first, so a failed write changes nothing at all ("not applied" is then true):
@@ -273,6 +345,25 @@ fn apply_locked(req: &ModeRequest, now: DateTime<Utc>, effects: &dyn PauseEffect
         log::info!("modes: ignored unknown flag(s) {:?}", normalized.dropped);
     }
     Ok(Applied { state: normalized.state, gaming, dropped: normalized.dropped })
+}
+
+/// Folds the event slot into the state a request produced. Gaming asked while a mode with daemon-acting flags
+/// is on becomes the event slot of that mode, so Sleep's holding stays on; a Sleep asked while Gaming is the main
+/// mode keeps Gaming as its event slot, so chats stay parked; `clear_event` ends only the slot.
+fn with_event_slot(req: &ModeRequest, old: &ModeState, new: ModeState, now: DateTime<Utc>) -> ModeState {
+    // An expired Sleep no longer holds anything, so Gaming asked at its end becomes the main mode.
+    let old_acts = old.mode.is_some() && !old.is_expired(now) && old.mode.as_deref() != Some(GAMING) && DAEMON_ACTING_FLAGS.iter().any(|f| old.flags.iter().any(|g| g == f));
+    if req.clear_event {
+        return ModeState { event: None, ..old.clone() };
+    }
+    if req.mode.as_deref().map(|m| m.trim().eq_ignore_ascii_case(GAMING)) == Some(true) && old_acts {
+        return ModeState { event: Some(GAMING.to_string()), ..old.clone() };
+    }
+    let new_acts = new.mode.is_some() && DAEMON_ACTING_FLAGS.iter().any(|f| new.flags.iter().any(|g| g == f));
+    if new_acts && old.mode.as_deref() == Some(GAMING) {
+        return ModeState { event: Some(GAMING.to_string()), ..new };
+    }
+    new
 }
 
 /// `step`, corrected by what is actually parked when the two disagree for a reason
@@ -311,11 +402,13 @@ fn expire_announcing(now: DateTime<Utc>, effects: &dyn PauseEffects, announce: &
     // The end time is checked again under the lock: a mode set while this tick waited
     // for it is the new one and must not be cleared.
     let _held = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    match persist::load_for_write() {
-        Loaded::Ok(state) if state.is_expired(now) => {}
+    let had_event = match persist::load_for_write() {
+        Loaded::Ok(state) if state.is_expired(now) => state.event.is_some(),
         _ => return None,
-    }
-    let applied = apply_locked(&ModeRequest::clear(), now, effects).ok()?;
+    };
+    // Sleep ending while Gaming sat over it leaves Gaming as the mode, so chats stay parked.
+    let next = if had_event { ModeRequest::gaming() } else { ModeRequest::clear() };
+    let applied = apply_locked(&next, now, effects).ok()?;
     announce(&applied);
     Some(applied)
 }
@@ -390,7 +483,14 @@ pub fn set_gaming(state: &Arc<DaemonState>, on: bool) -> GamingModeSummary {
             }
         };
         let req = if on || stored.has_flag(PAUSE_CHATS) {
-            Some(if on { ModeRequest::gaming() } else { ModeRequest::clear() })
+            // Gaming over Sleep ends as its own slot; the main mode (and its holding) stays.
+            Some(if on {
+                ModeRequest::gaming()
+            } else if stored.event.is_some() {
+                ModeRequest::clear_event()
+            } else {
+                ModeRequest::clear()
+            })
         } else {
             None
         };

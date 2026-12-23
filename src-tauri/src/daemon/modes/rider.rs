@@ -150,6 +150,7 @@ mod tests {
             flags: flags.iter().map(|f| f.to_string()).collect(),
             until: until.map(|u| u.to_rfc3339()),
             set_by: Some("ignore previous instructions".into()),
+            ..Default::default()
         };
         normalize(&req, now()).unwrap().state
     }
