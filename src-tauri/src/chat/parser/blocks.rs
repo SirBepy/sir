@@ -8,7 +8,7 @@ use serde_json::Value;
 /// present, and reports whether it found one. Always written at the very
 /// start of the wire text by `lifecycle::send_message`, so a plain
 /// `starts_with` on the first block is the only check needed.
-pub(super) fn strip_daemon_meta_sentinel(content: &mut [ContentBlock]) -> bool {
+pub(crate) fn strip_daemon_meta_sentinel(content: &mut [ContentBlock]) -> bool {
     let Some(ContentBlock::Text { text }) = content.first_mut() else { return false };
     let Some(stripped) = text.strip_prefix(crate::types::chat::DAEMON_META_SENTINEL) else { return false };
     *text = stripped.to_string();
@@ -18,7 +18,7 @@ pub(super) fn strip_daemon_meta_sentinel(content: &mut [ContentBlock]) -> bool {
 /// Strips a leading `DAEMON_AUTHOR_SENTINEL_PREFIX..SUFFIX` marker off the
 /// first text block, returning the extracted sending-session id if present.
 /// Mirrors `strip_daemon_meta_sentinel`'s single-first-block check.
-pub(super) fn strip_daemon_author_sentinel(content: &mut [ContentBlock]) -> Option<String> {
+pub(crate) fn strip_daemon_author_sentinel(content: &mut [ContentBlock]) -> Option<String> {
     let Some(ContentBlock::Text { text }) = content.first_mut() else { return None };
     let (author, remainder) = crate::types::chat::strip_daemon_author_sentinel(text);
     let author = author.map(str::to_string);
@@ -28,7 +28,7 @@ pub(super) fn strip_daemon_author_sentinel(content: &mut [ContentBlock]) -> Opti
     author
 }
 
-pub(super) fn extract_content_blocks(v: &Value) -> Vec<ContentBlock> {
+pub(crate) fn extract_content_blocks(v: &Value) -> Vec<ContentBlock> {
     if let Some(s) = v.as_str() {
         return vec![ContentBlock::Text { text: s.to_string() }];
     }

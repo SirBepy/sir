@@ -1,0 +1,31 @@
+{"type":"user","message":{"role":"user","content":"hello"},"uuid":"u1","sessionId":"SESSION-ID","cwd":"C:\\proj","timestamp":"2026-11-12T12:00:00.000Z"}
+{"type":"user","isMeta":true,"message":{"role":"user","content":"Check on the research agent and continue once it reports back."},"timestamp":"2026-11-12T12:00:01.000Z"}
+{"type":"user","message":{"role":"user","content":"\u200b[daemon-meta]\u200b[repo-channel] other: touching x.ts, anyone on this?"},"timestamp":"2026-11-12T12:00:02.000Z"}
+{"type":"user","message":{"role":"user","content":"\u200b[daemon-author:sid-jarvis-1]\u200bbuild the login page"},"timestamp":"2026-11-12T12:00:03.000Z"}
+{"type":"user","message":{"role":"user","content":"\u200b[daemon-meta]\u200b\u200b[daemon-author:sid-jarvis-2]\u200bwake text"},"timestamp":"2026-11-12T12:00:04.000Z"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"see this"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBOR"}}]},"timestamp":"2026-11-12T12:00:05.000Z"}
+{"type":"assistant","timestamp":"2026-11-12T12:00:06.000Z","message":{"role":"assistant","model":"claude-opus-4-7","stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":8000,"cache_creation_input_tokens":40},"content":[{"type":"thinking","thinking":"plan","signature":"s"},{"type":"text","text":"Checking the config now."},{"type":"tool_use","id":"tu_1","name":"Grep","input":{"pattern":"x"}},{"type":"text","text":"Found it.\n<cc-status:question>"}]},"parent_tool_use_id":null}
+{"type":"assistant","timestamp":"2026-11-12T12:00:07.000Z","message":{"role":"assistant","model":"m","stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1},"content":[{"type":"text","text":"Here:"},{"type":"image","source":{"media_type":"image/png","data":"iVBOR"}}]}}
+{"type":"assistant","timestamp":"2026-11-12T12:00:08.000Z","message":{"role":"assistant","stop_reason":null,"usage":null,"content":[{"type":"text","text":"partial"}]}}
+{"type":"assistant","timestamp":"2026-11-12T12:00:09.000Z","message":{"role":"assistant","stop_reason":"","content":[{"type":"text","text":"empty stop reason"},{"type":"text","text":"second"}]}}
+{"type":"assistant","timestamp":"2026-11-12T12:00:10.000Z","message":{"role":"assistant","model":"m","stop_reason":"tool_use","usage":{"input_tokens":2,"output_tokens":1},"content":[{"type":"tool_use","id":"toolu_2","name":"Write","input":{"file_path":"/b.rs","content":"hi"}}]}}
+{"type":"assistant","timestamp":"2026-11-12T12:00:11.000Z","message":{"role":"assistant","model":"m","stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":1},"content":[{"type":"thinking","thinking":"only thinking"}]}}
+{"type":"assistant","timestamp":"2026-11-12T12:00:12.000Z","message":{"role":"assistant","stop_reason":"tool_use","usage":null,"content":[{"type":"tool_use","id":"toolu_sub","name":"Task","input":{"description":"d"}}]},"parent_tool_use_id":"toolu_parent"}
+{"type":"assistant","timestamp":"2026-11-12T12:00:13.000Z","message":{"role":"assistant","model":"m","usage":{"input_tokens":0,"output_tokens":0},"content":[{"type":"text","text":"zero usage"}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu_1","content":"The user answered the question(s):\nQ: Tabs or spaces?\nA: Spaces","is_error":true}]},"timestamp":"2026-11-12T12:00:14.000Z"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_img","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}},{"type":"text","text":"caption"}]}]},"timestamp":"2026-11-12T12:00:15.000Z"}
+{"type":"attachment","attachment":{"type":"hook_additional_context","content":["<user-message-mid-turn>\nThe user sent the following message while you were working. This is a real instruction from them, delivered without interrupting your turn - not background context. Read it now and let it change what you are doing if it should. If it does not change anything, acknowledge it in your next message rather than silently ignoring it.\n\nNow reply with only the word BETA and nothing else.\n</user-message-mid-turn>"],"hookName":"PostToolBatch"},"timestamp":"2026-09-29T11:38:02.201Z"}
+{"type":"attachment","attachment":{"type":"hook_success","hookName":"PostToolBatch","stdout":"{\"hookSpecificOutput\":{\"additionalContext\":\"<user-message-mid-turn>\\nThe user sent the following message while you were working.\\n\\nhi\\n</user-message-mid-turn>\"}}"},"timestamp":1}
+{"type":"attachment","attachment":{"type":"hook_additional_context","content":["<user-message-mid-turn>\nThe user sent the following messages while you were working.\n\nfirst\n\nsecond\n</user-message-mid-turn>","not a frame"]},"timestamp":1}
+{"type":"attachment","attachment":{"type":"hook_additional_context"}}
+{"type":"attachment"}
+{"type":"system","subtype":"init","session_id":"SESSION-ID","model":"m","cwd":"C:\\proj","timestamp":"2026-11-12T12:00:16.000Z"}
+{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual","preTokens":85837,"postTokens":9860,"durationMs":21335},"timestamp":"2026-11-12T12:00:17.000Z"}
+{"type":"user","message":{"role":"user","content":"This session is being continued from a previous conversation..."},"isCompactSummary":true,"timestamp":"2026-11-12T12:00:18.000Z"}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"a stream_event in a transcript is ignored"}}}
+{"type":"result","subtype":"success","result":"a result in a transcript is ignored","usage":{"input_tokens":1,"output_tokens":1}}
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1781274600}}
+{"type":"tool_use","id":"toolu_bare","name":"Read","input":{"file_path":"/x"},"timestamp":"2026-11-12T12:00:19.000Z"}
+{"type":"tool_result","tool_use_id":"toolu_bare","content":"x","timestamp":"2026-11-12T12:00:20.000Z"}
+{"type":"file-history-snapshot","messageId":"m1","snapshot":{}}
+{"type":"summary","summary":"a title"}

@@ -10,7 +10,9 @@
 use crate::types::chat::{ChatEvent, ContentBlock};
 use serde_json::Value;
 
-mod blocks;
+// `pub(crate)`: the CCP Claude decoder (`chat_core::drivers::claude`) reads the same
+// content blocks and sentinels, and the golden pin keeps the two readers equal.
+pub(crate) mod blocks;
 use blocks::{extract_content_blocks, strip_daemon_author_sentinel, strip_daemon_meta_sentinel};
 
 mod compaction;
@@ -37,7 +39,7 @@ use super::markers::detect_autopilot;
 /// the string arm, `as_i64()` returned `None` for every history line and the
 /// per-message hover timestamps silently disappeared. Returns 0 when the field
 /// is absent or unparseable.
-fn event_timestamp(v: &Value) -> i64 {
+pub(crate) fn event_timestamp(v: &Value) -> i64 {
     match v.get("timestamp") {
         Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
         Some(Value::String(s)) => chrono::DateTime::parse_from_rfc3339(s)
@@ -602,7 +604,7 @@ fn api_retry_event_from_assistant_line(line: &str) -> Vec<ChatEvent> {
 /// one `ContentBlock`, so when the array contains an image, that's what gets
 /// surfaced (it's the reason this exists); otherwise any text blocks are
 /// concatenated, matching the prior string-only behavior.
-fn tool_result_output(content_val: Option<&Value>) -> ContentBlock {
+pub(crate) fn tool_result_output(content_val: Option<&Value>) -> ContentBlock {
     let Some(v) = content_val else { return ContentBlock::Text { text: String::new() }; };
     if let Some(s) = v.as_str() {
         return ContentBlock::Text { text: s.to_string() };
