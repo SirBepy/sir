@@ -46,8 +46,9 @@ pub const HOLD_QUESTIONS: &str = "hold_questions";
 pub const AUTO_GOOD_STAMPS: &str = "auto_good_stamps";
 pub const DAEMON_ACTING_FLAGS: &[&str] = &[HOLD_QUESTIONS, AUTO_GOOD_STAMPS];
 
-/// The fixed vocabulary. Anything else a caller sends is dropped and logged,
-/// never an error, so a newer timers app does not break against an older daemon.
+/// The fixed vocabulary. An unknown flag a caller sends is dropped and logged, never an error, so a
+/// newer timers app does not break against an older daemon. The two daemon-acting flags above are the
+/// exception: a request that is not in-app carrying one is refused with an error.
 pub const KNOWN_FLAGS: &[&str] =
     &[PAUSE_CHATS, MUTE_CONDUCTOR, TEST_WITHOUT_ASKING, TAKE_OBVIOUS_ANSWER, PARK_BLOCKERS, STOP_SERVERS_WHEN_DONE];
 

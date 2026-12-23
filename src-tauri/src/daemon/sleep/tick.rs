@@ -142,9 +142,22 @@ async fn act(state: &Arc<DaemonState>, mode: &ModeState) {
                     let _ = tokio::task::spawn_blocking(move || mode_log::append(row)).await;
                 }
             }
-            Decision::Take { answer } => take(state, &run, &p, answer).await,
+            Decision::Take { answer } => {
+                if stamp_already_failed(&rows, &run, &p) {
+                    continue;
+                }
+                take(state, &run, &p, answer).await
+            }
         }
     }
+}
+
+/// True when this night already tried this card and failed. A card that stays open after a failed
+/// answer is decided Take again on every tick, so without this each tick would append a new
+/// `stamp_taken` row, fail it, and fill the capped log with the same failure.
+pub(super) fn stamp_already_failed(rows: &[mode_log::LogRow], run: &str, p: &Planned) -> bool {
+    let prompt_id = p.rec.as_ref().and_then(|r| r["id"].as_str()).unwrap_or_default();
+    !prompt_id.is_empty() && rows.iter().any(|r| r.kind == mode_log::STAMP_FAILED && r.run == run && r.prompt_id == prompt_id)
 }
 
 fn held_row(run: &str, p: &Planned, reason: &str) -> mode_log::LogRow {

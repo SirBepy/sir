@@ -1,6 +1,7 @@
-//! What Joe set about the order of the attention queue (`daemon::attention`,
-//! docs/design/jarvis-dashboard/plan.md section 2). Both rows are optional: with
-//! neither set the queue falls to kind order, then age.
+//! What Joe set about the attention queue (`daemon::attention`,
+//! docs/design/jarvis-dashboard/plan.md section 2): the order of its rows and which projects
+//! Sleep may take a stamp in. Every field is optional: with no order set the queue falls to
+//! kind order, then age, and with no project listed Sleep takes no stamp.
 
 use serde::{Deserialize, Serialize};
 

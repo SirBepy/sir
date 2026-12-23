@@ -1,7 +1,7 @@
 //! Sleep's decision: the never-touch table, the "cannot compute means hold" cases, and the plan over a queue.
 
 use super::summary::{groups, summary_text};
-use super::tick::{answer_message, plan};
+use super::tick::{answer_message, plan, stamp_already_failed};
 use super::*;
 use crate::daemon::attention::{AttentionItem, AttentionKind, SourceRef};
 use crate::daemon::modes::mode_log::{self, LogRow};
@@ -209,6 +209,18 @@ fn the_morning_summary_groups_by_chat_and_skips_a_chat_where_nothing_was_taken()
     assert_eq!(g[0].chat_id, "main1");
     assert_eq!(g[0].waited, 2);
     assert_eq!(summary_text(&g[0]), "Sleep answered 1 final stamp with Good: Jarvis S2. 2 other cards waited for you.");
+}
+
+#[test]
+fn a_card_that_failed_to_answer_once_is_not_tried_again_the_same_night() {
+    let items = vec![item("main1", "prompt:q1", AttentionKind::Question, "prompt", "q1")];
+    let planned = plan(&items, &[stamp()], &[sub_row()], &settings_allowing("p1"), &|_| false);
+    assert!(matches!(planned[0].decision, Decision::Take { .. }));
+    let failed = |run: &str, prompt: &str| LogRow { run: run.into(), prompt_id: prompt.into(), ..row(mode_log::STAMP_FAILED, "main1", "t") };
+    assert!(!stamp_already_failed(&[], "night1", &planned[0]), "nothing failed yet");
+    assert!(stamp_already_failed(&[failed("night1", "q1")], "night1", &planned[0]));
+    assert!(!stamp_already_failed(&[failed("night0", "q1")], "night1", &planned[0]), "an earlier night's failure does not count");
+    assert!(!stamp_already_failed(&[failed("night1", "q2")], "night1", &planned[0]), "another card's failure does not count");
 }
 
 #[test]
