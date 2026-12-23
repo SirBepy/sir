@@ -39,6 +39,36 @@ function Get-StaleGradleSettingsReason([string]$settingsGradle, [string]$cargoLo
     return "tauri.settings.gradle names tauri $($inSettings.Groups[1].Value) but the Cargo.lock pins $($inLock.Groups[1].Value)"
 }
 
+# Mirrors $src into $dest, hardlinking each file so the tree costs no disk. Only for READ-ONLY
+# inputs (e2e/drivers): a hardlink shares the bytes, so a tool that rewrites a linked file in
+# place would change the main checkout's copy too. A link that fails (another volume, a
+# filesystem without hardlinks) falls back to a copy. $LinkFn is a test seam for that fallback.
+function Copy-TreeLinked([string]$src, [string]$dest, [scriptblock]$LinkFn = $null) {
+    if (-not $LinkFn) {
+        $LinkFn = { param($target, $source) New-Item -ItemType HardLink -Path $target -Target $source -ErrorAction Stop | Out-Null }
+    }
+    $linked = 0
+    $copied = 0
+    $srcFull = (Resolve-Path -LiteralPath $src).Path.TrimEnd('\')
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    foreach ($item in Get-ChildItem -LiteralPath $srcFull -Recurse -Force) {
+        $target = Join-Path $dest $item.FullName.Substring($srcFull.Length + 1)
+        if ($item.PSIsContainer) {
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            continue
+        }
+        if (Test-Path -LiteralPath $target) { continue }
+        try {
+            & $LinkFn $target $item.FullName
+            $linked++
+        } catch {
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+            $copied++
+        }
+    }
+    return [pscustomobject]@{ Linked = $linked; Copied = $copied }
+}
+
 # Main worktree is always the first line of `git worktree list --porcelain`.
 $mainLine = git worktree list --porcelain | Where-Object { $_ -like "worktree *" } | Select-Object -First 1
 $mainWorktree = ($mainLine -replace "^worktree ", "") -replace "/", "\"
@@ -206,15 +236,17 @@ CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "$clangToml"
 }
 
 # e2e/drivers/ is gitignored and per-machine, so a fresh worktree has no msedgedriver and
-# every wdio spec dies with "Unable to connect to localhost:4444". Copy from the main checkout.
+# every wdio spec dies with "Unable to connect to localhost:4444". Hardlinked from the main
+# checkout (the folder holds several driver builds, tens of MB each, and nothing writes to it
+# in place), copied where a link is not possible.
 $driversDir = Join-Path $repoRoot "e2e\drivers"
 $mainDriversDir = Join-Path $mainWorktree "e2e\drivers"
 if (Test-Path (Join-Path $driversDir "msedgedriver.exe")) {
     Write-Host "[6/6] e2e/drivers/msedgedriver.exe already present, skipping"
 } elseif (($mainWorktree -ne $repoRoot) -and (Test-Path (Join-Path $mainDriversDir "msedgedriver.exe"))) {
-    Write-Host "[6/6] copying e2e/drivers from main worktree: $mainDriversDir"
-    New-Item -ItemType Directory -Path $driversDir -Force | Out-Null
-    Copy-Item -Path (Join-Path $mainDriversDir "*") -Destination $driversDir -Recurse -Force
+    Write-Host "[6/6] linking e2e/drivers from main worktree: $mainDriversDir"
+    $result = Copy-TreeLinked $mainDriversDir $driversDir
+    Write-Host "  $($result.Linked) file(s) hardlinked, $($result.Copied) copied"
 } else {
     Write-Host "[6/6] no msedgedriver.exe in $driversDir and none to copy from the main worktree - wdio specs will fail until it is placed there (see e2e/wdio.conf.js)"
 }

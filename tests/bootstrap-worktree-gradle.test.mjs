@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -61,5 +61,43 @@ describe.skipIf(!isWindows)("bootstrap-worktree.ps1 gradle checks", () => {
       `"$(Test-GradleInputPresent '${join(dir, "missing")}')"`,
     ].join("; "));
     expect(out.split(/\r?\n/)).toEqual(["True", "False", "True", "False"]);
+  });
+});
+
+// e2e/drivers is hardlinked from the main checkout instead of copied, so a new sub tree does not
+// pay for every driver build again; a failed link falls back to a copy.
+describe.skipIf(!isWindows)("bootstrap-worktree.ps1 Copy-TreeLinked", () => {
+  const seed = (name) => {
+    const src = join(dir, `${name}-src`);
+    mkdirSync(join(src, "sub"), { recursive: true });
+    writeFileSync(join(src, "msedgedriver.exe"), "driver-bytes");
+    writeFileSync(join(src, "sub", "notes.txt"), "notes");
+    return { src, dest: join(dir, `${name}-dest`) };
+  };
+
+  it("hardlinks every file (same bytes, link count 2) and keeps the folder layout", () => {
+    const { src, dest } = seed("link");
+    const out = run(`$r = Copy-TreeLinked '${src}' '${dest}'; "$($r.Linked),$($r.Copied)"`);
+    expect(out).toBe("2,0");
+    expect(readFileSync(join(dest, "sub", "notes.txt"), "utf8")).toBe("notes");
+    expect(statSync(join(dest, "msedgedriver.exe")).nlink).toBe(2);
+    expect(statSync(join(src, "sub", "notes.txt")).nlink).toBe(2);
+  });
+
+  it("copies a file whose link fails, so a different volume still gets the drivers", () => {
+    const { src, dest } = seed("fallback");
+    const out = run(`$r = Copy-TreeLinked '${src}' '${dest}' { param($t, $s) throw 'cross-volume' }; "$($r.Linked),$($r.Copied)"`);
+    expect(out).toBe("0,2");
+    expect(readFileSync(join(dest, "msedgedriver.exe"), "utf8")).toBe("driver-bytes");
+    expect(statSync(join(dest, "msedgedriver.exe")).nlink).toBe(1);
+  });
+
+  it("leaves a file already in the destination alone", () => {
+    const { src, dest } = seed("existing");
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(join(dest, "msedgedriver.exe"), "local-build");
+    const out = run(`$r = Copy-TreeLinked '${src}' '${dest}'; "$($r.Linked),$($r.Copied)"`);
+    expect(out).toBe("1,0");
+    expect(readFileSync(join(dest, "msedgedriver.exe"), "utf8")).toBe("local-build");
   });
 });
