@@ -20,7 +20,7 @@ Goal (Joe): sub worktrees eat too much disk. Reuse and share files, delete idle 
 | R4 | nlink-aware real-bytes budget per repo; cap of 4 live trees per project (settable, `#[serde(default)]`); a "Clean up now" button | A cap, not a pool: reuse of folders was dropped (D3535) |
 | R5 | Make the tree at launch, not at spawn, so queued subs hold no tree | Built for a sub with an `after` hold (`tree_at_launch` in its brief); a sub that starts at once and a carried-on sub keep the spawn-time tree. See docs/architecture/subchats.md |
 | R6 | On idle or finish, delete only `target/debug/incremental` (keep the rest), off thread | Replaces the "incremental off" idea; gets the same disk win without slowing live rebuilds. Built: `build_target::free_incremental` takes cargo's own `debug/.cargo-lock` (a running build means skip, a starting one waits), called at a blocked finish (`land.rs`, a landed finish already frees the whole folder) and by the hourly `sweep_targets` for idle subs quiet 10 minutes; `Settings.sub_incremental_cleanup`, default on. The post-delete rebuild time is still not measured |
-| R7 | Measure first: `compact /c /exe:lzx` on cold trees, own files only (skip nlink>1); keep only if the ratio pays | |
+| R7 | Measure first: `compact /c /exe:lzx` on cold trees, own files only (skip nlink>1); keep only if the ratio pays | Measured, see "R7 results": the ratio pays (about 77 percent saved, no slower rebuild) but **no step is built**: R6 plus the 3-hour build sweep already delete every cold sub's build folder, so no cold own target survives to compress |
 
 ## R0 results
 
@@ -44,3 +44,31 @@ Caveats (reviewer findings, not measured here):
 - Single run per configuration, three edits each, ON run before OFF; the OFF edits trend upward (251, 285, 312). The fastest OFF edit is still 2.5x the slowest ON edit, so the verdict holds.
 - The 85 percent incremental share is from the real sub (6.2/7.4 GB). This benchmark reproduces a smaller share (2651 of 7507 MB, about 70 percent of the own build once the copied 3.7 GB of deps is excluded), because the scratch tree had only a few edits.
 - The 9.5 GB worst case is the earlier estimate from the approved plan; its derivation (4-tree cap, 3.4 GB shared base, per-tree size after R6) is not redone in R0.
+
+## R7 results
+
+Method: a copy of a finished sub's `target/debug` (its own build plus third-party deps), cargo alone, `compact /c /s /i /exe:lzx` run with the process at Idle priority, one folder at a time; builds at BelowNormal with `CARGO_BUILD_JOBS=4`. A scratch repo copy under `.for_bepy/r7` (same recipe as R0), a base build (242 s), 3 edits, compress, 3 more edits.
+
+| | Result |
+|---|---|
+| Ratio, a 4.0 GB copy (deps, fingerprints, build output, no incremental) | 3.98 GB -> 1.10 GB, **3.6 to 1, 72 percent saved** |
+| Ratio, the same folder after the build and 3 edits (7.47 GB; `debug/incremental` left uncompressed) | 7.47 GB -> about 1.7 GB, **about 4.4 to 1, 77 percent saved** (compact reports 10.83 GB -> 5.04 GB for the whole folder, of which the 3.4 GB incremental cache is stored as is) |
+| Time to compress | 407 s for 4.0 GB, 819 s for 7.5 GB, at Idle priority (about 10 to 11 s per 100 MB) |
+| CPU | `compact.exe` itself used 13 s for the 4 GB run; the LZX work is done by the kernel and was not counted there (UNVERIFIED how much total CPU it took) |
+| Edit-and-rebuild, uncompressed (3 edits) | 125 s, 170 s, 115 s (about 137 s avg) |
+| Edit-and-rebuild, same folder compressed (3 more edits) | 79 s, 52 s, 58 s (about 63 s avg) |
+
+- Both gates pass: far over the 30 percent line, and the rebuild is **not slower**. It was faster, but the uncompressed edits ran while other builds loaded the machine, so read it as "no measurable slowdown", not as a speedup (single run each). Files cargo writes later are stored uncompressed.
+- Hardlinks: `compact` on a hardlinked file compresses the one shared file for every link, so any step must still skip nlink > 1 files (the shared base, `node_modules` links), as briefed.
+
+### R7 verdict: NOT BUILT (nothing to compress)
+
+The ratio is worth having, but the step has no target under today's rules:
+
+- `build_target::sweep_idle` (hourly, `worktree::sweep::sweep_targets`) deletes the **whole** build folder of every sub the registry calls idle once it sat unwritten 3 h (`TARGET_IDLE`), after promoting its deps to the shared base. R6's incremental delete only covers the gap before that.
+- So a tree idle over 24 h has no own `target/` left. What survives is a sub that is not idle (running, held, queued: never compacted) and the shared build base (3.4 GB, every file nlink > 1, so excluded by the nlink rule).
+- A "compact trees idle over 24 h" step would run on an empty set: dead code.
+
+Two ways the numbers could pay later, each a policy change nobody asked for yet:
+1. Keep an idle sub's build folder compressed (about 1.7 GB per 7.5 GB) instead of deleting it after 3 h, so a continue skips the full rebuild (548 s base build in R0). Costs about 1.7 GB per kept tree and about 14 minutes of idle-priority work per tree.
+2. Compact the shared build base once (3.4 GB -> about 0.8 GB, saving about 2.6 GB). It is hardlinked into live subs, so this first needs a check that cargo never rewrites a seeded dep in place.
