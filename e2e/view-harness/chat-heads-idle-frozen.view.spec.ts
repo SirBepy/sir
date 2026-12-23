@@ -108,9 +108,12 @@ test.describe("view-harness / idle-frozen chat with an open question card", () =
 
   test("the dashboard's Plan card still lists the open question of a stopped chat", async ({ page }) => {
     const idle = SESSIONS[1]!;
+    // A question older than a week with no held prompt lapses (question-liveness.ts LAPSED_AFTER_MS), so the
+    // fixture's stamp is minutes old, never a fixed date that ages out.
+    const at = Math.floor(Date.now() / 1000) - 300;
     const events = [
-      { type: "user_message", content: [{ type: "text", text: "pick a store" }], timestamp: 1793558400 },
-      { type: "tool_use", tool_name: "mcp__cc_conductor__ask_user_question", input: { questions: [{ question: "Which storage?", options: [{ label: "Settings" }, { label: "Own file" }] }] }, id: "ask1", timestamp: 1793558400, parent_tool_use_id: null },
+      { type: "user_message", content: [{ type: "text", text: "pick a store" }], timestamp: at },
+      { type: "tool_use", tool_name: "mcp__cc_conductor__ask_user_question", input: { questions: [{ question: "Which storage?", options: [{ label: "Settings" }, { label: "Own file" }] }] }, id: "ask1", timestamp: at, parent_tool_use_id: null },
     ];
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountView(page, {
