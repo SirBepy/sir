@@ -1699,6 +1699,54 @@ async fn a_client_check_that_outlasts_its_timeout_is_a_client_not_a_pass() {
 }
 
 #[test]
+fn a_no_remote_repository_on_the_personal_list_is_reviewed_and_any_other_stays_skipped() {
+    use review_clients::Folder::{Personal, Repo};
+    let dir = tempfile::tempdir().unwrap();
+    let init = |name: &str, remote: Option<&str>| {
+        let p = dir.path().join(name);
+        std::fs::create_dir_all(&p).unwrap();
+        git_in(&p, &["init", "-q"]);
+        if let Some(r) = remote {
+            git_in(&p, &["remote", "add", "origin", r]);
+        }
+        p
+    };
+    let brain = init("brain", None);
+    let other = init("other", None);
+    let client = init("client", Some("git@github.com:Acme/App.git"));
+    // The list is read from a file beside the client list; a CRLF, a comment, a blank line and a trailing slash are fine.
+    let refs = dir.path().join("refs");
+    std::fs::create_dir_all(&refs).unwrap();
+    // The client's own path is listed too: its remote still makes it a client's.
+    let text = format!("# mine\r\n\r\n{}/\r\n{}\r\n", brain.display(), client.display());
+    std::fs::write(refs.join("personal-repos.txt"), text).unwrap();
+    let places = review_clients::places(Some(&refs.join("client-repos.txt").to_string_lossy()), None, None);
+    let personal = review_clients::load_personal(&places);
+    assert_eq!(personal.len(), 2);
+
+    let sub = brain.join("src");
+    std::fs::create_dir_all(&sub).unwrap();
+    assert_eq!(review_clients::locate_with(&brain, &personal), Some(Personal));
+    assert_eq!(review_clients::locate_with(&sub, &personal), Some(Personal), "a folder inside the listed checkout");
+    assert_eq!(review_clients::locate_with(&other, &personal), Some(Repo(Vec::new())), "not listed: still unknown");
+    assert!(matches!(review_clients::locate_with(&client, &personal), Some(Repo(r)) if r.len() == 1), "a repository with a remote is judged by it");
+
+    let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };
+    let never = || -> Option<Vec<Option<review_clients::Folder>>> { panic!("its own folder settles it") };
+    let listed = || review_clients::locate_with(&brain, &personal);
+    assert_eq!(review_clients::skip_reason(&list, listed, || Some(vec![listed()])), None, "a listed repository is reviewed");
+    assert!(review_clients::skip_reason(&list, || review_clients::locate_with(&other, &personal), never).is_some());
+    assert!(review_clients::skip_reason(&list, || review_clients::locate_with(&client, &personal), never).is_some(), "on the client list too: client");
+
+    // Fail closed: no file, or one that does not decode, lists nothing.
+    std::fs::write(refs.join("personal-repos.txt"), [0xFF, 0xFE, b'x', 0]).unwrap();
+    assert!(review_clients::load_personal(&places).is_empty());
+    std::fs::remove_file(refs.join("personal-repos.txt")).unwrap();
+    assert!(review_clients::load_personal(&places).is_empty());
+    assert_eq!(review_clients::locate_with(&brain, &[]), Some(Repo(Vec::new())));
+}
+
+#[test]
 fn a_repository_with_no_remote_is_unknown_and_skipped_however_the_chat_started() {
     use review_clients::Folder::{NoRepo, Repo};
     let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };

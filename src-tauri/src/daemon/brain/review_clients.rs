@@ -8,7 +8,8 @@
 //! a missing or unreadable list skips every chat, and so does a git that cannot run. A worktree whose main checkout has
 //! moved is read from its own `.git` file or skipped, and a chat launched outside every repository is judged by the
 //! checkouts its transcript shows it worked in (see [`skip_reason`]). A repository with no remote is unknown, not
-//! personal: it may be a client's clone whose remote was removed, so it is skipped.
+//! personal: it may be a client's clone whose remote was removed, so it is skipped, unless the person listed its checkout
+//! path in `personal-repos.txt` beside the client list (see [`load_personal`]).
 
 use crate::daemon::subchats::remote::project_match::normalize_origin;
 use std::path::{Path, PathBuf};
@@ -90,6 +91,37 @@ pub(crate) fn real_list() -> ClientList {
     load(&real_places())
 }
 
+/// A folder as a comparable key: lexically folded, slashes and case unified (Windows paths), no trailing slash.
+fn path_key(path: &Path) -> String {
+    lexical(path).to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// The personal-repositories list, `personal-repos.txt` beside each client list: one local checkout path per line, `#`
+/// comments and blanks dropped. It only ever clears a repository that has no remote (a repository with one is judged by
+/// its remotes against the client list), and fails closed the same way the client list does: a file that is missing or
+/// unreadable (or UTF-16) lists nothing, so no repository is personal.
+pub(crate) fn load_personal(places: &Places) -> Vec<String> {
+    let mut out = Vec::new();
+    for path in &places.paths {
+        let Some(file) = path.parent().map(|d| d.join("personal-repos.txt")) else { continue };
+        let Ok(bytes) = std::fs::read(&file) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
+        if text.contains(['\u{FFFD}', '\0']) {
+            continue;
+        }
+        for line in text.trim_start_matches('\u{FEFF}').lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            out.push(path_key(Path::new(line)));
+        }
+    }
+    out
+}
+
+/// True when the checkout at `root` is on the personal list (`personal` as [`load_personal`] returns it).
+pub(crate) fn is_personal(personal: &[String], root: &Path) -> bool {
+    let key = path_key(root);
+    personal.iter().any(|p| *p == key)
+}
+
 /// `host/owner/repo` of a remote URL; a form `normalize_origin` refuses still keeps its lowercase text, so an odd URL
 /// can still be caught by the `/owner/repo` ending.
 fn normal(url: &str) -> String {
@@ -111,12 +143,31 @@ pub(crate) enum Folder {
     Repo(Vec<String>),
     /// Proven to be no repository: no `.git` in it or above it, and git says so.
     NoRepo,
+    /// A repository with no remote whose checkout the person listed as personal: reviewed like one with a personal remote.
+    Personal,
 }
 
 /// Where `dir` stands. `None` when that could not be told (git could not run or refused for another reason, or a
 /// checkout is there but unreadable): the caller must treat that as a client's. The config read is the repository's
 /// own, shared by its worktrees, so a worktree finds its repository's remotes.
 pub(crate) fn locate(dir: &Path) -> Option<Folder> {
+    locate_with(dir, &load_personal(&real_places()))
+}
+
+/// [`locate`] against a given personal list (a test's own).
+pub(crate) fn locate_with(dir: &Path, personal: &[String]) -> Option<Folder> {
+    Some(mark_personal(locate_raw(dir)?, dir, personal))
+}
+
+/// A repository with no remote that the person listed becomes [`Folder::Personal`]; every other answer stands.
+fn mark_personal(folder: Folder, dir: &Path, personal: &[String]) -> Folder {
+    match folder {
+        Folder::Repo(r) if r.is_empty() && checkout_root(dir).is_some_and(|root| is_personal(personal, &root)) => Folder::Personal,
+        other => other,
+    }
+}
+
+fn locate_raw(dir: &Path) -> Option<Folder> {
     let git = |args: &[&str]| -> Option<(Option<i32>, String, String)> {
         let mut cmd = std::process::Command::new("git");
         // The English message is what tells "not a repository" from every other refusal.
@@ -390,7 +441,7 @@ pub(crate) fn skip_reason(
         // A repository with no remote at all cannot be told from a client's clone whose remote was removed: unknown, so
         // skipped, never reviewed.
         Some(Folder::Repo(r)) if r.is_empty() => return Some("its repository has no remote to tell it from a client's"),
-        Some(Folder::Repo(_)) => false,
+        Some(Folder::Repo(_) | Folder::Personal) => false,
         Some(Folder::NoRepo) => true,
     };
     let Some(found) = touched() else { return Some("its transcript could not be read, or names too many repositories") };
@@ -400,7 +451,7 @@ pub(crate) fn skip_reason(
             None => return Some("git could not be run to find a repository it worked in"),
             Some(Folder::Repo(r)) if on_list(&list.slugs, &r) => return Some("it worked in a client's repository"),
             Some(Folder::Repo(r)) if r.is_empty() => return Some("it worked in a repository with no remote"),
-            Some(Folder::Repo(_)) => personal = true,
+            Some(Folder::Repo(_) | Folder::Personal) => personal = true,
             Some(Folder::NoRepo) => {}
         }
     }
