@@ -13,8 +13,10 @@
 
 pub mod mode_log;
 pub mod mute;
+pub mod preview;
 mod persist;
 pub mod rider;
+pub mod scheduled;
 
 use crate::daemon::gaming_mode::{self, GamingModeSummary};
 use crate::daemon::state::DaemonState;

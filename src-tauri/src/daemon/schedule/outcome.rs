@@ -42,7 +42,7 @@ pub fn next_stagger_slot(
         .filter(|it| matches!(it.status, ScheduledStatus::Pending))
         .filter_map(|it| match &it.kind {
             ScheduledKind::Message { session_id, .. } => Some(session_id.clone()),
-            ScheduledKind::NewChat { .. } | ScheduledKind::JarvisHygiene | ScheduledKind::MainChat { .. } => None,
+            ScheduledKind::NewChat { .. } | ScheduledKind::JarvisHygiene | ScheduledKind::MainChat { .. } | ScheduledKind::SetMode { .. } => None,
         })
         .filter(|sid| {
             state.registry.get(sid).and_then(|i| i.account_id).as_deref() == account_id
@@ -132,7 +132,7 @@ fn settle_fired(
             }
             ScheduledKind::NewChat { account_id, .. } => account_id.clone(),
             ScheduledKind::MainChat { account_id, .. } => outcome_target_account(state, &item).or_else(|| account_id.clone()),
-            ScheduledKind::JarvisHygiene => None,
+            ScheduledKind::JarvisHygiene | ScheduledKind::SetMode { .. } => None,
         };
         item.fire_at = next_stagger_slot(state, account_id.as_deref(), resets_at).to_rfc3339();
         item.status = ScheduledStatus::Pending;
@@ -168,6 +168,7 @@ fn settle_fired(
             ScheduledKind::NewChat { .. } => "new_chat",
             ScheduledKind::JarvisHygiene => "jarvis_hygiene",
             ScheduledKind::MainChat { .. } => "main_chat",
+            ScheduledKind::SetMode { .. } => "set_mode",
         };
         state.notifier.publish(
             "scheduled_item_fired",

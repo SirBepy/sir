@@ -40,6 +40,7 @@ mod create_project;
 mod github_repos;
 mod files;
 mod gaming_mode;
+mod modes;
 /// Shared mechanism (short-id truncation, capped-list overflow line) behind
 /// `user_todos`, `drafts_store::inject`, and `schedule_mcp`'s injected blocks.
 pub(crate) mod injection_util;
@@ -122,6 +123,7 @@ pub use create_project::register_create_project;
 pub use github_repos::register_github_repos;
 pub use files::register_files;
 pub use gaming_mode::register_gaming_mode;
+pub use modes::register_modes;
 pub use feed_kind::register_feed_kind;
 pub use chat_heads_order::{register_chat_heads_order, CHAT_HEADS_ORDER_KEY};
 pub use chat_seen::register_chat_seen;

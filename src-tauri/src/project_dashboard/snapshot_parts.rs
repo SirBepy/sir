@@ -59,7 +59,7 @@ pub fn scheduled_row(item: &ScheduledItem, repos: &[RepoRef]) -> Option<Schedule
     }
     let cwd = match &item.kind {
         ScheduledKind::Message { cwd, .. } | ScheduledKind::NewChat { cwd, .. } | ScheduledKind::MainChat { cwd, .. } => cwd,
-        ScheduledKind::JarvisHygiene => return None,
+        ScheduledKind::JarvisHygiene | ScheduledKind::SetMode { .. } => return None,
     };
     let repo = repos.iter().find(|r| chat_in_repo("", cwd, r))?;
     Some(ScheduledRow {

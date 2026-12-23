@@ -84,6 +84,11 @@ pub enum ScheduledKind {
         #[serde(default)]
         auto_accept: bool,
     },
+    /// Switch the app's mode when it fires ("Sleep at 01:30"). Carries ONLY a mode id: never flags, so a
+    /// restored or hand-edited item cannot carry a daemon-acting one. The fire path builds the flags from
+    /// the in-app mode definitions (`modes::ModeRequest::for_mode_id`) and decides whether Sleep may act
+    /// (`modes::scheduled`). The item's `prompt` is unused.
+    SetMode { mode: String },
 }
 
 /// A recurrence rule: a local time-of-day plus a repeat pattern.
@@ -295,15 +300,99 @@ pub fn config_path_for(suffix: &str) -> Option<PathBuf> {
         .map(|d| d.join(format!("scheduled-items{suffix}.json")))
 }
 
-fn load_map(path: &Path) -> HashMap<String, ScheduledItem> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+/// What `scheduled-items.json` holds: the items this build understands, plus the raw JSON of any entry it
+/// does not (a kind a newer build wrote, a hand-edit gone wrong). The raw entries are written back
+/// untouched, so no save ever drops a record only because this build cannot read it.
+struct Store {
+    items: HashMap<String, ScheduledItem>,
+    unparsed: HashMap<String, serde_json::Value>,
 }
 
-fn write_atomic(path: &Path, map: &HashMap<String, ScheduledItem>) {
-    let json = match serde_json::to_string_pretty(map) {
+/// Ids already warned about, so the tick (which reads the file every few seconds) logs a damaged entry once.
+static WARNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn warn_once(id: &str, why: &str) {
+    let mut seen = WARNED.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.iter().any(|s| s == id) {
+        seen.push(id.to_string());
+        log::error!("scheduled-items: entry {id} cannot be read ({why}); it is kept in the file as it is");
+    }
+}
+
+/// Reads the file. A missing file is an empty store. A file that exists but cannot be read, or is not a JSON
+/// object, is kept aside as `.bad` (`subchats::jsonfile`) and is an `Err`: a writer must stop on it, because
+/// saving a map built from nothing would replace every item in it. A readable file with some entries this
+/// build cannot parse keeps those entries as raw JSON.
+fn load_store(path: &Path) -> Result<Store, String> {
+    use crate::daemon::subchats::jsonfile::{keep_bad_copy, read_text_guarded};
+    let raw = match read_text_guarded(path) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return Ok(Store { items: HashMap::new(), unparsed: HashMap::new() }),
+        Err(e) => return Err(format!("the file cannot be read now: {e}")),
+    };
+    let text = raw.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return Ok(Store { items: HashMap::new(), unparsed: HashMap::new() });
+    }
+    let entries: HashMap<String, serde_json::Value> = match serde_json::from_str(text) {
+        Ok(m) => m,
+        Err(e) => {
+            let why = e.to_string();
+            let _ = keep_bad_copy(path, &raw, &why);
+            return Err(format!("the file is not a map of items: {why}"));
+        }
+    };
+    let mut store = Store { items: HashMap::new(), unparsed: HashMap::new() };
+    for (id, value) in entries {
+        match serde_json::from_value::<ScheduledItem>(value.clone()) {
+            Ok(item) => {
+                store.items.insert(id, item);
+            }
+            Err(e) => {
+                warn_once(&id, &e.to_string());
+                store.unparsed.insert(id, value);
+            }
+        }
+    }
+    Ok(store)
+}
+
+/// The store for a reader: a file that cannot be read is empty here (and logged), never a reason to fail a read.
+fn load_for_read(path: &Path) -> Store {
+    load_store(path).unwrap_or_else(|why| {
+        log::error!("scheduled-items: {why}; read as empty, nothing is written until the file is fixed");
+        Store { items: HashMap::new(), unparsed: HashMap::new() }
+    })
+}
+
+/// The store for a writer, or `None` after logging why it must not write.
+fn load_for_write(path: &Path) -> Option<Store> {
+    match load_store(path) {
+        Ok(store) => Some(store),
+        Err(why) => {
+            log::error!("scheduled-items: {why}; nothing was written");
+            None
+        }
+    }
+}
+
+fn write_atomic(path: &Path, store: &Store) {
+    let mut out = serde_json::Map::new();
+    for (id, raw) in &store.unparsed {
+        out.insert(id.clone(), raw.clone());
+    }
+    for (id, item) in &store.items {
+        match serde_json::to_value(item) {
+            Ok(v) => {
+                out.insert(id.clone(), v);
+            }
+            Err(e) => {
+                log::warn!("scheduled-items: serialize failed: {e}");
+                return;
+            }
+        }
+    }
+    let json = match serde_json::to_string_pretty(&serde_json::Value::Object(out)) {
         Ok(s) => s,
         Err(e) => {
             log::warn!("scheduled-items: serialize failed: {e}");
@@ -322,7 +411,7 @@ pub fn list() -> Vec<ScheduledItem> {
 }
 
 fn list_at(path: &Path) -> Vec<ScheduledItem> {
-    load_map(path).into_values().collect()
+    load_for_read(path).items.into_values().collect()
 }
 
 /// The pending scheduled resume queued for `session_id`, if any: a `Pending`
@@ -348,7 +437,7 @@ pub fn get(id: &str) -> Option<ScheduledItem> {
 }
 
 pub fn get_at(path: &Path, id: &str) -> Option<ScheduledItem> {
-    load_map(path).get(id).cloned()
+    load_for_read(path).items.get(id).cloned()
 }
 
 /// Insert or overwrite an item by id. Used for both create and update -
@@ -364,9 +453,9 @@ fn upsert_at(path: &Path, item: ScheduledItem) {
     if item.id.is_empty() {
         return;
     }
-    let mut map = load_map(path);
-    map.insert(item.id.clone(), item);
-    write_atomic(path, &map);
+    let Some(mut store) = load_for_write(path) else { return };
+    store.items.insert(item.id.clone(), item);
+    write_atomic(path, &store);
 }
 
 /// Removes an item by id. Returns true if it existed.
@@ -377,10 +466,10 @@ pub fn delete(id: &str) -> bool {
 }
 
 pub fn delete_at(path: &Path, id: &str) -> bool {
-    let mut map = load_map(path);
-    let existed = map.remove(id).is_some();
+    let Some(mut store) = load_for_write(path) else { return false };
+    let existed = store.items.remove(id).is_some();
     if existed {
-        write_atomic(path, &map);
+        write_atomic(path, &store);
     }
     existed
 }
@@ -393,11 +482,11 @@ pub fn set_paused(id: &str, paused: bool, until: Option<DateTime<Utc>>, now: Dat
 }
 
 fn set_paused_at(path: &Path, id: &str, paused: bool, until: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Result<ScheduledItem, String> {
-    let mut map = load_map(path);
-    let entry = map.get_mut(id).ok_or_else(|| format!("scheduled item {id} not found"))?;
+    let mut store = load_for_write(path).ok_or("the schedule file cannot be read right now; nothing was changed")?;
+    let entry = store.items.get_mut(id).ok_or_else(|| format!("scheduled item {id} not found"))?;
     entry.set_paused(paused, until, now)?;
     let updated = entry.clone();
-    write_atomic(path, &map);
+    write_atomic(path, &store);
     Ok(updated)
 }
 
@@ -410,13 +499,13 @@ pub fn expire_pauses(now: DateTime<Utc>) -> bool {
 }
 
 fn expire_pauses_at(path: &Path, now: DateTime<Utc>) -> bool {
-    let mut map = load_map(path);
+    let Some(mut store) = load_for_write(path) else { return false };
     let mut changed = false;
-    for entry in map.values_mut().filter(|e| e.pause_expired(now)) {
+    for entry in store.items.values_mut().filter(|e| e.pause_expired(now)) {
         changed |= entry.set_paused(false, None, now).is_ok();
     }
     if changed {
-        write_atomic(path, &map);
+        write_atomic(path, &store);
     }
     changed
 }
@@ -434,14 +523,14 @@ pub fn claim_for_fire(id: &str) -> Option<ScheduledItem> {
 }
 
 fn claim_for_fire_at(path: &Path, id: &str) -> Option<ScheduledItem> {
-    let mut map = load_map(path);
-    let entry = map.get_mut(id)?;
+    let mut store = load_for_write(path)?;
+    let entry = store.items.get_mut(id)?;
     if !matches!(entry.status, ScheduledStatus::Pending) {
         return None;
     }
     entry.status = ScheduledStatus::Firing;
     let claimed = entry.clone();
-    write_atomic(path, &map);
+    write_atomic(path, &store);
     Some(claimed)
 }
 
@@ -458,11 +547,11 @@ pub fn finish_fire(item: ScheduledItem) -> bool {
 }
 
 fn finish_fire_at(path: &Path, item: ScheduledItem) -> bool {
-    let mut map = load_map(path);
-    match map.get(&item.id) {
+    let Some(mut store) = load_for_write(path) else { return false };
+    match store.items.get(&item.id) {
         Some(existing) if matches!(existing.status, ScheduledStatus::Firing) => {
-            map.insert(item.id.clone(), item);
-            write_atomic(path, &map);
+            store.items.insert(item.id.clone(), item);
+            write_atomic(path, &store);
             true
         }
         _ => false,
@@ -482,9 +571,9 @@ pub fn sweep_firing_to_failed() -> bool {
 }
 
 fn sweep_firing_to_failed_at(path: &Path) -> bool {
-    let mut map = load_map(path);
+    let Some(mut store) = load_for_write(path) else { return false };
     let mut changed = false;
-    for entry in map.values_mut() {
+    for entry in store.items.values_mut() {
         if matches!(entry.status, ScheduledStatus::Firing) {
             entry.status = ScheduledStatus::Failed {
                 reason: "daemon restarted mid-fire; it may or may not have gone out".to_string(),
@@ -493,7 +582,7 @@ fn sweep_firing_to_failed_at(path: &Path) -> bool {
         }
     }
     if changed {
-        write_atomic(path, &map);
+        write_atomic(path, &store);
     }
     changed
 }
@@ -779,5 +868,56 @@ mod tests {
             subchats_on: false,
         }));
         assert_eq!(list_at(&path).len(), 2);
+    }
+
+    // --- unreadable file, unknown entries, the SetMode kind ---
+
+    #[test]
+    fn a_file_that_cannot_be_parsed_is_kept_and_never_overwritten() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("scheduled-items.json");
+        std::fs::write(&path, "{ this is not json").unwrap();
+        upsert_at(&path, item(message_kind()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ this is not json", "a writer must stop on a file it could not read");
+        assert!(list_at(&path).is_empty(), "a reader sees nothing rather than failing");
+        let kept = std::fs::read_dir(tmp.path()).unwrap().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().contains(".bad"));
+        assert!(kept, "the unreadable text is kept as a .bad copy");
+        assert!(!delete_at(&path, "x") && claim_for_fire_at(&path, "x").is_none() && !sweep_firing_to_failed_at(&path));
+        assert!(set_paused_at(&path, "x", true, None, Utc::now()).is_err());
+    }
+
+    #[test]
+    fn an_entry_this_build_cannot_read_survives_a_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("scheduled-items.json");
+        let known = item(message_kind());
+        let future = r#"{"id":"future-1","kind":{"type":"from_a_newer_build","x":1},"prompt":"p","fire_at":"2026-01-01T00:00:00Z"}"#;
+        let seed = format!(r#"{{"{}":{},"future-1":{future}}}"#, known.id, serde_json::to_string(&known).unwrap());
+        std::fs::write(&path, seed).unwrap();
+        assert_eq!(list_at(&path).len(), 1, "the readable item is listed, the other one is not");
+        let second = item(message_kind());
+        upsert_at(&path, second.clone());
+        let after: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(after["future-1"]["kind"]["type"], "from_a_newer_build", "the entry is written back as it was");
+        assert!(after.get(&known.id).is_some() && after.get(&second.id).is_some());
+        assert!(delete_at(&path, &second.id));
+        let after: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(after.get("future-1").is_some(), "a delete of another item keeps it too");
+    }
+
+    #[test]
+    fn a_set_mode_item_stores_only_a_mode_id_and_an_old_file_loads_beside_it() {
+        let kind = ScheduledKind::SetMode { mode: "sleep".into() };
+        assert_eq!(serde_json::to_value(&kind).unwrap(), serde_json::json!({ "type": "set_mode", "mode": "sleep" }));
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("scheduled-items.json");
+        // The shape written before the guard, pause and SetMode fields existed.
+        let old = r#"{"id":"old-1","kind":{"type":"message","session_id":"s","cwd":"C:/p"},"prompt":"p","fire_at":"2026-01-01T00:00:00Z","recurrence":null,"status":{"type":"pending"},"created_at":"c","last_fired_at":null,"last_result":null,"last_session_id":null}"#;
+        std::fs::write(&path, format!(r#"{{"old-1":{old}}}"#)).unwrap();
+        let mode_item = item(kind.clone());
+        upsert_at(&path, mode_item.clone());
+        assert_eq!(list_at(&path).len(), 2);
+        assert_eq!(get_at(&path, &mode_item.id).unwrap().kind, kind);
+        assert!(get_at(&path, "old-1").is_some());
     }
 }

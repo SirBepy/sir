@@ -26,7 +26,7 @@ pub(crate) fn render_for_injection(state: &Arc<DaemonState>, session_id: &str) -
             ScheduledKind::NewChat { cwd, .. } | ScheduledKind::MainChat { cwd, .. } => {
                 crate::util::same_dir(&caller.cwd, std::path::Path::new(cwd))
             }
-            ScheduledKind::JarvisHygiene => false,
+            ScheduledKind::JarvisHygiene | ScheduledKind::SetMode { .. } => false,
         })
         .collect();
     if mine.is_empty() {
@@ -58,6 +58,7 @@ fn line_for(item: &ScheduledItem) -> String {
         ScheduledKind::NewChat { .. } => "new chat",
         ScheduledKind::JarvisHygiene => "jarvis",
         ScheduledKind::MainChat { .. } => "main chat",
+        ScheduledKind::SetMode { .. } => "mode",
     };
     let guarded = if item.guard_command().is_some() { ", guarded" } else { "" };
     let after_meeting = if item.waits_for_meeting() { ", after meeting" } else { "" };

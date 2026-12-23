@@ -41,6 +41,7 @@ pub(crate) async fn fire_kind(state: &Arc<DaemonState>, item: &ScheduledItem) ->
             ).await
         }
         ScheduledKind::JarvisHygiene => fire_jarvis_hygiene(state, &item.prompt).await,
+        ScheduledKind::SetMode { mode } => crate::daemon::modes::scheduled::fire(state, mode).await,
         ScheduledKind::MainChat { cwd, model, effort, account_id, auto_accept } => match main_chat_of(state, cwd) {
             Some(sid) => {
                 fire_message(state, &sid, cwd, &item.prompt).await?;
@@ -72,7 +73,7 @@ pub(crate) fn existing_target(state: &DaemonState, item: &ScheduledItem) -> Opti
     match &item.kind {
         ScheduledKind::Message { session_id, .. } => Some(session_id.clone()),
         ScheduledKind::MainChat { cwd, .. } => main_chat_of(state, cwd),
-        ScheduledKind::NewChat { .. } | ScheduledKind::JarvisHygiene => None,
+        ScheduledKind::NewChat { .. } | ScheduledKind::JarvisHygiene | ScheduledKind::SetMode { .. } => None,
     }
 }
 

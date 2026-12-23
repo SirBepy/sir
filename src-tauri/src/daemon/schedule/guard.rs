@@ -57,7 +57,7 @@ pub(super) fn guard_of(item: &ScheduledItem) -> Option<(String, std::path::PathB
     let command = item.guard_command()?;
     let cwd = match &item.kind {
         ScheduledKind::Message { cwd, .. } | ScheduledKind::NewChat { cwd, .. } | ScheduledKind::MainChat { cwd, .. } => cwd,
-        ScheduledKind::JarvisHygiene => return None,
+        ScheduledKind::JarvisHygiene | ScheduledKind::SetMode { .. } => return None,
     };
     Some((command.to_string(), std::path::PathBuf::from(cwd)))
 }

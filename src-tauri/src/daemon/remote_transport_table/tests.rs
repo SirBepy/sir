@@ -313,6 +313,18 @@
         assert!(TRANSPORT_TABLE.iter().all(|(m, _)| *m != "attention_queue"));
     }
 
+    /// The mode popup's RPCs switch the whole machine into a mode that answers cards for Joe and read the
+    /// night's log, so a phone or a paired machine never gets them: absent from `TRANSPORT_TABLE`.
+    #[test]
+    fn modes_rpcs_are_desktop_pipe_only() {
+        for m in ["set_mode", "mode_preview", "mode_log", "undo_mode_entry"] {
+            assert!(!allowed(m, &Transport::Phone), "{m}");
+            assert!(!allowed(m, &Transport::PeerMachine("x".into())), "{m}");
+            assert!(allowed(m, &Transport::Local), "{m}");
+            assert!(TRANSPORT_TABLE.iter().all(|(n, _)| *n != m), "{m} must not have a table row");
+        }
+    }
+
     /// The API broker has no RPC surface: a chat uses `api_read`/`api_write` through its own MCP
     /// child, and a remote RPC caller would name a session id of its own choosing. Neither the
     /// tools' names nor anything broker-shaped may ever be a row.
