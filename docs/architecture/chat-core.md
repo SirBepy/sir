@@ -10,6 +10,7 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/ext.rs` | `TurnEnd`, `StopReason`, `ErrorKind`, `ReviewRun` (read by the facts scan, K6b), `PromptBlock`, `SubRole`, `SessionMeta` |
 | `chat_core/project.rs` | `project(&CcpEvent) -> Vec<ChatEvent>`: pure, per event, no state |
 | `chat_core/journal_fmt.rs` | the journal envelope and path |
+| `chat_core/journal.rs` | `JournalWriter` and `writer_for`: a native driver's journal (K7); tests in `journal_tests.rs` |
 | `chat_core/log.rs` | `ChatLog`: the one transcript reader, `LogLine` per source line (K5); tests in `log_tests.rs` |
 | `chat_core/turn_end.rs` | `after_turn` and the `TurnEffects` trait (K3a); tests in `turn_end_tests.rs` |
 | `chat_core/exit.rs` | `after_exit` and the `ExitEffects` trait (K3b); tests in `exit_tests.rs` |
@@ -74,7 +75,18 @@ The decoder fills only what a result line shows: `Transient` when `net_retry::cl
 
 ## Journal envelope
 
-One line per event: `{"seq":7,"ts":1700000000123,"event":{...CcpEvent...}}` (`journal_fmt::encode`). `decode` returns `None` for a blank or torn line. The path is `<data_dir>/journal/<session>.jsonl` from `journal_path`, which refuses a session id that is not alphanumeric, `-` or `_`, or is over 128 characters. Claude chats write no journal.
+One line per event: `{"seq":7,"ts":1700000000123,"event":{...CcpEvent...}}` (`journal_fmt::encode`). `decode` returns `None` for a blank or torn line. The path is `<data_dir>/journal/<session>.jsonl` from `journal_path`, which refuses a session id that is not alphanumeric, `-` or `_`, or is over 128 characters. Claude chats write no journal. The writer is `chat_core/journal.rs` (K7, below).
+
+## The journal writer and `ChatLog`'s journal branch (K7)
+
+`chat_core/journal.rs` holds `JournalWriter`, the one writer of a native driver's journal (`<data_dir>/journal/<session>.jsonl`, the envelope above). No driver uses it yet: K8c is the first caller.
+
+- **Append-only, flushed at turn end.** `append` encodes one `JournalLine` (`seq` counts from 0, `ts` is the wall clock in ms) into a 64 KB `BufWriter`; a `TurnEnd` or `SessionEnded` flushes, so a clean run never leaves half a turn in the file. A buffer that fills mid-turn writes out early, and a crash can leave a torn last line.
+- **A torn last line is tolerated.** `journal_fmt::decode` skips it. `JournalWriter::open` on an existing file ends an unterminated last line with `\n` before appending (so new lines never join the torn bytes) and resumes `seq` after the last readable line.
+- **A Claude chat writes none.** `writer_for(data_dir, session_id, ChatSource)` answers `None` for `ChatSource::Claude` (and for an id `journal_path` refuses) and creates not even the folder.
+- **The reader.** `ChatLog::journal(path)` reads the file's lines as `JournalLine`s: `LogLine.events` is the one event each carries, `offset` the line's start byte, and a torn line is a line with no events. `lines_from`, `lines_before` and `line_at` work as for a transcript. `ChatLog::open(&Instance)` takes the journal when `<data_dir>/journal/<session_id>.jsonl` exists, else the Claude transcript: a Claude chat never has one, so the file's presence is the native test until K8 gives an `Instance` a driver to ask. A journal's events are live-shaped (chunks, not whole messages), so the history page readers show a native chat only once K8c shapes what it writes.
+
+**Pins:** `chat_core/journal_tests.rs`: round trip through `ChatLog` (offsets, forward, backward, `line_at`, `seq` and `ts`), flush only at a turn or session end, an early write when the buffer fills, a torn tail skipped, a reopen after a torn tail (`seq` carries on, new lines read back whole), no journal and no folder for a Claude chat, and `ChatLog::open` choosing the journal when it exists.
 
 ## `after_turn`: the turn-end effects (K3a)
 

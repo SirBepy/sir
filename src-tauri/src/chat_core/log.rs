@@ -13,11 +13,15 @@
 //! `tail_new_events` used to stop or fail on the former, which one transcript reader no longer
 //! does). A read failure is the only `Err`.
 //!
+//! A native driver's journal (`journal.rs`) is read through the same iterators: `ChatLog::journal`
+//! swaps the Claude decoder for the journal envelope's, one event per line.
+//!
 //! The byte offsets are the history cursor: `HistoryPage.oldest_seq`, a tool result's `full_seq`
 //! and the digest's resume point are all a line's start offset in the file.
 
 use super::drivers::claude::decode::ClaudeDecoder;
 use super::event::CcpEvent;
+use super::journal_fmt;
 use super::project::project_all;
 use crate::types::chat::ChatEvent;
 use crate::types::project::Instance;
@@ -56,15 +60,59 @@ pub enum Partial {
     TakeIfJson,
 }
 
+/// Which format the file is in, and so which decoder reads its lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Format {
+    /// The Claude CLI's transcript.
+    Claude,
+    /// A native driver's journal (`journal_fmt`): one CCP event per line.
+    Journal,
+}
+
+/// Reads one source line as CCP, per the file's format.
+enum LineDecoder {
+    Claude(ClaudeDecoder),
+    Journal,
+}
+
+impl LineDecoder {
+    fn new(format: Format) -> Self {
+        match format {
+            Format::Claude => Self::Claude(ClaudeDecoder::new_history()),
+            Format::Journal => Self::Journal,
+        }
+    }
+
+    /// A journal line that does not parse (a torn tail) says nothing, like a non-JSON transcript line.
+    fn decode_line(&mut self, raw: &str) -> Vec<CcpEvent> {
+        match self {
+            Self::Claude(d) => d.decode_line(raw),
+            Self::Journal => journal_fmt::decode(raw).map(|l| vec![l.event]).unwrap_or_default(),
+        }
+    }
+}
+
 pub struct ChatLog {
     path: PathBuf,
+    format: Format,
 }
 
 impl ChatLog {
     /// The log of the chat `inst` is, found the way a reopen finds it: the row's own
     /// `transcript_path` when it is set and on disk, else the CLI's `<session_id>.jsonl` under its
     /// working directory's project folder, else a scan of every project folder.
+    ///
+    /// A native driver's chat has a journal (`journal_fmt::journal_path`, written by `journal`), and
+    /// that is its source; a Claude chat never has one, so the journal is looked for first and its
+    /// absence means the CLI transcript.
     pub fn open(inst: &Instance) -> Result<Self, String> {
+        if let Some(p) = crate::settings::paths::data_dir()
+            .ok()
+            .and_then(|d| journal_fmt::journal_path(&d, &inst.session_id))
+            .filter(|p| p.is_file())
+        {
+            return Ok(Self::journal(p));
+        }
         if let Some(p) = inst.transcript_path.as_ref().filter(|p| p.exists()) {
             return Ok(Self::at(p));
         }
@@ -75,7 +123,14 @@ impl ChatLog {
 
     /// A log at a path the caller already resolved.
     pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self { path: path.into(), format: Format::Claude }
+    }
+
+    /// A native driver's journal at a path the caller already resolved. Its lines are
+    /// `journal_fmt::JournalLine` envelopes, so `events` is the one event each carries and a torn
+    /// line carries none.
+    pub fn journal(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into(), format: Format::Journal }
     }
 
     pub fn path(&self) -> &Path {
@@ -95,7 +150,7 @@ impl ChatLog {
     pub fn lines_from(&self, offset: u64, partial: Partial) -> Result<ForwardLines, String> {
         let mut f = self.open_file()?;
         f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
-        Ok(ForwardLines { reader: BufReader::new(f), next: offset, partial, buf: Vec::new(), decoder: ClaudeDecoder::new_history() })
+        Ok(ForwardLines { reader: BufReader::new(f), next: offset, partial, buf: Vec::new(), decoder: LineDecoder::new(self.format) })
     }
 
     /// The lines that start before byte `upper` (the whole file when `None`), newest first. A last
@@ -104,7 +159,7 @@ impl ChatLog {
         let f = self.open_file()?;
         let file_len = f.metadata().map_err(|e| e.to_string())?.len();
         let upper = upper.unwrap_or(file_len).min(file_len);
-        Ok(BackwardLines { f, buf: Vec::new(), window_start: upper, finished: upper == 0, decoder: ClaudeDecoder::new_history() })
+        Ok(BackwardLines { f, buf: Vec::new(), window_start: upper, finished: upper == 0, decoder: LineDecoder::new(self.format) })
     }
 
     /// The one line that starts at byte `offset`, even with no `\n` yet; `Err` when `offset` is at
@@ -118,7 +173,7 @@ impl ChatLog {
         f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
         BufReader::new(f).read_until(b'\n', &mut bytes).map_err(|e| e.to_string())?;
-        let mut decoder = ClaudeDecoder::new_history();
+        let mut decoder = LineDecoder::new(self.format);
         Ok(make_line(&mut decoder, offset, &bytes).unwrap_or(LogLine { offset, raw: String::new(), events: Vec::new() }))
     }
 }
@@ -131,7 +186,7 @@ pub fn decode_line(line: &str) -> Vec<CcpEvent> {
 }
 
 /// Strip the line terminator and decode. `None` for a blank line or one that is not UTF-8.
-fn make_line(decoder: &mut ClaudeDecoder, offset: u64, bytes: &[u8]) -> Option<LogLine> {
+fn make_line(decoder: &mut LineDecoder, offset: u64, bytes: &[u8]) -> Option<LogLine> {
     let mut end = bytes.len();
     if bytes[..end].last() == Some(&b'\n') {
         end -= 1;
@@ -152,7 +207,7 @@ pub struct ForwardLines {
     next: u64,
     partial: Partial,
     buf: Vec<u8>,
-    decoder: ClaudeDecoder,
+    decoder: LineDecoder,
 }
 
 impl ForwardLines {
@@ -207,7 +262,7 @@ pub struct BackwardLines {
     buf: Vec<u8>,
     window_start: u64,
     finished: bool,
-    decoder: ClaudeDecoder,
+    decoder: LineDecoder,
 }
 
 impl Iterator for BackwardLines {
