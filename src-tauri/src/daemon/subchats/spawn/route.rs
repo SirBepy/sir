@@ -4,6 +4,7 @@
 //! Harness account, `Account::serves_own_models`) is checked against its own list.
 
 use super::resolve_tier;
+use crate::accounts::model::HarnessProvider;
 use crate::accounts::{Account, AccountKind};
 use crate::daemon::state::DaemonState;
 use crate::routing::{self, Applied, Explicit, Source};
@@ -37,10 +38,12 @@ const NO_CLAUDE_ACCOUNT: &str = "provider claude needs a Claude subscription acc
 pub(super) const GATE_STAYS_CLAUDE: &str = "A push gate runs on Claude: leave provider out or pass claude.";
 
 /// The first Google account that has a model to run, else the first Google account at all
-/// (`route_sub` then says it has no model).
+/// (`route_sub` then says it has no model). A ChatGPT (Codex) account is a harness account too but
+/// never a Google one: `provider: "google"` must not land a sub on it.
 pub(super) fn first_google(accounts: &[Account]) -> Option<&Account> {
+    let google = |a: &&Account| a.is_harness() && a.harness.as_ref().map_or(true, |h| h.provider != HarnessProvider::Codex);
     let has_model = |a: &&Account| a.harness.as_ref().is_some_and(|h| !h.models.is_empty() || h.default_model.is_some());
-    accounts.iter().filter(|a| a.is_harness()).find(has_model).or_else(|| accounts.iter().find(|a| a.is_harness()))
+    accounts.iter().filter(google).find(has_model).or_else(|| accounts.iter().find(google))
 }
 
 /// The Claude subscription account a `claude` provider means: the default account when it is

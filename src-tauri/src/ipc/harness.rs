@@ -8,7 +8,7 @@
 //! account. `agy` keeps its own login; nothing here reads or stores a credential.
 
 use crate::accounts::harness::{create_harness_account_in, HarnessPaths};
-use crate::accounts::model::{Account, HarnessConfig, HarnessModel};
+use crate::accounts::model::{Account, HarnessConfig, HarnessModel, HarnessProvider};
 use crate::accounts::{profile, store};
 use crate::harness::acp::wire::{PermissionOutcome, SessionSetup};
 use crate::harness::acp::{AcpClient, AcpError, AcpErrorKind, PermissionFuture, PermissionHandler, Timeouts};
@@ -86,7 +86,7 @@ pub async fn probe_account(cmd: tokio::process::Command, cwd: &Path, timeouts: T
 
 /// Saves the one Google account. A second add is refused before anything is made.
 pub fn save_google_account(p: &HarnessPaths, config: HarnessConfig) -> Result<Account, String> {
-    if store::load(&p.accounts_file).iter().any(Account::is_harness) {
+    if store::load(&p.accounts_file).iter().any(is_google) {
         return Err(ALREADY_ADDED.to_string());
     }
     let id = uuid::Uuid::new_v4().to_string();
@@ -97,8 +97,27 @@ pub fn save_google_account(p: &HarnessPaths, config: HarnessConfig) -> Result<Ac
 /// transcripts are never touched), then the registry row, so a locked folder keeps
 /// the account visible instead of leaving a row-less folder behind.
 pub fn remove_google_in(accounts_file: &Path) -> Result<(), String> {
+    remove_harness_in(accounts_file, is_google, "No Google account to remove.")
+}
+
+/// Drops the ChatGPT (Codex) account, the same way. Codex's own login is Codex's.
+pub fn remove_codex_in(accounts_file: &Path) -> Result<(), String> {
+    remove_harness_in(accounts_file, is_codex, "No ChatGPT account to remove.")
+}
+
+/// A Google account is the Harness account that drives `agy`; a Codex one is told apart by its
+/// provider, so removing one never takes the other.
+fn is_google(a: &Account) -> bool {
+    a.is_harness() && a.harness.as_ref().map_or(true, |h| h.provider != HarnessProvider::Codex)
+}
+
+fn is_codex(a: &Account) -> bool {
+    a.is_harness() && a.harness.as_ref().is_some_and(|h| h.provider == HarnessProvider::Codex)
+}
+
+fn remove_harness_in(accounts_file: &Path, which: fn(&Account) -> bool, none: &str) -> Result<(), String> {
     let mut accounts = store::load(accounts_file);
-    let idx = accounts.iter().position(Account::is_harness).ok_or("No Google account to remove.")?;
+    let idx = accounts.iter().position(which).ok_or(none)?;
     profile::delete_profile_dir(&accounts[idx].config_dir)
         .map_err(|e| format!("could not delete the account folder {}: {e}", accounts[idx].config_dir.display()))?;
     accounts.remove(idx);
@@ -134,7 +153,7 @@ pub async fn harness_add_google(state: State<'_, AppState>, app: AppHandle) -> R
 /// The whole add, minus the window events: the command above and the billed live
 /// check (`tests::live`) both run exactly this.
 pub async fn add_google_in(paths: &HarnessPaths) -> Result<Account, String> {
-    if store::load(&paths.accounts_file).iter().any(Account::is_harness) {
+    if store::load(&paths.accounts_file).iter().any(is_google) {
         return Err(ALREADY_ADDED.to_string());
     }
     let bin = crate::util::agy_bin::resolve().map_err(|_| "Antigravity (agy) is not installed.".to_string())?;
@@ -160,6 +179,30 @@ pub async fn add_google_in(paths: &HarnessPaths) -> Result<Account, String> {
 pub async fn harness_remove_google(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
     let file = paths::accounts_file().map_err(|e| e.to_string())?;
     remove_google_in(&file)?;
+    super::api_credit::emit_settings_changed(&state, &app);
+    Ok(())
+}
+
+/// Whether the Codex program is on this machine: the Settings row to add a ChatGPT account is
+/// drawn only when it is. Always false until round C2a builds the locator (`codex.cmd`,
+/// `CC_CODEX_BIN`), so the row stays the dim "coming later" one.
+#[tauri::command]
+pub async fn harness_codex_installed() -> bool {
+    false
+}
+
+/// The add of a ChatGPT account. Refused until round C2a builds the sign-in check and the
+/// per-account `CODEX_HOME`; the UI never offers it while `harness_codex_installed` is false.
+#[tauri::command]
+pub async fn harness_add_codex() -> Result<Account, String> {
+    Err("ChatGPT accounts are not available yet.".to_string())
+}
+
+/// Removes the ChatGPT account (not Codex's own login, which is Codex's).
+#[tauri::command]
+pub async fn harness_remove_codex(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
+    let file = paths::accounts_file().map_err(|e| e.to_string())?;
+    remove_codex_in(&file)?;
     super::api_credit::emit_settings_changed(&state, &app);
     Ok(())
 }

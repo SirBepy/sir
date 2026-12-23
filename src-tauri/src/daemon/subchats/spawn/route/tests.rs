@@ -253,6 +253,21 @@ fn provider_google_with_no_google_account_is_refused_naming_that() {
 }
 
 #[test]
+fn provider_google_never_lands_on_a_chatgpt_account() {
+    let st = state_with(&[]);
+    let mut codex = google();
+    codex.id = "c-1".into();
+    codex.label = "ChatGPT".into();
+    codex.harness.as_mut().unwrap().provider = crate::accounts::model::HarnessProvider::Codex;
+    // Only a ChatGPT account beside the subscription: there is no Google account to run on.
+    let err = plan_on(&st, "pg-codex-1", "sub-1", &with_provider(Some("google")), None, None, &[subscription(), codex.clone()]).err().expect("refused");
+    assert!(err.contains("Google account"), "{err}");
+    // With the ChatGPT account first in the list, the Google one still wins.
+    let p = plan_on(&st, "pg-codex-2", "sub-1", &with_provider(Some("google")), None, None, &[subscription(), codex, google()]).unwrap();
+    assert_eq!(p.account_id.as_deref(), Some("g-1"));
+}
+
+#[test]
 fn a_google_mains_sub_inherits_google_and_provider_claude_goes_back_to_a_subscription() {
     let st = state_with(&[]);
     let accounts = vec![subscription(), google()];

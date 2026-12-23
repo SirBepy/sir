@@ -122,6 +122,28 @@ fn removing_leaves_a_claude_account_alone() {
     assert_eq!(store::load(&p.accounts_file), vec![claude]);
 }
 
+#[test]
+fn removing_a_google_or_a_chatgpt_account_never_takes_the_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = paths(dir.path());
+    let g = save_google_account(&p, some_config()).unwrap();
+    let mut codex = g.clone();
+    codex.id = "codex-1".into();
+    codex.label = "ChatGPT".into();
+    codex.harness.as_mut().unwrap().provider = crate::accounts::model::HarnessProvider::Codex;
+    // Codex first in the file: a remove that took "the first harness account" would take it.
+    let mut all = store::load(&p.accounts_file);
+    all.insert(0, codex.clone());
+    store::save(&p.accounts_file, &all).unwrap();
+    // The one-Google-account guard looks at Google accounts only (Codex beside it does not trip it).
+    assert_eq!(save_google_account(&p, some_config()).unwrap_err(), ALREADY_ADDED);
+    remove_google_in(&p.accounts_file).unwrap();
+    assert_eq!(store::load(&p.accounts_file), vec![codex.clone()]);
+    assert!(remove_google_in(&p.accounts_file).is_err(), "Codex is not a Google account");
+    remove_codex_in(&p.accounts_file).unwrap();
+    assert!(store::load(&p.accounts_file).is_empty());
+}
+
 fn fake_cmd(scenario: &Path) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(std::env::current_exe().unwrap());
     cmd.args(["--exact", "ipc::harness::tests::fake_agent_child", "--nocapture", "--test-threads=1"])

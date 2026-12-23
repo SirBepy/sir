@@ -35,6 +35,9 @@ pub enum AccountKind {
 pub enum HarnessProvider {
     #[default]
     Antigravity,
+    /// OpenAI's `codex app-server` under the user's ChatGPT sign-in. The Settings and usage UI
+    /// draw it as its own provider (round C3); the driver is C1/C2.
+    Codex,
 }
 
 /// One model a Harness account reported, with the efforts it offers. Read from
