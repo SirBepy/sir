@@ -111,12 +111,13 @@ pub(in crate::daemon::subchats) fn measure(dir: &Path) -> Measure {
                     let slot = seen.entry(id).or_insert((meta.len(), links.max(1), 0));
                     slot.2 += 1;
                 }
-                // A file the OS would not describe counts as its own, so the figure errs high.
+                // A file the OS would not describe adds to what the folder weighs but never to
+                // what deleting it gives back, so "freed" never over-claims.
                 None => unidentified += meta.len(),
             }
         }
     }
-    let mut m = Measure { real_bytes: unidentified, exclusive_bytes: unidentified, files };
+    let mut m = Measure { real_bytes: unidentified, exclusive_bytes: 0, files };
     for (len, links, met) in seen.into_values() {
         m.real_bytes += len;
         if met >= links {

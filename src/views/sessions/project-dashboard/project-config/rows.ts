@@ -351,6 +351,8 @@ export async function renderWorktreesRow(cwd: string): Promise<void> {
     result.hidden = true;
     result.textContent = "";
   }
+  // The project this panel shows now: a run of another project that ends later stays silent.
+  result.dataset.cwd = cwd;
   const projects = (await api.listProjects()) as unknown as ProjectCfg[];
   const proj = projects.find((p) => p.path === cwd);
   capInput.value = proj?.sub_tree_cap == null ? "" : String(proj.sub_tree_cap);
@@ -383,6 +385,7 @@ export async function renderWorktreesRow(cwd: string): Promise<void> {
   const icon = button.querySelector("i");
   const label = button.querySelector(".ps-add-text");
   const showResult = (text: string, isError = false) => {
+    if (result.dataset.cwd !== cwd) return;
     result.hidden = false;
     result.textContent = text;
     result.classList.toggle("is-error", isError);

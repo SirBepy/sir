@@ -101,6 +101,30 @@ test.describe("view-harness / project worktrees", () => {
     await capture(group(page), "worktrees-rail-done");
   });
 
+  test("a cleanup that ends after the panel moved to another project does not write its line there", async ({ page }) => {
+    await mountRail(page, {});
+    await page.evaluate((report) => {
+      const core = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a?: unknown) => Promise<unknown> } } }).__TAURI__.core;
+      const original = core.invoke;
+      core.invoke = (cmd, args) => {
+        if (cmd !== "clean_up_worktrees") return original(cmd, args);
+        return new Promise((resolve) => {
+          (window as unknown as Record<string, unknown>).__ccFinish = () => resolve(report);
+        });
+      };
+    }, REPORT);
+    await page.locator("#rail #treeCleanup").click();
+    await expect(page.locator("#rail #treeCleanup")).toBeDisabled();
+    // The panel is drawn again for another project while the first run is still going.
+    await page.evaluate(async () => {
+      const { renderWorktreesRow } = await import("/views/sessions/project-dashboard/project-config/rows.ts");
+      await renderWorktreesRow("C:/work/another-project");
+    });
+    await page.evaluate(() => (window as unknown as { __ccFinish: () => void }).__ccFinish());
+    await expect(page.locator("#rail #treeCleanup")).toBeEnabled();
+    await expect(page.locator("#rail #treeCleanupResult")).toBeHidden();
+  });
+
   test("a cleanup with nothing to do says so", async ({ page }) => {
     await mountRail(page, {}, { clean_up_worktrees: { removed_trees: 0, freed_bytes: 0, real_bytes: 1_073_741_824, live_trees: 1, cap: 4 } });
     await page.locator("#rail #treeCleanup").click();
