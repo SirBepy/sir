@@ -244,7 +244,7 @@
   outline: 2px solid var(--color-primary, #8b6df0);
 }
 
-/* ---- details: two tabs with their chat counts, then a block per project listing its chats and their state ---- */
+/* ---- details: two tabs with their chat counts, then a one-line row per project that opens its chat names ---- */
 
 .mode-details {
   padding: 0 12px 12px;
@@ -350,6 +350,7 @@
   gap: 4px;
   width: 112px;
   flex-shrink: 0;
+  overflow: hidden;
   font-size: 14px;
 }
 
