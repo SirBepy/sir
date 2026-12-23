@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import modePopup from "./img/0.2.180/mode-popup.png";
+import spokenAsksVoices from "./img/0.2.180/spoken-asks-voices.png";
 import mailDeepDives from "./img/0.2.179/mail-deep-dives.png";
 import optionBadges from "./img/0.2.179/option-badges.png";
 import feedKindIcons from "./img/0.2.178/feed-kind-icons.png";
@@ -154,6 +156,63 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.180",
+    date: "2026-12-23",
+    items: [
+      {
+        icon: "ph-moon",
+        title: "Modes: Normal, Gaming and Sleep",
+        caption: "Pick a mode from the command palette and see which chats it will pause before you apply it.",
+        image: modePopup,
+        alt: "The Mode popup with Normal, Gaming and Sleep cards, Sleep picked, and its Details open on a Will pause tab listing two projects with a small icon per chat",
+        details: [
+          "Details has two tabs, Will pause and Keeps going, each with a chat count and a small icon per chat showing running, waiting or idle.",
+          "Settings has a Modes page, and Sleep can be scheduled for a time each day.",
+          "Sleep only takes the final steps you allowed per project, holds everything else, and leaves a summary card in the morning.",
+        ],
+      },
+      {
+        icon: "ph-speaker-high",
+        title: "Pick a voice for spoken asks",
+        caption: "Settings has a Spoken asks page that lists dozens of voices, each with a short sample you hear when you press it.",
+        image: spokenAsksVoices,
+        alt: "The Settings page Spoken asks with a search box, a voice filter and a scrolling list of voices, each with a Hear it button and its pros and cons, one voice picked",
+        details: [
+          "No voice is chosen until you choose one, and only the chosen voice gets set up on your PC.",
+          "The list and the samples come from one hosted file, and nothing about you is sent when you listen.",
+          "A question can be read aloud in the order it arrived, with a stop square while a line is read.",
+        ],
+      },
+      {
+        icon: "ph-google-logo",
+        title: "Google chats get closer to Claude chats",
+        caption: "A Google chat takes pasted pictures, wears Google's mark and shows its own slash commands.",
+        details: [
+          "A picture pasted into a Google chat is sent to Gemini with your message.",
+          "The model chip and the phone header carry Google's mark.",
+          "Typing a slash lists Google's own commands, with the other provider's commands dimmed.",
+        ],
+      },
+      {
+        icon: "ph-warning-circle",
+        title: "Google sign-in and client projects",
+        caption: "An expired Google sign-in raises one card, and a Google chat in a client project tells you once where the code goes.",
+        details: [
+          "The notice says the code goes to your Google plan, and it shows once per chat.",
+          "One expired sign-in raises one card, and a later good turn takes it back.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Smaller fixes",
+        caption: "Chats in client projects are never read for your notes.",
+        details: [
+          "The nightly review of your chats skips any chat in a client repository.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.179",
     date: "2026-12-22",

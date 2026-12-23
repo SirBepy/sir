@@ -23,7 +23,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
-import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
 
 // Regenerates the pictures the in-app "What's new" panel shows
 // (src/changelog/img/<version>/). They are shots of the REAL UI mounted through
@@ -2537,3 +2537,59 @@ const V171 = "0.2.171";
 // 0.2.177 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
 // 0.2.178 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
 // 0.2.179 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
+
+const V180 = "0.2.180";
+
+test("0.2.180 the mode popup shows what Sleep will pause and what keeps going", async ({ page }) => {
+  const chat = (id: string, name: string, state = "idle") => ({ id, name, state });
+  const SLEEP = {
+    mode: "sleep",
+    headline: "Chats will pause when they ask",
+    pause: [
+      { project_id: "p-sir", name: "Sir", chats: [chat("a", "Fix the login", "running"), chat("b", "Mode popup", "idle"), chat("c", "Release gate", "waiting")], note: "" },
+      { project_id: "p-zng", name: "Zng app", chats: [chat("d", "Billing", "idle"), chat("e", "Chat", "waiting")], note: "" },
+    ],
+    keeps: [{ project_id: "p-biller", name: "Biller", chats: [chat("g", "Invoices", "running")], note: "own final stamps only" }],
+  };
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mountView(page, { view: "dashboard", invoke: { get_mode: { mode: null, flags: [] }, set_mode: { mode: "sleep", flags: [] } } });
+  await page.evaluate((sleep) => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a?: unknown) => Promise<unknown> } } }).__TAURI__.core;
+    const orig = core.invoke;
+    core.invoke = (cmd, args) => (cmd === "mode_preview" ? Promise.resolve(sleep) : orig(cmd, args));
+  }, SLEEP);
+  await runPaletteCommand(page, "Mode");
+  await page.locator(".mode-popup").waitFor();
+  await page.locator('.mode-card[data-mode="sleep"]').click();
+  await page.locator(".mode-details-toggle").click();
+  await page.waitForTimeout(400);
+  await shoot(page, page.locator(".mode-popup"), V180, "mode-popup", 24);
+});
+
+test("0.2.180 Spoken asks lists dozens of voices with a sample to hear", async ({ page }) => {
+  const NAMES = ["Alba", "Bill Boerst", "George", "Peter Yearsley", "Marius", "Anna", "Charles", "Eve"];
+  const voices = NAMES.map((name, i) => ({
+    id: `pocket:v${i}`, name, engine: "pocket", gender: i % 4 === 3 ? "female" : "male", accent: null,
+    sound: i % 2 ? "A low voice." : "A mid-range voice.", pros: ["Runs on this PC"], cons: ["About 3 s to render a line"],
+    licence: "CC0-1.0", licence_url: "https://creativecommons.org/", credit: "", clip: `clips/v${i}.mp3`, bytes: 24000, seconds: 3,
+  }));
+  await page.route("https://sirbepy.dev/sir-voices/voices.json*", (route) => route.fulfill({ json: { version: 1, voices }, headers: { "access-control-allow-origin": "*" } }));
+  const engines = [
+    { engine: "pocket", ready: true, command: "", size: "a few hundred MB" },
+    { engine: "kokoro", ready: false, command: "setup", size: "about 120 MB" },
+    { engine: "piper", ready: true, command: "", size: "nothing to download" },
+  ];
+  await page.setViewportSize({ width: 900, height: 700 });
+  await mountView(page, {
+    view: "settings-speech",
+    invoke: {
+      get_settings: { theme: "void", poll_interval_secs: 900, speech: { voice: "pocket:v1" } }, save_settings: null,
+      speech_voices: { engines, marks: [], sidecar_found: true },
+      speech_status: { quiet_until_ms: null, speaking: false }, speech_preview: null, speech_stop: { quiet_until_ms: null, speaking: false },
+    },
+  });
+  await page.locator(".sp-voice").first().waitFor();
+  await page.waitForTimeout(400);
+  await shoot(page, page.locator(".view-settings-speech"), V180, "spoken-asks-voices", 12);
+});
+// 0.2.180 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
