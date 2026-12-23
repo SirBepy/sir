@@ -397,3 +397,4 @@ test.describe("What's new on the empty session screen", () => {
 // 0.2.177 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
 // 0.2.179 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed), passes.
 // 0.2.180 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed), passes.
+// 0.2.181 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed), passes.

@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import missedQuestionDismiss from "./img/0.2.181/missed-question-dismiss.png";
+import jarvisScreen from "./img/0.2.181/jarvis-screen.png";
 import modePopup from "./img/0.2.180/mode-popup.png";
 import spokenAsksVoices from "./img/0.2.180/spoken-asks-voices.png";
 import mailDeepDives from "./img/0.2.179/mail-deep-dives.png";
@@ -156,6 +158,53 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.181",
+    date: "2026-12-23",
+    items: [
+      {
+        icon: "ph-compass",
+        title: "A Jarvis screen",
+        caption: "The Jarvis chat shows what needs you at the top and a row per project underneath, with a small mark per chat.",
+        image: jarvisScreen,
+        alt: "The Jarvis screen with a Needs you list of four questions above a Projects card that has a row per project and a small mark for each of its chats",
+        details: [
+          "A click on a project opens its chats, and a click anywhere else closes them.",
+          "Settings picks between three looks for the Projects card, or project tiles.",
+          "On a phone the Needs you list says it cannot read the queue yet.",
+        ],
+      },
+      {
+        icon: "ph-broom",
+        title: "Old leftovers clean themselves up",
+        caption: "A question you missed lapses after a week, and a finished sub's folder is removed once it has sat idle.",
+        image: missedQuestionDismiss,
+        alt: "A chat's Plan card with one missed question line and its Dismiss cross showing on hover",
+        details: [
+          "A missed question a day old has a Dismiss button that clears it.",
+          "A finished sub's folder is removed after 12 hours idle while its main chat is open, and it comes back at the same path if you continue.",
+          "The cleanup of closed subs' folders keeps any folder that still holds work no remote has.",
+        ],
+      },
+      {
+        icon: "ph-engine",
+        title: "Claude chats run on a shared core",
+        caption: "Claude chats now run through the app's own chat core, and they should look and behave exactly as before.",
+        details: [
+          "Nothing in a chat is meant to look different: this is groundwork for supporting more providers the same way.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Smaller fixes",
+        caption: "The nightly chat review handles more kinds of repository without reading client chats.",
+        details: [
+          "A repository with no remote is reviewed only if you list it in personal-repos.txt beside the client list.",
+          "A chat in a client repository is skipped when git is slow, instead of being read.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.180",
     date: "2026-12-23",

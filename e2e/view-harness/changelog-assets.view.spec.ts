@@ -23,6 +23,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
+import { openJarvis } from "./visual-review-scenes";
 import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
 
 // Regenerates the pictures the in-app "What's new" panel shows
@@ -2593,3 +2594,35 @@ test("0.2.180 Spoken asks lists dozens of voices with a sample to hear", async (
   await shoot(page, page.locator(".view-settings-speech"), V180, "spoken-asks-voices", 12);
 });
 // 0.2.180 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
+
+const V181 = "0.2.181";
+
+test("0.2.181 the Jarvis screen lists what needs you over a row per project", async ({ page }) => {
+  await openJarvis(page, "desktop", {});
+  const boxes = [await page.locator("#session-pane .jv-needs").boundingBox(), await page.locator("#session-pane .jv-projects").boundingBox()];
+  await shootUnion(page, boxes.filter((b): b is NonNullable<typeof b> => !!b), V181, "jarvis-screen", 16);
+});
+test("0.2.181 a missed question a few days old has a Dismiss on its line", async ({ page }) => {
+  const session = sessionInstance();
+  const ask = "mcp__cc_conductor__ask_user_question";
+  const at = Date.now() - 3 * 86_400_000;
+  const events = [
+    { type: "user_message", content: [{ type: "text", text: "run the todos" }], timestamp: at - 60_000 },
+    { type: "tool_use", tool_name: ask, id: "toolu_old", timestamp: at, parent_tool_use_id: null,
+      input: { questions: [{ question: "**10 todos cannot run without you: pc-1065 flutter e2e login** pick one", options: [{ label: "Yes" }, { label: "No" }] }] } },
+    { type: "tool_result", tool_use_id: "toolu_old", output: { type: "text", text: '{"acknowledged":true,"note":"The card is shown."}' }, is_error: false, timestamp: at },
+  ];
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await mountView(page, {
+    view: "sessions", chatView: "dashboard",
+    invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [session], get_active_sessions: [session], list_pending_prompts: [], get_skipped_question_marks: [], get_session_drafts: {}, respond_question: false, load_history_page: { events, oldest_seq: 0, newest_seq: 3, has_more: false } },
+  });
+  await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).first().click();
+  await page.locator("#session-pane .cdash").waitFor();
+  const row = page.locator("#session-pane .cdash-plan .pq-host .pf-row");
+  await row.hover();
+  await row.locator(".pq-x").waitFor();
+  await page.waitForTimeout(300);
+  await shoot(page, page.locator("#session-pane .cdash-plan"), V181, "missed-question-dismiss", 20);
+});
+// 0.2.181 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
