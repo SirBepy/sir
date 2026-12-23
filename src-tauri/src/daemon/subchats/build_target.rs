@@ -278,7 +278,9 @@ pub(super) fn sweep_incremental(worktrees_root: &Path, now: SystemTime, quiet: D
 const MIN_COMPRESS_BYTES: u64 = 4096;
 
 /// A `compact.exe` command line is capped at 32767 characters; a batch stays well under it.
-const BATCH_CHARS: usize = 24_000;
+/// Small on purpose: a batch holds cargo's lock for as long as `compact` takes on it (about 10
+/// seconds per 100 MB at idle priority), so a sub continued meanwhile waits seconds, not minutes.
+const BATCH_CHARS: usize = 12_000;
 
 /// Whether this platform can compress a build folder (NTFS, so Windows only). Where it cannot, the
 /// setting is ignored and an idle folder is deleted after 3 hours as before.
@@ -324,14 +326,16 @@ pub(super) fn compact_files(_files: &[PathBuf]) -> Result<(), String> {
     Err("NTFS compression is only available on Windows".into())
 }
 
-/// The files of `target` worth compressing: written after `since` (the last pass), at least
+/// The files of `target/debug` worth compressing: written after `since` (the last pass), at least
 /// [`MIN_COMPRESS_BYTES`], reached by no other hardlink (a file shared with the build base or
 /// another folder stays as it is), and not under `debug/incremental`, which a continue reads
-/// first and rewrites at once. Links are never followed.
+/// first and rewrites at once. Links are never followed. Only `debug`: cargo's lock is per
+/// profile folder and `compress_target` takes the debug one, so no other profile is touched.
 fn compressible_files(target: &Path, since: Option<SystemTime>) -> Vec<PathBuf> {
-    let incremental = target.join("debug").join("incremental");
+    let debug = target.join("debug");
+    let incremental = debug.join("incremental");
     let mut files = Vec::new();
-    let mut stack = vec![target.to_path_buf()];
+    let mut stack = vec![debug];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         for entry in entries.flatten() {
@@ -369,10 +373,13 @@ pub(super) enum Compression {
 
 /// Compresses a holder's build folder in place, a batch of files at a time, each batch under
 /// cargo's own `debug/.cargo-lock` so a build never reads a file while it is rewritten. The first
-/// batch a running cargo blocks ends the pass ([`Compression::Busy`]); the files already done stay
-/// compressed and the pass runs again later. The pass's end is stamped on [`compressed_mark`], so
-/// the next pass only meets files written since. Meant for a thread of its own: it takes minutes.
-pub(super) fn compress_target(holder: &Path, compact: Compactor) -> Result<Compression, String> {
+/// batch a running cargo blocks ends the pass ([`Compression::Busy`]), and so does the first one
+/// that finds `still_idle` false (the sub was continued meanwhile: its cargo would otherwise wait
+/// on the lock for a whole batch); the files already done stay compressed and the pass runs again
+/// later. A file `compact` skipped (held open) or one written during the pass is older than the
+/// mark and stays as it is. The pass's end is stamped on [`compressed_mark`], so the next pass only
+/// meets files written since. Meant for a thread of its own: it takes minutes.
+pub(super) fn compress_target(holder: &Path, still_idle: &dyn Fn() -> bool, compact: Compactor) -> Result<Compression, String> {
     let Some(target) = own_target(holder) else { return Ok(Compression::Nothing) };
     let lock_path = target.join("debug").join(".cargo-lock");
     // Cargo makes the lock with its first build, so a folder without one holds nothing of cargo's.
@@ -398,6 +405,9 @@ pub(super) fn compress_target(holder: &Path, compact: Compactor) -> Result<Compr
             }
             chars += len;
             batch.push(pending.next().expect("peeked"));
+        }
+        if !still_idle() {
+            return Ok(Compression::Busy);
         }
         let lock = std::fs::OpenOptions::new().read(true).write(true).open(&lock_path).map_err(|e| format!("the build lock {} could not be opened: {e}", lock_path.display()))?;
         match lock.try_lock() {
@@ -443,7 +453,7 @@ pub(super) fn compress_cold(worktrees_root: &Path, now: SystemTime, quiet: Durat
         if !is_idle(&name) || !own_target(&holder).is_some_and(|target| quiet_for(&target, now, quiet)) {
             continue;
         }
-        match compress_target(&holder, compact) {
+        match compress_target(&holder, &|| is_idle(&name), compact) {
             Ok(Compression::Compressed { files, bytes }) => {
                 done.subs += 1;
                 done.files += files;
@@ -700,20 +710,22 @@ mod tests {
         write_sized(&deps.join("small.d"), 100);
         write_sized(&deps.join("libshared.rlib"), 8192);
         std::fs::hard_link(deps.join("libshared.rlib"), dir.path().join("base-copy.rlib")).unwrap();
+        // Cargo's lock is per profile folder, so a release folder (its lock is not taken) is left alone.
+        write_sized(&h.join("target/release/deps/librelease.rlib"), 8192);
 
         let seen = Batches::default();
-        let done = compress_target(&h, &recording(&seen)).unwrap();
+        let done = compress_target(&h, &|| true, &recording(&seen)).unwrap();
 
         assert_eq!(done, Compression::Compressed { files: 1, bytes: 8192 });
         assert_eq!(*seen.borrow(), vec![vec![deps.join("libapp.rlib")]], "not the small file, the hardlinked one or the incremental cache");
         assert!(compressed_mark(&h).is_file());
-        assert_eq!(compress_target(&h, &recording(&seen)), Ok(Compression::Nothing), "a second pass finds nothing new");
+        assert_eq!(compress_target(&h, &|| true, &recording(&seen)), Ok(Compression::Nothing), "a second pass finds nothing new");
 
         let fresh = deps.join("libnew.rlib");
         write_sized(&fresh, 5000);
         std::fs::File::options().write(true).open(&fresh).unwrap().set_modified(SystemTime::now() + HOUR).unwrap();
         let again = Batches::default();
-        assert_eq!(compress_target(&h, &recording(&again)), Ok(Compression::Compressed { files: 1, bytes: 5000 }));
+        assert_eq!(compress_target(&h, &|| true, &recording(&again)), Ok(Compression::Compressed { files: 1, bytes: 5000 }));
         assert_eq!(*again.borrow(), vec![vec![fresh]], "only what was written since the last pass");
     }
 
@@ -726,11 +738,34 @@ mod tests {
         let cargo = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&lock_path).unwrap();
         cargo.lock().unwrap();
         let seen = Batches::default();
-        assert_eq!(compress_target(&h, &recording(&seen)), Ok(Compression::Busy));
+        assert_eq!(compress_target(&h, &|| true, &recording(&seen)), Ok(Compression::Busy));
         assert!(seen.borrow().is_empty(), "nothing under a running build is rewritten");
         assert!(!compressed_mark(&h).exists(), "an unfinished pass leaves no mark");
         drop(cargo);
-        assert_eq!(compress_target(&h, &recording(&seen)), Ok(Compression::Compressed { files: 1, bytes: 8192 }));
+        assert_eq!(compress_target(&h, &|| true, &recording(&seen)), Ok(Compression::Compressed { files: 1, bytes: 8192 }));
+    }
+
+    /// A sub continued while its folder is being compressed: the pass stops before its next batch,
+    /// so the new turn's cargo waits for at most the batch already running.
+    #[test]
+    fn compression_stops_before_the_next_batch_once_the_sub_is_no_longer_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = holder(dir.path(), "continued", 8192, true);
+        with_incremental(&h, 10);
+        let deps = h.join("target/debug/deps");
+        let long = "y".repeat(200);
+        for i in 0..300 {
+            write_sized(&deps.join(format!("{long}{i}.rlib")), 4096);
+        }
+        let seen = Batches::default();
+        let asked = std::cell::Cell::new(0);
+        let idle_once = || {
+            asked.set(asked.get() + 1);
+            asked.get() == 1
+        };
+        assert_eq!(compress_target(&h, &idle_once, &recording(&seen)), Ok(Compression::Busy));
+        assert_eq!(seen.borrow().len(), 1, "the one batch before the sub was continued");
+        assert!(!compressed_mark(&h).exists(), "an unfinished pass leaves no mark");
     }
 
     #[test]
@@ -740,8 +775,8 @@ mod tests {
         let old = holder(dir.path(), "old", 8192, false);
         with_incremental(&old, 10);
         let seen = Batches::default();
-        assert_eq!(compress_target(&no_lock, &recording(&seen)), Ok(Compression::Nothing));
-        assert_eq!(compress_target(&old, &recording(&seen)), Ok(Compression::Nothing));
+        assert_eq!(compress_target(&no_lock, &|| true, &recording(&seen)), Ok(Compression::Nothing));
+        assert_eq!(compress_target(&old, &|| true, &recording(&seen)), Ok(Compression::Nothing));
         assert!(seen.borrow().is_empty());
     }
 
@@ -756,7 +791,7 @@ mod tests {
             write_sized(&deps.join(format!("{long}{i}.rlib")), 4096);
         }
         let seen = Batches::default();
-        assert!(matches!(compress_target(&h, &recording(&seen)), Ok(Compression::Compressed { files: 301, .. })));
+        assert!(matches!(compress_target(&h, &|| true, &recording(&seen)), Ok(Compression::Compressed { files: 301, .. })));
         let batches = seen.borrow();
         assert!(batches.len() > 1, "301 long paths do not fit one command line");
         assert!(batches.iter().all(|b| b.iter().map(|p| p.as_os_str().len() + 3).sum::<usize>() <= BATCH_CHARS));
