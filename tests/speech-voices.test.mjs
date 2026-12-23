@@ -43,6 +43,15 @@ describe("parseVoiceList", () => {
     });
     expect(out.map((v) => v.id)).toEqual(["pocket:alba", "kokoro:am_adam"]);
   });
+  it("takes the engine from the id's prefix and drops a key longer than the app resolves", () => {
+    const out = parseVoiceList({
+      voices: [
+        row({ id: "future:x", engine: "pocket" }), row({ id: "pocket:y", engine: "future" }),
+        row({ id: `pocket:${"a".repeat(41)}` }), row({ id: `pocket:${"a".repeat(40)}` }),
+      ],
+    });
+    expect(out.map((v) => [v.id.slice(0, 9), v.engine])).toEqual([["future:x", "future"], ["pocket:y", "pocket"], ["pocket:aa", "pocket"]]);
+  });
   it("treats anything that is not a list as empty and an unknown gender as unknown", () => {
     expect(parseVoiceList(null)).toEqual([]);
     expect(parseVoiceList({ voices: "x" })).toEqual([]);
@@ -58,7 +67,7 @@ describe("fetchVoiceList", () => {
     expect(f).toHaveBeenCalledTimes(1);
     const [url, init] = f.mock.calls[0];
     expect(url).toBe(VOICE_LIST_URL);
-    expect(init).toEqual({ method: "GET", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-cache" });
+    expect(init).toEqual({ method: "GET", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-cache", signal: expect.any(AbortSignal) });
     expect(init.body).toBeUndefined();
     expect(init.headers).toBeUndefined();
   });
@@ -110,6 +119,7 @@ describe("createClipPlayer", () => {
     p.toggle(voices[0]);
     expect(made).toHaveLength(1);
     expect(made[0].src).toBe(voices[0].clipUrl);
+    expect(made[0].crossOrigin).toBe("anonymous");
     expect(p.state()).toEqual({ id: "pocket:alba", status: "loading" });
     made[0].onplaying();
     expect(p.state()).toEqual({ id: "pocket:alba", status: "playing" });
@@ -127,7 +137,10 @@ describe("createClipPlayer", () => {
     const onError = vi.fn();
     const p = createClipPlayer(() => {}, onError);
     p.toggle(voices[0]);
-    made[0].onerror();
+    const first = made[0];
+    first.onerror();
+    first.onerror?.();
+    expect(onError).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith(voices[0]);
     expect(p.state()).toBeNull();
     vi.unstubAllGlobals();

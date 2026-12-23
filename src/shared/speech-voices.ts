@@ -58,10 +58,12 @@ export function parseVoiceList(json: unknown, listUrl: string = VOICE_LIST_URL):
   for (const r of rows as Record<string, unknown>[]) {
     const id = str(r?.id, 80);
     const name = str(r?.name, 80);
-    const engine = str(r?.engine, 20);
     const clipUrl = clipUrlFor(str(r?.clip, 300), listUrl);
-    if (!/^[a-z0-9]+:[a-z0-9_]+$/.test(id) || !name || !clipUrl || seen.has(id)) continue;
+    // The key length matches what the app resolves (catalog.rs valid_key), so a listed voice is never refused after it was chosen.
+    if (!/^[a-z0-9]+:[a-z0-9_]{1,40}$/.test(id) || !name || !clipUrl || seen.has(id)) continue;
     seen.add(id);
+    // The engine is the id's own prefix, the part the app resolves; a row's separate engine field cannot disagree with it.
+    const engine = id.split(":")[0]!;
     const gender = r.gender === "male" || r.gender === "female" ? r.gender : "unknown";
     out.push({
       id,
@@ -83,9 +85,11 @@ export function parseVoiceList(json: unknown, listUrl: string = VOICE_LIST_URL):
   return out;
 }
 
-/** Fetches the list. GET only, nothing about Joe goes with it. */
+/** Fetches the list. GET only, nothing about Joe goes with it; a connection that hangs fails after 10 s so the page offers Try again. */
 export async function fetchVoiceList(url: string = VOICE_LIST_URL, fetchFn: typeof fetch = fetch): Promise<HostedVoice[]> {
-  const res = await fetchFn(url, { method: "GET", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-cache" });
+  const res = await fetchFn(url, {
+    method: "GET", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-cache", signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) throw new Error(`the voice list answered ${res.status}`);
   return parseVoiceList(await res.json(), url);
 }
@@ -127,6 +131,8 @@ export function createClipPlayer(onChange: (s: ClipState | null) => void, onErro
       release();
       if (same) { set(null); return; }
       const a = new Audio();
+      // An anonymous media request carries no cookie for the host (the list's CORS headers allow it).
+      a.crossOrigin = "anonymous";
       audio = a;
       a.preload = "auto";
       a.onplaying = () => { if (audio === a) set({ id: v.id, status: "playing" }); };

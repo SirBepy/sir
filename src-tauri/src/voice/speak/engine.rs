@@ -77,7 +77,17 @@ fn venv_python(dir: &Path) -> PathBuf {
 /// starting Python. Kokoro also needs its two model files.
 fn sidecar_engine_ready(app_data: &Path, engine: Engine) -> bool {
     let Some(dir) = sidecar_dir(app_data) else { return false };
-    if !venv_python(&dir).exists() || !dir.join(".venv").join(format!("ready-{}.txt", engine.prefix())).exists() {
+    let venv = dir.join(".venv");
+    if !venv_python(&dir).exists() {
+        return false;
+    }
+    // A venv made before engines had markers holds only Pocket's torch install and no marker at all, so
+    // it still counts as Pocket; once any marker exists every engine needs its own.
+    let any_marker = std::fs::read_dir(&venv)
+        .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("ready-")))
+        .unwrap_or(false);
+    let legacy_pocket = engine == Engine::Pocket && !any_marker;
+    if !legacy_pocket && !venv.join(format!("ready-{}.txt", engine.prefix())).exists() {
         return false;
     }
     engine != Engine::Kokoro
@@ -306,11 +316,13 @@ mod tests {
         let py = venv_python(repo.path());
         std::fs::create_dir_all(py.parent().unwrap()).unwrap();
         std::fs::write(&py, "").unwrap();
-        assert!(!pocket_ready(app.path()), "a venv without the marker is a half-finished setup");
+        assert!(pocket_ready(app.path()), "a venv from before the markers is Pocket's, as it always was");
+        assert!(!kokoro_ready(app.path()), "an old venv never counts as Kokoro");
         let venv = repo.path().join(".venv");
+        std::fs::write(venv.join("ready-kokoro.txt"), "ok").unwrap();
+        assert!(!pocket_ready(app.path()), "once a marker exists, Pocket needs its own: a Kokoro-only venv has no torch");
         std::fs::write(venv.join("ready-pocket.txt"), "ok").unwrap();
         assert!(pocket_ready(app.path()));
-        assert!(!kokoro_ready(app.path()), "setting one engine up never marks the other");
     }
 
     #[test]

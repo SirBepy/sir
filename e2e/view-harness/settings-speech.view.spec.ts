@@ -51,11 +51,15 @@ function silentWav(): Buffer {
   return b;
 }
 
-interface Seen { list: Array<{ url: string; method: string; headers: Record<string, string>; body: string | null }>; clips: string[] }
+interface Seen {
+  list: Array<{ url: string; method: string; headers: Record<string, string>; body: string | null }>;
+  clips: string[];
+  clipHeaders: Array<Record<string, string>>;
+}
 
 /** Serves the hosted list and clips from memory and records what the page sent. */
 async function serveHosted(page: Page, list: unknown = fixtureList(), opts: { fail?: () => boolean } = {}): Promise<Seen> {
-  const seen: Seen = { list: [], clips: [] };
+  const seen: Seen = { list: [], clips: [], clipHeaders: [] };
   await page.route(`${LIST_URL}*`, async (route) => {
     const r = route.request();
     seen.list.push({ url: r.url(), method: r.method(), headers: r.headers(), body: r.postData() });
@@ -64,6 +68,7 @@ async function serveHosted(page: Page, list: unknown = fixtureList(), opts: { fa
   });
   await page.route(`${CLIP_BASE}**`, async (route) => {
     seen.clips.push(route.request().url());
+    seen.clipHeaders.push(route.request().headers());
     await route.fulfill({ body: silentWav(), contentType: "audio/wav", headers: { "access-control-allow-origin": "*" } });
   });
   return seen;
@@ -132,6 +137,9 @@ test.describe("view-harness / Settings Spoken asks", () => {
     // Pressing Hear it fetches that one clip, and a second press stops it.
     await row(page, "kokoro:v2").locator(".sp-hear").click();
     await expect.poll(() => seen.clips).toEqual([`${CLIP_BASE}v2.mp3`]);
+    // The clip is an anonymous media request: no cookie, no login header.
+    expect(seen.clipHeaders[0]?.["cookie"]).toBeUndefined();
+    expect(seen.clipHeaders[0]?.["authorization"]).toBeUndefined();
     await expect(row(page, "kokoro:v2").locator(".sp-hear")).toContainText(/Loading|Stop/);
     await row(page, "kokoro:v2").locator(".sp-hear").click();
     await expect(row(page, "kokoro:v2").locator(".sp-hear")).toContainText("Hear it");

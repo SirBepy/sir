@@ -89,7 +89,6 @@
   max-height: min(60vh, 620px);
   overflow-y: auto;
   padding-right: 4px;
-  scrollbar-width: thin;
 }
 
 .view-settings-speech .sp-credit {

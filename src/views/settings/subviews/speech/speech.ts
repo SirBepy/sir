@@ -48,6 +48,8 @@ export function chosenVoice(): string | null {
 }
 
 const engineOf = (id: string) => id.split(":")[0] ?? "";
+/** A label for a string the hosted list supplied, never one found on the object's prototype. */
+const labelOf = (table: Readonly<Record<string, string>>, key: string): string => (Object.hasOwn(table, key) ? table[key]! : key);
 
 /** The name a voice id shows when the hosted list does not carry it (a stored choice from before, or the list is down). */
 function fallbackName(id: string): string {
@@ -82,7 +84,7 @@ function voiceRow(v: HostedVoice, m: Model, chosen: string | null, verdicts: Rea
           aria-disabled=${supported ? "false" : "true"} tabindex=${supported ? "0" : "-1"}>
           <i class=${`ph ${selected ? "ph-radio-button" : "ph-circle"} sp-voice-radio`} aria-hidden="true"></i>
           <span class="sp-voice-name">${v.name}</span>
-          <span class="sp-tag">${ENGINE_LABEL[v.engine] ?? v.engine}</span>
+          <span class="sp-tag">${labelOf(ENGINE_LABEL, v.engine)}</span>
           ${GENDER_LABEL[v.gender] ? html`<span class="sp-tag">${GENDER_LABEL[v.gender]}</span>` : ""}
           ${v.accent ? html`<span class="sp-tag">${v.accent}</span>` : ""}
           ${verdictMark(verdicts.get(v.id))}
@@ -95,7 +97,7 @@ function voiceRow(v: HostedVoice, m: Model, chosen: string | null, verdicts: Rea
         ${v.pros.map((p) => html`<li class="sp-pro"><i class="ph ph-plus-circle" aria-hidden="true"></i><span>${p}</span></li>`)}
         ${v.cons.map((c) => html`<li class="sp-con"><i class="ph ph-minus-circle" aria-hidden="true"></i><span>${c}</span></li>`)}
       </ul>
-      <div class="sp-credit">${LICENCE_LABEL[v.licence] ?? v.licence}${v.credit ? ` · ${v.credit}` : ""}</div>
+      <div class="sp-credit">${labelOf(LICENCE_LABEL, v.licence)}${v.credit ? ` · ${v.credit}` : ""}</div>
     </div>`;
 }
 
@@ -105,7 +107,8 @@ function chosenBlock(m: Model, chosen: string | null) {
   const engine = engineOf(chosen);
   const setup: EngineSetup | undefined = m.local?.engines.find((e) => e.engine === engine);
   const name = m.voices?.find((v) => v.id === chosen)?.name ?? fallbackName(chosen);
-  if (!setup) return "";
+  // An engine with nothing to install (Piper has no command) shows no setup block.
+  if (!setup || (!setup.ready && !setup.command)) return "";
   if (setup.ready) {
     return html`
       <div class="sp-setup sp-setup--ready">
@@ -162,7 +165,7 @@ function template(m: Model) {
 
         <div class="kit-section">
           <div class="kit-section-title">Voice</div>
-          <p class="sp-note">Press Hear it to play a short sample. Samples are small recordings hosted online: nothing is installed to listen, and nothing about you is sent.</p>
+          <p class="sp-note">Press Hear it to play a short sample. Samples are small recordings hosted online: nothing is installed to listen, and no account, cookie or choice of yours is sent with the request.</p>
           <div class="sp-tools">
             <input type="search" class="sp-search" placeholder="Search voices" aria-label="Search voices" .value=${m.filter.query} />
             <cc-select class="sp-gender" aria-label="Show">
@@ -192,7 +195,9 @@ function template(m: Model) {
 
 export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
   const m: Model = { voices: null, loadFailed: false, local: null, filter: { query: "", gender: "all" }, clip: null, testing: false };
-  const paint = () => render(template(m), root);
+  // Set first on close: a fetch, a save or a preview that finishes after Joe left must not paint into a root another page now owns.
+  let closed = false;
+  const paint = () => { if (!closed) render(template(m), root); };
   const player = createClipPlayer(
     (s) => { m.clip = s; paint(); },
     (v) => showToast(`Could not play ${v.name}'s sample. Check your connection.`, { ttlMs: 7000 }),
@@ -210,12 +215,6 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
     }
     paint();
   };
-
-  paint();
-  const localLoad = invoke<SpeechVoices>("speech_voices")
-    .then((v) => { m.local = v; paint(); })
-    .catch((e) => { console.error("[speech] could not read this PC's voice engines", e); showToast("Could not check this PC's voice setup."); });
-  await Promise.all([loadList(), localLoad]);
 
   const choose = async (id: string) => {
     try {
@@ -267,18 +266,28 @@ export async function renderSpeechView(root: HTMLElement): Promise<() => void> {
     e.preventDefault();
     void choose(pick.dataset.voice);
   }, { signal });
+  // A clip whose row the filter just hid would play on with no Stop button in sight.
+  const refilter = (filter: VoiceFilter) => {
+    m.filter = filter;
+    if (m.clip && !filterVoices(m.voices ?? [], filter).some((v) => v.id === m.clip?.id)) player.stop();
+    paint();
+  };
   root.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;
     if (!el.classList.contains("sp-search")) return;
-    m.filter = { ...m.filter, query: el.value };
-    paint();
+    refilter({ ...m.filter, query: el.value });
   }, { signal });
   root.addEventListener("change", (e) => {
     const el = e.target as HTMLElement & { value?: string };
     if (!el.classList.contains("sp-gender")) return;
     const gender = el.value === "male" || el.value === "female" ? el.value : "all";
-    m.filter = { ...m.filter, gender };
-    paint();
+    refilter({ ...m.filter, gender });
   }, { signal });
-  return () => { listeners.abort(); player.stop(); };
+
+  paint();
+  void loadList();
+  void invoke<SpeechVoices>("speech_voices")
+    .then((v) => { m.local = v; paint(); })
+    .catch((e) => { console.error("[speech] could not read this PC's voice engines", e); showToast("Could not check this PC's voice setup."); });
+  return () => { closed = true; listeners.abort(); player.stop(); };
 }

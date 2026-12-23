@@ -10,19 +10,30 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $venv = Join-Path $here '.venv'
 if (-not (Test-Path $venv)) { python -m venv $venv }
 $py = Join-Path $venv 'Scripts/python.exe'
-& $py -m pip install --upgrade pip
+# A native pip that fails does not stop the script by itself, so each call is checked: a failed
+# install must never reach the ready marker below.
+function Invoke-Pip {
+    & $py -m pip @args
+    if ($LASTEXITCODE -ne 0) { throw "pip $($args -join ' ') failed with exit code $LASTEXITCODE" }
+}
+Invoke-Pip install --upgrade pip
 
 if ($Engine -eq 'pocket') {
-    & $py -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-    & $py -m pip install -r (Join-Path $here 'requirements.txt')
+    Invoke-Pip install torch --index-url https://download.pytorch.org/whl/cpu
+    Invoke-Pip install -r (Join-Path $here 'requirements.txt')
 } else {
-    & $py -m pip install -r (Join-Path $here 'requirements-kokoro.txt')
+    Invoke-Pip install -r (Join-Path $here 'requirements-kokoro.txt')
     $models = Join-Path $here 'models'
     New-Item -ItemType Directory -Force $models | Out-Null
     $base = 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0'
     foreach ($f in 'kokoro-v1.0.int8.onnx', 'voices-v1.0.bin') {
         $dest = Join-Path $models $f
-        if (-not (Test-Path $dest)) { Invoke-WebRequest -Uri "$base/$f" -OutFile $dest }
+        if (-not (Test-Path $dest)) {
+            # Downloaded beside the final name and renamed, so an interrupted download is never mistaken for the model on the next run.
+            $part = "$dest.part"
+            Invoke-WebRequest -Uri "$base/$f" -OutFile $part
+            Move-Item -Force $part $dest
+        }
     }
 }
 
