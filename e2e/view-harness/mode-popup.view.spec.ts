@@ -94,20 +94,31 @@ test.describe("view-harness / the mode popup", () => {
     await expect(page.locator(".mode-warn.is-open .mode-line .mode-badge")).toHaveCount(0);
     await expect(page.locator(".mode-tab")).toHaveText(["Will pause11", "Keeps going2"]);
     await expect(page.locator(".mode-tab.is-on")).toContainText("Will pause");
-    // One line per project: badge, a strip of state icons that stops at five and says "+3", and the count.
+    // One line per project: the badge on the left, then on the right a "+3" and a strip of state icons that
+    // stops at five. No count column and no caret.
     await expect(page.locator(".mode-proj .mode-badge")).toHaveText(["S", "Z", "R"]);
     const sir = page.locator(".mode-proj").first();
-    await expect(sir.locator(".mode-proj-count")).toHaveText("8 chats");
+    await expect(page.locator(".mode-proj-count, .mode-proj-caret")).toHaveCount(0);
     await expect(sir.locator(".mode-proj-strip > i")).toHaveCount(5);
     await expect(sir.locator(".mode-proj-more")).toHaveText("+3");
+    // The "+3" comes before the icons, and the strip ends at the right edge of the line.
+    const plus = (await sir.locator(".mode-proj-more").boundingBox())!;
+    const firstIcon = (await sir.locator(".mode-proj-strip > i").first().boundingBox())!;
+    const line = (await sir.locator(".mode-proj-row").boundingBox())!;
+    const strip = (await sir.locator(".mode-proj-strip").boundingBox())!;
+    expect(plus.x + plus.width).toBeLessThanOrEqual(firstIcon.x);
+    expect(line.x + line.width - (strip.x + strip.width)).toBeLessThanOrEqual(8);
     await expect(sir.locator(".mode-proj-strip > i.is-running")).toHaveCount(3);
     await expect(sir.locator(".mode-proj-strip > i.is-running").first()).toHaveClass(/ph-code/);
     await expect(sir.locator(".mode-proj-strip > i.is-waiting").first()).toHaveClass(/ph-hourglass/);
     await expect(page.locator(".mode-proj").nth(2).locator(".mode-proj-more")).toHaveCount(0);
     await expect(page.locator(".mode-chat")).toHaveCount(0);
     await capture(page, "mode-popup-sleep-details");
-    // A caret opens the chat names, the working ones first.
-    await sir.locator(".mode-proj-row").click();
+    // The "+3" opens the chat names, the working ones first; the line itself opens nothing.
+    await sir.locator(".mode-proj-row").click({ position: { x: 4, y: 4 } });
+    await expect(page.locator(".mode-chat")).toHaveCount(0);
+    await sir.locator(".mode-proj-more").click();
+    await expect(sir.locator(".mode-proj-more")).toHaveAttribute("aria-expanded", "true");
     await expect(sir.locator(".mode-chat-name")).toHaveText(["Fix the login", "Day 2 build", "Staging fix", "Release gate", "Release notes", "Mode popup", "Docs sweep", "Old branch"]);
     await expect(sir.locator(".mode-chat-state").first()).toHaveText("Running");
     await capture(page, "mode-popup-sleep-details-open");
@@ -115,7 +126,7 @@ test.describe("view-harness / the mode popup", () => {
     await page.locator('.mode-tab[data-tab="keeps"]').click();
     await expect(page.locator(".mode-tab.is-on")).toContainText("Keeps going");
     await expect(page.locator(".mode-proj .mode-badge")).toHaveText(["B"]);
-    await expect(page.locator(".mode-proj-count")).toHaveText("2 chats, own final stamps only");
+    await expect(page.locator(".mode-proj-note")).toHaveText("own final stamps only");
     await capture(page, "mode-popup-sleep-keeps");
   });
 
@@ -227,8 +238,8 @@ test.describe("view-harness / the mode popup in a 390 px window with touch", () 
     const right = await page.locator(".mode-tab").nth(1).boundingBox();
     expect(right!.x + right!.width).toBeLessThanOrEqual(pop.x + pop.width);
     await capture(page, "mode-popup-narrow-sleep-details");
-    await page.locator(".mode-proj-row").first().tap();
-    for (const sel of [".mode-chat-state", ".mode-proj-more", ".mode-proj-caret", ".mode-proj-count"]) {
+    await page.locator(".mode-proj-more").first().tap();
+    for (const sel of [".mode-chat-state", ".mode-proj-more", ".mode-proj-strip", ".mode-proj-note"]) {
       for (const box of await page.locator(sel).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()))) expect(box.right).toBeLessThanOrEqual(pop.x + pop.width);
     }
     await capture(page, "mode-popup-narrow-sleep-details-open");

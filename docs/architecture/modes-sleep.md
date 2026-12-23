@@ -36,7 +36,7 @@ The popup (`src/shared/mode-popup/`, shortcut `open-mode-popup`, the palette's "
 ## Known limits
 
 - No phone toggle: it needs `TRANSPORT_TABLE` rows and `peer_scope` work, which is a follow-up.
-- Details are two tabs (Will pause, Keeps going) with a chat count each. Each tab is a vertical list of projects like the dashboard's: badge, a strip of up to five state icons then "+N" (a project can hold dozens of chats), the count, and a caret that opens the names. A chat's state is `running`, `waiting` or `idle` from `mode_preview` (`preview.rs` `state_of`: busy is running, an open question is waiting). A queued sub or a held chat is not told apart from idle.
+- Details are two tabs (Will pause, Keeps going) with a chat count each. Each tab is a vertical list of projects like the dashboard's: the badge on the left, on the right a "+N" then a strip of up to five state icons (a project can hold dozens of chats), no count column. Only the "+N" opens the chat names; a keeps-going project's reason sits after its badge. A chat's state is `running`, `waiting` or `idle` from `mode_preview` (`preview.rs` `state_of`: busy is running, an open question is waiting). A queued sub or a held chat is not told apart from idle.
 - Most final stamps are held in practice: the "never push" norm leaves work unpushed, so `decide` rarely proves a project clean.
 - Away is a name only (no behaviour behind it yet).
 - Not run live: a real stamp taken by Sleep, Undo of a taken stamp, the real idle check, a real Mac.

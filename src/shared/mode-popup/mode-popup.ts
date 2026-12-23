@@ -15,7 +15,6 @@ import {
   MODE_CARDS,
   CHAT_STATES,
   badgeLetter,
-  chatCount,
   chatsByState,
   pickedOf,
   stateOf,
@@ -284,8 +283,10 @@ function details(p: ModePreview, m: Model, a: Actions): TemplateResult {
 }
 
 /**
- * One line per project, the same shape as the dashboard's: badge, a strip of state icons that stops at a few
- * and says "+N" for the rest (a project can hold dozens of chats), the count, and a caret that opens the names.
+ * One line per project, the same shape as the dashboard's: the badge on the left, and on the right a "+N" for
+ * the chats past the icons (a project can hold dozens), then the strip of state icons. Only the "+N" opens the
+ * chat names, so a project whose chats all show as icons has nothing to open. A keeps-going project says why
+ * after its badge.
  */
 function project(r: PreviewProject, m: Model, a: Actions): TemplateResult {
   const open = m.open.has(r.project_id);
@@ -294,16 +295,17 @@ function project(r: PreviewProject, m: Model, a: Actions): TemplateResult {
   const more = sorted.length - shown.length;
   return html`
     <div class="mode-proj">
-      <button type="button" class="mode-proj-row" aria-expanded=${open ? "true" : "false"} title=${stateSummary(r.chats)}
-        @click=${() => { if (open) m.open.delete(r.project_id); else m.open.add(r.project_id); a.draw(); }}>
+      <div class="mode-proj-row" title=${[stateSummary(r.chats), r.note].filter(Boolean).join(" - ")}>
         ${badge(r)}
-        <span class="mode-proj-strip" aria-hidden="true">
-          ${shown.map((c) => { const st = stateOf(c); return html`<i class="ph ${CHAT_STATES[st].icon} is-${st}"></i>`; })}
-          ${more > 0 ? html`<span class="mode-proj-more">+${more}</span>` : nothing}
+        <span class="mode-proj-note">${r.note}</span>
+        ${more > 0
+          ? html`<button type="button" class="mode-proj-more" aria-expanded=${open ? "true" : "false"} aria-label=${`${more} more chats, ${open ? "hide" : "show"} the list`}
+              @click=${() => { if (open) m.open.delete(r.project_id); else m.open.add(r.project_id); a.draw(); }}>+${more}</button>`
+          : nothing}
+        <span class="mode-proj-strip">
+          ${shown.map((c) => { const st = stateOf(c); return html`<i class="ph ${CHAT_STATES[st].icon} is-${st}" title=${`${c.name} - ${CHAT_STATES[st].word}`}></i>`; })}
         </span>
-        <span class="mode-proj-count">${chatCount(r.chats.length)}${r.note ? html`, ${r.note}` : nothing}</span>
-        <i class="ph ph-caret-${open ? "up" : "down"} mode-proj-caret" aria-hidden="true"></i>
-      </button>
+      </div>
       ${open
         ? html`<ul class="mode-chats">
             ${sorted.map((c) => {
