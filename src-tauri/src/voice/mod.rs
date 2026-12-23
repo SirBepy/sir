@@ -5,4 +5,5 @@
 
 pub mod cleanup;
 pub mod rewrite;
+pub mod speak;
 pub mod vocab_seed;

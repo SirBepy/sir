@@ -31,3 +31,5 @@ src/types/ipc.generated.ts
 e2e/drivers/
 e2e/specs/chat-flow-findings.json
 e2e/chat-flow-findings.json
+# Spoken asks: the Pocket voice helper's venv (tts-sidecar/setup.ps1 makes it)
+tts-sidecar/.venv/

@@ -1,0 +1,5 @@
+# Pinned to what was measured on 2026-12-22 (docs/architecture/speech.md). torch comes from the
+# CPU wheel index in setup.ps1, so no GPU runtime is downloaded or used.
+pocket-tts==4.0.1
+tokenizers<1
+scipy

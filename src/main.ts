@@ -43,6 +43,7 @@ import { setAuthorTagResolver } from "./shared/chat/author-tag-source";
 import { state as sessionsState } from "./views/sessions/state";
 import { setupRemoteVoicelines } from "./shared/remote-voiceline";
 import { setupScheduleMissedPopup, setupScheduledFireToast } from "./shared/notification-listeners";
+import { setupSpeech } from "./shared/speech";
 import { initWindowTitlebar } from "./shared/window-titlebar";
 import { initCursorAutohide } from "./shared/cursor-autohide";
 import { installE2eSeams } from "./boot/e2e-seams";
@@ -132,6 +133,7 @@ registerView("settings-feed", lazyView(() => import("./views/settings/subviews/f
 registerView("settings-characters", lazyView(() => import("./views/settings/subviews/characters/characters"), "renderCharactersSettingsView"));
 registerView("settings-usage-meter", lazyView(() => import("./views/settings/subviews/usage-meter/usage-meter"), "renderUsageMeterView"));
 registerView("settings-voice", lazyView(() => import("./views/settings/subviews/voice/voice"), "renderVoiceView"));
+registerView("settings-speech", lazyView(() => import("./views/settings/subviews/speech/speech"), "renderSpeechView"));
 registerView("settings-browser", lazyView(() => import("./views/settings/subviews/browser/browser"), "renderBrowserView"));
 registerView("settings-power", lazyView(() => import("./views/settings/subviews/power/power"), "renderPowerView"));
 registerView("settings-triage", lazyView(() => import("./views/settings/subviews/triage/triage"), "renderTriageView"));
@@ -417,6 +419,7 @@ if (detachedSessionId) {
 
   setupScheduleMissedPopup();
   setupScheduledFireToast();
+  setupSpeech();
   setupUpdateToast();
   setupRemoteVoicelines();
 }

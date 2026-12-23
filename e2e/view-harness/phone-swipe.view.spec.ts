@@ -1,3 +1,4 @@
+// Reviewed 2026-12-23 (a Spoken asks page and its Stop key and toast listener were added to main.ts and the Settings list): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/router.ts, src/shared/view-slots.css, src/shared/phone-swipe.ts, src/views/voice/voice.ts, src/main.ts
 import { test, expect, type CDPSession, type Page } from "@playwright/test";

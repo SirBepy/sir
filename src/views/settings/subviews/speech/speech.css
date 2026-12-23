@@ -1,0 +1,176 @@
+/* Settings > Spoken asks. Sections, rows and buttons come from the kit; only the voice cards, the
+ * verdict marks, the setup block and the no-voice banner are page-specific. */
+
+.view-settings-speech .sp-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-alt);
+  font-size: var(--fs-body);
+}
+
+.view-settings-speech .sp-banner .ph {
+  flex: none;
+  font-size: 1.2rem;
+  color: var(--color-primary);
+}
+
+.view-settings-speech .sp-voice {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-alt);
+  cursor: pointer;
+}
+
+.view-settings-speech .sp-voice.is-selected {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-alt));
+}
+
+.view-settings-speech .sp-voice.is-unready .sp-voice-name {
+  color: var(--sb-muted);
+}
+
+@media (hover: hover) {
+  .view-settings-speech .sp-voice:hover {
+    border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+  }
+}
+
+.view-settings-speech .sp-voice:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.view-settings-speech .sp-voice-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.view-settings-speech .sp-voice-radio {
+  flex: none;
+  font-size: 1.15rem;
+  color: var(--sb-muted);
+}
+
+.view-settings-speech .sp-voice.is-selected .sp-voice-radio {
+  color: var(--color-primary);
+}
+
+.view-settings-speech .sp-voice-name {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.view-settings-speech .sp-engine,
+.view-settings-speech .sp-verdict,
+.view-settings-speech .sp-needs {
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: var(--fs-micro);
+  color: var(--sb-muted);
+  background: color-mix(in srgb, var(--sb-muted) 14%, transparent);
+}
+
+.view-settings-speech .sp-verdict--suggested,
+.view-settings-speech .sp-verdict--liked {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.view-settings-speech .sp-hear {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.view-settings-speech .sp-spin {
+  animation: sp-spin 1s linear infinite;
+}
+
+@keyframes sp-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-settings-speech .sp-spin { animation: none; }
+}
+
+.view-settings-speech .sp-voice-sound {
+  margin: 4px 0 0 28px;
+  font-size: var(--fs-body);
+  color: var(--sb-muted);
+}
+
+.view-settings-speech .sp-points {
+  list-style: none;
+  margin: 6px 0 0 28px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-body);
+}
+
+.view-settings-speech .sp-points li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.view-settings-speech .sp-points .ph {
+  flex: none;
+  position: relative;
+  top: 2px;
+}
+
+.view-settings-speech .sp-pro .ph { color: var(--color-primary); }
+.view-settings-speech .sp-con .ph { color: var(--sb-muted); }
+
+.view-settings-speech .sp-setup {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-border);
+  border-radius: 10px;
+  font-size: var(--fs-body);
+}
+
+.view-settings-speech .sp-setup-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.view-settings-speech .sp-setup-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
+}
+
+.view-settings-speech .sp-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.view-settings-speech .sp-key-btn {
+  min-width: 150px;
+}
+
+.view-settings-speech .sp-hint {
+  margin: 0 0 12px;
+  font-size: var(--fs-body);
+  color: var(--sb-muted);
+}

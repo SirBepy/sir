@@ -47,6 +47,7 @@ pub(crate) fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::
     crate::when_done::spawn_nightly_scheduler(handle.clone());
     crate::slash::watcher::spawn(handle.clone());
     crate::meeting::start(handle.clone());
+    crate::voice::speak::runner::spawn(handle.clone());
 
     spawn_audio_device_follow(&handle);
     spawn_token_backfill(&handle);
