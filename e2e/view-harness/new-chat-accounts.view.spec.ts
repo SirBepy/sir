@@ -131,3 +131,4 @@ test.describe("view-harness / new-chat account resolution in the draft", () => {
     expect((await invokeCalls(page)).filter((c) => c.cmd === "schedule_create")).toHaveLength(0);
   });
 });
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

@@ -298,6 +298,11 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
                 }]
             } else if subtype == "compact_boundary" {
                 vec![compaction::boundary_event(&v, ts)]
+            } else if subtype == "available_commands" {
+                // A Google chat's own slash commands (`harness/shim`): the popup reads
+                // them off this generic Notification, as `waiting_on` does.
+                let list = v.get("commands").cloned().unwrap_or_else(|| Value::Array(vec![]));
+                vec![ChatEvent::Notification { kind: "available_commands".into(), body: list.to_string() }]
             } else {
                 vec![]
             }
@@ -1273,6 +1278,21 @@ mod tests {
         let line = r#"{"type":"system","subtype":"hook_started","hook_name":"SessionStart:resume","timestamp":1}"#;
         let events = ctx.feed(format!("{}\n", line).as_bytes());
         assert!(events.is_empty(), "hook chatter must not appear in chat");
+    }
+
+    #[test]
+    fn available_commands_system_line_becomes_a_notification_with_the_list() {
+        let mut ctx = ParserContext::new();
+        let line = r#"{"type":"system","subtype":"available_commands","commands":[{"name":"boost","description":"Boost","args":null}],"timestamp":1}"#;
+        let events = ctx.feed(format!("{}\n", line).as_bytes());
+        match events.as_slice() {
+            [ChatEvent::Notification { kind, body }] => {
+                assert_eq!(kind, "available_commands");
+                let list: Value = serde_json::from_str(body).unwrap();
+                assert_eq!(list[0]["name"], "boost");
+            }
+            other => panic!("expected one notification, got {other:?}"),
+        }
     }
 
     #[test]

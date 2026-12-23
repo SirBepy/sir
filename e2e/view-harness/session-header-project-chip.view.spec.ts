@@ -47,3 +47,4 @@ test("desktop header's project name is only as wide as its text", async ({ page 
   expect(projWidth).toBeLessThanOrEqual(textWidth + 12);
   expect(projWidth).toBeLessThan(columnWidth / 2);
 });
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

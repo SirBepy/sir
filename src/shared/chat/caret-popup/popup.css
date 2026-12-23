@@ -73,6 +73,37 @@
   margin-left: 8px;
   color: var(--sb-muted);
 }
+/* A command only the other provider answers: listed after the usable ones, dimmed, not pickable
+   (SlashProvider.canPick). Its provider mark keeps its colour; the row's text fades. */
+.caret-popup .row.foreign { cursor: default; }
+.caret-popup .row.foreign .head,
+.caret-popup .row.foreign .meta { opacity: 0.5; }
+.caret-popup .row.foreign .prov-mark { opacity: 0.85; }
+/* The provider mark after a command's name: Google's glyph or Claude's logo, in the provider's own colour. */
+.caret-popup .prov-mark {
+  display: inline-flex;
+  margin-left: 8px;
+  font-size: 14px;
+  vertical-align: -2px;
+}
+/* The row says why it is dimmed, inside itself (a real mouse only: a phone shows the mark and a tap does nothing). */
+@media (hover: hover) {
+  .caret-popup .row.foreign:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 0.82em;
+    white-space: nowrap;
+    color: var(--color-text);
+    background: var(--color-surface-alt);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+  }
+}
 /* Only project-local kinds render a badge (see SlashProvider.renderRow). */
 .caret-popup .badge.project-skill,
 .caret-popup .badge.project-command { background: #7cb6ff; }

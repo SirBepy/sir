@@ -302,3 +302,4 @@ test.describe("view-harness / put away (phone: close wording)", () => {
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 // Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

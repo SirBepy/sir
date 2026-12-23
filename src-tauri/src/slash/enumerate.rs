@@ -67,6 +67,10 @@ pub fn scan_dirs(home_claude: &Path, project_dirs: &[&Path]) -> Vec<SlashEntry> 
         let skill_src = SlashSource::ProjectSkill { project: project_name };
         scan_skills(&p.join(".claude/skills"), &skill_src, &mut out);
     }
+    // A skill of Joe's with a provider command's name wins: the provider mark and
+    // the dimming would otherwise sit on a command that works in every chat.
+    let names: Vec<String> = out.iter().filter(|e| e.provider.is_none()).map(|e| e.name.clone()).collect();
+    out.retain(|e| e.provider.is_none() || !names.contains(&e.name));
     out
 }
 
@@ -93,6 +97,7 @@ fn scan_commands(dir: &Path, src: &SlashSource, out: &mut Vec<SlashEntry>) {
             menu_hidden: false,
             scope_key: None,
             off_here: false,
+            provider: None,
         });
     }
 }
@@ -126,6 +131,7 @@ fn scan_skills(dir: &Path, src: &SlashSource, out: &mut Vec<SlashEntry>) {
             menu_hidden: false,
             scope_key,
             off_here: false,
+            provider: None,
         });
     }
 }
@@ -229,6 +235,20 @@ name: {name}
 description: d
 ---
 ")).unwrap();
+    }
+
+    #[test]
+    fn a_claude_only_command_is_listed_unless_a_skill_of_the_same_name_exists() {
+        let home = tempfile::tempdir().unwrap();
+        let without = scan_dirs(home.path(), &[]);
+        let own = |n: &str| without.iter().find(|e| e.name == n).and_then(|e| e.provider.clone());
+        assert_eq!(own("security-review").as_deref(), Some("claude"));
+
+        skill(&home.path().join("skills"), "security-review");
+        let with = scan_dirs(home.path(), &[]);
+        let all: Vec<_> = with.iter().filter(|e| e.name == "security-review").collect();
+        assert_eq!(all.len(), 1, "one row, not the skill and the command");
+        assert_eq!(all[0].provider, None, "Joe's skill is shared, open in every chat");
     }
 
     #[test]

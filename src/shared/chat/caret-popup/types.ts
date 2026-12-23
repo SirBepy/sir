@@ -4,6 +4,9 @@ export interface SuggestProvider<T> {
   query(token: string): T[];
   renderRow(item: T, selected: boolean): HTMLElement;
   onPick(item: T, textarea: HTMLTextAreaElement, tokenRange: [number, number]): void;
+  /** False for a row that is listed but not usable (the other provider's command):
+   *  a click or Enter on it does nothing and leaves the popup open. */
+  canPick?(item: T): boolean;
   /** Called whenever the popup transitions from open to closed. */
   onClosed?(): void;
   /** Called once, when the popup mounts, with a callback the provider can

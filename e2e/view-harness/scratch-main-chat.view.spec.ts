@@ -116,3 +116,4 @@ for (const [label, size] of [["desktop", { width: 1280, height: 800 }], ["phone"
     });
   });
 }
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

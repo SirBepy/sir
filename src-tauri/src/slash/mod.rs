@@ -29,6 +29,11 @@ pub struct SlashEntry {
     /// Scoped to other projects, so the chat's `claude` doesn't have it. The
     /// popup still lists it (dimmed) and the composer offers "Enable here".
     pub off_here: bool,
+    /// The one provider whose models run this entry: `"claude"` or `"google"`.
+    /// `None` for everything shared (Joe's skills, Conductor's own commands),
+    /// which is open in every chat. The popup dims an entry whose provider is
+    /// not the chat's, and never hides it.
+    pub provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

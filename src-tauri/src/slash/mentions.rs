@@ -214,6 +214,7 @@ mod tests {
             menu_hidden: false,
             scope_key: None,
             off_here: false,
+            provider: None,
         }
     }
 

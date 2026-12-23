@@ -81,6 +81,7 @@ export function mountComposer(
   state.composer?.destroy();
   const composer = new Composer(composerEl, {
     projectDir: sess.cwd ?? null,
+    getAccountId: () => state.sessions.find((s) => s.session_id === sessionId)?.account_id ?? sess.account_id ?? null,
     getRenderer: () => state.renderer,
     onSend: sendBundle,
     readOnlyReason: () => (inPutAwayFamily(sess, state.sessions) ? "Put away - read-only until it is reopened" : null),

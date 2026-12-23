@@ -387,6 +387,18 @@ impl Sink<'_> {
     }
 }
 
+/// Throws away what agy announced while the session opened, except its last
+/// command list.
+fn drain_keeping_commands(updates: &mut UnboundedReceiver<SessionUpdate>) -> Option<Vec<Value>> {
+    let mut commands = None;
+    while let Ok(u) = updates.try_recv() {
+        if let Update::AvailableCommands { commands: c } = u.update {
+            commands = Some(c);
+        }
+    }
+    commands
+}
+
 fn on_update(sink: &mut Sink, st: &mut TurnState, u: SessionUpdate) {
     match u.update {
         Update::AgentMessageChunk(ContentBlock::Text(t)) if !t.is_empty() => {
@@ -398,6 +410,7 @@ fn on_update(sink: &mut Sink, st: &mut TurnState, u: SessionUpdate) {
             st.segment.push_str(&t);
         }
         Update::UsageUpdate { used, .. } => st.used = Some(used),
+        Update::AvailableCommands { commands } => sink.out.line(&out_stream::commands_line(sink.session_id, &commands)),
         Update::ToolCall(call) => {
             if let Some(t) = st.tools.on_call(&call) {
                 sink.close_block(st);
@@ -686,7 +699,7 @@ impl Shim {
         // The mode was read back as `default`, so whatever agy announced before that is
         // stale; left queued, the first turn would read it as a switch. Only up to here:
         // an announcement during `apply_config` happened after the check and stays queued.
-        while updates.try_recv().is_ok() {}
+        let commands = drain_keeping_commands(&mut updates);
         let record = record.unwrap_or_else(|| SessionRecord { agy_session_id: agy_session_id.clone(), prompt_hash: hash, turn_open: false });
         if let Err(e) = session_map::save(&env.config_dir, &session_id, &record) {
             log::warn!("acp shim: cannot save the session map: {e}");
@@ -698,6 +711,11 @@ impl Shim {
             args, env, session_id, client, updates, agy_session_id, record, transcript, out, pending_note, used: None, servers,
             notes, queued: VecDeque::new(), hooks, pending_rider: None, rules, refusals, session_ctx,
         };
+        // agy lists its slash commands once, at session start, so the popup would
+        // never learn them if the stale-update drain above threw that line away.
+        if let Some(c) = commands {
+            shim.out.line(&out_stream::commands_line(&shim.session_id, &c));
+        }
         shim.apply_config(&options).await;
         Ok(shim)
     }

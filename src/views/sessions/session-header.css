@@ -152,7 +152,18 @@
   [data-chat-view="dashboard"] .session-header .session-header-trail:not(:empty) { display: none; }
   /* Model and effort are a chip in the statusline row here; the words are the phone's. */
   .session-header .meta-cfg { display: none; }
+  .session-header .meta-prov { display: none; }
 }
+
+/* A Google chat's mark on the phone, beside the project name: grey like the other marks. */
+.session-header .meta-prov {
+  flex: none;
+  align-self: center;
+  margin-left: 12px;
+  font-size: 18px;
+  color: var(--color-text-muted);
+}
+.session-header .meta-prov[hidden] { display: none; }
 
 /* The project name and the phone's two words are each their own hit target. The
    affordance stays at hover-only: a permanent underline on always-present labels

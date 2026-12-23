@@ -32,6 +32,7 @@ export function mountSubComposer(root: HTMLElement, subId: string, deps: SubComp
   const composer = new Composer(root, {
     embedded: true,
     projectDir: inst()?.cwd ?? deps.cwd() ?? null,
+    getAccountId: () => inst()?.account_id ?? null,
     getRenderer: () => null,
     // A working sub holds the message like any busy chat; the held controller sends
     // it when the sub's turn ends, whichever chat is on screen.

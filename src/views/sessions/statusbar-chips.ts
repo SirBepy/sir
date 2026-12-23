@@ -9,6 +9,7 @@ import type { SessionMeta } from "../../shared/chat/chat-renderer";
 import type { Account, GitInfo, ContextStatus } from "../../types/ipc.generated";
 import { type ChipType, isToolChip, chipToolName } from "./statusline-catalog";
 import { getCachedAccount, listCachedAccounts, capitalize } from "../../shared/accounts-cache";
+import { isHarnessAccount } from "../../shared/account-chip";
 import { formatDuration, shortModelName, windowKnown, type SessionCounts } from "./session-statusbar-helpers";
 import { groupGitTotals, type GroupGitView } from "./group-git";
 
@@ -93,6 +94,16 @@ export function clockText(): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/** The model chip's icon: Google's mark on a Google chat (grey, the primary colour on hover:
+ *  session-statusbar.css), the robot otherwise. A chat on a paired machine keeps the robot:
+ *  its account id names one of that machine's accounts, whose kind this list does not carry. */
+function modelIcon(ctx: ChipRenderCtx): string {
+  if (!ctx.hostAccounts && isHarnessAccount(getCachedAccount(ctx.accountId))) {
+    return `<i class="ph ph-google-logo sb-prov-mark" aria-hidden="true"></i>`;
+  }
+  return `<i class="ph ph-robot"></i>`;
+}
+
 // ── chip dispatch ──────────────────────────────────────────────────────────
 export function renderChip(type: ChipType, ctx: ChipRenderCtx): string {
   const ac = (key: string) => animClass(ctx.animatedKeys, key);
@@ -108,7 +119,7 @@ export function renderChip(type: ChipType, ctx: ChipRenderCtx): string {
       // system-init event streams in (respawn is silent until the next
       // message) - meta-first here let the chip snap back to the stale model.
       const model = ctx.sessionModel ?? ctx.meta.model;
-      if (model) return `<span class="sb-chip sb-model sb-model-btn${ac("model")}" role="button" tabindex="0"><i class="ph ph-robot"></i>${escapeHtml(shortModelName(model))}</span>`;
+      if (model) return `<span class="sb-chip sb-model sb-model-btn${ac("model")}" role="button" tabindex="0">${modelIcon(ctx)}${escapeHtml(shortModelName(model))}</span>`;
       if (!ctx.metaLoaded) return skeletonChip("model", "sb-model", "ph-robot", "70px");
       return "";
     }
@@ -118,7 +129,7 @@ export function renderChip(type: ChipType, ctx: ChipRenderCtx): string {
       const name = chatModelLabel(model);
       const effort = ctx.effort ? `<span class="sb-me-dot" aria-hidden="true">·</span><span>${escapeHtml(ctx.effort)}</span>` : "";
       const label = [name, ctx.effort && `${ctx.effort} effort`].filter(Boolean).join(", ");
-      return `<span class="sb-chip sb-model-effort sb-model-effort-btn${ac("model_effort")}" role="button" tabindex="0" title="${escapeHtml(label)}. Change model or effort" aria-label="${escapeHtml(label)}"><i class="ph ph-robot"></i><span class="sb-me-name">${escapeHtml(name)}</span>${effort}</span>`;
+      return `<span class="sb-chip sb-model-effort sb-model-effort-btn${ac("model_effort")}" role="button" tabindex="0" title="${escapeHtml(label)}. Change model or effort" aria-label="${escapeHtml(label)}">${modelIcon(ctx)}<span class="sb-me-name">${escapeHtml(name)}</span>${effort}</span>`;
     }
     case "account": {
       // Naming the only account is zero information (todo 883) - the chip

@@ -10,6 +10,7 @@ import type { ComposerMenuItem } from "./composer-menu";
 import { composerFieldHtml, wireComposerField, type ComposerFieldWiring } from "./composer-field";
 import { nextSendOrder, PutBack } from "./restore-order";
 import { SlashProvider } from "./caret-popup/providers/slash";
+import { slashProviderOfAccount } from "./provider-commands";
 import { FileProvider } from "./caret-popup/providers/file";
 import { insertAtCaret } from "./caret-popup/insert-at-caret";
 import type { ChatRenderer } from "./chat-renderer";
@@ -49,6 +50,9 @@ export interface ComposerOptions {
    * (a put-away chat is only reopened). Null keeps the Take over wording. */
   readOnlyReason?: () => string | null;
   projectDir?: string | null;
+  /** The account the chat runs on. Its kind picks the provider whose own slash commands are
+   *  usable here (a Google chat lists agy's, and dims Claude Code's built-ins). Unset = Claude. */
+  getAccountId?: () => string | null;
   getRenderer?: () => ChatRenderer | null;
   /** The paired machine this composer's chat is aimed at while it is still a
    * pending draft (or null). Routes attachment uploads and reads to that
@@ -263,6 +267,7 @@ export class Composer {
       this.root.style.position = "relative";
     }
     this.slash = new SlashProvider();
+    this.slash.setChat(() => ({ provider: slashProviderOfAccount(this.opts.getAccountId?.() ?? null), sessionId: this.sessionId }));
     this.scopeWarn = new SkillScopeWarning({
       getProjectDir: () => this.opts.projectDir ?? null,
       getSessionId: () => this.sessionId,

@@ -206,3 +206,4 @@ test.describe("view-harness / the stack lists one main head per project", () => 
 
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
 // pc-2007 round 2: reviewed, the phone's bar screens now stay mounted (router slots); this spec's contract holds.
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

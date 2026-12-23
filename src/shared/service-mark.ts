@@ -11,8 +11,11 @@ const PHOSPHOR_LOGO: Record<string, string> = {
   slack: "ph-slack-logo",
   trello: "ph-trello-logo",
   figma: "ph-figma-logo",
+  // A model provider, not a message place: the Google mark of a Gemini chat (the slash popup, the status bar).
+  google: "ph-google-logo",
 };
-const MASKED = new Set(["shortcut", "linear"]);
+// "claude" is the real Claude logo, a model provider's mark like "google".
+const MASKED = new Set(["shortcut", "linear", "claude"]);
 
 /** The mark's tooltip: "Shortcut comment", "Slack message". */
 export function serviceMarkTitle(platform: string): string {

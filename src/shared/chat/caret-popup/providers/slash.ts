@@ -6,11 +6,17 @@ import { readProjectDir, type ProjectDir } from "../../session-folder";
 import { insertAtCaret } from "../insert-at-caret";
 import { match } from "../match";
 import type { SuggestProvider } from "../types";
+import { PROVIDER_META } from "../../../provider-meta";
+import { serviceMarkHtml } from "../../../service-mark";
+import { allProviderCommands, onProviderCommands, providerCommands, type SlashProviderId } from "../../provider-commands";
 
 export class SlashProvider implements SuggestProvider<SlashEntry> {
   triggerChar = "/";
   private cache: SlashEntry[] = [];
   private unlisten: (() => void) | null = null;
+  private offCommands: (() => void) | null = null;
+  private notify: (() => void) | null = null;
+  private chat: () => { provider: SlashProviderId; sessionId: string | null } = () => ({ provider: "claude", sessionId: null });
   private projectDir: ProjectDir = null;
   private fetchSeq = 0;
   private stopped = false;
@@ -18,6 +24,9 @@ export class SlashProvider implements SuggestProvider<SlashEntry> {
   async start(projectDir: ProjectDir): Promise<void> {
     this.projectDir = projectDir;
     this.stopped = false;
+    // A Google chat's command list lands after the box opens: an open popup re-reads it.
+    this.offCommands?.();
+    this.offCommands = onProviderCommands(() => this.notify?.());
     await this.refetch();
     const off = await getTransport().listen("slash-commands-changed", () => {
       void this.refetch();
@@ -32,6 +41,8 @@ export class SlashProvider implements SuggestProvider<SlashEntry> {
     this.stopped = true;
     this.unlisten?.();
     this.unlisten = null;
+    this.offCommands?.();
+    this.offCommands = null;
   }
 
   shouldTrigger({ textBefore }: { textBefore: string; caretPos: number }): boolean {
@@ -52,19 +63,67 @@ export class SlashProvider implements SuggestProvider<SlashEntry> {
     // it has something to pick), which no watcher reports, so each fresh "/"
     // re-reads it; the keystrokes after it see the result.
     if (token === "/") void this.refetch();
-    const hits = match(this.cache.filter((e) => !e.menu_hidden), token.slice(1));
-    // Skills scoped to other projects stay findable, after everything usable.
-    return [...hits.filter((e) => !e.off_here), ...hits.filter((e) => e.off_here)];
+    const hits = match(this.listed().filter((e) => !e.menu_hidden), token.slice(1));
+    // Usable first; skills scoped to other projects stay findable after them, and
+    // the other provider's own commands (dimmed, never hidden) come last.
+    return [
+      ...hits.filter((e) => !this.isForeign(e) && !e.off_here),
+      ...hits.filter((e) => !this.isForeign(e) && e.off_here),
+      ...hits.filter((e) => this.isForeign(e)),
+    ];
+  }
+
+  /** Tells the provider which chat it serves, so a Google chat lists agy's own commands and
+   *  the popup can tell the other provider's built-ins from its own. Unset = a Claude chat. */
+  setChat(fn: () => { provider: SlashProviderId; sessionId: string | null }): void {
+    this.chat = fn;
+  }
+
+  onReady(notify: () => void): void {
+    this.notify = notify;
+  }
+
+  /** A command only the other provider answers is shown dimmed and cannot be picked. */
+  canPick(e: SlashEntry): boolean {
+    return !this.isForeign(e);
+  }
+
+  private isForeign(e: SlashEntry): boolean {
+    return !!e.provider && e.provider !== this.chat().provider;
+  }
+
+  /** The daemon's list plus the provider commands this chat can see. A shared entry (a skill
+   *  both providers run) of the same name wins over a provider's own: agy lists the skills in
+   *  ~/.gemini/skills as commands too. */
+  private listed(): SlashEntry[] {
+    const { provider, sessionId } = this.chat();
+    const extra = provider === "google" ? providerCommands(sessionId) : allProviderCommands();
+    if (!extra.length) return this.cache;
+    const shared = new Set(this.cache.filter((e) => !e.provider).map((e) => e.name));
+    return [...this.cache, ...extra.filter((e) => !shared.has(e.name))];
   }
 
   renderRow(e: SlashEntry, selected: boolean): HTMLElement {
+    const foreign = this.isForeign(e);
     const row = document.createElement("div");
-    row.className = [selected ? "row selected" : "row", e.off_here ? "off-here" : ""].join(" ").trim();
+    row.className = [selected ? "row selected" : "row", e.off_here ? "off-here" : "", foreign ? "foreign" : ""].join(" ").trim();
+    if (foreign) {
+      row.setAttribute("aria-disabled", "true");
+      row.dataset.tip = e.provider === "google" ? "Only for Google models" : "Only for Claude models";
+    }
 
     const head = document.createElement("div");
     head.className = "head";
     const fullName = slashEntryQualifiedName(e) ?? e.name;
     head.textContent = e.args ? `/${fullName} ${e.args}` : `/${fullName}`;
+    if (e.provider === "claude" || e.provider === "google") {
+      // A provider's own command wears that provider's coloured mark, after the name.
+      const holder = document.createElement("span");
+      holder.className = "prov-mark";
+      holder.style.color = PROVIDER_META[e.provider].colour;
+      holder.innerHTML = serviceMarkHtml(e.provider);
+      head.appendChild(holder);
+    }
     if (e.off_here) {
       const tag = document.createElement("span");
       tag.className = "off-here-tag";

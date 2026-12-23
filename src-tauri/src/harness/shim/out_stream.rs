@@ -43,6 +43,27 @@ pub fn note_line(session_id: &str, subtype: &str, text: &str) -> Value {
     json!({"type": "system", "subtype": subtype, "text": text, "session_id": session_id})
 }
 
+/// agy's slash commands (`available_commands_update`), cut to what the composer's
+/// popup draws. `chat::parser` turns it into the `available_commands` notification.
+pub fn commands_line(session_id: &str, commands: &[Value]) -> Value {
+    let list: Vec<Value> = commands
+        .iter()
+        .filter_map(|c| {
+            let name = c.get("name")?.as_str()?.trim_start_matches('/');
+            if name.is_empty() {
+                return None;
+            }
+            let hint = c.pointer("/input/hint").and_then(Value::as_str);
+            Some(json!({
+                "name": name,
+                "description": c.get("description").and_then(Value::as_str).unwrap_or(""),
+                "args": hint,
+            }))
+        })
+        .collect();
+    json!({"type": "system", "subtype": "available_commands", "commands": list, "session_id": session_id})
+}
+
 fn stream_event(event: Value) -> Value {
     json!({"type": "stream_event", "event": event})
 }
@@ -231,6 +252,26 @@ mod tests {
         let info: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(info["resetsAt"], 1_800_003_600);
         assert_eq!(info["rateLimitType"], "five_hour");
+    }
+
+    #[test]
+    fn commands_line_keeps_name_description_and_hint_and_drops_nameless_entries() {
+        let raw = [
+            json!({"name": "/boost", "description": "Go faster", "input": {"hint": "what to speed up"}}),
+            json!({"name": "goal"}),
+            json!({"description": "no name"}),
+        ];
+        let line = commands_line("s1", &raw);
+        assert_eq!(line["subtype"], "available_commands");
+        assert_eq!(
+            line["commands"],
+            json!([
+                {"name": "boost", "description": "Go faster", "args": "what to speed up"},
+                {"name": "goal", "description": "", "args": null},
+            ])
+        );
+        let (events, _) = feed(&[line]);
+        assert!(events.iter().any(|e| matches!(e, ChatEvent::Notification { kind, .. } if kind == "available_commands")));
     }
 
     #[test]

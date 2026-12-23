@@ -6,7 +6,8 @@
   font-size: 14px;
 }
 .svc-mark-shortcut,
-.svc-mark-linear {
+.svc-mark-linear,
+.svc-mark-claude {
   display: inline-block;
   width: 1em;
   height: 1em;
@@ -19,4 +20,7 @@
 }
 .svc-mark-linear {
   --svc-mask: url("./service-marks/linear.svg");
+}
+.svc-mark-claude {
+  --svc-mask: url("./service-marks/claude.svg");
 }

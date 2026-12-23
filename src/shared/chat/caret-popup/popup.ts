@@ -117,6 +117,7 @@ export class CaretSuggestPopup {
   }
 
   private pick(item: unknown): void {
+    if (this.active?.canPick && !this.active.canPick(item)) return;
     this.active?.onPick(item, this.opts.textarea, this.tokenRange);
     this.close();
   }

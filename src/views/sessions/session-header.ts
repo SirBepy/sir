@@ -8,6 +8,7 @@ import { groupOfMainChat, movingTo, onProjectMainChatsChange } from "./project-m
 import { state } from "./state";
 import { getCachedAccount, listCachedAccounts, setCachedAccounts } from "../../shared/accounts-cache";
 import { headerAccountChipHtml } from "./header-account-chip";
+import { isHarnessAccount } from "../../shared/account-chip";
 import { chatKindGlyphHtml } from "./chat-kind-glyph";
 import { sessionSubtitle } from "./sessions-helpers";
 import type { Instance } from "../../types/ipc.generated";
@@ -62,6 +63,7 @@ export class SessionHeader {
   private readonly _acctEl: HTMLElement;
   private _acctHtml = "";
   private _sessionId: string | null = null;
+  private readonly _provEl: HTMLElement;
   private readonly _cfgModelEl: HTMLElement;
   private readonly _cfgModelTextEl: HTMLElement;
   private readonly _cfgSepEl: HTMLElement;
@@ -96,6 +98,8 @@ export class SessionHeader {
       `  <span class="meta">`,
       `    <span class="meta-proj">${escapeHtml(opts.meta)}</span>`,
       `    <span class="meta-acct" hidden></span>`,
+      // The phone's provider mark of a Google chat; desktop shows it on the statusline's model chip.
+      `    <i class="meta-prov ph ph-google-logo" title="Google model" hidden></i>`,
       `    <span class="meta-cfg">`,
       // The phone's words; desktop hides them and shows the statusline's model and effort chip.
       `      <span class="meta-cfg-model"><span class="meta-cfg-model-text"></span></span>`,
@@ -113,6 +117,7 @@ export class SessionHeader {
     this._projEl = el.querySelector(".meta-proj")!;
     this._projName = opts.meta;
     this._acctEl = el.querySelector(".meta-acct")!;
+    this._provEl = el.querySelector(".meta-prov")!;
     this._cfgModelEl = el.querySelector(".meta-cfg-model")!;
     this._cfgModelTextEl = el.querySelector(".meta-cfg-model-text")!;
     this._cfgSepEl = el.querySelector(".meta-cfg-sep")!;
@@ -213,6 +218,11 @@ export class SessionHeader {
     this._cfgEffortEl.dataset.effort = effort;
     this.setConfigPart(this._cfgEffortEl, !!effort && effortEditable, `Effort ${effort}: change effort`, effort ? `Effort ${effort}` : "");
     this._cfgSepEl.hidden = !(modelText && effort);
+  }
+
+  /** Shows Google's mark beside the project name (phone only, via CSS) while the chat runs on a Google account. */
+  setProvider(accountId: string | null): void {
+    this._provEl.hidden = !isHarnessAccount(getCachedAccount(accountId));
   }
 
   private setConfigPart(el: HTMLElement, clickable: boolean, title: string, lockedTitle: string): void {

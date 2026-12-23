@@ -6,6 +6,7 @@ import type { ChatEvent } from "../../types/ipc.generated";
 import { normalizeUserMessageText } from "./chat-transforms";
 import type { CacheEntry } from "./event-store";
 import { touchAccess } from "./event-store-eviction";
+import { parseProviderCommands, setProviderCommands } from "./provider-commands";
 
 /** Delivery channel a live/recovered event came through: runner (chat:<id>),
  *  watcher (chat-watch:<id>), synthetic (composer echo), or page (reconcile). */
@@ -71,6 +72,11 @@ export class DeliveryPolicy {
     // Route rate-limit rejections to the banner before dedup, for any attached session.
     if (ev.type === "notification" && (ev as { kind?: string }).kind === "rate_limit") {
       this.rateLimitHandler?.(sessionId, (ev as { body: string }).body);
+      return false;
+    }
+    // A Google chat's command list feeds the slash popup and is never a transcript row.
+    if (ev.type === "notification" && (ev as { kind?: string }).kind === "available_commands") {
+      setProviderCommands(sessionId, parseProviderCommands((ev as { body: string }).body));
       return false;
     }
     // Dropped non-delta events: force a transcript read, never render as a bubble.

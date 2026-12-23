@@ -692,6 +692,7 @@ mod tests {
             menu_hidden: false,
             scope_key: None,
             off_here: false,
+            provider: None,
         };
         let block = crate::slash::mentions::build_block("do /close now", std::slice::from_ref(&entry))
             .expect("the fixture entry matches the mentioned command");

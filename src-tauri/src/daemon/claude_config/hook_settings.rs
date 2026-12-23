@@ -315,6 +315,7 @@ mod tests {
             menu_hidden: false,
             scope_key: Some("figma@claude-plugins-official".into()),
             off_here: false,
+            provider: None,
         };
         let lean = crate::daemon::claude_config::endpoint_trim::skill_settings(true, serde_json::Map::new(), &[other_plugin_skill]);
         assert_eq!(lean["enabledPlugins"]["figma@claude-plugins-official"], false, "the lean listing is really in force");

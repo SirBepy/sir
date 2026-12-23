@@ -95,3 +95,4 @@ test.describe("view-harness / slash menu skill info icon", () => {
     await expect(page.locator("#ta")).toHaveValue("/close ");
   });
 });
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

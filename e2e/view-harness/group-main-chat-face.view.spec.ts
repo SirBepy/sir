@@ -90,3 +90,4 @@ test.describe("view-harness / a repo group's main chat in the heads rail", () =>
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // Reviewed 2026-12-21 (the phone's group chip: resolveGroupGit reads the groups from get_settings there): the desktop chip this spec asserts is unchanged, run after it and passing.
 // Rechecked 2026-12-21 (the group popover resets when dismissed, and a settings reply with no groups is retried): the chip this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

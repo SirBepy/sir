@@ -100,3 +100,4 @@ test.describe("chat quick-reply chips, phone width", () => {
     await expect(chip.first()).toBeVisible();
   });
 });
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

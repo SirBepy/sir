@@ -343,7 +343,10 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
     pane,
     sess,
     () => { void changeAccountForSession(sess.session_id, selectSession); },
-    (model, effort, effortEditable) => header.setConfig(model, effort, effortEditable),
+    (model, effort, effortEditable) => {
+      header.setConfig(model, effort, effortEditable);
+      header.setProvider(state.sessions.find((s) => s.session_id === sess.session_id)?.account_id ?? sess.account_id ?? null);
+    },
   );
   // The settings read above is the first slow await of a chat open. Clicking
   // another chat during it leaves `pane` owned by that chat, and mountRenderer

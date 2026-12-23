@@ -103,7 +103,10 @@ export async function mountPendingStatusbar(
     accountId: config.accountId ?? null,
     onEffortChange: (e) => { config.effort = e; },
     onModelChange: (m) => { config.model = m; },
-    onConfig: (model, effort, effortEditable) => header?.setConfig(model, effort, effortEditable),
+    onConfig: (model, effort, effortEditable) => {
+      header?.setConfig(model, effort, effortEditable);
+      header?.setProvider(config.accountId ?? null);
+    },
     onAccountClick: () => { void changePendingAccount(config, placeholderId, project.path, pane); },
     layoutEditable: true,
   });

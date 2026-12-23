@@ -158,6 +158,7 @@ mod tests {
             menu_hidden: false,
             scope_key: key.map(str::to_string),
             off_here: false,
+            provider: None,
         }
     }
 

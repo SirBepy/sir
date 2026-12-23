@@ -162,3 +162,4 @@ test.describe("view-harness / switching chats while the first chat's statusbar s
   }
 });
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
+// Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.

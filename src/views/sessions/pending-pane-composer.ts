@@ -127,6 +127,7 @@ export function wirePendingComposer(
 
   const composer = new Composer(composerEl, {
     projectDir: project.path,
+    getAccountId: () => config.accountId ?? null,
     getRenderer: () => state.renderer,
     // The placeholder id names no host, so without this an attached image is
     // saved on THIS machine and the peer's `claude` is handed a path that
