@@ -96,10 +96,6 @@ export function pickedOf(stored: StoredMode | null | undefined, now: number = Da
   return mode === "normal" ? "normal" : null;
 }
 
-export function cardOf(id: PickableMode): ModeCard {
-  return MODE_CARDS.find((c) => c.id === id)!;
-}
-
 /** "3 chats", "1 chat". */
 export function chatCount(n: number): string {
   return `${n} chat${n === 1 ? "" : "s"}`;

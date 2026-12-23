@@ -12,7 +12,7 @@ export interface MissedEntry {
   id: string;
   name: string;
   time: string;
-  /** ScheduledItem.kind.type - "new_chat" | "message" | "jarvis_hygiene" | "main_chat". */
+  /** ScheduledItem.kind.type - "new_chat" | "message" | "jarvis_hygiene" | "main_chat" | "set_mode". */
   kind: string;
 }
 
