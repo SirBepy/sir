@@ -209,13 +209,22 @@ impl<W: HookWire> TurnHooks for Hooks<W> {
     }
 }
 
-/// The reason of a `PreToolUse` deny (`decision::deny_decision`), or `None` for an allow or an empty answer.
+/// The reason of a `PreToolUse` deny (`decision::deny_decision`), or `None` only for what the
+/// daemon's routes send as an allow: the empty object, or an object whose `permissionDecision` is
+/// `allow`. Anything else (`null`, a string, `ask`, an unknown value) is a refusal too, so a
+/// daemon answer this code does not understand never lets a call through.
 pub fn denial(answer: &Value) -> Option<String> {
-    let out = answer.get("hookSpecificOutput")?;
-    if out.get("permissionDecision").and_then(Value::as_str) != Some("deny") {
+    let Some(obj) = answer.as_object() else {
+        return Some("the daemon's answer was not an object".to_string());
+    };
+    let Some(out) = obj.get("hookSpecificOutput") else {
         return None;
+    };
+    match out.get("permissionDecision").and_then(Value::as_str) {
+        Some("allow") => None,
+        Some("deny") => Some(out.get("permissionDecisionReason").and_then(Value::as_str).unwrap_or("denied").to_string()),
+        other => Some(format!("the daemon's answer was not an allow ({})", other.unwrap_or("no decision"))),
     }
-    Some(out.get("permissionDecisionReason").and_then(Value::as_str).unwrap_or("denied").to_string())
 }
 
 #[cfg(test)]
@@ -228,5 +237,20 @@ mod tests {
         assert_eq!(denial(&deny).as_deref(), Some("wait"));
         assert_eq!(denial(&json!({"hookSpecificOutput": {"permissionDecision": "allow"}})), None);
         assert_eq!(denial(&json!({})), None);
+    }
+
+    #[test]
+    fn an_answer_that_is_not_an_allow_or_a_deny_refuses() {
+        for odd in [
+            json!(null),
+            json!([]),
+            json!("allow"),
+            json!({"hookSpecificOutput": {"permissionDecision": "ask"}}),
+            json!({"hookSpecificOutput": {"permissionDecision": "bogus"}}),
+            json!({"hookSpecificOutput": {}}),
+            json!({"hookSpecificOutput": null}),
+        ] {
+            assert!(denial(&odd).is_some(), "{odd} must refuse");
+        }
     }
 }

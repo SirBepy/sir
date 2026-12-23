@@ -108,9 +108,10 @@ pub(super) async fn on_permission_request(
 /// The route's answer, shared with the in-process driver's wire: the sub push refusal, the
 /// server-side auto-accept, then the card.
 pub(super) async fn permission_decision(ctx: &Arc<HookCtx>, body: PermRequestBody) -> Value {
-    // todo 824 remaining 1: reachable only via the MCP `approval_prompt` tool
-    // (see claude_config/args.rs's `--permission-prompt-tool` doc), so landing here
-    // proves this session's MCP transport is up this turn.
+    // The CLI reaches this only via the MCP `approval_prompt` tool
+    // (see claude_config/args.rs's `--permission-prompt-tool` doc), so for a Claude chat landing
+    // here proves this session's MCP transport is up this turn. The ACP shim and an in-process
+    // driver call it without MCP; for them the mark only says "a tool was asked this turn".
     if let Some(sid) = body.session_id.as_deref() {
         super::mark_mcp_tool_used(ctx, sid);
     }
