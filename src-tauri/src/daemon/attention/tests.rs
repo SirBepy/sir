@@ -152,7 +152,7 @@ fn a_focus_pin_beats_project_order_which_beats_kind() {
         cand("c3", "p3", "sub:c", AttentionKind::Stuck, 300),
         cand("c4", "p9", "sub:d", AttentionKind::Question, 400),
     ];
-    let cfg = AttentionConfig { project_order: vec!["p3".into(), "p1".into()], focus_project: Some("p2".into()) };
+    let cfg = AttentionConfig { project_order: vec!["p3".into(), "p1".into()], focus_project: Some("p2".into()), ..Default::default() };
     let q = build(cands.clone(), &cfg, now);
     assert!(!q.no_order_set);
     // p2 is pinned, then the listed projects in Joe's order, then the unlisted one.

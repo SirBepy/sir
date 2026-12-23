@@ -41,6 +41,7 @@ pub mod lockfile;
 pub mod machines;
 pub mod meeting_monitor;
 pub mod modes;
+pub mod sleep;
 pub mod methods;
 pub mod net_retry;
 pub mod notifier;

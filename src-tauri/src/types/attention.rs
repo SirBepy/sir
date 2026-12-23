@@ -14,4 +14,8 @@ pub struct AttentionConfig {
     /// the kind. `None` means no pin.
     #[serde(default)]
     pub focus_project: Option<String>,
+    /// Projects Joe allows Sleep to answer a final stamp in ("Sleep may take stamps", default off:
+    /// a project that is not listed never has a stamp taken for it). Plan section 4, Joe's answer.
+    #[serde(default)]
+    pub sleep_stamp_projects: Vec<String>,
 }

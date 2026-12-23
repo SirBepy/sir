@@ -11,6 +11,7 @@
 //! (`gaming_mode::turn_on` / `turn_off`), reached through [`PauseEffects`] so
 //! the transitions are unit-testable.
 
+pub mod mode_log;
 pub mod mute;
 mod persist;
 pub mod rider;

@@ -257,6 +257,8 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     // Adopts a gaming record from before modes existed and ends a mode whose
     // end time passed (docs/architecture/daemon-messages.md, Modes).
     modes::spawn(state.clone());
+    // Sleep holds questions and answers the stamps Joe allowed while the stored mode carries the acting flags.
+    crate::daemon::sleep::spawn(state.clone());
     // Keeps every API-credit account's Console balance fresh for the send gate.
     api_credit::spawn_poller(state.clone());
     // Keeps every DeepSeek / OpenRouter account's balance and key cap fresh for the Accounts page.
