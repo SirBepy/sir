@@ -157,3 +157,4 @@ test("dragging the grip moves the palette, and it reopens where it was left", as
   const reset = (await panel.boundingBox())!;
   expect(Math.round(reset.x)).toBe(Math.round(home.x));
 });
+// Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.

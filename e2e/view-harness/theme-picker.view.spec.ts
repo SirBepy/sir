@@ -82,3 +82,4 @@ for (const [label, url] of [
     await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
   });
 }
+// Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.

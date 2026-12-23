@@ -71,3 +71,4 @@ test("a due after-meeting item reads as waiting and every after-meeting row has 
   await due.locator(".schedule-meeting-btn").click();
   await expect(page.locator(".schedule-meeting-drawer")).toHaveCount(0);
 });
+// Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.

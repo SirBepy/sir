@@ -1,0 +1,412 @@
+/* The mode popup (shared/mode-popup/mode-popup.ts). z-index 2700 as confirm.css, so it clears the
+ * #modal-host chain. Picture: docs/design/jarvis-dashboard/layout-v8-mode-popup.png. */
+
+.mode-popup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2700;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.mode-popup {
+  width: 720px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: var(--color-surface, #1c1c24);
+  color: var(--color-text, #e8e8ee);
+  border: 1px solid var(--color-border, #2a2a36);
+  border-radius: 14px;
+  padding: 18px 20px 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.mode-popup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+
+.mode-popup-head i {
+  color: var(--color-text-muted, #8a8aa0);
+  font-size: 17px;
+}
+
+/* ---- cards ---- */
+
+.mode-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mode-card-wrap {
+  position: relative;
+}
+
+.mode-card {
+  width: 100%;
+  min-height: 108px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px 8px;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text, #e8e8ee);
+  background: color-mix(in srgb, var(--color-text, #e8e8ee) 4%, transparent);
+  border: 1.5px solid var(--color-border, #2a2a36);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.mode-card:hover {
+  border-color: color-mix(in srgb, var(--color-primary, #8b6df0) 55%, var(--color-border, #2a2a36));
+  background: color-mix(in srgb, var(--color-text, #e8e8ee) 7%, transparent);
+}
+
+.mode-card:active {
+  transform: scale(0.98);
+}
+
+.mode-card:focus-visible {
+  outline: 2px solid var(--color-primary, #8b6df0);
+  outline-offset: 2px;
+}
+
+.mode-card.is-picked {
+  border-color: var(--color-primary, #8b6df0);
+  background: color-mix(in srgb, var(--color-primary, #8b6df0) 16%, transparent);
+}
+
+.mode-card-icon {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.mode-card.is-picked .mode-card-icon {
+  color: var(--color-primary, #8b6df0);
+}
+
+/* ---- the (i) and its tooltip, which opens above it ---- */
+
+.mode-info {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 15px;
+  color: var(--color-text-muted, #8a8aa0);
+  cursor: help;
+}
+
+.mode-info:hover,
+.mode-info:focus-visible {
+  color: var(--color-text, #e8e8ee);
+  outline: none;
+}
+
+.mode-tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: -6px;
+  width: 220px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--color-text, #e8e8ee);
+  background: color-mix(in srgb, #000 40%, var(--color-surface, #1c1c24));
+  border: 1px solid var(--color-border, #2a2a36);
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  z-index: 1;
+}
+
+.mode-info:hover .mode-tip,
+.mode-info:focus-visible .mode-tip {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---- the warning box ---- */
+
+.mode-warn {
+  margin-top: 14px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.mode-warn:not(.mode-warn-quiet) {
+  border: 1px solid color-mix(in srgb, var(--color-warning, #e5a040) 70%, transparent);
+  background: color-mix(in srgb, var(--color-warning, #e5a040) 8%, transparent);
+}
+
+.mode-warn-quiet {
+  border: 1px solid var(--color-border, #2a2a36);
+  color: var(--color-text-muted, #8a8aa0);
+}
+
+.mode-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+.mode-warn:not(.mode-warn-quiet) .mode-line > i {
+  color: var(--color-warning, #e5a040);
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.mode-line-text {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.mode-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+}
+
+.mode-line-text:last-child,
+.mode-warn.is-open .mode-line-text {
+  flex: 1 1 auto;
+}
+
+.mode-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mode-more {
+  font-size: 11.5px;
+  color: var(--color-text-muted, #8a8aa0);
+}
+
+.mode-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 6px 4px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--color-text-muted, #8a8aa0);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mode-details-toggle:hover {
+  color: var(--color-text, #e8e8ee);
+}
+
+.mode-details-toggle:focus-visible {
+  outline: 2px solid var(--color-primary, #8b6df0);
+}
+
+/* ---- details: one row per project, badge then its pause cell and its keeps-going cell ---- */
+
+.mode-details {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: start;
+  padding: 10px 12px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--color-warning, #e5a040) 45%, transparent);
+}
+
+.mode-d-title {
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted, #8a8aa0);
+}
+
+.mode-d-badge {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+
+.mode-d-cell {
+  min-width: 0;
+}
+
+.mode-d-empty {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  font-size: 13px;
+  color: var(--color-text-muted, #8a8aa0);
+}
+
+.mode-proj-row {
+  width: 100%;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--color-text, #e8e8ee);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mode-proj-row:hover {
+  background: color-mix(in srgb, var(--color-text, #e8e8ee) 6%, transparent);
+}
+
+.mode-proj-row:focus-visible {
+  outline: 2px solid var(--color-primary, #8b6df0);
+}
+
+.mode-proj-chats {
+  display: inline-flex;
+  gap: 2px;
+  color: var(--color-text-muted, #8a8aa0);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.mode-proj-count {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--color-text-muted, #8a8aa0);
+}
+
+.mode-proj-caret {
+  color: var(--color-text-muted, #8a8aa0);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.mode-proj-names {
+  margin: 2px 0 6px 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--color-text-muted, #8a8aa0);
+}
+
+.mode-proj-names li {
+  padding: 2px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- actions ---- */
+
+.mode-error {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--color-danger, #e05252);
+}
+
+.mode-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.mode-actions .btn-secondary,
+.mode-actions .btn-primary {
+  padding: 8px 18px;
+  font-weight: 700;
+}
+
+.mode-actions .btn-primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* A phone-width window: the cards stay three across (the picture), the detail cells wrap their text, and the
+ * tooltip opens inside the popup instead of off its edge. */
+@media (max-width: 560px) {
+  .mode-popup {
+    padding: 16px 14px 14px;
+  }
+
+  .mode-cards {
+    gap: 8px;
+  }
+
+  .mode-card {
+    min-height: 96px;
+    font-size: 13px;
+  }
+
+  .mode-line {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+  }
+
+  .mode-details {
+    padding: 8px 8px 10px;
+    column-gap: 6px;
+  }
+
+  .mode-proj-chats {
+    display: none;
+  }
+
+  .mode-tip {
+    right: -4px;
+    width: 180px;
+  }
+
+  .mode-card-wrap:first-child .mode-tip {
+    right: auto;
+    left: -4px;
+  }
+}

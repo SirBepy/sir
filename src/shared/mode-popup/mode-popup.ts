@@ -1,0 +1,241 @@
+// The mode popup: three cards (Normal, Gaming, Sleep), a one-line warning of what the pick pauses,
+// and Details that open into the chats that pause next to the ones that keep going. Built to
+// docs/design/jarvis-dashboard/layout-v8-mode-popup.png; the wording of the one-line warning and the
+// split of the chats come from the daemon's `mode_preview`, so the popup never decides who pauses.
+//
+// A DOM overlay like confirm.ts (never window.confirm): it opens from the command palette's "Mode"
+// command or the shortcut. The mode RPCs are desktop-pipe only, so a phone never offers it.
+import "./mode-popup.css";
+import { html, nothing, render, type TemplateResult } from "lit-html";
+import { invoke } from "../ipc";
+import { lockInputToHost } from "../modal-input-lock";
+import { monogramStyle } from "../monogram";
+import {
+  MODE_CARDS,
+  badgeLetter,
+  chatCount,
+  pickedOf,
+  type ModePreview,
+  type PickableMode,
+  type PreviewProject,
+  type StoredMode,
+} from "./mode-popup-model";
+
+/** Badges drawn in the warning row before the rest fold into "+N". */
+const BADGE_ROW_MAX = 4;
+/** Chat icons drawn on a project row before the count says the rest. */
+const CHAT_ICONS_MAX = 4;
+
+interface Model {
+  current: PickableMode | null;
+  picked: PickableMode | null;
+  preview: ModePreview | null;
+  detailsOpen: boolean;
+  /** Project ids whose chat names are showing, per column. */
+  open: Set<string>;
+  busy: boolean;
+  error: string;
+}
+
+let openPopup: (() => void) | null = null;
+
+/** Opens the popup; a second call while it is open closes it (the shortcut toggles). */
+export function toggleModePopup(): void {
+  if (openPopup) {
+    openPopup();
+    return;
+  }
+  void openModePopup();
+}
+
+export async function openModePopup(): Promise<void> {
+  if (openPopup) return;
+  const stored = await invoke<StoredMode>("get_mode").catch(() => null);
+  if (openPopup) return;
+  const current = pickedOf(stored);
+  const m: Model = { current, picked: current, preview: null, detailsOpen: false, open: new Set(), busy: false, error: "" };
+
+  const overlay = document.createElement("div");
+  overlay.className = "mode-popup-overlay";
+  const box = document.createElement("div");
+  box.className = "mode-popup";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", "Mode");
+  overlay.append(box);
+
+  const unlock = lockInputToHost(overlay);
+  function close(): void {
+    document.removeEventListener("keydown", onKey, true);
+    unlock();
+    overlay.remove();
+    openPopup = null;
+  }
+  function onKey(e: KeyboardEvent): void {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  }
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  document.addEventListener("keydown", onKey, true);
+  openPopup = close;
+
+  // The latest pick wins when two previews are in flight.
+  let asked = 0;
+  async function pick(id: PickableMode): Promise<void> {
+    if (m.busy) return;
+    m.picked = id;
+    m.detailsOpen = false;
+    m.open.clear();
+    m.error = "";
+    const mine = ++asked;
+    m.preview = null;
+    draw();
+    const p = await invoke<ModePreview>("mode_preview", { mode: id }).catch(() => null);
+    if (mine !== asked || !openPopup) return;
+    m.preview = p;
+    draw();
+  }
+
+  async function apply(): Promise<void> {
+    if (!m.picked || m.picked === m.current || m.busy) return;
+    m.busy = true;
+    m.error = "";
+    draw();
+    try {
+      await invoke("set_mode", { mode: m.picked });
+      close();
+    } catch (err) {
+      m.busy = false;
+      m.error = err instanceof Error ? err.message : String(err);
+      draw();
+    }
+  }
+
+  function draw(): void {
+    render(view(m, { pick, apply, close, draw }), box);
+  }
+
+  document.body.appendChild(overlay);
+  draw();
+  // Opening on the current mode shows what it does now; Apply stays off until the pick differs. Away
+  // has no card, so it picks nothing and has nothing to preview.
+  if (current) void pick(current);
+  overlay.querySelector<HTMLElement>(".mode-card.is-picked, .mode-card")?.focus();
+}
+
+interface Actions {
+  pick(id: PickableMode): Promise<void>;
+  apply(): Promise<void>;
+  close(): void;
+  draw(): void;
+}
+
+function view(m: Model, a: Actions): TemplateResult {
+  const changed = !!m.picked && m.picked !== m.current;
+  return html`
+    <div class="mode-popup-head"><i class="ph ph-moon" aria-hidden="true"></i><span>Mode</span></div>
+    <div class="mode-cards" role="radiogroup" aria-label="Mode">
+      ${MODE_CARDS.map(
+        (c) => html`
+          <div class="mode-card-wrap">
+            <button
+              type="button"
+              role="radio"
+              aria-checked=${c.id === m.picked ? "true" : "false"}
+              class="mode-card ${c.id === m.picked ? "is-picked" : ""}"
+              data-mode=${c.id}
+              @click=${() => void a.pick(c.id)}
+            >
+              <i class="${c.id === m.picked ? "ph-fill" : "ph"} ${c.icon} mode-card-icon" aria-hidden="true"></i>
+              <span class="mode-card-name">${c.name}</span>
+            </button>
+            <span class="mode-info" tabindex="0" role="note" aria-label=${c.tip} data-mode=${c.id}>
+              <i class="ph ph-info" aria-hidden="true"></i>
+              <span class="mode-tip" role="tooltip">${c.tip}</span>
+            </span>
+          </div>
+        `,
+      )}
+    </div>
+    ${warning(m, a)}
+    ${m.error ? html`<p class="mode-error" role="alert">${m.error}</p>` : nothing}
+    <div class="mode-actions">
+      <button type="button" class="btn-secondary mode-cancel" @click=${() => a.close()}>Cancel</button>
+      <button type="button" class="btn-primary mode-apply" ?disabled=${!changed || m.busy} @click=${() => void a.apply()}>Apply</button>
+    </div>
+  `;
+}
+
+/**
+ * The box under the cards: the amber warning of a mode that pauses chats (Details opens inside it), or a
+ * quiet "nothing changes" of the same height, so the popup does not jump between a pick and its preview.
+ */
+function warning(m: Model, a: Actions): TemplateResult {
+  const p = m.preview;
+  if (!p || !p.headline) {
+    const text = !p && m.picked && m.picked !== "normal" ? "Looking at your chats" : m.picked === null ? "Away is set in Settings" : "Nothing changes: chats run as usual";
+    return html`<div class="mode-warn mode-warn-quiet"><div class="mode-line"><span>${text}</span></div></div>`;
+  }
+  // The badges are the projects whose chats pause; the ones that keep going are in Details.
+  const shown = p.pause.slice(0, BADGE_ROW_MAX);
+  const more = p.pause.length - shown.length;
+  const any = p.pause.length + p.keeps.length > 0;
+  const open = m.detailsOpen && any;
+  return html`
+    <div class="mode-warn ${open ? "is-open" : ""}">
+      <div class="mode-line">
+        <i class="ph-fill ph-warning" aria-hidden="true"></i>
+        <span class="mode-line-text">${p.headline}</span>
+        ${open ? nothing : html`<span class="mode-badges">${shown.map((b) => badge(b))}${more > 0 ? html`<span class="mode-more">+${more}</span>` : nothing}</span>`}
+        ${any
+          ? html`<button type="button" class="mode-details-toggle" aria-expanded=${open ? "true" : "false"} @click=${() => { m.detailsOpen = !m.detailsOpen; a.draw(); }}>
+              Details <i class="ph ph-caret-${open ? "up" : "down"}" aria-hidden="true"></i>
+            </button>`
+          : nothing}
+      </div>
+      ${open ? details(p, m, a) : nothing}
+    </div>
+  `;
+}
+
+function badge(p: PreviewProject): TemplateResult {
+  return html`<span class="mode-badge" style=${monogramStyle(p.project_id)} title=${p.name}>${badgeLetter(p.name)}</span>`;
+}
+
+/** One row per project, the ones that pause first (the daemon sorts each side): its badge, then the cell of the column it is in and a "-" in the other. */
+function details(p: ModePreview, m: Model, a: Actions): TemplateResult {
+  const rows = [
+    ...p.pause.map((r) => ({ r, keeps: false })),
+    ...p.keeps.map((r) => ({ r, keeps: true })),
+  ];
+  return html`
+    <div class="mode-details">
+      <div class="mode-d-head"></div>
+      <div class="mode-d-title">Chats that will pause</div>
+      <div class="mode-d-title">Keeps going</div>
+      ${rows.map(({ r, keeps }) => html`
+        <div class="mode-d-badge">${badge(r)}</div>
+        ${keeps ? html`<div class="mode-d-cell mode-d-empty">-</div>${cell(r, m, a)}` : html`${cell(r, m, a)}<div class="mode-d-cell mode-d-empty">-</div>`}
+      `)}
+    </div>
+  `;
+}
+
+function cell(r: PreviewProject, m: Model, a: Actions): TemplateResult {
+  const open = m.open.has(r.project_id);
+  return html`
+    <div class="mode-d-cell">
+      <button type="button" class="mode-proj-row" aria-expanded=${open ? "true" : "false"} @click=${() => { if (open) m.open.delete(r.project_id); else m.open.add(r.project_id); a.draw(); }}>
+        <span class="mode-proj-chats" aria-hidden="true">${r.chats.slice(0, CHAT_ICONS_MAX).map(() => html`<i class="ph ph-chat-circle"></i>`)}</span>
+        <span class="mode-proj-count">${chatCount(r.chats.length)}${r.note ? html`, ${r.note}` : nothing}</span>
+        <i class="ph ph-caret-${open ? "up" : "down"} mode-proj-caret" aria-hidden="true"></i>
+      </button>
+      ${open ? html`<ul class="mode-proj-names">${r.chats.map((c) => html`<li>${c.name}</li>`)}</ul>` : nothing}
+    </div>
+  `;
+}

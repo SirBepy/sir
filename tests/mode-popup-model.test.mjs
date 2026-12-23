@@ -1,0 +1,51 @@
+import { describe, it, expect } from "vitest";
+import { MODE_CARDS, badgeLetter, chatCount, pickedOf } from "../src/shared/mode-popup/mode-popup-model.ts";
+
+const NOW = Date.parse("2026-12-23T12:00:00Z");
+
+describe("pickedOf", () => {
+  it("reads no stored mode as Normal", () => {
+    expect(pickedOf(null, NOW)).toBe("normal");
+    expect(pickedOf({}, NOW)).toBe("normal");
+    expect(pickedOf({ mode: null, flags: [] }, NOW)).toBe("normal");
+  });
+
+  it("picks the card of a stored mode", () => {
+    expect(pickedOf({ mode: "sleep" }, NOW)).toBe("sleep");
+    expect(pickedOf({ mode: "gaming" }, NOW)).toBe("gaming");
+    expect(pickedOf({ mode: "normal" }, NOW)).toBe("normal");
+  });
+
+  it("reads a mode that pauses chats as Gaming, whatever it is called", () => {
+    expect(pickedOf({ mode: "party", flags: ["pause_chats"] }, NOW)).toBe("gaming");
+  });
+
+  it("picks nothing for Away or an unknown mode, which have no card", () => {
+    expect(pickedOf({ mode: "away" }, NOW)).toBeNull();
+    expect(pickedOf({ mode: "mystery" }, NOW)).toBeNull();
+  });
+
+  it("reads a mode whose end time has passed as Normal", () => {
+    expect(pickedOf({ mode: "sleep", until: "2026-12-23T11:00:00Z" }, NOW)).toBe("normal");
+    expect(pickedOf({ mode: "sleep", until: "2026-12-23T13:00:00Z" }, NOW)).toBe("sleep");
+  });
+});
+
+describe("the popup's wording", () => {
+  it("has the three cards in the agreed order, each with a tooltip", () => {
+    expect(MODE_CARDS.map((c) => c.name)).toEqual(["Normal", "Gaming", "Sleep"]);
+    expect(MODE_CARDS.every((c) => c.tip.length > 0)).toBe(true);
+  });
+
+  it("counts chats with a singular", () => {
+    expect(chatCount(1)).toBe("1 chat");
+    expect(chatCount(0)).toBe("0 chats");
+    expect(chatCount(3)).toBe("3 chats");
+  });
+
+  it("badges a project with its first letter, upper case", () => {
+    expect(badgeLetter("zng app")).toBe("Z");
+    expect(badgeLetter("  _Biller")).toBe("B");
+    expect(badgeLetter("")).toBe("?");
+  });
+});

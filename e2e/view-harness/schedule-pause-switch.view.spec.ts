@@ -95,3 +95,4 @@ test("switching a repeating item off asks how long, and a switched-off row is di
   expect(onCalls[1]!.args).toMatchObject({ id: "jobhunt", paused: false });
   await expect(page.locator(".schedule-pause-drawer")).toHaveCount(0);
 });
+// Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.

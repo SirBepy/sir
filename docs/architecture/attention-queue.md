@@ -1,5 +1,7 @@
 # Attention queue (Jarvis S1a)
 
+Read before editing `src-tauri/src/daemon/attention/`, the `attention_queue` read or `Settings.attention`.
+
 One daemon read, `attention_queue`, returns every item that waits on Joe across all projects as one ordered list.
 The Jarvis dashboard, modes and voice read it instead of each re-deriving the Feed. Plan: `docs/design/jarvis-dashboard/plan.md`
 sections 3 and 7 (row S1a). Code: `src-tauri/src/daemon/attention/`.

@@ -334,3 +334,4 @@ test.describe("view-harness / the screen swipe gives way", () => {
     await expect(page.locator('.view-sessions[data-mobile-pane="chat"]')).toBeVisible();
   });
 });
+// Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.

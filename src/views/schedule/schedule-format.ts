@@ -8,6 +8,7 @@ import { truncate } from "../sessions/project-dashboard/format";
 import type { ScheduledItem, Recurrence } from "../../types/ipc.generated";
 import { pad, dayKeyOf, type DotStatus, type Occurrence } from "./schedule-recurrence";
 import { state } from "./schedule-state";
+import { modeLabel } from "./schedule-mode-label";
 
 export function todayKey(): string {
   return dayKeyOf(new Date());
@@ -108,6 +109,7 @@ export function kindIconClass(item: ScheduledItem): string {
   if (item.kind.type === "new_chat") return "ph-plus-circle";
   if (item.kind.type === "main_chat") return "ph-chat-circle-dots";
   if (item.kind.type === "jarvis_hygiene") return "ph-broom";
+  if (item.kind.type === "set_mode") return "ph-moon";
   return "ph-paper-plane-tilt";
 }
 
@@ -120,6 +122,9 @@ export function targetLabel(item: ScheduledItem): string {
   }
   if (item.kind.type === "main_chat") {
     return `Main chat: ${cwdToProjectName(item.kind.cwd)}`;
+  }
+  if (item.kind.type === "set_mode") {
+    return modeLabel(item.kind.mode);
   }
   const title = state.titles.get(item.kind.session_id);
   if (title) return title;

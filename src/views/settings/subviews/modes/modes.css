@@ -1,0 +1,17 @@
+/* Settings > Modes. Rows, sections, the dropdown and the toggles come from the kit and cc-select; only the
+ * hint under a section is page-specific. */
+
+.view-settings-modes .mode-set-hint {
+  font-size: var(--fs-body);
+  color: var(--sb-muted);
+  margin: 0 0 12px;
+}
+
+.view-settings-modes input[type="time"] {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 6px 8px;
+}

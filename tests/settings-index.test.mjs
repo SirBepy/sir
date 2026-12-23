@@ -29,7 +29,7 @@ describe("Settings index", () => {
     const labels = await rowLabels();
     expect(labels).toEqual([
       "Appearance", "Usage meter", "Notifications", "Voice & dictation", "Characters",
-      "Chat defaults", "Feed", "Permissions", "Claude's browser",
+      "Chat defaults", "Feed", "Modes", "Permissions", "Claude's browser",
       "Accounts & models", "API keys", "Project groups", "Remote access",
       "Power & startup", "Mail deep dives", "Shortcuts", "Data & storage", "About & updates",
     ]);

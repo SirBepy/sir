@@ -1,0 +1,52 @@
+// asserts: src/views/settings/subviews/modes/modes.ts, src/views/settings/subviews/modes/modes.css, src/views/settings/subviews/modes/modes-logic.ts, src/views/settings/settings.ts, src/views/command-palette/settings-index.ts
+import { test, expect } from "@playwright/test";
+import { capture, invokeCalls, mountView } from "./harness";
+
+// Settings > Modes: the mode switch, the Focus pin, which projects Sleep may answer a final stamp in, and a
+// daily Sleep on a schedule. Desktop only (the mode RPCs are desktop-pipe only), so no phone page.
+
+const SETTINGS = {
+  theme: "void",
+  projects: [
+    { id: "p-sir", name: "Sir", path: "C:/x/sir" },
+    { id: "p-biller", name: "Biller", path: "C:/x/biller" },
+  ],
+  attention: { project_order: [], focus_project: null, sleep_stamp_projects: ["p-biller"] },
+};
+
+async function open(page: import("@playwright/test").Page): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mountView(page, {
+    view: "settings-modes",
+    invoke: { get_settings: SETTINGS, get_mode: { mode: null, flags: [] }, set_mode: { mode: "sleep", flags: [] }, schedule_create: { id: "s1" } },
+  });
+  await page.locator(".view-settings-modes").waitFor();
+}
+
+test.describe("view-harness / Settings > Modes", () => {
+  test("lists the mode, the pin, the stamp projects and the schedule", async ({ page }) => {
+    await open(page);
+    await expect(page.locator(".kit-section-title")).toHaveText(["Mode", "Focus", "Sleep may take stamps", "Sleep on a schedule"]);
+    // Only the project Joe allowed is ticked.
+    await expect(page.locator("#modeStamp-p-biller")).toBeChecked();
+    await expect(page.locator("#modeStamp-p-sir")).not.toBeChecked();
+    await capture(page, "settings-modes");
+  });
+
+  test("ticking a project saves it, and Schedule every day creates the Sleep and Normal items", async ({ page }) => {
+    await open(page);
+    await page.locator("#modeStamp-p-sir").evaluate((el) => (el as HTMLInputElement).click());
+    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "save_settings").length).toBeGreaterThan(0);
+    const saved = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings").at(-1)!.args as { updated: { attention: { sleep_stamp_projects: string[] } } };
+    expect(saved.updated.attention.sleep_stamp_projects.sort()).toEqual(["p-biller", "p-sir"]);
+
+    await page.locator("#sleepSchedule").click();
+    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "schedule_create").length).toBe(2);
+    const made = (await invokeCalls(page)).filter((c) => c.cmd === "schedule_create").map((c) => c.args as { kind: { type: string; mode: string }; recurrence: { time: string; rule: { type: string } } });
+    expect(made.map((m) => m.kind)).toEqual([{ type: "set_mode", mode: "sleep" }, { type: "set_mode", mode: "normal" }]);
+    expect(made.map((m) => m.recurrence)).toEqual([
+      { time: "01:30", rule: { type: "daily" } },
+      { time: "09:00", rule: { type: "daily" } },
+    ]);
+  });
+});

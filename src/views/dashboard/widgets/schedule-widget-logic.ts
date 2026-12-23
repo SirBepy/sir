@@ -4,6 +4,7 @@
 
 import type { ExternalScheduledJob, ScheduledItem } from "../../../types/ipc.generated";
 import { cwdToProjectName } from "../../sessions/sessions-helpers";
+import { modeLabel } from "../../schedule/schedule-mode-label";
 import { dateFromHumanTime } from "../../schedule/schedule-recurrence";
 import { truncate, whenParts } from "../../sessions/project-dashboard/format";
 
@@ -26,6 +27,7 @@ function itemLabel(item: ScheduledItem, titles: ReadonlyMap<string, string>): st
   if (item.kind.type === "new_chat") return `New chat: ${cwdToProjectName(item.kind.cwd)}`;
   if (item.kind.type === "jarvis_hygiene") return "Jarvis: memory hygiene";
   if (item.kind.type === "main_chat") return `Main chat: ${cwdToProjectName(item.kind.cwd)}`;
+  if (item.kind.type === "set_mode") return modeLabel(item.kind.mode);
   return titles.get(item.kind.session_id) || truncate(item.prompt, 60);
 }
 
@@ -33,6 +35,7 @@ function itemIcon(item: ScheduledItem): string {
   if (item.kind.type === "new_chat") return "ph-plus-circle";
   if (item.kind.type === "jarvis_hygiene") return "ph-broom";
   if (item.kind.type === "main_chat") return "ph-chat-circle-dots";
+  if (item.kind.type === "set_mode") return "ph-moon";
   return "ph-paper-plane-tilt";
 }
 

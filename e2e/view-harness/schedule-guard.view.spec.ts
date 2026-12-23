@@ -104,3 +104,4 @@ test("a guarded item shows a shield that opens its drawer and a skip shows its r
   await upcoming.locator(".schedule-guard-btn").click();
   await expect(page.locator(".schedule-guard-drawer")).toHaveCount(0);
 });
+// Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
