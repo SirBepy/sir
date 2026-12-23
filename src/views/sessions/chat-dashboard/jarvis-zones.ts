@@ -155,8 +155,9 @@ function tileHtml(t: Tile, n: number): string {
 }
 
 export function renderJarvisTiles(s: TilesState): string {
-  const body = s.unavailable && s.tiles.length === 0
-    ? `<p class="jv-note">This window cannot read the queue of asks yet. Open the app on the PC to see it.</p>`
-    : `<div class="jv-tiles">${s.tiles.map((t, i) => tileHtml(t, i + 1)).join("")}</div>`;
+  // The note stays above the tiles: a window that cannot read the queue draws tiles without asks, which must not read as "nothing asks".
+  const note = s.unavailable ? `<p class="jv-note">This window cannot read the queue of asks yet. Open the app on the PC to see it.</p>` : "";
+  const tiles = s.tiles.length > 0 ? `<div class="jv-tiles">${s.tiles.map((t, i) => tileHtml(t, i + 1)).join("")}</div>` : "";
+  const body = note + tiles;
   return `<section class="cdash-zone cdash-card jv-tiles-card">${head("ph-squares-four", "Projects")}${body}</section>`;
 }
