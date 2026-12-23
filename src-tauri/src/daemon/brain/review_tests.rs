@@ -1323,6 +1323,18 @@ fn the_list_is_read_from_the_config_dir_and_home_and_only_a_list_that_cannot_be_
 }
 
 #[test]
+fn a_list_with_a_bom_or_dot_git_lines_still_names_its_repositories_and_a_utf16_list_is_broken() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("client-repos.txt");
+    let places = review_clients::places(Some(&path.to_string_lossy()), None, None);
+    std::fs::write(&path, "\u{FEFF}Acme/App\nother/thing.git\nthird/one/\n").unwrap();
+    assert_eq!(review_clients::load(&places), review_clients::ClientList { slugs: s(&["acme/app", "other/thing", "third/one"]), broken: false }, "a BOM must not hide the first line");
+    let utf16: Vec<u8> = "acme/app\n".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    std::fs::write(&path, utf16).unwrap();
+    assert!(review_clients::load(&places).broken, "text that does not decode is not 'no clients'");
+}
+
+#[test]
 fn skip_reason_fails_closed_and_asks_git_only_when_it_has_to() {
     let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };
     assert!(review_clients::skip_reason(&list, || None).is_some(), "git did not run");

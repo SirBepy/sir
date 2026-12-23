@@ -59,10 +59,19 @@ pub(crate) fn load(places: &Places) -> ClientList {
         match std::fs::read(path) {
             Ok(bytes) => {
                 read_any = true;
-                for line in String::from_utf8_lossy(&bytes).lines() {
+                let text = String::from_utf8_lossy(&bytes);
+                // A UTF-16 file (what an old PowerShell `>` writes) decodes to NULs and replacement characters: its
+                // lines would be slugs that match nothing, which would read as "no clients". Not a list we can read.
+                if text.contains(['\u{FFFD}', '\0']) {
+                    list.broken = true;
+                    continue;
+                }
+                for line in text.trim_start_matches('\u{FEFF}').lines() {
                     let line = line.trim();
                     if !line.is_empty() && !line.starts_with('#') {
-                        list.slugs.push(line.to_lowercase());
+                        // `owner/repo.git` and `owner/repo/` name the repository too.
+                        let slug = line.to_lowercase();
+                        list.slugs.push(slug.trim_end_matches('/').trim_end_matches(".git").trim_end_matches('/').to_string());
                     }
                 }
             }
@@ -96,18 +105,25 @@ pub(crate) fn on_list(slugs: &[String], remotes: &[String]) -> bool {
 /// `None` when git could not be run at all (the caller skips the chat). The config read is the repository's own, shared
 /// by its worktrees, so a worktree finds its repository's remotes.
 pub(crate) fn remotes_of(dir: &Path) -> Option<Vec<String>> {
-    let git = |args: &[&str]| -> Option<(bool, String)> {
+    let git = |args: &[&str]| -> Option<(Option<i32>, String, String)> {
         let mut cmd = std::process::Command::new("git");
-        cmd.arg("-C").arg(dir).args(args);
+        // The English message is what tells "not a repository" from every other refusal.
+        cmd.arg("-C").arg(dir).args(args).env("LC_ALL", "C");
         crate::util::process::hide_console(&mut cmd);
         let out = cmd.output().ok()?;
-        Some((out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned()))
+        Some((out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned()))
     };
-    let (in_repo, _) = git(&["rev-parse", "--git-common-dir"])?;
-    if !in_repo {
-        return Some(Vec::new());
+    let (code, _, err) = git(&["rev-parse", "--git-common-dir"])?;
+    if code != Some(0) {
+        // Only git's own "not a repository" is proof of no remote. Any other refusal (dubious ownership, an unreadable
+        // `.git`, a corrupt repository) says nothing about where the folder belongs.
+        return err.to_lowercase().contains("not a git repository").then(Vec::new);
     }
-    let (_, out) = git(&["config", "--get-regexp", r"^remote\..*\.url$"])?;
+    // Exit 1 is "no remote configured"; anything above it is a config git could not read.
+    let (code, out, _) = git(&["config", "--get-regexp", r"^remote\..*\.url$"])?;
+    if !matches!(code, Some(0 | 1)) {
+        return None;
+    }
     Some(out.lines().filter_map(|l| l.split_once(char::is_whitespace).map(|(_, url)| url.trim().to_string())).filter(|u| !u.is_empty()).collect())
 }
 

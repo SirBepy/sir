@@ -131,8 +131,8 @@ pub(crate) struct State {
     pub pause_until: i64,
     #[serde(default)]
     pub global_fails: u32,
-    /// Chats the review looked at and left unread because they are a client's (or the client list could not be trusted),
-    /// in total. The review's own status: a nonzero count with the switch on is the proof the guard is working.
+    /// Looks at chats that ended unread because they are a client's (or the client list could not be trusted), in
+    /// total: a chat looked at again after its gap counts again. The review's own status: a nonzero count with the switch on is the proof the guard is working.
     #[serde(default)]
     pub client_skips: u32,
     #[serde(default)]
