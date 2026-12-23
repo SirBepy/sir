@@ -2426,6 +2426,29 @@ node_modules/
         kept_because(&o, "git dir is still in the tree's");
     }
 
+    /// A module the branch dropped after local commits is listed nowhere, but its git dir is
+    /// still inside the tree's own, which the removal deletes.
+    #[test]
+    fn a_dropped_submodule_whose_git_dir_holds_a_commit_no_remote_has_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        commit_file(&o.module, "m.txt", "only in this tree\n");
+        g(&o.wt, &["rm", "-q", "-f", "mod"]);
+        g(&o.wt, &["commit", "-q", "-m", "drop the module"]);
+        assert!(!run(&o.wt, &["ls-files", "-s"]).out.contains("160000"), "premise: the branch records no module");
+        kept_because(&o, "holds commits no remote has");
+    }
+
+    /// The same drop with every commit published frees the tree.
+    #[test]
+    fn a_dropped_submodule_whose_commits_are_all_published_does_not_keep_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        g(&o.wt, &["rm", "-q", "-f", "mod"]);
+        g(&o.wt, &["commit", "-q", "-m", "drop the module"]);
+        assert_eq!(remove_orphan(&o.wts, &o.holder), Orphan::Removed);
+    }
+
     /// A module whose name starts with a dot is still found under the tree's git dir.
     #[test]
     fn a_deinitialised_submodule_named_with_a_leading_dot_keeps_the_closed_tree() {

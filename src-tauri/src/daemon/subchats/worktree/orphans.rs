@@ -134,13 +134,16 @@ fn tree_loses_nothing(repo: &Path, holder: &Path, tree: &Path, branch: &str) -> 
     if staged.out.lines().filter(|l| l.starts_with("160000 ")).count() != modules.len() {
         return Err("a submodule the branch records could not be read".into());
     }
-    if !modules.is_empty() {
-        // The modules' git dirs live inside the tree's own and are read through its link,
-        // which only a tree git still lists has intact.
-        if !is_registered(repo, &tree.to_string_lossy()) {
-            return Err("it has a submodule and git no longer lists the tree, so the submodule cannot be read".into());
+    // The modules' git dirs live inside the tree's own and are read through its link, which
+    // only a tree git still lists has intact. Pruning the tree's git dir deletes all of them,
+    // also one of a module the branch no longer records.
+    if is_registered(repo, &tree.to_string_lossy()) {
+        if !modules.is_empty() {
+            removal::module_keep::orphan_modules_lose_nothing(tree, &modules)?;
         }
-        removal::module_keep::orphan_modules_lose_nothing(tree, &modules)?;
+        removal::module_keep::unaccounted_module_git_dirs(tree)?;
+    } else if !modules.is_empty() {
+        return Err("it has a submodule and git no longer lists the tree, so the submodule cannot be read".into());
     }
     let changed = git(&["-c", "core.quotepath=false", "diff", "--name-only"]);
     if !changed.ok {

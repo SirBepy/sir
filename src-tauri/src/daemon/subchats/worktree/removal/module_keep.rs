@@ -127,6 +127,48 @@ pub(in crate::daemon::subchats::worktree) fn orphan_modules_lose_nothing(tree: &
     Ok(())
 }
 
+/// `Err(why)` when a git dir under the tree's own `modules/` (nested ones included) holds a
+/// commit no remote has, whatever module it once belonged to: a module the branch dropped
+/// after local commits leaves its git dir behind, and no listed module accounts for it.
+/// Every ref counts (`--all`), so notes and custom refs are kept safe too.
+pub(in crate::daemon::subchats::worktree) fn unaccounted_module_git_dirs(tree: &Path) -> Result<(), String> {
+    let git_dir = run(tree, &["rev-parse", "--absolute-git-dir"]);
+    if !git_dir.ok {
+        return Err(format!("its git dir could not be found: {}", short(&git_dir.err, 200)));
+    }
+    scan_module_git_dirs(&Path::new(git_dir.out.trim()).join("modules"))
+}
+
+/// A module's git dir has a `HEAD` file; a folder without one only groups names (`.claude/x`).
+fn scan_module_git_dirs(dir: &Path) -> Result<(), String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("its modules folder {} could not be read: {e}", dir.display())),
+    };
+    for entry in entries {
+        let path = entry.map_err(|e| format!("its modules folder {} could not be read: {e}", dir.display()))?.path();
+        if !path.is_dir() {
+            continue;
+        }
+        if !path.join("HEAD").is_file() {
+            scan_module_git_dirs(&path)?;
+            continue;
+        }
+        // The module's config names its checkout (`core.worktree`), which is no longer there or not
+        // the folder to run in: `--work-tree=.` overrides it, since rev-list reads no files.
+        let unpublished = run(&path, &["--git-dir=.", "--work-tree=.", "rev-list", "-n", "1", "--all", "--not", "--remotes"]);
+        if !unpublished.ok {
+            return Err(format!("a submodule git dir {} could not be checked for commits only this tree has: {}", path.display(), short(&unpublished.err, 200)));
+        }
+        if !unpublished.out.trim().is_empty() {
+            return Err(format!("a submodule git dir {} holds commits no remote has", path.display()));
+        }
+        scan_module_git_dirs(&path.join("modules"))?;
+    }
+    Ok(())
+}
+
 /// Whether the git dir of the module at `path` (kept under its owner's git dir as
 /// `modules/<name>`) is still there. An error when git cannot say, which keeps the tree.
 fn has_leftover_git_dir(tree: &Path, path: &str, modules: &[String]) -> Result<bool, String> {
