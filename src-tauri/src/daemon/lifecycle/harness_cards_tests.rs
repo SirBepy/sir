@@ -254,8 +254,9 @@ async fn lines_are_read_in_the_order_they_were_handed_over() {
         enqueue(&f.st, "g3a-order", "o-1", &expired_line(), true);
         assert!(interested("g3a-order", &ok_line()), "a good turn seen before the failure is read is not skipped");
         enqueue(&f.st, "g3a-order", "o-2", &ok_line(), true);
-        for _ in 0..200 {
-            if !interested("g3a-order", &ok_line()) {
+        // Wait for the end state itself: the set entry goes first, the card and the flag after it.
+        for _ in 0..300 {
+            if !interested("g3a-order", &ok_line()) && cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty() && !stored("g3a-order").login_expired {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -263,6 +264,32 @@ async fn lines_are_read_in_the_order_they_were_handed_over() {
         assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty(), "round {round}: the later good turn ended the outage");
         assert!(!stored("g3a-order").login_expired, "round {round}");
     }
+}
+
+/// A good turn read while a failure of the same account is queued behind it leaves the set entry
+/// alone: the failure is newer, and the pump must not skip the good turns that follow it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_good_turn_read_before_a_queued_failure_keeps_the_account_in_the_set() {
+    let cwd = PathBuf::from("C:/proj/queued-g3a");
+    let f = fx(&cwd, None, &["q-1", "q-2"]);
+    save(&account("g3a-queued", false));
+
+    let hold = READING.lock().await; // nothing is read until it is released
+    assert!(interested("g3a-queued", &expired_line()));
+    enqueue(&f.st, "g3a-queued", "q-1", &expired_line(), true);
+    on_result_line(&f.st, "g3a-queued", "q-2", &ok_line(), true).await;
+    assert!(interested("g3a-queued", &ok_line()), "the entry the failure made is still there");
+    drop(hold);
+
+    for _ in 0..300 {
+        if !cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(cards(&f.st, LOGIN_EXPIRED_KIND).await.len(), 1, "the queued failure was read afterwards and raised its card");
+    on_result_line(&f.st, "g3a-queued", "q-2", &ok_line(), true).await;
+    assert!(cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty());
 }
 
 /// A notice whose acknowledgement could not be saved is still raised, once per run of the daemon,

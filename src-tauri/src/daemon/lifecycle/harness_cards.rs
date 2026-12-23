@@ -227,6 +227,16 @@ async fn on_login_expired(state: &Arc<DaemonState>, account_id: &str, session_id
 }
 
 async fn on_good_turn(state: &Arc<DaemonState>, account_id: &str) {
+    // A failure of this account is queued behind this line: it is newer, and the set entry it
+    // made must stay, or the pump skips the good turns that follow it.
+    let failure_queued = QUEUE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|j| j.account_id == account_id && j.line.contains(crate::harness::shim::AUTH_REQUIRED_TEXT));
+    if failure_queued {
+        return;
+    }
     let Some(card) = with_expired(|m| m.remove(account_id)) else { return };
     if let Some(card_id) = card {
         withdraw_card(state, &card_id).await;
