@@ -3,122 +3,144 @@
 //! the read loop beyond the value the loop latched (`pump_turn_gen`).
 
 use super::close::finalize_close;
+use crate::chat_core::exit::ExitEffects;
 use crate::daemon::session::{Session, SessionMap};
 use crate::daemon::state::DaemonState;
 use std::sync::Arc;
 
-/// Mark the session ended or leave it Interactive-and-idle, expire orphaned
-/// prompts, honor a close the process death raced past, remove the
-/// per-session mcp/hook temp files, and reap the child.
+/// Hands the exit to `chat_core::exit::after_exit`, which fixes the order of its effects.
 pub(crate) async fn run_pump_exit(
-    mut child: tokio::process::Child,
+    child: tokio::process::Child,
     pump_session: Arc<Session>,
     map_for_pump: SessionMap,
     state_for_pump: Arc<DaemonState>,
     pump_turn_gen: u64,
 ) {
-    map_for_pump.remove(&pump_session.session_id);
-    // A compaction this child was running is over, and messages Joe typed
-    // meanwhile move to the held queue instead of dying with it.
-    crate::daemon::subchats::compaction::on_child_exit(&state_for_pump, &pump_session.session_id, pump_session.pid);
-    // Interactive sessions: the child lives across turns, so reaching here
-    // means it died (crash, kill, freeze, daemon shutdown). Keep the registry
-    // entry live so the sidebar keeps showing the session. The next
-    // send_message will find the session missing from the SessionMap, get
-    // -32004 NotFound, and auto-respawn with --resume.
-    // For non-Interactive kinds (External / Automated) a process exit really
-    // does mean the session is gone, so mark it ended as before.
-    let is_interactive = state_for_pump.registry
-        .get(&pump_session.session_id)
-        .map(|i| matches!(i.kind, crate::sessions::kinds::InstanceKind::Interactive))
-        .unwrap_or(false);
-    // Read before the clear below: a sub that died mid-turn is told apart from one
-    // that died idle by this.
-    let was_busy = state_for_pump.registry.get(&pump_session.session_id).is_some_and(|i| i.busy);
-    // A chat still on its way into a main chat ran this child as a plain chat, so
-    // its exit is no sub's death. Read here, before anything can complete the move.
-    let moving = || state_for_pump.registry.get(&pump_session.session_id).is_some_and(|i| i.subchat_moving);
-    let mut was_moving = moving();
-    if is_interactive {
-        // Clear busy in case the process exited mid-turn without a result line.
-        // The registry flag always clears, since this run has no child for it.
-        // The persisted one stays when the machine or the daemon is going down:
-        // that turn was cut off, and the next boot's `resume_interrupted` reads
-        // it to continue the turn. An idle child was not busy, so it is never
-        // resumed either way.
-        let shutdown = crate::daemon::subchats::turn_end::is_shutdown_exit(peek_exit_code(&mut child).await);
-        if state_for_pump.registry.set_busy_false_if_gen(&pump_session.session_id, pump_turn_gen) && !shutdown {
-            crate::sessions::chat_state::set_busy(&pump_session.session_id, false);
+    let fx = DaemonExitEffects {
+        state: &state_for_pump,
+        session: &pump_session,
+        map: &map_for_pump,
+        child: tokio::sync::Mutex::new(child),
+    };
+    crate::chat_core::exit::after_exit(&fx, &crate::chat_core::exit::ExitContext { pump_turn_gen }).await;
+}
+
+/// The daemon's side of a process exit: [`ExitEffects`] over one session's registry, prompt
+/// store and subchat code. Each method is the call `run_pump_exit` used to make inline.
+struct DaemonExitEffects<'a> {
+    state: &'a Arc<DaemonState>,
+    session: &'a Arc<Session>,
+    map: &'a SessionMap,
+    /// Held across the bounded exit-code peek and the final reap, which both await it.
+    child: tokio::sync::Mutex<tokio::process::Child>,
+}
+
+impl DaemonExitEffects<'_> {
+    fn id(&self) -> &str {
+        &self.session.session_id
+    }
+}
+
+impl ExitEffects for DaemonExitEffects<'_> {
+    fn remove_from_session_map(&self) {
+        self.map.remove(self.id());
+    }
+
+    fn compaction_on_child_exit(&self) {
+        crate::daemon::subchats::compaction::on_child_exit(self.state, self.id(), self.session.pid);
+    }
+
+    fn is_interactive(&self) -> bool {
+        self.state.registry
+            .get(self.id())
+            .map(|i| matches!(i.kind, crate::sessions::kinds::InstanceKind::Interactive))
+            .unwrap_or(false)
+    }
+
+    fn was_busy(&self) -> bool {
+        self.state.registry.get(self.id()).is_some_and(|i| i.busy)
+    }
+
+    fn is_moving(&self) -> bool {
+        self.state.registry.get(self.id()).is_some_and(|i| i.subchat_moving)
+    }
+
+    async fn peek_shutdown(&self) -> bool {
+        let code = peek_exit_code(&mut *self.child.lock().await).await;
+        crate::daemon::subchats::turn_end::is_shutdown_exit(code)
+    }
+
+    fn clear_busy_if_gen(&self, gen: u64, shutdown: bool) {
+        if self.state.registry.set_busy_false_if_gen(self.id(), gen) && !shutdown {
+            crate::sessions::chat_state::set_busy(self.id(), false);
         }
-        // Ghost prompts: an open AskUserQuestion/permission prompt can only
-        // exist mid-turn, so any prompt still recorded when the process
-        // exits is orphaned - its hook curl died with the process, axum
-        // dropped the blocked handler, and the post-await cleanup never
-        // ran. Left alone, the record keeps resurrecting the card via the
-        // list_pending_prompts poll and pins awaiting=="question" forever.
-        let expired = state_for_pump
-            .expire_prompts_for_session(&pump_session.session_id)
-            .await;
-        if expired > 0 {
-            // Gated on no OTHER open question for this session (todo 897):
-            // `expire_prompts_for_session` only ever expires non-durable
-            // (permission) prompts - a durable AskUserQuestion card for this
-            // same session survives on purpose - so a blind clear here used
-            // to hide that still-open card behind a falsely-settled row.
-            let _ = state_for_pump
-                .clear_question_awaiting_if_no_others_pending(&pump_session.session_id)
-                .await;
-            log::info!(
-                "daemon: session {} expired {} orphaned prompt(s) on EOF",
-                pump_session.session_id, expired
-            );
-        }
-        // A `write_plan` step comment (todo 898) still unclaimed when the
-        // turn's process exits belongs to a plan that is over - its step-text
-        // key is only meaningful within the turn that declared it, so leaving
-        // it would risk a stale cross-turn delivery if a FUTURE turn happens
-        // to reuse the same step text. The checklist row is where an
-        // undelivered comment stays visibly parked; this just stops the
-        // backend store from leaking it into an unrelated later turn.
-        state_for_pump.clear_step_comments(&pump_session.session_id).await;
-        // A process that died mid-commit never reaches its PostToolUse release.
-        state_for_pump.release_commit_locks_held_by(&pump_session.session_id);
-        // A close can take the `claude -p` child down BEFORE its result line
-        // flushes - so a close the
-        // `close_session` MCP tool confirmed must also be honored on EOF, not
-        // just at TurnUsage. Idempotent with the result-line path: whichever
-        // consumes `close_requested` first tears down; the other is a no-op.
-        let close_confirmed_at_eof =
-            state_for_pump.registry.take_close_requested(&pump_session.session_id);
-        if close_confirmed_at_eof {
-            finalize_close(&state_for_pump, &pump_session);
-            crate::sessions::persistence::save_snapshot_default(&state_for_pump.registry);
-        }
-        // Same race for a sub's `finish_subchat`: the process died before its
-        // result line flushed, and the finish it accepted still stands.
-        // Again: a move can be accepted during the awaits above, while the row still reads busy.
-        was_moving |= moving();
-        crate::daemon::subchats::turn_end::on_process_exit(&state_for_pump, &pump_session, shutdown);
-    } else {
+    }
+
+    async fn expire_prompts(&self) -> usize {
+        self.state.expire_prompts_for_session(self.id()).await
+    }
+
+    async fn clear_question_awaiting_if_no_others(&self) {
+        let _ = self.state.clear_question_awaiting_if_no_others_pending(self.id()).await;
+    }
+
+    fn log_expired_prompts(&self, expired: usize) {
+        log::info!("daemon: session {} expired {} orphaned prompt(s) on EOF", self.id(), expired);
+    }
+
+    async fn clear_step_comments(&self) {
+        self.state.clear_step_comments(self.id()).await;
+    }
+
+    fn release_commit_locks(&self) {
+        self.state.release_commit_locks_held_by(self.id());
+    }
+
+    fn take_close_requested(&self) -> bool {
+        self.state.registry.take_close_requested(self.id())
+    }
+
+    fn finalize_close(&self) {
+        finalize_close(self.state, self.session);
+    }
+
+    fn save_snapshot(&self) {
+        crate::sessions::persistence::save_snapshot_default(&self.state.registry);
+    }
+
+    fn on_process_exit(&self, shutdown: bool) {
+        crate::daemon::subchats::turn_end::on_process_exit(self.state, self.session, shutdown);
+    }
+
+    fn mark_ended_process_gone(&self) {
         let now = chrono::Utc::now().to_rfc3339();
-        state_for_pump.registry.mark_ended(&pump_session.session_id, crate::types::EndReason::ProcessGone, &now);
+        self.state.registry.mark_ended(self.id(), crate::types::EndReason::ProcessGone, &now);
     }
-    crate::daemon::machines::publish_instances_changed(&state_for_pump);
-    log::info!(
-        "daemon: session {} pump task exited",
-        pump_session.session_id
-    );
-    if let Some(ref p) = pump_session.mcp_config_path {
-        let _ = std::fs::remove_file(p);
+
+    fn publish_instances_changed(&self) {
+        crate::daemon::machines::publish_instances_changed(self.state);
     }
-    if let Some(ref p) = pump_session.hook_settings_path {
-        let _ = std::fs::remove_file(p);
+
+    fn log_pump_exited(&self) {
+        log::info!("daemon: session {} pump task exited", self.id());
     }
-    let exit = report_nonzero_exit(&pump_session, child.wait().await.ok()).await;
-    // A hidden sub has no row and no reader, so a death that nothing else
-    // surfaces gets a card. After the wait so the card can quote the last error.
-    if is_interactive && !was_moving {
-        crate::daemon::subchats::turn_end::on_process_died(&state_for_pump, &pump_session, was_busy, exit);
+
+    fn remove_temp_files(&self) {
+        if let Some(ref p) = self.session.mcp_config_path {
+            let _ = std::fs::remove_file(p);
+        }
+        if let Some(ref p) = self.session.hook_settings_path {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
+    async fn reap_and_report(&self) -> Option<crate::daemon::subchats::turn_end::ExitInfo> {
+        let status = self.child.lock().await.wait().await.ok();
+        report_nonzero_exit(self.session, status).await
+    }
+
+    fn process_died(&self, was_busy: bool, exit: Option<crate::daemon::subchats::turn_end::ExitInfo>) {
+        crate::daemon::subchats::turn_end::on_process_died(self.state, self.session, was_busy, exit);
     }
 }
 

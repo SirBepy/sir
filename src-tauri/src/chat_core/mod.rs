@@ -8,6 +8,7 @@
 
 pub mod drivers;
 pub mod event;
+pub mod exit;
 pub mod ext;
 pub mod journal_fmt;
 pub mod project;
@@ -17,3 +18,5 @@ pub mod turn_end;
 mod tests;
 #[cfg(test)]
 mod turn_end_tests;
+#[cfg(test)]
+mod exit_tests;

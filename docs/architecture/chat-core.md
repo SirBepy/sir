@@ -11,6 +11,7 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/project.rs` | `project(&CcpEvent) -> Vec<ChatEvent>`: pure, per event, no state |
 | `chat_core/journal_fmt.rs` | the journal envelope and path |
 | `chat_core/turn_end.rs` | `after_turn` and the `TurnEffects` trait (K3a); tests in `turn_end_tests.rs` |
+| `chat_core/exit.rs` | `after_exit` and the `ExitEffects` trait (K3b); tests in `exit_tests.rs` |
 | `chat_core/drivers/claude/decode.rs` | `ClaudeDecoder`: raw Claude line to `CcpEvent` |
 | `chat_core/drivers/claude/golden_tests.rs` | the golden pin |
 
@@ -82,7 +83,24 @@ Every step goes through the `TurnEffects` trait, one method per daemon call. `da
 - `finalize_close` (a confirmed `close_session`) runs before the sub's finish commit (`subchats::turn_end::on_turn_end`), then the snapshot, then `publish_instances_changed`
 - a replayed result line (`--resume` history) is not a live turn: it frees no turn slot, clears no busy and commits no finish, but still drains the wake queues and still honours a confirmed close
 
-**Pins:** `chat_core/turn_end_tests.rs`: the full call log of a live turn compared line for line, the ordering pairs above, and one test per group (finish commit, wake drains, turn slot, close_session) plus compaction, rejection, interrupt, preview and activity-correction cases. The `TurnUsage` broadcast that precedes the `waiting_on` notice is the pump's own, before `after_turn`, and is pinned by the recorded-turn test below. K3b (`after_exit`) is next and follows the same shape.
+**Pins:** `chat_core/turn_end_tests.rs`: the full call log of a live turn compared line for line, the ordering pairs above, and one test per group (finish commit, wake drains, turn slot, close_session) plus compaction, rejection, interrupt, preview and activity-correction cases. The `TurnUsage` broadcast that precedes the `waiting_on` notice is the pump's own, before `after_turn`, and is pinned by the recorded-turn test below. K3b's `after_exit` (below) follows the same shape.
+
+## `after_exit`: the process-exit effects (K3b)
+
+`chat_core/exit.rs` holds `after_exit(fx, ctx)`: everything `run_pump_exit` (`daemon/pump/exit.rs`) does once a child's stdout hits EOF or a read error. The pump hands it an `ExitContext` (the `pump_turn_gen` it last latched); the child itself lives in the real impl, `DaemonExitEffects`, behind a mutex, because the bounded exit-code peek and the final reap both await it. Every step is an `ExitEffects` method, the test impl is a recorder, and `run_pump_exit` is now just the wiring. A new exit step is a trait method plus one line in `after_exit`, at the place its order demands.
+
+The order is the contract:
+
+- the row leaves the session map first, so the next send finds the session missing and respawns with `--resume`
+- `was_busy` and the first `is_moving` are read before anything clears or completes (the death card reads both)
+- the exit code is peeked before the busy clear: a shutdown exit (OS console close, daemon going down) keeps the persisted busy flag so the next boot continues the cut-off turn
+- orphaned prompts are expired before the question awaiting they pinned is cleared, and that clear runs only when something expired
+- a close the `close_session` tool confirmed is honoured (teardown, then snapshot) before a sub's accepted finish is committed (`on_process_exit`)
+- `is_moving` is read a second time after the awaits, since a move can be accepted meanwhile; a chat on its way into a main chat raises no death card
+- the child is reaped, and its stderr tail replayed as a `process_error` notification, before `process_died`, so the card can quote it
+- a non-interactive session is marked ended (`ProcessGone`) and runs none of the interactive cleanup
+
+**Pins:** `chat_core/exit_tests.rs`: the full call log of an interactive death compared line for line, the ordering pairs above, and one test per branch (no orphaned prompt, no confirmed close, shutdown, move in flight or accepted late, idle death, non-interactive). The real handler is pinned by the unchanged `daemon::pump::exit` tests (a crash while moving, an OS shutdown exit, a plain mid-turn death card; Windows only).
 
 ## The pump reads CCP (K2)
 
@@ -97,7 +115,7 @@ Every step goes through the `TurnEffects` trait, one method per daemon call. `da
 | turn end | `TurnEnd`: `awaiting`, `autopilot_changed`, then `no_stop_hook::settle(&TurnEnd)`, `harness_cards::{interested, enqueue}(&TurnEnd)` and `net_retry::classify::transient_from_turn_end(&TurnEnd)` |
 | the broadcast | `chat_core::project::project(&CcpEvent)`, one `ChatEvent` per projection; `SessionStarted` is dropped as before; deltas are still coalesced by the pump |
 
-The pump sets `TurnEnd.interrupted` (the acknowledged interrupt) and `ErrorKind::UsageLimit { reset }` (a refused turn's error end) itself, since the rate-limit event came on an earlier line; `Died` is K3b's. A projected `ChatEvent` carries what `ChatEvent` has no room for (`Carry` in `pump.rs`: the whole turn end, or the rejection's figures) so `after_turn` (K3a, below) takes a `TurnEnd`.
+The pump sets `TurnEnd.interrupted` (the acknowledged interrupt) and `ErrorKind::UsageLimit { reset }` (a refused turn's error end) itself, since the rate-limit event came on an earlier line; `Died` is set by no one yet: a process death is not a turn end, so `after_exit` (K3b) carries it as effects, not as a `TurnEnd`. A projected `ChatEvent` carries what `ChatEvent` has no room for (`Carry` in `pump.rs`: the whole turn end, or the rejection's figures) so `after_turn` (K3a, below) takes a `TurnEnd`.
 
 The raw-line readers that K2 retired from production stay as `#[cfg(test)]` oracles the golden tests compare the CCP fields with: `turn_boundary::interrupt_ack`, `classify::transient_from_result_line`, `compaction::note_line`, `shim::is_login_expired_result`.
 
