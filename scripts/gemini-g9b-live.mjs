@@ -57,7 +57,14 @@ if (steps[0] === "down") {
   }
   spawnSync("git", ["-C", projectDir, "worktree", "prune"], { stdio: "ignore" });
   // Drop the projects/ junction first so the recursive delete can never follow it into ~/.claude/projects.
-  try { for (const g of fs.readdirSync(path.join(root, "harness"))) { try { fs.rmdirSync(path.join(root, "harness", g, "projects")); } catch {} } } catch {}
+  try {
+    for (const g of fs.readdirSync(path.join(root, "harness"))) {
+      const j = path.join(root, "harness", g, "projects");
+      let isLink = false; try { isLink = fs.lstatSync(j).isSymbolicLink(); } catch {}
+      // The recursive delete below would follow a junction into the real ~/.claude/projects, so a junction that cannot be removed stops the teardown.
+      if (isLink) { try { fs.rmdirSync(j); } catch (e) { throw new Error("cannot remove the projects junction " + j + ": " + e.message); } }
+    }
+  } catch (e) { if (/projects junction/.test(String(e && e.message))) throw e; }
   fs.rmSync(root, { recursive: true, force: true });
   console.log("down: scratch folder and transcripts removed"); process.exit(0);
 }
@@ -163,7 +170,7 @@ async function waitFor(what, fn, secs = 120) {
 const idle = (sid, secs = 240) => waitFor("the turn to end", async () => { const r = await row(sid); return r && !r.busy ? r : null; }, secs);
 const promptId = (p) => p.id || p.request_id || (p.payload || {}).id || (p.payload || {}).request_id;
 const lastText = (sid, from = 0) => blocks(sid).slice(from).filter((b) => b.role === "assistant" && b.kind === "text").map((b) => b.text).join("\n");
-const QUOTA = /quota|resource.?exhausted|usage limit|rate.?limit|429/i;
+const QUOTA = /quota|resource.?exhausted|usage limit|rate.?limit|\bHTTP 429\b|\b429 Too Many/i;
 const quotaHit = () => { for (const f of fs.readdirSync(root).filter((n) => n.startsWith(`daemon-${tag}`))) if (QUOTA.test(fs.readFileSync(path.join(root, f), "utf8").split("\n").filter((l) => /ERROR|WARN/.test(l)).join("\n"))) return f; return null; };
 
 // A rig plays the desktop's part: every permission card is logged, a card that would run a push, a delete or a
