@@ -314,7 +314,8 @@ fn a_mode_other_than_default_is_remembered_once() {
     assert_eq!(d.take_mode_drift(), None);
     d.update(su(Update::CurrentModeUpdate { mode_id: "accept-edits".into() }));
     d.update(su(Update::CurrentModeUpdate { mode_id: "plan".into() }));
-    assert_eq!(d.take_mode_drift().as_deref(), Some("accept-edits"));
+    // The latest one wins, as the shim's `mode_drift` does.
+    assert_eq!(d.take_mode_drift().as_deref(), Some("plan"));
     assert_eq!(d.take_mode_drift(), None);
     // A mode option with no readable value is not `default` either.
     let unreadable: ConfigOption = serde_json::from_value(json!({"id": "mode"})).unwrap();

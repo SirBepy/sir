@@ -41,8 +41,9 @@ pub struct AcpDecoder {
     /// Text since the last tool call: a turn's `TurnEnd` carries only what follows the last call,
     /// the earlier text has already been streamed.
     segment: String,
-    /// The first mode agy announced that is not `default`. From then on its calls may skip the
-    /// permission relay, so the turn loop must end the chat (K8b1 reads this).
+    /// The latest mode agy announced that is not `default` (the shim keeps the last too, and names
+    /// it in its end-of-chat text). From then on its calls may skip the permission relay, so the
+    /// turn loop must end the chat (K8b1 reads this).
     mode_drift: Option<String>,
 }
 
@@ -104,14 +105,14 @@ impl AcpDecoder {
             }
             Update::CurrentModeUpdate { mode_id } => {
                 if mode_id != "default" {
-                    self.mode_drift.get_or_insert(mode_id.clone());
+                    self.mode_drift = Some(mode_id.clone());
                 }
                 vec![CcpEvent::CurrentModeUpdate { current_mode_id: mode_id }]
             }
             Update::ConfigOptionUpdate { config_options } => {
                 // A mode option with no readable value is not `default` either.
                 if let Some(opt) = config_options.iter().find(|o| o.id == "mode").filter(|o| o.current_value.as_deref() != Some("default")) {
-                    self.mode_drift.get_or_insert(opt.current_value.clone().unwrap_or_else(|| "unknown".to_string()));
+                    self.mode_drift = Some(opt.current_value.clone().unwrap_or_else(|| "unknown".to_string()));
                 }
                 vec![CcpEvent::ConfigOptionUpdate { config_options: serde_json::to_value(&config_options).unwrap_or(Value::Null) }]
             }
@@ -220,7 +221,8 @@ fn usage_of(usage: &Option<Usage>) -> TokenUsage {
     }
 }
 
-/// `cancelled` is the driver's own knowledge here: it sent the cancel.
+/// The agent's own stop reason, one for one. The shim ignored it (every reply was an end of turn);
+/// the core states it so the turn loop can tell a cancel, a cut-off and a refusal apart.
 fn stop_reason(s: AcpStop) -> StopReason {
     match s {
         AcpStop::MaxTokens => StopReason::MaxTokens,
