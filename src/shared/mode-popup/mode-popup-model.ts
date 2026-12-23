@@ -26,9 +26,42 @@ export interface StoredMode {
   event?: string | null;
 }
 
+export type ChatState = "running" | "waiting" | "idle";
+
 export interface PreviewChat {
   id: string;
   name: string;
+  /** What the chat is doing now; an older daemon sends none, which reads as idle. */
+  state?: ChatState;
+}
+
+/** The icon and word of a chat's state, the same marks the Plan card uses (code = running, hourglass = waiting). */
+export const CHAT_STATES: Record<ChatState, { icon: string; word: string }> = {
+  running: { icon: "ph-code", word: "Running" },
+  waiting: { icon: "ph-hourglass", word: "Waiting" },
+  idle: { icon: "ph-check", word: "Idle" },
+};
+
+const STATE_ORDER: readonly ChatState[] = ["running", "waiting", "idle"];
+
+export function stateOf(c: PreviewChat): ChatState {
+  return c.state && c.state in CHAT_STATES ? c.state : "idle";
+}
+
+/** A project's chats, the ones working first (a stable sort, so the daemon's order holds inside a state). */
+export function chatsByState(chats: readonly PreviewChat[]): PreviewChat[] {
+  return [...chats].sort((x, y) => STATE_ORDER.indexOf(stateOf(x)) - STATE_ORDER.indexOf(stateOf(y)));
+}
+
+/** Chats across a list of projects, for a tab's count. */
+export function totalChats(projects: readonly { chats: readonly PreviewChat[] }[]): number {
+  return projects.reduce((n, p) => n + p.chats.length, 0);
+}
+
+/** "2 running, 1 waiting" for a project's line; idle chats are the rest and stay unsaid. */
+export function stateSummary(chats: readonly PreviewChat[]): string {
+  const n = (s: ChatState) => chats.filter((c) => stateOf(c) === s).length;
+  return [n("running") ? `${n("running")} running` : "", n("waiting") ? `${n("waiting")} waiting` : ""].filter(Boolean).join(", ");
 }
 
 export interface PreviewProject {

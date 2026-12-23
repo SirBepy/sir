@@ -12,9 +12,14 @@ import { lockInputToHost } from "../modal-input-lock";
 import { monogramStyle } from "../monogram";
 import {
   MODE_CARDS,
+  CHAT_STATES,
   badgeLetter,
   chatCount,
+  chatsByState,
   pickedOf,
+  stateOf,
+  stateSummary,
+  totalChats,
   type ModePreview,
   type PickableMode,
   type PreviewProject,
@@ -23,16 +28,14 @@ import {
 
 /** Badges drawn in the warning row before the rest fold into "+N". */
 const BADGE_ROW_MAX = 4;
-/** Chat icons drawn on a project row before the count says the rest. */
-const CHAT_ICONS_MAX = 4;
 
 interface Model {
   current: PickableMode | null;
   picked: PickableMode | null;
   preview: ModePreview | null;
   detailsOpen: boolean;
-  /** Project ids whose chat names are showing, per column. */
-  open: Set<string>;
+  /** The tab Details shows: the chats that pause, or the ones that keep going. */
+  tab: "pause" | "keeps";
   busy: boolean;
   error: string;
   /** A preview is in flight: Apply waits so Joe never switches before he can read what it pauses. */
@@ -75,7 +78,7 @@ export async function openModePopup(): Promise<void> {
     picked: current,
     preview: null,
     detailsOpen: false,
-    open: new Set(),
+    tab: "pause",
     busy: false,
     error: readFailed ? "Could not read the current mode" : "",
     loading: false,
@@ -117,7 +120,7 @@ export async function openModePopup(): Promise<void> {
     if (m.busy) return;
     m.picked = id;
     m.detailsOpen = false;
-    m.open.clear();
+    m.tab = "pause";
     m.error = "";
     const mine = ++asked;
     m.preview = null;
@@ -246,35 +249,48 @@ function badge(p: PreviewProject): TemplateResult {
   return html`<span class="mode-badge" style=${monogramStyle(p.project_id)} title=${p.name}>${badgeLetter(p.name)}</span>`;
 }
 
-/** One row per project, the ones that pause first (the daemon sorts each side): its badge, then the cell of the column it is in and a "-" in the other. */
+/**
+ * Details: two tabs, each with the number of chats in it, then one block per project with every chat and what
+ * it is doing, so Joe sees what a pick interrupts before he applies it.
+ */
 function details(p: ModePreview, m: Model, a: Actions): TemplateResult {
-  const rows = [
-    ...p.pause.map((r) => ({ r, keeps: false })),
-    ...p.keeps.map((r) => ({ r, keeps: true })),
+  const tabs = [
+    { id: "pause" as const, label: "Will pause", projects: p.pause },
+    { id: "keeps" as const, label: "Keeps going", projects: p.keeps },
   ];
+  const shown = tabs.find((t) => t.id === m.tab)!.projects;
   return html`
     <div class="mode-details">
-      <div class="mode-d-head"></div>
-      <div class="mode-d-title">Chats that will pause</div>
-      <div class="mode-d-title">Keeps going</div>
-      ${rows.map(({ r, keeps }) => html`
-        <div class="mode-d-badge">${badge(r)}</div>
-        ${keeps ? html`<div class="mode-d-cell mode-d-empty">-</div>${cell(r, m, a)}` : html`${cell(r, m, a)}<div class="mode-d-cell mode-d-empty">-</div>`}
-      `)}
+      <div class="mode-tabs" role="tablist">
+        ${tabs.map(
+          (t) => html`<button type="button" role="tab" class="mode-tab ${t.id === m.tab ? "is-on" : ""}" data-tab=${t.id} aria-selected=${t.id === m.tab ? "true" : "false"}
+            @click=${() => { m.tab = t.id; a.draw(); }}>${t.label}<span class="mode-tab-n">${totalChats(t.projects)}</span></button>`,
+        )}
+      </div>
+      <div class="mode-tab-body" role="tabpanel">
+        ${shown.length
+          ? shown.map((r) => project(r))
+          : html`<p class="mode-tab-empty">${m.tab === "keeps" ? "Every chat pauses." : "No chat pauses."}</p>`}
+      </div>
     </div>
   `;
 }
 
-function cell(r: PreviewProject, m: Model, a: Actions): TemplateResult {
-  const open = m.open.has(r.project_id);
+function project(r: PreviewProject): TemplateResult {
+  const summary = stateSummary(r.chats);
+  const note = [summary, r.note].filter(Boolean).join(" - ");
   return html`
-    <div class="mode-d-cell">
-      <button type="button" class="mode-proj-row" aria-expanded=${open ? "true" : "false"} @click=${() => { if (open) m.open.delete(r.project_id); else m.open.add(r.project_id); a.draw(); }}>
-        <span class="mode-proj-chats" aria-hidden="true">${r.chats.slice(0, CHAT_ICONS_MAX).map(() => html`<i class="ph ph-chat-circle"></i>`)}</span>
-        <span class="mode-proj-count">${chatCount(r.chats.length)}${r.note ? html`, ${r.note}` : nothing}</span>
-        <i class="ph ph-caret-${open ? "up" : "down"} mode-proj-caret" aria-hidden="true"></i>
-      </button>
-      ${open ? html`<ul class="mode-proj-names">${r.chats.map((c) => html`<li>${c.name}</li>`)}</ul>` : nothing}
+    <div class="mode-proj">
+      <div class="mode-proj-head">
+        ${badge(r)}<span class="mode-proj-name">${r.name}</span>
+        <span class="mode-proj-count">${chatCount(r.chats.length)}${note ? html`, ${note}` : nothing}</span>
+      </div>
+      <ul class="mode-chats">
+        ${chatsByState(r.chats).map((c) => {
+          const st = stateOf(c);
+          return html`<li class="mode-chat is-${st}"><i class="ph ${CHAT_STATES[st].icon}" aria-hidden="true"></i><span class="mode-chat-name">${c.name}</span><span class="mode-chat-state">${CHAT_STATES[st].word}</span></li>`;
+        })}
+      </ul>
     </div>
   `;
 }

@@ -244,104 +244,142 @@
   outline: 2px solid var(--color-primary, #8b6df0);
 }
 
-/* ---- details: one row per project, badge then its pause cell and its keeps-going cell ---- */
+/* ---- details: two tabs with their chat counts, then a block per project listing its chats and their state ---- */
 
 .mode-details {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 10px;
-  row-gap: 2px;
-  align-items: start;
-  padding: 10px 12px 12px;
+  padding: 0 12px 12px;
   border-top: 1px solid color-mix(in srgb, var(--color-warning, #e5a040) 45%, transparent);
 }
 
-.mode-d-title {
-  margin-bottom: 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-muted, #8a8aa0);
-}
-
-.mode-d-badge {
+.mode-tabs {
   display: flex;
-  align-items: center;
-  min-height: 30px;
+  gap: 4px;
+  padding-top: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-warning, #e5a040) 25%, transparent);
 }
 
-.mode-d-cell {
-  min-width: 0;
-}
-
-.mode-d-empty {
-  display: flex;
-  align-items: center;
-  min-height: 30px;
-  font-size: 13px;
-  color: var(--color-text-muted, #8a8aa0);
-}
-
-.mode-proj-row {
-  width: 100%;
-  min-height: 30px;
-  display: flex;
+.mode-tab {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px;
-  box-sizing: border-box;
+  padding: 6px 10px;
+  margin-bottom: -1px;
   font: inherit;
   font-size: 12.5px;
-  color: var(--color-text, #e8e8ee);
+  font-weight: 600;
+  color: var(--color-text-muted, #8a8aa0);
   background: none;
   border: 0;
-  border-radius: 8px;
-  text-align: left;
+  border-bottom: 2px solid transparent;
   cursor: pointer;
 }
 
-.mode-proj-row:hover {
-  background: color-mix(in srgb, var(--color-text, #e8e8ee) 6%, transparent);
+.mode-tab:hover {
+  color: var(--color-text, #e8e8ee);
 }
 
-.mode-proj-row:focus-visible {
+.mode-tab.is-on {
+  color: var(--color-text, #e8e8ee);
+  border-bottom-color: var(--color-primary, #8b6df0);
+}
+
+.mode-tab:focus-visible {
   outline: 2px solid var(--color-primary, #8b6df0);
+  outline-offset: -2px;
 }
 
-.mode-proj-chats {
-  display: inline-flex;
-  gap: 2px;
+.mode-tab-n {
+  min-width: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--color-text, #e8e8ee);
+  background: color-mix(in srgb, var(--color-text, #e8e8ee) 10%, transparent);
+}
+
+.mode-tab.is-on .mode-tab-n {
+  background: color-mix(in srgb, var(--color-primary, #8b6df0) 35%, transparent);
+}
+
+.mode-tab-body {
+  max-height: 264px;
+  overflow-y: auto;
+  padding-top: 8px;
+}
+
+.mode-tab-empty {
+  margin: 8px 0;
+  font-size: 12.5px;
   color: var(--color-text-muted, #8a8aa0);
-  font-size: 13px;
-  flex-shrink: 0;
+}
+
+.mode-proj + .mode-proj {
+  margin-top: 10px;
+}
+
+.mode-proj-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  font-size: 12.5px;
+}
+
+.mode-proj-name {
+  font-weight: 600;
 }
 
 .mode-proj-count {
-  flex: 1 1 auto;
   min-width: 0;
   color: var(--color-text-muted, #8a8aa0);
 }
 
-.mode-proj-caret {
-  color: var(--color-text-muted, #8a8aa0);
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
-.mode-proj-names {
-  margin: 2px 0 6px 6px;
+.mode-chats {
+  margin: 2px 0 0 30px;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+}
+
+.mode-chat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 12.5px;
+}
+
+.mode-chat > i {
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+.mode-chat.is-running > i {
+  color: var(--color-warning, #e5a040);
+}
+
+.mode-chat.is-waiting > i {
   color: var(--color-text-muted, #8a8aa0);
 }
 
-.mode-proj-names li {
-  padding: 2px 0;
+.mode-chat.is-idle > i {
+  color: var(--color-success, #4cc38a);
+}
+
+.mode-chat-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mode-chat-state {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--color-text-muted, #8a8aa0);
 }
 
 /* ---- actions ---- */
@@ -392,12 +430,11 @@
   }
 
   .mode-details {
-    padding: 8px 8px 10px;
-    column-gap: 6px;
+    padding: 0 8px 10px;
   }
 
-  .mode-proj-chats {
-    display: none;
+  .mode-chats {
+    margin-left: 4px;
   }
 
   .mode-tip {

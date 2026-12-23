@@ -36,7 +36,7 @@ The popup (`src/shared/mode-popup/`, shortcut `open-mode-popup`, the palette's "
 ## Known limits
 
 - No phone toggle: it needs `TRANSPORT_TABLE` rows and `peer_scope` work, which is a follow-up.
-- Details in the popup show a generic chat icon per chat; the picture shows running or waiting icons, but `mode_preview` carries no chat state.
+- Details are two tabs (Will pause, Keeps going) with a chat count each, and every chat shows `running`, `waiting` or `idle` from `mode_preview` (`preview.rs` `state_of`: busy is running, an open question is waiting). A queued sub or a held chat is not told apart from idle.
 - Most final stamps are held in practice: the "never push" norm leaves work unpushed, so `decide` rarely proves a project clean.
 - Away is a name only (no behaviour behind it yet).
 - Not run live: a real stamp taken by Sleep, Undo of a taken stamp, the real idle check, a real Mac.

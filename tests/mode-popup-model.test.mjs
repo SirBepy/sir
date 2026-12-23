@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { MODE_CARDS, badgeLetter, chatCount, pickedOf } from "../src/shared/mode-popup/mode-popup-model.ts";
+import { MODE_CARDS, badgeLetter, chatCount, chatsByState, pickedOf, stateOf, stateSummary, totalChats } from "../src/shared/mode-popup/mode-popup-model.ts";
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 
@@ -47,5 +47,30 @@ describe("the popup's wording", () => {
     expect(badgeLetter("zng app")).toBe("Z");
     expect(badgeLetter("  _Biller")).toBe("B");
     expect(badgeLetter("")).toBe("?");
+  });
+});
+
+describe("chat states in Details", () => {
+  const chats = [
+    { id: "1", name: "Idle one", state: "idle" },
+    { id: "2", name: "Waits", state: "waiting" },
+    { id: "3", name: "Builds", state: "running" },
+    { id: "4", name: "Old daemon" },
+    { id: "5", name: "Builds too", state: "running" },
+  ];
+
+  it("lists the working chats first and keeps the daemon's order inside a state", () => {
+    expect(chatsByState(chats).map((c) => c.id)).toEqual(["3", "5", "2", "1", "4"]);
+  });
+
+  it("reads a missing or unknown state as idle", () => {
+    expect(stateOf({ id: "x", name: "x" })).toBe("idle");
+    expect(stateOf({ id: "x", name: "x", state: "weird" })).toBe("idle");
+  });
+
+  it("summarises only the running and waiting ones, and counts a tab's chats across projects", () => {
+    expect(stateSummary(chats)).toBe("2 running, 1 waiting");
+    expect(stateSummary([chats[0]])).toBe("");
+    expect(totalChats([{ chats }, { chats: [chats[0]] }])).toBe(6);
   });
 });

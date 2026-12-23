@@ -9,6 +9,18 @@ use serde::Serialize;
 pub struct PreviewChat {
     pub id: String,
     pub name: String,
+    /// `running` (a turn is in flight), `waiting` (the last turn ended on a question for Joe) or `idle`.
+    pub state: String,
+}
+
+fn state_of(i: &Instance) -> &'static str {
+    if i.busy {
+        "running"
+    } else if i.awaiting.as_deref() == Some("question") {
+        "waiting"
+    } else {
+        "idle"
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -47,7 +59,7 @@ pub fn preview(mode: &str, instances: &[Instance], settings: &Settings) -> Previ
     let mut by_project: Vec<(String, Vec<PreviewChat>)> = Vec::new();
     for i in instances.iter().filter(|i| i.ended_at.is_none() && !i.project_id.is_empty()) {
         let name = i.name.as_deref().map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty()).unwrap_or_else(|| "Chat".to_string());
-        let chat = PreviewChat { id: i.session_id.clone(), name };
+        let chat = PreviewChat { id: i.session_id.clone(), name, state: state_of(i).to_string() };
         match by_project.iter_mut().find(|(p, _)| *p == i.project_id) {
             Some((_, chats)) => chats.push(chat),
             None => by_project.push((i.project_id.clone(), vec![chat])),
@@ -70,7 +82,11 @@ mod tests {
     use crate::daemon::modes::{AWAY, NORMAL};
 
     fn chat(id: &str, project: &str, name: Option<&str>, ended: bool) -> Instance {
-        let v = serde_json::json!({ "session_id": id, "pid": 1, "cwd": "C:/x", "project_id": project, "kind": "external", "started_at": "2026-12-23T00:00:00Z", "name": name, "ended_at": ended.then_some("2026-12-23T01:00:00Z") });
+        chat_in(id, project, name, ended, false, None)
+    }
+
+    fn chat_in(id: &str, project: &str, name: Option<&str>, ended: bool, busy: bool, awaiting: Option<&str>) -> Instance {
+        let v = serde_json::json!({ "session_id": id, "pid": 1, "cwd": "C:/x", "project_id": project, "kind": "external", "started_at": "2026-12-23T00:00:00Z", "name": name, "ended_at": ended.then_some("2026-12-23T01:00:00Z"), "busy": busy, "awaiting": awaiting });
         serde_json::from_value(v).expect("a minimal instance")
     }
 
@@ -83,11 +99,24 @@ mod tests {
         assert_eq!(p.headline, SLEEP_HEADLINE);
         assert_eq!(p.pause.len(), 1);
         assert_eq!(p.pause[0].project_id, "a");
-        assert_eq!(p.pause[0].chats, vec![PreviewChat { id: "1".into(), name: "Fix login".into() }], "an ended chat and a chat with no project are not listed");
+        assert_eq!(p.pause[0].chats, vec![PreviewChat { id: "1".into(), name: "Fix login".into(), state: "idle".into() }], "an ended chat and a chat with no project are not listed");
         assert_eq!(p.keeps.len(), 1);
         assert_eq!(p.keeps[0].chats.len(), 2);
         assert_eq!(p.keeps[0].note, TAGGED_NOTE);
         assert_eq!(p.keeps[0].chats[0].name, "Chat", "an unnamed chat reads as Chat");
+    }
+
+    #[test]
+    fn a_chat_reads_running_waiting_or_idle() {
+        let rows = [
+            chat_in("1", "a", Some("Build"), false, true, None),
+            chat_in("2", "a", Some("Asks"), false, false, Some("question")),
+            chat_in("3", "a", Some("Done"), false, false, Some("done")),
+            chat_in("4", "a", Some("Busy and asked"), false, true, Some("question")),
+        ];
+        let p = preview(SLEEP, &rows, &Settings::default());
+        let states: Vec<&str> = p.pause[0].chats.iter().map(|c| c.state.as_str()).collect();
+        assert_eq!(states, ["running", "waiting", "idle", "running"], "a turn in flight is running even with an old question flag");
     }
 
     #[test]
