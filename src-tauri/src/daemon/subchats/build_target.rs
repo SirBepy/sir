@@ -840,6 +840,9 @@ mod tests {
         let late = h.join("target/debug/deps/liblate.rlib");
         let writes_while_compacting = |_: &[PathBuf]| {
             write_sized(&late, 5000);
+            // NTFS stamps mtimes from a coarser clock than `SystemTime::now`, so a file written a
+            // few microseconds after the pass began can read as older than its start.
+            std::fs::File::options().write(true).open(&late).unwrap().set_modified(SystemTime::now() + HOUR).unwrap();
             Ok(())
         };
         assert!(matches!(compress_target(&h, &|| true, &writes_while_compacting), Ok(Compression::Compressed { files: 1, .. })));
