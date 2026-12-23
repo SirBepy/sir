@@ -6,7 +6,7 @@
 //! ourselves by composing each type's `decl()` into a single output.
 
 use claude_conductor_lib::accounts::{
-    Account, AccountKind, ApiCreditStatus, EndpointAuth, EndpointConfig, EndpointPreset, HarnessConfig, HarnessModel, HarnessProvider,
+    Account, AccountKind, ApiCreditStatus, EndpointAuth, EndpointConfig, EndpointPreset, HarnessConfig, HarnessDriver, HarnessModel, HarnessProvider,
     OauthAccountInfo,
 };
 use claude_conductor_lib::chat::history::TranscriptStats;
@@ -159,6 +159,7 @@ fn emit_ipc_types() {
     out.push_str(&decl::<EndpointAuth>());
     out.push_str(&decl::<EndpointPreset>());
     out.push_str(&decl::<HarnessProvider>());
+    out.push_str(&decl::<HarnessDriver>());
     out.push_str(&decl::<HarnessModel>());
     out.push_str(&decl::<HarnessConfig>());
     out.push_str(&decl::<Account>());
