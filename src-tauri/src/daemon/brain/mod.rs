@@ -6,6 +6,7 @@ pub mod cards;
 pub mod feed;
 pub(crate) mod grants;
 pub mod review;
+pub(crate) mod review_clients;
 pub(crate) mod review_ctl;
 pub(crate) mod review_run;
 pub(crate) mod review_switch;

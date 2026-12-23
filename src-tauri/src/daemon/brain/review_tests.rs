@@ -546,6 +546,9 @@ fn rig(chats: &[&str], plan: Plan, review_on: bool, cap: Option<u32>, joes: Vec<
         },
         brain_script: Box::new(|| Some(PathBuf::from("C:/plugins/brain/scripts/brain.py"))),
         vault: Box::new(|| Some(PathBuf::from("C:/vault"))),
+        // A readable list naming one client, and a personal remote for every folder: the plain rig reviews its chats.
+        client_list: Box::new(|| review_clients::ClientList { slugs: vec!["acme/app".into()], broken: false }),
+        remotes: Box::new(|_| Some(vec!["git@github.com:SirBepy/sir.git".into()])),
     });
     Rig { state, host, brain, deps, clock, root: tempfile::tempdir().unwrap(), files }
 }
@@ -1186,4 +1189,172 @@ async fn switching_the_review_off_mid_run_is_not_a_failure() {
     assert_eq!((s.global_fails, s.pause_until), (0, 0), "no pause for a switch Joe flipped");
     let mark = &s.chats["chat-a"];
     assert_eq!((mark.fails, mark.cursor.as_str()), (0, ""), "the stretch is still to be reviewed");
+}
+
+// ---- client repositories are never reviewed (brief 6 of the brain plan v4) ------------------------------------------------
+
+fn s(list: &[&str]) -> Vec<String> {
+    list.iter().map(|x| x.to_string()).collect()
+}
+
+/// A rig whose chat folders are told apart by name: `client-*` live in a client's repository, the rest in Joe's own.
+fn client_rig(chats: &[&str], list: review_clients::ClientList) -> Rig {
+    let mut r = rig(chats, report_one(), true, None, joe());
+    let deps = Arc::get_mut(&mut r.deps).expect("the rig holds the only handle");
+    deps.client_list = Box::new(move || list.clone());
+    deps.remotes = Box::new(|dir| {
+        let client = dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with("work-client-"));
+        Some(if client { vec!["https://github.com/Acme/App.git".to_string()] } else { vec!["git@github.com:SirBepy/sir.git".to_string()] })
+    });
+    r
+}
+
+fn acme() -> review_clients::ClientList {
+    review_clients::ClientList { slugs: s(&["acme/app"]), broken: false }
+}
+
+#[tokio::test]
+async fn a_chat_in_a_client_repository_is_skipped_and_a_personal_one_is_reviewed() {
+    let _data = TempDataDir::new();
+    let r = client_rig(&["client-a", "personal-a"], acme());
+    // Whichever the sweep picks first, the other follows: two looks, one review.
+    let mut outcomes = Vec::new();
+    for _ in 0..2 {
+        outcomes.push(r.sweep().await.expect("a chat is due"));
+    }
+    assert!(outcomes.contains(&Outcome::ClientSkipped), "{outcomes:?}");
+    assert!(outcomes.contains(&Outcome::Reviewed { breaks: 1, cards: 1 }), "{outcomes:?}");
+    let seen: Vec<String> = r.host.seen.lock().unwrap().iter().map(|x| x.0.clone()).collect();
+    assert_eq!(seen, vec!["personal-a"], "the client's chat never reached the model");
+    let stored = r.stored();
+    assert_eq!((stored.client_skips, stored.count), (1, 1), "one skip counted, one slot spent");
+    assert_eq!(stored.chats["client-a"].cursor, "", "a skipped chat is not marked as reviewed");
+    assert!(stored.chats["client-a"].at > 0, "the look is stamped so the pick moves on");
+    assert!(r.brain.calls.lock().unwrap().iter().all(|(dir, _)| !dir.ends_with("work-client-a")), "nothing was filed from the client's folder");
+    assert!(r.brain.personal.lock().unwrap().iter().all(|(dir, _, _)| !dir.ends_with("work-client-a")));
+}
+
+#[tokio::test]
+async fn a_chat_that_was_chosen_and_is_a_clients_is_skipped_before_its_transcript_is_read() {
+    let _data = TempDataDir::new();
+    let mut r = client_rig(&["client-a"], acme());
+    // A transcript that cannot be found would end the review as `Nothing`; the skip must come first.
+    Arc::get_mut(&mut r.deps).unwrap().transcript = Box::new(|_| panic!("a client's transcript was asked for"));
+    let chosen = r.state.registry.get("client-a").unwrap();
+    assert_eq!(review_chat(&r.state, r.root.path(), &chosen, &r.deps, 8).await, Outcome::ClientSkipped);
+    assert_eq!(r.host.launches(), 0);
+    assert_eq!(r.stored().client_skips, 1);
+}
+
+#[tokio::test]
+async fn a_missing_or_unreadable_client_list_skips_every_chat() {
+    let _data = TempDataDir::new();
+    let r = client_rig(&["client-a", "personal-a"], review_clients::ClientList { slugs: Vec::new(), broken: true });
+    for _ in 0..2 {
+        assert_eq!(r.sweep().await, Some(Outcome::ClientSkipped));
+    }
+    assert_eq!(r.host.launches(), 0, "not even a personal chat is reviewed while the list cannot be trusted");
+    let stored = r.stored();
+    assert_eq!((stored.client_skips, stored.count), (2, 0));
+}
+
+#[tokio::test]
+async fn git_that_cannot_run_skips_the_chat_and_a_readable_empty_list_reviews_it() {
+    let _data = TempDataDir::new();
+    let mut r = client_rig(&["personal-a"], acme());
+    Arc::get_mut(&mut r.deps).unwrap().remotes = Box::new(|_| None);
+    assert_eq!(r.sweep().await, Some(Outcome::ClientSkipped), "no remotes to read is no proof it is personal");
+    assert_eq!(r.host.launches(), 0);
+
+    let r = client_rig(&["client-a"], review_clients::ClientList { slugs: Vec::new(), broken: false });
+    assert_eq!(r.sweep().await, Some(Outcome::Reviewed { breaks: 1, cards: 1 }), "a list the person wrote with no client in it names none");
+}
+
+#[tokio::test]
+async fn the_switch_stays_off_by_default_so_no_client_look_happens_either() {
+    let _data = TempDataDir::new();
+    let r = rig(&["client-a"], report_one(), false, None, joe());
+    assert!(r.sweep().await.is_none());
+    assert_eq!(r.stored().client_skips, 0);
+}
+
+#[test]
+fn a_repository_is_a_clients_when_any_remote_ends_in_a_listed_owner_and_repo() {
+    let list = s(&["acme/app"]);
+    for remote in [
+        "https://github.com/Acme/App.git",
+        "git@github.com:acme/app.git",
+        "ssh://git@github.com:22/ACME/APP/",
+        "https://joe:ghp_secret@github.com/acme/app",
+    ] {
+        assert!(review_clients::on_list(&list, &s(&[remote])), "{remote}");
+    }
+    assert!(review_clients::on_list(&list, &s(&["https://github.com/SirBepy/sir", "git@gitlab.com:acme/app.git"])), "any one remote is enough");
+    for remote in ["https://github.com/acme/app2", "https://github.com/other-acme/app", "https://github.com/acme/application.git", "https://github.com/sirbepy/sir"] {
+        assert!(!review_clients::on_list(&list, &s(&[remote])), "{remote}");
+    }
+    assert!(!review_clients::on_list(&list, &[]), "a folder with no remote is on no list");
+    assert!(review_clients::on_list(&s(&["github.com/acme/app"]), &s(&["https://github.com/acme/app"])), "a full host path matches whole");
+    // A form the normaliser refuses keeps its text, so its ending is still checked.
+    assert!(review_clients::on_list(&list, &s(&["../mirrors/acme/app.git"])));
+}
+
+#[test]
+fn the_list_is_read_from_the_config_dir_and_home_and_only_a_list_that_cannot_be_read_is_broken() {
+    let dir = tempfile::tempdir().unwrap();
+    let (config, home) = (dir.path().join("config"), dir.path().join("home"));
+    let none = review_clients::places(None, Some(config.clone()), Some(home.clone()));
+    assert_eq!(none.paths, vec![config.join("refs").join("client-repos.txt"), home.join(".claude").join("refs").join("client-repos.txt")]);
+    assert!(review_clients::load(&none).broken, "no list anywhere is not 'no clients'");
+
+    std::fs::create_dir_all(home.join(".claude").join("refs")).unwrap();
+    std::fs::write(home.join(".claude").join("refs").join("client-repos.txt"), "# clients\n\n  Acme/App  \nother/Thing\r\n").unwrap();
+    let list = review_clients::load(&none);
+    assert_eq!(list, review_clients::ClientList { slugs: s(&["acme/app", "other/thing"]), broken: false }, "one list found is enough, comments and blanks dropped");
+
+    // A directory where the file should be exists and cannot be read.
+    std::fs::create_dir_all(config.join("refs").join("client-repos.txt")).unwrap();
+    assert!(review_clients::load(&none).broken, "a list that is there and unreadable is broken");
+
+    // A list the person named must exist.
+    let named = review_clients::places(Some(&home.join("typo.txt").to_string_lossy()), Some(config), Some(home));
+    assert_eq!(named.paths.len(), 1);
+    assert!(review_clients::load(&named).broken);
+}
+
+#[test]
+fn skip_reason_fails_closed_and_asks_git_only_when_it_has_to() {
+    let list = review_clients::ClientList { slugs: s(&["acme/app"]), broken: false };
+    assert!(review_clients::skip_reason(&list, || None).is_some(), "git did not run");
+    assert!(review_clients::skip_reason(&list, || Some(s(&["https://github.com/acme/app"]))).is_some());
+    assert_eq!(review_clients::skip_reason(&list, || Some(s(&["https://github.com/sirbepy/sir"]))), None);
+    assert!(review_clients::skip_reason(&review_clients::ClientList { slugs: Vec::new(), broken: true }, || panic!("no need")).is_some());
+    assert_eq!(review_clients::skip_reason(&review_clients::ClientList::default(), || panic!("an empty readable list needs no git")), None);
+}
+
+fn git_in(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn a_real_repository_and_its_worktree_report_the_same_remotes_and_a_plain_folder_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git_in(&repo, &["init", "-q"]);
+    git_in(&repo, &["remote", "add", "origin", "git@github.com:Acme/App.git"]);
+    git_in(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let tree = dir.path().join("tree");
+    git_in(&repo, &["worktree", "add", "-q", "-b", "side", &tree.to_string_lossy()]);
+    let plain = dir.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+
+    let list = s(&["acme/app"]);
+    for folder in [&repo, &tree] {
+        let remotes = review_clients::remotes_of(folder).expect("git runs");
+        assert_eq!(remotes, s(&["git@github.com:Acme/App.git"]), "{}", folder.display());
+        assert!(review_clients::on_list(&list, &remotes), "a worktree is the same repository");
+    }
+    assert_eq!(review_clients::remotes_of(&plain), Some(Vec::new()), "a folder outside any repository has no remote");
 }

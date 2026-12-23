@@ -33,11 +33,17 @@
 //! in `review_switch`) never reach the model, whichever stretch they fall in: the state is walked from the transcript's
 //! start on every review. An off the ledger cannot attribute still turns it off; only his typed "back on" turns it on.
 //!
+//! **Client repositories are never reviewed** (`review_clients`): a chat whose repository has a remote on the person's
+//! `refs/client-repos.txt` is skipped before its transcript is read, by the same remote match the brain uses. A missing
+//! or unreadable list skips every chat, and so does a git that cannot run. Each skip is counted in the state file
+//! (`client_skips`).
+//!
 //! Skipped chats: Jarvis and its workers, subs (their rows go in through `feed`), a chat moving under a main chat,
 //! external chats, a chat that lives on or is mirrored from another machine, ended or closing chats, anything with a
 //! turn open, work in flight or held messages, an account at its limit, and a freeze that is not the idle sweep's own.
 
 use super::feed::{self, BrainImport};
+use super::review_clients;
 use super::review_ctl::{self, DoorGuard, Report, ReviewCtl, Said};
 use super::review_run::{self, End, Launch, ReviewHost};
 use super::review_switch::{self, Origin};
@@ -125,6 +131,10 @@ pub(crate) struct State {
     pub pause_until: i64,
     #[serde(default)]
     pub global_fails: u32,
+    /// Chats the review looked at and left unread because they are a client's (or the client list could not be trusted),
+    /// in total. The review's own status: a nonzero count with the switch on is the proof the guard is working.
+    #[serde(default)]
+    pub client_skips: u32,
     #[serde(default)]
     pub chats: BTreeMap<String, Mark>,
 }
@@ -486,6 +496,8 @@ pub(crate) enum Outcome {
     Capped,
     /// The state file could not be read or written.
     NoState,
+    /// The chat is a client's, or the client list could not be read: nothing of it was read, no model was called.
+    ClientSkipped,
     Reviewed { breaks: usize, cards: usize },
     Failed(&'static str),
 }
@@ -527,6 +539,10 @@ pub(crate) struct Deps {
     /// The installed brain's `scripts/brain.py`.
     pub brain_script: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     pub vault: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
+    /// The person's client list, read afresh for each chat (an edit to it takes effect at once).
+    pub client_list: Box<dyn Fn() -> review_clients::ClientList + Send + Sync>,
+    /// Every remote URL of the repository a folder is in; None when git could not be run (the chat is skipped).
+    pub remotes: Box<dyn Fn(&Path) -> Option<Vec<String>> + Send + Sync>,
 }
 
 impl Deps {
@@ -541,6 +557,8 @@ impl Deps {
             clock: Box::new(Clock::real),
             brain_script: Box::new(|| crate::daemon::methods::brain_health::plugin_script(&dirs::home_dir()?.join(".claude"))),
             vault: Box::new(crate::people::vault_dir),
+            client_list: Box::new(review_clients::real_list),
+            remotes: Box::new(review_clients::remotes_of),
         })
     }
 }
@@ -647,6 +665,16 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
     let id = chat.session_id.clone();
     let clock = (deps.clock)();
     let (now, today) = (clock.ts, clock.day().to_string());
+    // First, before any transcript is read: client work must never reach the model or the notes. Not asked of a chat the
+    // later checks would skip anyway, but cheap (one list read, one git call), so it is simply asked of every chat.
+    if let Some(why) = client_skip(deps, chat) {
+        let _ = edit(root, &today, cap, |s| {
+            s.client_skips += 1;
+            s.chats.entry(id.clone()).or_default().at = now;
+        });
+        log::info!("brain review: {id} skipped, {why}");
+        return Outcome::ClientSkipped;
+    }
     let Some(path) = (deps.transcript)(chat) else { return Outcome::Nothing };
     let Some(jsonl) = tokio::task::spawn_blocking(move || read_transcript(&path)).await.ok().flatten() else {
         touch(root, &today, cap, &id, now);
@@ -738,6 +766,11 @@ pub(crate) async fn review_chat(state: &Arc<DaemonState>, root: &Path, chat: &In
             Outcome::Failed("the switch went off")
         }
     }
+}
+
+/// Why `chat` may not be reviewed because of where it lives, None when it may.
+fn client_skip(deps: &Deps, chat: &Instance) -> Option<&'static str> {
+    review_clients::skip_reason(&(deps.client_list)(), || (deps.remotes)(&chat.cwd))
 }
 
 /// The cursor of `chat` moves to `tail`; its failure record is cleared. `reviewed` is a real, successful model call: only
