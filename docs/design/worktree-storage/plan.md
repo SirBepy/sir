@@ -20,7 +20,7 @@ Goal (Joe): sub worktrees eat too much disk. Reuse and share files, delete idle 
 | R4 | nlink-aware real-bytes budget per repo; cap of 4 live trees per project (settable, `#[serde(default)]`); a "Clean up now" button | A cap, not a pool: reuse of folders was dropped (D3535) |
 | R5 | Make the tree at launch, not at spawn, so queued subs hold no tree | Built for a sub with an `after` hold (`tree_at_launch` in its brief); a sub that starts at once and a carried-on sub keep the spawn-time tree. See docs/architecture/subchats.md |
 | R6 | On idle or finish, delete only `target/debug/incremental` (keep the rest), off thread | Replaces the "incremental off" idea; gets the same disk win without slowing live rebuilds. Built: `build_target::free_incremental` takes cargo's own `debug/.cargo-lock` (a running build means skip, a starting one waits), called at a blocked finish (`land.rs`, a landed finish already frees the whole folder) and by the hourly `sweep_targets` for idle subs quiet 10 minutes; `Settings.sub_incremental_cleanup`, default on. The post-delete rebuild time is still not measured |
-| R7 | Measure first: `compact /c /exe:lzx` on cold trees, own files only (skip nlink>1); keep only if the ratio pays | Measured, see "R7 results": the ratio pays (about 77 percent saved, no slower rebuild) but **no step is built**: R6 plus the 3-hour build sweep already delete every cold sub's build folder, so no cold own target survives to compress |
+| R7 | Measure first: `compact /c /exe:lzx` on cold trees, own files only (skip nlink>1); keep only if the ratio pays | Measured, see "R7 results": the ratio pays (about 77 percent saved, no slower rebuild). Compressing "trees idle over 24 h" had nothing to act on (the 3-hour sweep deletes them first), so Joe picked the other way (2026-12-23): **keep an idle sub's build folder compressed for a week instead of deleting it after 3 hours**. Built: `Settings.sub_compress_idle_builds` (default off, Windows only), `build_target::compress_cold` / `compress_target`, called by `sweep_targets` |
 
 ## R0 results
 
@@ -61,7 +61,9 @@ Method: a copy of a finished sub's `target/debug` (its own build plus third-part
 - Both gates pass: far over the 30 percent line, and the rebuild is **not slower**. It was faster, but the uncompressed edits ran while other builds loaded the machine, so read it as "no measurable slowdown", not as a speedup (single run each). Files cargo writes later are stored uncompressed.
 - Hardlinks: `compact` on a hardlinked file compresses the one shared file for every link, so any step must still skip nlink > 1 files (the shared base, `node_modules` links), as briefed.
 
-### R7 verdict: NOT BUILT (nothing to compress)
+### R7 verdict: the planned step has no target; built the keep-compressed variant instead
+
+What was asked first (compact trees idle over 24 h) was dropped for the reason below. Joe chose option 1 of the two listed under it; "What was built" follows that list.
 
 The ratio is worth having, but the step has no target under today's rules:
 
@@ -71,4 +73,15 @@ The ratio is worth having, but the step has no target under today's rules:
 
 Two ways the numbers could pay later, each a policy change nobody asked for yet:
 1. Keep an idle sub's build folder compressed (about 1.7 GB per 7.5 GB) instead of deleting it after 3 h, so a continue skips the full rebuild (548 s base build in R0). Costs about 1.7 GB per kept tree and about 14 minutes of idle-priority work per tree.
-2. Compact the shared build base once (3.4 GB -> about 0.8 GB, saving about 2.6 GB). It is hardlinked into live subs, so this first needs a check that cargo never rewrites a seeded dep in place.
+2. Compact the shared build base once (3.4 GB -> about 0.8 GB, saving about 2.6 GB). It is hardlinked into live subs, so this first needs a check that cargo never rewrites a seeded dep in place. Not built.
+
+### What was built (option 1)
+
+- `Settings.sub_compress_idle_builds`, `#[serde(default)]`, **off by default**, machine-local (`settings/sync.rs`). A settings.json from before the field loads with it off (test). No UI toggle yet, as with R6's setting.
+- On Windows with the setting on, `worktree::sweep::sweep_targets` passes `COMPRESSED_KEEP` (7 days) instead of `TARGET_IDLE` (3 h) to `build_target::sweep_idle`, so an idle finished sub's build folder stays a week and is then freed as before (promote deps to the base, delete). Off, or on another platform, nothing changes.
+- After R6's incremental pass, `build_target::compress_cold` compresses ONE idle holder per repo per sweep (idle by `holder_is_idle`, unwritten for 3 h): `compact.exe /c /i /q /exe:lzx` on batches of at most 24,000 command-line characters, at Idle CPU priority, no window.
+- Only a folder's **own** files: size at least 4 KiB, link count 1 (the shared base's hardlinks and `node_modules` links are untouched), never under `debug/incremental`, links never followed. So a seeded sub compresses only its private part (about 2 GB nominal), not the base's deps.
+- Safe next to cargo: each batch runs under `debug/.cargo-lock` taken with `try_lock`; a running cargo ends the pass as Busy, files already done stay compressed. A folder with no cargo lock is skipped.
+- `holder/.cc-compressed` (outside `target`, so it never moves the folder's quiet time) holds the last pass's end as its mtime; the next pass takes only files written after it. `build_target::free` removes it with the folder.
+- Tests: a recorder stands in for `compact.exe` for selection, batching, lock and one-per-call rules; one Windows test runs the real `compact.exe` on a path with a space and checks the file reads back whole, takes less than half the space on disk, and its folder's mtime is unchanged. Each new test was proven red against a mutation of the code it covers.
+- Not measured on a real finished sub in the daemon: how many bytes this really keeps per tree, and the continue-after-keep rebuild time (the scratch rebuild above is the only timing). UNVERIFIED live.
