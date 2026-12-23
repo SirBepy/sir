@@ -22,8 +22,9 @@
 //! its exit status only when the command's status was the suite's own.
 //!
 //! A reviewer is a fresh subagent: a call counts only if it is an `Agent` or
-//! `Task` tool_use (`SUBAGENT_TOOLS` in `scan`), read by [`reviewer_fact_from_transcript`] for
-//! the chip and by [`review_gap`] for the finish check.
+//! `Task` tool_use (`SUBAGENT_TOOLS` in `scan`) or a `_conductor/review_run`, read by
+//! [`reviewer_fact_from_transcript`] for the chip and by [`review_gap`] for the finish check. The
+//! transcript is read through `ChatLog` (`docs/architecture/chat-core.md`, "K6b").
 //!
 //! A continued sub's second finish counts SINCE ITS PREVIOUS REPORT, not since
 //! spawn: Joe is reading the new card for what changed this round, and the

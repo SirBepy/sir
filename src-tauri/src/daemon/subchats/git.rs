@@ -24,6 +24,12 @@ pub(super) fn result_failed(block: &serde_json::Value) -> bool {
         serde_json::Value::Array(items) => items.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
         _ => String::new(),
     };
+    is_hook_refusal(&text)
+}
+
+/// Whether a tool's result text is a `PreToolUse` hook's refusal. A reader that has the result as
+/// CCP text (`facts::scan`) asks this without the raw block.
+pub(super) fn is_hook_refusal(text: &str) -> bool {
     let head = text.trim_start();
     head.starts_with("PreToolUse:") && head.contains("hook error")
 }
@@ -446,10 +452,12 @@ pub(crate) mod test_repo {
         let path = dir.join("sub-transcript.jsonl");
         let lines: Vec<String> = edits
             .iter()
-            .map(|(tool, file)| {
+            .enumerate()
+            .map(|(n, (tool, file))| {
                 let key = if *tool == "NotebookEdit" { "notebook_path" } else { "file_path" };
+                // A real CLI tool_use always has an id, and `ChatLog` drops one that has none.
                 serde_json::json!({"type": "assistant", "message": {"content": [
-                    {"type": "tool_use", "name": tool, "input": { key: file.to_string_lossy() }}
+                    {"type": "tool_use", "id": format!("toolu_edit_{n}"), "name": tool, "input": { key: file.to_string_lossy() }}
                 ]}})
                 .to_string()
             })

@@ -1,13 +1,13 @@
 # Chat core (CCP)
 
-Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `ClaudeDecoder` or the golden pin. The app's own chat language: ACP `session/update` kinds plus `_conductor/*` extension kinds, one flat serde enum, `CcpEvent` (`src-tauri/src/chat_core/event.rs`). Plan: `docs/design/acp-core/plan.md`. K1 added the types, the Claude decoder and the golden pin; K2 moved the stdout pump onto them (see "The pump reads CCP" below). K5 moved the history readers onto `ChatLog` (below), K6a the context percent and cap readers. Neither the pump nor a history reader calls `ParserContext` or `parse_line` any more; they stay as the oracles the golden pin compares with.
+Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `ClaudeDecoder` or the golden pin. The app's own chat language: ACP `session/update` kinds plus `_conductor/*` extension kinds, one flat serde enum, `CcpEvent` (`src-tauri/src/chat_core/event.rs`). Plan: `docs/design/acp-core/plan.md`. K1 added the types, the Claude decoder and the golden pin; K2 moved the stdout pump onto them (see "The pump reads CCP" below). K5 moved the history readers onto `ChatLog` (below), K6a the context percent and cap readers, K6b the subchat facts scan. Neither the pump nor a history reader calls `ParserContext` or `parse_line` any more; they stay as the oracles the golden pin compares with.
 
 ## Layout
 
 | File | What |
 |---|---|
 | `chat_core/event.rs` | `CcpEvent`, `ToolCall`, `ToolCallUpdate`, `PlanEntry`, `TokenUsage`, `MessageUsage` |
-| `chat_core/ext.rs` | `TurnEnd`, `StopReason`, `ErrorKind`, `ReviewRun` (provisional until K6b), `PromptBlock`, `SubRole`, `SessionMeta` |
+| `chat_core/ext.rs` | `TurnEnd`, `StopReason`, `ErrorKind`, `ReviewRun` (read by the facts scan, K6b), `PromptBlock`, `SubRole`, `SessionMeta` |
 | `chat_core/project.rs` | `project(&CcpEvent) -> Vec<ChatEvent>`: pure, per event, no state |
 | `chat_core/journal_fmt.rs` | the journal envelope and path |
 | `chat_core/log.rs` | `ChatLog`: the one transcript reader, `LogLine` per source line (K5); tests in `log_tests.rs` |
@@ -130,7 +130,7 @@ The order is the contract:
 
 Callers project first (`LogLine::chat_events`, which is `project_all`) and cut afterwards: `read_page_capped` runs `truncate_tool_result_at` on the projected `ChatEvent`s, the digest runs its keep filter. A blank line yields nothing; a line that is not UTF-8 or not JSON yields a line with no events, or nothing for non-UTF-8. `replay`, `stats` and `tail_new_events` used to fail or stop at a non-UTF-8 line; they now skip it like the page and digest readers always did.
 
-The offsets are the history cursor: `HistoryPage.oldest_seq`, a tool result's `full_seq` and the digest's `scanned` are all a line's start offset. Still raw, outside `ChatLog` (K6b moves the first): `subchats/facts/scan.rs`, `project_dashboard/history_scan.rs`, `daemon/subchats/ceiling.rs`, and the CLI-owned `tokens/` scan. `context_status` and `hooks_server::context_cap` moved in K6a (below).
+The offsets are the history cursor: `HistoryPage.oldest_seq`, a tool result's `full_seq` and the digest's `scanned` are all a line's start offset. Still raw, outside `ChatLog`: `project_dashboard/history_scan.rs`, `daemon/subchats/ceiling.rs`, `daemon/subchats/git.rs` (`edited_files`, `own_uncommitted`: the list of files a sub edited) and the CLI-owned `tokens/` scan. `context_status` and `hooks_server::context_cap` moved in K6a, `subchats/facts/scan.rs` in K6b (both below).
 
 **Pins:** `chat/history_golden_tests.rs` against `tests/fixtures/chat_core/history-page.golden.json`: pages (limits 1, 2 and 3, a capped preview, the whole file), every tagged tool result loaded again by `read_single_event`, `tail_new_events` from the start, mid-line and the second line, `replay` and `stats`, over a transcript with multi-event lines, a big text and a big image result, a wide-script result, blank and non-JSON lines, a CRLF line, the scrubbed transcript and a last line with no newline. The golden was captured from the `parse_line` readers before K5; strings over 200 chars are stored as a length and an FNV hash. `chat_core/log_tests.rs` pins the offsets, order, partial line, chunk boundaries and `open`.
 
@@ -144,6 +144,17 @@ The offsets are the history cursor: `HistoryPage.oldest_seq`, a tool result's `f
 - **Accepted differences, none in a real transcript:** a boundary stating a post figure of exactly 0 is read as having none (CCP cannot tell 0 from absent, as the pump reads it); a boundary's post figure joins the running maximum on the cursor path as it always did on the whole read; a `result` line inside a transcript is not a usage row; a boundary counts only on a `"type":"system"` line (the decoder's rule); a non-UTF-8 line is skipped (the whole read used to stop at one, and the opt-in test used to see it lossy-decoded).
 
 **Pins:** `context_status/parity_tests.rs` keeps the raw-line readers it replaced (a full `read_line` loop and a `TailReader` cursor) as oracles and demands the same `ContextStatus`, epoch and flag after every appended line of a transcript that reaches each branch, of the real compaction-spike transcript and of the scrubbed chat transcript, with the cursor round-tripped through its saved form between appends; the unchanged `context_status` and `context_cap` suites; `chat_core/log_tests.rs` for `TakeIfJson`.
+
+## The facts scan folds `ChatLog` lines (K6b)
+
+`daemon/subchats/facts/scan.rs` (`scan_transcript`, behind every sub's chips, the finish gate's `review_gap` and `unasked_page`) reads a sub's transcript through `ChatLog::at(path).lines_from(0, Partial::Take)` and folds each `LogLine` with `scan_lines`. A line's byte offset is its position (it orders lines as the line number did).
+
+- **From CCP events:** a `ToolCall` is a use (name from `_meta.conductor.toolName`, input from `rawInput`, time from `timestamp`), a `ToolCallUpdate` its result (failed when its status is `failed` or its text is a `PreToolUse` hook refusal, `git::is_hook_refusal`), and a `_conductor/review_run` a reviewer call.
+- **Still raw (`LogLine::raw`):** the subagent hand-back (`<agent-message from=...>` in a `queue-operation` entry, a `queued_command` attachment or a user line, and `toolUseResult.handbackReport`), which no CCP event carries; request-log lines are skipped there as before.
+- **`_conductor/review_run`** (`ReviewRun { reviewer, state, summary }`) counts as a reviewer call that `review_gap` and the reviewer chip accept beside an `Agent`/`Task` call. `reviewer` is the run's id (what a sub may name as its reviewer; without one the run is filed by where it sits), `state` is `started`, `finished` or `failed`, and the latest state of an id decides: `finished` ran (its `summary` is the chip's words, none is still a run), `started` has no result yet, `failed` is no review. It starts where its first event sits, so an edit after it that is material makes it `BeforeLastEdit` like any reviewer. No Claude transcript line decodes to one: a driver journal writes it (K8c replaces G6c's fake `Agent` line, `harness_review.rs`, which a Claude-format transcript still carries until then).
+- **Accepted differences, none in a real transcript:** a `tool_use` with no `id` is dropped by the decoder (the old pass kept an id-less edit); a tool result that carried an image has only the image in CCP, so its text reads as empty (a test run that returned a screenshot would lose its output line); a non-UTF-8 line is skipped, where the whole read used to fail and read as "unknown"; a time is read to the millisecond; only `user` and `assistant` lines (and top-level `tool_use`/`tool_result` lines) carry tool blocks, where the old pass read `message.content` of any line type.
+
+**Pins:** the existing `daemon::subchats::facts` and `finish` suites; `facts/scan_tests.rs`, which keeps the raw-line pass it replaced as `oracle_scan` and demands the same scan (every field, the test and reviewer facts, `ran_push`) over the two recorded reviewer fixtures at several cut points with and without their hand-back entries, a transcript of queue entries, attachments and a `handbackReport` line, and a mixed transcript (hook refusal without the flag, sized edits, shell tests, pushes, told calls with timestamps, a subagent's own calls, CRLF, a half-written last line); plus the `review_run` cases (finished, started, failed, started then finished, before a material edit, no id).
 
 ## The pump reads CCP (K2)
 

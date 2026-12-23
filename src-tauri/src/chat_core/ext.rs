@@ -58,11 +58,15 @@ pub struct TurnEnd {
     pub timestamp: i64,
 }
 
-/// The review a session ran on a finished sub, replacing G6c's fake `Agent` line. The shape is
-/// provisional until K6b reads it (`review_gap` accepts this or an Agent/Task call).
+/// The review a session ran on a finished sub, replacing G6c's fake `Agent` line. `review_gap`
+/// accepts it beside an Agent/Task call (`facts/scan.rs`, `docs/architecture/chat-core.md`): the
+/// latest event of one `reviewer` id decides, `finished` being a review and `started` or `failed`
+/// not.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewRun {
+    /// The run's id: what a sub may name as its reviewer. Without one the run is told apart by
+    /// where it sits in the log.
     pub reviewer: Option<String>,
     /// `started`, `finished` or `failed`.
     pub state: String,

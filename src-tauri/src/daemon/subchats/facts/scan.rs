@@ -1,8 +1,16 @@
 //! The transcript side of the facts: one pass over a sub's transcript
 //! ([`scan_transcript`]), the judging of its test runs and the reviewer check.
+//!
+//! The pass reads a transcript through `ChatLog` and folds its CCP events: a `ToolCall` is a use, a
+//! `ToolCallUpdate` its result, a `_conductor/review_run` a reviewer call. Only the subagent
+//! hand-backs are read from `LogLine::raw`, since CCP has no event for them.
 
 use super::judge::{judge_test, outcome_line};
 use super::{git, ReviewerFact, TestFact};
+use crate::chat_core::event::{CcpEvent, ToolCallUpdate, ToolStatus};
+use crate::chat_core::ext::ReviewRun;
+use crate::chat_core::log::{ChatLog, LogLine, Partial};
+use crate::types::chat::ContentBlock;
 use crate::util::text::flat_clip;
 use serde_json::Value;
 use std::path::Path;
@@ -71,8 +79,10 @@ pub(super) struct Scan {
     /// tool_use ids of shell calls that run `git push`; whether one succeeded is
     /// read from `results`.
     pushes: Vec<String>,
-    /// Every `Agent`/`Task` call as (line index, tool_use id), in transcript order.
+    /// Every `Agent`/`Task` call and every `_conductor/review_run` as (position, id), in order.
     agent_uses: Vec<(usize, String)>,
+    /// Run id -> (state, summary) of its latest `_conductor/review_run` event.
+    runs: std::collections::HashMap<String, (String, Option<String>)>,
     /// Subagent id -> (line index, report): the hand-back a subagent's report
     /// arrives in when its tool_result is only a launch or delivery stub.
     handbacks: std::collections::HashMap<String, (usize, String)>,
@@ -205,20 +215,20 @@ enum AgentOutcome {
     Failed,
 }
 
-fn block_text(content: &Value) -> String {
-    match content {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items
-            .iter()
-            .filter_map(|b| b["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => String::new(),
+/// One pass over a sub's transcript through [`ChatLog`]. `None` when it cannot be opened or read.
+/// A line that is not UTF-8 is skipped, as every other history reader skips it.
+pub(super) fn scan_transcript(path: &Path) -> Option<Scan> {
+    let lines = ChatLog::at(path).lines_from(0, Partial::Take).ok()?;
+    let mut read = Vec::new();
+    for line in lines {
+        read.push(line.ok()?);
     }
+    Some(scan_lines(read))
 }
 
-pub(super) fn scan_transcript(path: &Path) -> Option<Scan> {
-    let raw = std::fs::read_to_string(path).ok()?;
+/// [`scan_transcript`] over lines already read: a transcript's, or a driver journal's (CCP events
+/// no Claude line decodes to, such as `_conductor/review_run`, ride in the same `LogLine`).
+pub(super) fn scan_lines(lines: impl IntoIterator<Item = LogLine>) -> Scan {
     let mut scan = Scan {
         last_edit: None,
         landed: Vec::new(),
@@ -229,58 +239,38 @@ pub(super) fn scan_transcript(path: &Path) -> Option<Scan> {
         shell_used: false,
         pushes: Vec::new(),
         agent_uses: Vec::new(),
+        runs: std::collections::HashMap::new(),
         handbacks: std::collections::HashMap::new(),
         told: Vec::new(),
     };
-    // (line index, tool_use id) of every edit call. Whether it counts depends on
+    // (position, tool_use id) of every edit call. Whether it counts depends on
     // its result, which comes later, so the last real edit is settled after the pass.
-    let mut edits: Vec<(usize, Option<String>, LandedEdit)> = Vec::new();
-    for (idx, line) in raw.lines().enumerate() {
-        let has_handback = line.contains("agent-message from=");
-        if !has_handback && !line.contains("tool_use") && !line.contains("tool_result") {
-            continue;
-        }
-        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
-        // A request log line replays earlier entries with a later position, which
-        // would move an edit or a call past the work that came after it.
-        if matches!(v["type"].as_str(), Some("api-request-blob" | "api-request")) {
-            continue;
-        }
-        if has_handback {
-            let mut found = Vec::new();
-            handback_reports(&v, &mut found, 0);
-            for (agent, report) in found {
-                scan.handbacks.entry(agent).or_insert((idx, report));
-            }
-        }
-        // The same report rides on the tool_result line itself in some builds.
-        if let (Some(agent), Some(report)) = (v["toolUseResult"]["agentId"].as_str(), v["toolUseResult"]["handbackReport"]["text"].as_str()) {
-            if !report.trim().is_empty() {
-                scan.handbacks.entry(agent.to_string()).or_insert((idx, report.trim().to_string()));
-            }
-        }
-        let Some(blocks) = v["message"]["content"].as_array() else { continue };
-        for (block, b) in blocks.iter().enumerate() {
-            match b["type"].as_str() {
-                Some("tool_use") => {
-                    let name = b["name"].as_str().unwrap_or("");
-                    if let (Some(what), Some(id)) = (ToldWhat::of(name, &b["input"]), b["id"].as_str()) {
-                        let time = v["timestamp"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.to_utc());
+    let mut edits: Vec<(Option<String>, LandedEdit)> = Vec::new();
+    for line in lines {
+        // A line's start offset is its position: it orders lines exactly as the line number did.
+        let idx = line.offset as usize;
+        scan.note_handbacks(idx, &line.raw);
+        for (block, event) in line.events.iter().enumerate() {
+            match event {
+                CcpEvent::ToolCall(call) => {
+                    let name = call.meta.conductor.tool_name.as_str();
+                    let id = call.tool_call_id.as_str();
+                    if let Some(what) = ToldWhat::of(name, &call.raw_input) {
+                        // 0 is the decoder's "the line carried no timestamp".
+                        let time = (call.timestamp != 0).then(|| chrono::DateTime::from_timestamp_millis(call.timestamp)).flatten();
                         scan.told.push(Told { at: (idx, block), id: id.to_string(), time, what });
                     }
-                    if let Some(id) = b["id"].as_str() {
-                        scan.uses.insert(id.to_string(), idx);
-                        scan.use_names.insert(id.to_string(), name.to_string());
-                        if SUBAGENT_TOOLS.contains(&name) {
-                            scan.agent_uses.push((idx, id.to_string()));
-                        }
+                    scan.uses.insert(id.to_string(), idx);
+                    scan.use_names.insert(id.to_string(), name.to_string());
+                    if SUBAGENT_TOOLS.contains(&name) {
+                        scan.agent_uses.push((idx, id.to_string()));
                     }
                     if git::EDIT_TOOLS.contains(&name) {
-                        edits.push((idx, b["id"].as_str().map(str::to_string), LandedEdit::of(idx, name, &b["input"])));
+                        edits.push((Some(id.to_string()), LandedEdit::of(idx, name, &call.raw_input)));
                     }
                     if matches!(name, "Bash" | "PowerShell") {
                         scan.shell_used = true;
-                        if let (Some(cmd), Some(id)) = (b["input"]["command"].as_str(), b["id"].as_str()) {
+                        if let Some(cmd) = call.raw_input["command"].as_str() {
                             if looks_like_test(cmd) {
                                 scan.tests.push((idx, cmd.to_string(), id.to_string()));
                             }
@@ -290,13 +280,13 @@ pub(super) fn scan_transcript(path: &Path) -> Option<Scan> {
                         }
                     }
                 }
-                Some("tool_result") => {
-                    if let Some(id) = b["tool_use_id"].as_str() {
-                        // A hook refusal counts as an error even when the flag is absent.
-                        let is_error = git::result_failed(b);
-                        scan.results.insert(id.to_string(), (idx, is_error, block_text(&b["content"])));
-                    }
+                CcpEvent::ToolCallUpdate(update) => {
+                    let text = update_text(update);
+                    // A hook refusal counts as an error even when the flag is absent.
+                    let is_error = update.status == ToolStatus::Failed || git::is_hook_refusal(&text);
+                    scan.results.insert(update.tool_call_id.clone(), (idx, is_error, text));
                 }
+                CcpEvent::ReviewRun(run) => scan.note_review_run(idx, run),
                 _ => {}
             }
         }
@@ -305,12 +295,70 @@ pub(super) fn scan_transcript(path: &Path) -> Option<Scan> {
     // so only edits that were not turned down move the "last edit" line.
     let landed: Vec<LandedEdit> = edits
         .into_iter()
-        .filter(|(_, id, _)| !id.as_deref().and_then(|id| scan.results.get(id)).is_some_and(|(_, failed, _)| *failed))
-        .map(|(_, _, e)| e)
+        .filter(|(id, _)| !id.as_deref().and_then(|id| scan.results.get(id)).is_some_and(|(_, failed, _)| *failed))
+        .map(|(_, e)| e)
         .collect();
     scan.last_edit = landed.iter().map(|e| e.at).max();
     scan.landed = landed;
-    Some(scan)
+    scan
+}
+
+/// A tool result's text: its text blocks joined by a newline. A result that carried an image has
+/// only the image in CCP (`tool_result_output` keeps one block), so its text reads as empty.
+fn update_text(update: &ToolCallUpdate) -> String {
+    update
+        .content
+        .iter()
+        .filter_map(|b| match b {
+            ContentBlock::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+impl Scan {
+    /// The subagent hand-backs a raw line carries. They live in fields CCP has no event for (a
+    /// `queue-operation` entry, a `queued_command` attachment, a user line's `toolUseResult`), so
+    /// the one place this scan reads `LogLine::raw`.
+    fn note_handbacks(&mut self, idx: usize, raw: &str) {
+        let has_handback = raw.contains("agent-message from=");
+        if !has_handback && !raw.contains("handbackReport") {
+            return;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(raw) else { return };
+        // A request log line replays earlier entries with a later position, which
+        // would move an edit or a call past the work that came after it.
+        if matches!(v["type"].as_str(), Some("api-request-blob" | "api-request")) {
+            return;
+        }
+        if has_handback {
+            let mut found = Vec::new();
+            handback_reports(&v, &mut found, 0);
+            for (agent, report) in found {
+                self.handbacks.entry(agent).or_insert((idx, report));
+            }
+        }
+        // The same report rides on the tool_result line itself in some builds.
+        if let (Some(agent), Some(report)) = (v["toolUseResult"]["agentId"].as_str(), v["toolUseResult"]["handbackReport"]["text"].as_str()) {
+            if !report.trim().is_empty() {
+                self.handbacks.entry(agent.to_string()).or_insert((idx, report.trim().to_string()));
+            }
+        }
+    }
+
+    /// A `_conductor/review_run` is a reviewer call like an `Agent` tool_use. It is identified by
+    /// `reviewer` (the run's id, which the sub may name as its reviewer), else by where it sits,
+    /// starts at its first event, and its outcome is the latest state seen for that id.
+    fn note_review_run(&mut self, idx: usize, run: &ReviewRun) {
+        let id = run.reviewer.clone().filter(|r| !r.is_empty()).unwrap_or_else(|| format!("review_run@{idx}"));
+        if !self.uses.contains_key(&id) {
+            self.uses.insert(id.clone(), idx);
+            self.use_names.insert(id.clone(), REVIEW_RUN_TOOL.to_string());
+            self.agent_uses.push((idx, id.clone()));
+        }
+        self.runs.insert(id, (run.state.clone(), run.summary.clone()));
+    }
 }
 
 /// The reviewer chip for `reviewer_tool_use_id` read straight from a transcript.
@@ -355,6 +403,14 @@ impl Scan {
     /// ("This agent's report was delivered to you as a message ..."), never the
     /// report; the stub is not shown and the real words come from the hand-back.
     fn agent_outcome(&self, id: &str, used_at: usize) -> AgentOutcome {
+        if let Some((state, summary)) = self.runs.get(id) {
+            return match state.as_str() {
+                // The daemon ran it itself, so there is no stub to see through: the summary is the report.
+                "finished" => AgentOutcome::Returned(summary.clone().filter(|s| !s.trim().is_empty())),
+                "started" => AgentOutcome::Pending,
+                _ => AgentOutcome::Failed,
+            };
+        }
         match self.results.get(id) {
             None => AgentOutcome::Pending,
             Some((_, true, _)) => AgentOutcome::Failed,
@@ -443,7 +499,7 @@ impl Scan {
         };
         let Some(&used_at) = self.uses.get(&id) else { return Err(ReviewGap::NotInTranscript) };
         let name = self.use_names.get(&id).map(String::as_str).unwrap_or("");
-        if !SUBAGENT_TOOLS.contains(&name) {
+        if !SUBAGENT_TOOLS.contains(&name) && name != REVIEW_RUN_TOOL {
             return Err(ReviewGap::NotASubagent(name.to_string()));
         }
         // A reviewer that read the code before a material edit says nothing about
@@ -514,6 +570,10 @@ impl LandedEdit {
 /// Tool names under which the CLI runs a subagent (`Task` is the older name).
 const SUBAGENT_TOOLS: [&str; 2] = ["Agent", "Task"];
 
+/// The name a `_conductor/review_run` is filed under in `Scan::use_names`: the daemon-run review of
+/// a sub that has no subagent tool counts as a reviewer call like an `Agent`.
+const REVIEW_RUN_TOOL: &str = "_conductor/review_run";
+
 /// Why a sub that changed files has not shown a review of its own diff. Each
 /// variant maps to a refusal that names its fix (`finish::request_finish`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -562,3 +622,7 @@ pub fn review_gap(transcript: &Path, reviewer_tool_use_id: Option<&str>) -> Opti
     scan.last_edit?;
     scan.check_reviewer(reviewer_tool_use_id).err()
 }
+
+#[cfg(test)]
+#[path = "scan_tests.rs"]
+mod tests;
