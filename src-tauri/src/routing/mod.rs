@@ -314,14 +314,17 @@ pub fn resolve_with(
         }
         ok.then_some((*src, m))
     });
-    // Read once: an invalid rule model logs its fall-through line once.
-    let rule_pick = rule_model();
+    // Read at most once (an invalid rule model logs its fall-through line once), and up front only
+    // when binding, so a spawn that does not bind reads the rule exactly where it always did.
+    let early_pick = binds.then(rule_model);
+    let rule_pick = early_pick.flatten();
     // A rule's model only beats the pick on an account that serves it: `is_valid_model_for` is
     // a syntax check for Endpoint and Google accounts, and a Claude tier would otherwise
     // replace a model that account really has. An empty list serves any id, which counts only
     // when a rule chose the account (a Claude tier is then Joe's own choice for it); on an account
     // the caller or the chat brought, the model must be listed.
-    let rule_account = matches!(account_src, Source::ProjectOverride | Source::GroupRule);
+    // A fallback-moved account is not the one the rule was written for.
+    let rule_account = !moved && matches!(account_src, Source::ProjectOverride | Source::GroupRule);
     let serves = |m: &str| match effective {
         Some(a) if a.is_endpoint() => a.endpoint.as_ref().is_some_and(|e| e.models.iter().any(|x| x == m) || (e.models.is_empty() && rule_account)),
         Some(a) if a.is_harness() => a.harness.as_ref().is_some_and(|h| h.models.iter().any(|x| x.id == m) || (h.models.is_empty() && rule_account)),
@@ -355,7 +358,7 @@ pub fn resolve_with(
         }
     }
     if model.is_none() {
-        if let Some((src, m)) = rule_pick {
+        if let Some((src, m)) = early_pick.unwrap_or_else(rule_model) {
             model = Some(m.to_string());
             model_src = src;
         }
@@ -368,7 +371,7 @@ pub fn resolve_with(
     // Effort.
     let mut effort: Option<String> = None;
     let mut effort_src = Source::Default;
-    let rule_effort = rules.iter().find_map(|(src, rule)| {
+    let rule_effort_of = || rules.iter().find_map(|(src, rule)| {
         let e = rule.and_then(|r| blank(r.effort.as_deref()))?;
         if effort_rank(e).is_some() {
             return Some((*src, e));
@@ -376,6 +379,9 @@ pub fn resolve_with(
         log::warn!("[routing] the {kind} rule's effort {e} is not a known effort; falling through");
         None
     });
+    // Read up front only when binding, as the model is.
+    let early_effort = binds.then(rule_effort_of);
+    let rule_effort = early_effort.flatten();
     // A Google model lists the efforts it offers: a rule's effort it lacks would replace one it has.
     let offers = |e: &str| {
         let listed = effective.filter(|a| a.is_harness()).and_then(|a| a.harness.as_ref()).zip(model.as_deref());
@@ -390,7 +396,7 @@ pub fn resolve_with(
     if let Some(e) = blank(explicit.effort).filter(|_| !effort_bound) {
         effort = Some(e.to_string());
         effort_src = Source::Explicit;
-    } else if let Some((src, e)) = rule_effort {
+    } else if let Some((src, e)) = early_effort.unwrap_or_else(rule_effort_of) {
         effort = Some(e.to_ascii_lowercase());
         effort_src = src;
     }
