@@ -72,6 +72,15 @@ fn venv_python(dir: &Path) -> PathBuf {
     dir.join(".venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" })
 }
 
+/// Pocket's two packages sit in the venv's site-packages (Windows `Lib`, Unix `lib/pythonX.Y`).
+fn venv_has_pocket_install(venv: &Path) -> bool {
+    let has = |site: &Path| site.join("torch").is_dir() && site.join("pocket_tts").is_dir();
+    if cfg!(windows) {
+        return has(&venv.join("Lib").join("site-packages"));
+    }
+    std::fs::read_dir(venv.join("lib")).map(|d| d.flatten().any(|e| has(&e.path().join("site-packages")))).unwrap_or(false)
+}
+
 /// One engine of the helper can run: the folder, its venv and the marker `setup.ps1 -Engine <name>`
 /// writes last are there. Files only, so the Settings page can ask as often as it likes without
 /// starting Python. Kokoro also needs its two model files.
@@ -82,11 +91,12 @@ fn sidecar_engine_ready(app_data: &Path, engine: Engine) -> bool {
         return false;
     }
     // A venv made before engines had markers holds only Pocket's torch install and no marker at all, so
-    // it still counts as Pocket; once any marker exists every engine needs its own.
+    // it still counts as Pocket, but only when torch and pocket_tts are really installed (a first setup
+    // killed half way leaves a venv with neither); once any marker exists every engine needs its own.
     let any_marker = std::fs::read_dir(&venv)
         .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("ready-")))
         .unwrap_or(false);
-    let legacy_pocket = engine == Engine::Pocket && !any_marker;
+    let legacy_pocket = engine == Engine::Pocket && !any_marker && venv_has_pocket_install(&venv);
     if !legacy_pocket && !venv.join(format!("ready-{}.txt", engine.prefix())).exists() {
         return false;
     }
@@ -316,9 +326,13 @@ mod tests {
         let py = venv_python(repo.path());
         std::fs::create_dir_all(py.parent().unwrap()).unwrap();
         std::fs::write(&py, "").unwrap();
+        let venv = repo.path().join(".venv");
+        assert!(!pocket_ready(app.path()), "a venv killed before torch and pocket_tts landed is not ready");
+        let site = if cfg!(windows) { venv.join("Lib").join("site-packages") } else { venv.join("lib").join("python3.12").join("site-packages") };
+        std::fs::create_dir_all(site.join("torch")).unwrap();
+        std::fs::create_dir_all(site.join("pocket_tts")).unwrap();
         assert!(pocket_ready(app.path()), "a venv from before the markers is Pocket's, as it always was");
         assert!(!kokoro_ready(app.path()), "an old venv never counts as Kokoro");
-        let venv = repo.path().join(".venv");
         std::fs::write(venv.join("ready-kokoro.txt"), "ok").unwrap();
         assert!(!pocket_ready(app.path()), "once a marker exists, Pocket needs its own: a Kokoro-only venv has no torch");
         std::fs::write(venv.join("ready-pocket.txt"), "ok").unwrap();

@@ -8,6 +8,11 @@ param([ValidateSet('pocket', 'kokoro')][string]$Engine = 'pocket')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $venv = Join-Path $here '.venv'
+# A venv from before the markers (no ready-* file, Pocket's packages installed) is a finished Pocket
+# setup; it is marked now, or setting up Kokoro on it would make the app stop seeing Pocket as ready.
+$legacyPocket = (Test-Path $venv) -and -not (Get-ChildItem $venv -Filter 'ready-*.txt' -ErrorAction SilentlyContinue) `
+    -and (Test-Path (Join-Path $venv 'Lib/site-packages/torch')) -and (Test-Path (Join-Path $venv 'Lib/site-packages/pocket_tts'))
+if ($legacyPocket) { [System.IO.File]::WriteAllText((Join-Path $venv 'ready-pocket.txt'), 'ok') }
 if (-not (Test-Path $venv)) { python -m venv $venv }
 $py = Join-Path $venv 'Scripts/python.exe'
 # A native pip that fails does not stop the script by itself, so each call is checked: a failed
