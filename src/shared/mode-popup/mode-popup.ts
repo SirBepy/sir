@@ -1,5 +1,6 @@
 // The mode popup: three cards (Normal, Gaming, Sleep), a one-line warning of what the pick pauses,
-// and Details that open into the chats that pause next to the ones that keep going. Built to
+// and Details that open into two tabs (the chats that pause, the ones that keep going), each chat with
+// its state. Built to
 // docs/design/jarvis-dashboard/layout-v8-mode-popup.png; the wording of the one-line warning and the
 // split of the chats come from the daemon's `mode_preview`, so the popup never decides who pauses.
 //

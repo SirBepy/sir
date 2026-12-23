@@ -408,7 +408,7 @@
   cursor: default;
 }
 
-/* A phone-width window: the cards stay three across (the picture), the detail cells wrap their text, and the
+/* A phone-width window: the cards stay three across (the picture), the project lines wrap their text, and the
  * tooltip opens inside the popup instead of off its edge. */
 @media (max-width: 560px) {
   .mode-popup {
