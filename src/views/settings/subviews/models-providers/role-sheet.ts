@@ -28,7 +28,7 @@ const accountOf = (rule: RouteRule, ctx: SheetCtx): Account | undefined =>
   rule.account_id ? ctx.accounts.find((a) => a.id === rule.account_id) : undefined;
 
 /** A Claude model's name with its place on the Haiku-Sonnet-Opus-Fable ladder, so a pick says how capable it is. */
-const modelLabel = (account: Account | undefined, id: string): string => {
+export const modelLabel = (account: Account | undefined, id: string): string => {
   if (isEndpoint(account)) return id;
   const rank = modelRank(id);
   return rank ? `${modelDisplayLabel(id)} (level ${rank} of ${MODEL_RANK_COUNT})` : modelDisplayLabel(id);

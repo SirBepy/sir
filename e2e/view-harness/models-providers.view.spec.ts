@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { pickCc, ccValue } from "./cc-select-pick";
 import { capture, fireEvent, invokeCalls, mountView } from "./harness";
 
-// asserts: src/views/settings/subviews/models-providers/models-providers.ts, src/views/settings/subviews/models-providers/provider-modals.ts, src/views/settings/subviews/models-providers/role-sheet.ts, src/views/settings/subviews/models-providers/role-cards.ts, src/views/settings/subviews/models-providers/account-rows.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts, src/views/settings/subviews/models-providers/who-does-what.ts, src/views/settings/subviews/models-providers/models-providers.css, src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/company-sections.ts, src/shared/provider-usage-format.ts, src/shared/provider-usage-watch.ts
+// asserts: src/views/settings/subviews/models-providers/models-providers.ts, src/views/settings/subviews/models-providers/provider-modals.ts, src/views/settings/subviews/models-providers/role-sheet.ts, src/views/settings/subviews/models-providers/role-cards.ts, src/views/settings/subviews/models-providers/account-rows.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts, src/views/settings/subviews/models-providers/who-does-what.ts, src/views/settings/subviews/models-providers/bulk-strip.ts, src/shared/routing-rules.ts,src/views/settings/subviews/models-providers/models-providers.css, src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/company-sections.ts, src/shared/provider-usage-format.ts, src/shared/provider-usage-watch.ts
 
 // Settings > Accounts & models in the browser harness: the Accounts tab (one
 // section per company, billing chips, Add, each Endpoint row's figures) and the
@@ -244,6 +244,66 @@ test.describe("view-harness / Accounts & models", () => {
     await page.locator("#mp-sh-done").click();
     await expect(card(page, "build")).toHaveClass(/\bis-default\b/);
     await expect(card(page, "build")).toContainText("Default · its main chat's account");
+  });
+
+  test("the Every job strip stays dim until a pick, then sets model and effort on all 11 jobs of its own group and keeps each rule's account, fallback and range", async ({ page }) => {
+    await mountWho(page);
+    const go = page.locator("#mp-bulk-go-personal");
+    await expect(go).toHaveText("Set all 11");
+    await expect(go).toBeDisabled();
+    await capture(page, "mp-bulk-rest");
+    await pickCc(page.locator("#mp-bulk-model-personal"), "opus");
+    await expect(go).toBeEnabled();
+    await pickCc(page.locator("#mp-bulk-effort-personal"), "high");
+    await page.waitForTimeout(250);
+    await capture(page, "mp-bulk-picked");
+    await go.click();
+    await expect(page.locator(".toast")).toContainText("Opus, high set on 10 of 11 jobs");
+    const calls = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings");
+    const groups = (calls[calls.length - 1]!.args as { updated: { routing: { groups: Record<string, Record<string, Record<string, unknown>>> } } }).updated.routing.groups;
+    for (const kind of ["talk", "review", "release", "fix", "gate", "test", "triage", "research", "errand"]) {
+      expect(groups["personal"]![kind]).toEqual({ model: "opus", effort: "high" });
+    }
+    // Plan keeps its account and range; Build sits on DeepSeek, which has no Opus: its model stays, the effort it offers moves.
+    expect(groups["personal"]!["plan"]).toEqual({ account_id: "acct-sub", model: "opus", effort: "high", range: { min_model: "sonnet", max_model: "opus" } });
+    expect(groups["personal"]!["build"]).toEqual({ account_id: "acct-ds", model: "deepseek-v4-pro", effort: "high", fallback: { kind: "wait" } });
+    expect(groups["client"]).toEqual({});
+    await expect(card(page, "research")).toContainText("Opus");
+    await expect(card(page, "research")).not.toHaveClass(/\bis-default\b/);
+    await expect(card(page, "main_chat")).toHaveClass(/\bis-default\b/);
+    await capture(page, "mp-bulk-applied");
+  });
+
+  test("each payment group tab has its own strip, and a field left on Keep each is not written", async ({ page }) => {
+    await mountWho(page);
+    await page.locator("#mp-tab-client").click();
+    await expect(page.locator("#mp-bulk-go-client")).toBeDisabled();
+    await pickCc(page.locator("#mp-bulk-effort-client"), "max");
+    await page.locator("#mp-bulk-go-client").click();
+    const calls = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings");
+    const groups = (calls[calls.length - 1]!.args as { updated: { routing: { groups: Record<string, Record<string, Record<string, unknown>>> } } }).updated.routing.groups;
+    expect(groups["client"]!["build"]).toEqual({ effort: "max" });
+    expect(groups["personal"]!["build"]).toMatchObject({ model: "deepseek-v4-pro", effort: "high" });
+  });
+
+  test("the strip's controls take keyboard focus and hovering them leaves every box where it was", async ({ page }) => {
+    await mountWho(page);
+    await pickCc(page.locator("#mp-bulk-model-personal"), "opus");
+    await page.waitForTimeout(700);
+    const box = async (): Promise<unknown> => page.locator("#mp-bulk-personal").evaluate((e) => {
+      // Focus may scroll the page by a pixel; positions are measured in scroller space so only a reflow shows.
+      const r = e.getBoundingClientRect();
+      const scrolled = document.querySelector(".mp-page .view-body")!.scrollTop;
+      return [r.x, r.y + scrolled, r.width, r.height].map((n) => Math.round(n * 10));
+    });
+    const before = await box();
+    await page.locator("#mp-bulk-go-personal").hover();
+    await page.waitForTimeout(250);
+    expect(await box()).toEqual(before);
+    await page.locator("#mp-bulk-go-personal").focus();
+    await expect(page.locator("#mp-bulk-go-personal")).toBeFocused();
+    expect(await box()).toEqual(before);
+    await capture(page, "mp-bulk-focus");
   });
 
   test("hovering an account row, an Add button or a tab leaves every box where it was", async ({ page }) => {

@@ -14,7 +14,8 @@ import { readModels } from "../../../../shared/effort-presets";
 import { updateSettings } from "../../../../shared/settings-update";
 import { showToast } from "../../../../shared/toast";
 import { routingKind } from "../../../../shared/routing-kinds";
-import { PAYMENT_GROUPS, projectGroup, readRule, writeRule } from "../../../../shared/routing-rules";
+import { PAYMENT_GROUPS, applyToKinds, projectGroup, readRule, writeRule, type BulkPatch } from "../../../../shared/routing-rules";
+import { bulkIds, bulkResultText, bulkStripHtml, JOB_KIND_IDS } from "./bulk-strip";
 import { cardsHtml, defaultSpec, type DefaultSpec } from "./role-cards";
 import type { SheetCtx } from "./role-sheet";
 import { mountSheetController, type SheetController } from "./sheet-controller";
@@ -78,6 +79,47 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
       q(`#mp-cnt-${g.id}`).textContent = String(names.length);
     }
   }
+
+  // ── Every job strip ─────────────────────────────────────────────────────
+  const bulkVal = (id: string): string => root.querySelector<HTMLInputElement>(`#${id}`)?.value ?? "";
+
+  function paintBulk(): void {
+    for (const g of PAYMENT_GROUPS) q(`#mp-bulk-${g.id}`).innerHTML = bulkStripHtml(g.id, claudeModels);
+  }
+
+  // The button is dim until one of the two selects names something to set.
+  const syncBulk = (group: string): void => {
+    const id = bulkIds(group);
+    q<HTMLButtonElement>(`#${id.apply}`).disabled = !bulkVal(id.model) && !bulkVal(id.effort);
+  };
+
+  function applyBulk(group: string): void {
+    const id = bulkIds(group);
+    const patch: BulkPatch = {};
+    if (bulkVal(id.model)) patch.model = bulkVal(id.model);
+    if (bulkVal(id.effort)) patch.effort = bulkVal(id.effort);
+    if (!patch.model && !patch.effort) return;
+    const res = applyToKinds(routing, group, JOB_KIND_IDS, patch, accounts, claudeModels);
+    routing = res.routing;
+    // The save re-applies the patch to the stored routing, so a rule another window wrote meanwhile is kept.
+    saveChain = saveChain.then(() => updateSettings((s) => {
+      s["routing"] = applyToKinds(s["routing"] as RoutingConfig | undefined, group, JOB_KIND_IDS, patch, accounts, claudeModels).routing;
+    })).catch((e) => {
+      console.error("[models-providers] saving the bulk rules failed", e);
+      showToast("Couldn't save the rules - see the console.");
+    });
+    paintCards();
+    showToast(bulkResultText(patch, res.applied, res.skipped));
+  }
+
+  root.addEventListener("change", (e) => {
+    const bulk = (e.target as HTMLElement).closest<HTMLElement>(".mp-bulk");
+    if (bulk) syncBulk(bulk.id.slice("mp-bulk-".length));
+  });
+  root.addEventListener("click", (e) => {
+    const go = (e.target as HTMLElement).closest<HTMLButtonElement>(".mp-bulk-go");
+    if (go && !go.disabled) applyBulk(go.closest<HTMLElement>(".mp-bulk")!.id.slice("mp-bulk-".length));
+  });
 
   const panels = q("#mp-panels");
   const fitPanels = (): void => {
@@ -211,6 +253,7 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
     showToast("Couldn't load accounts or rules - see the console.");
   }
   paintCards();
+  paintBulk();
   if (opts.initialGroup && PAYMENT_GROUPS.some((g) => g.id === opts.initialGroup)) tab = opts.initialGroup;
   selectTab(tab);
   afterPaint(() => { moveInd(); fitPanels(); }, 2);

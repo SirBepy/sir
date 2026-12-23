@@ -152,6 +152,78 @@ describe("rule read and write", () => {
   });
 });
 
+describe("Every job strip", () => {
+  const JOBS = ["talk", "plan", "build", "review", "release", "fix", "gate", "test", "triage", "research", "errand"];
+  const MODELS4 = CTX.claudeModels;
+
+  it("sets one model and effort on all eleven jobs and writes a rule for a job that had none", () => {
+    const res = rules.applyToKinds({ groups: { personal: {} } }, "personal", JOBS, { model: "opus", effort: "high" }, ACCOUNTS, MODELS4);
+    expect(res.applied).toEqual(JOBS);
+    expect(res.skipped).toEqual([]);
+    for (const k of JOBS) expect(res.routing.groups.personal[k]).toEqual({ model: "opus", effort: "high" });
+  });
+
+  it("keeps the account, fallback and range of a rule and moves only the two fields", () => {
+    const before = { groups: { personal: { plan: { account_id: "s", model: "sonnet", effort: "low", fallback: { kind: "wait" }, range: { min_model: "haiku", max_model: "opus" } } } } };
+    const res = rules.applyToKinds(before, "personal", JOBS, { model: "opus", effort: "high" }, ACCOUNTS, MODELS4);
+    expect(res.routing.groups.personal.plan).toEqual({ account_id: "s", model: "opus", effort: "high", fallback: { kind: "wait" }, range: { min_model: "haiku", max_model: "opus" } });
+    expect(before.groups.personal.plan.model).toBe("sonnet");
+  });
+
+  it("a field left out keeps each rule's own value, and a patch with nothing leaves no rule behind", () => {
+    const before = { groups: { client: { build: { model: "haiku", effort: "low" } } } };
+    const effortOnly = rules.applyToKinds(before, "client", ["build", "fix"], { effort: "max" }, ACCOUNTS, MODELS4);
+    expect(effortOnly.routing.groups.client.build).toEqual({ model: "haiku", effort: "max" });
+    expect(effortOnly.routing.groups.client.fix).toEqual({ effort: "max" });
+    const nothing = rules.applyToKinds(before, "client", ["fix"], {}, ACCOUNTS, MODELS4);
+    expect(nothing.routing.groups.client.fix).toBeUndefined();
+  });
+
+  it("touches only the named group and kinds, so a chat kind and the other group keep their rules", () => {
+    const before = { groups: { personal: { main_chat: { model: "haiku" } }, client: { build: { model: "haiku" } } } };
+    const res = rules.applyToKinds(before, "personal", JOBS, { model: "opus" }, ACCOUNTS, MODELS4);
+    expect(res.routing.groups.personal.main_chat).toEqual({ model: "haiku" });
+    expect(res.routing.groups.client).toEqual({ build: { model: "haiku" } });
+  });
+
+  it("skips a field the rule's own Endpoint account cannot serve, and says which kinds", () => {
+    const before = { groups: { personal: { build: { account_id: "k", model: "k3.1-pro", effort: "low" } } } };
+    const res = rules.applyToKinds(before, "personal", ["build", "plan"], { model: "opus", effort: "high" }, ACCOUNTS, MODELS4);
+    expect(res.skipped).toEqual(["build"]);
+    expect(res.applied).toEqual(["plan"]);
+    // The model is not on Kimi, the effort is: the rule keeps its model and takes the effort.
+    expect(res.routing.groups.personal.build).toEqual({ account_id: "k", model: "k3.1-pro", effort: "high" });
+    const max = rules.applyToKinds(before, "personal", ["build"], { effort: "max" }, ACCOUNTS, MODELS4);
+    expect(max.skipped).toEqual(["build"]);
+    expect(max.routing.groups.personal.build).toEqual({ account_id: "k", model: "k3.1-pro", effort: "low" });
+  });
+
+  it("reads the stored shapes older builds wrote: no routing, no groups key, a rule that is a bare account", () => {
+    expect(rules.applyToKinds(undefined, "personal", ["fix"], { model: "opus" }, ACCOUNTS, MODELS4).routing.groups.personal.fix).toEqual({ model: "opus" });
+    expect(rules.applyToKinds({}, "client", ["fix"], { effort: "high" }, ACCOUNTS, MODELS4).routing.groups.client.fix).toEqual({ effort: "high" });
+    // The daemon writes an unset field as null: a rule saved by Rust reads as `{ account_id: null, model: "opus", fallback: null, range: null }`.
+    const rust = { groups: { personal: { build: { account_id: null, model: "opus", effort: "high", fallback: null, range: null } } } };
+    expect(rules.applyToKinds(rust, "personal", ["build", "fix"], { model: "sonnet", effort: "low" }, ACCOUNTS, MODELS4).routing.groups.personal)
+      .toEqual({ build: { model: "sonnet", effort: "low" }, fix: { model: "sonnet", effort: "low" } });
+    const old = { groups: { personal: { fix: { account_id: "gone" } } } };
+    expect(rules.applyToKinds(old, "personal", ["fix"], { model: "opus", effort: "high" }, ACCOUNTS, MODELS4).routing.groups.personal.fix).toEqual({ account_id: "gone", model: "opus", effort: "high" });
+  });
+
+  it("draws one strip per call with the Claude models, a Keep each choice and a dim button", async () => {
+    const strip = await import("../src/views/settings/subviews/models-providers/bulk-strip.ts");
+    expect(strip.JOB_KIND_IDS).toEqual(JOBS);
+    const html = strip.bulkStripHtml("client", MODELS4);
+    expect(html).toContain('id="mp-bulk-model-client"');
+    expect(html).toContain('id="mp-bulk-effort-client"');
+    expect(html).toContain("Opus (level 3 of 4)");
+    expect(html).toContain(">Keep each<");
+    expect(html).toMatch(/id="mp-bulk-go-client" disabled>Set all 11</);
+    expect(strip.bulkResultText({ model: "opus", effort: "high" }, JOBS.slice(1), ["talk"])).toBe("Opus, high set on 10 of 11 jobs. Talk keeps what their account does not offer.");
+    expect(strip.bulkResultText({ model: "opus" }, JOBS.slice(2), ["talk", "plan"])).toContain("Talk, Plan keep what");
+    expect(strip.bulkResultText({ effort: "high" }, JOBS, [])).toBe("high set on 11 of 11 jobs.");
+  });
+});
+
 describe("role sheet reducer", () => {
   it("setting a model, an effort and a fallback each edits one field", () => {
     let r = {};

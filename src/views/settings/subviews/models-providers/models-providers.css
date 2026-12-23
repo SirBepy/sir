@@ -93,6 +93,21 @@
 .view-settings-models-providers .mp-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; background: var(--color-surface-alt); border: 1px solid var(--color-border); color: var(--color-text); font-size: var(--fs-micro); }
 .view-settings-models-providers .mp-chip i { color: var(--sb-muted); }
 
+/* Every job strip: one model and effort for all eleven jobs of the group. Same box as a role card so it reads as part of the list. */
+.view-settings-models-providers .mp-bulk {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 6px; padding: 10px 12px;
+  background: var(--color-surface-alt); border: 1px solid var(--color-border); border-radius: 10px;
+  transition: border-color var(--motion-fast) ease;
+}
+.view-settings-models-providers .mp-bulk:focus-within { border-color: var(--color-primary); }
+.view-settings-models-providers .mp-bulk-title { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: var(--fs-body); }
+.view-settings-models-providers .mp-bulk-title i { color: var(--sb-muted); font-size: 1.1em; }
+.view-settings-models-providers .mp-bulk-f { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-micro); color: var(--sb-muted); }
+.view-settings-models-providers .mp-bulk-f .mp-kit-sel { min-width: 150px; width: 190px; }
+.view-settings-models-providers .mp-bulk-go { flex: none; min-width: 104px; }
+.view-settings-models-providers .mp-bulk-go:disabled { opacity: .45; cursor: not-allowed; }
+.view-settings-models-providers .mp-bulk-hint { flex: 1 1 100%; margin: 0; }
+
 /* Role cards */
 .view-settings-models-providers .mp-cards { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
 .view-settings-models-providers .mp-gt { font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--sb-muted); margin: 14px 2px 8px; }

@@ -191,3 +191,4 @@ test.describe("view-harness / project payment group", () => {
 // Reviewed 2026-12-11 (shared reduced-motion helper, dead .mp-lvl i rule): nothing this spec asserts changed, and it passes.
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 // Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.
+// Reviewed for the Every job strip (R2: applyToKinds in routing-rules.ts, strip rules in models-providers.css): nothing this spec asserts changed, and it passes.

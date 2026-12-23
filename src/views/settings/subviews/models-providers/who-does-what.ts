@@ -24,6 +24,7 @@ export function whoTemplate() {
     <div class="mp-panels" id="mp-panels">
       ${PAYMENT_GROUPS.map((g, i) => html`<div class="mp-panel${i === 0 ? " on" : ""}" id="mp-panel-${g.id}" role="tabpanel" aria-labelledby="mp-tab-${g.id}" ?inert=${i !== 0}>
         <div class="mp-projects" id="mp-proj-${g.id}"></div>
+        <div class="mp-bulk" id="mp-bulk-${g.id}" role="group" aria-label="Set every job in ${g.label}"></div>
         <div id="mp-cards-${g.id}"></div>
       </div>`)}
     </div>

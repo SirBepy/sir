@@ -59,6 +59,50 @@ export function writeRule(routing: RoutingConfig | undefined, group: string, kin
   return { ...routing, groups };
 }
 
+/** What the "Every job" strip sets: a field left out is kept as each rule has it. */
+export interface BulkPatch {
+  model?: string;
+  effort?: string;
+}
+
+export interface BulkResult {
+  routing: RoutingConfig;
+  /** Kinds whose rule now carries every field the patch named. */
+  applied: string[];
+  /** Kinds whose rule sits on an account that cannot serve a field of the patch (an Endpoint account has its own models and three efforts); that field is left as it was. */
+  skipped: string[];
+}
+
+/** One model and effort for every kind in `kinds` of one payment group, in one write. Only those two fields move: an account, a fallback and a range stay, and a kind with no rule gets a rule of just the new fields. A field the rule's own account cannot serve is skipped for that kind, never written. Never mutates its input. */
+export function applyToKinds(
+  routing: RoutingConfig | undefined,
+  group: string,
+  kinds: readonly string[],
+  patch: BulkPatch,
+  accounts: readonly Pick<Account, "id" | "kind" | "endpoint">[],
+  claudeModels: readonly string[] = MODELS,
+): BulkResult {
+  let next = routing ?? { groups: {} };
+  const applied: string[] = [];
+  const skipped: string[] = [];
+  for (const kind of kinds) {
+    const rule: RouteRule = { ...(readRule(next, group, kind) ?? {}) };
+    const account = rule.account_id ? accounts.find((a) => a.id === rule.account_id) : undefined;
+    let served = true;
+    if (patch.model) {
+      if (modelIsListed(account, patch.model, claudeModels)) rule.model = patch.model;
+      else served = false;
+    }
+    if (patch.effort) {
+      if (effortChoices(account).includes(patch.effort)) rule.effort = patch.effort;
+      else served = false;
+    }
+    (served ? applied : skipped).push(kind);
+    next = writeRule(next, group, kind, rule);
+  }
+  return { routing: next, applied, skipped };
+}
+
 /** Whether a rule can name this account: every kind except API credit (the daemon refuses it) and a Google account (its model and effort lists are its own, not a rule's to pick). */
 export function isRoutableAccount(a: { kind?: string }): boolean {
   return a.kind !== "api_credit" && a.kind !== "harness";

@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- The agreed look of the "Every job" strip (job defaults R2), drawn before it was built, not from the app's code.
+     Open with #rest, #picked, #applied or #narrow. The token values below are the Void theme's; capture-job-defaults
+     re-reads them from the live page, so the picture compares layout, spacing and states, not a colour guess. -->
+<html lang="en"><head><meta charset="utf-8"><title>Every job strip: agreed</title>
+<style>
+  :root { --bg:#14131b; --surface:#201f2b; --border:#2f2e3d; --text:#e7e6f0; --muted:#9a98ad; --primary:#a78bfa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; width: 960px; }
+  .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  .title { display: inline-flex; gap: 8px; align-items: center; margin-right: auto; font-weight: 600; }
+  .f { display: inline-flex; gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); }
+  .sel { width: 190px; height: 34px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; }
+  .sel::after { content: "⌄"; color: var(--muted); }
+  .go { min-width: 104px; height: 36px; border: 0; border-radius: 8px; background: var(--primary); color: #17132b; font: 600 13px system-ui; }
+  .go[disabled] { opacity: .45; }
+  .hint { flex: 1 1 100%; margin: 0; font-size: 11.5px; color: var(--muted); }
+  .toast { margin-top: 10px; width: 330px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--muted); }
+  body.narrow { width: 646px; }
+  .row { margin-top: 8px; padding: 10px 12px; display: flex; justify-content: space-between; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  .row small { color: var(--muted); }
+</style></head>
+<body>
+<div class="strip">
+  <span class="title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9a98ad" stroke-width="2"><path d="M12 3 3 8l9 5 9-5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg>Every job</span>
+  <div class="f">Model <div class="sel" id="m">Keep each</div></div>
+  <div class="f">Effort <div class="sel" id="e">Keep each</div></div>
+  <button class="go" id="go" disabled>Set all 11</button>
+  <p class="hint">Changes the model and effort of every job in this group. Accounts, limits and flexible ranges stay as they are. On a Claude account a sub runs Sonnet or Opus, Opus only at high and never for a job that writes code; any other pick falls back to the main chat's.</p>
+</div>
+<div id="rows"></div>
+<div class="toast" id="toast" hidden>Opus, high set on 10 of 11 jobs. Build keeps what its account does not offer.</div>
+<script>
+  const s = location.hash.slice(1) || "rest";
+  const picked = s !== "rest";
+  if (picked) { m.textContent = "Opus (level 3 of 4)"; e.textContent = "High"; go.disabled = false; }
+  if (s === "applied") {
+    rows.innerHTML = ["Talk", "Plan", "Build", "Review"].map((n) => `<div class="row"><b>${n}</b><span>${n === "Build" ? "deepseek-v4-pro" : "Opus"} <small>${n === "Build" ? "DeepSeek" : "level 3/4"} · high</small></span></div>`).join("");
+    toast.hidden = false;
+  }
+  if (s === "narrow") document.body.classList.add("narrow");
+</script>
+</body></html>
