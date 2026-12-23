@@ -239,11 +239,16 @@ async fn a_flag_set_before_a_restart_is_cleared_by_the_next_good_turn() {
     assert!(!interested("g3a-restart", &ok_line()), "forgotten once cleared");
 }
 
+/// `QUEUE` and `READING` are process statics and a task reads the oldest job of any test, so the
+/// tests that use the queue run one at a time (each test's runtime ends with its test).
+static QUEUE_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// The pump hands lines over synchronously and each is read by a task that runs later, in any
 /// order: lines of two chats of one account (a failure, then another chat's good turn) must be
 /// read in the order they were handed over, so the later good turn ends the outage.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn lines_are_read_in_the_order_they_were_handed_over() {
+    let _one_at_a_time = QUEUE_TESTS.lock().await;
     let cwd = PathBuf::from("C:/proj/order-g3a");
     let f = fx(&cwd, None, &["o-1", "o-2"]);
     save(&account("g3a-order", false));
@@ -270,6 +275,7 @@ async fn lines_are_read_in_the_order_they_were_handed_over() {
 /// alone: the failure is newer, and the pump must not skip the good turns that follow it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_good_turn_read_before_a_queued_failure_keeps_the_account_in_the_set() {
+    let _one_at_a_time = QUEUE_TESTS.lock().await;
     let cwd = PathBuf::from("C:/proj/queued-g3a");
     let f = fx(&cwd, None, &["q-1", "q-2"]);
     save(&account("g3a-queued", false));
@@ -281,8 +287,9 @@ async fn a_good_turn_read_before_a_queued_failure_keeps_the_account_in_the_set()
     assert!(interested("g3a-queued", &ok_line()), "the entry the failure made is still there");
     drop(hold);
 
+    // The card shows in the list before its id is stored: wait for the stored id.
     for _ in 0..300 {
-        if !cards(&f.st, LOGIN_EXPIRED_KIND).await.is_empty() {
+        if with_expired(|m| m.get("g3a-queued").is_some_and(|c| c.is_some())) {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;

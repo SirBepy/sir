@@ -233,7 +233,7 @@ async fn on_good_turn(state: &Arc<DaemonState>, account_id: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
-        .any(|j| j.account_id == account_id && j.line.contains(crate::harness::shim::AUTH_REQUIRED_TEXT));
+        .any(|j| j.account_id == account_id && crate::harness::shim::is_login_expired_result(&j.line));
     if failure_queued {
         return;
     }
