@@ -49,21 +49,30 @@ function Copy-TreeLinked([string]$src, [string]$dest, [scriptblock]$LinkFn = $nu
     }
     $linked = 0
     $copied = 0
-    $srcFull = (Resolve-Path -LiteralPath $src).Path.TrimEnd('\')
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
-    foreach ($item in Get-ChildItem -LiteralPath $srcFull -Recurse -Force) {
-        $target = Join-Path $dest $item.FullName.Substring($srcFull.Length + 1)
-        if ($item.PSIsContainer) {
-            New-Item -ItemType Directory -Path $target -Force | Out-Null
-            continue
-        }
-        if (Test-Path -LiteralPath $target) { continue }
-        try {
-            & $LinkFn $target $item.FullName
-            $linked++
-        } catch {
-            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
-            $copied++
+    # Walks folder by folder and joins each child's own name onto its destination folder. Slicing
+    # a child's FullName by the source root's length breaks when the root is an 8.3 short path
+    # (C:\Users\RUNNER~1 on a CI runner) and the children come back long: every target lands in
+    # a wrong place.
+    $pending = New-Object System.Collections.Generic.Stack[object]
+    $pending.Push(@((Resolve-Path -LiteralPath $src).Path, $dest))
+    while ($pending.Count -gt 0) {
+        $pair = $pending.Pop()
+        foreach ($item in Get-ChildItem -LiteralPath $pair[0] -Force) {
+            $target = Join-Path $pair[1] $item.Name
+            if ($item.PSIsContainer) {
+                New-Item -ItemType Directory -Path $target -Force | Out-Null
+                $pending.Push(@($item.FullName, $target))
+                continue
+            }
+            if (Test-Path -LiteralPath $target) { continue }
+            try {
+                & $LinkFn $target $item.FullName
+                $linked++
+            } catch {
+                Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+                $copied++
+            }
         }
     }
     return [pscustomobject]@{ Linked = $linked; Copied = $copied }
