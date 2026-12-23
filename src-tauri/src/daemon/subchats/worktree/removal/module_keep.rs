@@ -19,25 +19,102 @@ const POINTER_HISTORY: &str = "200";
 /// they could not be listed: a tree whose modules cannot be listed cannot be
 /// checked, and counts as at risk.
 fn module_paths(wt: &Path) -> Result<Vec<String>, String> {
+    Ok(module_entries(wt)?.into_iter().filter(|(flag, _)| *flag != '-').map(|(_, path)| path).collect())
+}
+
+/// Every module the tree lists, with the flag `git submodule status` gave it: ` ` at the
+/// commit its owner records, `+` on another one, `U` conflicted, `-` never cloned here.
+fn module_entries(wt: &Path) -> Result<Vec<(char, String)>, String> {
     let status = run(wt, &["submodule", "status", "--recursive"]);
     if !status.ok {
         return Err(format!("its submodules could not be listed: {}", short(&status.err, 200)));
     }
-    let mut paths = Vec::new();
+    let mut entries = Vec::new();
     for line in status.out.lines() {
-        // `<flag><sha> <path> (<describe>)`; the flag `-` is a module never cloned here.
+        // `<flag><sha> <path> (<describe>)`.
         let Some(flag) = line.chars().next() else { continue };
-        if flag == '-' {
-            continue;
-        }
         let rest = line[flag.len_utf8()..].trim_start();
         let path = rest.split_once(' ').map(|(_, p)| p).unwrap_or("");
         let path = path.rsplit_once(" (").map_or(path, |(p, _)| p).trim();
         if !path.is_empty() {
-            paths.push(path.to_string());
+            entries.push((flag, path.to_string()));
         }
     }
-    Ok(paths)
+    Ok(entries)
+}
+
+/// `Err(why)` unless deleting `tree`, a tree git still lists whose branch records the
+/// modules `recorded` (path and commit), loses nothing: every module is cloned at the
+/// commit the branch recorded (a nested one at the commit its owner records), has no
+/// uncommitted or git-ignored work of its own, and holds no commit, branch, tag or stash
+/// entry no remote has. Unlike [`keep_modules`] it saves nothing anywhere, so anything it
+/// would have saved keeps the tree. A module git cannot read says so and keeps it too.
+pub(in crate::daemon::subchats::worktree) fn orphan_modules_lose_nothing(tree: &Path, recorded: &[(String, String)]) -> Result<(), String> {
+    // Without its own `.git` link git looks in the folders above, which hold the main checkout.
+    if !tree.join(".git").exists() {
+        return Err("its own git link is missing, so its submodules cannot be read".into());
+    }
+    let entries = module_entries(tree)?;
+    let modules: Vec<String> = entries.iter().filter(|(flag, _)| *flag != '-').map(|(_, path)| path.clone()).collect();
+    // A module never cloned here: nothing of it is on disk, or nobody knows what is.
+    for (_, path) in entries.iter().filter(|(flag, _)| *flag == '-') {
+        if !std::fs::read_dir(tree.join(path)).map_or(true, |mut d| d.next().is_none()) {
+            return Err(format!("its submodule {path} is not set up but its folder holds files"));
+        }
+    }
+    for (path, sha) in recorded {
+        let dir = tree.join(path);
+        let Some((flag, _)) = entries.iter().find(|(_, p)| p == path) else {
+            return Err(format!("its submodule {path} is not one the tree lists"));
+        };
+        if *flag == '-' {
+            continue;
+        }
+        let head = run(&dir, &["rev-parse", "HEAD"]);
+        if !head.ok || head.out.trim() != sha {
+            return Err(format!("its submodule {path} is not at the commit the branch recorded ({})", short(sha, 12)));
+        }
+    }
+    for (flag, path) in &entries {
+        if *flag == '-' {
+            continue;
+        }
+        let dir = tree.join(path);
+        let label = format!("its submodule {path}");
+        // A git dir that is gone makes git look in the folders above: the module's own
+        // folder must be a repository's top.
+        let prefix = run(&dir, &["rev-parse", "--show-prefix"]);
+        if !prefix.ok || !prefix.out.trim().is_empty() {
+            return Err(format!("{label} is not a repository of its own that git can read"));
+        }
+        // A nested module is checked against what its owner records; a top-level one above.
+        if !recorded.iter().any(|(p, _)| p == path) && *flag != ' ' {
+            return Err(format!("{label} is not at the commit its owner records"));
+        }
+        // `uncommitted_in` reads stdout only, so a status that failed would read as clean.
+        let status = run(&dir, &["status", "--porcelain=v1", "--untracked-files=normal"]);
+        if !status.ok {
+            return Err(format!("{label} could not be checked for uncommitted work: {}", short(&status.err, 200)));
+        }
+        let dirty = uncommitted_in(&dir);
+        if !dirty.is_empty() {
+            return Err(format!("{label} has uncommitted work: {}", dirty.iter().take(6).cloned().collect::<Vec<_>>().join(", ")));
+        }
+        let ignored = run(&dir, &["-c", "core.quotepath=false", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory"]);
+        if !ignored.ok {
+            return Err(format!("{label}: its ignored files could not be listed: {}", short(&ignored.err, 200)));
+        }
+        let own = worktree_safety::own_ignored(&dir, ignored.out.lines().map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect());
+        if !own.is_empty() {
+            return Err(format!("{label} has git-ignored files of its own: {}", own.iter().take(6).cloned().collect::<Vec<_>>().join(", ")));
+        }
+        match tips_to_keep(tree, path, &modules, &dir, false) {
+            Ok(tips) if tips.is_empty() => {}
+            Ok(_) => return Err(format!("{label} holds commits no remote has")),
+            Err(why) => return Err(format!("{label}: {why}")),
+        }
+    }
+    Ok(())
 }
 
 /// A submodule whose state differs from what its owner (the tree, or the module

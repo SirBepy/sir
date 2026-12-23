@@ -7,9 +7,12 @@
 //! Such a tree is judged against its own branch `sub/<id>`, never through `git -C <tree>`:
 //! with a broken link that silently reads the main repo instead. A throwaway index loaded
 //! from the branch says whether the tree differs from it, so a tracked edit, a file git
-//! does not ignore, a git-ignored file that is not regenerable or a submodule keeps the
-//! tree. Everything else is a copy of what the branch holds, and the whole holder goes with
-//! its junctions unlinked first. The branch itself is never touched.
+//! does not ignore or a git-ignored file that is not regenerable keeps the tree. So does a
+//! submodule that is dirty, off the commit the branch records, holds a commit no remote has
+//! or cannot be read (R1 of docs/design/worktree-storage/plan.md: a clean one at its recorded
+//! commit no longer keeps the tree, which left about 32 GB of finished trees on disk).
+//! Everything else is a copy of what the branch holds, and the whole holder goes with its
+//! junctions unlinked first. The branch itself is never touched.
 
 use super::*;
 
@@ -114,8 +117,30 @@ fn tree_loses_nothing(repo: &Path, holder: &Path, tree: &Path, branch: &str) -> 
     if !loaded.ok {
         return Err(format!("branch {branch} could not be read: {}", short(&loaded.err, 200)));
     }
-    if git(&["ls-files", "-s"]).out.lines().any(|l| l.starts_with("160000")) {
-        return Err("it has a submodule, whose work is checked only by the normal removal".into());
+    // `160000 <sha> <stage>\t<path>`: the modules the branch records.
+    let staged = git(&["-c", "core.quotepath=false", "ls-files", "-s"]);
+    if !staged.ok {
+        return Err(format!("branch {branch} could not be listed: {}", short(&staged.err, 200)));
+    }
+    let modules: Vec<(String, String)> = staged
+        .out
+        .lines()
+        .filter(|l| l.starts_with("160000 "))
+        .filter_map(|l| {
+            let (meta, path) = l.split_once('\t')?;
+            Some((path.trim().trim_matches('"').to_string(), meta.split_whitespace().nth(1)?.to_string()))
+        })
+        .collect();
+    if staged.out.lines().filter(|l| l.starts_with("160000 ")).count() != modules.len() {
+        return Err("a submodule the branch records could not be read".into());
+    }
+    if !modules.is_empty() {
+        // The modules' git dirs live inside the tree's own and are read through its link,
+        // which only a tree git still lists has intact.
+        if !is_registered(repo, &tree.to_string_lossy()) {
+            return Err("it has a submodule and git no longer lists the tree, so the submodule cannot be read".into());
+        }
+        removal::module_keep::orphan_modules_lose_nothing(tree, &modules)?;
     }
     let changed = git(&["-c", "core.quotepath=false", "diff", "--name-only"]);
     if !changed.ok {

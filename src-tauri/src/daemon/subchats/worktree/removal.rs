@@ -4,7 +4,7 @@
 
 use super::*;
 
-mod module_keep;
+pub(super) mod module_keep;
 
 // ---- removing ---------------------------------------------------------------------------------
 

@@ -2343,6 +2343,173 @@ node_modules/
         assert_eq!(remove_orphan(&wts, &holder), Orphan::Removed, "once nothing of its own is left it goes");
     }
 
+    // ---- closed folders whose repo has a submodule (R1 of docs/design/worktree-storage/plan.md) ----
+
+    /// A closed, unnamed holder whose tree has the module `mod` set up and clean, at the commit
+    /// the branch records; the module's clone has `origin`, so that commit is published.
+    struct ModuleOrphan {
+        _dirs: (tempfile::TempDir, tempfile::TempDir),
+        inner: PathBuf,
+        root: PathBuf,
+        info: WorktreeInfo,
+        wt: PathBuf,
+        wts: PathBuf,
+        holder: PathBuf,
+        module: PathBuf,
+    }
+
+    fn module_orphan(init: bool) -> ModuleOrphan {
+        let (i, inner, d, root) = repo_with_module();
+        let info = closed_orphan(&root);
+        let wt = PathBuf::from(&info.path);
+        let module = if init { init_module(&wt) } else { wt.join("mod") };
+        let holder = holder_of(&info).unwrap();
+        ModuleOrphan { _dirs: (i, d), inner, wts: root.join(".claude").join("worktrees"), root, info, wt, holder, module }
+    }
+
+    fn kept_because(o: &ModuleOrphan, needle: &str) {
+        match remove_orphan(&o.wts, &o.holder) {
+            Orphan::Kept(why) => assert!(why.contains(needle), "kept, but for {why:?} and not {needle:?}"),
+            Orphan::Removed => panic!("removed a tree that must stay ({needle})"),
+        }
+        assert!(o.wt.join("base.txt").is_file() && o.holder.is_dir(), "a kept tree stays whole");
+    }
+
+    #[test]
+    fn a_closed_clean_tree_with_a_clean_submodule_at_its_recorded_commit_is_removed() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        assert!(is_registered(&o.root, &o.info.path), "premise: git still lists the tree");
+        let st = state();
+        sweep_orphans(&st, &[o.wts.clone()], later());
+        assert!(!o.holder.exists(), "the sweep takes it, the module's git dir inside the tree with it");
+        assert!(branch_exists(&o.root, &o.info.branch), "the branch is never deleted");
+        assert!(!is_registered(&o.root, &o.info.path), "and git forgets the tree");
+        assert!(o.root.join("mod").join(".git").exists(), "the main checkout's own module is untouched");
+    }
+
+    #[test]
+    fn a_closed_tree_whose_submodule_was_never_set_up_is_removed() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(false);
+        assert_eq!(remove_orphan(&o.wts, &o.holder), Orphan::Removed);
+        assert!(!o.holder.exists());
+    }
+
+    /// An empty, never-set-up module listed first must not end the check for the ones after it.
+    #[test]
+    fn an_unset_submodule_does_not_hide_a_dirty_one_listed_after_it() {
+        let _data = TempDataDir::new();
+        let (_i, _inner, _d, root) = repo_with_module();
+        let (_j, other) = test_repo::init();
+        let url = other.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
+        g(&root, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &url, "aaa"]);
+        g(&root, &["commit", "-q", "-m", "add a second module, sorted first"]);
+        let info = closed_orphan(&root);
+        let wt = PathBuf::from(&info.path);
+        g(&wt, &["-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q", "mod"]);
+        std::fs::write(wt.join("mod").join("base.txt"), "edited\n").unwrap();
+        let (wts, holder) = (root.join(".claude").join("worktrees"), holder_of(&info).unwrap());
+        assert!(matches!(remove_orphan(&wts, &holder), Orphan::Kept(why) if why.contains("its submodule mod has uncommitted work")));
+        assert!(wt.join("mod").join("base.txt").is_file(), "nothing was deleted");
+    }
+
+    #[test]
+    fn a_closed_tree_whose_unset_submodule_folder_holds_files_is_kept() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(false);
+        put(&o.module.join("stray.txt"), "mine\n");
+        kept_because(&o, "not set up");
+    }
+
+    #[test]
+    fn a_submodule_with_an_edit_or_an_untracked_file_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        std::fs::write(o.module.join("base.txt"), "edited\n").unwrap();
+        kept_because(&o, "its submodule mod has uncommitted work");
+        std::fs::write(o.module.join("base.txt"), "base\n").unwrap();
+        put(&o.module.join("notes.txt"), "mine\n");
+        kept_because(&o, "notes.txt");
+        std::fs::remove_file(o.module.join("notes.txt")).unwrap();
+        assert_eq!(remove_orphan(&o.wts, &o.holder), Orphan::Removed, "once clean again it goes");
+    }
+
+    #[test]
+    fn a_git_ignored_file_of_its_own_in_a_submodule_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        let git_dir = run(&o.module, &["rev-parse", "--absolute-git-dir"]).out;
+        put(&PathBuf::from(git_dir.trim()).join("info").join("exclude"), "mine.dat\n");
+        put(&o.module.join("mine.dat"), "mine\n");
+        kept_because(&o, "mine.dat");
+    }
+
+    #[test]
+    fn a_submodule_on_another_commit_keeps_the_closed_tree_even_when_that_commit_is_published() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        commit_file(&o.inner, "later.txt", "published later\n");
+        g(&o.module, &["fetch", "-q", "origin"]);
+        g(&o.module, &["checkout", "-q", "--detach", "origin/HEAD"]);
+        assert_ne!(run(&o.module, &["rev-parse", "HEAD"]).out, run(&o.root.join("mod"), &["rev-parse", "HEAD"]).out, "premise: it moved");
+        kept_because(&o, "not at the commit the branch recorded");
+    }
+
+    #[test]
+    fn a_submodule_commit_no_remote_has_keeps_the_closed_tree_even_when_the_branch_records_it() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        commit_file(&o.module, "m.txt", "only in this tree\n");
+        g(&o.wt, &["add", "mod"]);
+        g(&o.wt, &["commit", "-q", "-m", "point at the module commit"]);
+        kept_because(&o, "holds commits no remote has");
+    }
+
+    #[test]
+    fn a_side_branch_or_stash_in_a_submodule_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        g(&o.module, &["checkout", "-q", "-b", "side"]);
+        commit_file(&o.module, "side.txt", "on a side branch\n");
+        g(&o.module, &["checkout", "-q", "--detach", "HEAD~1"]);
+        kept_because(&o, "holds commits no remote has");
+    }
+
+    /// The tree's git dir holds the module's, and a tree git no longer lists has no module to read.
+    #[test]
+    fn a_submodule_in_a_tree_git_no_longer_lists_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        std::fs::remove_dir_all(o.root.join(".git").join("worktrees")).unwrap();
+        kept_because(&o, "git no longer lists the tree");
+    }
+
+    /// A tracked edit in the tree itself still keeps it when a module is in the way.
+    #[test]
+    fn a_tracked_edit_keeps_a_closed_tree_with_a_clean_submodule() {
+        let _data = TempDataDir::new();
+        let o = module_orphan(true);
+        std::fs::write(o.wt.join("base.txt"), "edited\n").unwrap();
+        kept_because(&o, "base.txt");
+    }
+
+    /// A module nested in the module is held to the same bar.
+    #[test]
+    fn a_nested_submodule_with_uncommitted_work_keeps_the_closed_tree() {
+        let _data = TempDataDir::new();
+        let (_keep, root) = repo_with_nested_module();
+        let info = closed_orphan(&root);
+        let wt = PathBuf::from(&info.path);
+        g(&wt, &["-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive", "-q"]);
+        let (wts, holder) = (root.join(".claude").join("worktrees"), holder_of(&info).unwrap());
+        put(&wt.join("mod").join("nested").join("notes.txt"), "mine\n");
+        // The owner's status names the nested module, which is as far as it reads.
+        assert!(matches!(remove_orphan(&wts, &holder), Orphan::Kept(why) if why.contains("uncommitted work") && why.contains("nested")));
+        std::fs::remove_file(wt.join("mod").join("nested").join("notes.txt")).unwrap();
+        assert_eq!(remove_orphan(&wts, &holder), Orphan::Removed, "clean at both depths it goes");
+    }
+
     /// A folder a live row names is the registry's, never the orphan sweep's.
     #[test]
     fn the_orphan_sweep_leaves_a_folder_a_live_row_names_and_the_hourly_pass_runs_it() {
