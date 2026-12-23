@@ -82,6 +82,7 @@ pub(super) fn sweep_ended_at(state: &Arc<DaemonState>, now: std::time::SystemTim
             Err(e) => log::warn!("subchats: the idle tree sweep needs the data folder and could not read it: {e}"),
         }
         sweep_targets(&state, &roots, now);
+        compress_idle_builds(&state, &roots, now);
     };
     #[cfg(test)]
     work();
@@ -293,20 +294,26 @@ pub(super) fn sweep_targets(state: &DaemonState, roots: &[PathBuf], now: std::ti
             log::info!("subchats: freed {} bytes of incremental cache from {} idle sub(s), kept {}", cache.freed, cache.freed_subs, cache.kept_subs);
         }
     }
-    if keep {
-        // After the incremental pass, so the cache is not compressed first. One folder per repo,
-        // at idle CPU priority, once the sub's folder sat unwritten for `COMPRESS_IDLE`.
-        let mut squeezed = build_target::Compacted::default();
-        for root in roots {
-            let one = build_target::compress_cold(root, now, COMPRESS_IDLE, &|name| holder_is_idle(state, root, name), &build_target::compact_files);
-            squeezed.subs += one.subs;
-            squeezed.files += one.files;
-            squeezed.bytes += one.bytes;
-            squeezed.busy += one.busy;
-        }
-        if squeezed.subs > 0 || squeezed.busy > 0 {
-            log::info!("subchats: compressed the build folder of {} idle sub(s): {} file(s), {} bytes; {} kept for a running build", squeezed.subs, squeezed.files, squeezed.bytes, squeezed.busy);
-        }
+}
+
+/// With `Settings.sub_compress_idle_builds` on (Windows), compresses ONE idle finished sub's build
+/// folder per repo, at idle CPU priority, once it sat unwritten for `COMPRESS_IDLE`. Runs after
+/// `sweep_targets` (so the incremental cache is gone first) and only on the hourly sweep thread:
+/// a pass takes minutes, which "Clean up now" must not wait for, and it would hold the sweep slot.
+pub(super) fn compress_idle_builds(state: &DaemonState, roots: &[PathBuf], now: std::time::SystemTime) {
+    if !(state.settings.snapshot().sub_compress_idle_builds && build_target::compression_available()) {
+        return;
+    }
+    let mut squeezed = build_target::Compacted::default();
+    for root in roots {
+        let one = build_target::compress_cold(root, now, COMPRESS_IDLE, &|name| holder_is_idle(state, root, name), &build_target::compact_files);
+        squeezed.subs += one.subs;
+        squeezed.files += one.files;
+        squeezed.bytes += one.bytes;
+        squeezed.busy += one.busy;
+    }
+    if squeezed.subs > 0 || squeezed.busy > 0 {
+        log::info!("subchats: compressed the build folder of {} idle sub(s): {} file(s), {} bytes; {} kept for a running build", squeezed.subs, squeezed.files, squeezed.bytes, squeezed.busy);
     }
 }
 
