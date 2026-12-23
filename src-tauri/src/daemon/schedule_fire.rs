@@ -372,7 +372,7 @@ fn route_fired(
     if !crate::routing::has_rules(&settings, project, kind) {
         return unchanged();
     }
-    let explicit = crate::routing::Explicit { account_id, model: Some(model), effort: Some(effort) };
+    let explicit = crate::routing::Explicit { account_id, model: Some(model), effort: Some(effort), ..Default::default() };
     let base = account_id.or(settings.default_account_id.as_deref());
     let probe = crate::routing::limits::prober(state, settings.poll_interval_secs);
     let r = crate::routing::resolve_with(&settings, project, &crate::accounts::load_registry(), kind, base, explicit, &probe);

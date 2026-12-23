@@ -137,7 +137,8 @@ pub(super) fn route_sub(
         accounts,
         kind,
         base,
-        Explicit { account_id: picked.map(|a| a.id.as_str()), model, effort },
+        // A job kind's rule with no range decides the sub's model and effort over the main chat's pick.
+        Explicit { account_id: picked.map(|a| a.id.as_str()), model, effort, rule_binds: true },
         &probe,
     );
     let account = r.account_id.as_deref().or(base).and_then(|id| accounts.iter().find(|a| a.id == id));
@@ -156,12 +157,16 @@ pub(super) fn route_sub(
                 if !ruled(r.sources.model) && !ruled(r.sources.effort) {
                     return Err(refused);
                 }
-                // Only the main chat's own picks, so the fallback is the tier default.
-                let own = |s: Source, v: &Option<String>| (s == Source::Explicit).then(|| v.clone()).flatten();
-                let (m, e) = resolve_tier(own(r.sources.model, &r.model).as_deref(), own(r.sources.effort, &r.effort).as_deref(), writes)
+                // Only the main chat's own picks (a rule that beat one leaves it as the fallback),
+                // so what is left is the tier default.
+                let own = |s: Source, v: &Option<String>, asked: Option<&str>| match s {
+                    Source::Explicit => v.clone(),
+                    _ => asked.map(str::trim).filter(|a| !a.is_empty()).map(str::to_string),
+                };
+                let (m, e) = resolve_tier(own(r.sources.model, &r.model, model).as_deref(), own(r.sources.effort, &r.effort, effort).as_deref(), writes)
                     .map_err(|_| refused.clone())?;
                 let note = format!(
-                    "the {kind} rule asked for {} at {} effort, which a {} sub cannot run, so the tier default {m} at {e} effort is used",
+                    "the {kind} rule asked for {} at {} effort, which a {} sub cannot run, so {m} at {e} effort is used (the main chat's own pick, else the tier default)",
                     r.model.as_deref().unwrap_or("the default model"),
                     r.effort.as_deref().unwrap_or("default"),
                     if writes { "writing" } else { "read-only" },

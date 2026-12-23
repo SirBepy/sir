@@ -93,7 +93,7 @@ fn precedence_runs_explicit_then_project_override_then_group_rule_then_today() {
     assert_eq!(r.source, Source::ProjectOverride);
 
     // An explicit pick beats both, for the field it names only.
-    let explicit = Explicit { account_id: Some("max-1"), model: Some("opus"), effort: None };
+    let explicit = Explicit { account_id: Some("max-1"), model: Some("opus"), ..Default::default() };
     let r = run(&s, Some(&p), "build", explicit);
     assert_eq!((r.account_id.as_deref(), r.model.as_deref(), r.effort.as_deref()), (Some("max-1"), Some("opus"), Some("high")));
     assert_eq!(r.sources, FieldSources { account: Source::Explicit, model: Source::Explicit, effort: Source::ProjectOverride });
@@ -103,6 +103,87 @@ fn precedence_runs_explicit_then_project_override_then_group_rule_then_today() {
     assert_eq!((r.account_id, r.model, r.effort, r.source), (None, None, None, Source::Default));
     let r = run(&s, None, "build", none);
     assert_eq!(r.account_id.as_deref(), Some("max-2"), "a chat in no registered project bills as personal");
+}
+
+fn binding<'a>(model: Option<&'a str>, effort: Option<&'a str>) -> Explicit<'a> {
+    Explicit { model, effort, rule_binds: true, ..Default::default() }
+}
+
+#[test]
+fn a_rule_with_no_range_beats_the_explicit_model_and_effort_when_it_binds() {
+    let s = settings(&[("personal", &[("build", rule(None, Some("opus"), Some("high")))])]);
+    // Without the flag the explicit pick still wins, exactly as before.
+    let r = run(&s, None, "build", Explicit { model: Some("sonnet"), effort: Some("medium"), ..Default::default() });
+    assert_eq!((r.model.as_deref(), r.effort.as_deref(), r.sources.model), (Some("sonnet"), Some("medium"), Source::Explicit));
+    assert!(r.notes.is_empty());
+    // With it the rule decides both, and says what it replaced.
+    let r = run(&s, None, "build", binding(Some("sonnet"), Some("medium")));
+    assert_eq!((r.model.as_deref(), r.effort.as_deref()), (Some("opus"), Some("high")));
+    assert_eq!((r.sources.model, r.sources.effort, r.source), (Source::GroupRule, Source::GroupRule, Source::GroupRule));
+    assert!(r.notes.iter().any(|n| n.contains("sonnet") && n.contains("opus")), "{:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.contains("medium") && n.contains("high")), "{:?}", r.notes);
+    // The same value is no change, so no note.
+    let r = run(&s, None, "build", binding(Some("opus"), Some("high")));
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
+    // A project override binds before the group rule.
+    let p = project(None, &[("build", rule(None, Some("sonnet"), None))]);
+    let r = run(&s, Some(&p), "build", binding(Some("haiku"), Some("low")));
+    assert_eq!((r.model.as_deref(), r.effort.as_deref()), (Some("sonnet"), Some("high")));
+    assert_eq!((r.sources.model, r.sources.effort), (Source::ProjectOverride, Source::GroupRule));
+}
+
+#[test]
+fn a_binding_rule_decides_only_the_fields_it_sets() {
+    let s = settings(&[("personal", &[("test", rule(None, None, Some("high")))])]);
+    let r = run(&s, None, "test", binding(Some("sonnet"), Some("low")));
+    assert_eq!((r.model.as_deref(), r.sources.model), (Some("sonnet"), Source::Explicit), "a rule with no model leaves the pick");
+    assert_eq!((r.effort.as_deref(), r.sources.effort), (Some("high"), Source::GroupRule));
+    // No rule at all: the flag changes nothing.
+    let r = run(&s, None, "build", binding(Some("sonnet"), Some("low")));
+    assert_eq!((r.model.as_deref(), r.effort.as_deref(), r.source), (Some("sonnet"), Some("low"), Source::Default));
+}
+
+#[test]
+fn a_rule_with_a_range_keeps_the_explicit_pick_even_when_it_binds() {
+    let ranged_rule = RouteRule { model: Some("opus".into()), effort: Some("high".into()), ..ranged(None, None, Some("medium"), None) };
+    let s = settings(&[("personal", &[("build", ranged_rule)])]);
+    let r = run(&s, None, "build", binding(Some("sonnet"), Some("low")));
+    assert_eq!((r.model.as_deref(), r.effort.as_deref()), (Some("sonnet"), Some("medium")), "the pick stands, clamped into the range");
+    assert_eq!((r.sources.model, r.sources.effort), (Source::Explicit, Source::Explicit));
+    // A range on the group rule also keeps the pick under an override that has none.
+    let s = settings(&[("personal", &[("build", ranged(None, None, Some("medium"), None))])]);
+    let p = project(None, &[("build", rule(None, Some("opus"), Some("high")))]);
+    let r = run(&s, Some(&p), "build", binding(Some("sonnet"), Some("low")));
+    assert_eq!((r.model.as_deref(), r.effort.as_deref()), (Some("sonnet"), Some("medium")));
+}
+
+#[test]
+fn a_binding_rule_model_the_account_cannot_run_leaves_the_explicit_pick() {
+    // The base account is an Endpoint one and the rule names a Claude tier: the rule is dropped.
+    let s = settings(&[("personal", &[("build", rule(None, Some("opus"), None))])]);
+    let r = resolve(&s, None, &accounts(), "build", Some("ds"), binding(Some("deepseek-flash"), None));
+    assert_eq!((r.model.as_deref(), r.sources.model), (Some("deepseek-flash"), Source::Explicit));
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
+}
+
+#[test]
+fn a_binding_rule_never_moves_an_explicit_account() {
+    let s = settings(&[("personal", &[("build", rule(Some("max-2"), Some("opus"), None))])]);
+    let r = run(&s, None, "build", Explicit { account_id: Some("max-1"), model: Some("sonnet"), rule_binds: true, ..Default::default() });
+    assert_eq!((r.account_id.as_deref(), r.sources.account), (Some("max-1"), Source::Explicit));
+    assert_eq!(r.model.as_deref(), Some("opus"));
+}
+
+#[test]
+fn an_old_stored_rule_with_no_range_binds_and_an_old_one_with_a_range_does_not() {
+    let plain: RouteRule = serde_json::from_str(r#"{"model":"opus","effort":"high"}"#).unwrap();
+    let s = settings(&[("personal", &[("review", plain)])]);
+    let r = run(&s, None, "review", binding(Some("sonnet"), Some("medium")));
+    assert_eq!((r.model.as_deref(), r.effort.as_deref()), (Some("opus"), Some("high")));
+    let old: RouteRule = serde_json::from_str(r#"{"model":"opus","range":{"min_effort":"medium"}}"#).unwrap();
+    let s = settings(&[("personal", &[("review", old)])]);
+    let r = run(&s, None, "review", binding(Some("sonnet"), None));
+    assert_eq!(r.model.as_deref(), Some("sonnet"));
 }
 
 #[test]
@@ -227,7 +308,7 @@ fn a_google_account_the_caller_named_is_kept_and_never_chosen_for_the_caller() {
     let mut accts = accounts();
     accts.push(account("g1", AccountKind::Harness, &[]));
     let s = settings(&[("personal", &[("build", rule(Some("max-2"), Some("sonnet"), Some("high")))])]);
-    let named = Explicit { account_id: Some("g1"), model: Some("fake-neon"), effort: Some("medium") };
+    let named = Explicit { account_id: Some("g1"), model: Some("fake-neon"), effort: Some("medium"), ..Default::default() };
     let mut r = resolve(&s, None, &accts, "build", Some("max-1"), named);
     assert_eq!((r.account_id.as_deref(), r.sources.account), (Some("g1"), Source::Explicit), "the rule's account does not displace it");
     assert_eq!((r.model.as_deref(), r.effort.as_deref()), (Some("fake-neon"), Some("medium")));

@@ -79,7 +79,7 @@ fn an_override_without_a_fallback_does_not_inherit_the_groups() {
 #[test]
 fn an_explicit_account_is_never_moved() {
     let s = build_rule(with_fallback("max-1", None, acct("max-2")));
-    let r = go(&s, Explicit { account_id: Some("max-1"), model: None, effort: None }, &["max-1"]);
+    let r = go(&s, Explicit { account_id: Some("max-1"), ..Default::default() }, &["max-1"]);
     assert_eq!((r.account_id.as_deref(), r.notes.len()), (Some("max-1"), 0));
 }
 

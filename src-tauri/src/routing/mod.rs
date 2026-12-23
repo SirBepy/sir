@@ -7,6 +7,8 @@
 //! override for the kind, then the rule of the project's payment group, then
 //! "today" (the field comes back `None` and the caller applies the project or
 //! global default, the caller's own account, `resolve_model_effort`).
+//! A sub's job kind passes `Explicit::rule_binds`: a rule with no range then beats the explicit
+//! model and effort (the order above flips for those two fields).
 
 use crate::accounts::{Account, AccountKind};
 use crate::settings::identity::project_key;
@@ -54,6 +56,12 @@ pub struct Explicit<'a> {
     pub account_id: Option<&'a str>,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
+    /// A rule with no range beats the explicit model and effort above (a sub's job kind:
+    /// Joe set the default for the kind, so the main chat's own pick does not override it).
+    /// A rule that has a range keeps today's meaning: the explicit pick stands, clamped into it.
+    /// Never moves an explicit account, and a rule value the account cannot run falls through
+    /// to the explicit pick as before.
+    pub rule_binds: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,10 +293,46 @@ pub fn resolve_with(
         }
     }
 
+    // A range keeps the explicit pick (clamped), so only a rule with none binds.
+    let binds = explicit.rule_binds && rules.iter().all(|(_, r)| r.is_none_or(|r| r.range.is_none()));
+
     // Model.
     let mut model: Option<String> = None;
     let mut model_src = Source::Default;
-    if let Some(m) = blank(explicit.model) {
+    let rule_model = || rules.iter().find_map(|(src, rule)| {
+        let m = rule.and_then(|r| blank(r.model.as_deref()))?;
+        // A model written for the rule's own account (a Claude tier) means nothing to
+        // a different Endpoint account the fallback moved the spawn to.
+        let off_list = moved && effective.and_then(|a| a.endpoint.as_ref()).is_some_and(|e| !e.models.is_empty() && !e.models.iter().any(|x| x == m));
+        let ok = match effective {
+            Some(_) if off_list => false,
+            Some(a) => crate::daemon::lifecycle::is_valid_model_for(m, a),
+            None => crate::daemon::lifecycle::is_valid_model(m),
+        };
+        if !ok {
+            log::warn!("[routing] the {kind} rule's model {m} is not valid for the account it runs on; falling through");
+        }
+        ok.then_some((*src, m))
+    });
+    // Read once: an invalid rule model logs its fall-through line once.
+    let rule_pick = rule_model();
+    // A rule's model only beats the pick on an account that serves it: `is_valid_model_for` is
+    // a syntax check for Endpoint and Google accounts, and a Claude tier would otherwise
+    // replace a model that account really has.
+    let serves = |m: &str| match effective {
+        Some(a) if a.is_endpoint() => a.endpoint.as_ref().is_none_or(|e| e.models.is_empty() || e.models.iter().any(|x| x == m)),
+        Some(a) if a.is_harness() => a.harness.as_ref().is_none_or(|h| h.models.is_empty() || h.models.iter().any(|x| x.id == m)),
+        _ => true,
+    };
+    let model_bound = binds && rule_pick.is_some_and(|(_, m)| serves(m));
+    if model_bound {
+        if let (Some(m), Some((_, rm))) = (blank(explicit.model), rule_pick) {
+            if !m.eq_ignore_ascii_case(rm) {
+                notes.push(format!("model {m} was asked for, but the {kind} rule sets the model, so {rm} is used"));
+            }
+        }
+    }
+    if let Some(m) = blank(explicit.model).filter(|_| !model_bound) {
         // An Endpoint account a rule (or a fallback) picked serves its own models: a Claude
         // tier the main chat passed would reach the provider as an id it has never heard of.
         // An empty list serves any id, so then the pick stands. The other way round, a Claude
@@ -308,22 +352,9 @@ pub fn resolve_with(
         }
     }
     if model.is_none() {
-        for (src, rule) in rules {
-            let Some(m) = rule.and_then(|r| blank(r.model.as_deref())) else { continue };
-            // A model written for the rule's own account (a Claude tier) means nothing to
-            // a different Endpoint account the fallback moved the spawn to.
-            let off_list = moved && effective.and_then(|a| a.endpoint.as_ref()).is_some_and(|e| !e.models.is_empty() && !e.models.iter().any(|x| x == m));
-            let ok = match effective {
-                Some(_) if off_list => false,
-                Some(a) => crate::daemon::lifecycle::is_valid_model_for(m, a),
-                None => crate::daemon::lifecycle::is_valid_model(m),
-            };
-            if ok {
-                model = Some(m.to_string());
-                model_src = src;
-                break;
-            }
-            log::warn!("[routing] the {kind} rule's model {m} is not valid for the account it runs on; falling through");
+        if let Some((src, m)) = rule_pick {
+            model = Some(m.to_string());
+            model_src = src;
         }
     }
     // An Endpoint account never gets a Claude tier by default: its own first model.
@@ -334,19 +365,31 @@ pub fn resolve_with(
     // Effort.
     let mut effort: Option<String> = None;
     let mut effort_src = Source::Default;
-    if let Some(e) = blank(explicit.effort) {
+    let rule_effort = rules.iter().find_map(|(src, rule)| {
+        let e = rule.and_then(|r| blank(r.effort.as_deref()))?;
+        if effort_rank(e).is_some() {
+            return Some((*src, e));
+        }
+        log::warn!("[routing] the {kind} rule's effort {e} is not a known effort; falling through");
+        None
+    });
+    // A Google model lists the efforts it offers: a rule's effort it lacks would replace one it has.
+    let offers = |e: &str| {
+        let listed = effective.filter(|a| a.is_harness()).and_then(|a| a.harness.as_ref()).zip(model.as_deref());
+        listed.and_then(|(h, m)| h.models.iter().find(|x| x.id == m)).is_none_or(|m| m.efforts.is_empty() || m.efforts.iter().any(|x| x.eq_ignore_ascii_case(e)))
+    };
+    let effort_bound = binds && rule_effort.is_some_and(|(_, e)| offers(e));
+    if let (true, Some(e), Some((_, re))) = (effort_bound, blank(explicit.effort), rule_effort) {
+        if !e.eq_ignore_ascii_case(re) {
+            notes.push(format!("effort {e} was asked for, but the {kind} rule sets the effort, so {re} is used"));
+        }
+    }
+    if let Some(e) = blank(explicit.effort).filter(|_| !effort_bound) {
         effort = Some(e.to_string());
         effort_src = Source::Explicit;
-    } else {
-        for (src, rule) in rules {
-            let Some(e) = rule.and_then(|r| blank(r.effort.as_deref())) else { continue };
-            if effort_rank(e).is_some() {
-                effort = Some(e.to_ascii_lowercase());
-                effort_src = src;
-                break;
-            }
-            log::warn!("[routing] the {kind} rule's effort {e} is not a known effort; falling through");
-        }
+    } else if let Some((src, e)) = rule_effort {
+        effort = Some(e.to_ascii_lowercase());
+        effort_src = src;
     }
 
     let sources = FieldSources { account: account_src, model: model_src, effort: effort_src };

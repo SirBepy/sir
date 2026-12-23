@@ -74,7 +74,7 @@ pub(crate) fn route_plain(
     let (m, e) = (own(model, &inherited.model), own(effort, &inherited.effort));
     let base = nonblank(&inherited.account_id);
     let probe = routing::limits::prober(state, settings.poll_interval_secs);
-    let mut r = routing::resolve_with(&settings, project, &accounts, kind, base, Explicit { account_id: explicit_account, model: m.as_deref(), effort: e.as_deref() }, &probe);
+    let mut r = routing::resolve_with(&settings, project, &accounts, kind, base, Explicit { account_id: explicit_account, model: m.as_deref(), effort: e.as_deref(), ..Default::default() }, &probe);
     routing::drop_unroutable(&mut r, &accounts);
     let (model, effort) = resolve_model_effort(state, cwd, r.model.as_deref(), r.effort.as_deref(), inherited, respawn);
     let applied = Applied::of(kind, &r, &model, &effort, Vec::new());

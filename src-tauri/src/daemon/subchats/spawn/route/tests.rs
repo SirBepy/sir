@@ -108,6 +108,33 @@ fn an_opus_rule_for_a_writing_sub_falls_back_to_the_tier_default_with_a_note() {
 }
 
 #[test]
+fn a_rule_with_no_range_beats_the_model_and_effort_the_main_chat_passed() {
+    let st = state_with(&[("research", rule(None, Some("opus"), Some("high")))]);
+    let p = plan_for(&st, "rt-bind", false, Some("sonnet"), Some("medium")).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("opus", "high"), "the kind's default decides, not the main chat's pick");
+    let applied = p.routing.expect("applied");
+    assert_eq!(applied.source, crate::routing::Source::GroupRule);
+    assert!(applied.notes.iter().any(|n| n.contains("sonnet") && n.contains("opus")), "{:?}", applied.notes);
+}
+
+#[test]
+fn a_rule_with_a_range_still_lets_the_main_chats_pick_stand() {
+    let ranged_rule = RouteRule { model: Some("opus".into()), effort: Some("high".into()), range: Some(RouteRange::default()), ..Default::default() };
+    let st = state_with(&[("research", ranged_rule)]);
+    let p = plan_for(&st, "rt-range", false, Some("sonnet"), Some("medium")).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("sonnet", "medium"));
+}
+
+#[test]
+fn a_binding_opus_rule_for_a_writer_falls_back_to_the_main_chats_own_pick() {
+    let st = state_with(&[("build", rule(None, Some("opus"), Some("high")))]);
+    let p = plan_for(&st, "rt-bind-w", true, Some("sonnet"), Some("high")).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("sonnet", "high"), "the rule is refused for a writer, so what the main chat passed runs");
+    let notes = p.routing.expect("a note says why").notes;
+    assert!(notes.iter().any(|n| n.contains("tier default") && n.contains("opus")), "{notes:?}");
+}
+
+#[test]
 fn a_rule_that_only_sets_the_account_runs_the_accounts_own_first_model() {
     let st = state_with(&[("build", rule(Some("ep-1"), None, None))]);
     let p = plan_for(&st, "rt-acct", true, Some("sonnet"), Some("high")).unwrap();
@@ -198,6 +225,19 @@ fn a_model_the_google_account_does_not_have_is_refused_when_the_caller_named_it(
     let accounts = vec![subscription(), google()];
     let err = plan_on(&st, "pg-4", "sub-1", &with_provider(Some("google")), Some("sonnet"), None, &accounts).err().expect("refused");
     assert!(err.contains("fake-neon") && err.contains("sonnet"), "{err}");
+}
+
+#[test]
+fn a_rule_never_replaces_a_model_or_effort_the_google_account_has_with_one_it_lacks() {
+    let st = state_with(&[("research", rule(None, Some("opus"), Some("high")))]);
+    let accounts = vec![subscription(), google()];
+    // opus is no Google model, and fake-hydrogen offers no "high": the pick stands.
+    let p = plan_on(&st, "pg-bind", "sub-1", &with_provider(Some("google")), Some("fake-hydrogen"), Some("deep"), &accounts).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("fake-hydrogen", "deep"));
+    // fake-neon offers high, so an effort rule binds there.
+    let st = state_with(&[("research", rule(None, None, Some("high")))]);
+    let p = plan_on(&st, "pg-bind2", "sub-1", &with_provider(Some("google")), Some("fake-neon"), Some("low"), &accounts).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("fake-neon", "high"));
 }
 
 #[test]
