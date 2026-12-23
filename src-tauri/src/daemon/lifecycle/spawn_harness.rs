@@ -177,6 +177,9 @@ pub(super) async fn spawn_harness(
     // SessionStart hook runs later): a send that sees the row must find the live session
     // and never respawn a second shim.
     register_without_session_start(state, &session_id, &params.cwd, pid, &account.config_dir);
+    // After the row exists (a card needs a window). The chat goes ahead whatever these do.
+    super::harness_cards::remember_if_expired(&account);
+    super::harness_cards::warn_client_code_once(state, &account, &params.cwd, &session_id, sub_parent).await;
     // What the hook's background step does: the chat's title from its first prompt, which
     // the shim writes to the transcript.
     tokio::spawn(name_from_first_prompt(

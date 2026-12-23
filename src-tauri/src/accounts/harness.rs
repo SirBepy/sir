@@ -69,10 +69,89 @@ pub fn create_harness_account_in(p: &HarnessPaths, id: &str, label: &str, config
     Ok(account)
 }
 
+/// Serializes the read-modify-write of `accounts.json` that [`update_config`] does, so two chats
+/// that start together cannot both read the old file and the later write drop the earlier one's flag.
+static CONFIG_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Applies `change` to the Harness config of account `id` in `file` and saves when it returned
+/// true. `Ok(false)` for no such Harness account or a change that reported nothing changed.
+pub fn update_config_in(file: &Path, id: &str, change: impl FnOnce(&mut HarnessConfig) -> bool) -> Result<bool> {
+    let _write = CONFIG_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut accounts = store::load(file);
+    let Some(config) = accounts.iter_mut().find(|a| a.id == id).and_then(|a| a.harness.as_mut()) else {
+        return Ok(false);
+    };
+    if !change(config) {
+        return Ok(false);
+    }
+    store::save(file, &accounts)?;
+    Ok(true)
+}
+
+/// [`update_config_in`] on the app's own `accounts.json`.
+pub fn update_config(id: &str, change: impl FnOnce(&mut HarnessConfig) -> bool) -> Result<bool> {
+    update_config_in(&crate::settings::paths::accounts_file()?, id, change)
+}
+
+/// Records that the client-code warning for `project_key` was raised. True only for the call that
+/// added it, so two chats starting in one project raise one card between them.
+pub fn mark_client_warned(id: &str, project_key: &str) -> Result<bool> {
+    update_config(id, |c| {
+        if c.client_warned.iter().any(|k| k == project_key) {
+            return false;
+        }
+        c.client_warned.push(project_key.to_string());
+        true
+    })
+}
+
+/// Takes `project_key` back out, for a warning whose card could not be raised (it must be
+/// tried again on the next spawn rather than lost).
+pub fn unmark_client_warned(id: &str, project_key: &str) -> Result<bool> {
+    update_config(id, |c| {
+        let before = c.client_warned.len();
+        c.client_warned.retain(|k| k != project_key);
+        c.client_warned.len() != before
+    })
+}
+
+/// Sets the expired-login flag. True when it changed.
+pub fn set_login_expired(id: &str, expired: bool) -> Result<bool> {
+    update_config(id, |c| std::mem::replace(&mut c.login_expired, expired) != expired)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::accounts::model::{HarnessModel, HarnessProvider};
+
+    #[test]
+    fn the_client_warning_is_recorded_once_per_project_and_survives_a_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        create_harness_account_in(&p, "g1", "Google", config()).unwrap();
+        let first = update_config_in(&p.accounts_file, "g1", |c| {
+            c.client_warned.push("c:/work/a".into());
+            true
+        })
+        .unwrap();
+        assert!(first);
+        let back = store::load(&p.accounts_file).remove(0).harness.unwrap();
+        assert_eq!(back.client_warned, vec!["c:/work/a".to_string()]);
+        // Another account, or a non-Harness one, is never touched.
+        assert!(!update_config_in(&p.accounts_file, "nobody", |_| true).unwrap());
+    }
+
+    #[test]
+    fn a_change_that_reports_nothing_does_not_rewrite_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        create_harness_account_in(&p, "g1", "Google", config()).unwrap();
+        let before = std::fs::metadata(&p.accounts_file).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(!update_config_in(&p.accounts_file, "g1", |_| false).unwrap());
+        assert_eq!(std::fs::metadata(&p.accounts_file).unwrap().modified().unwrap(), before);
+    }
 
     fn paths(root: &Path) -> HarnessPaths {
         HarnessPaths {
@@ -89,6 +168,7 @@ mod tests {
             models: vec![HarnessModel { id: "gemini-4-hydrogen".into(), label: "Hydrogen".into(), efforts: vec!["low".into(), "high".into()] }],
             default_model: Some("gemini-4-hydrogen".into()),
             tier: Some("free-tier".into()),
+            ..Default::default()
         }
     }
 

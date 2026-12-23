@@ -65,6 +65,15 @@ pub struct HarnessConfig {
     #[serde(default)]
     #[ts(optional)]
     pub tier: Option<String>,
+    /// Project keys (`settings::identity::project_key`) whose "this sends the client's code to your
+    /// Google plan" card was already raised. Kept on the account, not the project, because the
+    /// warning is about this plan: a second Google account would warn again.
+    #[serde(default)]
+    pub client_warned: Vec<String>,
+    /// Set when agy answered `-32000` (the Google login expired), cleared by the next good turn.
+    /// Persisted so a daemon restart does not forget an outage the user was already told about.
+    #[serde(default)]
+    pub login_expired: bool,
 }
 
 /// Which vendor an Endpoint account was set up from. Only a label for the UI
@@ -351,6 +360,24 @@ mod tests {
         let a: Account = serde_json::from_str(raw).unwrap();
         assert_eq!(a.harness, None);
         assert!(!a.is_harness());
+    }
+
+    #[test]
+    fn a_harness_config_stored_before_the_warning_fields_loads_with_them_empty() {
+        // The shape S1d wrote: every key it had, none of `client_warned` or `login_expired`.
+        let raw = r##"{"id":"g1","label":"Google","config_dir":"C:/d/harness/g1","chrome_profile_dir":"C:/x/g1",
+            "email":"","org_uuid":"","created_at":"2026-12-19T00:00:00Z","kind":"harness",
+            "harness":{"provider":"antigravity","models":[{"id":"gemini-4-hydrogen","label":"Hydrogen","efforts":["low"]}],
+            "default_model":"gemini-4-hydrogen","tier":"free-tier"}}"##;
+        let cfg = serde_json::from_str::<Account>(raw).unwrap().harness.unwrap();
+        assert_eq!(cfg.models.len(), 1, "the older fields survive");
+        assert!(cfg.client_warned.is_empty() && !cfg.login_expired);
+        // And the new fields round-trip.
+        let mut with = cfg.clone();
+        with.client_warned = vec!["c:/work/a".into()];
+        with.login_expired = true;
+        let back: HarnessConfig = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back, with);
     }
 
     #[test]

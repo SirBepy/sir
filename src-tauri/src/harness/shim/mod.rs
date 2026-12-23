@@ -186,6 +186,20 @@ pub fn system_append(rules: &str, daemon_append: Option<&str>) -> String {
         .join("\n\n")
 }
 
+/// The `result` text of an expired Google login (`-32000`). The daemon recognises the failure by
+/// this exact text on an error result (`is_login_expired_result`), so the shim and the daemon,
+/// one executable, cannot disagree about it.
+pub const AUTH_REQUIRED_TEXT: &str =
+    "Antigravity is not signed in. Run `agy` in a terminal, sign in with your Google account, then send your message again.";
+
+/// Whether `line` (one stream-json line from the shim) is the error `result` of an expired login.
+pub fn is_login_expired_result(line: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
+    v.get("type").and_then(Value::as_str) == Some("result")
+        && v.get("is_error").and_then(Value::as_bool) == Some(true)
+        && v.get("result").and_then(Value::as_str) == Some(AUTH_REQUIRED_TEXT)
+}
+
 /// The text of the `result` line for a failed turn. A transient failure is
 /// worded so `net_retry::classify` retries it; a usage limit carries words
 /// `classify` refuses to retry (the plan's quota would fail the same way again).
@@ -196,9 +210,7 @@ pub fn system_append(rules: &str, daemon_append: Option<&str>) -> String {
 pub fn error_text(e: &AcpError) -> String {
     let detail = clip(&e.message);
     match &e.kind {
-        AcpErrorKind::AuthRequired => {
-            "Antigravity is not signed in. Run `agy` in a terminal, sign in with your Google account, then send your message again.".to_string()
-        }
+        AcpErrorKind::AuthRequired => AUTH_REQUIRED_TEXT.to_string(),
         AcpErrorKind::UsageLimit { reset } => match reset {
             Some(r) => format!("Usage limit reached on your Google plan (resets {r}). Try again then, or pick another model."),
             None => "Usage limit reached on your Google plan. Try again later, or pick another model.".to_string(),

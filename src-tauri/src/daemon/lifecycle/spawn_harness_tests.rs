@@ -492,6 +492,122 @@ async fn only_a_chat_with_no_stop_hook_is_settled_by_the_pump() {
     let _ = child.start_kill();
 }
 
+// ---- the client-code notice (round G3a) ---------------------------------------
+
+const CLIENT_NOTICE: &str = super::harness_cards::CLIENT_WARNING_KIND;
+
+/// Puts the Rig's folder in the settings as a project of payment group `group`.
+fn project_in_group(rig: &Rig, group: Option<&str>) {
+    let mut s = rig.state.settings.snapshot();
+    let mut p: crate::types::ProjectConfig = serde_json::from_value(json!({
+        "id": "p-g3a", "path": rig.cwd.0, "name": "acme", "created_at": "2026-12-23T00:00:00Z"
+    }))
+    .unwrap();
+    p.payment_group = group.map(Into::into);
+    s.projects.push(p);
+    rig.state.settings.replace(s);
+}
+
+async fn notices(rig: &Rig) -> Vec<Value> {
+    rig.state.list_prompts().await.into_iter().filter(|p| p["payload"]["card_kind"] == CLIENT_NOTICE).collect()
+}
+
+/// Decided 8: the first Google chat in a client project tells Joe once and still starts; a
+/// second chat in the same project, spawned through the same path, says nothing more.
+#[tokio::test]
+async fn the_first_google_chat_in_a_client_project_raises_one_notice_and_still_starts() {
+    let rig = Rig::new();
+    rig.scenario(vec![], Some(end_turn()), None);
+    project_in_group(&rig, Some("client"));
+
+    let first = spawn_session(&rig.state, rig.params("g-client-1")).await.expect("the chat goes ahead");
+    assert_eq!(first.account_id, "g-1");
+    let listed = notices(&rig).await;
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0]["payload"]["display_session_id"], "g-client-1");
+    let saved = crate::accounts::store::load(&crate::settings::paths::accounts_file().unwrap());
+    assert_eq!(saved[0].harness.as_ref().unwrap().client_warned.len(), 1, "the acknowledged project is stored");
+
+    let second = spawn_session(&rig.state, rig.params("g-client-2")).await.expect("a second chat starts too");
+    assert_eq!(second.account_id, "g-1");
+    assert_eq!(notices(&rig).await.len(), 1, "told once per project, not once per chat");
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-client-1").await;
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-client-2").await;
+}
+
+#[tokio::test]
+async fn a_google_chat_in_a_personal_project_raises_no_notice() {
+    let rig = Rig::new();
+    rig.scenario(vec![], Some(end_turn()), None);
+    project_in_group(&rig, None);
+    spawn_session(&rig.state, rig.params("g-personal")).await.expect("the chat starts");
+    assert!(notices(&rig).await.is_empty());
+    let saved = crate::accounts::store::load(&crate::settings::paths::accounts_file().unwrap());
+    assert!(saved[0].harness.as_ref().unwrap().client_warned.is_empty());
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-personal").await;
+}
+
+/// A sub is spawned by the same function (`spawn_chat`, a scheduled fire and a held start all
+/// end here), and its notice is drawn in its main chat's window.
+#[tokio::test]
+async fn a_google_sub_in_a_client_project_raises_its_notice_in_the_main_chats_window() {
+    let rig = Rig::new();
+    rig.scenario(vec![], Some(end_turn()), None);
+    project_in_group(&rig, Some("client"));
+    rig.state.registry.upsert_interactive("main-client", &rig.cwd.0, "acme", "2026-12-23T00:00:00Z");
+
+    spawn_session_as(&rig.state, rig.params("sub-client"), Some("main-client")).await.expect("the sub starts");
+    let listed = notices(&rig).await;
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0]["payload"]["display_session_id"], "main-client");
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "sub-client").await;
+}
+
+// ---- the expired login (round G3a) --------------------------------------------
+
+async fn login_cards(rig: &Rig) -> Vec<Value> {
+    rig.state
+        .list_prompts()
+        .await
+        .into_iter()
+        .filter(|p| p["payload"]["card_kind"] == super::harness_cards::LOGIN_EXPIRED_KIND)
+        .collect()
+}
+
+/// Waits for the pump's follow-up task (it runs beside the pump, not inside it).
+async fn until<F: std::future::Future<Output = bool>>(what: &str, mut ready: impl FnMut() -> F) {
+    for _ in 0..200 {
+        if ready().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never saw: {what}");
+}
+
+/// agy answering `-32000` through the real shim and pump: the account is flagged, one card
+/// is raised, and the next turn that gets an answer, in any chat of the account, clears both.
+#[tokio::test]
+async fn an_expired_login_flags_the_account_raises_one_card_and_a_good_turn_clears_it() {
+    let rig = Rig::new();
+    let flag = || crate::accounts::store::load(&crate::settings::paths::accounts_file().unwrap())[0].harness.as_ref().unwrap().login_expired;
+
+    rig.scenario(vec![], None, Some(json!({"code": -32000, "message": "not signed in"})));
+    let failing = spawn_session(&rig.state, rig.params("g-exp-1")).await.unwrap();
+    rig.turn(&failing, "hello").await;
+    until("the sign-in card", || async { login_cards(&rig).await.len() == 1 }).await;
+    assert!(flag(), "the flag is stored");
+    assert_eq!(login_cards(&rig).await[0]["payload"]["display_session_id"], "g-exp-1");
+
+    rig.scenario(vec![], Some(end_turn()), None);
+    let working = spawn_session(&rig.state, rig.params("g-exp-2")).await.unwrap();
+    rig.turn(&working, "hello again").await;
+    until("the card to go", || async { login_cards(&rig).await.is_empty() }).await;
+    until("the flag to clear", || async { !flag() }).await;
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-exp-1").await;
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-exp-2").await;
+}
+
 /// The shim posts `/hooks/stop` itself, so the pump's "done" is only the fallback for a turn
 /// whose post never arrived, and one turn's Stop never excuses the next turn.
 #[tokio::test]

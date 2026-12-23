@@ -344,6 +344,21 @@ pub(crate) async fn run_stdout_pump(
                                 } else {
                                     awaiting
                                 };
+                                // A Google chat's expired login (or its first good turn after one):
+                                // read off every result line, not only a live turn's, because a
+                                // chat that fails to start answers with a result and no turn.
+                                {
+                                    let line = String::from_utf8_lossy(&line_buf);
+                                    let good = live_turn && !interrupted && !turn_was_rejected;
+                                    if crate::daemon::lifecycle::harness_cards::interested(&pump_session.account_id, &line) {
+                                        let (state, account_id, session_id) =
+                                            (state_for_pump.clone(), pump_session.account_id.clone(), pump_session.session_id.clone());
+                                        let line = line.into_owned();
+                                        tokio::spawn(async move {
+                                            crate::daemon::lifecycle::harness_cards::on_result_line(&state, &account_id, &session_id, &line, good).await;
+                                        });
+                                    }
+                                }
                                 // The end of the daemon's own `/compact`: its result line
                                 // reports no status (no Stop hook, no report_turn_status),
                                 // so the chat keeps the one it had and nothing rings. The

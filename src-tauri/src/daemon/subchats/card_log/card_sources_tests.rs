@@ -25,6 +25,7 @@ const CALLERS: &[(&str, usize, Source)] = &[
     ("daemon/brain/cards.rs", 2, Source::Question),
     ("daemon/brain/vault_commit.rs", 1, Source::Alert),
     ("daemon/broker/cards.rs", 1, Source::Question),
+    ("daemon/lifecycle/harness_cards.rs", 2, Source::Question),
     ("daemon/net_retry/card.rs", 1, Source::Alert),
     ("daemon/spawn_rate.rs", 1, Source::Question),
     ("daemon/subchats/closing.rs", 1, Source::Question),

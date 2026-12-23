@@ -611,6 +611,18 @@ fn the_error_texts_match_what_net_retry_and_rate_limit_parse() {
     let limit = error_text(&AcpError::new(AcpErrorKind::UsageLimit { reset: Some("in 3h".into()) }, "quota"));
     assert!(!is_transient(&limit) && limit.contains("in 3h"), "{limit}");
     assert!(error_text(&AcpError::new(AcpErrorKind::AuthRequired, "x")).contains("agy"));
+    // The daemon tells the expired login from every other failure by this line (round G3a).
+    use super::is_login_expired_result;
+    let expired = serde_json::json!({"type": "result", "is_error": true, "result": error_text(&AcpError::new(AcpErrorKind::AuthRequired, "x"))});
+    assert!(is_login_expired_result(&expired.to_string()));
+    for other in [
+        serde_json::json!({"type": "result", "is_error": false, "result": super::AUTH_REQUIRED_TEXT}),
+        serde_json::json!({"type": "result", "is_error": true, "result": limit}),
+        serde_json::json!({"type": "assistant", "is_error": true, "result": super::AUTH_REQUIRED_TEXT}),
+    ] {
+        assert!(!is_login_expired_result(&other.to_string()), "{other}");
+    }
+    assert!(!is_login_expired_result("not json"));
     // Only a network blip is retried: an agent's "connection timed out" inside
     // another kind of error must not turn it into one.
     for kind in [AcpErrorKind::Other, AcpErrorKind::Died] {

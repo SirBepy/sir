@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 pub(crate) mod broker_env;
+pub(crate) mod harness_cards;
 mod spawn;
 mod spawn_harness;
 #[cfg(test)]
