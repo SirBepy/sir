@@ -26,8 +26,13 @@ const CALLERS: &[(&str, usize, Source)] = &[
     ("daemon/brain/vault_commit.rs", 1, Source::Alert),
     ("daemon/broker/cards.rs", 1, Source::Question),
     ("daemon/lifecycle/harness_cards.rs", 2, Source::Question),
+    // A choice only Joe can make: let Sleep answer final stamps this night, or hold every question.
+    ("daemon/modes/scheduled.rs", 1, Source::Question),
     ("daemon/net_retry/card.rs", 1, Source::Alert),
     ("daemon/spawn_rate.rs", 1, Source::Question),
+    // The morning summary (Got it / Undo) and the card an Undo reopens (still good or change): both are
+    // choices Joe answers on the card, and the summary rows stay unread until he has.
+    ("daemon/sleep/summary.rs", 2, Source::Question),
     ("daemon/subchats/closing.rs", 1, Source::Question),
     ("daemon/subchats/context_nudge.rs", 1, Source::Notice),
     ("daemon/subchats/followup.rs", 1, Source::Question),
