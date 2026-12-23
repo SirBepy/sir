@@ -134,6 +134,12 @@ pub struct Settings {
     /// `poll_interval_secs`'s `.max(60)` idiom rather than a stored default.
     #[serde(default)]
     pub schedule_grace_secs: Option<u64>,
+    /// Hours a finished worktree sub's tree may sit idle before the daemon removes it, even
+    /// while its main chat is open (`subchats::worktree::sweep_idle_trees`): only when its
+    /// commits are merged and nothing is uncommitted, and the branch stays, so a continue
+    /// rebuilds the tree at the same path. `None` means 12; `Some(0)` turns the removal off.
+    #[serde(default)]
+    pub sub_tree_idle_hours: Option<u64>,
     /// Monotonic counter bumped on every settings mutation, daemon- or
     /// frontend-driven (todo 1004). `get_settings` hands this to the
     /// dashboard, which echoes it back on `save_settings`: equal to the live
@@ -258,6 +264,7 @@ impl Default for Settings {
             jarvis_session_id: None,
             accounts_setup_prompt_dismissed: false,
             schedule_grace_secs: None,
+            sub_tree_idle_hours: None,
             settings_generation: 0,
             routing: super::routing::RoutingConfig::default(),
             phone_link_session: false,
@@ -426,6 +433,21 @@ mod tests {
         assert!(!Settings::default().phone_link_session);
         let on: Settings = serde_json::from_str(r#"{"phone_link_session": true}"#).unwrap();
         assert!(on.phone_link_session);
+    }
+
+    /// A settings.json from before the idle sub-tree removal has no `sub_tree_idle_hours`: it
+    /// loads whole with the field unset (12 hours at the read site), and a chosen number survives.
+    #[test]
+    fn settings_old_file_without_sub_tree_idle_hours_still_loads() {
+        let raw = r#"{"poll_interval_secs": 300, "autostart": false, "schedule_grace_secs": 120, "theme": "void"}"#;
+        let parsed: Settings = serde_json::from_str(raw).unwrap();
+        assert_eq!(parsed.sub_tree_idle_hours, None);
+        assert_eq!(parsed.schedule_grace_secs, Some(120), "its neighbours load too");
+        assert_eq!(parsed.extra["theme"], "void");
+        let chosen: Settings = serde_json::from_str(r#"{"sub_tree_idle_hours": 6}"#).unwrap();
+        assert_eq!(chosen.sub_tree_idle_hours, Some(6));
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&chosen).unwrap()).unwrap();
+        assert_eq!(back.sub_tree_idle_hours, Some(6));
     }
 
     #[test]

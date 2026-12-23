@@ -6,7 +6,8 @@
 //!
 //! - [`free`] when a sub finishes and its commits landed, called by
 //!   `worktree::defer`;
-//! - [`sweep_idle`] at daemon start, for subs the registry says are finished.
+//! - [`sweep_idle`] at daemon start and hourly, for subs the registry says are finished and
+//!   for holders no row names (`worktree::holder_is_idle`), once the folder sat unwritten.
 //!
 //! Only the folder the daemon's own config names is ever deleted: the path is
 //! built from a holder that `worktree::holder_of` checked sits under the repo's

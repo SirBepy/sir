@@ -198,6 +198,44 @@ pub(super) fn seed_build_folder(holder: &Path) {
     }
 }
 
+/// Makes `info`'s tree again at its own path, from its branch, when it is gone: the
+/// idle sweep (`sweep_idle_trees`) removes a merged, clean tree and keeps the branch, and
+/// the CLI keeps the sub's transcript under its cwd, so a continued sub must find its tree
+/// at the same path. A branch that no longer exists restarts at the target, which holds
+/// everything the branch did (only a merged branch is ever removed). Writes the build
+/// config and seeds the build folder as a first spawn does; the bootstrap script is the
+/// caller's (`ensure_setup`, minutes long, so never under the repo lock this needs).
+/// `Ok(true)` when it made the tree, `Ok(false)` when one was there. Call with the repo
+/// lock held.
+pub(super) fn rebuild_tree(info: &WorktreeInfo) -> Result<bool, String> {
+    let (repo, wt) = (Path::new(&info.repo), Path::new(&info.path));
+    if wt.join(".git").exists() {
+        return Ok(false);
+    }
+    let Some(holder) = holder_of(info) else {
+        return Err(format!("its worktree folder {} is gone and was made by an older build, so it cannot be rebuilt", info.path));
+    };
+    // A registration for a folder that is gone would make `worktree add` refuse the path.
+    let _ = run(repo, &["worktree", "prune"]);
+    if let Err(e) = std::fs::create_dir_all(&holder) {
+        return Err(format!("could not make {}: {e}", holder.display()));
+    }
+    if let Err(e) = write_build_config(&holder) {
+        log::warn!("subchats: could not give {} its own build folder: {e}", holder.display());
+    }
+    let path = wt.to_string_lossy();
+    let added = if branch_exists(repo, &info.branch) {
+        run(repo, &["-c", "core.longpaths=true", "worktree", "add", "-q", &path, &info.branch])
+    } else {
+        run(repo, &["-c", "core.longpaths=true", "worktree", "add", "-q", "-b", &info.branch, &path, &branch_ref(&info.target)])
+    };
+    if !added.ok {
+        return Err(format!("git could not rebuild the worktree at {}: {}", info.path, short(&added.err, 300)));
+    }
+    seed_build_folder(&holder);
+    Ok(true)
+}
+
 /// The `sub-<id>/` folder holding `info`'s tree, its build config and its
 /// build output, or `None` for a tree made before trees had one (directly at
 /// `sub-<id>`), which has nothing beside it to remove.

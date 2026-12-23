@@ -504,6 +504,18 @@ pub(super) async fn respawn_interactive(
         inst = open_chat(state).ok().filter(|i| !i.frozen).ok_or_else(|| LifecycleError::NotFound(session_id.to_string()))?;
     }
 
+    // A worktree sub's idle tree may have been removed (`subchats::worktree::sweep_idle_trees`);
+    // the child starts in it, so it is made again first. Held until the child is registered,
+    // so the sweep never removes the tree it starts in. A tree that could not be made is
+    // refused: a folder a failed removal left without its `.git` still exists, and a child
+    // started in it would run git against the main checkout.
+    let _tree = match crate::daemon::subchats::worktree::ensure_tree(session_id).await {
+        Ok(used) => used,
+        Err(why) => {
+            log::warn!("lifecycle: the worktree of {session_id} could not be rebuilt before its respawn: {why}");
+            return Err(LifecycleError::CwdMissing(inst.cwd.clone()));
+        }
+    };
     let (model, effort) = super::model_effort_or_default(&inst);
     spawn_session(
         state,

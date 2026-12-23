@@ -110,11 +110,23 @@ pub(crate) fn remove_landed(sub_id: &str, info: &WorktreeInfo, merged_head: &str
 }
 
 fn remove_if_safe_onto(info: &WorktreeInfo, target_ref: &str) -> Removal {
+    remove_onto(info, target_ref, false)
+}
+
+/// [`remove_if_safe`] for a sub that is still open: every check is the same, but the
+/// branch stays, so [`rebuild_tree`] can make the tree again at the same path when the
+/// sub is continued. Holds the repo lock itself; a caller that must keep a continue
+/// out (`sweep_idle_trees`) holds the sub's build guard around it.
+pub(super) fn remove_tree_keep_branch(info: &WorktreeInfo) -> Removal {
+    remove_onto(info, &branch_ref(&info.target), true)
+}
+
+fn remove_onto(info: &WorktreeInfo, target_ref: &str, keep_branch: bool) -> Removal {
     let lock = repo_lock(Path::new(&info.repo));
     let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
     let (repo, wt) = (Path::new(&info.repo), Path::new(&info.path));
     let forget_branch = || {
-        if branch_exists(repo, &info.branch) && is_ancestor(repo, &branch_ref(&info.branch), target_ref) {
+        if !keep_branch && branch_exists(repo, &info.branch) && is_ancestor(repo, &branch_ref(&info.branch), target_ref) {
             let _ = run(repo, &["branch", "-D", &info.branch]);
         }
     };

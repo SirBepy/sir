@@ -43,9 +43,7 @@ pub async fn before_continue(state: &Arc<DaemonState>, sub_id: &str) {
     let blocker = tokio::task::spawn_blocking(move || {
         // Before anything else, and off the async thread: it can wait on a delete.
         note_continued(&id);
-        let lock = repo_lock(Path::new(&info.repo));
-        let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
-        let update = update_branch(&id, &info);
+        let update = rebuild_then_update(&id, &info);
         update_blocker(&info, update)
     })
     .await
@@ -57,6 +55,83 @@ pub async fn before_continue(state: &Arc<DaemonState>, sub_id: &str) {
             return;
         }
         super::super::plumbing::report(state, sub_id, super::super::plumbing::Problem::NotUpToDate, b.text, b.points);
+    }
+}
+
+/// Makes the tree again when the idle sweep removed it (`rebuild_tree`, under the repo
+/// lock) and sets it up (a bootstrap script takes minutes, so after the lock is let
+/// go). `Err` is the reason it could not be made.
+fn rebuild_if_gone(sub_id: &str, info: &WorktreeInfo) -> Result<(), String> {
+    let rebuilt = {
+        let lock = repo_lock(Path::new(&info.repo));
+        let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
+        rebuild_tree(info)?
+    };
+    if rebuilt {
+        log::info!("subchats: rebuilt the worktree of {sub_id} at {} from branch {}", info.path, info.branch);
+        ensure_setup(info).map_err(|why| format!("the rebuilt worktree could not be set up: {why}"))?;
+    }
+    Ok(())
+}
+
+/// The step of a continue that runs off the async thread: a tree the idle sweep
+/// removed is made again at its own path, then its branch is brought up to date. A
+/// failure of either is the same "could not be brought up to date" report; the sub
+/// still carries on.
+fn rebuild_then_update(sub_id: &str, info: &WorktreeInfo) -> Update {
+    if let Err(why) = rebuild_if_gone(sub_id, info) {
+        return Update::Failed(why);
+    }
+    let lock = repo_lock(Path::new(&info.repo));
+    let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
+    update_branch(sub_id, info)
+}
+
+/// Makes `sub_id`'s tree again when the idle sweep removed it, for a respawn that did
+/// not come through [`before_continue`] (Joe typing to a sub, a peer's send, the
+/// phone): the child starts in the tree's folder, which must exist. A tree that is
+/// there costs one `.git` stat. `Err` is the reason the tree could not be made.
+///
+/// The returned [`TreeUse`] keeps the idle sweep off the tree until it is dropped: hold it
+/// until the child is in `state.sessions`, because the sweep reads that to know a child runs.
+pub async fn ensure_tree(sub_id: &str) -> Result<TreeUse, String> {
+    let Some(info) = info_of(sub_id) else { return Ok(TreeUse(None)) };
+    if super::super::is_visiting(sub_id) {
+        return Ok(TreeUse(None));
+    }
+    // Marked before the wait below, so a sweep that checks from now on skips the tree.
+    let used = TreeUse::begin(sub_id);
+    let id = sub_id.to_string();
+    let made = tokio::task::spawn_blocking(move || {
+        // Waits for a removal of this very tree that already began, and counts the
+        // continue so one that has not begun skips itself.
+        note_continued(&id);
+        if Path::new(&info.path).join(".git").exists() {
+            return Ok(());
+        }
+        rebuild_if_gone(&id, &info)
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    made.map(|()| used)
+}
+
+/// A respawn that is starting a child in a worktree sub's tree; see [`ensure_tree`].
+pub struct TreeUse(Option<Arc<BuildGuard>>);
+
+impl TreeUse {
+    fn begin(sub_id: &str) -> Self {
+        let guard = build_guard(sub_id);
+        guard.in_use.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        TreeUse(Some(guard))
+    }
+}
+
+impl Drop for TreeUse {
+    fn drop(&mut self) {
+        if let Some(guard) = &self.0 {
+            guard.in_use.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 }
 

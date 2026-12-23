@@ -29,7 +29,9 @@
 //!    keep a tree; a tracked edit, a file git does not ignore or any other ignored
 //!    file does. [`restore`] retries that at boot for subs that ended while the
 //!    daemon was down or whose removal failed, and the hourly [`sweep_ended`] does
-//!    again.
+//!    again. A finished sub's merged, clean tree that sat idle for `Settings.sub_tree_idle_hours`
+//!    (12) is removed too, branch kept, while its row is still open (`sweep_idle_trees`); the
+//!    next continue or respawn makes it again at the same path (`rebuild_tree`).
 //! 6. Left on disk: the same sweep also walks `<repo>/.claude/worktrees` itself
 //!    ([`sweep_orphans`], `worktree/orphans.rs`). A `sub-<id>` folder with a `closed`
 //!    mark older than the idle time that no registry row names is removed, junctions
@@ -234,7 +236,7 @@ mod removal;
 pub use removal::{remove_if_safe, Removal};
 pub(crate) use removal::remove_landed;
 pub(super) use removal::{is_link, unlink_reparse_points};
-use removal::{is_registered, remove_retrying};
+use removal::{is_registered, remove_retrying, remove_tree_keep_branch};
 #[cfg(test)]
 use removal::uncommitted_in;
 
@@ -329,3 +331,5 @@ pub fn is_worktree_sub(sub_id: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod idle_tests;

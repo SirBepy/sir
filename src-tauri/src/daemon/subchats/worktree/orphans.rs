@@ -54,7 +54,7 @@ pub(in crate::daemon::subchats) fn sweep_orphans(state: &DaemonState, roots: &[P
 
 /// Whether any chat row names `holder` (`sub-<id>`), by its id or by a folder inside it,
 /// or the daemon still holds or merges one: then the registry path owns it.
-fn named_by_a_row(rows: &[crate::types::Instance], holder: &Path, name: &str) -> bool {
+pub(super) fn named_by_a_row(rows: &[crate::types::Instance], holder: &Path, name: &str) -> bool {
     let inside = format!("{}/", path_key(&holder.to_string_lossy()));
     rows.iter().any(|i| {
         format!("sub-{}", short_id(&i.session_id)) == name

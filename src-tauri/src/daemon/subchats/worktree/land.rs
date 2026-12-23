@@ -302,6 +302,9 @@ pub(super) fn free_build_folder(state: &DaemonState, sub_id: &str, info: &Worktr
 pub(super) struct BuildGuard {
     pub(super) continued: std::sync::atomic::AtomicU64,
     pub(super) delete: Mutex<()>,
+    /// Respawns that are starting a child in the sub's tree right now (`TreeUse`): the idle
+    /// tree sweep leaves such a tree alone, because the child is not in `state.sessions` yet.
+    pub(super) in_use: std::sync::atomic::AtomicU64,
 }
 
 pub(super) static BUILD_GUARDS: Mutex<Option<HashMap<String, Arc<BuildGuard>>>> = Mutex::new(None);

@@ -8,15 +8,15 @@
 
     const TS: &str = "2026-11-05T00:00:00Z";
 
-    fn state() -> Arc<DaemonState> {
+    pub(super) fn state() -> Arc<DaemonState> {
         DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()))
     }
 
-    fn g(dir: &Path, args: &[&str]) {
+    pub(super) fn g(dir: &Path, args: &[&str]) {
         test_repo::git(dir, args);
     }
 
-    fn commit_file(dir: &Path, name: &str, body: &str) {
+    pub(super) fn commit_file(dir: &Path, name: &str, body: &str) {
         std::fs::write(dir.join(name), body).unwrap();
         g(dir, &["add", name]);
         g(dir, &["commit", "-q", "-m", &format!("edit {name}")]);
@@ -28,7 +28,7 @@
 
     /// A worktree sub of a main chat at `root`, with its row, its stored brief and
     /// a real worktree. Returns the sub's id and its tree.
-    fn new_sub(st: &Arc<DaemonState>, tag: &str, root: &Path) -> (String, WorktreeInfo) {
+    pub(super) fn new_sub(st: &Arc<DaemonState>, tag: &str, root: &Path) -> (String, WorktreeInfo) {
         let sid = uuid::Uuid::new_v4().to_string();
         let Ok(Prepare::Ready(p)) = prepare(root, &sid) else { panic!("a scratch repo can have a worktree") };
         let (parent, id) = (format!("{tag}-main"), sid);
@@ -45,7 +45,7 @@
     }
 
     /// Text with line endings normalised: git on Windows checks files out as CRLF.
-    fn read(path: &Path) -> String {
+    pub(super) fn read(path: &Path) -> String {
         std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n")
     }
 
@@ -1963,7 +1963,7 @@
     // ---- a sub's private build folder ---------------------------------------------------------------
 
     /// Some build output in the sub's own build folder, as cargo leaves it.
-    fn fill_build_folder(info: &WorktreeInfo) -> PathBuf {
+    pub(super) fn fill_build_folder(info: &WorktreeInfo) -> PathBuf {
         let target = holder_of(info).expect("a new tree has a folder around it").join("target");
         let deps = target.join("debug").join("deps");
         std::fs::create_dir_all(&deps).unwrap();
