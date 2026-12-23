@@ -29,6 +29,8 @@ import {
 
 /** Badges drawn in the warning row before the rest fold into "+N". */
 const BADGE_ROW_MAX = 4;
+/** State icons drawn on a project line before "+N" says the rest. */
+const CHAT_ICONS_MAX = 5;
 
 interface Model {
   current: PickableMode | null;
@@ -37,6 +39,8 @@ interface Model {
   detailsOpen: boolean;
   /** The tab Details shows: the chats that pause, or the ones that keep going. */
   tab: "pause" | "keeps";
+  /** Project ids whose chat names are showing. */
+  open: Set<string>;
   busy: boolean;
   error: string;
   /** A preview is in flight: Apply waits so Joe never switches before he can read what it pauses. */
@@ -80,6 +84,7 @@ export async function openModePopup(): Promise<void> {
     preview: null,
     detailsOpen: false,
     tab: "pause",
+    open: new Set(),
     busy: false,
     error: readFailed ? "Could not read the current mode" : "",
     loading: false,
@@ -122,6 +127,7 @@ export async function openModePopup(): Promise<void> {
     m.picked = id;
     m.detailsOpen = false;
     m.tab = "pause";
+    m.open.clear();
     m.error = "";
     const mine = ++asked;
     m.preview = null;
@@ -251,8 +257,8 @@ function badge(p: PreviewProject): TemplateResult {
 }
 
 /**
- * Details: two tabs, each with the number of chats in it, then one block per project with every chat and what
- * it is doing, so Joe sees what a pick interrupts before he applies it.
+ * Details: two tabs, each with the number of chats in it, then one line per project with a strip of chat state
+ * icons, so Joe sees what a pick interrupts before he applies it without a list as long as his chats.
  */
 function details(p: ModePreview, m: Model, a: Actions): TemplateResult {
   const tabs = [
@@ -270,28 +276,42 @@ function details(p: ModePreview, m: Model, a: Actions): TemplateResult {
       </div>
       <div class="mode-tab-body" role="tabpanel">
         ${shown.length
-          ? shown.map((r) => project(r))
+          ? shown.map((r) => project(r, m, a))
           : html`<p class="mode-tab-empty">${m.tab === "keeps" ? "Every chat pauses." : "No chat pauses."}</p>`}
       </div>
     </div>
   `;
 }
 
-function project(r: PreviewProject): TemplateResult {
-  const summary = stateSummary(r.chats);
-  const note = [summary, r.note].filter(Boolean).join(" - ");
+/**
+ * One line per project, the same shape as the dashboard's: badge, a strip of state icons that stops at a few
+ * and says "+N" for the rest (a project can hold dozens of chats), the count, and a caret that opens the names.
+ */
+function project(r: PreviewProject, m: Model, a: Actions): TemplateResult {
+  const open = m.open.has(r.project_id);
+  const sorted = chatsByState(r.chats);
+  const shown = sorted.slice(0, CHAT_ICONS_MAX);
+  const more = sorted.length - shown.length;
   return html`
     <div class="mode-proj">
-      <div class="mode-proj-head">
-        ${badge(r)}<span class="mode-proj-name">${r.name}</span>
-        <span class="mode-proj-count">${chatCount(r.chats.length)}${note ? html`, ${note}` : nothing}</span>
-      </div>
-      <ul class="mode-chats">
-        ${chatsByState(r.chats).map((c) => {
-          const st = stateOf(c);
-          return html`<li class="mode-chat is-${st}"><i class="ph ${CHAT_STATES[st].icon}" aria-hidden="true"></i><span class="mode-chat-name">${c.name}</span><span class="mode-chat-state">${CHAT_STATES[st].word}</span></li>`;
-        })}
-      </ul>
+      <button type="button" class="mode-proj-row" aria-expanded=${open ? "true" : "false"} title=${stateSummary(r.chats)}
+        @click=${() => { if (open) m.open.delete(r.project_id); else m.open.add(r.project_id); a.draw(); }}>
+        ${badge(r)}
+        <span class="mode-proj-strip" aria-hidden="true">
+          ${shown.map((c) => { const st = stateOf(c); return html`<i class="ph ${CHAT_STATES[st].icon} is-${st}"></i>`; })}
+          ${more > 0 ? html`<span class="mode-proj-more">+${more}</span>` : nothing}
+        </span>
+        <span class="mode-proj-count">${chatCount(r.chats.length)}${r.note ? html`, ${r.note}` : nothing}</span>
+        <i class="ph ph-caret-${open ? "up" : "down"} mode-proj-caret" aria-hidden="true"></i>
+      </button>
+      ${open
+        ? html`<ul class="mode-chats">
+            ${sorted.map((c) => {
+              const st = stateOf(c);
+              return html`<li class="mode-chat is-${st}"><i class="ph ${CHAT_STATES[st].icon}" aria-hidden="true"></i><span class="mode-chat-name">${c.name}</span><span class="mode-chat-state">${CHAT_STATES[st].word}</span></li>`;
+            })}
+          </ul>`
+        : nothing}
     </div>
   `;
 }

@@ -12,7 +12,22 @@ const SLEEP = {
   mode: "sleep",
   headline: "Chats will pause when they ask",
   pause: [
-    { project_id: "p-sir", name: "Sir", chats: [chat("a", "Fix the login", "running"), chat("b", "Mode popup", "idle"), chat("c", "Release gate", "waiting")], note: "" },
+    // Eight chats: more than the strip draws, so it ends in "+3".
+    {
+      project_id: "p-sir",
+      name: "Sir",
+      chats: [
+        chat("a", "Fix the login", "running"),
+        chat("b", "Mode popup", "idle"),
+        chat("c", "Release gate", "waiting"),
+        chat("i1", "Day 2 build", "running"),
+        chat("i2", "Staging fix", "running"),
+        chat("i3", "Docs sweep", "idle"),
+        chat("i4", "Old branch", "idle"),
+        chat("i5", "Release notes", "waiting"),
+      ],
+      note: "",
+    },
     { project_id: "p-zng", name: "Zng app", chats: [chat("d", "Billing", "idle"), chat("e", "Chat", "waiting")], note: "" },
     { project_id: "p-rodge", name: "Rodge", chats: [chat("f", "Triage", "running")], note: "" },
   ],
@@ -77,21 +92,30 @@ test.describe("view-harness / the mode popup", () => {
     await page.locator(".mode-details-toggle").click();
     // Details open inside the amber box and the badges give way to two tabs, each with its chat count.
     await expect(page.locator(".mode-warn.is-open .mode-line .mode-badge")).toHaveCount(0);
-    await expect(page.locator(".mode-tab")).toHaveText(["Will pause6", "Keeps going2"]);
+    await expect(page.locator(".mode-tab")).toHaveText(["Will pause11", "Keeps going2"]);
     await expect(page.locator(".mode-tab.is-on")).toContainText("Will pause");
-    // One block per project, its chats listed with what each is doing, the working ones first.
+    // One line per project: badge, a strip of state icons that stops at five and says "+3", and the count.
     await expect(page.locator(".mode-proj .mode-badge")).toHaveText(["S", "Z", "R"]);
-    await expect(page.locator(".mode-proj").first().locator(".mode-proj-count")).toHaveText("3 chats, 1 running, 1 waiting");
-    await expect(page.locator(".mode-proj").first().locator(".mode-chat-name")).toHaveText(["Fix the login", "Release gate", "Mode popup"]);
-    await expect(page.locator(".mode-proj").first().locator(".mode-chat-state")).toHaveText(["Running", "Waiting", "Idle"]);
-    await expect(page.locator(".mode-proj").first().locator(".mode-chat.is-running > i")).toHaveClass(/ph-code/);
-    await expect(page.locator(".mode-proj").first().locator(".mode-chat.is-waiting > i")).toHaveClass(/ph-hourglass/);
+    const sir = page.locator(".mode-proj").first();
+    await expect(sir.locator(".mode-proj-count")).toHaveText("8 chats");
+    await expect(sir.locator(".mode-proj-strip > i")).toHaveCount(5);
+    await expect(sir.locator(".mode-proj-more")).toHaveText("+3");
+    await expect(sir.locator(".mode-proj-strip > i.is-running")).toHaveCount(3);
+    await expect(sir.locator(".mode-proj-strip > i.is-running").first()).toHaveClass(/ph-code/);
+    await expect(sir.locator(".mode-proj-strip > i.is-waiting").first()).toHaveClass(/ph-hourglass/);
+    await expect(page.locator(".mode-proj").nth(2).locator(".mode-proj-more")).toHaveCount(0);
+    await expect(page.locator(".mode-chat")).toHaveCount(0);
     await capture(page, "mode-popup-sleep-details");
+    // A caret opens the chat names, the working ones first.
+    await sir.locator(".mode-proj-row").click();
+    await expect(sir.locator(".mode-chat-name")).toHaveText(["Fix the login", "Day 2 build", "Staging fix", "Release gate", "Release notes", "Mode popup", "Docs sweep", "Old branch"]);
+    await expect(sir.locator(".mode-chat-state").first()).toHaveText("Running");
+    await capture(page, "mode-popup-sleep-details-open");
     // The other tab holds the project that keeps going and why.
     await page.locator('.mode-tab[data-tab="keeps"]').click();
     await expect(page.locator(".mode-tab.is-on")).toContainText("Keeps going");
     await expect(page.locator(".mode-proj .mode-badge")).toHaveText(["B"]);
-    await expect(page.locator(".mode-proj-count")).toHaveText("2 chats, 1 running - own final stamps only");
+    await expect(page.locator(".mode-proj-count")).toHaveText("2 chats, own final stamps only");
     await capture(page, "mode-popup-sleep-keeps");
   });
 
@@ -202,8 +226,12 @@ test.describe("view-harness / the mode popup in a 390 px window with touch", () 
     await page.locator(".mode-details-toggle").tap();
     const right = await page.locator(".mode-tab").nth(1).boundingBox();
     expect(right!.x + right!.width).toBeLessThanOrEqual(pop.x + pop.width);
-    for (const box of await page.locator(".mode-chat-state").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()))) expect(box.right).toBeLessThanOrEqual(pop.x + pop.width);
     await capture(page, "mode-popup-narrow-sleep-details");
+    await page.locator(".mode-proj-row").first().tap();
+    for (const sel of [".mode-chat-state", ".mode-proj-more", ".mode-proj-caret", ".mode-proj-count"]) {
+      for (const box of await page.locator(sel).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()))) expect(box.right).toBeLessThanOrEqual(pop.x + pop.width);
+    }
+    await capture(page, "mode-popup-narrow-sleep-details-open");
     // The tooltip stays inside the window on the first and the last card.
     for (const id of ["normal", "sleep"]) {
       await page.locator(`.mode-info[data-mode="${id}"]`).tap();

@@ -316,29 +316,80 @@
   color: var(--color-text-muted, #8a8aa0);
 }
 
-.mode-proj + .mode-proj {
-  margin-top: 10px;
-}
-
-.mode-proj-head {
+.mode-proj-row {
+  width: 100%;
+  min-height: 32px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 26px;
+  gap: 10px;
+  padding: 3px 6px;
+  box-sizing: border-box;
+  font: inherit;
   font-size: 12.5px;
+  color: var(--color-text, #e8e8ee);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
 }
 
-.mode-proj-name {
+.mode-proj-row:hover {
+  background: color-mix(in srgb, var(--color-text, #e8e8ee) 6%, transparent);
+}
+
+.mode-proj-row:focus-visible {
+  outline: 2px solid var(--color-primary, #8b6df0);
+  outline-offset: -2px;
+}
+
+/* The icon strip has a fixed width, so the counts of every project line up in one column. */
+.mode-proj-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 112px;
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+.mode-proj-strip > i.is-running,
+.mode-chat.is-running > i {
+  color: var(--color-warning, #e5a040);
+}
+
+.mode-proj-strip > i.is-waiting,
+.mode-chat.is-waiting > i {
+  color: var(--color-text-muted, #8a8aa0);
+}
+
+.mode-proj-strip > i.is-idle,
+.mode-chat.is-idle > i {
+  color: var(--color-success, #4cc38a);
+}
+
+.mode-proj-more {
+  font-size: 11.5px;
   font-weight: 600;
+  color: var(--color-text-muted, #8a8aa0);
 }
 
 .mode-proj-count {
+  flex: 1 1 auto;
   min-width: 0;
   color: var(--color-text-muted, #8a8aa0);
 }
 
+.mode-proj-caret {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--color-text-muted, #8a8aa0);
+}
+
 .mode-chats {
-  margin: 2px 0 0 30px;
+  max-height: 144px;
+  overflow-y: auto;
+  margin: 2px 0 6px 38px;
   padding: 0;
   list-style: none;
 }
@@ -354,18 +405,6 @@
 .mode-chat > i {
   flex-shrink: 0;
   font-size: 14px;
-}
-
-.mode-chat.is-running > i {
-  color: var(--color-warning, #e5a040);
-}
-
-.mode-chat.is-waiting > i {
-  color: var(--color-text-muted, #8a8aa0);
-}
-
-.mode-chat.is-idle > i {
-  color: var(--color-success, #4cc38a);
 }
 
 .mode-chat-name {
@@ -431,6 +470,10 @@
 
   .mode-details {
     padding: 0 8px 10px;
+  }
+
+  .mode-proj-row {
+    gap: 8px;
   }
 
   .mode-chats {
