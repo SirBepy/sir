@@ -4,6 +4,7 @@
 // flight, and paused while the page is hidden.
 
 import { afterChatOpen } from "../../../shared/chat/history-prefetch";
+import { dropPromptSounds } from "./option-sound";
 import { dropPromptImages, loadedLocalImage, localImagePaths, preloadLocalImage, seedLocalImage } from "./option-preview-images";
 import { previewFragments, replyAsQuestion } from "./option-previews";
 import { extractQuestions } from "./question-state";
@@ -27,6 +28,7 @@ export function preloadQuestion(payload: QuestionRequestedPayload): void {
 export function forgetQuestion(promptId: string): void {
   waiting.delete(promptId);
   dropPromptImages(promptId);
+  dropPromptSounds(promptId);
   void dropKeptQuestion(promptId);
 }
 

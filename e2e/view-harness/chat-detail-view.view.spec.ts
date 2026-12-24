@@ -87,3 +87,4 @@ test("Normal shows the cards only", async ({ page }) => {
   await expect(chat(page).getByText("CSV can join the same list")).toBeHidden();
   await capture(page.locator("#session-pane"), "chat-detail-normal");
 });
+// Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.

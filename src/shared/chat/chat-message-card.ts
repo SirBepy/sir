@@ -9,6 +9,7 @@
 
 import { escapeHtml } from "../escape-html";
 import { chatMenuAttr } from "./chat-menu-target";
+import { copyBlockHtml } from "./copy-block";
 import { bodyOf, headlineOf, openCounts, type MessageCard, type MessageKind } from "./chat-message-kinds";
 import type { RenderedMessage } from "./chat-classifiers";
 import { renderVisuals } from "./message-visuals-render";
@@ -152,10 +153,6 @@ function pointsDetailsHtml(points: readonly string[], text: RenderText, kind: st
   if (kind === "rating") return liftsHtml(points, text);
   const n = points.length;
   return `<details class="mc-points"><summary class="mc-toggle"><span>${n} more point${n === 1 ? "" : "s"}</span>${caret}</summary><ul class="mc-points-list">${points.map((p) => `<li>${text(p)}</li>`).join("")}</ul></details>`;
-}
-
-function copyBlockHtml(copy: string): string {
-  return `<div class="copyable-block code-card"><pre>${escapeHtml(copy)}</pre><button class="copy-btn" aria-label="Copy"><i class="ph ph-copy"></i></button></div>`;
 }
 
 /** The sub's name above its card: a quiet line with the subchat icon. */

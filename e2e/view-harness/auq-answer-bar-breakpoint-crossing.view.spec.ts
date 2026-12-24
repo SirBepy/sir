@@ -75,3 +75,4 @@ test("the answer bar follows a live 768px crossing and keeps the typed text", as
 // Reviewed 2026-10-23: question card now passes its session id to the option-preview image reader; the contract asserted here is unchanged.
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
+// Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.

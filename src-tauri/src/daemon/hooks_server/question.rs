@@ -260,6 +260,11 @@ pub(super) async fn on_question_request(
             return (StatusCode::OK, Json(json!({ "acknowledged": false, "note": note })));
         }
         tiny_question::stamp(&mut payload);
+    } else if let Some(sid) = body.session_id.as_deref() {
+        // The card is what Joe sees last and it can hide the do_this message of this turn, so the
+        // message's paste-ready text rides the card when the asker did not put it there itself.
+        let gen = ctx.state.registry.current_turn_gen(sid);
+        super::do_this_copy::attach(sid, gen, &mut payload["questions"]);
     }
     // Checked again here, not only by the MCP front: this route takes any body, and a topic is stored on the card.
     let topic = match body.topic.as_deref().map(super::ask_dedupe::normalize_topic).transpose() {
@@ -611,6 +616,37 @@ mod tests {
         let prompts = state.list_prompts().await;
         assert_eq!(prompts.len(), 1);
         assert_eq!(prompts[0]["payload"]["has_older_pending"], serde_json::Value::Null);
+    }
+
+    /// pc-2027: a card posted after a `do_this` of the same turn carries that message's `copy` on its
+    /// first question, so Joe never sees "the command from the message above" with no command.
+    #[tokio::test]
+    async fn a_card_posted_after_a_do_this_of_the_same_turn_carries_its_copy() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let ctx = Arc::new(HookCtx { state: state.clone() });
+        register(&state, "dc-s");
+        let gen = state.registry.current_turn_gen("dc-s");
+        super::super::do_this_copy::remember("dc-s", gen, "git rebase --abort");
+        let watcher = state.clone();
+        let confirm = tokio::spawn(async move {
+            while watcher.list_prompts().await.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            watcher.confirm_question_rendered("q-dc").await;
+        });
+        let body = QuestRequestBody {
+            id: "q-dc".into(),
+            questions: json!([{ "question": "Did the rebase abort work?" }]),
+            session_id: Some("dc-s".into()),
+            ..Default::default()
+        };
+        let resp = on_question_request(AxState(ctx), ValidatedJson(body)).await.into_response();
+        confirm.await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["acknowledged"], true);
+        let prompts = state.list_prompts().await;
+        assert_eq!(prompts[0]["payload"]["questions"][0]["copy"], "git rebase --abort");
     }
 
     fn register(state: &Arc<DaemonState>, id: &str) {

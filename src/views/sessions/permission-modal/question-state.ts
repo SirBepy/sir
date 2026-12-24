@@ -242,6 +242,7 @@ export function extractQuestions(input: unknown): Question[] | null {
       multiSelect: q.multiSelect === true,
       ordered: q.ordered === true ? true : undefined,
       preview: isPreviewHtml(q.preview) ? q.preview : liftedPicture(q.question),
+      copy: typeof q.copy === "string" && q.copy.trim() ? q.copy : undefined,
       options: Array.isArray(q.options)
         ? (q.options as unknown[]).flatMap((o) => {
             if (!o || typeof o !== "object") return [];
@@ -254,6 +255,7 @@ export function extractQuestions(input: unknown): Question[] | null {
                 ? (oo.badges as unknown[]).filter((b): b is OptionBadge => BADGES.has(b as string))
                 : undefined,
               preview: isPreviewHtml(oo.preview) ? oo.preview : undefined,
+              sound: typeof oo.sound === "string" && oo.sound.trim() ? oo.sound : undefined,
             }];
           })
         : undefined,

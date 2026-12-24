@@ -95,6 +95,18 @@ fn collect_previews(v: &Value, out: &mut Vec<String>) {
     }
 }
 
+/// The `sound` paths of every option under `questions`: a card's play chips read exactly
+/// these files, so a paired machine mirroring the chat can play what the host's card names.
+fn collect_sounds(questions: &Value, out: &mut Vec<String>) {
+    for q in questions.as_array().into_iter().flatten() {
+        for opt in q["options"].as_array().into_iter().flatten() {
+            if let Some(s) = opt["sound"].as_str() {
+                out.push(s.to_string());
+            }
+        }
+    }
+}
+
 /// The pictures named by the open question cards of `session_id` (its own, or
 /// a sub's card drawn in its window) and by the pages `session_id` pushed.
 pub(super) async fn named_by_session(state: &DaemonState, session_id: &str) -> Vec<PathBuf> {
@@ -104,6 +116,7 @@ pub(super) async fn named_by_session(state: &DaemonState, session_id: &str) -> V
         return Vec::new();
     }
     let mut fragments: Vec<String> = Vec::new();
+    let mut sounds: Vec<String> = Vec::new();
     {
         let prompts = state.pending_prompts.lock().await;
         for v in prompts.values().filter(|v| v["event"].as_str() == Some("question-requested") && !crate::daemon::state::is_quiet(v)) {
@@ -115,6 +128,7 @@ pub(super) async fn named_by_session(state: &DaemonState, session_id: &str) -> V
             for field in ["questions", "reply"] {
                 collect_previews(&p[field], &mut fragments);
             }
+            collect_sounds(&p["questions"], &mut sounds);
         }
     }
     let sid = session_id.to_string();
@@ -122,6 +136,12 @@ pub(super) async fn named_by_session(state: &DaemonState, session_id: &str) -> V
     fragments.extend(pages);
 
     let mut out: Vec<PathBuf> = Vec::new();
+    for s in sounds {
+        let p = PathBuf::from(s);
+        if !out.contains(&p) && out.len() < MAX_NAMED {
+            out.push(p);
+        }
+    }
     for fragment in &fragments {
         for p in image_paths_in(fragment) {
             let p = PathBuf::from(p);
@@ -182,6 +202,16 @@ mod tests {
         collect_previews(&card["questions"], &mut out);
         out.sort();
         assert_eq!(out, ["<img src=\"C:/o.png\">", "<img src=\"C:/q.png\">"]);
+    }
+
+    #[test]
+    fn only_an_options_sound_is_read_as_a_sound_from_a_card() {
+        let card = serde_json::json!([{
+            "question": "C:/text.wav", "sound": "C:/q.wav",
+            "options": [{"label": "C:/label.wav", "sound": "C:/a.wav"}, {"label": "B"}, {"label": "C", "sound": "D:/c.ogg"}]}]);
+        let mut out = Vec::new();
+        collect_sounds(&card, &mut out);
+        assert_eq!(out, ["C:/a.wav", "D:/c.ogg"]);
     }
 
     #[test]

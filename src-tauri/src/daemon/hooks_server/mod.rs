@@ -37,6 +37,7 @@ mod turn_hooks_tests;
 mod create_project;
 mod dashboard_card;
 mod decision;
+mod do_this_copy;
 mod drafts;
 mod jarvis;
 mod lifecycle;

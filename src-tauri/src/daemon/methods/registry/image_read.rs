@@ -27,9 +27,14 @@ use std::sync::Arc;
 /// the cap keeps one call from base64-ing a multi-hundred-MB file over the wire.
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 
+/// The short sounds a question card's option can play (`sound`), served by the same guarded read
+/// as a picture: the card's play chip asks for them through `read_image_file`.
+const SOUND_EXTS: [&str; 3] = ["wav", "mp3", "ogg"];
+
+/// A picture or a card sound: the only two kinds this read serves.
 fn raster_ext(path: &Path) -> Option<String> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    is_raster_ext(&ext).then_some(ext)
+    (is_raster_ext(&ext) || SOUND_EXTS.contains(&ext.as_str())).then_some(ext)
 }
 
 const OUTSIDE: &str = "path is outside every project root and chat attachments dir";
@@ -239,6 +244,24 @@ mod tests {
     }
 
     #[test]
+    fn serves_a_card_sound_under_a_root_with_an_audio_mime_and_refuses_one_outside() {
+        let dir = tempdir().unwrap();
+        for (name, mime) in [("a.wav", "audio/wav"), ("b.MP3", "audio/mpeg"), ("c.ogg", "audio/ogg")] {
+            let f = dir.path().join(name);
+            std::fs::write(&f, b"RIFF").unwrap();
+            let data = read_raster_under(&[dir.path().to_path_buf()], f.to_str().unwrap()).unwrap();
+            assert_eq!(data.mime, mime, "{name}");
+        }
+        let other = tempdir().unwrap();
+        let err = read_raster_under(&[other.path().to_path_buf()], dir.path().join("a.wav").to_str().unwrap()).err().expect("must be refused");
+        assert!(err.contains("outside"), "{err}");
+        // Other audio containers are not served: only what the card validator lets through.
+        let flac = dir.path().join("d.flac");
+        std::fs::write(&flac, b"x").unwrap();
+        assert!(read_raster_under(&[dir.path().to_path_buf()], flac.to_str().unwrap()).is_err());
+    }
+
+    #[test]
     fn refuses_a_file_over_the_size_cap() {
         let dir = tempdir().unwrap();
         let big = dir.path().join("big.png");
@@ -394,6 +417,30 @@ mod tests {
         // The set dies with the card.
         st.remove_prompt("q1").await;
         assert!(read(&named, "s1").await.error.is_some(), "an answered card no longer names its picture");
+    }
+
+    /// A card's option sound outside every root plays on the paired machine too, but only that
+    /// exact file, only while its card is open.
+    #[tokio::test]
+    async fn a_peer_reads_a_sound_its_hosts_card_names_outside_every_root() {
+        let scratch = tempdir().unwrap();
+        let named = scratch.path().join("chime.wav");
+        let beside = scratch.path().join("other.wav");
+        std::fs::write(&named, b"RIFF").unwrap();
+        std::fs::write(&beside, b"RIFF").unwrap();
+        let st = state();
+        let proj = tempdir().unwrap();
+        st.registry.upsert_interactive("s1", proj.path(), "proj", "2026-10-23T00:00:00Z");
+        let card = json!({"id": "q1", "session_id": "s1", "seq": 1,
+            "questions": [{"question": "Which?", "options": [{"label": "A", "sound": named.to_str().unwrap()}]}]});
+        st.add_prompt("q1", "question-requested", card, true).await;
+        let peer = Transport::PeerMachine("mach-b".into());
+        let read = |path: &Path| call_as(st.clone(), peer.clone(), json!({"path": path.to_str().unwrap(), "session_id": "s1"}));
+
+        assert_eq!(read(&named).await.result.expect("the card's own sound is served")["mime"], "audio/wav");
+        assert!(read(&beside).await.error.is_some(), "a sound the card does not name stays refused");
+        st.remove_prompt("q1").await;
+        assert!(read(&named).await.error.is_some(), "an answered card no longer names its sound");
     }
 
     /// A preview page's pictures follow the same rule, and a replaced page stops naming the old one.

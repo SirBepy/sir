@@ -199,6 +199,10 @@ export async function mountViewPhone(page: Page, opts: MountOptions = {}): Promi
 
   const hash = opts.view ? `#${opts.view}` : "";
   await page.goto(`${HARNESS_ORIGIN}/${entry}.html${hash}`);
+  // The phone boot reloads the page once and then lands on `#sessions`; a card or view mounted before
+  // that is wiped, and how long the boot takes depends on how many modules the page pulls in (a spec
+  // that mounts a card straight away passed or failed on a module being added or removed).
+  if (!opts.view && entry === "index") await page.waitForURL(/#sessions/, { timeout: 15_000 }).catch(() => {});
 }
 
 /** Delays the named invoke commands by `delayMs`, then reloads, so a spec can

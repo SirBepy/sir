@@ -186,6 +186,10 @@ pub(crate) fn mime_for_ext(ext: &str) -> Option<&'static str> {
         "md" => "text/markdown",
         "csv" => "text/csv",
         "json" => "application/json",
+        // A question card's option sound (`sound`) is read through the same image read.
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "ogg" => "audio/ogg",
         _ => return None,
     })
 }
@@ -449,6 +453,9 @@ mod tests {
         assert_eq!(mime_for_ext("md"), Some("text/markdown"));
         assert_eq!(mime_for_ext("csv"), Some("text/csv"));
         assert_eq!(mime_for_ext("json"), Some("application/json"));
+        assert_eq!(mime_for_ext("wav"), Some("audio/wav"));
+        assert_eq!(mime_for_ext("mp3"), Some("audio/mpeg"));
+        assert_eq!(mime_for_ext("ogg"), Some("audio/ogg"));
     }
 
     #[test]

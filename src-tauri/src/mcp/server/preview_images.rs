@@ -58,7 +58,7 @@ fn local_path(tail: &str) -> PathBuf {
     }
 }
 
-fn is_plain_local(p: &Path) -> bool {
+pub(super) fn is_plain_local(p: &Path) -> bool {
     if !p.is_absolute() {
         return false;
     }

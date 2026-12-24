@@ -84,3 +84,4 @@ test("a detail link in a sub window's message opens its popup", async ({ page })
 });
 
 // pc-1909: overtaken-reply usage routing checked, contract holds.
+// Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.

@@ -57,6 +57,9 @@ export interface QuestionOption {
    *  sandboxed frame with the app's stylesheets (option-preview-doc.ts).
    *  A `ux` question needs one on at least one option or on the question. */
   preview?: string;
+  /** An absolute local path (or file:/// URL) of a wav, mp3 or ogg the option IS: the row gets one
+   *  play/pause chip so Joe can hear it before picking (`option-sound.ts`). */
+  sound?: string;
 }
 
 export const DOMAIN_META = {
@@ -95,6 +98,9 @@ export interface Question {
    *  above it. Without one the question shows no page: the card has no
    *  page of its own and nothing guesses one. */
   preview_slug?: string;
+  /** Paste-ready text (a command, a snippet) Joe must copy to answer: drawn under the
+   *  question as a code block with a copy button, so it is never "the command above". */
+  copy?: string;
 }
 
 /** One registry token's line on the import card. Names and a status, never a value. */

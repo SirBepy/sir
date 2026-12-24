@@ -17,6 +17,8 @@ import { chatMenuAttr } from "../../../shared/chat/chat-menu-target";
 import type { AuqAttachmentsController } from "./attachments";
 import type { AskerChip, AskerFace, AuqAttachment, CardReply, Question, QuestionDomain, QuestionUIOpts, Selection } from "./types";
 import { chatKindGlyphHtml } from "../chat-kind-glyph";
+import { copyBlockHtml } from "../../../shared/chat/copy-block";
+import { soundChipHtml } from "./option-sound";
 import { headlineOf } from "../../../shared/chat/chat-message-kinds";
 
 /** Fields the renderer mutates that question-ui.ts also reads/writes
@@ -102,6 +104,7 @@ export function optsRowsHtml(
           ${editing ? `<textarea class="prompt-opt__note-input" rows="2" placeholder="Note on this option..." data-note-for="${escapeHtml(opt.label)}">${escapeHtml(note)}</textarea>` : ""}
           ${!editing && note.trim() ? `<span class="prompt-opt__note">${escapeHtml(note.trim())}</span>` : ""}
         </span>
+        ${opt.sound ? soundChipHtml(opt.sound, owner) : ""}
         ${notable ? `<button type="button" class="icon-btn-sq prompt-icon-btn prompt-opt__pencil${editing || note.trim() ? " is-on" : ""}" data-note-toggle="${escapeHtml(opt.label)}" title="${note.trim() ? "Edit note" : "Add a note"}"><i class="${note.trim() || editing ? "ph-fill" : "ph"} ph-pencil-simple"></i></button>` : ""}
       </label>
     `;
@@ -183,6 +186,7 @@ export function panelHtml(
       ${visualsHtml(questionPictureHtml(q, qi, owner), linkedPageHtml(questionSlug(q.preview_slug)))}
       ${qi === 0 && opts.finalStamp && finalStampFactsSwitch.shown ?`<div class="prompt-stamp-facts">${factsHtml(opts.finalStamp.facts)}</div>` : ""}
       ${questionZonesHtml(q)}
+      ${q.copy?.trim() ? `<div class="prompt-copy">${copyBlockHtml(q.copy)}</div>` : ""}
       ${pickSect}
     </section>
   `;

@@ -123,7 +123,7 @@ pub fn normalize_kind(args: &Value, questions: &Value) -> Result<Option<Value>, 
         if q.get("question").and_then(Value::as_str).map_or(true, |t| t.trim().is_empty()) {
             problems.push("`question` needs the words to ask".to_string());
         }
-        for field in ["options", "preview", "preview_slug", "ordered", "multiSelect"] {
+        for field in ["options", "preview", "preview_slug", "ordered", "multiSelect", "copy"] {
             let present = match q.get(field) {
                 None | Some(Value::Null) | Some(Value::Bool(false)) => false,
                 Some(Value::Array(a)) => !a.is_empty(),
@@ -311,6 +311,26 @@ fn html_text_problems(q: &Value, n: usize) -> Vec<String> {
     out
 }
 
+/// The cap on a question's `copy`, the same as `send_message`'s (`messages/validate.rs`).
+const MAX_COPY_CHARS: usize = 4000;
+
+/// A question's `copy`: paste-ready text drawn as a code block with a copy button. Optional;
+/// when present it must be a non-blank string within the cap, because a card that silently drops
+/// a command leaves Joe with nothing to run (the incident behind pc-2027).
+fn copy_problems(q: &Value, n: usize) -> Vec<String> {
+    match q.get("copy").filter(|c| !c.is_null()) {
+        None => Vec::new(),
+        Some(Value::String(s)) if s.trim().is_empty() => {
+            vec![format!("question {n}: copy is empty, leave it out instead")]
+        }
+        Some(Value::String(s)) if s.chars().count() > MAX_COPY_CHARS => {
+            vec![format!("question {n}: copy is {} chars, over {MAX_COPY_CHARS}", s.chars().count())]
+        }
+        Some(Value::String(_)) => Vec::new(),
+        Some(_) => vec![format!("question {n}: copy must be a string of paste-ready text")],
+    }
+}
+
 /// The `reply` text cap. Far past any answer a person reads on a card; it stops a
 /// pasted log from riding every pending-prompt snapshot.
 const MAX_REPLY_BYTES: usize = 64 * 1024;
@@ -375,6 +395,8 @@ pub fn normalize(questions: &Value) -> Result<Value, String> {
     let mut preview_issues: Vec<String> = Vec::new();
     let mut question_preview_issues: Vec<String> = Vec::new();
     let mut html_issues: Vec<String> = Vec::new();
+    let mut copy_issues: Vec<String> = Vec::new();
+    let mut sound_issues: Vec<String> = Vec::new();
     let mut out: Vec<Value> = Vec::with_capacity(items.len());
     for (qi, item) in items.iter().enumerate() {
         let mut q = item.clone();
@@ -417,6 +439,8 @@ pub fn normalize(questions: &Value) -> Result<Value, String> {
             }
         }
         problems.extend(ordered_problems(&q, n));
+        copy_issues.extend(copy_problems(&q, n));
+        sound_issues.extend(super::option_sounds::problems(&q, n));
         html_issues.extend(html_text_problems(&q, n));
         // After domain normalization, so "UX" is held to the ux rule too.
         question_preview_issues.extend(question_preview_problems(&q, n));
@@ -424,7 +448,13 @@ pub fn normalize(questions: &Value) -> Result<Value, String> {
         out.push(q);
     }
 
-    if problems.is_empty() && preview_issues.is_empty() && question_preview_issues.is_empty() && html_issues.is_empty() {
+    if problems.is_empty()
+        && preview_issues.is_empty()
+        && question_preview_issues.is_empty()
+        && html_issues.is_empty()
+        && copy_issues.is_empty()
+        && sound_issues.is_empty()
+    {
         return Ok(Value::Array(out));
     }
     let mut hints: Vec<&str> = Vec::new();
@@ -459,7 +489,15 @@ about wording leaves `domain` out - words are never a preview",
     }
     problems.extend(question_preview_issues);
     problems.extend(preview_issues);
+    if !copy_issues.is_empty() {
+        hints.push("a question's `copy` is the paste-ready text Joe must run (a command, a snippet): one non-empty string, at most 4000 characters; leave it out when there is nothing to paste");
+    }
+    if !sound_issues.is_empty() {
+        hints.push(super::option_sounds::FIX);
+    }
     problems.extend(html_issues);
+    problems.extend(copy_issues);
+    problems.extend(sound_issues);
     Err(format!(
         "{}. Nothing was shown to the user - {}. Fix the value(s) and call ask_user_question again.",
         problems.join("; "),
@@ -700,6 +738,49 @@ mod tests {
             err_of(o("arch", json!(" ".repeat(over)))).starts_with(&format!("question 1 option 1: {cap}. ")),
             "a whitespace paste over the cap is refused even where a blank preview is tolerated"
         );
+    }
+
+    /// pc-2027: the paste-ready command rides the question itself.
+    #[test]
+    fn a_question_copy_passes_through_and_a_bad_one_is_refused_with_the_fix_named() {
+        let ok = json!([{"question": "Did it work?", "copy": "git rebase --abort", "options": [{"label": "Yes"}]}]);
+        assert_eq!(normalize(&ok).unwrap(), ok);
+        assert!(normalize(&json!([{"question": "Q", "copy": "x".repeat(MAX_COPY_CHARS)}])).is_ok());
+        for (bad, want) in [
+            (json!("x".repeat(MAX_COPY_CHARS + 1)), "copy is 4001 chars, over 4000"),
+            (json!("  \n"), "copy is empty"),
+            (json!(7), "copy must be a string"),
+        ] {
+            let err = normalize(&json!([{"question": "Q", "copy": bad}])).unwrap_err();
+            assert!(err.contains(&format!("question 1: {want}")), "{err}");
+            assert!(err.contains("Nothing was shown to the user"), "{err}");
+            assert!(!err.contains("fixed enum tokens"), "{err}");
+        }
+    }
+
+    /// pc-2010: an option's sound passes through as written and a bad one never reaches the card.
+    #[test]
+    fn an_option_sound_passes_through_and_a_bad_one_is_refused_with_the_fix_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let wav = dir.path().join("chime.wav");
+        std::fs::write(&wav, b"RIFF").unwrap();
+        let ok = json!([{"question": "Which cue?", "options": [{"label": "Chime", "sound": wav.to_str().unwrap()}, {"label": "None"}]}]);
+        assert_eq!(normalize(&ok).unwrap(), ok);
+
+        let gone = dir.path().join("gone.wav");
+        let err = normalize(&json!([{"question": "Q", "options": [{"label": "A", "sound": gone.to_str().unwrap()}]}])).unwrap_err();
+        assert!(err.contains("question 1 option 1: sound "), "{err}");
+        assert!(err.contains("does not exist"), "{err}");
+        assert!(err.contains("Nothing was shown to the user"), "{err}");
+        assert!(err.contains("plain absolute path of a short wav, mp3 or ogg"), "{err}");
+        assert!(!err.contains("fixed enum tokens"), "{err}");
+    }
+
+    #[test]
+    fn a_yes_no_refuses_a_copy_block() {
+        let args = json!({"kind": "yes_no", "questions": [{"question": "Run it?", "copy": "ls"}]});
+        let err = yes_no(args).unwrap_err();
+        assert!(err.contains("`copy` is not allowed on a yes_no question"), "{err}");
     }
 
     #[test]

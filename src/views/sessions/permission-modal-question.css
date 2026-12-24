@@ -74,6 +74,100 @@
   margin: 4px 0 8px;
 }
 
+/* An option's sound (option-sound.ts): one play chip at the row's end with the length beside it
+ * and a 2px progress line along the row's bottom edge, drawn from the row's left padding. The
+ * chip keeps its size and place in every state (a failure dims it, never hides it). */
+.prompt-opt:has(.prompt-opt__sound) {
+  position: relative;
+  align-items: center;
+}
+.prompt-opt:has(.prompt-opt__sound) .prompt-opt__body {
+  flex: 1 1 auto;
+}
+.prompt-opt__sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.prompt-opt__time {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+.prompt-opt__play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.prompt-opt__play:hover,
+.prompt-opt__play:focus-visible {
+  border-color: var(--dom, var(--color-primary));
+  color: var(--dom, var(--color-primary));
+}
+.prompt-opt__play i {
+  font-size: 18px;
+  line-height: 1;
+}
+.prompt-opt__sound[data-state="playing"] .prompt-opt__play,
+.prompt-opt__sound[data-state="paused"] .prompt-opt__play {
+  border-color: var(--dom, var(--color-primary));
+  color: var(--dom, var(--color-primary));
+  background: color-mix(in srgb, var(--dom, var(--color-primary)) 14%, transparent);
+}
+.prompt-opt__sound[data-state="loading"] .prompt-opt__play i {
+  animation: prompt-sound-spin 0.9s linear infinite;
+}
+.prompt-opt__sound[data-state="failed"] .prompt-opt__play {
+  color: var(--color-warning);
+  border-color: color-mix(in srgb, var(--color-warning) 55%, var(--color-border));
+}
+.prompt-opt:has(.prompt-opt__sound[data-state="playing"]) {
+  background: color-mix(in srgb, var(--dom, var(--color-primary)) 8%, var(--color-surface-alt));
+}
+.prompt-opt__sound::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  bottom: 0;
+  height: 2px;
+  width: calc((100% - 20px) * var(--p, 0));
+  background: var(--dom, var(--color-primary));
+  border-radius: 1px;
+  pointer-events: none;
+}
+@keyframes prompt-sound-spin {
+  to { transform: rotate(360deg); }
+}
+@media (pointer: coarse) {
+  .prompt-opt__play { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prompt-opt__sound[data-state="loading"] .prompt-opt__play i { animation: none; }
+}
+
+/* A question's `copy` block: the command Joe must paste. Its copy button is always
+ * shown (the chat bubble's only appears on hover, which a phone has none of). */
+.prompt-copy {
+  margin: 0 0 8px;
+}
+.prompt-copy .copyable-block {
+  margin: 0;
+}
+.prompt-copy .copy-btn {
+  opacity: 1;
+}
+
 /* Context/ask split: when splitAsk() finds a clear final question, the
  * reasoning above it is dimmed and the actual ask gets a highlighted,
  * left-accented line so it doesn't get lost under a long explanation. */

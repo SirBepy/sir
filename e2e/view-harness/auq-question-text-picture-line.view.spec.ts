@@ -105,3 +105,4 @@ test.describe("view-harness / AUQ a lone <img> line in the question text becomes
     expect(card.width).toBeLessThanOrEqual(PHONE.width);
   });
 });
+// Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.

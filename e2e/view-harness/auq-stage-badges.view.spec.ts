@@ -164,3 +164,4 @@ test.describe("phone", () => {
     await card.screenshot({ path: `${shotDir}/auq-stage-badges-phone-old.png` });
   });
 });
+// Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.

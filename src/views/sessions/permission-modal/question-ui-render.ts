@@ -18,6 +18,7 @@ import type { QuestionRenderState } from "./question-ui-templates";
 import { focusActivePanel } from "./question-keyboard";
 import { createAnswerBarSync } from "./question-ui-answer-bar";
 import { createOptionNotes } from "./question-ui-option-notes";
+import { wireSoundChips } from "./option-sound";
 import { createQuestionCardLayout } from "./question-ui-layout";
 import { attachQuestionSwipe } from "./question-swipe";
 import { attachOptionPreviews, replyAsQuestion } from "./option-previews";
@@ -137,12 +138,15 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
   }
   // The reply's code blocks and tables carry the chat bubble's buttons. Loaded here, not at the
   // top: that module reaches the app's navigation, which needs a window just to be imported.
-  if (opts.reply) {
+  // A question's `copy` block carries the same copy button.
+  if (opts.reply || questions.some((q) => q.copy?.trim())) {
     void import("../../../shared/chat/chat-click-handlers").then(({ handleCopyClick, handleTableFullscreen }) => {
       host.addEventListener("click", handleCopyClick);
       host.addEventListener("click", handleTableFullscreen);
     });
   }
+  // One delegated listener serves every option's play chip, through every rebuild of the rows.
+  const unwireSounds = wireSoundChips(host);
   // The one answer box sits on the card, or in the fullscreen view while that
   // is up. Everything that looks for it asks here.
   const answerBar = (): HTMLElement | null =>
@@ -544,6 +548,6 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     isMinimized: () => minimized, onViewportCrossing, answerBar,
     previewOpen: () => fullscreen.isOpen(),
     previewContains: (node) => fullscreen.contains(node),
-    dispose: () => { disposed = true; clarify?.dispose(); numberList.close(); fullscreen.close(); disposeLayout(); },
+    dispose: () => { disposed = true; unwireSounds(); clarify?.dispose(); numberList.close(); fullscreen.close(); disposeLayout(); },
   };
 }

@@ -271,6 +271,12 @@ pub(super) async fn on_send_message(
     } else {
         ctx.state.registry.mark_message_sent(&body.session_id, gen);
     }
+    // A do_this's paste-ready text follows to the card this turn posts next (`do_this_copy`).
+    if kind == Some("do_this") {
+        if let Some(copy) = body.copy.as_deref() {
+            super::do_this_copy::remember(&body.session_id, gen, copy);
+        }
+    }
     let card_lost = draw_sub_card(&ctx, &body);
     log_unsure(&ctx, &body);
     log::debug!("session {} sent a message", body.session_id);

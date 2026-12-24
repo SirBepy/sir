@@ -65,3 +65,4 @@ test("phone: the current-implementation type and chip render", async ({ page }) 
   await page.screenshot({ path: ".for_bepy/screenshots/_specs/auq-current-chip-phone.png" });
 });
 // Reviewed 2026-12-22 (option badges show on the picture stage's name line and filmstrip thumbnails, and badge-chips.ts now builds the chips): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.
