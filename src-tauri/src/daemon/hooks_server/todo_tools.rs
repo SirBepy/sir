@@ -48,14 +48,20 @@ pub(super) async fn on_todo_tools(
         return rejected_sends::reply("/hooks/todo-tools", &body.session_id, "unknown caller");
     };
     let settings = ctx.state.settings.snapshot();
-    let repo = match resolve_repo(&settings.effective_projects(), &inst.cwd, body.repo.as_deref()) {
-        Ok(r) => r,
-        Err(e) => return rejected_sends::reply("/hooks/todo-tools", &body.session_id, e),
+    // A guide read touches no backlog, so a chat outside any repo can still read one.
+    let repo = if is_guide_read(&body.tool, &body.args) {
+        PathBuf::new()
+    } else {
+        match resolve_repo(&settings.effective_projects(), &inst.cwd, body.repo.as_deref()) {
+            Ok(r) => r,
+            Err(e) => return rejected_sends::reply("/hooks/todo-tools", &body.session_id, e),
+        }
     };
-    // The session map's pid is the live `claude`; the registry row's is 0 until a
-    // SessionStart hook lands. The daemon's own pid is the last resort, so a claim
-    // never carries a pid nothing could ever match.
-    let pid = ctx.state.sessions.get(&body.session_id).and_then(|s| s.pid).filter(|p| *p != 0).or(Some(inst.pid).filter(|p| *p != 0)).unwrap_or_else(std::process::id);
+    // The daemon's own pid is never a fallback: it outlives every chat, so a claim
+    // stamped with it would look held forever.
+    let Some(pid) = owner_pid(ctx.state.sessions.get(&body.session_id).and_then(|s| s.pid), inst.pid) else {
+        return rejected_sends::reply("/hooks/todo-tools", &body.session_id, "this chat's claude process is not known yet; retry in a moment");
+    };
     let owner = Owner::of_process(&body.session_id, pid);
     let (tool, args, session) = (body.tool, Value::Object(body.args), body.session_id);
     let out = tokio::task::spawn_blocking(move || {
@@ -70,6 +76,17 @@ pub(super) async fn on_todo_tools(
         Ok(v) => (StatusCode::OK, Json(v)),
         Err(e) => rejected_sends::reply("/hooks/todo-tools", &session, format!("todo tool failed: {e}")),
     }
+}
+
+/// The live `claude` pid of the caller: the session map's, else the registry row's
+/// (0 until a SessionStart hook lands). `None` when neither is known.
+fn owner_pid(session_pid: Option<u32>, registry_pid: u32) -> Option<u32> {
+    session_pid.filter(|p| *p != 0).or(Some(registry_pid).filter(|p| *p != 0))
+}
+
+/// `list_todos` with a `guide` reads shipped text and never the repo's backlog.
+fn is_guide_read(tool: &str, args: &serde_json::Map<String, Value>) -> bool {
+    tool == tools::TOOL_LIST && args.get("guide").and_then(Value::as_str).is_some_and(|g| !g.trim().is_empty())
 }
 
 /// The repo folder whose `.claude/todos` the call acts on.
@@ -131,6 +148,23 @@ mod tests {
         assert_eq!(resolve_repo(&ps, &wt, None).unwrap(), main);
         // And with no registered project the main checkout is still found from the tree.
         assert_eq!(normalize_path(&resolve_repo(&[], &wt, None).unwrap()), normalize_path(&main));
+    }
+
+    #[test]
+    fn the_owner_pid_is_never_the_daemons_own() {
+        assert_eq!(owner_pid(Some(41), 7), Some(41));
+        assert_eq!(owner_pid(Some(0), 7), Some(7));
+        assert_eq!(owner_pid(None, 7), Some(7));
+        assert_eq!(owner_pid(None, 0), None, "no known pid means refuse, not the daemon's pid");
+    }
+
+    #[test]
+    fn only_a_list_with_a_guide_skips_the_repo() {
+        let with = |v: Value| v.as_object().unwrap().clone();
+        assert!(is_guide_read("list_todos", &with(json!({"guide": "format"}))));
+        assert!(!is_guide_read("list_todos", &with(json!({"guide": " "}))));
+        assert!(!is_guide_read("list_todos", &with(json!({}))));
+        assert!(!is_guide_read("claim_todo", &with(json!({"guide": "format"}))));
     }
 
     #[test]

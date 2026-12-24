@@ -72,6 +72,7 @@ fn release_frees_only_the_callers_claim() {
     call(&s, "a", TOOL_CLAIM, json!({"ids": ["pc-1"]}));
     let by_peer = call(&s, "b", TOOL_RELEASE, json!({"ids": ["pc-1"]}));
     assert_eq!(by_peer["results"][0]["released"], false);
+    assert_eq!(by_peer["ok"], false, "a refused release must not read as success");
     assert!(s.claims_dir().join("pc-0001.claim").exists());
     assert_eq!(call(&s, "a", TOOL_RELEASE, json!({"ids": ["pc-1"]}))["results"][0]["released"], true);
 }

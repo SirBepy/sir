@@ -65,7 +65,11 @@ pub fn run(tool: &str, args: &Value, store: &FileStore, owner: &Owner, device: &
             if ids.is_empty() {
                 return fail("release_todo needs ids (a list of todo ids)");
             }
-            json!({"ok": true, "results": claims::release(store, &ids, owner, device, env)})
+            let results = claims::release(store, &ids, owner, device, env);
+            // A refused release (a peer's claim, a failed delete) must not read as success;
+            // an id with no claim at all has nothing to release and is fine.
+            let ok = results.iter().all(|r| r.released || r.message.starts_with("no claim"));
+            json!({"ok": ok, "results": results})
         }
         TOOL_COMPLETE => {
             let Some(id) = args.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
