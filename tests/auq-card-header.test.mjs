@@ -5,7 +5,7 @@
 // "3/12" with a list behind it on the right, a progress line under them, the pictures first, then
 // the question, then its context, and one row of chat tabs with a total beside it.
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vitest";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
@@ -48,6 +48,9 @@ beforeEach(() => {
   window.matchMedia = (q) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} });
 });
 afterEach(() => { vi.useRealTimers(); });
+// The chat tabs strip settles on an afterPaint timer (64 ms fallback); one still pending when jsdom
+// is torn down throws "document is not defined" and fails the whole run.
+afterAll(() => new Promise((r) => setTimeout(r, 200)));
 
 describe("the header", () => {
   it("names the question's type, with no corner icon, dots or domain chip", () => {
