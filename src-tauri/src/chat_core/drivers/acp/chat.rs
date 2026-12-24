@@ -336,6 +336,7 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
         let fut = client.prompt_blocks(&agy, blocks);
         tokio::pin!(fut);
         let mut killed = false;
+        let mut gone = false;
         let reply = loop {
             // Biased: the prompt is polled first, so it is registered before any cancel (a
             // cancel sent ahead of it starts no clock).
@@ -352,18 +353,29 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
                     }
                 }
                 Some(n) = notes.recv() => log::info!("acp driver: {n}"),
-                cmd = cmds.recv(), if !*closed => match cmd {
+                cmd = cmds.recv(), if !gone => match cmd {
                     Some(Cmd::Interrupt { request_id }) => {
-                        // The pump reads the ack ahead of the end the stop causes.
+                        // The pump reads the ack ahead of the end the stop causes. Still read
+                        // after a close, so an interrupt sent behind it is answered.
                         out.emit(CcpEvent::InterruptAck { request_id, ok: true });
                         if !*cancelled {
                             *cancelled = true;
                             client.cancel(&agy);
                         }
                     }
-                    Some(Cmd::Prompt(t)) => queued.push_back(t),
-                    // The commands ended or asked to close: the turn still ends with its result.
-                    Some(Cmd::Close) | None => *closed = true,
+                    // After a close nothing new starts.
+                    Some(Cmd::Prompt(t)) => {
+                        if !*closed {
+                            queued.push_back(t);
+                        }
+                    }
+                    // Asked to close: the turn still ends with its result.
+                    Some(Cmd::Close) => *closed = true,
+                    // The sender is gone: no command can follow, and polling it again would spin.
+                    None => {
+                        *closed = true;
+                        gone = true;
+                    }
                 },
             }
         };

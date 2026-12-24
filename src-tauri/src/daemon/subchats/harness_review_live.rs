@@ -59,6 +59,7 @@ pub(super) async fn run_core_in(
     };
     let mut opened = open(env, params, refuse_all_permissions()).await.map_err(|e| format!("the Google reviewer could not open: {}", e.text))?;
     let agy = opened.agy_session_id.clone();
+    let mut drift: Option<String> = None;
     let turn = async {
         let mut dec = AcpDecoder::new(Vec::new());
         let mut events = dec.begin_turn();
@@ -70,12 +71,22 @@ pub(super) async fn run_core_in(
                 tokio::select! {
                     biased;
                     r = &mut fut => break r,
-                    Some(u) = opened.updates.recv() => events.extend(dec.update(u)),
+                    Some(u) = opened.updates.recv() => {
+                        events.extend(dec.update(u));
+                        // A mode switch lets agy's calls skip the refuse-all handler: stop it now.
+                        if let Some(m) = dec.take_mode_drift() {
+                            drift.get_or_insert(m);
+                            opened.client.kill().await;
+                        }
+                    }
                 }
             }
         };
         while let Ok(u) = opened.updates.try_recv() {
             events.extend(dec.update(u));
+        }
+        if let Some(m) = dec.take_mode_drift() {
+            drift.get_or_insert(m);
         }
         events.extend(dec.finish_turn(reply, started.elapsed().as_millis() as u64));
         events.into_iter().find_map(|e| match e {
@@ -85,6 +96,9 @@ pub(super) async fn run_core_in(
     };
     let ended = tokio::time::timeout(TIMEOUT, turn).await;
     opened.client.kill().await;
+    if let Some(mode) = drift {
+        return Err(format!("the Google reviewer failed: Antigravity switched itself to its `{mode}` mode"));
+    }
     match ended {
         Err(_) => Err(format!("the Google reviewer took longer than {}s", TIMEOUT.as_secs())),
         Ok(None) => Err("the Google reviewer returned no result.".to_string()),

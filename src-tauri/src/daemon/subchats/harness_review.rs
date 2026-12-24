@@ -206,6 +206,9 @@ fn record_journal_run(journal: &Path, id: String, report: &str, clean: bool) -> 
         summary: Some(report.to_string()),
         timestamp: chrono::Utc::now().timestamp_millis(),
     }))?;
+    // Flushed on purpose: the sub is inside its own finish_subchat call, so the writer is mid-turn,
+    // and the facts scan that follows reads the file, not the buffer. The cost is that a reader may
+    // see the turn's buffered half until its end.
     w.flush()
 }
 

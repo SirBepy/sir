@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -31,6 +31,8 @@ struct Stub {
     stops: Arc<Mutex<VecDeque<String>>>,
     stop_asks: Arc<Mutex<Vec<bool>>>,
     released: Arc<Mutex<Vec<String>>>,
+    /// How many prompts ended with every lock given back, error and drift ends included.
+    released_all: Arc<AtomicUsize>,
     permissions: Arc<Mutex<Vec<String>>>,
     deny: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
@@ -46,7 +48,9 @@ impl TurnHooks for Stub {
     async fn release(&self, call_id: &str) {
         self.released.lock().unwrap().push(call_id.to_string());
     }
-    async fn release_all(&self) {}
+    async fn release_all(&self) {
+        self.released_all.fetch_add(1, Ordering::SeqCst);
+    }
     async fn permission(&self, tool: &str, _input: &Value) -> Result<Value, String> {
         self.permissions.lock().unwrap().push(tool.to_string());
         Ok(if self.deny.load(Ordering::SeqCst) { json!({"behavior": "deny", "message": "no"}) } else { json!({"behavior": "allow"}) })
@@ -254,6 +258,7 @@ async fn a_denied_call_is_refused_to_agy_and_the_turn_still_ends() {
     assert_eq!(code, 0);
     assert_eq!(stub.permissions.lock().unwrap().len(), 1);
     assert!(!stub.released.lock().unwrap().is_empty(), "a refused call gives back what it took");
+    assert_eq!(stub.released_all.load(Ordering::SeqCst), 1, "the round ends with every lock given back");
 }
 
 #[tokio::test]
@@ -294,6 +299,25 @@ async fn an_interrupt_is_acked_ahead_of_the_cancelled_end_and_the_chat_goes_on()
     let CcpEvent::TurnEnd(end) = again.last().unwrap() else { panic!() };
     assert_eq!(end.result_text, "back");
     let (_, code) = close(chat).await;
+    assert_eq!(code, 0);
+    assert_eq!(stub.released_all.load(Ordering::SeqCst), 2, "a cancelled round gives its locks back too");
+}
+
+#[tokio::test]
+async fn an_interrupt_sent_behind_a_close_is_still_answered_and_stops_the_turn() {
+    let stub = Stub::default();
+    let working = json!({"expect": "session/prompt", "ops": [chunk("working"), {"op": "wait_for", "method": "session/cancel"}],
+        "reply": {"stopReason": "cancelled"}});
+    let (_h, mut chat) = start(session(vec![working]), &stub).await;
+    chat.driver.send_turn(turn("go")).unwrap();
+    until(&mut chat, |e| matches!(e, CcpEvent::AgentMessageChunk { .. })).await;
+    chat.driver.close_input().await.unwrap();
+    chat.driver.interrupt().await.unwrap();
+    let seen = until(&mut chat, is_end).await;
+    assert!(seen.iter().any(|e| matches!(e, CcpEvent::InterruptAck { ok: true, .. })), "the ack: {seen:?}");
+    let CcpEvent::TurnEnd(end) = seen.last().unwrap() else { panic!() };
+    assert_eq!(end.stop_reason, StopReason::Cancelled);
+    let code = tokio::time::timeout(TIMEOUT, chat.task).await.expect("the chat did not stop").unwrap();
     assert_eq!(code, 0);
 }
 
@@ -343,6 +367,7 @@ async fn a_failed_prompt_ends_the_turn_in_an_error_and_the_chat_carries_on() {
     let (_, code) = close(chat).await;
     assert_eq!(code, 0);
     assert_eq!(kinds(&journal_events(&h.journal)), vec!["user", "end", "user", "end", "ended"]);
+    assert_eq!(stub.released_all.load(Ordering::SeqCst), 2, "the failed round gives its locks back too");
 }
 
 #[tokio::test]
@@ -383,6 +408,7 @@ async fn agy_switching_its_own_mode_ends_the_chat_with_an_error_the_journal_keep
     assert!(matches!(rest.last(), Some(CcpEvent::SessionEnded { exit_code: Some(1), .. })), "{rest:?}");
     let j = journal_events(&h.journal);
     assert_eq!(kinds(&j), vec!["user", "agent", "end", "ended"], "the partial text is kept ahead of the error: {j:?}");
+    assert_eq!(stub.released_all.load(Ordering::SeqCst), 1, "the killed round gives its locks back too");
 }
 
 #[tokio::test]
