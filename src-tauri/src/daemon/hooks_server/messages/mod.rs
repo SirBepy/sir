@@ -169,6 +169,8 @@ fn draw_sub_card(ctx: &HookCtx, body: &SendMessageBody) -> Option<&'static str> 
                     details: card_details(body.details.as_deref().unwrap_or_default()),
                     visuals: body.visuals.clone().unwrap_or_default(),
                     question: body.question.clone(),
+                    // The same counter `write_draft` stamps on a draft, so the Feed folds this card into it.
+                    turn: Some(ctx.state.registry.current_turn_gen(&body.session_id)),
                     ..AnswerCard::default()
                 },
             );
@@ -547,6 +549,9 @@ mod tests {
         assert_eq!((card.verdict.as_str(), card.text.as_str()), ("It is the Gboard swipe", "See [the trace](#d:trace)."));
         assert_eq!(card.points, vec!["one", "two"]);
         assert_eq!(card.question.as_deref(), Some("Why does swipe fail?"));
+        // The card carries the turn the send reply names, which is how a draft the sub wrote in that turn pairs with it.
+        assert_eq!(card.turn, ok["turn"].as_u64(), "the card's turn is the send reply's turn");
+        assert!(card.turn.is_some());
         assert_eq!((card.details[0].id.as_str(), card.details[0].body_md.as_str()), ("trace", "the whole trace"), "the full answer is kept, not only the 200 char finish text");
 
         // A report sent after it takes ordinal 1, so the answer is now message 2.

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-24 (a sub answer joins its same-turn draft in dashboard-feed.ts and a sub card gains a turn field): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-kind.ts, src/shared/chat/dashboard/topic-model.ts, src/shared/chat/dashboard/topic-feed.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css
 // Reviewed 2026-12-11 (FeedRow gains an optional `muted`; the kinds are unchanged).
 import { test, expect, type Page } from "@playwright/test";

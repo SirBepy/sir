@@ -133,6 +133,10 @@ pub struct CardEvent {
     pub preview: Option<String>,
     #[serde(default)]
     pub in_card: Option<String>,
+    /// The sub's turn counter on the host when it sent an answer or rating (`CardEntry::turn`); it
+    /// pairs with the `turn` of a draft the same sub wrote, which the host stores with its own counter.
+    #[serde(default)]
+    pub turn: Option<u64>,
 }
 
 /// What a host's watchers say. Each is a kind and numbers; the words are the home's
@@ -237,6 +241,8 @@ pub(crate) fn clean_card(card: &CardEvent, seq: u64) -> Option<RemoteCard> {
         by_app: card.by_app && card.kind == "blocker",
         preview: card.preview.clone().filter(|p| p.len() <= MAX_PREVIEW_BYTES),
         in_card: card.in_card.as_deref().map(|p| flat_clip(p, MAX_PROMPT_ID)).filter(|p| !p.is_empty()),
+        // A number the host counted, drawn on an answer or rating only.
+        turn: card.turn.filter(|_| card.kind != "blocker"),
     })
 }
 
@@ -674,8 +680,11 @@ mod tests {
             by_app: true,
             preview: Some(long(100_000)),
             in_card: Some(long(500)),
+            turn: Some(4),
         };
         let c = clean_card(&card, 7).unwrap();
+        assert_eq!(c.turn, Some(4), "an answer keeps the host's turn number, which pairs it with a draft");
+        assert_eq!(clean_card(&CardEvent { kind: "blocker".into(), turn: Some(4), ..Default::default() }, 7).unwrap().turn, None, "a blocker never joins a draft");
         assert_eq!(c.preview, None, "a preview past the byte cap is dropped");
         assert!(c.in_card.as_deref().unwrap().chars().count() <= MAX_PROMPT_ID);
         assert!(!c.by_app, "an answer is never the app's own card, whatever the host says");

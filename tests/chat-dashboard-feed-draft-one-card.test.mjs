@@ -196,6 +196,54 @@ describe("old shapes keep drawing two cards", () => {
   });
 });
 
+// A sub's answer is a stored card of this chat's log (`CardEntry`), not a row of this transcript; the daemon stamps its `turn`
+// and the sub's draft carries the same one (`MessageDraft.turn`, `origin_session_id` = the sub).
+describe("a sub's answer and the draft that sub wrote in the same turn are one card", () => {
+  const T0 = Date.parse("2026-12-18T00:00:00Z");
+  const answer = (extra = {}) => ({ id: "answer-1", ts: T0 + 60_000, parent_id: "main", kind: "answer", sub_id: "sub-1", sub_name: "worker", verdict: "Draft ready", text: "The reply for Tena is ready.", turn: 4, ...extra });
+  const draft = (extra = {}) => ({ id: "dr9", topic: "Reply to Tena", brief: "", receipts: [], variants: [{ recipient: "Tena", handle_n: 1, versions: [{ n: 1, author: "ai", body: "Hi Tena", note: "", at: "x" }], current: 1, sent: false }], state: "needs_you", origin_session_id: "sub-1", origin_label: "worker", origin_main_session_id: "main", turn: 4, created_at: "2026-12-18T00:00:00Z", updated_at: "2026-12-18T00:00:00Z", seen_by_origin: true, ...extra });
+  const feed = (card, d, extra = {}) => {
+    const c = chat();
+    if (card) c.r.subCardPool.push(card);
+    const draftStore = { drafts: d ? [d] : [], ids: [], sessionId: "main" };
+    return { c, ...c.topics({ draftStore, now: T0 + 120_000, ...extra }), cands: c.cands({ draftStore, now: T0 + 120_000, ...extra }) };
+  };
+
+  it("folds the sub's answer into the draft's card, the draft leading", () => {
+    const { feed: f, cands } = feed(answer(), draft());
+    expect(cands.find((x) => x.kind === "answer").joinsDraft).toBe("dr9");
+    expect(f.map((x) => x.key)).toEqual(["draft:dr9"]);
+    expect(f[0].head.kind).toBe("draft");
+    expect(f[0].members).toHaveLength(2);
+  });
+
+  it("keeps two cards when the turn numbers differ, the sub differs, the answer carries no turn, or it is a blocker's kind", () => {
+    for (const [card, d] of [[answer({ turn: 3 }), draft()], [answer({ sub_id: "sub-2" }), draft()], [answer({ turn: undefined }), draft()], [answer(), draft({ turn: undefined })]]) {
+      const { feed: f, cands } = feed(card, d);
+      expect(cands.find((x) => x.kind === "answer").joinsDraft).toBeUndefined();
+      expect(f).toHaveLength(2);
+      expect(f.map((x) => x.key)).toContain("draft:dr9");
+    }
+  });
+
+  it("a turn number a sub's daemon reused after a restart never joins a draft written long before", () => {
+    const { cands } = feed(answer({ ts: T0 + 3 * 3_600_000 }), draft(), { now: T0 + 4 * 3_600_000 });
+    expect(cands.find((x) => x.kind === "answer").joinsDraft).toBeUndefined();
+  });
+
+  it("the answer leaves with its draft: a copied draft takes the card to History whole", () => {
+    const sent = draft({ state: "copied", variants: [{ ...draft().variants[0], sent: true }] });
+    const { feed: f, history } = feed(answer(), sent);
+    expect(f).toHaveLength(0);
+    expect(history.map((x) => x.key)).toEqual(["draft:dr9"]);
+  });
+
+  it("a held reply (still in a question card) never hides behind a draft", () => {
+    const { cands } = feed(answer({ in_card: "q1" }), draft());
+    expect(cands.find((x) => x.kind === "answer").joinsDraft).toBeUndefined();
+  });
+});
+
 describe("the note leaves with its draft", () => {
   it("takes the draft's cleared mark when the draft is copied, so the card goes to History whole", () => {
     const c = chat().note("answer", 4).draft("dr1", 4).done();

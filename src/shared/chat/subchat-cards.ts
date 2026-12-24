@@ -99,6 +99,9 @@ export interface SubCardEntry {
   in_card?: string | null;
   /** The daemon alert this app-drawn blocker row stands for (`stalled`, `held_merge`, `vault`, ...); see subchats/card_log/alerts.rs. */
   alert?: string | null;
+  /** An answer or rating card: the sub's turn counter when it sent it. A draft that sub first wrote in the same turn carries
+   *  the same number (`MessageDraft.turn`), and the Feed folds this card into that draft's card (dashboard-feed.ts). */
+  turn?: number | null;
   /** A do_this card's paste-ready payload. */
   copy?: string | null;
   /** A correction card's earlier claim. */

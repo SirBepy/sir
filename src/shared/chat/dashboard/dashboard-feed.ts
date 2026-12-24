@@ -524,6 +524,23 @@ function joinSameTurnNotes(cands: FeedCandidate[], input: DashboardInput): FeedC
   const drafted = new Set<string>();
   for (const c of cands) if (c.kind === "draft" && c.draftId) drafted.add(c.draftId);
   if (drafted.size === 0) return cands;
+  const clearedOf = new Map<string, FeedCandidate["cleared"]>();
+  for (const id of drafted) {
+    const mine = cands.filter((c) => c.kind === "draft" && c.draftId === id);
+    clearedOf.set(id, mine.every((c) => c.cleared) ? mine[0]!.cleared : null);
+  }
+  const subDraft = subDraftsOfTurn(input, drafted);
+  // A sub's card is a row of this transcript, or (an older one the page never loaded) only in the renderer's pool.
+  const cards = new Map<string, SubCardEntry>();
+  for (const e of input.subCards ?? []) cards.set(e.id, e);
+  for (const m of input.messages) if (m.kind === "message" && m.subCard) cards.set(m.subCard.id, m.subCard);
+  const joinSub = (c: FeedCandidate): FeedCandidate => {
+    const card = cards.get(c.key);
+    if (c.kind !== "answer" || c.cleared === "Dismissed" || !card?.sub_id || typeof card.turn !== "number") return c;
+    const d = subDraft.get(`${card.sub_id}:${card.turn}`);
+    if (!d || Math.abs(c.at - d.at) > SUB_JOIN_WINDOW_MS) return c;
+    return { ...c, joinsDraft: d.id, cleared: clearedOf.get(d.id) ?? c.cleared };
+  };
   // The daemon's turn counter restarts at 0 with the daemon, so a bare number can repeat for an old draft and a new
   // note. The pair must also sit in the same transcript turn (`turnKeys`), which no restart can repeat. The drafts
   // store is deliberately not read: a stored draft has no transcript row to place in a turn.
@@ -535,14 +552,9 @@ function joinSameTurnNotes(cands: FeedCandidate[], input: DashboardInput): FeedC
     if (m.kind !== "draft" || !m.draftId || m.draftAction !== "add" || typeof m.draftTurn !== "number") return;
     if (drafted.has(m.draftId) && !draftOfTurn.has(slot(i, m.draftTurn))) draftOfTurn.set(slot(i, m.draftTurn), m.draftId);
   });
-  if (draftOfTurn.size === 0) return cands;
-  const clearedOf = new Map<string, FeedCandidate["cleared"]>();
-  for (const id of drafted) {
-    const mine = cands.filter((c) => c.kind === "draft" && c.draftId === id);
-    clearedOf.set(id, mine.every((c) => c.cleared) ? mine[0]!.cleared : null);
-  }
   return cands.map((c) => {
-    if (!c.writer.own || !JOINABLE_NOTE_KINDS.has(c.kind) || c.needsJoe || c.order < 0) return c;
+    if (!c.writer.own) return joinSub(c);
+    if (draftOfTurn.size === 0 || !JOINABLE_NOTE_KINDS.has(c.kind) || c.needsJoe || c.order < 0) return c;
     const m = input.messages[c.order];
     if (!m || m.kind !== "message" || m.failed || typeof m.sentTurn !== "number") return c;
     // A reminder or a tiny yes/no is also an own `other` row whose `order` is a list index, not a transcript row: only
@@ -552,4 +564,24 @@ function joinSameTurnNotes(cands: FeedCandidate[], input: DashboardInput): FeedC
     if (!id) return c;
     return { ...c, joinsDraft: id, cleared: clearedOf.get(id) ?? c.cleared };
   });
+}
+
+/** A sub's answer and a draft that sub first wrote in the same turn are one card too. The sub has no rows in this transcript,
+ *  so the pair is read from the data instead: the card's `turn` (the daemon stamps it, `CardEntry::turn`) and the draft's
+ *  `turn` plus its `origin_session_id`, which is the sub's id. The sub's turn counter restarts at 0 with its daemon, so a
+ *  repeated number must also be near in time: a turn longer than this never pairs, a stale number never pairs wrongly. */
+const SUB_JOIN_WINDOW_MS = 30 * 60_000;
+
+/** The first draft each sub wrote in each of its turns (the drafts of this card list that the store holds), keyed `<sub id>:<turn>`. */
+function subDraftsOfTurn(input: DashboardInput, drafted: ReadonlySet<string>): Map<string, { id: string; at: number }> {
+  const out = new Map<string, { id: string; at: number }>();
+  for (const d of input.draftStore?.drafts ?? []) {
+    if (!drafted.has(d.id) || typeof d.turn !== "number" || d.origin_session_id === input.sessionId) continue;
+    const at = Date.parse(d.created_at);
+    if (Number.isNaN(at)) continue;
+    const key = `${d.origin_session_id}:${d.turn}`;
+    const had = out.get(key);
+    if (!had || at < had.at) out.set(key, { id: d.id, at });
+  }
+  return out;
 }

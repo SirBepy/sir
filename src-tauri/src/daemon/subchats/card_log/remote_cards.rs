@@ -19,6 +19,7 @@ pub(crate) struct RemoteCard {
     pub by_app: bool,
     pub preview: Option<String>,
     pub in_card: Option<String>,
+    pub turn: Option<u64>,
 }
 
 /// Draws a remote sub's `blocker`, `answer` or `rating` in its main chat: the same card a
@@ -55,6 +56,7 @@ pub(crate) fn draw_remote_card_at(
         by_app: card.by_app && !answer,
         preview: if answer { card.preview } else { None },
         in_card: if answer { card.in_card } else { None },
+        turn: if answer { card.turn } else { None },
         ..CardEntry::default()
     };
     store_and_announce(state, root, &mut entry).then_some(entry)

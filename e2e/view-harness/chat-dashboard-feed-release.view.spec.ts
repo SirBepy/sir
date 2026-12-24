@@ -1,3 +1,4 @@
+// Reviewed 2026-12-24 (a sub answer joins its same-turn draft in dashboard-feed.ts and a sub card gains a turn field): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-18 (joinSameTurnNotes in dashboard-feed.ts folds a draft's same-turn note): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/dashboard/feed-release.ts, src/views/sessions/chat-dashboard/feed-release-lines.ts, src/shared/chat/dashboard/dashboard-feed.ts, src/views/sessions/chat-dashboard/feed-html.ts

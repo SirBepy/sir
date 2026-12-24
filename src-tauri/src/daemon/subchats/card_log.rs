@@ -141,6 +141,11 @@ pub struct CardEntry {
     /// keeps it dismissed; [`release_reply`] clears it when the card goes unanswered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_card: Option<String>,
+    /// On a sub's answer or rating: the sub's turn counter when it sent it (`Registry::current_turn_gen` of the
+    /// sub, on its own machine). A draft the same sub first wrote in that turn carries the same number
+    /// (`MessageDraft::turn`), which is how the Feed folds this card into that draft's card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u64>,
     /// A `do_this` card's paste-ready payload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<String>,

@@ -19,6 +19,8 @@ pub struct AnswerCard {
     /// See [`CardEntry::preview`] and [`CardEntry::in_card`]: set only by [`on_reply`].
     pub preview: Option<String>,
     pub in_card: Option<String>,
+    /// The sub's turn counter at the send (see [`CardEntry::turn`]); `None` for a card the sub did not send itself.
+    pub turn: Option<u64>,
 }
 
 /// The main chat's copy of a reply a sub put in its question card `prompt_id`: the sub's
@@ -167,6 +169,7 @@ pub(crate) fn on_answer_in(
         question,
         preview: card.preview,
         in_card: card.in_card,
+        turn: card.turn,
         ..CardEntry::default()
     };
     if !store_and_announce(state, root, &mut entry) {
@@ -215,6 +218,7 @@ fn queue_remote_answer(state: &Arc<DaemonState>, sub_id: &str, card: AnswerCard)
         by_app: false,
         preview: card.preview,
         in_card: card.in_card,
+        turn: card.turn,
     };
     let queued = crate::daemon::subchats::remote::events::queue_card_seq(state, sub_id, event);
     if queued.is_some() {
