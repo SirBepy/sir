@@ -41,6 +41,7 @@ pub fn spawn(app: AppHandle) {
             tokio::time::sleep(POLL).await;
             let Some(queue) = read_queue(&app).await else { continue };
             let before = heard.clone();
+            let first = !seeded;
             // An empty list is believed only on its second poll in a row: the daemon can answer
             // empty for a moment while it loads, and forgetting everything then would read it all again.
             empty_polls = if queue.is_empty() { empty_polls + 1 } else { 0 };
@@ -53,7 +54,8 @@ pub fn spawn(app: AppHandle) {
             } else {
                 tick(&app, &queue, &mut heard, &mut told).await;
             }
-            if heard != before {
+            // The first poll is saved even when it marked nothing, so a restart finds a file and reads what arrives while closed.
+            if first || heard != before {
                 if let Some(p) = &heard_path {
                     if let Err(e) = heard.save(p) {
                         log::warn!("spoken ask: could not save what was heard: {e}");

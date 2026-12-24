@@ -137,12 +137,12 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // Read-only: the finished subs of a project's main chats, read from those same card
     // logs, for the dashboard's Done list. Same pane on a mirrored main chat, so PM.
     ("list_done_history", PM),
-    // Phone only: the mode popup's switch. A phone is Joe's own paired device and may already answer
-    // any card, so switching Normal, Gaming or Sleep from it adds no reach; the daemon-acting flags
-    // (`hold_questions`, `auto_good_stamps`) still come only from `set_mode`'s in-app request, never
-    // from a payload. Never `M`: a paired machine must not put this machine in a mode that answers
-    // cards. `mode_log` and `undo_mode_entry` stay desktop-pipe only: the popup uses neither, and an
-    // undo reopens a card Sleep answered.
+    // Phone only: the mode popup's switch. A phone is Joe's own paired device and already holds his chats'
+    // controls. Sleep or Away switched from it is the same as switching it by hand on the desktop: `set_mode`
+    // builds the request itself with the acting flags (`hold_questions`, `auto_good_stamps`), so a phone call
+    // can start the daemon answering final stamps later; a payload can name only the mode and its end time, never
+    // a flag. Never `M`: a paired machine must not put this machine in a mode that answers cards. `mode_log` and
+    // `undo_mode_entry` stay desktop-pipe only: the popup uses neither, and an undo reopens a card Sleep answered.
     ("get_mode", P),
     ("mode_preview", P),
     ("set_mode", P),

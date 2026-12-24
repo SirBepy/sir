@@ -191,12 +191,24 @@ pub(super) fn answered(answer: CardAnswer, requeue: &UnboundedSender<Received>) 
         CardAnswer::Withdrawn => return,
     };
     let taken = std::mem::take(&mut *failed());
-    for (r, _) in taken {
-        if retry {
-            let _ = update_receipt(&r.audio, &json!({"transcription": "pending", "attempts": 0, "error": null, "blocked": null}));
-            let _ = requeue.send(r);
+    let mut kept = Vec::new();
+    for (r, why) in taken {
+        let patch = if retry {
+            json!({"transcription": "pending", "attempts": 0, "error": null, "blocked": null})
         } else {
-            let _ = update_receipt(&r.audio, &json!({"failed_ack": true}));
+            json!({"failed_ack": true})
+        };
+        // A receipt that could not be written is still failed on disk, so it stays in the list for the next card.
+        if let Err(e) = update_receipt(&r.audio, &patch) {
+            log::warn!("voice transcribe: could not update a receipt after the failed-recordings card: {e}");
+            kept.push((r, why));
+            continue;
         }
+        if retry {
+            let _ = requeue.send(r);
+        }
+    }
+    if !kept.is_empty() {
+        failed().extend(kept);
     }
 }
