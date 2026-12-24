@@ -228,7 +228,7 @@ pub(super) fn validate_send(body: &SendMessageBody) -> Result<(), String> {
 
     if matches!(kind, "blocker" | "do_this") && asks_joe_to_relay_to_main_chat(verdict, text) {
         return Err(format!(
-            "this {kind} asks Joe to relay something to the main chat. Joe is not a messenger: send it to the main chat yourself with post_message (it wakes the main chat), then continue or finish. Use a {kind} only for what Joe himself must decide or do."
+            "this {kind} asks Joe to relay something to the main chat. Joe is not a messenger. A sub cannot post to its main chat (post_message to it is refused), so reach it through finish_subchat: its text says what happened, and `to_start` names work the main chat must start (a push, a release, a new sub), which wakes it. The main chat continues you with subchat send when more is needed. Use a {kind} only for what Joe himself must decide or do."
         ));
     }
 

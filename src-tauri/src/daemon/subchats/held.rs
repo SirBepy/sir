@@ -479,6 +479,59 @@ pub(crate) fn update_cleared(sub_id: &str, add: &[String], remove: &[String]) {
     }
 }
 
+/// Takes `target` out of what the held sub `sub_id` waits for: the main chat skipped the
+/// blocked step behind that target, so the wait no longer includes it. A hold left with no
+/// target reads as a clean wait and the next pass starts it. A no-op when `sub_id` is not
+/// held or does not name `target`. Returns whether a target was taken out.
+pub(crate) fn waive_target(state: &DaemonState, sub_id: &str, target: &str) -> bool {
+    let remaining = {
+        let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(left) = waive_target_locked(sub_id, target) else { return false };
+        left
+    };
+    // The row mirrors the hold: what it waits for, and the words it shows.
+    state.registry.set_waits_on(sub_id, remaining.clone());
+    if remaining.is_empty() {
+        // The main chat's skip is a go: a sub Joe's card parked or a failed start parked starts now too.
+        set_parked(sub_id, false);
+        state.registry.set_waiting_for(sub_id, Some(WAIVED_REASON.to_string()));
+    }
+    true
+}
+
+/// What a held sub's row says once nothing is left for it to wait for.
+const WAIVED_REASON: &str = "starting: nothing left to wait for";
+
+/// The file half of [`waive_target`], under the file lock: the ids still waited for,
+/// or `None` when nothing changed.
+fn waive_target_locked(sub_id: &str, target: &str) -> Option<Vec<String>> {
+    let Ok(mut held) = try_read_unlocked() else { return None };
+    let Some(entry) = held.iter_mut().find(|h| h.sub_id == sub_id) else { return None };
+    let ids: Vec<String> = entry.target_ids().iter().map(|s| s.to_string()).collect();
+    if !ids.iter().any(|i| i == target) {
+        return None;
+    }
+    // Names line up with ids by position; a list that does not (an older entry) keeps its names.
+    let names: Vec<String> = entry.target_names().iter().map(|s| s.to_string()).collect();
+    let aligned = names.len() == ids.len();
+    let keep = |i: usize| ids[i] != target;
+    let left: Vec<String> = (0..ids.len()).filter(|&i| keep(i)).map(|i| ids[i].clone()).collect();
+    entry.after = Some(left.join("\n"));
+    if aligned {
+        entry.after_name = (0..ids.len()).filter(|&i| keep(i)).map(|i| names[i].clone()).collect::<Vec<_>>().join("\n");
+    }
+    if left.is_empty() {
+        entry.reason = WAIVED_REASON.to_string();
+        entry.after_name.clear();
+    }
+    entry.cleared.retain(|c| c != target);
+    if let Err(e) = write_unlocked(&held) {
+        log::warn!("subchats: could not store the waived target of {sub_id}: {e}");
+        return None;
+    }
+    Some(left)
+}
+
 pub(super) fn subs_of(state: &DaemonState, parent: &str) -> Vec<Instance> {
     let mut subs: Vec<Instance> =
         state.registry.list().into_iter().filter(|i| i.subchat_of.as_deref() == Some(parent)).collect();

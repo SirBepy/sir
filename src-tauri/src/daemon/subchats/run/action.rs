@@ -638,20 +638,45 @@ impl Cx<'_> {
 
     fn skip(&self, args: &Value) -> Value {
         let note = clip(&text(&args["note"]), NOTE_CAP);
+        // The skipped sub and the subs of the steps queued behind it: they stop waiting for it.
+        let mut waived: Option<(String, Vec<String>)> = None;
         let result = self.update(|run| {
             let id = Self::named(args, run)?;
             let step = run.steps.iter_mut().find(|s| s.id == id).expect("named step exists");
             if step.status.settled() {
+                // A second skip still lets the lanes behind a skipped step go: the first
+                // one may have saved the run and then failed to write the hold.
+                if step.status == StepStatus::Skipped {
+                    if let Some(sub) = step.sub_id.clone() {
+                        let dependents: Vec<String> = run.steps.iter().filter(|s| s.after.contains(&id) && !s.status.settled()).filter_map(|s| s.sub_id.clone()).collect();
+                        waived = Some((sub, dependents));
+                    }
+                }
                 return Ok(());
             }
             // A lane that waits for a main step has no sub to drop or to end, so it can be skipped.
             if step.owner == Owner::Sub && step.sub_id.is_some() && step.status != StepStatus::Blocked {
                 return Err(format!("step {id} is {:?}: only a blocked sub step can be skipped. A lane that has not started is dropped with subchat drop, and one that is working is Joe's to end.", step.status));
             }
+            let skipped_sub = step.sub_id.clone();
             step.status = StepStatus::Skipped;
             step.note = note.clone();
+            if let Some(sub) = skipped_sub {
+                let dependents: Vec<String> = run.steps.iter().filter(|s| s.after.contains(&id) && !s.status.settled()).filter_map(|s| s.sub_id.clone()).collect();
+                waived = Some((sub, dependents));
+            }
             Ok(())
         });
+        // After the run is saved: the sweep a release starts reads the run file.
+        let mut released = false;
+        if let (Ok(_), Some((target, dependents))) = (&result, &waived) {
+            for dep in dependents {
+                released |= held::waive_target(self.state, dep, target);
+            }
+        }
+        if released {
+            held::on_target_done(self.state);
+        }
         match result {
             Ok(((), run)) => json!({"ok": true, "run": view(&run)}),
             Err(e) => refusal(e),

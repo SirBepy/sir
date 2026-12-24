@@ -541,6 +541,49 @@ async fn skip_sees_a_lane_that_blocked_since_the_last_call() {
     assert_eq!(skipped["run"]["steps"][0]["status"], json!("skipped"), "{skipped}");
 }
 
+/// pc-2019: skipping the blocked step takes it out of the wait of the lanes queued behind
+/// it, so the main chat has nothing more to do and Joe is asked nothing.
+#[tokio::test]
+async fn skipping_a_blocked_lane_takes_it_out_of_the_wait_of_the_lane_behind_it() {
+    let (_d, st, calls, probes) = fixtures();
+    let mut two = plan_args();
+    two["steps"] = json!([lane("lane-a", &[]), {"id": "s2", "title": "lane-a2", "after": ["s1"], "spawn": {"name": "lane-a2", "task": "t", "goal": "g", "done_when": "d", "writes": false}}]);
+    call(&st, MAIN, two, &calls, &probes).await;
+    // The daemon's own bookkeeping for the queued lane: a row, a hold behind two subs.
+    for id in ["sid-lane-a2", "sid-other"] {
+        st.registry.upsert_interactive(id, &std::env::current_dir().unwrap(), "proj", "2026-11-21T00:00:00Z");
+        st.registry.set_subchat_of(id, Some(MAIN.into()));
+        store_sub_brief(id, MAIN);
+    }
+    held::hold(
+        &st,
+        Held {
+            sub_id: "sid-lane-a2".into(),
+            reason: "waiting for lane-a, other".into(),
+            after: Some("sid-lane-a\nsid-other".into()),
+            after_name: "lane-a\nother".into(),
+            cleared: Vec::new(),
+            launch: LaunchSpec::default(),
+        },
+    )
+    .unwrap();
+    probes.lock().unwrap().insert("sid-lane-a".into(), SubProbe::Blocked("it finished as \"Blocked\"".into()));
+    let skipped = call(&st, MAIN, json!({"action": "skip", "step": "s1"}), &calls, &probes).await;
+    assert_eq!(skipped["ok"], json!(true), "{skipped}");
+    let entry = held::all().into_iter().find(|h| h.sub_id == "sid-lane-a2").expect("still held: sid-other runs");
+    assert_eq!(entry.after.as_deref(), Some("sid-other"), "the skipped lane is no longer waited for");
+
+    // A first skip that saved the run but could not write the hold is made good by a second one.
+    let mut again = entry.clone();
+    again.after = Some("sid-lane-a\nsid-other".into());
+    again.after_name = "lane-a\nother".into();
+    held::hold(&st, again).unwrap();
+    let repeated = call(&st, MAIN, json!({"action": "skip", "step": "s1"}), &calls, &probes).await;
+    assert_eq!(repeated["ok"], json!(true), "{repeated}");
+    let entry = held::all().into_iter().find(|h| h.sub_id == "sid-lane-a2").expect("still held");
+    assert_eq!(entry.after.as_deref(), Some("sid-other"), "a repeated skip waives it again");
+}
+
 /// A run whose steps finished does not block the next create, though the file still says open.
 #[tokio::test]
 async fn a_run_that_finished_since_the_last_call_does_not_block_the_next_create() {

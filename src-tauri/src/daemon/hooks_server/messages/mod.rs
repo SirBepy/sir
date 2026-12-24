@@ -761,7 +761,7 @@ mod tests {
     }
 
     /// A blocker or do_this that asks Joe to carry words to the main chat is refused naming
-    /// `post_message`; one that only names the main chat, or any other kind, passes.
+    /// finish_subchat and its `to_start` (a sub's post to its main chat is refused); one that only names the main chat, or any other kind, passes.
     #[test]
     fn a_blocker_or_do_this_asking_joe_to_relay_to_the_main_chat_is_refused() {
         for kind in ["blocker", "do_this"] {
@@ -771,7 +771,9 @@ mod tests {
                 "Paste this into the main chat: ship it.",
             ] {
                 let e = validate_send(&kinded(kind, Some("Needs main chat"), text)).unwrap_err();
-                assert!(e.contains("post_message"), "{kind} {text}: {e}");
+                // The refusal names a path a sub can use: post_message to its own main chat is refused.
+                assert!(e.contains("finish_subchat") && e.contains("to_start"), "{kind} {text}: {e}");
+                assert!(!e.contains("with post_message"), "{kind} {text}: it must not send a sub to a refused tool: {e}");
             }
             assert!(validate_send(&kinded(kind, Some("Waits on main chat"), "The main chat holds the push gate.")).is_ok(), "{kind}");
             assert!(validate_send(&kinded(kind, Some("Approve the relay change"), "The permission relay change needs your approval before anything else; the main chat is waiting on that decision.")).is_ok(), "{kind}: relay as a noun");

@@ -141,7 +141,7 @@ async fn spawn_here(
                 "ok": true,
                 "session_id": sid,
                 "queued": true,
-                "note": format!("Registered, not started: it starts by itself when {target} finishes (every one of them, when several), without waking you. If any of them ends blocked, Joe gets a card to start it anyway or drop it."),
+                "note": format!("Registered, not started: it starts by itself when {target} finishes (every one of them, when several), without waking you. If any of them ends blocked, you are woken first and start it with subchat start or drop it; Joe gets a card only if it is still queued 30 minutes later."),
             }),
             None => {
                 let mut result = json!({"ok": true, "session_id": sid});

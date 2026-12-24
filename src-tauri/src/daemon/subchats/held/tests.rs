@@ -790,6 +790,54 @@
         assert!(all().into_iter().find(|h| h.sub_id == "cl-gate2").unwrap().cleared.is_empty());
     }
 
+    /// pc-2019: the main chat skipped the blocked step, so the subs behind it stop waiting
+    /// for it: a hold left with a target keeps waiting for that one, a hold left with none
+    /// starts on the next pass, and no card is drawn for either.
+    #[tokio::test]
+    async fn a_waived_target_no_longer_blocks_the_sub_behind_it() {
+        let _d = TempDataDir::new();
+        let st = state();
+        sub_of(&st, "wv-main", "wv-blocked", "scan");
+        st.registry.set_subchat_finished("wv-blocked", true);
+        test_support::finish_record("wv-blocked", "Blocked, nothing applied", None);
+        sub_of(&st, "wv-main", "wv-running", "build");
+        sub_of(&st, "wv-main", "wv-held", "release");
+        hold(
+            &st,
+            Held {
+                sub_id: "wv-held".into(),
+                reason: "waiting for scan, build".into(),
+                after: Some("wv-blocked\nwv-running".into()),
+                after_name: "scan\nbuild".into(),
+                cleared: Vec::new(),
+                launch: spec("release"),
+            },
+        )
+        .unwrap();
+        assert!(!waive_target(&st, "wv-held", "wv-ghost"), "a target it never named changes nothing");
+        assert!(!waive_target(&st, "wv-nobody", "wv-blocked"));
+        assert!(waive_target(&st, "wv-held", "wv-blocked"));
+        let entry = all().into_iter().find(|h| h.sub_id == "wv-held").unwrap();
+        assert_eq!((entry.after.as_deref(), entry.after_name.as_str()), (Some("wv-running"), "build"));
+
+        let seen = calls();
+        release_ready(&st, launcher(&seen)).await;
+        assert!(seen.lock().unwrap().is_empty() && cards_of_kind(&st).await.is_empty(), "build still runs and the blocked scan is out of the wait");
+
+        // Joe's card was skipped earlier: the main chat's skip is a go all the same.
+        set_parked("wv-held", true);
+        assert!(waive_target(&st, "wv-held", "wv-running"));
+        assert!(!parked("wv-held"), "a parked sub whose last wait is waived is no longer parked");
+        let emptied = all().into_iter().find(|h| h.sub_id == "wv-held").unwrap();
+        assert!(emptied.after_name.is_empty() && emptied.names_display().is_empty(), "no name of a waived target is left to show");
+        let row = st.registry.get("wv-held").unwrap();
+        assert!(row.progress.waits_on.is_none(), "the row waits for nothing now");
+        assert_eq!(row.progress.waiting_for.as_deref(), Some("starting: nothing left to wait for"));
+        release_ready(&st, launcher(&seen)).await;
+        assert_eq!(*seen.lock().unwrap(), vec!["wv-held".to_string()], "nothing left to wait for: it starts");
+        assert!(cards_of_kind(&st).await.is_empty());
+    }
+
     #[test]
     fn an_entry_written_before_the_cleared_list_loads_with_it_empty() {
         let old: Held = serde_json::from_str(r#"{"sub_id":"s","after":"t-1\nt-2","after_name":"a\nb"}"#).unwrap();

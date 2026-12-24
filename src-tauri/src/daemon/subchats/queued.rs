@@ -150,7 +150,8 @@ fn check_may_start(state: &DaemonState, sub_id: &str) -> Result<(), String> {
         },
     };
     let name = name_of(state, sub_id);
-    if entry.after.as_deref().is_none_or(|a| a.trim().is_empty()) {
+    // `Some("")` is a hold whose last target the main chat skipped: its wait is over, not the writer's.
+    if entry.after.is_none() {
         return Err(format!("{name} waits for the writer slot or for its worktree, and starts by itself when that is free: it is not started from here."));
     }
     match held::evaluate_after(state, &entry).0 {
@@ -182,6 +183,19 @@ pub async fn start_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Resul
     Ok(name)
 }
 
+/// Whether the queued gate `sub_id` waits on nothing that finishes by itself: one `after`
+/// target ended blocked, and every other target is settled too (finished with its merge
+/// landed, or ended blocked), so no merge it would wait for is still coming.
+fn gate_wait_is_over(state: &DaemonState, sub_id: &str) -> bool {
+    use super::held::AfterState;
+    let Some(entry) = held::all().into_iter().find(|h| h.sub_id == sub_id) else { return false };
+    if entry.after.is_none() {
+        return false;
+    }
+    let states: Vec<AfterState> = entry.target_ids().into_iter().map(|id| held::after_state(state, id)).collect();
+    states.iter().any(|s| matches!(s, AfterState::Blocked(_))) && !states.iter().any(|s| matches!(s, AfterState::Pending))
+}
+
 /// Starts a held sub's child at once, in its own worktree when it has one, without
 /// waiting for the sub it was told to follow or for its turn in the writer queue.
 /// A writer on the shared checkout that starts ahead of the slot is not unsafe: its
@@ -204,7 +218,9 @@ pub async fn start_now(state: &Arc<DaemonState>, sub_id: &str) -> Result<(), Str
     check_queued(state, sub_id)?;
     // A gate waits for the commits of finished subs to land and for the gate before it,
     // and its work (a push) is not something the write guard can refuse afterwards.
-    if super::is_gate(sub_id) {
+    // A gate whose earlier job ended blocked (or was skipped out of its wait) has no merge
+    // left to wait for: the main chat starts it as Joe's "Start it anyway" card would.
+    if super::is_gate(sub_id) && !gate_wait_is_over(state, sub_id) {
         return Err(format!("{} is a gate sub: it pushes from the main checkout after the merges in flight, so it starts by itself when they are done.", name_of(state, sub_id)));
     }
     // The claim is taken here and kept until the queue is cleaned up: `launch_held` answers Ok to
@@ -434,12 +450,34 @@ mod tests {
     async fn start_now_refuses_a_gate_and_a_sub_whose_launch_is_already_in_flight() {
         let _data = TempDataDir::new();
         let st = state();
-        let gate = queued_sub(&st, "qd-gate");
+        let running = started_sub(&st, "qd-gate-run", Path::new("."));
+        st.registry.set_busy(&running, true);
+        let gate = hold_after(&st, "qd-gate", Some(&running));
         let mut brief = crate::sessions::chat_config::get(&gate).unwrap().subchat.unwrap();
         brief.gate = true;
         crate::sessions::chat_config::set_subchat(&gate, Some(brief));
         assert!(start_now(&st, &gate).await.unwrap_err().contains("gate sub"));
         assert!(held::is_held(&gate), "a refused start leaves it queued");
+
+        // pc-2019: once what it waited for ended blocked (here: it is gone) the merges it
+        // would wait for are not coming, so the gate is started like any other queued sub.
+        let orphan_gate = queued_sub(&st, "qd-gate-orphan");
+        let mut brief = crate::sessions::chat_config::get(&orphan_gate).unwrap().subchat.unwrap();
+        brief.gate = true;
+        crate::sessions::chat_config::set_subchat(&orphan_gate, Some(brief));
+        assert!(gate_wait_is_over(&st, &orphan_gate));
+        assert!(!gate_wait_is_over(&st, &gate), "a gate behind a running sub still waits for it");
+
+        // One target blocked, another still running: its merge is still coming, so the gate waits.
+        let two = hold_after(&st, "qd-gate-two", Some(&format!("qd-gate-two-gone\n{running}")));
+        assert!(!gate_wait_is_over(&st, &two));
+        let finished = started_sub(&st, "qd-gate-fin", Path::new("."));
+        st.registry.set_subchat_finished(&finished, true);
+        let blocked_and_clean = hold_after(&st, "qd-gate-bc", Some(&format!("qd-gate-bc-gone\n{finished}")));
+        assert!(gate_wait_is_over(&st, &blocked_and_clean), "blocked plus a cleanly finished target: nothing is coming");
+        // No `claude` in a unit test: the launch is what refuses, never the gate rule.
+        let err = start_now(&st, &orphan_gate).await.unwrap_err();
+        assert!(!err.contains("gate sub"), "{err}");
 
         let busy = queued_sub(&st, "qd-busy");
         let _claim = held::claim_launch(&busy).expect("nobody is launching it yet");
