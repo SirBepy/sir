@@ -119,7 +119,11 @@ pub(super) async fn spawn_harness(
     apply_harness_prompts(&mut claude_style, &role);
     // The account's driver picks the transport, never a fallback: a core account that quietly ran
     // the shim would make a live proof of the core a proof of the shim.
-    if account.harness.as_ref().is_some_and(|c| c.driver == HarnessDriver::Core) {
+    // One exception: a chat that already has a history but no journal was made by the shim, and its
+    // history is the shim's Claude-format transcript. A core turn would start a journal that
+    // `ChatLog::open` prefers, hiding every earlier message, so such a chat finishes its life on the shim.
+    let made_by_shim = params.resume_id.is_some() && crate::chat_core::journal::existing_journal(&session_id).is_none();
+    if account.harness.as_ref().is_some_and(|c| c.driver == HarnessDriver::Core) && !made_by_shim {
         return super::spawn_core::spawn_core(state, params, account, role, session_id, claude_style, mcp_config_path, sub_parent).await;
     }
     let mut cmd = match shim_command(&shim_argv(claude_style, &mcp_config_path)) {

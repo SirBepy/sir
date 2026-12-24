@@ -41,14 +41,16 @@ pub enum HarnessProvider {
 }
 
 /// What runs a Google chat's `agy acp` child. `Shim` is the hidden `--acp-shim` process that
-/// speaks Claude's stream-json (the default, and what every stored account holds until the live
-/// proof of the core flips it); `Core` is the in-process ACP driver (`chat_core::drivers::acp`).
+/// speaks Claude's stream-json; `Core` is the in-process ACP driver (`chat_core::drivers::acp`),
+/// the default since the live proof of round K8d (docs/architecture/chat-core.md "K8d"). To roll
+/// back, set `"driver": "shim"` in the account's `harness` object in `accounts.json`, or change this
+/// default back to `Shim`: an entry with no `driver` key follows the default.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
 pub enum HarnessDriver {
-    #[default]
     Shim,
+    #[default]
     Core,
 }
 
@@ -89,8 +91,8 @@ pub struct HarnessConfig {
     /// Persisted so a daemon restart does not forget an outage the user was already told about.
     #[serde(default)]
     pub login_expired: bool,
-    /// Which driver runs this account's chats. Absent in an older `accounts.json`, which keeps
-    /// the shim.
+    /// Which driver runs this account's chats. Absent in an older `accounts.json`, which takes the
+    /// default (the core); a chat made on the shim before the flip stays on it (`spawn_harness`).
     #[serde(default)]
     pub driver: HarnessDriver,
 }

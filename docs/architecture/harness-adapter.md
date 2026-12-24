@@ -219,6 +219,8 @@ Run with the extended probe rig (`scripts/acp-probe/`: new `resume` step, MCP `e
 - **Known limits (not S1e2's to close; lifted by G6a, see "Round G6a").** The "Use subchats" refusal ran at spawn only; the `cc_conductor` server lists `subchat`, `spawn_chat` and `schedule` for a Google chat. An interrupted Google turn settles as "done" only if the shim writes no interrupt ack (S1c2 writes one; no test here drives an interrupt through the daemon).
 - **Left for S1f and S1g.** The add-account flow and the picker (S1f, built, next section); the billed live check, `agy` reading workspace settings or `.env`, and `cancelled` as a refusal (S1g).
 
+**Driver (K8d, 2026-12-24).** The shim described here is the second driver now: an account's `harness.driver` is `core` by default (the in-process `chat_core::drivers::acp`, same guarded `agy acp`), and `shim` is the rollback and what a chat made before the flip keeps. The live proof, its rig flags and the rollback steps are in docs/architecture/chat-core.md "K8d".
+
 ## Round S1f: add Google account and the picker (2026-12-19)
 
 - **IPC (desktop only, no `TRANSPORT_TABLE` row, like `ipc/endpoint.rs`).** `ipc/harness.rs`: `harness_agy_installed`, `harness_add_google`, `harness_remove_google`. The add starts `agy` once through the ACP client (`probe_account`), reads the model list and the `thought_level` option from the session setup (`config_from_setup`), and saves one `AccountKind::Harness` row. A missing sign-in is the plain `SIGN_IN_FIRST` text, a second account `ALREADY_ADDED`. One Google account per machine until G3a.

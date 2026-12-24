@@ -419,3 +419,26 @@ async fn a_core_reviewer_that_fails_is_not_a_review() {
     let e = run_core_in(&env, &req, "rev-2", fake.cfg.path(), fake.cwd.path()).await.unwrap_err();
     assert!(e.contains("the Google reviewer failed"), "{e}");
 }
+
+/// The billed live check of the core reviewer (round K8d), never part of a normal run:
+/// `CC_DATA_DIR=<rig data folder> cargo test --manifest-path src-tauri/Cargo.toml --lib daemon::subchats::harness_review_tests::live -- --ignored --nocapture`.
+/// The rig folder (`scripts/gemini-live.mjs --driver core`) holds the seeded Google account on the core driver; this
+/// runs the real guarded `agy acp` in the test process (`run_core`), once, on a tiny diff.
+mod live {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "starts the real agy on the signed-in Google login"]
+    async fn the_core_reviewer_reads_a_tiny_diff_on_the_real_login() {
+        let data = std::path::PathBuf::from(std::env::var("CC_DATA_DIR").expect("CC_DATA_DIR names the rig's data folder"));
+        let acct = crate::accounts::store::load(&data.join("accounts.json")).into_iter().find(|a| a.is_harness()).expect("a seeded Google account");
+        assert_eq!(acct.harness.as_ref().map(|h| h.driver), Some(crate::accounts::model::HarnessDriver::Core), "the rig seeds a core account");
+        let model = acct.harness.as_ref().and_then(|h| h.default_model.clone()).unwrap_or_else(|| "gemini-4-hydrogen".into());
+        let route = crate::daemon::subchats::spawn::ReviewerRoute { account: acct, model, effort: "low".into() };
+        let diff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-total = a + b\n+total = a - b  # sums the two prices\n";
+        let req = ReviewRequest { route, cwd: data.clone(), system: SYSTEM.to_string(), prompt: build_prompt(&["a.txt".to_string()], diff) };
+        let report = crate::daemon::subchats::harness_review_live::run(&req).await.expect("the review ran");
+        println!("K8D review report: {report}");
+        assert!(!report.trim().is_empty());
+    }
+}

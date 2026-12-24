@@ -245,6 +245,21 @@ async fn a_second_spawn_of_a_live_core_chat_id_is_refused() {
     crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, "core-dup").await;
 }
 
+/// A chat made on the shim (a resume id, no journal) stays on the shim even when its account now
+/// runs the core: a core turn would start a journal that hides the shim transcript's history.
+#[tokio::test]
+async fn a_resumed_chat_with_no_journal_stays_on_the_shim_though_its_account_is_core() {
+    let core = CoreRig::new();
+    core.rig.scenario(vec![], Some(end_turn()), None);
+    let mut params = core.rig.params("old-shim");
+    params.new_session_id = None;
+    params.resume_id = Some("old-shim".into());
+    let session = spawn_session(&core.rig.state, params).await.expect("the resumed chat starts");
+    assert!(session.pid.is_some(), "a shim chat has a child process");
+    assert!(!core.journal("old-shim").exists(), "the shim chat wrote no journal");
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, "old-shim").await;
+}
+
 /// A resumed core chat starts on the same path, with the resume id as its own.
 #[tokio::test]
 async fn a_resumed_core_chat_runs_its_first_turn() {
@@ -253,6 +268,10 @@ async fn a_resumed_core_chat_runs_its_first_turn() {
     let mut params = core.rig.params("core-resume");
     params.new_session_id = None;
     params.resume_id = Some("core-resume".into());
+    // The chat's journal from an earlier run is what marks it as a core chat.
+    let journal = core.journal("core-resume");
+    std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    std::fs::write(&journal, "").unwrap();
     let session = spawn_session(&core.rig.state, params).await.expect("the resumed core chat starts");
     let events = core.rig.turn(&session, "hello again").await;
     assert!(events.iter().any(|e| matches!(e, ChatEvent::ToolUse { .. })), "{events:?}");

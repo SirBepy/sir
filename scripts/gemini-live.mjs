@@ -1,6 +1,9 @@
 // Gemini Slice 1 live proof rig (round S1g, BILLED on the signed-in Google login, a few small Hydrogen turns).
 //
 //   node scripts/gemini-live.mjs <step[,step...]> [--daemon <cc-conductor-daemon.exe>] [--dummy-key] [--keep]
+//        [--driver core|shim|default] [--root shim|core]
+// (round K8d: `--driver` is the seeded account's driver, `default` writes none; `--root` picks the scratch folder;
+// docs/architecture/chat-core.md "K8d" has the results.) Also steps: history reads either transcript kind.
 //
 // Steps: read, edit, shell, ask, stop, kill (starts a long turn, then kills the daemon mid-turn and exits
 // without tearing the data folder down), resume (new daemon, resumes the chat of `kill`), key (shell step that
@@ -18,18 +21,27 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import crypto from "node:crypto";
 
 const argv = process.argv.slice(2);
 const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
 const steps = (argv[0] || "").split(",").filter(Boolean);
 const dummyKey = argv.includes("--dummy-key");
 const daemonSrc = flag("--daemon");
-const root = "C:\\tmp\\gemini-live-s1g";
+// `--driver core|shim` (default shim) is the account's `harness.driver` the rig seeds (round K8d): each driver
+// gets its own scratch root, data folder and instance label, so the two proofs never share a journal or a port.
+const driver = flag("--driver") || "shim";
+// `default` writes no `driver` key at all, which is what a stored account has: it proves the default driver.
+if (!["core", "shim", "default"].includes(driver)) { console.error("--driver is core, shim or default"); process.exit(2); }
+// `--root shim|core` picks the scratch root apart from the driver: `--driver core --root shim` starts a core daemon
+// on the folder a shim run left behind, which is how a chat made before the flip is resumed on the core.
+const rootOf = flag("--root") || driver;
+const root = rootOf === "shim" ? "C:\\tmp\\gemini-live-s1g" : "C:\\tmp\\gemini-live-k8d-core";
 const dataDir = path.join(root, "data");
 const projectDir = path.join(root, "proj");
 const binDir = path.join(root, "bin");
 const stateFile = path.join(root, "state.json");
-const instance = "s1glive";
+const instance = rootOf === "shim" && driver === "shim" ? "s1glive" : "k8dcore";
 const MODEL = "gemini-4-hydrogen", EFFORT = "low";
 const munged = (p) => p.replace(/[^A-Za-z0-9]/g, "-");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,15 +52,41 @@ const writeState = (s) => fs.writeFileSync(stateFile, JSON.stringify(s, null, 2)
 const results = [];
 const check = (name, ok, detail = "") => { results.push({ name, ok }); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`); };
 
-function accountId() {
-  const acc = JSON.parse(fs.readFileSync(path.join(dataDir, "accounts.json"), "utf8")).find((a) => a.harness);
-  if (!acc) throw new Error("no Google account in the rig's accounts.json: run the live add first");
+// The rig's own Google account row: the saved Google row of Joe's live accounts.json (models, default model;
+// no token is in it, the login is agy's own under ~/.gemini) with a fresh id and an account folder inside the
+// rig's scratch root, whose `projects` junction points at the shared transcripts folder like the real add's does.
+// The row is rewritten on every start, so `--driver` is always the one asked for.
+function seedAccount() {
+  const file = path.join(dataDir, "accounts.json");
+  let rows = []; try { rows = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+  let acc = rows.find((a) => a.harness);
+  if (!acc) {
+    const liveDir = process.env.APPDATA ? path.join(process.env.APPDATA, "claude-conductor") : null;
+    const live = liveDir && JSON.parse(fs.readFileSync(path.join(liveDir, "accounts.json"), "utf8")).find((a) => a.harness && a.harness.provider !== "codex");
+    if (!live) throw new Error("no Google account to copy: add one in the app (Settings > Accounts) or run the live add test");
+    const id = crypto.randomUUID();
+    acc = { ...live, id, config_dir: path.join(root, "account", id), chrome_profile_dir: path.join(root, "chrome-profile"), created_at: new Date().toISOString() };
+  }
+  acc.harness = { ...acc.harness };
+  if (driver === "default") delete acc.harness.driver; else acc.harness.driver = driver;
+  fs.mkdirSync(acc.config_dir, { recursive: true });
+  const junction = path.join(acc.config_dir, "projects");
+  if (!fs.existsSync(junction)) {
+    const target = path.join(os.homedir(), ".claude", "projects");
+    fs.mkdirSync(target, { recursive: true });
+    fs.symlinkSync(target, junction, "junction");
+  }
+  fs.writeFileSync(file, JSON.stringify([acc], null, 2));
   return { id: acc.id, configDir: acc.config_dir };
 }
 
 if (steps[0] === "down") {
   const projects = path.join(os.homedir(), ".claude", "projects");
   try { for (const d of fs.readdirSync(projects)) if (d.startsWith(munged(root))) fs.rmSync(path.join(projects, d), { recursive: true, force: true }); } catch {}
+  // The account folders hold a junction onto the shared transcripts folder: unlink it first (rmdir takes the
+  // link, never what it points at) so no recursive delete can walk into ~/.claude/projects.
+  const acctRoot = path.join(root, "account");
+  try { for (const d of fs.readdirSync(acctRoot)) { try { fs.rmdirSync(path.join(acctRoot, d, "projects")); } catch {} } } catch {}
   fs.rmSync(root, { recursive: true, force: true });
   console.log("down: scratch folder and transcripts removed"); process.exit(0);
 }
@@ -64,7 +102,7 @@ if (!fs.existsSync(path.join(projectDir, ".git"))) {
 const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
 fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ projects: [{ id: "00000000-0000-4000-8000-000000000001", path: projectDir, name: "gemini-live", created_at: nowIso }] }));
 fs.writeFileSync(path.join(dataDir, "remote-devices.json"), '{"devices":[],"enabled":true,"schema":1}');
-const acct = accountId();
+const acct = seedAccount();
 
 let daemon = null;
 function killDaemon() { if (daemon && daemon.pid) spawnSync("taskkill", ["/F", "/T", "/PID", String(daemon.pid)], { stdio: "ignore" }); daemon = null; }
@@ -108,8 +146,31 @@ for (let i = 0; i < 100 && !fs.existsSync(path.join(dataDir, `hooks_port-${insta
 // ---- helpers ----
 const instRow = async (sid) => (await rpc("list_instances")).find((i) => i.session_id === sid);
 const transcriptPath = (sid) => path.join(os.homedir(), ".claude", "projects", munged(projectDir), `${sid}.jsonl`);
+const journalPath = (sid) => path.join(dataDir, "journal", `${sid}.jsonl`);
+// A core chat's transcript is its journal (`{seq, ts, event}` lines, flushed at each turn end), read into the same
+// blocks a Claude-format transcript gives, so every step checks one shape.
+function journalBlocks(sid) {
+  const out = [];
+  let raw = ""; try { raw = fs.readFileSync(journalPath(sid), "utf8"); } catch { return out; }
+  const text = (cs) => (cs || []).map((c) => c.text || "").join("");
+  const calls = new Map();
+  for (const l of raw.split("\n").filter(Boolean)) {
+    let e; try { e = JSON.parse(l).event; } catch { continue; }
+    if (!e) continue;
+    const k = e.sessionUpdate;
+    if (k === "_conductor/user_message") out.push({ role: "user", kind: "text", text: text(e.content) });
+    else if (k === "_conductor/agent_message") out.push({ role: "assistant", kind: "text", text: text(e.content) });
+    // A good turn's closing text rides on its TurnEnd (no agent_message repeats it); a failed turn's is the error.
+    else if (k === "_conductor/turn_end" && e.resultText && !e.isError) out.push({ role: "assistant", kind: "text", text: e.resultText });
+    else if (k === "tool_call") { const name = e._meta && e._meta.conductor && e._meta.conductor.toolName; calls.set(e.toolCallId, name); out.push({ role: "assistant", kind: "tool_use", name, input: e.rawInput }); }
+    else if (k === "tool_call_update") out.push({ role: "user", kind: "tool_result", is_error: e.status === "failed", text: text(e.content) });
+  }
+  return out;
+}
 function lines(sid) { try { return fs.readFileSync(transcriptPath(sid), "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } }
 function blocks(sid) {
+  // The chat itself says which transcript it has: a chat made on the shim keeps its Claude-format one after the flip.
+  if (fs.existsSync(journalPath(sid))) return journalBlocks(sid);
   const out = [];
   for (const j of lines(sid)) {
     const c = j.message && j.message.content;
@@ -127,7 +188,16 @@ async function waitFor(what, fn, secs = 120) {
   for (const end = Date.now() + secs * 1000; Date.now() < end; await sleep(700)) { const v = await fn(); if (v) return v; }
   throw new Error("timed out waiting for " + what);
 }
-const idle = (sid, secs = 180) => waitFor("the turn to end", async () => { const r = await instRow(sid); return r && !r.busy ? r : null; }, secs);
+// A core chat's row can go idle (the report_turn_status tool says "done") a moment before the journal's turn end is
+// flushed, so the core rig also waits for the journal's last line to be a turn end before anything reads it.
+function journalSettled(sid) {
+  try { const ls = fs.readFileSync(journalPath(sid), "utf8").split("\n").filter(Boolean); const last = JSON.parse(ls[ls.length - 1]); return !!(last.event && /turn_end|session_ended/.test(last.event.sessionUpdate)); } catch { return false; }
+}
+const idle = async (sid, secs = 180) => {
+  const r = await waitFor("the turn to end", async () => { const r = await instRow(sid); return r && !r.busy ? r : null; }, secs);
+  if (fs.existsSync(journalPath(sid))) await waitFor("the journal's turn end", async () => journalSettled(sid), 30).catch(() => log("journal never settled"));
+  return r;
+};
 const prompts = async (sid) => (await rpc("list_pending_prompts")).filter((p) => (p.payload || {}).session_id === sid || (p.payload || {}).display_session_id === sid);
 const promptId = (p) => p.id || p.request_id || (p.payload || {}).id || (p.payload || {}).request_id;
 async function send(sid, text) {
@@ -150,7 +220,11 @@ async function resumeChat(sid) {
   log("resumed", res.session_id); return res.session_id;
 }
 async function sid() { const s = readState().sid; return s || startChat(); }
-const lastAssistantText = (id, from = 0) => blocks(id).slice(from).filter((b) => b.role === "assistant" && b.kind === "text").map((b) => b.text).join("\n");
+// What the model said since `from`: its text lines plus what it sent through the cc_conductor `send_message` tool,
+// since a Gemini model often answers through that tool and closes its turn with no text of its own.
+const lastAssistantText = (id, from = 0) => blocks(id).slice(from)
+  .filter((b) => b.role === "assistant" && (b.kind === "text" || (b.kind === "tool_use" && /send_message$/.test(b.name || ""))))
+  .map((b) => (b.kind === "text" ? b.text : (b.input && b.input.text) || "")).join("\n");
 async function answerNext(id, decide, secs = 90) {
   const p = await waitFor("a prompt card", async () => (await prompts(id))[0], secs);
   log("card:", p.event, JSON.stringify(p.payload).slice(0, 300));
@@ -211,7 +285,7 @@ const S = {
     const after = blocks(id).slice(answered);
     check("ASK: the card was raised, confirmed and answered", call === "question");
     check("ASK: the tool result was acknowledged", blocks(id).slice(n).some((b) => b.kind === "tool_result" && /"acknowledged":true/.test(b.text)));
-    check("ASK: the answer reached the model as a turn and it says Blue", after.some((b) => b.role === "user" && /blue/i.test(b.text || "")) && /blue/i.test(after.filter((b) => b.role === "assistant" && b.kind === "text").map((b) => b.text).join(" ")));
+    check("ASK: the answer reached the model as a turn and it says Blue", after.some((b) => b.role === "user" && /blue/i.test(b.text || "")) && /blue/i.test(lastAssistantText(id, answered)));
   },
   async stop() {
     const id = await sid(); const n = blocks(id).length;
@@ -260,6 +334,16 @@ const S = {
     let ctx = null; try { ctx = await rpc("context_status", { session_id: id, cwd: projectDir }); } catch (e) { log("context_status:", e.message); }
     log("context_status", JSON.stringify(ctx));
     check("HISTORY: context_status resolves the transcript", !!ctx && JSON.stringify(ctx) !== "null");
+    if (fs.existsSync(journalPath(id))) {
+      // The percent must come from the journal's own last usage line over the account's fixed window.
+      let used = null, size = null;
+      try { for (const l of fs.readFileSync(journalPath(id), "utf8").split("\n").filter(Boolean)) { const e = JSON.parse(l).event; if (e && e.sessionUpdate === "usage_update") { used = e.used; size = e.size; } } } catch {}
+      log("journal last usage_update", JSON.stringify({ used, size }));
+      check("HISTORY(core): the journal holds the chat (user, tool and closing lines)", blocks(id).some((b) => b.role === "user" && b.kind === "text") && blocks(id).some((b) => b.kind === "tool_use") && blocks(id).some((b) => b.role === "assistant" && b.kind === "text"));
+      const nums = []; (function walk(v) { if (typeof v === "number") nums.push(v); else if (v && typeof v === "object") Object.values(v).forEach(walk); })(ctx);
+      const pct = used != null ? (used / (size || 1048576)) * 100 : null;
+      check("HISTORY(core): context_status matches the journal's usage line", pct != null && nums.some((n) => n === used || Math.abs(n - pct) < 1.5 || Math.abs(n - pct / 100) < 0.015), JSON.stringify({ used, size, pct, nums }));
+    }
   },
   async kill() {
     const id = await sid(); const n = blocks(id).length;

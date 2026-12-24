@@ -70,7 +70,8 @@ pub(super) fn test_state() -> Arc<DaemonState> {
 
 pub(super) fn google_account(config_dir: &Path) -> crate::accounts::Account {
     crate::accounts::Account {
-        harness: Some(Default::default()),
+        // The shim's own tests: the default driver is the core, so a shim account says so.
+        harness: Some(crate::accounts::model::HarnessConfig { driver: crate::accounts::model::HarnessDriver::Shim, ..Default::default() }),
         id: "g-1".into(),
         label: "Google".into(),
         colour: "#fff".into(),
@@ -131,7 +132,7 @@ impl Rig {
         Rig { state: test_state(), cwd: FreshCwd::new(), config, scenarios: tempfile::tempdir().unwrap(), _data: data }
     }
 
-    fn scenario(&self, prompt_ops: Vec<Value>, prompt_reply: Option<Value>, prompt_error: Option<Value>) {
+    pub(super) fn scenario(&self, prompt_ops: Vec<Value>, prompt_reply: Option<Value>, prompt_error: Option<Value>) {
         let path = self.scenarios.path().join("scenario.json");
         let mut prompt = json!({"expect": "session/prompt", "expect_params": {"sessionId": "agy-1"}, "ops": prompt_ops});
         if let Some(r) = prompt_reply {
@@ -348,13 +349,14 @@ async fn a_google_chat_cannot_be_forked() {
 }
 
 #[test]
-fn an_account_entry_without_a_driver_key_keeps_the_shim() {
-    let cfg: crate::accounts::model::HarnessConfig = serde_json::from_str(r#"{"provider":"antigravity","models":[]}"#).unwrap();
-    assert_eq!(cfg.driver, crate::accounts::model::HarnessDriver::Shim);
-    let core: crate::accounts::model::HarnessConfig = serde_json::from_str(r#"{"driver":"core"}"#).unwrap();
-    assert_eq!(core.driver, crate::accounts::model::HarnessDriver::Core);
-    // A default config writes the shim out, so the key is stable on disk.
-    assert!(serde_json::to_string(&crate::accounts::model::HarnessConfig::default()).unwrap().contains(r#""driver":"shim""#));
+fn an_account_entry_without_a_driver_key_takes_the_core_and_a_shim_key_keeps_the_shim() {
+    use crate::accounts::model::{HarnessConfig, HarnessDriver};
+    let cfg: HarnessConfig = serde_json::from_str(r#"{"provider":"antigravity","models":[]}"#).unwrap();
+    assert_eq!(cfg.driver, HarnessDriver::Core, "the default since K8d");
+    let shim: HarnessConfig = serde_json::from_str(r#"{"driver":"shim"}"#).unwrap();
+    assert_eq!(shim.driver, HarnessDriver::Shim, "the rollback switch");
+    // A default config writes the core out, so the key is stable on disk.
+    assert!(serde_json::to_string(&HarnessConfig::default()).unwrap().contains(r#""driver":"core""#));
 }
 
 // ---- a chat through the fake --------------------------------------------------
