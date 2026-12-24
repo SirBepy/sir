@@ -421,7 +421,7 @@ async fn a_core_reviewer_that_fails_is_not_a_review() {
 }
 
 /// The billed live check of the core reviewer (round K8d), never part of a normal run:
-/// `CC_DATA_DIR=<rig data folder> cargo test --manifest-path src-tauri/Cargo.toml --lib daemon::subchats::harness_review_tests::live -- --ignored --nocapture`.
+/// `CC_DATA_DIR=<rig data folder> cargo test --manifest-path src-tauri/Cargo.toml --lib harness_review::tests::live -- --ignored --nocapture`.
 /// The rig folder (`scripts/gemini-live.mjs --driver core`) holds the seeded Google account on the core driver; this
 /// runs the real guarded `agy acp` in the test process (`run_core`), once, on a tiny diff.
 mod live {
