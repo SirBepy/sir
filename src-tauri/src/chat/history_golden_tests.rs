@@ -172,5 +172,6 @@ fn history_readers_answer_byte_for_byte_what_they_did_before_chatlog() {
         std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/chat_core/history-page.golden.json"), &got).unwrap();
         return;
     }
-    assert_eq!(got.trim(), GOLDEN.trim(), "a history reader's output changed");
+    // A Windows checkout with core.autocrlf turns the fixture's line endings into CRLF; the reader output always uses LF.
+    assert_eq!(got.trim(), GOLDEN.replace("\r\n", "\n").trim(), "a history reader's output changed");
 }
