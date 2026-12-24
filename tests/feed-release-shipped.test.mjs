@@ -75,6 +75,19 @@ describe("the shipped release card", () => {
     expect(said("Replaces 0.2.9 with 0.2.10.")).toBe("0.2.10");
   });
 
+  it("reads the release number, not a tool version named beside it", () => {
+    const said = (text) => releaseVersionOf({ ...FINISH, verdict: "Published", text });
+    expect(said("Published 0.2.176 with Rust 1.85.0.")).toBe("0.2.176");
+    expect(said("Built on Rust 1.85.0, then released 0.2.176.")).toBe("0.2.176");
+    expect(said("Replaces 0.2.9 with 0.2.10.")).toBe("0.2.10");
+  });
+
+  it("a release finish that also names a move for Joe keeps its checklist and is not the quiet card", () => {
+    const withMove = cardsOf(feedOf({ ...FINISH, not_done: ["Mac not run"], your_move: ["Try the Mac update"] }));
+    expect(shipped(withMove.live)).toHaveLength(0);
+    expect(withMove.live).toHaveLength(1);
+  });
+
   it("is a live Feed card of kind release_shipped by default, quiet and not asking Joe", () => {
     const rows = shipped(cardsOf(feedOf(FINISH)).live);
     expect(rows).toHaveLength(1);

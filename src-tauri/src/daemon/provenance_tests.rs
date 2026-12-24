@@ -553,3 +553,42 @@ A: use tabs everywhere";
     on_delivered("pt-tp-held", &["also: use tabs".to_string()]);
     assert_eq!(typed_proof("pt-tp-held", "also: use tabs"), TypedProof { typed: true, source: "typed", seq: 1 });
 }
+
+const CLICK: &str = "<auq-answer id=\"q7\"/>User answered the question(s):\nQ: tabs?\nA: use tabs everywhere";
+
+/// A card click delivered into a running turn and then passed to a sub is still a click there.
+#[test]
+fn a_card_click_delivered_mid_turn_and_passed_on_still_reads_as_a_click() {
+    announce_held("pt-dc-main", &[crate::types::chat::ContentBlock::Text { text: CLICK.into() }]);
+    on_delivered("pt-dc-main", &[CLICK.to_string()]);
+    let typed = joes_words("pt-dc-main").remove(0);
+    let written = format!("Joe said to you: {typed}");
+    let _pass = announce_passed("pt-dc-main", "pt-dc-sub", &written, &typed);
+    stamp("pt-dc-sub", &written, &written, false, None);
+    let p = typed_proof("pt-dc-sub", "use tabs everywhere");
+    assert_eq!((p.typed, p.source), (false, "card"), "{p:?}");
+}
+
+/// A click the main chat passed to a sub, which passes it on to its own sub, stays a click.
+#[test]
+fn a_card_click_passed_twice_still_reads_as_a_click() {
+    joe_sends("pt-nn-main", CLICK);
+    let w1 = "Joe said to you: use tabs everywhere";
+    let _p1 = announce_passed("pt-nn-main", "pt-nn-s1", w1, CLICK);
+    stamp("pt-nn-s1", w1, w1, false, None);
+    let w2 = "Passing on what Joe said: use tabs everywhere";
+    let _p2 = announce_passed("pt-nn-s1", "pt-nn-s2", w2, w1);
+    stamp("pt-nn-s2", w2, w2, false, None);
+    let p = typed_proof("pt-nn-s2", "use tabs everywhere");
+    assert_eq!((p.typed, p.source), (false, "card"), "{p:?}");
+}
+
+/// A pass that is refused leaves nothing behind, including the note that its words came from a click.
+#[test]
+fn a_refused_card_pass_takes_its_card_note_back() {
+    joe_sends("pt-rb-main", CLICK);
+    {
+        let _refused = announce_passed("pt-rb-main", "pt-rb-sub", "Joe said to you: use tabs everywhere", CLICK);
+    }
+    assert!(book().chats.get("pt-rb-sub").map_or(true, |c| c.card_passed.is_empty()));
+}

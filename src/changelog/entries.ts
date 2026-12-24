@@ -415,7 +415,7 @@ export const ENTRIES: ChangelogEntry[] = [
       {
         icon: "ph-eye-slash",
         title: "Stop showing cards like this",
-        caption: "Right-click a card to hide its kind in every project or only in this one.",
+        caption: "Right-click a card to send its kind to History in every project or only in this one.",
         image: stopShowingCards,
         alt: "A Feed card's right-click menu with Stop showing finished-with-notes cards in every project and in this project only, and the toast saying where they go now",
         details: [

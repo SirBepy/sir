@@ -122,12 +122,15 @@ struct Announced {
     /// Made by a send entry point that writes at once ([`announce_scoped`]), so its guard
     /// owns it: a held item's removal ([`withdraw_held`]) leaves it alone.
     scoped: bool,
+    /// [`announce_passed`] put `typed` in the sub's `card_passed` for this announcement: a pass that is
+    /// withdrawn unwritten takes it back out again.
+    card_pushed: bool,
 }
 
 impl Announced {
     fn new(written: &str, source: Source, typed: String) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-        Announced { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), written: written.into(), source, typed, at: Instant::now(), scoped: false }
+        Announced { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), written: written.into(), source, typed, at: Instant::now(), scoped: false, card_pushed: false }
     }
 }
 
@@ -172,6 +175,8 @@ impl Chat {
                 o.source = a.source;
                 o.typed = a.typed;
                 o.at = a.at;
+                // The refreshed pass may have put its own `card_passed` entry: a later withdraw takes it back.
+                o.card_pushed |= a.card_pushed;
                 if o.scoped && !a.scoped {
                     // A held item now announces these words too: no send's guard may withdraw them.
                     o.scoped = false;
@@ -186,6 +191,15 @@ impl Chat {
         let id = a.id;
         self.announced.push_back(a);
         Some(id)
+    }
+
+    /// Takes back what [`announce_passed`] recorded for `a`, an announcement that is going away unwritten.
+    fn unpass(&mut self, a: &Announced) {
+        if a.card_pushed {
+            if let Some(i) = self.card_passed.iter().rposition(|t| *t == a.typed) {
+                self.card_passed.remove(i);
+            }
+        }
     }
 
     /// The announcement a write of `clean` consumes: the daemon's own (explicit) ones
@@ -318,7 +332,11 @@ pub(crate) fn announce_scoped(chat: &str, written: &str, typed: &str) -> Announc
 fn withdraw(chat: &str, id: u64) {
     let mut b = book();
     if let Some(ch) = b.chats.get_mut(chat) {
-        ch.announced.retain(|a| a.id != id);
+        if let Some(at) = ch.announced.iter().position(|a| a.id == id) {
+            if let Some(gone) = ch.announced.remove(at) {
+                ch.unpass(&gone);
+            }
+        }
         // An id nothing was ever written to (a send to an unknown chat announced first and was refused) would otherwise
         // stay in the book for the life of the daemon: no `forget` comes for a chat that never existed. A chat that
         // wrote keeps its entry, because its `seq` must not restart under a caller's `after_seq`.
@@ -355,7 +373,15 @@ pub(crate) fn announce_held(chat: &str, blocks: &[crate::types::chat::ContentBlo
 pub(crate) fn withdraw_held(chat: &str, blocks: &[crate::types::chat::ContentBlock]) {
     let Some(text) = held_text(blocks) else { return };
     if let Some(ch) = book().chats.get_mut(chat) {
-        ch.announced.retain(|a| a.scoped || !(a.source.is_joes() && a.written == text));
+        let mut kept = VecDeque::new();
+        for a in std::mem::take(&mut ch.announced) {
+            if a.scoped || !(a.source.is_joes() && a.written == text) {
+                kept.push_back(a);
+            } else {
+                ch.unpass(&a);
+            }
+        }
+        ch.announced = kept;
     }
 }
 
@@ -380,7 +406,8 @@ pub(crate) fn announce_passed(main: &str, sub: &str, written: &str, joes: &str) 
     let (typed, by_card) = joes_words_of(b.chats.get(main), joes);
     let ch = b.chats.entry(sub.to_string()).or_default();
     let typed = without_not_joes(ch, &typed);
-    if by_card && !typed.is_empty() {
+    let card_pushed = by_card && !typed.is_empty();
+    if card_pushed {
         if ch.card_passed.len() >= LEDGER_MAX {
             ch.card_passed.pop_front();
         }
@@ -389,6 +416,7 @@ pub(crate) fn announce_passed(main: &str, sub: &str, written: &str, joes: &str) 
     // No typed part still announces the pass: it is then a `passed` entry with nothing in it.
     let mut a = Announced::new(written, Source::Passed, typed);
     a.scoped = true;
+    a.card_pushed = card_pushed;
     Announcement { chat: sub.to_string(), id: ch.push_announced(a) }
 }
 
@@ -398,14 +426,15 @@ pub(crate) fn announce_passed(main: &str, sub: &str, written: &str, joes: &str) 
 fn joes_words_of(main: Option<&Chat>, text: &str) -> (String, bool) {
     let Some(ch) = main else { return (String::new(), false) };
     if let Some(e) = ch.ledger.iter().rev().find(|e| !e.delivered && e.clean == text && e.source.is_joes()) {
-        return (e.typed.clone(), e.source == Source::Card);
+        // A pass the main chat itself received from a card (a nested pass) is still a click.
+        return (e.typed.clone(), e.source == Source::Card || (e.source == Source::Passed && ch.card_passed.contains(&e.typed)));
     }
     // Held messages delivered mid-turn read as Joe's latest message joined by blank lines.
     let delivered: Vec<&Entry> = ch.ledger.iter().rev().filter(|e| e.delivered).collect();
     for n in 1..=delivered.len().min(8) {
         let joined = delivered[..n].iter().rev().map(|e| e.typed.as_str()).collect::<Vec<_>>().join("\n\n");
         if joined == text {
-            return (joined, false);
+            return (joined, delivered[..n].iter().any(|e| e.source == Source::Card));
         }
     }
     (String::new(), false)
@@ -596,7 +625,9 @@ pub(crate) struct TypedProof {
 /// only the daemon's entry points write: nothing the caller sends but the quote itself is used. A card
 /// answer, a relay, a brief, a replay or the daemon's own text never makes it true. The ledger is
 /// in memory and keeps the last 50 writes, so a restarted daemon or an older message reads `false`:
-/// the closed side for the caller. Read only, like [`lookup`].
+/// the closed side for the caller. Read only, like [`lookup`]. The match is a plain substring (after
+/// whitespace is normalised), not a whole line: a quote that sits inside a longer negation ("do not push to
+/// master") also proves "push to master", so a caller that needs the meaning must quote whole sentences.
 pub(crate) fn typed_proof(chat: &str, quote: &str) -> TypedProof {
     let none = TypedProof { typed: false, source: "none", seq: 0 };
     let wanted = norm(quote);

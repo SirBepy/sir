@@ -26,9 +26,10 @@ GIT = (
     r"(?:\s+(?:-[Cc]\s+\S+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)\s+\S+"
     r"|-(?![Cc]\s)(?!-(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)\s)\S*))*"
 )
-PUSH = re.compile(GIT + r"\s+push(?:[\s;&|)\"'`]|$)")
+# Case-insensitive: Windows runs `Git.exe push` and `GIT push` as the same program.
+PUSH = re.compile(GIT + r"\s+push(?:[\s;&|)\"'`]|$)", re.I)
 # `git "push"`: the quote stripping below would turn it into `git ""`.
-PUSH_QUOTED = re.compile(GIT + r"\s+[\"']push[\"']")
+PUSH_QUOTED = re.compile(GIT + r"\s+[\"']push[\"']", re.I)
 # Text inside quotes is data (a commit message that says "git push"), unless the quote
 # is the body of a nested shell.
 STRIPPED = re.sub(r"\"[^\"]*\"|'[^']*'", '""', command)

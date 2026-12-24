@@ -14,8 +14,15 @@ export function releaseVersionOf(card: SubCardEntry): string | null {
   const said = `${card.verdict}\n${card.text}`;
   if (!RELEASE_WORDS_RE.test(`${card.sub_name ?? ""} ${card.verdict}`)) return null;
   // A release finish often names the version it rebased onto beside the one it published: the newest is the release.
+  // A version right after a release word ("published 0.2.176") outranks one in passing ("Rust 1.85.0"); a text with no such
+  // pair falls back to every version it names.
+  const best = newest(said.matchAll(AFTER_RELEASE_WORD_RE)) ?? newest(said.matchAll(VERSION_RE_ALL));
+  return best;
+}
+
+function newest(matches: Iterable<RegExpMatchArray>): string | null {
   let best: string | null = null;
-  for (const m of said.matchAll(VERSION_RE_ALL)) {
+  for (const m of matches) {
     const v = m[1];
     if (v !== undefined && (best === null || cmpVersion(v, best) > 0)) best = v;
   }
@@ -23,6 +30,7 @@ export function releaseVersionOf(card: SubCardEntry): string | null {
 }
 
 const VERSION_RE_ALL = new RegExp(VERSION_RE.source, "g");
+const AFTER_RELEASE_WORD_RE = /\b(?:releas(?:e|ed|es)|publish(?:ed)?|shipp?(?:ed)?|version)\b[^\d\n]{0,25}\bv?(\d+\.\d+\.\d+)\b/gi;
 
 function cmpVersion(a: string, b: string): number {
   const [x, y] = [a.split(".").map(Number), b.split(".").map(Number)];

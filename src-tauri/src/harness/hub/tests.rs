@@ -428,6 +428,21 @@ fn a_settings_file_without_hooks_does_not_hide_the_next_one() {
     assert_eq!(hub.hooks.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["y-guard", "no-push"], "the per-account file has no hooks, so ~/.claude's are imported");
 }
 
+/// `"hooks": {"Stop": []}` names no hook, so it counts as having none.
+#[test]
+fn a_settings_file_with_only_empty_event_lists_does_not_hide_the_next_one() {
+    let f = Fixture::new();
+    f.file("x-guard.py", b"");
+    std::fs::write(f.cfg.path().join("settings.json"), r#"{"hooks": {"Stop": []}}"#).unwrap();
+    let claude = f.home.path().join(".claude");
+    std::fs::create_dir_all(claude.join("hooks")).unwrap();
+    std::fs::write(claude.join("hooks/y-guard.py"), "").unwrap();
+    let cmd = format!("python \"{}/hooks/y-guard.py\"", fwd(&claude));
+    std::fs::write(claude.join("settings.json"), settings(&[("Stop", None, &cmd, 5)]).to_string()).unwrap();
+    let hub = open_or_import(&f.store(), f.home.path(), f.cfg.path());
+    assert_eq!(hub.hooks.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["y-guard", "no-push"]);
+}
+
 #[test]
 fn a_script_path_written_unquoted_is_quoted_in_the_hub_so_a_space_in_the_hub_folder_cannot_split_it() {
     let f = Fixture::new();

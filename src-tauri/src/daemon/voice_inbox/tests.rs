@@ -152,6 +152,19 @@ fn a_sub_that_never_reports_is_given_up_on_and_one_that_reported_is_forgotten() 
     assert!(r["triage_reason"].as_str().unwrap().contains("without a report"));
 }
 
+/// A batch that could not start goes back to the queue, but an entry the attempt marked skipped
+/// is not read again and is not checked on every retry.
+#[test]
+fn a_batch_that_waits_puts_back_only_the_entries_still_to_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let queued = recording(dir.path(), "q", json!({"transcription": "done", "triage": "queued"}));
+    let skipped = recording(dir.path(), "s", json!({"transcription": "done", "triage": "skipped"}));
+    let mk = |audio: &PathBuf| Entry { audio: audio.clone(), note: audio.with_extension("md"), duration_ms: 1, at_ms: 0 };
+    let back = super::driver::still_waiting(vec![mk(&queued), mk(&skipped)]);
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].audio, queued);
+}
+
 /// A failed launch has been charged to the cap, so the next try waits (a repeating failure would
 /// otherwise use the whole day in six minutes at one try per tick).
 #[test]
@@ -529,6 +542,15 @@ async fn nothing_is_written_until_joe_taps_file_todos() {
     assert_eq!(filed.filed.len(), 1);
     assert!(filed.filed[0].ends_with("(goobers)"), "{:?}", filed.filed);
     assert_eq!(c.note_status(), "status: processed", "the note is marked processed with what was decided");
+}
+
+#[tokio::test]
+async fn open_transcript_does_not_dismiss_the_report() {
+    let c = Card::new();
+    c.report("t-open");
+    let after = c.answer("t-open", CardAnswer::Picked(card::OPEN_TRANSCRIPT.into())).await;
+    assert_eq!(after.status, report::AWAITING, "opening a transcript decides nothing");
+    assert_eq!(c.todo_files(), 0);
 }
 
 #[tokio::test]

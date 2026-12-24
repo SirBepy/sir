@@ -147,6 +147,14 @@
         }
     }
 
+    /// A negated failure word is not a failure: "0 tests failing" with one part blocked is partly done.
+    #[test]
+    fn a_negated_failure_word_does_not_make_a_partly_done_finish_blocked() {
+        for verdict in ["3 of 4 done, 0 tests failing, one blocked", "3 of 4 done, no errors, one blocked", "3 of 4 done, without crashes, one blocked"] {
+            assert!(!is_blocked_finish(&partly(verdict, &["step 1"], "Some text.", None)), "{verdict}");
+        }
+    }
+
     /// A finish record stored before `done` and `text` existed still reads, and reads as blocked.
     #[test]
     fn an_old_stored_finish_without_done_or_text_still_reads_and_stays_blocked() {

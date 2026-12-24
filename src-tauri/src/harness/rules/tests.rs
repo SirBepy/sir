@@ -557,6 +557,8 @@ async fn a_git_push_is_refused_in_every_form_and_nothing_else_is() {
         "cd src && git push",
         "git status; git push",
         "git.exe push",
+        "Git.exe push origin master",
+        "GIT push",
         "/usr/bin/git push",
         "bash -c 'git push origin x'",
         "powershell -Command \"git push\"",

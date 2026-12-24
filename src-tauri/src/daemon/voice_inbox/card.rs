@@ -148,6 +148,11 @@ async fn settle(state: &Arc<DaemonState>, id: &str, answer: CardAnswer, projects
         CardAnswer::Picked(l) => l,
         CardAnswer::Skipped => NOT_NOW.to_string(),
     };
+    // A UI-only action: the desktop opens the transcript and the report is still undecided, so
+    // it must not read as a dismissal (the card is raised again like a withdrawn one).
+    if label == OPEN_TRANSCRIPT {
+        return;
+    }
     let result = match label.as_str() {
         FILE_TODOS => file_all(&report, projects).await.map(|ids| (report::FILED, ids)),
         FILE_AND_BUILD => file_all(&report, projects).await.map(|ids| (report::FILED, ids)),

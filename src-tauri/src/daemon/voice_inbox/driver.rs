@@ -111,8 +111,21 @@ async fn tick(state: &Arc<DaemonState>) {
     let Some(batch) = queue::lock().take_due(queue::now_ms()) else { return };
     if let Err(why) = start(state, &batch).await {
         log::info!("voice inbox: a batch of {} waits: {why}", batch.len());
-        queue::lock().put_back(batch);
+        queue::lock().put_back(still_waiting(batch));
     }
+}
+
+/// The entries of a batch that did not start and are still to be read. One `start` marked as
+/// skipped (gone, processed, empty, too long) is not read again, so it must not come back to be
+/// checked and logged on every retry.
+pub(super) fn still_waiting(batch: Vec<queue::Entry>) -> Vec<queue::Entry> {
+    batch
+        .into_iter()
+        .filter(|e| {
+            let state = crate::daemon::voice_upload::store::receipt_of(&e.audio).and_then(|r| r.get("triage").and_then(|t| t.as_str().map(str::to_string)));
+            state.as_deref() != Some("skipped")
+        })
+        .collect()
 }
 
 /// A launch that was attempted and failed is not tried again at once: each attempt counts against

@@ -170,6 +170,41 @@ async fn a_holder_that_ran_but_whose_transcript_cannot_be_read_keeps_the_slot() 
     sweep(&st, t(0)).await;
     sweep(&st, t(IDLE_HOLDER_MINUTES)).await;
     assert_eq!(holder_of(&root).as_deref(), Some(holder.as_str()), "its edits cannot be seen, so it is not let go");
+    // Kept is not silent: the main chat hears once, however many ticks follow.
+    sweep(&st, t(IDLE_HOLDER_MINUTES + 1)).await;
+    let queues = st.repo_channel_wakes.lock().unwrap();
+    let q = queues.get("idle-notranscript-h-main").expect("the main chat is told");
+    assert_eq!(q.len(), 1, "told once");
+    assert!(q.front().unwrap().text.contains("cannot read its transcript"), "{}", q.front().unwrap().text);
+}
+
+/// The idle stretch runs from the moment the holder went idle, not from the moment someone queued.
+#[test]
+fn the_idle_clock_runs_while_nobody_waits() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let (_dir, root) = crate::daemon::subchats::git::test_repo::init();
+    let holder = sub(&st, "idle-early", &root);
+    let waiter = sub(&st, "idle-early-w", &root);
+    queue_behind_for_test(&root, &holder, "idle-early-ghost");
+    assert!(due(&st, t(0)).is_empty(), "a ghost waiter: nobody is held up");
+    // A real waiter arrives after the holder has been idle for a long time.
+    forget_project_for_test(&root);
+    queue_behind_for_test(&root, &holder, &waiter);
+    assert_eq!(due(&st, t(IDLE_HOLDER_MINUTES)), vec![holder], "idle since minute 0, so due at once");
+}
+
+/// A mark of a holder the slot no longer has is dropped, not kept for ever.
+#[test]
+fn a_mark_of_an_id_that_holds_nothing_any_more_is_forgotten() {
+    let _data = TempDataDir::new();
+    let st = state();
+    let (_d, _root, holder, _waiter) = slot_of(&st, "idle-gone");
+    due(&st, t(0));
+    assert!(marks().contains_key(&holder));
+    marks().insert("long-gone-id".to_string(), Mark { since: t(0), noticed: false });
+    due(&st, t(1));
+    assert!(!marks().contains_key("long-gone-id"));
 }
 
 #[tokio::test]

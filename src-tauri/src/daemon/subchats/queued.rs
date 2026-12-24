@@ -95,6 +95,11 @@ pub(super) const ENDED_NOTE: &str = "ended; its writer slot, if it held one, is 
 /// and one on a paired machine (its host decides). The caller scopes `sub_id` to its own
 /// subs; this checks `is_sub` as every action here does.
 pub fn end_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<String, String> {
+    end_by_main_chat_with(state, sub_id, crate::context_status::resolve_transcript(&state.registry, sub_id))
+}
+
+/// [`end_by_main_chat`] with the sub's transcript given, so a test names its own.
+pub(super) fn end_by_main_chat_with(state: &Arc<DaemonState>, sub_id: &str, transcript: Option<std::path::PathBuf>) -> Result<String, String> {
     let inst = state.registry.get(sub_id).ok_or_else(|| format!("unknown session: {sub_id}"))?;
     if !super::is_sub(&inst) {
         return Err(format!("{} is not a sub.", name_of(state, sub_id)));
@@ -120,6 +125,18 @@ pub fn end_by_main_chat(state: &Arc<DaemonState>, sub_id: &str) -> Result<String
         return Err(format!("{} has a merge to resolve or land: end it after that, or give the merge up with drop.", name_of(state, sub_id)));
     }
     let name = name_of(state, sub_id);
+    // A holder with edits it has not committed keeps the slot (the idle sweep does the same): ending
+    // it would free the slot for a second writer beside half-written files.
+    if writers::holds_slot(sub_id) {
+        let cwd = inst.cwd.clone();
+        let dirty = transcript.map(|t| super::git::own_uncommitted(&t, &cwd)).unwrap_or_default();
+        if !dirty.is_empty() {
+            return Err(format!(
+                "{name} holds this project's writer slot with edits it has not committed ({}): ending it would free the slot beside those files. Tell it to commit with the subchat tool (action send), then end it.",
+                dirty.join(", ")
+            ));
+        }
+    }
     // As a drop: the subs queued behind it ask the main chat once, never Joe.
     super::dropped_targets::note_drop(sub_id);
     if !super::resume::end_sub(state, sub_id) {
@@ -335,6 +352,28 @@ mod tests {
         assert!(st.registry.get(&holder).unwrap().ended_at.is_some());
         assert_eq!(writers::holder_of(&root).as_deref(), Some(waiter.as_str()), "the slot moved on");
         assert!(end_by_main_chat(&st, &holder).unwrap_err().contains("already ended"));
+    }
+
+    /// A holder with edits it has not committed is not ended from here: that would free the
+    /// slot for a second writer beside its half-written files.
+    #[tokio::test]
+    async fn end_refuses_a_slot_holder_with_uncommitted_edits_of_its_own() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let (dir, root) = crate::daemon::subchats::git::test_repo::init();
+        let holder = started_sub(&st, "qd-end-dirty-h", &root);
+        let waiter = started_sub(&st, "qd-end-dirty-w", &root);
+        writers::queue_behind_for_test(&root, &holder, &waiter);
+        let mine = root.join("mine.txt");
+        std::fs::write(&mine, "x").unwrap();
+        let tp = crate::daemon::subchats::git::test_repo::transcript(dir.path(), &[("Write", &mine)]);
+        let e = end_by_main_chat_with(&st, &holder, Some(tp.clone())).unwrap_err();
+        assert!(e.contains("not committed") && e.contains("mine.txt"), "{e}");
+        assert!(st.registry.get(&holder).unwrap().ended_at.is_none());
+        assert_eq!(writers::holder_of(&root).as_deref(), Some(holder.as_str()), "the slot stays with it");
+        crate::daemon::subchats::git::test_repo::git(&root, &["add", "mine.txt"]);
+        crate::daemon::subchats::git::test_repo::git(&root, &["commit", "-q", "-m", "mine"]);
+        assert_eq!(end_by_main_chat_with(&st, &holder, Some(tp)).unwrap(), "qd-end-dirty-h", "committed, it may end");
     }
 
     #[tokio::test]

@@ -182,7 +182,19 @@ async fn do_poll(app: &AppHandle, account_filter: Option<&str>, trigger: PollTri
         return Err(PollErr::NoSession);
     }
 
-    let snap = do_poll_cli(app, &accounts, trigger).await?;
+    let snap = match do_poll_cli(app, &accounts, trigger).await {
+        Ok(snap) => snap,
+        Err(PollErr::NeedsLogin) if account_filter.is_none() => {
+            // Every account is signed out: the legacy figure and LoggedIn must not
+            // outlive it (unknown is never a limit). A single-account refresh that
+            // finds one account signed out says nothing about the others.
+            let state = app.state::<AppState>();
+            forget_legacy_figure(&state.current_usage, &state.auth_state);
+            let _ = app.emit("usage-updated", serde_json::Value::Null);
+            return Err(PollErr::NeedsLogin);
+        }
+        Err(e) => return Err(e),
+    };
 
     {
         let state = app.state::<AppState>();
@@ -308,6 +320,14 @@ fn forget_figure_if_signed_out(by_account: &mut std::collections::HashMap<String
     }
 }
 
+/// Drops the representative snapshot and the logged-in mark once no account can
+/// be read. Stored `companion.db` rows stay: they are history, each stamped with
+/// its own `captured_at`.
+fn forget_legacy_figure(current: &std::sync::Mutex<Option<UsageSnapshot>>, auth: &std::sync::Mutex<AuthState>) {
+    *current.lock().unwrap() = None;
+    *auth.lock().unwrap() = AuthState::NeedsLogin;
+}
+
 /// Runs `fetch` for every account in turn, collecting `(account_id, outcome)`
 /// pairs regardless of individual failures - the loop never short-circuits,
 /// so a failing account can never prevent the ones after it from being
@@ -408,6 +428,18 @@ mod tests {
         super::forget_figure_if_signed_out(&mut map, "a", &super::AccountPollErr::NeedsLogin("signed out".into()));
         assert!(!map.contains_key("a"), "signed out: unknown, not the old figure");
         assert!(map.contains_key("b"), "another account is untouched");
+    }
+
+    /// When every account is signed out the legacy mirror (tray, drain) must say so
+    /// too, not keep the last good figure under LoggedIn.
+    #[test]
+    fn all_accounts_signed_out_clears_the_legacy_figure_and_login() {
+        use crate::types::AuthState;
+        let current = std::sync::Mutex::new(Some(snap_for("a")));
+        let auth = std::sync::Mutex::new(AuthState::LoggedIn);
+        super::forget_legacy_figure(&current, &auth);
+        assert!(current.lock().unwrap().is_none());
+        assert_eq!(*auth.lock().unwrap(), AuthState::NeedsLogin);
     }
 
     fn snap_for(account_id: &str) -> UsageSnapshot {

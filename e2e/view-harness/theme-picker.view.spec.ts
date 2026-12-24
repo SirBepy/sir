@@ -74,7 +74,7 @@ for (const [label, url] of [
 ] as const) {
   test(`${label} opens on the saved theme and follows settings-changed`, async ({ page }) => {
     await mountView(page, { invoke: { get_settings: { theme: "nord" } } });
-    await page.goto(`http://localhost:4420${url}`);
+    await page.goto(`http://localhost:${Number(process.env.VIEW_HARNESS_PORT) || 4420}${url}`);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "nord");
 
     await fireEvent(page, "settings-changed", [{ theme: "dracula-light" }]);

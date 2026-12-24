@@ -70,6 +70,12 @@ pub fn open_or_import(store: &impl HubStore, home: &Path, config_dir: &Path) -> 
     hub
 }
 
+/// Whether `settings` lists at least one hook under some event: `"hooks": {"Stop": []}` is a file
+/// that names no hook, so it must not hide the next settings file.
+fn has_hooks(settings: &Value) -> bool {
+    settings.get("hooks").and_then(Value::as_object).is_some_and(|events| events.values().any(|list| list.as_array().is_some_and(|l| !l.is_empty())))
+}
+
 /// The first `settings.json` that parses AND carries hooks, with the folder it sits in. A per-account
 /// settings file with no `hooks` key must not hide `~/.claude/settings.json`, because the import
 /// is done once and a hub frozen without Joe's rules would stay that way.
@@ -77,7 +83,7 @@ fn read_settings(candidates: &[PathBuf]) -> Option<(Value, PathBuf)> {
     for path in candidates {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
         match serde_json::from_str::<Value>(&text) {
-            Ok(v) if v.get("hooks").and_then(Value::as_object).is_some_and(|h| !h.is_empty()) => {
+            Ok(v) if has_hooks(&v) => {
                 return Some((v, path.parent().map(Path::to_path_buf).unwrap_or_default()));
             }
             Ok(_) => log::info!("hub: {} has no hooks, trying the next settings.json", path.display()),

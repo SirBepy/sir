@@ -45,11 +45,18 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The few entities an attribute value is written with. The browser decodes them before it
+/// reads the URL, so `a&amp;b.png` draws `a&b.png`; `&amp;` goes last so `&amp;lt;` stays `&lt;`.
+fn decode_entities(s: &str) -> String {
+    s.replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
 /// The local path a `file:///` tail names: `C:/a/b.png` on Windows,
 /// `/a/b.png` elsewhere.
 fn local_path(tail: &str) -> PathBuf {
+    let tail = decode_entities(tail);
     // A query or fragment is not part of the file name (`shot.png?v=2` draws shot.png).
-    let tail = tail.split(['?', '#']).next().unwrap_or(tail);
+    let tail = tail.split(['?', '#']).next().unwrap_or(&tail);
     let decoded = percent_decode(tail);
     if cfg!(windows) {
         PathBuf::from(decoded.replace('/', "\\"))
@@ -195,6 +202,16 @@ mod tests {
         let p = dir.path().join("my shot.png");
         std::fs::write(&p, PNG).unwrap();
         let encoded = tag(&p).replace(' ', "%20");
+        assert_eq!(refusal(&encoded), None);
+    }
+
+    #[test]
+    fn an_entity_in_the_file_name_is_decoded_like_the_browser_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a&b.png");
+        std::fs::write(&p, PNG).unwrap();
+        let encoded = tag(&p).replace('&', "&amp;");
+        assert!(encoded.contains("a&amp;b.png"));
         assert_eq!(refusal(&encoded), None);
     }
 

@@ -220,7 +220,8 @@ function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessag
   // The gate sub that published a version is a quiet Feed card (default Feed, Joe's choice in Settings), whatever caveats it lists:
   // "Released 0.2.176" with a "macOS not run" line is still a release, never a grey note. A release that did not push (releaseVersionOf)
   // or whose facts show trouble stays the problem card it is.
-  const shipped = finishFactsTrouble(card) ? null : releaseVersionOf(card);
+  // A release that names a move for Joe is not quiet: the move would be dropped with the card's checklist.
+  const shipped = finishFactsTrouble(card) || move ? null : releaseVersionOf(card);
   if (shipped) return { kind: "other", tone: "success", verdict, text: finishRowsText(card), cleared: null, feedKind: "release_shipped", releaseVersion: shipped };
   // A newer finish of the same sub speaks for its state, so the older one never stays a card beside it (a red finish that
   // a later clean one answered sat in the Feed for good). Its checklist of Joe's moves goes with it.
