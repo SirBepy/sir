@@ -165,6 +165,12 @@ pub fn routing_key_in_toml(text: &str) -> Option<String> {
     if let Some(word) = key_word_anywhere(text) {
         return Some(word);
     }
+    // A basic-string key can spell a routing word with a `a` escape, which the word scan
+    // never sees. The only way to write a letter by escape is `\u` or `\U`, so any such escape
+    // refuses (a false refusal for a value that uses one is the safe side).
+    if text.contains("\\u") || text.contains("\\U") {
+        return Some("a unicode escape".to_string());
+    }
     text.lines().find_map(|line| {
         let line = line.split('#').next().unwrap_or("").trim();
         let header = line.starts_with('[');
@@ -190,7 +196,8 @@ fn read_config(path: &Path) -> Result<Option<String>, BillingError> {
     match std::fs::read(path) {
         // Lossy and without NULs and BOMs, like the `.env` scan, so a UTF-16 file reads as text.
         Ok(b) => Ok(Some(String::from_utf8_lossy(&b).chars().filter(|c| !matches!(*c, '\0' | '\u{feff}' | '\u{fffd}')).collect())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound || path.is_dir() => Ok(None),
+        // A file named `.codex` in an ancestor makes the path read as "not a directory": no config there.
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) || path.is_dir() => Ok(None),
         Err(e) => Err(BillingError::HarnessConfig(format!(
             "{} cannot be read ({e}), so Conductor cannot tell whether it routes Codex to a metered provider.",
             path.display()
@@ -360,6 +367,9 @@ mod tests {
             ("forced_login_method = \"api\"\n", "forced_login_method"),
             ("\"model_provider\" = \"x\"\n", "model_provider"),
             ("[ model_providers.x ]\n", "model_providers"),
+            // A key spelled with an escape never contains the routing word itself.
+            ("\"openai\\u005fbase_url\" = \"https://x\"\n", "a unicode escape"),
+            ("x = { \"chatgpt\\U0000005fbase_url\" = \"https://x\" }\n", "a unicode escape"),
         ] {
             assert_eq!(routing_key_in_toml(text).as_deref(), Some(key), "{text}");
         }
@@ -402,6 +412,9 @@ mod tests {
         }
         std::fs::create_dir_all(acct.path().join("config.toml")).unwrap();
         assert!(check_codex_config_files(acct.path(), &cwd).is_ok(), "a folder named config.toml names nothing");
+        // A file named `.codex` in an ancestor holds no config either.
+        std::fs::write(root.path().join("a").join(".codex"), "x").unwrap();
+        assert!(check_codex_config_files(acct.path(), &cwd).is_ok(), "a file named .codex names nothing");
     }
 
     #[test]
@@ -417,12 +430,13 @@ mod tests {
         assert!(check_codex_dotenv(acct.path()).is_ok(), "empty values and comments name nothing");
     }
 
-    /// The login file is never opened: a folder named `auth.json` would make any read error.
+    /// The login file is never opened: it holds a routing word, which would refuse the spawn if the
+    /// guard read it.
     #[test]
     fn the_guard_never_opens_the_login_file() {
         let acct = tempfile::tempdir().unwrap();
         let cwd = tempfile::tempdir().unwrap();
-        std::fs::create_dir(acct.path().join("auth.json")).unwrap();
+        write(acct.path(), "auth.json", "model_provider openai_base_url");
         let env = codex_child_env(pairs(&[("PATH", "/bin")]), acct.path(), &[]);
         assert!(guard_codex_before_spawn(&user(), acct.path(), cwd.path(), &env).is_ok());
     }
