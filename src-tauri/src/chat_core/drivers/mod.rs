@@ -8,6 +8,7 @@
 
 pub mod acp;
 pub mod claude;
+pub mod codex;
 
 use crate::chat_core::event::CcpEvent;
 use std::io;
