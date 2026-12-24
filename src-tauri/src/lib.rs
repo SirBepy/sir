@@ -148,6 +148,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_clipboard::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
         // A dead WebView2 renderer reloads in place; a dead browser process
         // restarts this app (the 2026-10-08 hang: alive, window frozen). Safe

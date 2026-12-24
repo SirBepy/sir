@@ -9,6 +9,7 @@ import "../permission-modal-askers.css";
 import "../permission-modal-clarify.css";
 import "../permission-modal-broker.css";
 import "../permission-modal-header.css";
+import "../permission-modal-lists.css";
 import "../permission-modal-visuals.css";
 import "./question-overflow.css";
 import { attachDragHandle } from "./drag-handle";

@@ -20,12 +20,14 @@ mod deps;
 mod engine;
 mod idle;
 mod nightly;
+mod os_notice;
 mod persist;
 mod scope;
 mod snooze;
 
 pub use protocol::{ArmMode, TerminalAction, ProtocolPhase, ProtocolState, WhenDoneInner, OverdueAction};
 pub use nightly::spawn as spawn_nightly_scheduler;
+pub use os_notice::spawn as spawn_os_notice;
 use engine::{run_engine, update_and_emit};
 pub(crate) use engine::Overdue;
 

@@ -32,6 +32,10 @@ tauri-plugin-clipboard-manager = "2.0"
 # official clipboard-manager plugin and the browser DataTransfer API can't see.
 tauri-plugin-clipboard = "2.1.11"
 tauri-plugin-dialog = "2.0"
+# The when-done countdown's OS notification while no window is open (when_done/os_notice.rs).
+# Pinned: 2.4+ needs tauri 2.10+/2.12+, and the resolve then upgrades tauri and wry, which breaks vendor/tauri_kit's
+# webview_recovery (two webview2-com versions). Raise it together with a tauri bump.
+tauri-plugin-notification = "=2.3.3"
 tauri-plugin-shell = "2.0"
 tauri-plugin-single-instance = "2.0"
 tauri-plugin-window-state = "2.0"
