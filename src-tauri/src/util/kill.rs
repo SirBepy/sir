@@ -179,7 +179,7 @@ pub fn kill_tree(pid: u32) {
 }
 
 /// Pure guard for a unix kill: refuses our own pid, our parent and our own process group.
-#[cfg(any(unix, test))]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn unix_kill_allowed(pid: u32, own_pid: u32, own_ppid: u32, own_pgrp: u32, target_pgrp: Option<u32>) -> Result<(), &'static str> {
     if pid <= 1 {
         return Err("root is a system pid");
