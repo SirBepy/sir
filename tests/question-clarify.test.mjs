@@ -137,6 +137,22 @@ describe("a line sent from the column", () => {
     }
   });
 
+  it("stops saying Claude is replying as soon as a look finds a line past Joe's own", async () => {
+    daemon();
+    card();
+    $('[data-act="clarify"]').click();
+    await flush();
+    await typeAndSend("what is a lane?");
+    expect($(".pcl-line--working")).not.toBeNull();
+    // The asker answered from another path: the next look finds its line in the thread.
+    daemon({ thread: [{ from: "joe", text: "what is a lane?" }, { from: "claude", text: "One branch of work." }] });
+    $(".pcl-close").click();
+    $('[data-act="clarify"]').click();
+    await flush();
+    expect($(".pcl-line--working")).toBeNull();
+    expect($(".pcl-msg--claude").textContent.trim()).toBe("One branch of work.");
+  });
+
   it("is never sent when the chat that asked is gone: the column says so and the field is off", async () => {
     daemon({ gone: true });
     card();

@@ -79,6 +79,8 @@ describe("the shipped release card", () => {
     const said = (text) => releaseVersionOf({ ...FINISH, verdict: "Published", text });
     expect(said("Published 0.2.176 with Rust 1.85.0.")).toBe("0.2.176");
     expect(said("Built on Rust 1.85.0, then released 0.2.176.")).toBe("0.2.176");
+    // "version" is not a release word: a tool's "version 1.85.0" never outranks the published number.
+    expect(said("Rust version 1.85.0 compiled it, published 0.2.176.")).toBe("0.2.176");
     expect(said("Replaces 0.2.9 with 0.2.10.")).toBe("0.2.10");
   });
 

@@ -37,7 +37,7 @@ export function applyMode(view: ModeView | null | undefined): void {
 export function initModeMute(): void {
   if (started) return;
   started = true;
-  // The phone raises no such notification, and `get_mode` is desktop-pipe only.
+  // The phone raises no such notification, so it never needs the flag (`get_mode` is also open to it, as a `P` row).
   if (isRemote()) return;
   void getTransport().listen<ModeView>("mode-changed", (v) => applyMode(v));
   invoke<ModeView>("get_mode").then(applyMode, (err) => console.warn("[mode] get_mode failed", err));

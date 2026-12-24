@@ -2,7 +2,7 @@
 
 Read before editing `src-tauri/src/daemon/modes/` (`scheduled.rs`, `preview.rs`, `mode_log.rs`), `daemon/sleep/`, `daemon/methods/modes.rs`, `daemon/hooks_server/mode.rs`, the `SetMode` arms in `daemon/schedule*` and `sessions/scheduled_items.rs`, `src/shared/mode-popup/`, or `src/views/settings/subviews/modes/`. The mode store itself (state file, flags, riders, mute) is the "Modes" section of docs/architecture/daemon-messages.md; the queue Sleep reads is docs/architecture/attention-queue.md. Plan and Joe's picks: `docs/design/jarvis-dashboard/plan.md` sections 4 and 6; the popup picture is `docs/design/jarvis-dashboard/layout-v8-mode-popup.png`.
 
-## Acting flags are in-app only
+## Acting flags are set only by Conductor's own code
 
 `hold_questions` and `auto_good_stamps` (the flags that make the daemon act on cards) can be set only by Conductor's own code (`ModeRequest::for_mode_id`, `modes::in_app`). `POST /hooks/mode` refuses a body that carries either one with a 400, so a timers app or any local program can name a mode but can never make the daemon answer a card. The in-app definitions of `sleep`, `away` and `normal` live in `modes/mod.rs`; a program that posts `{"mode":"sleep"}` gets a mode of that name with no acting flags. Gaming during Sleep is an event slot (`clear_event`): the event wins while it lasts and Sleep comes back after. Precedence is manual over event over clock, and a schedule never replaces a mode Joe set by hand.
 

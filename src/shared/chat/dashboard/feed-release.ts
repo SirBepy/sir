@@ -30,7 +30,7 @@ function newest(matches: Iterable<RegExpMatchArray>): string | null {
 }
 
 const VERSION_RE_ALL = new RegExp(VERSION_RE.source, "g");
-const AFTER_RELEASE_WORD_RE = /\b(?:releas(?:e|ed|es)|publish(?:ed)?|shipp?(?:ed)?|version)\b[^\d\n]{0,25}\bv?(\d+\.\d+\.\d+)\b/gi;
+const AFTER_RELEASE_WORD_RE = /\b(?:releas(?:e|ed|es)|publish(?:ed)?|shipp?(?:ed)?)\b[^\d\n]{0,25}\bv?(\d+\.\d+\.\d+)\b/gi;
 
 function cmpVersion(a: string, b: string): number {
   const [x, y] = [a.split(".").map(Number), b.split(".").map(Number)];

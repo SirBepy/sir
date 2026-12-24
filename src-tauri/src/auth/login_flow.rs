@@ -193,7 +193,7 @@ pub async fn run_for_account_at(
 
 /// Shared CDP browser flow: spawn Chrome/Edge against `profile_dir`, wait for
 /// the user to log into `target`, extract its `sessionKey` cookie, kill the
-/// browser. Emits the same `auth-progress` events either caller relies on.
+/// browser. Emits the `auth-progress` events the login UI relies on.
 async fn run_with_profile(app: &AppHandle, profile_dir: &Path, target: LoginTarget) -> Result<String> {
     let _ = app.emit("auth-progress", json!({"stage": "waiting-for-browser"}));
 
