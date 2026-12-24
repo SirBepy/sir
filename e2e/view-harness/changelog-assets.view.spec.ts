@@ -2678,4 +2678,37 @@ test("0.2.182 a question card carries a command to copy and a play chip on an op
   await page.waitForTimeout(500);
   await shoot(page, card, V182, "question-copy-sound", 24);
 });
-// 0.2.182 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
+
+test("0.2.182 a Google chat in the sessions view", async ({ page }) => {
+  const google = {
+    id: "acct-google", label: "Google", colour: "#4285f4", icon: "user", config_dir: "", chrome_profile_dir: "",
+    email: "", org_uuid: "", subscription_tier: "", created_at: "2026-12-19T00:00:00Z", fleet_eligible: false, kind: "harness",
+    harness: { provider: "google", models: [{ id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high"] }], default_model: "gemini-4-neon" },
+  };
+  const session = sessionInstance({ session_id: "g", name: "Write the migration", pid: 101, model: "gemini-4-neon", effort: "high", cwd: "C:/Projects/zng-app", project_id: "p1", account_id: "acct-google" });
+  const hist = [
+    userMsg("add a created_at column to orders and backfill it"),
+    assistantMsg("Done. The migration adds created_at, fills old rows from the first payment and rolls back cleanly. The tests pass."),
+  ];
+  await page.setViewportSize({ width: 820, height: 512 });
+  await mountView(page, {
+    view: "sessions",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE,
+      list_accounts: [google],
+      list_instances: [session], get_active_sessions: [session],
+      get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      load_history_page: { events: hist, oldest_seq: 0, newest_seq: hist.length, has_more: false },
+      context_status: null, list_slash_commands: [], list_auto_accept: [], list_subchats_on: [],
+      get_settings: { theme: "void" },
+    },
+  });
+  await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+  await page.locator("#session-pane .session-composer").waitFor();
+  await expect(page.getByText("backfill it")).toBeVisible();
+  await expect(page.locator("#session-pane .sb-model-effort-btn .ph-google-logo")).toHaveCount(1);
+  await page.waitForTimeout(800);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  await shoot(page, page.locator("#session-pane"), V182, "google-core-chat", 0);
+});
+// 0.2.182 entry added to src/changelog/entries.ts (three pictures): contract unchanged (reviewed).

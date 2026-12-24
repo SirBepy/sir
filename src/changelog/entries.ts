@@ -18,6 +18,7 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import googleCoreChat from "./img/0.2.182/google-core-chat.png";
 import everyJobStrip from "./img/0.2.182/every-job-strip.png";
 import questionCopySound from "./img/0.2.182/question-copy-sound.png";
 import missedQuestionDismiss from "./img/0.2.181/missed-question-dismiss.png";
@@ -203,6 +204,17 @@ export const ENTRIES: ChangelogEntry[] = [
         caption: "A ChatGPT account shows with the OpenAI mark and green in the chip, pickers, Settings and usage dials.",
         details: [
           "Settings has an Add ChatGPT account card. Signing in is not hooked up yet, so it cannot add one today.",
+        ],
+      },
+      {
+        icon: "ph-google-logo",
+        title: "Google chats run on the new engine",
+        caption: "A new Google chat now runs on the same engine as the rest of the app, with the same replies and commands as before.",
+        image: googleCoreChat,
+        alt: "A Google chat named Write the migration with the Google mark on its model chip, a user message and Gemini's reply",
+        details: [
+          "In our test runs it matched the old way on every check.",
+          "A Google chat you started before this update and reopen keeps running the old way until you start a new one.",
         ],
       },
       {
