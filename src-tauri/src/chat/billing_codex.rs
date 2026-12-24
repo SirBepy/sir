@@ -123,7 +123,7 @@ pub fn check_codex_home(child_env: &BTreeMap<String, String>, account_home: &Pat
 /// The config keys that route a chat somewhere other than the ChatGPT plan: a model provider, a
 /// base URL for the OpenAI or ChatGPT backend. Matched on the key's first dotted part and as a
 /// table header.
-const ROUTING_KEYS: &[&str] = &["model_provider", "model_providers", "openai_base_url", "chatgpt_base_url", "experimental_bearer_token"];
+const ROUTING_KEYS: &[&str] = &["model_provider", "model_providers", "openai_base_url", "chatgpt_base_url", "experimental_bearer_token", "preferred_auth_method"];
 
 /// The key words found anywhere in the text (inside an inline table, an array or a value too, and
 /// in a comment), as a whole word. `profile` and `profiles` count only where they read as a key
@@ -381,6 +381,7 @@ mod tests {
             ("forced_login_method = \"api\"\n", "forced_login_method"),
             ("\"model_provider\" = \"x\"\n", "model_provider"),
             ("[ model_providers.x ]\n", "model_providers"),
+            ("preferred_auth_method = \"apikey\"\n", "preferred_auth_method"),
             // A key spelled with an escape never contains the routing word itself.
             ("\"openai\\u005fbase_url\" = \"https://x\"\n", "a unicode escape"),
             ("x = { \"chatgpt\\U0000005fbase_url\" = \"https://x\" }\n", "a unicode escape"),

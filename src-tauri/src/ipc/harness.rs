@@ -102,7 +102,9 @@ pub fn remove_google_in(accounts_file: &Path) -> Result<(), String> {
     remove_harness_in(accounts_file, is_google, "No Google account to remove.")
 }
 
-/// Drops the ChatGPT (Codex) account, the same way. Codex's own login is Codex's.
+/// Drops the ChatGPT (Codex) account, the same way. Its folder, `codex-home` with the login file
+/// Codex wrote there, goes with it (never opened), so a re-add signs in again; the user's own
+/// `~/.codex` is not touched.
 pub fn remove_codex_in(accounts_file: &Path) -> Result<(), String> {
     remove_harness_in(accounts_file, is_codex, "No ChatGPT account to remove.")
 }
@@ -274,7 +276,7 @@ pub async fn harness_add_codex(state: State<'_, AppState>, app: AppHandle) -> Re
     Ok(account)
 }
 
-/// Removes the ChatGPT account (not Codex's own login, which is Codex's).
+/// Removes the ChatGPT account and its own `codex-home` login (not the user's `~/.codex`).
 #[tauri::command]
 pub async fn harness_remove_codex(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
     let file = paths::accounts_file().map_err(|e| e.to_string())?;
