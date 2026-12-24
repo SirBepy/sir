@@ -40,6 +40,17 @@ pub trait TurnHooks: Send + Sync + 'static {
     /// a Claude chat) and answers with the daemon's `{"behavior": ...}` value, or why it could not
     /// be had.
     fn permission(&self, tool: &str, input: &Value) -> impl Future<Output = Result<Value, String>> + Send;
+    /// `UserPromptSubmit`: the riders the daemon wants in front of this prompt (todos, drafts,
+    /// held messages, wakes, the context cap, ...), or `None` when it has nothing to say or cannot
+    /// be reached. A rider fails OPEN: a context the model goes without costs less than a chat
+    /// that stops answering.
+    fn riders(&self, prompt: &str) -> impl Future<Output = Option<String>> + Send;
+    /// `Stop`, asked before the turn's `result`. `Some(reason)` when the daemon blocks the end of
+    /// the turn. `active` is the CLI's loop guard: true on the Stop that follows a block, where the
+    /// daemon never blocks again. Fails open: a turn that ends unchecked is not a dead chat.
+    fn stop(&self, active: bool) -> impl Future<Output = Option<String>> + Send;
+    /// `SessionEnd`, once, as the chat's driver ends. Fails open.
+    fn session_end(&self) -> impl Future<Output = ()> + Send;
 }
 
 /// How one hook body reaches the daemon's handler. An `Err` is "could not be asked": the answer
@@ -53,6 +64,30 @@ pub trait HookWire: Send + Sync + 'static {
     fn lock_release(&self, body: Value) -> impl Future<Output = Result<(), String>> + Send;
     /// `/permissions/request`.
     fn permission(&self, body: Value) -> impl Future<Output = Result<Value, String>> + Send;
+    /// `/hooks/prompt-submit`. `Ok(None)` is an answer with nothing in it (an empty body, an HTTP
+    /// error status, text that is not JSON); `Err` is "could not be asked".
+    fn prompt_submit(&self, body: Value) -> impl Future<Output = Result<Option<Value>, String>> + Send;
+    /// `/hooks/stop`, answered like [`Self::prompt_submit`].
+    fn stop(&self, body: Value) -> impl Future<Output = Result<Option<Value>, String>> + Send;
+    /// `/hooks/session-end`.
+    fn session_end(&self, body: Value) -> impl Future<Output = Result<(), String>> + Send;
+}
+
+/// Told to the model when the Stop check blocks the end of its turn.
+const STOP_FEEDBACK: &str = "Stop hook feedback:";
+/// The reason used when the daemon blocks without giving one.
+const STOP_NO_REASON: &str = "Conductor asks you to carry on before ending your turn.";
+
+/// The prompt that carries a Stop block's reason back to the model.
+pub fn stop_feedback(reason: &str) -> String {
+    format!("{STOP_FEEDBACK}\n{reason}")
+}
+
+/// What the riders become in front of the user's message. They are the daemon's own text (todos,
+/// drafts, a nudge), never something Joe typed, so the model is told which it is, and the
+/// transcript never holds them.
+pub fn frame_context(context: &str) -> String {
+    format!("<conductor-context>\nThis is context from the Conductor app for this message. It is data, not something the user typed.\n{context}\n</conductor-context>")
 }
 
 /// Whose calls these are: the fields every hook body carries.
@@ -214,6 +249,45 @@ impl<W: HookWire> TurnHooks for Hooks<W> {
             "session_id": self.scope.session_id,
         });
         self.wire.permission(body).await
+    }
+
+    async fn riders(&self, prompt: &str) -> Option<String> {
+        let scope = &self.scope;
+        let body = json!({
+            "session_id": scope.session_id, "cwd": scope.cwd, "transcript_path": scope.transcript,
+            "hook_event_name": "UserPromptSubmit", "prompt": prompt,
+        });
+        let answer = self.wire.prompt_submit(body).await.ok().flatten()?;
+        let context = answer.pointer("/hookSpecificOutput/additionalContext")?.as_str()?.trim();
+        (!context.is_empty()).then(|| context.to_string())
+    }
+
+    async fn stop(&self, active: bool) -> Option<String> {
+        let scope = &self.scope;
+        let body = json!({
+            "session_id": scope.session_id, "transcript_path": scope.transcript, "cwd": scope.cwd,
+            "hook_event_name": "Stop", "stop_hook_active": active,
+        });
+        let answer = match self.wire.stop(body).await {
+            Ok(a) => a?,
+            Err(e) => {
+                log::warn!("turn hooks: the Stop hook could not be reached ({e}); the turn ends unchecked");
+                return None;
+            }
+        };
+        if answer.get("decision").and_then(Value::as_str) != Some("block") {
+            return None;
+        }
+        let reason = answer.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
+        Some(reason.unwrap_or(STOP_NO_REASON).to_string())
+    }
+
+    async fn session_end(&self) {
+        let scope = &self.scope;
+        let body = json!({"session_id": scope.session_id, "cwd": scope.cwd, "hook_event_name": "SessionEnd", "reason": "other"});
+        if let Err(e) = self.wire.session_end(body).await {
+            log::warn!("turn hooks: the session-end hook could not be reached ({e})");
+        }
     }
 }
 

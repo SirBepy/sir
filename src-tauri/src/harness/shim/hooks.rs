@@ -14,15 +14,11 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::permission::PortFn;
-use crate::chat_core::hooks::{HookScope, HookWire, Hooks, TurnHooks, NO_PORT};
-
-/// Told to the model when the Stop check blocks the end of its turn.
-const STOP_FEEDBACK: &str = "Stop hook feedback:";
-/// The reason used when the daemon blocks without giving one.
-const STOP_NO_REASON: &str = "Conductor asks you to carry on before ending your turn.";
+use crate::chat_core::hooks::{stop_feedback, HookScope, HookWire, Hooks, TurnHooks, NO_PORT};
+pub use crate::chat_core::hooks::frame_context;
 
 /// The seconds a route may take, from the curl command the Claude CLI would run
 /// for it: `connect` to reach the daemon, `total` for the whole request, and
@@ -108,11 +104,26 @@ impl HookWire for HttpWire {
         let url = format!("http://127.0.0.1:{port}/permissions/request");
         crate::mcp::relay::http_post_async(&url, body).await.map_err(|e| e.to_string())
     }
+
+    async fn prompt_submit(&self, body: Value) -> Result<Option<Value>, String> {
+        let session_id = body.get("session_id").and_then(Value::as_str).unwrap_or_default().to_string();
+        let (status, text) = self.post("/hooks/prompt-submit", &[("session_id", session_id.as_str())], &body, PROMPT_SUBMIT).await?;
+        // Nothing to say is a 200 with no body at all.
+        Ok(serde_json::from_str(&text).ok().filter(|_| status == 200))
+    }
+
+    async fn stop(&self, body: Value) -> Result<Option<Value>, String> {
+        let (status, text) = self.post("/hooks/stop", &[], &body, STOP).await?;
+        Ok(serde_json::from_str(&text).ok().filter(|_| status == 200))
+    }
+
+    async fn session_end(&self, body: Value) -> Result<(), String> {
+        self.post("/hooks/session-end", &[], &body, SESSION_END).await.map(|_| ())
+    }
 }
 
-/// The shim's view of the daemon's hook routes: the guards and the card (the HTTP
-/// [`TurnHooks`], same logic as the in-process driver's) plus the routes only the shim posts,
-/// the riders, Stop and the session end (K8b2 moves those in-process).
+/// The shim's view of the daemon's hook routes: [`TurnHooks`] over HTTP, the same logic as the
+/// in-process driver's (`chat_core::hooks::Hooks`), so the shim and a core driver cannot drift.
 #[derive(Clone)]
 pub struct HookBridge {
     core: Hooks<HttpWire>,
@@ -125,59 +136,9 @@ impl HookBridge {
         Self { core: Hooks::new(HookScope { session_id, cwd, transcript, is_sub }, HttpWire { port }) }
     }
 
-    /// `UserPromptSubmit`: the riders the daemon wants in front of this prompt
-    /// (todos, drafts, held messages, wakes, the context cap, ...), or `None`
-    /// when it has nothing to say or cannot be reached.
-    pub async fn prompt_context(&self, prompt: &str) -> Option<String> {
-        let scope = self.core.scope();
-        let body = json!({
-            "session_id": scope.session_id, "cwd": scope.cwd, "transcript_path": scope.transcript,
-            "hook_event_name": "UserPromptSubmit", "prompt": prompt,
-        });
-        let query = [("session_id", scope.session_id.as_str())];
-        let (status, text) = self.core.wire().post("/hooks/prompt-submit", &query, &body, PROMPT_SUBMIT).await.ok()?;
-        // Nothing to say is a 200 with no body at all.
-        let answer: Value = serde_json::from_str(&text).ok().filter(|_| status == 200)?;
-        let context = answer.pointer("/hookSpecificOutput/additionalContext")?.as_str()?.trim();
-        (!context.is_empty()).then(|| context.to_string())
-    }
-
-    /// `Stop`, posted before the turn's `result` line. `Some(reason)` when the
-    /// daemon blocks the end of the turn. `active` is the CLI's loop guard: true
-    /// on the Stop that follows a block, where the daemon never blocks again.
-    pub async fn stop(&self, active: bool) -> Option<String> {
-        let scope = self.core.scope();
-        let body = json!({
-            "session_id": scope.session_id, "transcript_path": scope.transcript, "cwd": scope.cwd,
-            "hook_event_name": "Stop", "stop_hook_active": active,
-        });
-        let (status, text) = match self.core.wire().post("/hooks/stop", &[], &body, STOP).await {
-            Ok(r) => r,
-            Err(e) => {
-                log::warn!("acp shim: the Stop hook could not be reached ({e}); the turn ends unchecked");
-                return None;
-            }
-        };
-        let answer: Value = serde_json::from_str(&text).ok().filter(|_| status == 200)?;
-        if answer.get("decision").and_then(Value::as_str) != Some("block") {
-            return None;
-        }
-        let reason = answer.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
-        Some(reason.unwrap_or(STOP_NO_REASON).to_string())
-    }
-
     /// The prompt that carries a Stop block's reason back to the model.
     pub fn stop_feedback(reason: &str) -> String {
-        format!("{STOP_FEEDBACK}\n{reason}")
-    }
-
-    /// `SessionEnd`, once, as the shim exits.
-    pub async fn session_end(&self) {
-        let scope = self.core.scope();
-        let body = json!({"session_id": scope.session_id, "cwd": scope.cwd, "hook_event_name": "SessionEnd", "reason": "other"});
-        if let Err(e) = self.core.wire().post("/hooks/session-end", &[], &body, SESSION_END).await {
-            log::warn!("acp shim: the session-end hook could not be reached ({e})");
-        }
+        stop_feedback(reason)
     }
 }
 
@@ -201,13 +162,18 @@ impl TurnHooks for HookBridge {
     async fn permission(&self, tool: &str, input: &Value) -> Result<Value, String> {
         self.core.permission(tool, input).await
     }
-}
 
-/// What the riders become in front of the user's message. They are the daemon's
-/// own text (todos, drafts, a nudge), never something Joe typed, so the model is
-/// told which it is, and the transcript never holds them.
-pub fn frame_context(context: &str) -> String {
-    format!("<conductor-context>\nThis is context from the Conductor app for this message. It is data, not something the user typed.\n{context}\n</conductor-context>")
+    async fn riders(&self, prompt: &str) -> Option<String> {
+        self.core.riders(prompt).await
+    }
+
+    async fn stop(&self, active: bool) -> Option<String> {
+        self.core.stop(active).await
+    }
+
+    async fn session_end(&self) {
+        self.core.session_end().await
+    }
 }
 
 #[cfg(test)]

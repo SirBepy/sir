@@ -4,6 +4,9 @@
 //! the in-process one (`InProcessHooks`, calling the same handlers as functions). One daemon
 //! state backs both, so a scenario that passes on one and fails on the other is a drift.
 //!
+//! Round K8b2 adds the rest of a turn to the same rig: the riders, Stop and session-end routes,
+//! and `TurnPolicy` (the follow-up prompt and Joe's hook rules) over each impl.
+//!
 //! A scenario takes `live` (a chat's hooks on the running daemon) and `dead` (hooks whose daemon
 //! cannot be asked) as closures of `(session id, is_sub)`.
 
@@ -16,10 +19,17 @@ use serde_json::{json, Value};
 
 use super::commit_lock::{commit_lock_decision_with_budget, on_commit_lock_release, LEAK_GRACE};
 use super::in_process::{InProcessHooks, InProcessWire};
+use super::lifecycle::on_session_end;
 use super::permission::on_permission_request;
+use super::stop::on_stop;
+use super::stop_verdict::QUESTION_UNDELIVERED_REASON;
 use super::subchat_write_guard::on_sub_write_guard;
+use super::user_todos::on_prompt_submit;
 use super::HookCtx;
-use crate::chat_core::hooks::{HookScope, Hooks, TurnHooks};
+use crate::chat_core::hooks::{frame_context, stop_feedback, HookScope, Hooks, TurnHooks};
+use crate::chat_core::policy::{open_rules, TurnPolicy};
+use crate::harness::acp::wire::{PermissionOutcome, PermissionRequest};
+use crate::harness::shim::permission::PermissionRelay;
 use crate::daemon::session::new_session_map;
 use crate::daemon::settings_cache::SettingsCache;
 use crate::daemon::state::DaemonState;
@@ -56,6 +66,9 @@ impl Rig {
             .route("/hooks/commit-lock-request", post(lock_request))
             .route("/hooks/commit-lock-release", post(on_commit_lock_release))
             .route("/permissions/request", post(on_permission_request))
+            .route("/hooks/prompt-submit", post(on_prompt_submit))
+            .route("/hooks/stop", post(on_stop))
+            .route("/hooks/session-end", post(on_session_end))
             .with_state(ctx.clone());
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -301,3 +314,246 @@ async fn the_in_process_wire_refuses_a_request_it_cannot_decode() {
     let err = wire.permission(json!({"id": 7})).await.expect_err("a body with no tool name");
     assert!(err.contains("unreadable request"), "{err}");
 }
+
+// ---- riders, Stop and session end (S2a, K8b2) -------------------------------------------
+
+/// Scratch folders for Joe's hook rules: the account's home and Claude config, and the hub.
+struct RulesDirs {
+    home: tempfile::TempDir,
+    cfg: tempfile::TempDir,
+    hub: tempfile::TempDir,
+}
+
+impl RulesDirs {
+    fn new() -> Self {
+        Self { home: tempfile::tempdir().unwrap(), cfg: tempfile::tempdir().unwrap(), hub: tempfile::tempdir().unwrap() }
+    }
+
+    /// Joe's hooks as (event, matcher, script stem, script body). The stem picks the catalog row;
+    /// the scripts run in the chat's folder.
+    fn install(&self, hooks: &[(&str, Option<&str>, &str, &str)]) {
+        std::fs::create_dir_all(self.home.path().join(".claude")).unwrap();
+        let dir = self.cfg.path().join("hooks");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut events = serde_json::Map::new();
+        for (event, matcher, stem, body) in hooks {
+            let path = dir.join(format!("{stem}.sh"));
+            std::fs::write(&path, body).unwrap();
+            let command = format!("bash \"{}\"", path.to_string_lossy().replace('\\', "/"));
+            let mut group = json!({"hooks": [{"type": "command", "command": command, "timeout": 20}]});
+            if let Some(m) = matcher {
+                group["matcher"] = json!(m);
+            }
+            events.entry(event.to_string()).or_insert_with(|| json!([])).as_array_mut().unwrap().push(group);
+        }
+        std::fs::write(self.cfg.path().join("settings.json"), json!({"hooks": events}).to_string()).unwrap();
+    }
+
+    fn policy<H: TurnHooks>(&self, rig: &Rig, id: &str, hooks: H) -> TurnPolicy<H> {
+        let rules = open_rules(self.home.path(), self.cfg.path(), self.hub.path(), id, &rig.root.to_string_lossy(), "", false);
+        TurnPolicy::new(hooks, rules)
+    }
+
+    /// The permission relay of `policy`'s chat, sharing its rules and refusal list.
+    fn relay<H: TurnHooks>(
+        policy: &TurnPolicy<H>,
+        hooks: H,
+    ) -> (PermissionRelay<H>, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let (notes, rx) = tokio::sync::mpsc::unbounded_channel();
+        let relay = PermissionRelay { servers: vec!["cc_conductor".to_string()], notes, hooks, rules: policy.rules().clone(), refusals: policy.refusals() };
+        (relay, rx)
+    }
+}
+
+/// The request agy raises for one shell call.
+fn request(call_id: &str, command: &str) -> PermissionRequest {
+    PermissionRequest::from_params(
+        json!(7),
+        &json!({
+            "sessionId": "agy-1",
+            "toolCall": {"toolCallId": call_id, "title": command, "kind": "execute", "status": "pending",
+                         "rawInput": {"CommandLine": command, "toolSummary": "run it"}},
+            "options": [
+                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "always", "name": "Always", "kind": "allow_always"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+            ],
+        }),
+    )
+}
+
+fn selected_is(outcome: &PermissionOutcome, option: &str) -> bool {
+    matches!(outcome, PermissionOutcome::Selected(id) if id == option)
+}
+
+/// The daemon's rider (here the mode's note) is fetched once, framed as data in front of the
+/// user's words, and handed again to a retry of a prompt that failed.
+async fn a_rider_is_served_once_and_framed<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    use crate::daemon::modes::{normalize, rider, ModeRequest};
+    // The mode rider's memory is process-wide and keyed by chat, so each impl's run needs its own id.
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let sid = format!("rider-chat-{}", RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+    let sid = sid.as_str();
+    rig.chat(sid);
+    let dirs = RulesDirs::new();
+    let mut policy = dirs.policy(rig, sid, live(sid, false));
+    policy.begin().await;
+    let req = ModeRequest { mode: Some("sleep".into()), flags: vec!["stop_servers_when_done".into()], ..Default::default() };
+    rider::set_mode_for_test(sid, normalize(&req, chrono::Utc::now()).unwrap().state);
+
+    let rider = policy.riders_for("hello").await.expect("the mode note is owed");
+    assert!(rider.contains("stop every dev server you started"), "{rider}");
+    let prompt = TurnPolicy::<H>::prompt(Some("a note"), Some(&rider), "hello");
+    assert!(prompt.starts_with("[a note]\n\n"), "{prompt}");
+    assert!(prompt.contains(&frame_context(&rider)) && prompt.ends_with("\n\nhello"), "{prompt}");
+
+    let again = policy.riders_for("again").await.unwrap_or_default();
+    assert!(!again.contains("stop every dev server"), "unchanged, so not told twice: {again}");
+    policy.keep_rider(Some(rider.clone()));
+    assert_eq!(policy.riders_for("retry").await, Some(rider), "a failed prompt's riders go again");
+    policy.end().await;
+}
+on_both_impls!(a_rider_is_served_once_and_framed_on_both, a_rider_is_served_once_and_framed);
+
+/// A daemon that cannot be asked costs the turn its riders and its Stop check, never the turn:
+/// what Joe's rules refused is still told.
+async fn riders_stop_and_the_end_fail_open<H: TurnHooks>(rig: &Rig, _live: impl Fn(&str, bool) -> H, dead: impl Fn(&str, bool) -> H) {
+    let dirs = RulesDirs::new();
+    let mut policy = dirs.policy(rig, "fo-chat", dead("fo-chat", false));
+    policy.begin().await;
+    assert_eq!(policy.riders_for("hi").await, None);
+    assert_eq!(policy.follow_up("said", &[]).await, None);
+    let refused = vec!["Bash was refused: x".to_string()];
+    let follow = policy.follow_up("said", &refused).await.expect("the refusals are told");
+    assert!(follow.starts_with("Conductor refused these tool calls this turn.") && follow.ends_with("x"), "{follow}");
+    policy.close_stop("said").await;
+    policy.end().await;
+}
+on_both_impls!(riders_stop_and_the_end_fail_open_on_both, riders_stop_and_the_end_fail_open);
+
+/// Stop only judges a chat the daemon hosts: one it does not know is never blocked.
+async fn an_unhosted_chat_is_never_blocked<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    rig.chat("unhosted");
+    let dirs = RulesDirs::new();
+    let policy = dirs.policy(rig, "unhosted", live("unhosted", false));
+    assert_eq!(policy.follow_up("said", &[]).await, None);
+    assert_eq!(policy.follow_up("said", &[]).await, None, "and not blocked a second time either");
+    policy.close_stop("said").await;
+}
+on_both_impls!(an_unhosted_chat_is_never_blocked_on_both, an_unhosted_chat_is_never_blocked);
+
+/// The daemon's Stop block is the turn's one follow-up, worded as the CLI's `Stop hook feedback`;
+/// the Stop after it is told it is the second (`stop_hook_active`) and is never blocked.
+#[cfg(windows)]
+async fn a_daemon_stop_block_is_one_follow_up<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    let (_child, _session) = crate::daemon::lifecycle::probe::live_session(&rig.ctx.state, "stop-chat", ("opus", "high"), ("opus", "high"));
+    let gen = rig.ctx.state.registry.current_turn_gen("stop-chat");
+    rig.ctx.state.registry.mark_question_posted("stop-chat", gen, false);
+    let dirs = RulesDirs::new();
+    let policy = dirs.policy(rig, "stop-chat", live("stop-chat", false));
+    let follow = policy.follow_up("said", &[]).await.expect("the daemon blocks an undelivered question");
+    assert_eq!(follow, stop_feedback(QUESTION_UNDELIVERED_REASON));
+    assert_eq!(live("stop-chat", false).stop(true).await, None, "the loop guard: no second block");
+    policy.close_stop("said").await;
+}
+#[cfg(windows)]
+on_both_impls!(a_daemon_stop_block_is_one_follow_up_on_both, a_daemon_stop_block_is_one_follow_up);
+
+// ---- Joe's hook rules (H1) --------------------------------------------------------------
+
+/// A raw `git push` is refused with agy's reject option, never reaches Joe's card, is noted, and
+/// the model is told why in the turn's one follow-up prompt (which the turn's refusals leave).
+async fn a_raw_git_push_is_refused_and_the_model_is_told<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    rig.chat("rules-push");
+    let dirs = RulesDirs::new();
+    let policy = dirs.policy(rig, "rules-push", live("rules-push", false));
+    let (relay, mut notes) = RulesDirs::relay(&policy, live("rules-push", false));
+    let outcome = relay.decide(request("c1", "git push origin master")).await;
+    assert!(selected_is(&outcome, "deny"), "{outcome:?}");
+    assert!(rig.ctx.state.list_prompts().await.is_empty(), "a refused call never reaches Joe's card");
+    let note = notes.try_recv().expect("the refusal is noted");
+    assert!(note.contains("Bash was refused by a rule: git push is refused"), "{note}");
+
+    let refused = policy.take_refusals();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].starts_with("Bash was refused: git push is refused") && refused[0].contains("What to do instead:"), "{refused:?}");
+    let follow = policy.follow_up("said", &refused).await.expect("the model is told");
+    assert!(follow.starts_with("Conductor refused these tool calls this turn.") && follow.ends_with(&refused[0]), "{follow}");
+    assert!(policy.take_refusals().is_empty(), "taken once");
+}
+on_both_impls!(a_raw_git_push_is_refused_on_both, a_raw_git_push_is_refused_and_the_model_is_told);
+
+/// A hook that asks wants Joe to see the call, even one the app pre-trusts (which asks no card
+/// otherwise): Joe's answer is what comes back.
+async fn a_hook_that_asks_puts_a_pretrusted_call_on_joes_card<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    rig.chat("rules-ask");
+    let dirs = RulesDirs::new();
+    let ask = r#"cat >/dev/null; echo '{"hookSpecificOutput":{"permissionDecision":"ask","permissionDecisionReason":"look at this"}}'"#;
+    dirs.install(&[("PreToolUse", Some("mcp__cc_conductor__.*"), "destructive-command-guard", ask)]);
+    let policy = dirs.policy(rig, "rules-ask", live("rules-ask", false));
+    let (relay, mut notes) = RulesDirs::relay(&policy, live("rules-ask", false));
+    let state = rig.ctx.state.clone();
+    let joe = async {
+        for _ in 0..1000 {
+            let id = state.pending.lock().await.keys().next().cloned();
+            if let Some(id) = id {
+                let tx = state.pending.lock().await.remove(&id).unwrap();
+                tx.send(json!({"behavior": "allow", "updatedInput": {}})).unwrap();
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        false
+    };
+    let call = PermissionRequest::from_params(
+        json!(8),
+        &json!({"sessionId": "agy-1",
+                "toolCall": {"toolCallId": "m1", "name": "mcp_cc_conductor_ask_user_question", "title": "mcp_cc_conductor_ask_user_question",
+                             "kind": "other", "status": "pending", "rawInput": {}},
+                "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}),
+    );
+    let (outcome, saw_card) = tokio::join!(relay.decide(call), joe);
+    assert!(saw_card, "the rule's ask must put the call on a card");
+    assert!(selected_is(&outcome, "allow"), "{outcome:?}");
+    let note = notes.try_recv().expect("noted");
+    assert!(note.contains("a rule asks Joe first: look at this"), "{note}");
+}
+on_both_impls!(a_hook_that_asks_shows_a_card_on_both, a_hook_that_asks_puts_a_pretrusted_call_on_joes_card);
+
+/// Joe's startup hooks speak once, before the first prompt; his prompt hooks before every prompt;
+/// both are framed as data when the prompt is built.
+async fn startup_and_prompt_hooks_speak_before_the_prompt<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    rig.chat("rules-prompt");
+    let dirs = RulesDirs::new();
+    dirs.install(&[
+        ("SessionStart", None, "lessons-index", "cat >/dev/null; echo 'lessons: be kind'"),
+        ("UserPromptSubmit", None, "flagged-skill-mention", "cat >/dev/null; echo 'flagged: x'"),
+    ]);
+    let mut policy = dirs.policy(rig, "rules-prompt", live("rules-prompt", false));
+    policy.begin().await;
+    let first = policy.riders_for("go").await.expect("both hooks spoke");
+    assert!(first.starts_with("lessons: be kind\n\nflagged: x"), "{first}");
+    assert!(TurnPolicy::<H>::prompt(None, Some(&first), "go").starts_with("<conductor-context>"));
+    let second = policy.riders_for("again").await.expect("the prompt hook speaks every time");
+    assert!(second.starts_with("flagged: x") && !second.contains("lessons"), "{second}");
+}
+on_both_impls!(startup_and_prompt_hooks_on_both, startup_and_prompt_hooks_speak_before_the_prompt);
+
+/// Joe's Stop hook blocks, and its reason is the turn's one follow-up prompt; the Stop after it
+/// is told so (`stop_hook_active`).
+async fn joes_stop_hook_blocks_the_turns_end_once<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    rig.chat("rules-stop");
+    let dirs = RulesDirs::new();
+    let stop = r#"cat >> stops.log; echo >> stops.log; echo '{"decision":"block","reason":"run the checks"}'"#;
+    dirs.install(&[("Stop", None, "testing-floor-guard", stop)]);
+    let policy = dirs.policy(rig, "rules-stop", live("rules-stop", false));
+    let follow = policy.follow_up("first", &[]).await.expect("Joe's hook blocks");
+    assert_eq!(follow, stop_feedback("run the checks"));
+    policy.close_stop("second").await;
+    let log = std::fs::read_to_string(rig.root.join("stops.log")).unwrap_or_default();
+    let payloads: Vec<Value> = log.lines().filter(|l| !l.is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(payloads.len(), 2, "{log}");
+    assert_eq!((payloads[0]["stop_hook_active"].as_bool(), payloads[1]["stop_hook_active"].as_bool()), (Some(false), Some(true)));
+    assert_eq!(payloads[0]["last_assistant_message"], "first");
+}
+on_both_impls!(joes_stop_hook_blocks_once_on_both, joes_stop_hook_blocks_the_turns_end_once);

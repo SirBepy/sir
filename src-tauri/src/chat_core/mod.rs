@@ -14,6 +14,7 @@ pub mod hooks;
 pub mod journal;
 pub mod journal_fmt;
 pub mod log;
+pub mod policy;
 pub mod project;
 pub mod turn_end;
 

@@ -31,7 +31,7 @@ mod tests;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -44,12 +44,12 @@ use crate::chat::billing::{agent_command, guard_before_spawn, harness_child_env}
 use super::acp::client::system_prompt_meta;
 use super::acp::wire::{image_block, ConfigOption, ContentBlock, McpServer, PromptResult, SessionUpdate, ToolStatus, Update, Usage};
 use super::acp::{AcpClient, AcpError, AcpErrorKind, Timeouts};
-use super::rules::{Rules, RunCtx};
 use args::ShimArgs;
-use hooks::{frame_context, HookBridge};
+use hooks::HookBridge;
 use out_stream::{Out, TurnTokens};
 use permission::{PermissionRelay, PortFn};
 use crate::chat_core::hooks::TurnHooks;
+use crate::chat_core::policy::{hub_dir, open_rules, TurnPolicy};
 use session_map::SessionRecord;
 use tools::{ToolResultOut, TurnTools};
 use transcript::Transcript;
@@ -100,20 +100,7 @@ impl ShimEnv {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".claude"));
-        let hub_dir = std::env::var_os("CC_HUB_DIR")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| crate::settings::paths::data_dir().ok().map(|d| d.join("hub")))
-            // Never under `config_dir` (Claude's own folder: the hub is app-owned) and never a
-            // fixed name in a shared temp dir: another local user could plant a hook list there
-            // that the runner would execute as Joe. The home folder is per user.
-            .unwrap_or_else(|| {
-                if home.as_os_str().is_empty() {
-                    std::env::temp_dir().join("conductor-hub")
-                } else {
-                    home.join(".conductor").join("hub")
-                }
-            });
+        let hub_dir = hub_dir(&home);
         let bin = crate::util::agy_bin::resolve().unwrap_or_else(|_| "agy".into());
         ShimEnv {
             config_dir,
@@ -465,35 +452,13 @@ struct Shim {
     notes: UnboundedReceiver<String>,
     /// User lines that arrived during a turn, sent as the next turns.
     queued: VecDeque<UserPrompt>,
-    /// The daemon's hook routes (S2a).
-    hooks: HookBridge,
-    /// The riders of a turn whose prompt failed: the retry carries them again, since some
-    /// (a held message, a wake) are handed over once.
-    pending_rider: Option<String>,
-    /// Joe's own hooks (`harness::rules`).
-    rules: Arc<Rules>,
-    /// What his `PreToolUse` rules refused this turn, to be told to the model in the follow-up.
-    refusals: Arc<Mutex<Vec<String>>>,
-    /// What his `SessionStart` hooks said: goes in front of the first prompt, once.
-    session_ctx: Option<String>,
+    /// The riders, Stop and Joe's own hook rules (`chat_core::policy`), over the daemon's hook
+    /// routes (S2a).
+    policy: TurnPolicy<HookBridge>,
 }
 
-/// The one follow-up prompt of a turn: the daemon's and Joe's Stop blocks as the CLI's
-/// `Stop hook feedback`, then what his rules refused. `None` when nothing asks for one.
-fn follow_up_prompt(daemon_block: Option<String>, local_block: Option<String>, refused: &[String]) -> Option<String> {
-    let reasons = [daemon_block, local_block].into_iter().flatten().collect::<Vec<_>>().join("\n");
-    let mut parts = Vec::new();
-    if !reasons.is_empty() {
-        parts.push(HookBridge::stop_feedback(&reasons));
-    }
-    if !refused.is_empty() {
-        parts.push(format!(
-            "Conductor refused these tool calls this turn. Follow what each says and try again only if the task still needs it:\n{}",
-            refused.join("\n")
-        ));
-    }
-    (!parts.is_empty()).then(|| parts.join("\n\n"))
-}
+#[cfg(test)]
+pub(crate) use crate::chat_core::policy::follow_up_prompt;
 
 /// The id of a tool call that has just ended, from the update that says so.
 fn finished_call(u: &SessionUpdate) -> Option<String> {
@@ -610,7 +575,7 @@ pub async fn run<R: AsyncBufRead + Unpin>(args: ShimArgs, env: ShimEnv, input: R
         }
     };
     // The chat's own SessionEnd, which `claude` fires as it exits.
-    shim.hooks.session_end().await;
+    shim.policy.end().await;
     code
 }
 
@@ -622,17 +587,15 @@ impl Shim {
         let cc_session_id = env.cc_session_id.clone().unwrap_or_else(|| session_id.clone());
         let transcript = Transcript::open(&env.config_dir, &cwd, &session_id);
         // Joe's hook rules: the list, what a Google chat can run of it, and the generated files.
-        let rules = Arc::new(Rules::open(
+        let rules = open_rules(
             &env.home,
             &env.config_dir,
             &env.hub_dir,
-            RunCtx {
-                session_id: cc_session_id.clone(),
-                cwd: cwd.clone(),
-                transcript: transcript.path().to_string_lossy().into_owned(),
-                source: if args.is_plain_resume() { "resume" } else { "startup" },
-            },
-        ));
+            &cc_session_id,
+            &cwd,
+            &transcript.path().to_string_lossy(),
+            args.is_plain_resume(),
+        );
         // The rules text, then what the hooks will refuse and what to do instead: the model
         // cannot read a refusal's reason, so it is told ahead.
         let rules_text = [rules_text::build(&env.home, &env.config_dir, &env.cwd), rules.rules_in_force()]
@@ -647,13 +610,13 @@ impl Shim {
         let servers = tools::server_names(args.mcp_config.as_deref());
         let (notes_tx, notes) = tokio::sync::mpsc::unbounded_channel();
         let hooks = HookBridge::new(cc_session_id, cwd.clone(), transcript.path().to_path_buf(), env.is_sub, env.daemon_port.clone());
-        let refusals = Arc::new(Mutex::new(Vec::new()));
+        let policy = TurnPolicy::new(hooks, rules.clone());
         let handler = PermissionRelay {
             servers: servers.clone(),
             notes: notes_tx,
-            hooks: hooks.clone(),
-            rules: rules.clone(),
-            refusals: refusals.clone(),
+            hooks: policy.hooks().clone(),
+            rules,
+            refusals: policy.refusals(),
         }
         .handler();
         let (client, mut updates) = match AcpClient::spawn((env.agent)(), handler, env.timeouts) {
@@ -711,10 +674,11 @@ impl Shim {
         }
 
         // Joe's startup hooks (lessons index, ...): their context goes in front of the first prompt.
-        let session_ctx = rules.session_start().await;
+        let mut policy = policy;
+        policy.begin().await;
         let mut shim = Shim {
             args, env, session_id, client, updates, agy_session_id, record, transcript, out, pending_note, used: None, servers,
-            notes, queued: VecDeque::new(), hooks, pending_rider: None, rules, refusals, session_ctx,
+            notes, queued: VecDeque::new(), policy,
         };
         // agy lists its slash commands once, at session start, so the popup would
         // never learn them if the stale-update drain above threw that line away.
@@ -770,16 +734,8 @@ impl Shim {
         let note = self.pending_note.take();
         // The riders go in front of the user's words and never into the transcript (the
         // history would show them as something Joe typed). A failed fetch is no riders.
-        let rider = match self.pending_rider.take() {
-            Some(r) => Some(r),
-            None => self.riders(user_text).await,
-        };
-        let mut prompt = note.as_ref().map(|n| format!("[{n}]\n\n")).unwrap_or_default();
-        if let Some(r) = &rider {
-            prompt.push_str(&frame_context(r));
-            prompt.push_str("\n\n");
-        }
-        prompt.push_str(user_text);
+        let rider = self.policy.riders_for(user_text).await;
+        let prompt = TurnPolicy::<HookBridge>::prompt(note.as_deref(), rider.as_deref(), user_text);
         let mut st = TurnState {
             segment: String::new(),
             block_open: false,
@@ -801,13 +757,11 @@ impl Shim {
         // The calls Joe's rules refused this turn, told to the model once the turn ends: agy's
         // refusal carries no reason. Taken whether or not a follow-up follows, so a refusal of
         // an interrupted turn does not leak into the next one.
-        let refused = std::mem::take(&mut *self.refusals.lock().unwrap_or_else(|e| e.into_inner()));
+        let refused = self.policy.take_refusals();
         if let Some(first) = first_tokens {
             if !cancelled && st.mode_drift.is_none() {
                 // Before the `result` line: the pump reads the verdict this records.
-                let daemon_block = self.hooks.stop(false).await;
-                let local_block = self.rules.stop(false, &st.segment).await;
-                if let Some(follow_up) = follow_up_prompt(daemon_block, local_block, &refused) {
+                if let Some(follow_up) = self.policy.follow_up(&st.segment, &refused).await {
                     earlier = first;
                     followed_up = true;
                     Sink { out: &mut self.out, transcript: &mut self.transcript, session_id: &self.session_id, model: &model }
@@ -817,8 +771,7 @@ impl Shim {
                     // The CLI's loop guard: the Stop after a block is told so, and the daemon
                     // never blocks it, so its answer is not read.
                     if reply.is_ok() && !cancelled && st.mode_drift.is_none() {
-                        let _ = self.hooks.stop(true).await;
-                        let _ = self.rules.stop(true, &st.segment).await;
+                        self.policy.close_stop(&st.segment).await;
                     }
                 }
             }
@@ -865,21 +818,13 @@ impl Shim {
                 // and note were already delivered by round 1, and a retry would repeat them.
                 if !followed_up {
                     self.pending_note = note;
-                    self.pending_rider = rider;
+                    self.policy.keep_rider(rider);
                 }
                 self.record.turn_open = false;
                 self.save_record();
                 true
             }
         }
-    }
-
-    /// What goes in front of a prompt as the app's own context: Joe's startup hooks (first
-    /// prompt only), his prompt hooks, then the daemon's riders. `None` when there are none.
-    async fn riders(&mut self, user_text: &str) -> Option<String> {
-        let parts = [self.session_ctx.take(), self.rules.prompt_context(user_text).await, self.hooks.prompt_context(user_text).await];
-        let joined = parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
-        (!joined.is_empty()).then_some(joined)
     }
 
     /// One prompt to agy and everything it sends back until it answers: the
@@ -910,10 +855,10 @@ impl Shim {
                     on_update(&mut sink, st, u);
                     // The call is over, so a commit lock it took is given back now and not at the turn's end.
                     if let Some(id) = ended {
-                        self.hooks.release(&id).await;
+                        self.policy.hooks().release(&id).await;
                         match worked {
-                            Some(text) => self.rules.post_tool(&id, &text).await,
-                            None => self.rules.forget_call(&id),
+                            Some(text) => self.policy.rules().post_tool(&id, &text).await,
+                            None => self.policy.rules().forget_call(&id),
                         }
                     }
                     // Cancelling would leave agy 15 s to ignore us while its calls skip
@@ -955,7 +900,7 @@ impl Shim {
         for r in st.tools.close_open() {
             sink.tool_result(&r);
         }
-        self.hooks.release_all().await;
+        self.policy.hooks().release_all().await;
         sink.close_block(st);
         sink.out.line(&out_stream::message_stop());
         reply
