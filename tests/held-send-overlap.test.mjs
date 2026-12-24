@@ -330,4 +330,28 @@ describe("what a claim leaves behind when another run owns the chat (pc-1940)", 
 
     expect(addHeldMessage.mock.calls.map((c) => c[1])).toEqual([text("from P")]);
   });
+
+  it("drops an item the claim reports as injected from the chat's NEW id when it was renamed during the claim (pc-1988)", async () => {
+    const daemonList = fakeDaemon();
+    vi.useFakeTimers();
+    const held = new HeldMessages();
+    paneFor(held, "sess-P", { getIsBusy: () => true, interrupt: vi.fn(async () => {}) });
+    held.stage(text("handed to the turn"));
+    await vi.advanceTimersByTimeAsync(0);
+    let answerClaim;
+    clearHeldMessages.mockImplementationOnce(() => new Promise((r) => { answerClaim = r; }));
+    const run = held.sendNow();
+    await vi.advanceTimersByTimeAsync(0);
+
+    held.renameSession("sess-P", "sess-R");
+    addHeldMessage.mockClear();
+    // The turn was handed the item, so it has been sent and must leave the list.
+    daemonList.length = 0;
+    answerClaim({ updated_at: "t", removed_ids: [], injected_ids: [41] });
+    await expect(run).resolves.toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(held.map.get("sess-R") ?? []).toEqual([]);
+    expect(addHeldMessage).not.toHaveBeenCalled();
+  });
 });

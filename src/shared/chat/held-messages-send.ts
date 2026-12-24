@@ -173,13 +173,14 @@ export class HeldMessagesSend {
       .filter((i) => !removedSet.has(i.id) && !this.host.sync.isUnsynced(i))
       .filter((i) => !injectedSet || injectedSet.has(i.id));
     const injectedItems = new Set(injected);
-    this.host.dropDelivered(sid, (i) => injectedItems.has(i));
+    // run.sid, not `sid`: a rename during the claim moved the list to the chat's new id.
+    this.host.dropDelivered(run.sid, (i) => injectedItems.has(i));
     const wasHeld = new Set(snapshot);
     const emptied: HeldFilter = (i) => wasHeld.has(i) || (removedSet.has(i.id) && !run.mergedIn.has(i));
     // The claim took these off the PC's list while the run waits out the turn. Marked
     // as held by this page alone, a reload reads them as sent by the PC and drops them;
     // a re-push (`repushHeld`) lifts the mark again.
-    this.host.sync.keepLocal(this.host.itemsOf(sid).filter(emptied));
+    this.host.sync.keepLocal(this.host.itemsOf(run.sid).filter(emptied));
     return { emptied, injected: injected.length > 0 };
   }
 
