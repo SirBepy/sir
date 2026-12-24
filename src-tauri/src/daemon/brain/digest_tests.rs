@@ -275,6 +275,17 @@ fn a_big_day_is_cut_to_fit_by_dropping_the_oldest_lines_first() {
     assert_eq!(kept["notes"].as_array().unwrap().len(), 1, "notes are never cut");
     let all_notes = json!({"schema": 1, "day": TARGET, "lines": [], "notes": [{"id": "x".repeat(MAX_INPUT_BYTES + 1)}], "existing": []});
     assert!(fit(&all_notes).is_none(), "material that cannot be cut to fit is not handed over");
+    let big_existing = json!({"schema": 1, "day": TARGET, "lines": [{"id": "l1"}], "notes": [], "existing": [{"topic": "x".repeat(MAX_INPUT_BYTES + 1)}]});
+    assert!(fit(&big_existing).is_none(), "an old digest is never cut to make room");
+}
+
+#[tokio::test]
+async fn a_brain_answer_without_its_lists_is_not_an_empty_day() {
+    let rig = rig();
+    *rig.brain.sources.lock().unwrap() = Some(json!({"ok": true, "sources": {"schema": 1, "day": TARGET, "items": []}}));
+    assert!(matches!(rig.sweep().await, Some(Outcome::Failed(_))));
+    assert_eq!(rig.host.calls(), 0);
+    assert_ne!(rig.stored().done, TARGET, "the day is not settled");
 }
 
 // ---- the daily run -------------------------------------------------------------------------------------------------

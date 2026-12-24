@@ -381,8 +381,9 @@ async fn client_skip(deps: &Arc<Deps>, vault: &Path) -> Option<&'static str> {
     }
 }
 
-/// The material for the model: what `--sources` printed, cut to [`MAX_INPUT_BYTES`] by dropping the oldest typed lines,
-/// then the oldest existing digests. None when even that does not fit.
+/// The material for the model: what `--sources` printed, cut to [`MAX_INPUT_BYTES`] by dropping the oldest typed lines.
+/// The existing digests are never cut: a topic's file replaces that topic's whole state, so a model that could not see an
+/// old digest would write a smaller one over it. None when the lines alone cannot make it fit.
 fn fit(sources: &Value) -> Option<String> {
     let mut v = sources.clone();
     loop {
@@ -390,15 +391,8 @@ fn fit(sources: &Value) -> Option<String> {
         if text.len() <= MAX_INPUT_BYTES {
             return Some(text);
         }
-        let list = |v: &mut Value, key: &str| v.get_mut(key).and_then(Value::as_array_mut).filter(|a| !a.is_empty()).map(|a| a.len());
-        let (key, len) = if let Some(n) = list(&mut v, "lines") {
-            ("lines", n)
-        } else if let Some(n) = list(&mut v, "existing") {
-            ("existing", n)
-        } else {
-            return None;
-        };
-        if let Some(a) = v.get_mut(key).and_then(Value::as_array_mut) {
+        let len = v.get_mut("lines").and_then(Value::as_array_mut).filter(|a| !a.is_empty()).map(|a| a.len())?;
+        if let Some(a) = v.get_mut("lines").and_then(Value::as_array_mut) {
             a.drain(..len.div_ceil(10));
         }
     }
@@ -463,6 +457,10 @@ async fn run_day(state: &Arc<DaemonState>, root: &Path, deps: &Arc<Deps>, script
     else {
         return Outcome::Failed("the brain gave no usable material");
     };
+    // A key that is missing or not a list is a brain whose output shape changed, never an empty day.
+    if !["lines", "notes"].iter().all(|k| sources.get(k).is_some_and(Value::is_array)) {
+        return Outcome::Failed("the brain gave no usable material");
+    }
     if count(&sources, "lines") + count(&sources, "notes") == 0 {
         // Nothing the person typed that day: settled, no call, no cost.
         let settled = edit(root, &today, |s| s.done = target.to_string());
@@ -498,7 +496,9 @@ async fn run_day(state: &Arc<DaemonState>, root: &Path, deps: &Arc<Deps>, script
         return Outcome::Failed("the brain refused the summary");
     };
     // A summary the brain took settles the day and logs its cost in one write.
-    log_run(root, &today, target, now, "written", usage, true);
+    if !log_run(root, &today, target, now, "written", usage, true) {
+        log::warn!("brain digest: {target} was written but the cost line could not be saved; the day will be tried again");
+    }
     Outcome::Written { topics: count(&applied, "written"), rejected: count(&applied, "rejected") }
 }
 
