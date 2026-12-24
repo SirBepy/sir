@@ -1773,7 +1773,13 @@ fn a_worktree_of_a_listed_no_remote_repository_is_personal_and_any_other_worktre
     let other_tree = tree_of(&other, "other-sub");
     let client_tree = tree_of(&client, "client-sub");
     // The client's own checkout is listed too: its worktree still carries the client's remote.
-    let personal = vec![brain.display().to_string(), client.display().to_string()]
+    // Git writes a worktree's pointer in the folder's long form, so an 8.3 temp path (`RUNNER~1`, a CI runner's) listed as
+    // typed would never match it: list the long form git itself reports.
+    let toplevel = |p: &Path| {
+        let out = std::process::Command::new("git").arg("-C").arg(p).args(["rev-parse", "--show-toplevel"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let personal = vec![toplevel(&brain), toplevel(&client)]
         .iter()
         .map(|p| {
             let refs = dir.path().join("refs");
