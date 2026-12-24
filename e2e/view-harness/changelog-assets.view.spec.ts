@@ -23,6 +23,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
+import { pickCc } from "./cc-select-pick";
 import { openJarvis } from "./visual-review-scenes";
 import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
 
@@ -2627,3 +2628,54 @@ test("0.2.181 a missed question a few days old has a Dismiss on its line", async
 });
 // 0.2.181 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
 // Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.
+
+const V182 = "0.2.182";
+
+test("0.2.182 the Every job strip sets one model and effort on all 11 jobs of a group", async ({ page }) => {
+  const sub = { ...acc("acct-sub", "Claude personal", "#d97757", "sparkle", "subscription"), org_uuid: "org-1" };
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await mountView(page, {
+    view: "settings-accounts",
+    invoke: {
+      list_accounts: [sub],
+      list_projects: [{ id: "p1", path: "C:/a", name: "sir", payment_group: "personal" }],
+      get_settings: { theme: "void", routing: { groups: { personal: {}, client: {} } }, default_account_id: "acct-sub" },
+      save_settings: null,
+      get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
+      get_auth_state_map: {}, get_terminal_identity: null, get_api_credit_status: {},
+      get_provider_usage: { usage: {}, tokens: {} },
+    },
+  });
+  await page.locator("#acm-tab-who").click();
+  await page.locator("#mp-bulk-personal").waitFor();
+  await pickCc(page.locator("#mp-bulk-model-personal"), "opus");
+  await pickCc(page.locator("#mp-bulk-effort-personal"), "high");
+  await page.locator("#mp-bulk-personal").evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await shoot(page, page.locator("#mp-bulk-personal"), V182, "every-job-strip", 40);
+});
+
+test("0.2.182 a question card carries a command to copy and a play chip on an option", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mountView(page, { invoke: { list_slash_commands: [] } });
+  await page.evaluate(async () => {
+    const mod = await import("/views/sessions/permission-modal/question-ui.ts");
+    mod.renderQuestionUI({
+      questions: [{
+        question: "**Which pickup sound?**\n\nRun this first to hear them in the app, then pick one.",
+        header: "Sound", domain: "ux", copy: "git -C C:/repo rebase --abort && git status",
+        options: [
+          { label: "Chime", description: "soft, two notes", badges: ["recommended"], sound: "C:/snd/chime.wav" },
+          { label: "Blip", description: "short and dry", sound: "C:/snd/blip.wav" },
+          { label: "Silent", description: "no sound at all" },
+        ],
+      }],
+      submitLabel: "Submit", submitIcon: "ph-paper-plane-right", cancelLabel: "Skip", onSubmit: () => {}, onCancel: () => {},
+    });
+  });
+  const card = page.locator(".prompt-card");
+  await card.waitFor();
+  await page.waitForTimeout(500);
+  await shoot(page, card, V182, "question-copy-sound", 24);
+});
+// 0.2.182 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).

@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import everyJobStrip from "./img/0.2.182/every-job-strip.png";
+import questionCopySound from "./img/0.2.182/question-copy-sound.png";
 import missedQuestionDismiss from "./img/0.2.181/missed-question-dismiss.png";
 import jarvisScreen from "./img/0.2.181/jarvis-screen.png";
 import modePopup from "./img/0.2.180/mode-popup.png";
@@ -158,6 +160,62 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.182",
+    date: "2026-12-24",
+    items: [
+      {
+        icon: "ph-stack",
+        title: "Set every job's model at once",
+        caption: "Each payment group on Who does what has an Every job strip: pick a model and an effort, press Set all 11.",
+        image: everyJobStrip,
+        alt: "The Who does what tab with the Every job strip above the role cards, set to Opus and High with Reset all and Set all 11 buttons",
+        details: [
+          "Only the model and effort change: each job keeps its account, limit and flexible range.",
+          "Reset all puts the group's jobs back to their defaults, and the toast after either button has an Undo.",
+          "The Jarvis chat can set the same thing for you when you ask it to.",
+        ],
+      },
+      {
+        icon: "ph-play-circle",
+        title: "Commands and sounds on question cards",
+        caption: "A question can show a command with a copy button, and an option can have a play chip to hear it first.",
+        image: questionCopySound,
+        alt: "A question card with a command to copy under the question and two options that each have a play chip",
+        details: [
+          "Pressing a play chip never picks the row, and starting another one stops the first.",
+          "On a phone the chips are finger sized.",
+        ],
+      },
+      {
+        icon: "ph-folders",
+        title: "Project folders stay tidy",
+        caption: "A project keeps at most 4 working folders for its subs, and Clean up now in its settings removes the old ones.",
+        details: [
+          "The oldest finished and merged folders go first, and one that finished under an hour ago stays.",
+          "Clean up now tells you how much space it freed. The limit of 4 can be changed.",
+          "A finished sub's build cache is freed on its own, while its compiled parts stay so a continued sub rebuilds quickly.",
+        ],
+      },
+      {
+        icon: "ph-chats-circle",
+        title: "A place for ChatGPT accounts",
+        caption: "A ChatGPT account shows with the OpenAI mark and green in the chip, pickers, Settings and usage dials.",
+        details: [
+          "Settings has an Add ChatGPT account card. Signing in is not hooked up yet, so it cannot add one today.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Smaller fixes",
+        caption: "The phone's Todos tile shows how many open todos a project has.",
+        details: [
+          "The count sits in a small corner square, is hidden at zero and shows 99+ past 99.",
+          "A sub waiting behind an ended job wakes its main chat first, and you only get a start-anyway question after 30 minutes if nobody acted.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.181",
     date: "2026-12-23",
