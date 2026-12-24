@@ -1,7 +1,8 @@
-//! Round S1e2: a Google chat through `spawn_session`, against the scenario fake
-//! agent. The lib test binary stands in for BOTH executables the daemon would
-//! start (the shim, and the fake `agy` the shim starts), so no `agy`, Node or
-//! network is needed: see `spawn_harness::shim_command`.
+//! A Google chat through `spawn_session`, against the scenario fake agent: the checks every
+//! harness chat shares (role, gate, fork, MCP config, the client-code and sign-in cards). The
+//! chat runs on the core driver (`spawn_core`) with its agent swapped for the fake one, which the
+//! lib test binary plays, so no `agy`, Node or network is needed. What only the core's own
+//! transport does is in `spawn_core_tests`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,60 +10,17 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use super::spawn_core::test_env::TEST_ENV;
 use super::spawn_harness::{shim_argv, transcript_path};
 use super::*;
+use crate::chat_core::drivers::acp::AcpEnv;
 use crate::daemon::session::{new_session_map, Session};
 use crate::daemon::settings_cache::SettingsCache;
 use crate::daemon::state::DaemonState;
-use crate::harness::acp::Timeouts;
 use crate::harness::entry::{is_acp_shim, FAKE_SCENARIO_ENV};
-use crate::harness::shim::{args::ShimArgs, out_stream::Out, run_guarded, ShimEnv};
+use crate::harness::shim::args::ShimArgs;
 use crate::types::chat::ChatEvent;
 use crate::types::Settings;
-
-pub(super) const SHIM_CHILD_TEST: &str = "daemon::lifecycle::spawn_harness_tests::shim_child";
-pub(super) const SHIM_ARGV_ENV: &str = "CC_TEST_SHIM_ARGV";
-
-/// Not a test of its own: the lib test binary started by `shim_command` runs the
-/// shim here, with the fake agent as its `agy`, and exits (the same trick as
-/// `harness::shim::tests::fake_agent_child`).
-#[test]
-fn shim_child() {
-    let Ok(raw) = std::env::var(SHIM_ARGV_ENV) else { return };
-    // The daemon strips every metered variable from the shim's own env (`scrub_metered_env`);
-    // `Rig` sets canaries in the daemon's env, so a missing strip stops every turn here.
-    for name in crate::chat::billing_harness::NEVER_IN_CHILD {
-        if std::env::var_os(name).is_some() {
-            eprintln!("the shim inherited {name}");
-            std::process::exit(97);
-        }
-    }
-    let argv: Vec<String> = serde_json::from_str(&raw).unwrap();
-    let scenario = std::env::var(FAKE_SCENARIO_ENV).unwrap();
-    let home = tempfile::tempdir().unwrap();
-    let env = ShimEnv {
-        config_dir: std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap(),
-        cwd: std::env::current_dir().unwrap(),
-        home: home.path().to_path_buf(),
-        hub_dir: home.path().join("hub"),
-        agent: Box::new(move || {
-            let mut cmd = tokio::process::Command::new(std::env::current_exe().unwrap());
-            cmd.args(["--exact", "harness::shim::tests::fake_agent_child", "--nocapture", "--test-threads=1"])
-                .env(FAKE_SCENARIO_ENV, &scenario);
-            cmd
-        }),
-        timeouts: Timeouts { setup: Duration::from_secs(20), cancel: Duration::from_secs(5) },
-        daemon_port: Arc::new(|| None),
-        cc_session_id: std::env::var("CC_SESSION_ID").ok(),
-        own_env: Vec::new(),
-        is_sub: false,
-    };
-    // `argv` starts with `--acp-shim`, which the real entry point has already consumed.
-    let args = ShimArgs::parse(&argv[1..]);
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-    let code = rt.block_on(run_guarded(args, env, tokio::io::BufReader::new(tokio::io::stdin()), Out::stdout(), Ok(())));
-    std::process::exit(code);
-}
 
 pub(super) fn test_state() -> Arc<DaemonState> {
     DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()))
@@ -70,8 +28,7 @@ pub(super) fn test_state() -> Arc<DaemonState> {
 
 pub(super) fn google_account(config_dir: &Path) -> crate::accounts::Account {
     crate::accounts::Account {
-        // The shim's own tests: the default driver is the core, so a shim account says so.
-        harness: Some(crate::accounts::model::HarnessConfig { driver: crate::accounts::model::HarnessDriver::Shim, ..Default::default() }),
+        harness: Some(crate::accounts::model::HarnessConfig::default()),
         id: "g-1".into(),
         label: "Google".into(),
         colour: "#fff".into(),
@@ -111,8 +68,8 @@ impl Drop for FreshCwd {
 }
 
 /// Everything a test needs: a temp data dir (holding the env lock), the saved Google
-/// account, the scenario env var, a fresh cwd and a daemon state. Env vars are cleared
-/// on drop, before the data dir releases the lock.
+/// account, the fake agent in place of `agy`, a fresh cwd and a daemon state. The agent swap
+/// and the env var are cleared on drop, before the data dir releases the lock.
 pub(super) struct Rig {
     pub(super) state: Arc<DaemonState>,
     pub(super) cwd: FreshCwd,
@@ -126,14 +83,10 @@ impl Rig {
         let data = crate::daemon::subchats::TempDataDir::new();
         let config = tempfile::tempdir().unwrap();
         crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[google_account(config.path())]).unwrap();
-        // Canaries for `shim_child`'s check that the daemon strips metered variables.
-        std::env::set_var("ANTHROPIC_API_KEY", "canary");
-        std::env::set_var("ANTHROPIC_AUTH_TOKEN", "canary");
         Rig { state: test_state(), cwd: FreshCwd::new(), config, scenarios: tempfile::tempdir().unwrap(), _data: data }
     }
 
     pub(super) fn scenario(&self, prompt_ops: Vec<Value>, prompt_reply: Option<Value>, prompt_error: Option<Value>) {
-        let path = self.scenarios.path().join("scenario.json");
         let mut prompt = json!({"expect": "session/prompt", "expect_params": {"sessionId": "agy-1"}, "ops": prompt_ops});
         if let Some(r) = prompt_reply {
             prompt["reply"] = r;
@@ -143,9 +96,31 @@ impl Rig {
         }
         let mut steps = handshake_steps();
         steps.push(prompt);
-        let steps = json!(steps);
+        // The follow-up prompt the in-process Stop check may add when the chat reported nothing:
+        // a plain end, unused when the check does not block.
+        steps.push(json!({"expect": "session/prompt", "ops": [], "reply": end_turn()}));
+        self.steps(steps);
+    }
+
+    /// The fake agent plays `steps` (the handshake included) for every chat started after this.
+    pub(super) fn steps(&self, steps: Vec<Value>) {
+        let path = self.scenarios.path().join("scenario.json");
         std::fs::write(&path, json!({"steps": steps}).to_string()).unwrap();
         std::env::set_var(FAKE_SCENARIO_ENV, &path);
+        let make = move |config: &Path, cwd: &Path, _id: &str| -> Result<AcpEnv, String> {
+            let scenario = path.clone();
+            Ok(AcpEnv::with_agent(
+                config.to_path_buf(),
+                cwd.to_path_buf(),
+                Box::new(move || {
+                    let mut cmd = tokio::process::Command::new(std::env::current_exe().unwrap());
+                    cmd.args(["--exact", "harness::shim::tests::fake_agent_child", "--nocapture", "--test-threads=1"])
+                        .env(FAKE_SCENARIO_ENV, &scenario);
+                    cmd
+                }),
+            ))
+        };
+        *TEST_ENV.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(make));
     }
 
     pub(super) fn params(&self, id: &str) -> StartSessionParams {
@@ -187,9 +162,8 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
+        *TEST_ENV.lock().unwrap_or_else(|e| e.into_inner()) = None;
         std::env::remove_var(FAKE_SCENARIO_ENV);
-        std::env::remove_var("ANTHROPIC_API_KEY");
-        std::env::remove_var("ANTHROPIC_AUTH_TOKEN");
         let _ = &self.config;
     }
 }
@@ -235,7 +209,7 @@ pub(super) fn end_turn() -> Value {
 // ---- the argv -----------------------------------------------------------------
 
 /// `is_acp_shim` honours `--acp-shim` only as the first argument; the Claude-style flags
-/// the shim reads follow, and the MCP config path comes last.
+/// `ShimArgs` reads (the core parses the same argv) follow, and the MCP config path comes last.
 #[test]
 fn the_shim_argv_starts_with_the_hidden_mode_and_carries_the_chats_flags() {
     let claude_style = crate::daemon::claude_config::endpoint_trim::chat_args(Some("s-1"), "s-1", "m-b", "low", false, false, false);
@@ -272,22 +246,6 @@ fn the_shim_argv_carries_the_harness_base_prompt_and_the_claude_argv_does_not() 
 fn the_transcript_path_is_where_the_shim_writes_it() {
     let p = transcript_path(Path::new("C:/cfg"), Path::new("C:/proj/x"), "sid");
     assert_eq!(p, Path::new("C:/cfg").join("projects").join("C--proj-x").join("sid.jsonl"));
-}
-
-/// The shim process itself never gets a metered-route variable from the daemon's env.
-#[test]
-fn the_shim_command_strips_every_metered_variable() {
-    let mut cmd = tokio::process::Command::new("shim");
-    super::spawn_harness::scrub_metered_env(&mut cmd);
-    let removed: Vec<String> = cmd
-        .as_std()
-        .get_envs()
-        .filter(|(_, v)| v.is_none())
-        .map(|(k, _)| k.to_string_lossy().into_owned())
-        .collect();
-    for name in crate::chat::billing_harness::NEVER_IN_CHILD {
-        assert!(removed.iter().any(|r| r == name), "{name} is not removed from the shim's env: {removed:?}");
-    }
 }
 
 // ---- refusals -----------------------------------------------------------------
@@ -348,72 +306,22 @@ async fn a_google_chat_cannot_be_forked() {
     assert!(text.contains("forked"), "{text}");
 }
 
+/// The shim is retired: an `accounts.json` written while `"driver": "shim"` was the rollback
+/// switch, or with a value no build knows, still parses, and the account runs the core.
 #[test]
-fn an_account_entry_without_a_driver_key_takes_the_core_and_a_shim_key_keeps_the_shim() {
+fn every_stored_driver_value_reads_as_the_core() {
     use crate::accounts::model::{HarnessConfig, HarnessDriver};
     let cfg: HarnessConfig = serde_json::from_str(r#"{"provider":"antigravity","models":[]}"#).unwrap();
-    assert_eq!(cfg.driver, HarnessDriver::Core, "the default since K8d");
-    let shim: HarnessConfig = serde_json::from_str(r#"{"driver":"shim"}"#).unwrap();
-    assert_eq!(shim.driver, HarnessDriver::Shim, "the rollback switch");
+    assert_eq!(cfg.driver, HarnessDriver::Core, "no driver key");
+    for stored in [r#""shim""#, r#""core""#, r#""warp""#, "7", "null"] {
+        let cfg: HarnessConfig = serde_json::from_str(&format!(r#"{{"driver":{stored}}}"#)).unwrap();
+        assert_eq!(cfg.driver, HarnessDriver::Core, "{stored}");
+    }
     // A default config writes the core out, so the key is stable on disk.
     assert!(serde_json::to_string(&HarnessConfig::default()).unwrap().contains(r#""driver":"core""#));
 }
 
 // ---- a chat through the fake --------------------------------------------------
-
-/// The whole chain: `spawn_session` starts the shim, the shim drives the fake agent, and
-/// the session's own event channel shows the user echo, the streamed text, a tool card,
-/// the end of the turn, with busy then idle in the registry.
-#[tokio::test]
-async fn a_standalone_google_chat_streams_a_tool_card_and_ends_its_turn() {
-    let rig = Rig::new();
-    rig.scenario(tool_ops(), Some(end_turn()), None);
-    let session = spawn_session(&rig.state, rig.params("g-chat-1")).await.expect("the Google chat starts");
-    assert_eq!(session.account_id, "g-1");
-    assert!(session.hook_settings_path.is_none(), "a Google chat has no hook settings file");
-
-    let events = rig.turn(&session, "hello").await;
-    assert!(events.iter().any(|e| matches!(e, ChatEvent::UserMessage { .. })), "the user echo: {events:?}");
-    let deltas: String = events
-        .iter()
-        .filter_map(|e| if let ChatEvent::AssistantDelta { text, .. } = e { Some(text.as_str()) } else { None })
-        .collect();
-    assert_eq!(deltas, "Hello");
-    let tool = events
-        .iter()
-        .find_map(|e| if let ChatEvent::ToolUse { tool_name, input, .. } = e { Some((tool_name.clone(), input.clone())) } else { None })
-        .expect("a tool card");
-    assert_eq!(tool.0, "Bash");
-    assert_eq!(tool.1["command"], "echo hi");
-    assert!(events.iter().any(|e| matches!(e, ChatEvent::ToolResult { .. })), "its result: {events:?}");
-    assert!(
-        events.iter().position(|e| matches!(e, ChatEvent::ToolUse { .. })).unwrap()
-            < events.iter().position(|e| matches!(e, ChatEvent::ToolResult { .. })).unwrap()
-    );
-
-    rig.idle("g-chat-1").await;
-    let row = rig.state.registry.get("g-chat-1").expect("a registry row");
-    assert!(!row.busy);
-    assert_eq!(row.awaiting.as_deref(), Some("done"), "no Stop hook ruled, so the pump settles the turn");
-    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-chat-1").await;
-}
-
-/// A resumed Google chat: the pump expects replayed history lines first, and the shim
-/// replays none, so its first live turn must still be seen as live and settle.
-#[tokio::test]
-async fn a_resumed_google_chat_runs_its_first_turn_live_and_settles() {
-    let rig = Rig::new();
-    rig.scenario(tool_ops(), Some(end_turn()), None);
-    let mut params = rig.params("g-resume");
-    params.new_session_id = None;
-    params.resume_id = Some("g-resume".into());
-    let session = spawn_session(&rig.state, params).await.expect("the resumed Google chat starts");
-    let events = rig.turn(&session, "hello again").await;
-    assert!(events.iter().any(|e| matches!(e, ChatEvent::ToolUse { .. })), "{events:?}");
-    rig.idle("g-resume").await;
-    assert_eq!(rig.state.registry.get("g-resume").unwrap().awaiting.as_deref(), Some("done"));
-    crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-resume").await;
-}
 
 /// The chat is busy while its turn runs: the pump marks it on the turn's first stream event.
 #[tokio::test]
@@ -452,8 +360,8 @@ async fn a_failed_google_turn_is_not_settled_as_done() {
 }
 
 /// Claude's SessionStart hook registers the project and the row; a Google chat has no hook,
-/// so the spawn does it: a never-seen folder still gets both, with the shim's pid and the
-/// transcript path the history readers look for.
+/// so the spawn does it: a never-seen folder still gets both, with no pid (the chat has no
+/// child) and the journal as the transcript the history readers look for.
 #[tokio::test]
 async fn a_chat_in_a_never_seen_folder_gets_its_project_and_registry_row_without_the_hook() {
     let rig = Rig::new();
@@ -463,8 +371,9 @@ async fn a_chat_in_a_never_seen_folder_gets_its_project_and_registry_row_without
 
     let row = rig.state.registry.get("g-reg").expect("the registry row exists before any hook could run");
     assert!(matches!(row.kind, crate::sessions::kinds::InstanceKind::Interactive));
-    assert_eq!(Some(row.pid), session.pid, "the shim's pid, as the hook would record it");
-    assert_eq!(row.transcript_path.as_deref(), Some(transcript_path(rig.config.path(), &rig.cwd.0, "g-reg").as_path()));
+    assert_eq!((row.pid, session.pid), (0, None), "no child, so no pid");
+    let journal = crate::chat_core::journal_fmt::journal_path(&crate::settings::paths::data_dir().unwrap(), "g-reg").unwrap();
+    assert_eq!(row.transcript_path.as_deref(), Some(journal.as_path()));
     let projects = rig.state.settings.snapshot().projects;
     assert!(projects.iter().any(|p| p.id == row.project_id), "the cwd's project: {projects:?}");
     crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-reg").await;
@@ -615,7 +524,7 @@ async fn until<F: std::future::Future<Output = bool>>(what: &str, mut ready: imp
     panic!("never saw: {what}");
 }
 
-/// agy answering `-32000` through the real shim and pump: the account is flagged, one card
+/// agy answering `-32000` through the core driver and the pump: the account is flagged, one card
 /// is raised, and the next turn that gets an answer, in any chat of the account, clears both.
 #[tokio::test]
 async fn an_expired_login_flags_the_account_raises_one_card_and_a_good_turn_clears_it() {
@@ -638,8 +547,8 @@ async fn an_expired_login_flags_the_account_raises_one_card_and_a_good_turn_clea
     crate::daemon::lifecycle::kill_and_wait_for_teardown(&rig.state, "g-exp-2").await;
 }
 
-/// The shim posts `/hooks/stop` itself, so the pump's "done" is only the fallback for a turn
-/// whose post never arrived, and one turn's Stop never excuses the next turn.
+/// The in-process Stop check rules on a turn itself, so the pump's "done" is only the fallback
+/// for a turn whose check never ran, and one turn's Stop never excuses the next turn.
 #[tokio::test]
 async fn a_turn_the_stop_route_ruled_on_is_not_settled_by_the_pump() {
     use crate::daemon::pump::no_stop_hook::settle;

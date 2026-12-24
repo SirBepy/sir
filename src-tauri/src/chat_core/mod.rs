@@ -13,6 +13,7 @@ pub mod ext;
 pub mod hooks;
 pub mod journal;
 pub mod journal_fmt;
+pub mod journal_import;
 pub mod log;
 pub mod policy;
 pub mod project;

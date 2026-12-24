@@ -40,18 +40,24 @@ pub enum HarnessProvider {
     Codex,
 }
 
-/// What runs a Google chat's `agy acp` child. `Shim` is the hidden `--acp-shim` process that
-/// speaks Claude's stream-json; `Core` is the in-process ACP driver (`chat_core::drivers::acp`),
-/// the default since the live proof of round K8d (docs/architecture/chat-core.md "K8d"). To roll
-/// back, set `"driver": "shim"` in the account's `harness` object in `accounts.json`, or change this
-/// default back to `Shim`: an entry with no `driver` key follows the default.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, ts_rs::TS)]
+/// What runs a Google chat's `agy acp` child: the in-process ACP driver
+/// (`chat_core::drivers::acp`), the only one since the `--acp-shim` process was retired
+/// (docs/architecture/chat-core.md "The flip"). Any stored value reads as `Core`: an
+/// `accounts.json` written while the shim was the rollback switch says `"shim"`, and an unknown
+/// value must never fail the whole registry's parse.
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
 pub enum HarnessDriver {
-    Shim,
     #[default]
     Core,
+}
+
+impl<'de> Deserialize<'de> for HarnessDriver {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(d)?;
+        Ok(HarnessDriver::Core)
+    }
 }
 
 /// One model a Harness account reported, with the efforts it offers. Read from
@@ -92,7 +98,7 @@ pub struct HarnessConfig {
     #[serde(default)]
     pub login_expired: bool,
     /// Which driver runs this account's chats. Absent in an older `accounts.json`, which takes the
-    /// default (the core); a chat made on the shim before the flip stays on it (`spawn_harness`).
+    /// default (the core); a chat made on the shim before the flip resumes on the core too.
     #[serde(default)]
     pub driver: HarnessDriver,
 }

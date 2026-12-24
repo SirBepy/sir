@@ -1,11 +1,10 @@
-//! The spawn branch of a core Google chat (`HarnessDriver::Core`): the same chat as
-//! `spawn_harness`'s shim one, with `agy acp` opened in this process instead of in a hidden
-//! `--acp-shim` child. `AcpChat` (`chat_core::drivers::acp`) runs the turns and writes the
+//! The spawn branch of a Google chat: `agy acp` opened in this process (the retired
+//! `--acp-shim` child ran it in a hidden process). `AcpChat` (`chat_core::drivers::acp`) runs the turns and writes the
 //! journal; the `Session` holds its write half (`Transport::Core`) and the pump drains its CCP
 //! events (`pump::run_core_pump`), so the senders, the session map and the exit path run
 //! unchanged. Read docs/architecture/chat-core.md before editing.
 //!
-//! What differs from the shim spawn, on purpose: no child, so the row's pid is 0 (every pid
+//! What differs from a Claude spawn, on purpose: no child, so the row's pid is 0 (every pid
 //! consumer skips 0) and `Session::pid` is `None`; no stderr drain; the chat's transcript is its
 //! journal (`<data dir>/journal/<id>.jsonl`), which the row, the history pages, the context
 //! percent and the facts scan all read by path.
@@ -85,6 +84,12 @@ async fn open_chat(
     let args = ShimArgs::parse(&super::spawn_harness::shim_argv(claude_style, mcp_config_path)[1..]);
     let data_dir = crate::settings::paths::data_dir().map_err(|e| refused(format!("no data folder for the chat's journal: {e}")))?;
     let journal = journal_path(&data_dir, session_id).ok_or_else(|| refused("this chat id cannot name a journal"))?;
+    if params.resume_id.is_some() {
+        let (state, config, cwd, id, at) = (Arc::clone(state), account.config_dir.clone(), params.cwd.clone(), session_id.to_string(), journal.clone());
+        tokio::task::spawn_blocking(move || import_shim_history(&state, &config, &cwd, &id, &at))
+            .await
+            .map_err(|e| refused(format!("could not copy this chat's earlier history into its journal: {e}")))??;
+    }
     let writer = crate::chat_core::journal::shared_writer(&journal).map_err(|e| refused(format!("could not open the chat's journal: {e}")))?;
     let env = core_env(&account.config_dir, &params.cwd, session_id).map_err(refused)?;
 
@@ -114,6 +119,30 @@ async fn open_chat(
     .await
     .map_err(|e| refused(e.text))?;
     Ok((chat.spawn(), journal, keep_alive))
+}
+
+/// A chat made on the retired shim has a Claude-format transcript and no journal: its history is
+/// copied into the journal once, before the first core turn would start a journal that hides it
+/// (`chat_core::journal_import`). The transcript is the row's own when it names one, else where
+/// the shim wrote it under the account's config folder. A copy that fails refuses the start, so
+/// the chat never goes on with its history out of sight; the transcript is never written to.
+/// The agy conversation needs no move: the shim and the core keep it in the same session map
+/// (`<config>/acp-sessions/<id>.json`).
+fn import_shim_history(state: &DaemonState, config_dir: &Path, cwd: &Path, session_id: &str, journal: &Path) -> Result<(), LifecycleError> {
+    use crate::chat_core::journal_import::{has_history, import_transcript, Imported};
+    if has_history(journal) {
+        return Ok(());
+    }
+    let own = state.registry.get(session_id).and_then(|i| i.transcript_path).filter(|p| !crate::chat_core::journal_fmt::is_journal_path(p) && p.is_file());
+    let transcript = own.unwrap_or_else(|| super::spawn_harness::transcript_path(config_dir, cwd, session_id));
+    match import_transcript(&transcript, journal) {
+        Ok(Imported::Copied { events }) => {
+            log::info!("daemon: google session {session_id}: copied {events} events of its shim transcript {} into its journal", transcript.display());
+            Ok(())
+        }
+        Ok(_) => Ok(()),
+        Err(e) => Err(refused(format!("could not copy this chat's earlier history into its journal: {e}"))),
+    }
 }
 
 /// `google` is false for a Codex chat (`spawn_codex`), which shares everything below but not the

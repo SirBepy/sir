@@ -1,8 +1,8 @@
-//! A core Google chat (`HarnessDriver::Core`) through `spawn_session`: `AcpChat` runs in this
-//! process against the scenario fake agent, so no `agy`, Node or network is needed. The shim
-//! chat's own tests are in `spawn_harness_tests`; these cover what differs when the chat has no
-//! child: the session's transport, the pump over the in-process events, the journal as the
-//! transcript, and the senders, interrupt, close and kill.
+//! A core Google chat through `spawn_session`: `AcpChat` runs in this process against the
+//! scenario fake agent, so no `agy`, Node or network is needed. The checks every harness chat
+//! shares are in `spawn_harness_tests`; these cover what the chat having no child changes: the
+//! session's transport, the pump over the in-process events, the journal as the transcript, the
+//! senders, interrupt, close and kill, and a chat made on the retired shim resuming here.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -11,61 +11,35 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::spawn_core::test_env::TEST_ENV;
-use super::spawn_harness_tests::{end_turn, google_account, handshake_steps, tool_ops, Rig};
+use super::spawn_harness::transcript_path;
+use super::spawn_harness_tests::{end_turn, handshake_steps, tool_ops, Rig};
 use super::*;
-use crate::accounts::model::{HarnessConfig, HarnessDriver};
-use crate::chat_core::drivers::acp::AcpEnv;
 use crate::chat_core::event::CcpEvent;
 use crate::chat_core::journal_fmt::{decode, journal_path};
 use crate::daemon::session::Session;
-use crate::harness::entry::FAKE_SCENARIO_ENV;
+use crate::harness::shim::session_map::{self, SessionRecord};
 use crate::types::chat::ChatEvent;
 
-/// A rig whose account is on the core driver, with the daemon's agent swapped for the fake one.
-/// The swap is cleared on drop, before the rig's data dir lock is released.
+/// The shared rig (its account runs the core, its agent is the fake one), with prompt steps of
+/// the test's own choosing.
 struct CoreRig {
     rig: Rig,
 }
 
 impl CoreRig {
     fn new() -> CoreRig {
-        let rig = Rig::new();
-        let mut account = google_account(rig.config.path());
-        account.harness = Some(HarnessConfig { driver: HarnessDriver::Core, ..Default::default() });
-        crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[account]).unwrap();
-        CoreRig { rig }
+        CoreRig { rig: Rig::new() }
     }
 
     /// The fake agent plays `prompts` after the handshake, one step per `session/prompt`.
     fn scenario(&self, prompts: Vec<Value>) {
-        let path = self.rig.scenarios.path().join("scenario.json");
         let mut steps = handshake_steps();
         steps.extend(prompts);
-        std::fs::write(&path, json!({"steps": steps}).to_string()).unwrap();
-        let make = move |config: &Path, cwd: &Path, _id: &str| -> Result<AcpEnv, String> {
-            let scenario = path.clone();
-            Ok(AcpEnv::with_agent(
-                config.to_path_buf(),
-                cwd.to_path_buf(),
-                Box::new(move || {
-                    let mut cmd = tokio::process::Command::new(std::env::current_exe().unwrap());
-                    cmd.args(["--exact", "harness::shim::tests::fake_agent_child", "--nocapture", "--test-threads=1"])
-                        .env(FAKE_SCENARIO_ENV, &scenario);
-                    cmd
-                }),
-            ))
-        };
-        *TEST_ENV.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(make));
+        self.rig.steps(steps);
     }
 
     fn journal(&self, id: &str) -> std::path::PathBuf {
         journal_path(&crate::settings::paths::data_dir().unwrap(), id).unwrap()
-    }
-}
-
-impl Drop for CoreRig {
-    fn drop(&mut self) {
-        *TEST_ENV.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -245,19 +219,91 @@ async fn a_second_spawn_of_a_live_core_chat_id_is_refused() {
     crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, "core-dup").await;
 }
 
-/// A chat made on the shim (a resume id, no journal) stays on the shim even when its account now
-/// runs the core: a core turn would start a journal that hides the shim transcript's history.
-#[tokio::test]
-async fn a_resumed_chat_with_no_journal_stays_on_the_shim_though_its_account_is_core() {
-    let core = CoreRig::new();
-    core.rig.scenario(vec![], Some(end_turn()), None);
-    let mut params = core.rig.params("old-shim");
+/// The transcript the shim stored for a chat (`tests/fixtures/chat_core/shim-transcript.jsonl`,
+/// two turns with tool calls) at `path`, and agy's conversation id in the session map, as a chat
+/// made on the shim left them. Returns the transcript's bytes.
+fn shim_chat_on_disk(core: &CoreRig, id: &str, path: &Path) -> Vec<u8> {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chat_core/shim-transcript.jsonl");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::copy(fixture, path).unwrap();
+    let record = SessionRecord { agy_session_id: "agy-1".into(), prompt_hash: session_map::fingerprint("the shim's prompt"), turn_open: false };
+    session_map::save(core.rig.config.path(), id, &record).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+/// The handshake of a resume: agy is asked for the conversation the session map names (a fresh
+/// `session/new` would not match the scenario), then the mode, model and effort as for a new chat.
+fn resume_handshake() -> Vec<Value> {
+    let mut steps = handshake_steps();
+    let reply = steps[1]["reply"]["configOptions"].clone();
+    steps[1] = json!({"expect": "session/resume", "expect_params": {"sessionId": "agy-1"}, "reply": {"configOptions": reply}});
+    steps
+}
+
+fn resume_params(core: &CoreRig, id: &str) -> StartSessionParams {
+    let mut params = core.rig.params(id);
     params.new_session_id = None;
-    params.resume_id = Some("old-shim".into());
-    let session = spawn_session(&core.rig.state, params).await.expect("the resumed chat starts");
-    assert!(session.pid.is_some(), "a shim chat has a child process");
-    assert!(!core.journal("old-shim").exists(), "the shim chat wrote no journal");
-    crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, "old-shim").await;
+    params.resume_id = Some(id.into());
+    params
+}
+
+/// Every message and tool text of the chat's history page, oldest first.
+fn history_text(path: &Path) -> String {
+    let page = crate::chat::history_page::read_page(path, None, 1000).unwrap();
+    serde_json::to_string(&page.events).unwrap()
+}
+
+/// pc-2039: a chat made on the retired shim (its history only in the shim's Claude-format
+/// transcript, its agy conversation in the session map) resumes on the core. Its history page
+/// shows the old turns and then the new one, agy resumes the same conversation, the row reads the
+/// journal, and the old transcript is left byte for byte.
+#[tokio::test]
+async fn a_chat_made_on_the_shim_resumes_on_the_core_with_its_whole_history() {
+    let core = CoreRig::new();
+    let id = "old-shim";
+    let transcript = transcript_path(core.rig.config.path(), &core.rig.cwd.0, id);
+    let before = shim_chat_on_disk(&core, id, &transcript);
+    let mut steps = resume_handshake();
+    steps.extend([turn_step(), follow_up_step()]);
+    core.rig.steps(steps);
+
+    let session = spawn_session(&core.rig.state, resume_params(&core, id)).await.expect("the shim chat resumes");
+    assert_eq!(session.pid, None, "on the core: no child process");
+    let events = core.rig.turn(&session, "hello again").await;
+    assert!(events.iter().any(|e| matches!(e, ChatEvent::ToolUse { .. })), "the new turn ran: {events:?}");
+    core.rig.idle(id).await;
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, id).await;
+
+    let journal = core.journal(id);
+    let row = core.rig.state.registry.get(id).expect("a registry row");
+    assert_eq!(row.transcript_path.as_deref(), Some(journal.as_path()), "the row reads the journal");
+    let text = history_text(&journal);
+    let at = |want: &str| text.find(want).unwrap_or_else(|| panic!("{want:?} missing from the history: {text}"));
+    for old in ["Read the readme", "The title is Shim Project.", "Now run the tests", "1 test failed"] {
+        assert!(at(old) < at("hello again"), "{old:?} is shown before the new turn");
+    }
+    assert!(at("One test failed.") < at("hello again"));
+    assert!(text.contains("echo hi"), "the new turn's tool call: {text}");
+    assert_eq!(std::fs::read(&transcript).unwrap(), before, "the shim transcript is left as it was");
+}
+
+/// The transcript the chat's own row names is the one copied, so a chat whose shim transcript sits
+/// under another account's folder keeps its history too.
+#[tokio::test]
+async fn the_shim_transcript_the_row_names_is_the_one_copied() {
+    let core = CoreRig::new();
+    let id = "old-shim-row";
+    let elsewhere = tempfile::tempdir().unwrap();
+    let transcript = transcript_path(elsewhere.path(), &core.rig.cwd.0, id);
+    shim_chat_on_disk(&core, id, &transcript);
+    super::spawn_harness::register_without_session_start(&core.rig.state, id, &core.rig.cwd.0, 0, &transcript);
+    let mut steps = resume_handshake();
+    steps.push(follow_up_step());
+    core.rig.steps(steps);
+
+    spawn_session(&core.rig.state, resume_params(&core, id)).await.expect("the shim chat resumes");
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, id).await;
+    assert!(history_text(&core.journal(id)).contains("The title is Shim Project."), "the row's transcript was copied");
 }
 
 /// A resumed core chat starts on the same path, with the resume id as its own.

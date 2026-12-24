@@ -278,6 +278,17 @@ impl Registry {
         true
     }
 
+    /// Points the row at the file its history now lives in. Returns true if it changed.
+    pub fn set_transcript_path(&self, session_id: &str, path: &std::path::Path) -> bool {
+        let mut guard = self.inner.lock().unwrap();
+        let Some(i) = guard.get_mut(session_id) else { return false };
+        if i.transcript_path.as_deref() == Some(path) {
+            return false;
+        }
+        i.transcript_path = Some(path.to_path_buf());
+        true
+    }
+
     /// Late-binding name update. Resolved from the transcript's first
     /// user prompt. Returns true if the name actually changed.
     pub fn set_name(&self, session_id: &str, name: String) -> bool {

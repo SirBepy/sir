@@ -1,5 +1,5 @@
-//! The subscription-only guard for a Google account's chat (`agy`, run through
-//! the hidden `--acp-shim`). Three parts, all refusing before `agy` starts:
+//! The subscription-only guard for a Google account's chat (`agy`, opened by the
+//! in-process ACP driver, `chat_core::drivers::acp`). Three parts, all refusing before `agy` starts:
 //!
 //! 1. The child env is built from an EMPTY env plus an allowlist, never from the
 //!    daemon's env minus a deny list: a deny list stops at the names someone

@@ -15,8 +15,9 @@
 //! There is no version lookup here: the version comes from the `initialize`
 //! reply's `agentInfo.version`, so a spawn never runs `agy --version`.
 //!
-//! The daemon starts `agy` only inside the hidden `--acp-shim` child, never with
-//! the daemon's own env; this module only names the program.
+//! The daemon starts `agy` only through the guarded env of the ACP driver
+//! (`chat_core::drivers::acp::env`), never with the daemon's own env; this module
+//! only names the program.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

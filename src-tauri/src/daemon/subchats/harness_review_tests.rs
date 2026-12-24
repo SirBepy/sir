@@ -286,17 +286,6 @@ async fn an_api_credit_account_cannot_review() {
 }
 
 #[test]
-fn a_google_reviewer_has_no_conductor_tool_and_reads_one_user_line() {
-    let argv = super::super::harness_review_live::shim_argv("sid", "gemini-4-hydrogen", "low", "sys");
-    assert_eq!(argv[0], "--acp-shim");
-    assert!(!argv.iter().any(|a| a == "--mcp-config"), "no MCP config means no cc_conductor tool: {argv:?}");
-    let line = super::super::harness_review_live::user_line("the diff");
-    let parsed: Value = serde_json::from_str(line.trim()).unwrap();
-    assert_eq!(crate::harness::shim::user_line_text(&parsed).as_deref(), Some("the diff"));
-    assert!(line.ends_with('\n') && line.matches('\n').count() == 1);
-}
-
-#[test]
 fn a_record_survives_a_transcript_that_stops_mid_line() {
     let dir = tempfile::tempdir().unwrap();
     let t = dir.path().join("t.jsonl");
