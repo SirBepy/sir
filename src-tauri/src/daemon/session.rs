@@ -108,6 +108,9 @@ pub struct Session {
     /// (an in-process one): nothing then has a tree to kill, and state that tells one child
     /// from the next uses [`Self::incarnation`], never this.
     pub pid: Option<u32>,
+    /// `pid`'s creation time read when the session was built (Windows only), so `kill_tree` can
+    /// still end the children of a child that has already exited.
+    pid_created: Option<u64>,
     /// Which transport this is among every one the daemon has opened: a respawn of the same
     /// chat gets a new one. Per-chat state that must not leak from an old child to its
     /// successor (`subchats::compaction`, a pending ask) is keyed by chat id plus this.
@@ -351,7 +354,7 @@ impl Session {
         match &self.transport {
             Transport::Child(_) => {
                 if let Some(pid) = self.pid {
-                    crate::util::kill::kill_tree(pid);
+                    crate::util::kill::kill_tree_since(pid, self.pid_created);
                 }
             }
             Transport::Core(core) => core.abort.abort(),
@@ -409,6 +412,7 @@ impl Session {
             model,
             effort,
             pid,
+            pid_created: pid.and_then(crate::util::kill::process_created),
             incarnation: NEXT_INCARNATION.fetch_add(1, Ordering::Relaxed),
             transport,
             events: tx,

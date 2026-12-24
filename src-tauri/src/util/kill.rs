@@ -3,6 +3,8 @@
 //! child whose parent exited keeps the old parent pid, so when that pid is handed to an unrelated process (the app
 //! itself included) the unrelated process looks like a descendant of the dead root. Every victim therefore has to be
 //! provably younger than the process it hangs from, and the caller's own pid and ancestors are never touched.
+//! A caller that recorded the root's creation time when it started it can still clear the root's survivors after the
+//! root has exited: a process created after that time and naming the root's pid is provably a descendant of it.
 
 /// One live process as a snapshot sees it.
 #[cfg(any(windows, test))]
@@ -21,13 +23,18 @@ pub(crate) struct ProcInfo {
 pub(crate) struct KillPlan {
     pub victims: Vec<ProcInfo>,
     pub refused: Option<&'static str>,
+    /// Processes that name a victim as parent but whose creation time could not be read, so neither they nor anything
+    /// below them was proven a descendant. Reported so a leftover is traceable.
+    pub skipped: Vec<ProcInfo>,
 }
 
 /// Pure planning step, so the pid-reuse and ancestor cases are testable without killing anything.
-/// `own` is the pid of the process that is asking: it and its ancestors are protected.
+/// `own` is the pid of the process that is asking: it and its ancestors are protected. `root_created` is the root's
+/// creation time recorded when it was started, if the caller has one: it lets the tree of an already exited root be
+/// cleared, and refuses a root pid that now belongs to a different process.
 #[cfg(any(windows, test))]
-pub(crate) fn plan_kill(procs: &[ProcInfo], root: u32, own: u32) -> KillPlan {
-    let refuse = |why: &'static str| KillPlan { victims: Vec::new(), refused: Some(why) };
+pub(crate) fn plan_kill(procs: &[ProcInfo], root: u32, own: u32, root_created: Option<u64>) -> KillPlan {
+    let refuse = |why: &'static str| KillPlan { victims: Vec::new(), refused: Some(why), skipped: Vec::new() };
     // Pid 0 and 4 are the idle and system processes; a stored pid of 0 is an unset field, never a target.
     if root == 0 || root == 4 {
         return refuse("root is a system pid");
@@ -55,15 +62,22 @@ pub(crate) fn plan_kill(procs: &[ProcInfo], root: u32, own: u32) -> KillPlan {
         return refuse("root is this process or one of its ancestors");
     }
 
-    let Some(root_info) = by_pid(root) else {
-        // The root is gone: whatever still names it as parent only matches by pid, which proves nothing.
-        return refuse("root is not running");
+    // A root that already exited is stood in for by a record of its recorded creation time; without one, whatever
+    // still names it as parent only matches by pid, which proves nothing.
+    let (root_info, root_gone) = match (by_pid(root), root_created) {
+        (Some(live), Some(recorded)) if live.created.is_some_and(|c| c != recorded) => {
+            return refuse("root pid now belongs to a process started after the recorded one");
+        }
+        (Some(live), _) => (live.clone(), false),
+        (None, Some(recorded)) => (ProcInfo { pid: root, ppid: 0, created: Some(recorded), exe: "(exited root)".into() }, true),
+        (None, None) => return refuse("root is not running"),
     };
     if root_info.created.is_none() {
         return refuse("root creation time unreadable, so its descendants cannot be proven");
     }
 
-    let mut victims: Vec<ProcInfo> = vec![root_info.clone()];
+    let mut victims: Vec<ProcInfo> = vec![root_info];
+    let mut skipped: Vec<ProcInfo> = Vec::new();
     let mut i = 0;
     while i < victims.len() {
         let parent = victims[i].clone();
@@ -78,11 +92,15 @@ pub(crate) fn plan_kill(procs: &[ProcInfo], root: u32, own: u32) -> KillPlan {
             // Created before the parent it names: that is a reused parent pid, not a descendant.
             match (c.created, parent.created) {
                 (Some(cc), Some(pc)) if cc >= pc => victims.push(c.clone()),
+                (None, _) | (_, None) => skipped.push(c.clone()),
                 _ => {}
             }
         }
     }
-    KillPlan { victims, refused: None }
+    if root_gone {
+        victims.remove(0);
+    }
+    KillPlan { victims, refused: None, skipped }
 }
 
 #[cfg(windows)]
@@ -137,6 +155,16 @@ mod win {
         }
     }
 
+    /// Creation time of the live process `pid`, for recording when a child is started.
+    pub(super) fn created_of_pid(pid: u32) -> Option<u64> {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let t = created_of(h);
+            let _ = CloseHandle(h);
+            t
+        }
+    }
+
     /// Ends `victim` only if the process now holding its pid still has the creation time the plan saw; the pid can be
     /// reused between the snapshot and this call. True when the process was ended.
     pub(super) fn terminate_if_same(victim: &ProcInfo) -> bool {
@@ -152,18 +180,35 @@ mod win {
     }
 }
 
+/// Creation time of the live process `pid` in the unit `kill_tree_since` takes; None when unreadable, and always
+/// None off Windows, where the kill is a process-group kill that needs no proof of descent.
+pub fn process_created(pid: u32) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        win::created_of_pid(pid)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// `own` is a parameter so a test can name a throwaway process as the protected one.
 #[cfg(windows)]
-pub(crate) fn kill_tree_as(pid: u32, own: u32) {
+pub(crate) fn kill_tree_as(pid: u32, own: u32, root_created: Option<u64>) {
     let Some(procs) = win::snapshot() else {
         // A direct kill by bare pid is what this function exists to avoid, so no snapshot means no kill.
         log::warn!("kill_tree: root {pid} not killed, no process snapshot");
         return;
     };
-    let plan = plan_kill(&procs, pid, own);
+    let plan = plan_kill(&procs, pid, own, root_created);
     if let Some(why) = plan.refused {
         log::warn!("kill_tree: root {pid} not killed: {why}");
         return;
+    }
+    for s in &plan.skipped {
+        log::warn!("kill_tree: root {pid}: {} pid {} (parent {}) not killed, its creation time or its parent's is unreadable", s.exe, s.pid, s.ppid);
     }
     let root_exe = plan.victims.first().map(|v| v.exe.as_str()).unwrap_or("?");
     log::info!("kill_tree: root {pid} ({root_exe}), {} process(es) in the tree", plan.victims.len());
@@ -175,7 +220,19 @@ pub(crate) fn kill_tree_as(pid: u32, own: u32) {
 
 #[cfg(windows)]
 pub fn kill_tree(pid: u32) {
-    kill_tree_as(pid, std::process::id());
+    kill_tree_as(pid, std::process::id(), None);
+}
+
+/// [`kill_tree`] for a root whose creation time was recorded when it started (see [`process_created`]), so a root
+/// that has already exited still has its surviving children ended.
+#[cfg(windows)]
+pub fn kill_tree_since(pid: u32, root_created: Option<u64>) {
+    kill_tree_as(pid, std::process::id(), root_created);
+}
+
+#[cfg(not(windows))]
+pub fn kill_tree_since(pid: u32, _root_created: Option<u64>) {
+    kill_tree(pid);
 }
 
 /// Pure guard for a unix kill: refuses our own pid, our parent and our own process group.
@@ -248,7 +305,7 @@ mod tests {
     #[test]
     fn a_real_tree_is_killed_root_first() {
         let procs = [p(10, 1, 100), p(11, 10, 110), p(12, 11, 120), p(99, 1, 50)];
-        let plan = plan_kill(&procs, 10, 99);
+        let plan = plan_kill(&procs, 10, 99, None);
         assert_eq!(plan.refused, None);
         assert_eq!(pids(&plan), vec![10, 11, 12]);
     }
@@ -257,20 +314,20 @@ mod tests {
     fn a_process_older_than_the_root_that_names_its_pid_is_not_a_descendant() {
         // The app (pid 50, started at 10) once had a parent that died; pid 700 was later reused by the stored root.
         let procs = [p(700, 1, 500), p(701, 700, 510), p(50, 700, 10)];
-        let plan = plan_kill(&procs, 700, 999);
+        let plan = plan_kill(&procs, 700, 999, None);
         assert_eq!(pids(&plan), vec![700, 701], "pid 50 predates the root, so only the pid matches");
     }
 
     #[test]
     fn a_reused_pid_below_a_real_child_is_not_followed() {
         let procs = [p(10, 1, 100), p(11, 10, 110), p(60, 11, 20)];
-        assert_eq!(pids(&plan_kill(&procs, 10, 999)), vec![10, 11]);
+        assert_eq!(pids(&plan_kill(&procs, 10, 999, None)), vec![10, 11]);
     }
 
     #[test]
     fn own_pid_is_refused_as_root() {
         let procs = [p(10, 1, 100), p(11, 10, 110)];
-        let plan = plan_kill(&procs, 11, 11);
+        let plan = plan_kill(&procs, 11, 11, None);
         assert!(plan.victims.is_empty() && plan.refused.is_some());
     }
 
@@ -278,7 +335,7 @@ mod tests {
     fn an_ancestor_of_the_caller_is_refused_as_root() {
         let procs = [p(10, 1, 100), p(11, 10, 110), p(12, 11, 120)];
         for ancestor in [10, 11] {
-            let plan = plan_kill(&procs, ancestor, 12);
+            let plan = plan_kill(&procs, ancestor, 12, None);
             assert!(plan.victims.is_empty() && plan.refused.is_some(), "ancestor {ancestor} must be refused");
         }
     }
@@ -287,9 +344,9 @@ mod tests {
     fn the_caller_is_never_a_victim_below_a_root_that_is_not_its_ancestor() {
         // A stale root whose pid the caller's lineage reuses: caller 12 hangs from a parent pid 10 it outlived.
         let procs = [p(10, 1, 300), p(11, 10, 310), p(12, 10, 310)];
-        let plan = plan_kill(&procs, 11, 12);
+        let plan = plan_kill(&procs, 11, 12, None);
         assert_eq!(pids(&plan), vec![11]);
-        let plan = plan_kill(&procs, 10, 12);
+        let plan = plan_kill(&procs, 10, 12, None);
         assert!(plan.victims.is_empty(), "10 is the caller's parent");
     }
 
@@ -297,14 +354,14 @@ mod tests {
     fn a_reused_parent_pid_does_not_make_the_root_an_ancestor() {
         // Caller 12 (created 100) names parent 10, but pid 10 now belongs to a process created at 500: reused.
         let procs = [p(10, 1, 500), p(11, 10, 510), p(12, 10, 100)];
-        let plan = plan_kill(&procs, 10, 12);
+        let plan = plan_kill(&procs, 10, 12, None);
         assert_eq!(pids(&plan), vec![10, 11], "10 is a stranger, 12 is not its child and is left alone");
     }
 
     #[test]
     fn a_missing_root_kills_nothing() {
         let procs = [p(11, 10, 110)];
-        let plan = plan_kill(&procs, 10, 999);
+        let plan = plan_kill(&procs, 10, 999, None);
         assert!(plan.victims.is_empty() && plan.refused.is_some());
     }
 
@@ -312,7 +369,7 @@ mod tests {
     fn a_root_with_an_unreadable_time_kills_nothing() {
         let mut root = p(10, 1, 100);
         root.created = None;
-        let plan = plan_kill(&[root, p(11, 10, 110)], 10, 999);
+        let plan = plan_kill(&[root, p(11, 10, 110)], 10, 999, None);
         assert!(plan.victims.is_empty() && plan.refused.is_some());
     }
 
@@ -320,14 +377,46 @@ mod tests {
     fn a_child_with_an_unreadable_time_is_left_alone() {
         let mut c = p(11, 10, 0);
         c.created = None;
-        assert_eq!(pids(&plan_kill(&[p(10, 1, 100), c], 10, 999)), vec![10]);
+        let plan = plan_kill(&[p(10, 1, 100), c], 10, 999, None);
+        assert_eq!(pids(&plan), vec![10]);
+        assert_eq!(plan.skipped.iter().map(|s| s.pid).collect::<Vec<_>>(), vec![11], "a skipped child is reported, not silent");
+    }
+
+    #[test]
+    fn an_exited_root_with_a_recorded_time_still_has_its_later_children_ended() {
+        // Root 10 started at 100 and is gone. 11 and its child 13 started after it; 12 names pid 10 but is older.
+        let procs = [p(11, 10, 110), p(12, 10, 50), p(13, 11, 120), p(99, 1, 10)];
+        let plan = plan_kill(&procs, 10, 99, Some(100));
+        assert_eq!(plan.refused, None);
+        assert_eq!(pids(&plan), vec![11, 13], "the exited root itself is not a victim, the older process is spared");
+    }
+
+    #[test]
+    fn an_exited_root_never_reaches_the_caller_or_its_ancestors() {
+        // The caller (12) is a child of 11, which names the dead root: both are protected.
+        let procs = [p(11, 10, 110), p(12, 11, 120), p(13, 10, 130)];
+        let plan = plan_kill(&procs, 10, 12, Some(100));
+        assert_eq!(pids(&plan), vec![13]);
+    }
+
+    #[test]
+    fn a_root_pid_now_held_by_another_process_is_refused_even_with_a_recorded_time() {
+        let procs = [p(10, 1, 500), p(11, 10, 510)];
+        let plan = plan_kill(&procs, 10, 999, Some(100));
+        assert!(plan.victims.is_empty() && plan.refused.is_some());
+    }
+
+    #[test]
+    fn a_live_root_with_the_recorded_time_is_killed_with_its_tree_as_before() {
+        let procs = [p(10, 1, 100), p(11, 10, 110)];
+        assert_eq!(pids(&plan_kill(&procs, 10, 999, Some(100))), vec![10, 11]);
     }
 
     #[test]
     fn system_pids_are_never_roots() {
         let procs = [p(0, 0, 1), p(4, 0, 1)];
-        assert!(plan_kill(&procs, 0, 999).refused.is_some());
-        assert!(plan_kill(&procs, 4, 999).refused.is_some());
+        assert!(plan_kill(&procs, 0, 999, None).refused.is_some());
+        assert!(plan_kill(&procs, 4, 999, None).refused.is_some());
     }
 
     #[test]
@@ -391,12 +480,36 @@ mod tests {
         // The throwaway `ping` plays the caller, so its parent `cmd` is an ancestor of the caller.
         let mut root = spawn_pair();
         let kid = child_of(root.id());
-        kill_tree_as(root.id(), kid);
+        kill_tree_as(root.id(), kid, None);
         std::thread::sleep(std::time::Duration::from_millis(300));
         let survived = alive(root.id()) && alive(kid);
         kill_tree(root.id());
         let _ = root.wait();
         assert!(survived, "an ancestor of the caller and the caller must both survive");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_recorded_root_time_ends_the_children_of_a_root_that_already_exited() {
+        let mut root = spawn_pair();
+        // The `ping`, not the console host that may sit beside it: only `ping` outlives its parent.
+        let kid = (0..50)
+            .find_map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                win::snapshot().and_then(|s| s.into_iter().find(|p| p.ppid == root.id() && p.exe.eq_ignore_ascii_case("ping.exe")))
+            })
+            .expect("the throwaway cmd never started ping")
+            .pid;
+        let created = process_created(root.id());
+        assert!(created.is_some());
+        // Only the top process dies; its `ping` child lives on, still naming the dead root as parent.
+        root.kill().unwrap();
+        let _ = root.wait();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(alive(kid));
+        kill_tree_since(root.id(), created);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!alive(kid), "the orphan must be ended once the root's creation time is recorded");
     }
 
     #[cfg(windows)]
