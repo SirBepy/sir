@@ -22,6 +22,13 @@ pub(super) fn remember(session_id: &str, gen: u64, copy: &str) {
     PENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(session_id.to_string(), (gen, copy.to_string()));
 }
 
+/// Drops whatever this session remembered. Called when a turn ends: the CLI opens a turn from its
+/// own queue under the previous generation, so the generation alone cannot tell a later turn's
+/// card from this turn's.
+pub(super) fn forget(session_id: &str) {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id);
+}
+
 /// Puts the remembered copy on the first of `questions` when it came from this same turn and no
 /// question already carries a `copy` of its own. Returns whether it attached. The entry is taken
 /// either way once the turn has moved on, so a stale one never rides a later card.
@@ -35,6 +42,8 @@ pub(super) fn attach(session_id: &str, gen: u64, questions: &mut Value) -> bool 
     let Some(items) = questions.as_array_mut() else { return false };
     let has_own = items.iter().any(|q| q.get("copy").and_then(Value::as_str).is_some_and(|c| !c.trim().is_empty()));
     if has_own {
+        // The card said it itself, so the message's text has nothing left to do.
+        pending.remove(session_id);
         return false;
     }
     let Some(first) = items.first_mut().and_then(Value::as_object_mut) else { return false };
@@ -70,6 +79,21 @@ mod tests {
         assert!(!attach("dtc-c", 5, &mut later), "a later turn is a different card");
         assert!(later[0].get("copy").is_none());
         assert!(!attach("dtc-c", 4, &mut later), "and the stale entry is gone");
+    }
+
+    #[test]
+    fn a_copy_never_rides_a_card_of_a_later_turn_that_reused_the_generation() {
+        remember("dtc-e", 4, "from turn A");
+        forget("dtc-e");
+        let mut qs = json!([{"question": "Unrelated?"}]);
+        assert!(!attach("dtc-e", 4, &mut qs));
+        assert!(qs[0].get("copy").is_none());
+
+        remember("dtc-f", 4, "from the message");
+        let mut own = json!([{"question": "Q", "copy": "mine"}]);
+        assert!(!attach("dtc-f", 4, &mut own));
+        let mut next = json!([{"question": "Another?"}]);
+        assert!(!attach("dtc-f", 4, &mut next), "the asker's own copy used the entry up");
     }
 
     #[test]

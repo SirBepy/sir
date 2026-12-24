@@ -221,6 +221,7 @@ pub(super) async fn on_stop(
         // carrying it forward would make a later interrupt blame subagents that
         // stopped running turns ago. See `hooks_server::subagents`.
         ctx.state.clear_live_subagents(&session_id);
+        super::do_this_copy::forget(&session_id);
         // Settle the row now instead of at the `result` line: the CLI emits that
         // line only after every OTHER Stop hook finishes and has been seen
         // trailing this hook by 5s to 7 minutes, the whole time reading In
