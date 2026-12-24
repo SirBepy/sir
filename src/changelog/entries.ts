@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import brainDigest from "./img/0.2.183/brain-digest.png";
+import chatgptLimits from "./img/0.2.183/chatgpt-limits.png";
 import googleCoreChat from "./img/0.2.182/google-core-chat.png";
 import everyJobStrip from "./img/0.2.182/every-job-strip.png";
 import questionCopySound from "./img/0.2.182/question-copy-sound.png";
@@ -161,6 +163,52 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.183",
+    date: "2026-12-24",
+    items: [
+      {
+        icon: "ph-open-ai-logo",
+        title: "ChatGPT plan limits",
+        caption: "A ChatGPT account shows its 5 hour and weekly limits beside Claude's, and a chat stops at the limit like any other.",
+        image: chatgptLimits,
+        alt: "The dashboard with a Claude card and a ChatGPT card, each with a 5h and a 7d ring",
+        details: [
+          "The limits also show in the tray and the Settings usage line.",
+          "ChatGPT chats run inside the app now. Signing in to ChatGPT is still not hooked up, so no account can be added yet.",
+        ],
+      },
+      {
+        icon: "ph-list-checks",
+        title: "Chats can use your todo list",
+        caption: "A chat can list, file, claim, release and complete the todos of its project without any setup on your PC.",
+        details: [
+          "Two chats cannot claim the same todo, and a claim ends when its chat does.",
+          "The app also ships the todo workflow prompts, so a chat outside any repo can read them.",
+        ],
+      },
+      {
+        icon: "ph-brain",
+        title: "A daily brain digest",
+        caption: "An optional run that sums up the day's notes. It is off by default and has its own switch in the chat settings.",
+        image: brainDigest,
+        alt: "Chat settings brain switches, with Brain writes a daily summary of your notes turned off",
+        details: [
+          "Once a day it writes a short summary per topic, so a later chat reads a few lines instead of every note.",
+          "Summaries are recall only, never rules, and stay on this PC.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Smaller fixes",
+        caption: "Stopping a chat now also ends the programs it started after its main process had already exited.",
+        details: [
+          "A ChatGPT account can no longer start a Google chat by mistake.",
+          "The release card shows the published version number.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.182",
     date: "2026-12-24",

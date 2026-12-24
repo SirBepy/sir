@@ -2712,3 +2712,53 @@ test("0.2.182 a Google chat in the sessions view", async ({ page }) => {
   await shoot(page, page.locator("#session-pane"), V182, "google-core-chat", 0);
 });
 // 0.2.182 entry added to src/changelog/entries.ts (three pictures): contract unchanged (reviewed).
+
+const V183 = "0.2.183";
+test("0.2.183 ChatGPT plan limits on the dashboard", async ({ page }) => {
+  const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
+  const personal = { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription" };
+  const codex = {
+    ...base, id: "acc-codex", label: "ChatGPT", colour: "#10a37f", icon: "user", kind: "harness",
+    harness: { provider: "codex", models: [{ id: "gpt-codex", label: "GPT Codex", efforts: ["low", "high"] }], default_model: "gpt-codex", tier: "Plus" },
+  };
+  const inHours = (h: number): string => new Date(Date.now() + h * 3_600_000).toISOString();
+  const win = (label: string, used: number, resets: string) => ({ label, used_pct: used, used: null, limit: null, resets_at: resets, group: null });
+  const read = {
+    account_id: "acc-codex", fetched_at: new Date().toISOString(), balances: [], spend: null, available: null, error: null, source: "codex",
+    windows: [win("5h limit", 32, inHours(2.1)), win("Weekly limit", 11, inHours(130))],
+  };
+  await page.setViewportSize({ width: 900, height: 800 });
+  await mountView(page, {
+    view: "dashboard",
+    invoke: {
+      get_accounts_setup_prompt_state: { shouldShow: false },
+      list_accounts: [personal, codex],
+      get_usage_map: { "acc-personal": { captured_at: new Date().toISOString(), five_hour: { utilization: 0, resets_at: inHours(3) }, seven_day: { utilization: 15, resets_at: inHours(96) } } },
+      get_auth_state_map: {}, get_skill_usage_week: { entries: [], total_sessions: 0 }, list_instances: [], poll_now: null, schedule_list: [], schedule_list_external: [],
+      get_provider_usage: { usage: { "acc-codex": read }, tokens: {}, plan_usage: {} },
+    },
+  });
+  await expect(page.locator(".dash-prov-h")).toHaveText(["Claude", "ChatGPT"]);
+  await expect(page.locator('.dash-gcard[data-g-id="acc-codex"] .dash-ring-cur')).toHaveText(["32%", "11%"]);
+  await page.waitForTimeout(800);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  const boxes = [];
+  for (const sel of ['.dash-acard', '.dash-gcard[data-g-id="acc-codex"]', ".dash-prov-h"]) {
+    for (const el of await page.locator(sel).all()) boxes.push((await el.boundingBox())!);
+  }
+  await shootUnion(page, boxes, V183, "chatgpt-limits", 24);
+});
+
+test("0.2.183 the brain digest switch in chat settings", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 2200 });
+  await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void", brainEnabled: true, brainReview: true }, save_settings: null } });
+  const row = page.locator(".kit-row", { has: page.locator("#chatDefaultsBrainDigest") });
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  const rows = page.locator(".kit-row", { has: page.locator("#chatDefaultsBrainReview, #chatDefaultsBrainDigest") });
+  const boxes = [];
+  for (const el of await rows.all()) boxes.push((await el.boundingBox())!);
+  await shootUnion(page, boxes, V183, "brain-digest", 40);
+});
+// 0.2.183 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
