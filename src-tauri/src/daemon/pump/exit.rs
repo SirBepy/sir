@@ -8,9 +8,51 @@ use crate::daemon::session::{Session, SessionMap};
 use crate::daemon::state::DaemonState;
 use std::sync::Arc;
 
+/// What a chat's end is read from: a child process, or the task of a core chat.
+pub(crate) enum ChatExit {
+    Child(tokio::process::Child),
+    /// `code` caches the task's result once it has been awaited (a handle can be awaited once).
+    Core { task: Option<tokio::task::JoinHandle<i32>>, code: Option<i32> },
+}
+
+impl ChatExit {
+    /// The exit code if the chat has ended by now. Bounded, so a chat that closed its output and
+    /// lingers does not hold the cleanup; the result is cached for the later reap.
+    async fn peek_code(&mut self) -> Option<i32> {
+        match self {
+            ChatExit::Child(child) => peek_exit_code(child).await,
+            ChatExit::Core { task, code } => {
+                if let Some(handle) = task.as_mut() {
+                    if let Ok(joined) = tokio::time::timeout(std::time::Duration::from_secs(2), handle).await {
+                        // A cancelled task (a forced stop) has no code.
+                        *code = joined.ok();
+                        *task = None;
+                    }
+                }
+                *code
+            }
+        }
+    }
+
+    /// Reaps the chat. A child's status is returned for the stderr report; a core chat has no
+    /// stderr and its failure is already a turn end the chat showed, so it reports nothing.
+    async fn reap(&mut self) -> Option<std::process::ExitStatus> {
+        match self {
+            ChatExit::Child(child) => child.wait().await.ok(),
+            ChatExit::Core { .. } => {
+                self.peek_code().await;
+                if let ChatExit::Core { task: Some(task), .. } = self {
+                    task.abort();
+                }
+                None
+            }
+        }
+    }
+}
+
 /// Hands the exit to `chat_core::exit::after_exit`, which fixes the order of its effects.
 pub(crate) async fn run_pump_exit(
-    child: tokio::process::Child,
+    child: ChatExit,
     pump_session: Arc<Session>,
     map_for_pump: SessionMap,
     state_for_pump: Arc<DaemonState>,
@@ -32,7 +74,7 @@ struct DaemonExitEffects<'a> {
     session: &'a Arc<Session>,
     map: &'a SessionMap,
     /// Held across the bounded exit-code peek and the final reap, which both await it.
-    child: tokio::sync::Mutex<tokio::process::Child>,
+    child: tokio::sync::Mutex<ChatExit>,
 }
 
 impl DaemonExitEffects<'_> {
@@ -66,7 +108,7 @@ impl ExitEffects for DaemonExitEffects<'_> {
     }
 
     async fn peek_shutdown(&self) -> bool {
-        let code = peek_exit_code(&mut *self.child.lock().await).await;
+        let code = self.child.lock().await.peek_code().await;
         crate::daemon::subchats::turn_end::is_shutdown_exit(code)
     }
 
@@ -135,7 +177,7 @@ impl ExitEffects for DaemonExitEffects<'_> {
     }
 
     async fn reap_and_report(&self) -> Option<crate::daemon::subchats::turn_end::ExitInfo> {
-        let status = self.child.lock().await.wait().await.ok();
+        let status = self.child.lock().await.reap().await;
         report_nonzero_exit(self.session, status).await
     }
 
@@ -242,7 +284,7 @@ mod tests {
         let stdin = child.stdin.take().expect("piped stdin");
         let pid = child.id().unwrap_or(0);
         let session = Session::new(sub.clone(), std::env::temp_dir(), "m".into(), "high".into(), pid, stdin, None, None, "acct".into());
-        run_pump_exit(child, session, st.sessions.clone(), st.clone(), gen).await;
+        run_pump_exit(ChatExit::Child(child), session, st.sessions.clone(), st.clone(), gen).await;
         // The death card is raised on a detached task.
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         let busy = crate::sessions::chat_state::get(&sub).is_some_and(|c| c.busy);

@@ -64,6 +64,14 @@ impl AcpEnv {
         AcpEnv::guarded(config_dir, cwd, home, AgentLaunch::agy(), ambient, &set)
     }
 
+    /// An env whose agent is whatever `agent` builds, for a test outside this folder that points
+    /// the daemon's spawn at the fake agent. No guard runs: nothing here starts a real `agy`.
+    #[cfg(test)]
+    pub(crate) fn with_agent(config_dir: PathBuf, cwd: PathBuf, agent: Box<dyn Fn() -> Command + Send + Sync>) -> AcpEnv {
+        let timeouts = Timeouts { setup: std::time::Duration::from_secs(20), cancel: std::time::Duration::from_secs(5) };
+        AcpEnv { config_dir, cwd, agent, timeouts }
+    }
+
     fn with_child_env(config_dir: PathBuf, cwd: PathBuf, launch: AgentLaunch, child_env: BTreeMap<String, String>) -> AcpEnv {
         let AgentLaunch { bin, args } = launch;
         let child_cwd = cwd.clone();

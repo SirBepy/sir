@@ -9,7 +9,7 @@
 //! `Hooks` turns into a refusal. The riders, Stop and session-end handlers are axum handlers, so
 //! they are called with the extractors a request would have built and their response is read
 //! back: no handler is rewritten, and what the HTTP route answers is what this answers.
-// Nothing builds one outside the tests yet: the core Gemini driver takes it in K8c.
+// Only `core_hooks` is built outside the tests; the rest of the wire is its parts.
 #![allow(dead_code)]
 
 use std::sync::{Arc, Weak};
@@ -42,6 +42,16 @@ pub(crate) struct InProcessWire {
 
 /// A chat's guards and card, answered inside the daemon.
 pub(crate) type InProcessHooks = Hooks<InProcessWire>;
+
+/// The hooks of one core chat, and what keeps the daemon's hook state alive for it: the wire
+/// holds the state weakly, so whoever drives the chat holds the returned `Arc` for its life.
+pub(crate) fn core_hooks(
+    state: &Arc<crate::daemon::state::DaemonState>,
+    scope: crate::chat_core::hooks::HookScope,
+) -> (InProcessHooks, Arc<dyn std::any::Any + Send + Sync>) {
+    let ctx = Arc::new(HookCtx { state: Arc::clone(state) });
+    (Hooks::new(scope, InProcessWire::new(&ctx)), ctx)
+}
 
 impl InProcessWire {
     pub(crate) fn new(ctx: &Arc<HookCtx>) -> Self {

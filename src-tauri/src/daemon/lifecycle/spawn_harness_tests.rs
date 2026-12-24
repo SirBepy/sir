@@ -64,11 +64,11 @@ fn shim_child() {
     std::process::exit(code);
 }
 
-fn test_state() -> Arc<DaemonState> {
+pub(super) fn test_state() -> Arc<DaemonState> {
     DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()))
 }
 
-fn google_account(config_dir: &Path) -> crate::accounts::Account {
+pub(super) fn google_account(config_dir: &Path) -> crate::accounts::Account {
     crate::accounts::Account {
         harness: Some(Default::default()),
         id: "g-1".into(),
@@ -89,10 +89,10 @@ fn google_account(config_dir: &Path) -> crate::accounts::Account {
 
 /// A folder no project has seen, outside the OS temp dir (which is never registered as
 /// a project), removed when dropped.
-struct FreshCwd(PathBuf);
+pub(super) struct FreshCwd(pub(super) PathBuf);
 
 impl FreshCwd {
-    fn new() -> FreshCwd {
+    pub(super) fn new() -> FreshCwd {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -112,16 +112,16 @@ impl Drop for FreshCwd {
 /// Everything a test needs: a temp data dir (holding the env lock), the saved Google
 /// account, the scenario env var, a fresh cwd and a daemon state. Env vars are cleared
 /// on drop, before the data dir releases the lock.
-struct Rig {
-    state: Arc<DaemonState>,
-    cwd: FreshCwd,
-    config: tempfile::TempDir,
-    scenarios: tempfile::TempDir,
+pub(super) struct Rig {
+    pub(super) state: Arc<DaemonState>,
+    pub(super) cwd: FreshCwd,
+    pub(super) config: tempfile::TempDir,
+    pub(super) scenarios: tempfile::TempDir,
     _data: crate::daemon::subchats::TempDataDir,
 }
 
 impl Rig {
-    fn new() -> Rig {
+    pub(super) fn new() -> Rig {
         let data = crate::daemon::subchats::TempDataDir::new();
         let config = tempfile::tempdir().unwrap();
         crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[google_account(config.path())]).unwrap();
@@ -140,29 +140,14 @@ impl Rig {
         if let Some(e) = prompt_error {
             prompt["error"] = e;
         }
-        let option = |id: &str, cur: &str, values: [&str; 2]| {
-            json!({"id": id, "name": id, "category": id, "currentValue": cur,
-                   "options": values.iter().map(|v| json!({"value": v, "name": v})).collect::<Vec<_>>()})
-        };
-        let steps = json!([
-            {"expect": "initialize", "reply": {"protocolVersion": 1}},
-            {"expect": "session/new", "reply": {"sessionId": "agy-1", "configOptions": [
-                option("model", "m-a", ["m-a", "m-b"]),
-                option("thought_level", "high", ["low", "high"]),
-                option("mode", "accept-edits", ["default", "accept-edits"]),
-            ]}},
-            {"expect": "session/set_mode", "expect_params": {"modeId": "default"}, "reply": {}},
-            {"expect": "session/set_config_option", "expect_params": {"configId": "mode", "value": "default"},
-             "reply": {"configOptions": [option("mode", "default", ["default", "accept-edits"])]}},
-            {"expect": "session/set_config_option", "expect_params": {"configId": "model", "value": "m-b"}, "reply": {"configOptions": []}},
-            {"expect": "session/set_config_option", "expect_params": {"configId": "thought_level", "value": "low"}, "reply": {"configOptions": []}},
-            prompt,
-        ]);
+        let mut steps = handshake_steps();
+        steps.push(prompt);
+        let steps = json!(steps);
         std::fs::write(&path, json!({"steps": steps}).to_string()).unwrap();
         std::env::set_var(FAKE_SCENARIO_ENV, &path);
     }
 
-    fn params(&self, id: &str) -> StartSessionParams {
+    pub(super) fn params(&self, id: &str) -> StartSessionParams {
         serde_json::from_value(json!({
             "cwd": self.cwd.0, "model": "m-b", "effort": "low", "account_id": "g-1", "new_session_id": id
         }))
@@ -170,7 +155,7 @@ impl Rig {
     }
 
     /// Sends `text` and returns every event up to and including the turn's `TurnUsage`.
-    async fn turn(&self, session: &Arc<Session>, text: &str) -> Vec<ChatEvent> {
+    pub(super) async fn turn(&self, session: &Arc<Session>, text: &str) -> Vec<ChatEvent> {
         let mut rx = session.events.subscribe();
         send_message(session, text, false).await.unwrap();
         let mut seen = Vec::new();
@@ -188,7 +173,7 @@ impl Rig {
     }
 
     /// The registry settles a turn after its last event: wait for busy to clear.
-    async fn idle(&self, id: &str) {
+    pub(super) async fn idle(&self, id: &str) {
         for _ in 0..200 {
             if self.state.registry.get(id).is_some_and(|i| !i.busy) {
                 return;
@@ -208,7 +193,29 @@ impl Drop for Rig {
     }
 }
 
-fn tool_ops() -> Vec<Value> {
+/// The scenario steps every chat starts with: the handshake and the model, effort and mode
+/// settings `params` asks for. A prompt step follows.
+pub(super) fn handshake_steps() -> Vec<Value> {
+    let option = |id: &str, cur: &str, values: [&str; 2]| {
+        json!({"id": id, "name": id, "category": id, "currentValue": cur,
+               "options": values.iter().map(|v| json!({"value": v, "name": v})).collect::<Vec<_>>()})
+    };
+    vec![
+        json!({"expect": "initialize", "reply": {"protocolVersion": 1}}),
+        json!({"expect": "session/new", "reply": {"sessionId": "agy-1", "configOptions": [
+            option("model", "m-a", ["m-a", "m-b"]),
+            option("thought_level", "high", ["low", "high"]),
+            option("mode", "accept-edits", ["default", "accept-edits"]),
+        ]}}),
+        json!({"expect": "session/set_mode", "expect_params": {"modeId": "default"}, "reply": {}}),
+        json!({"expect": "session/set_config_option", "expect_params": {"configId": "mode", "value": "default"},
+         "reply": {"configOptions": [option("mode", "default", ["default", "accept-edits"])]}}),
+        json!({"expect": "session/set_config_option", "expect_params": {"configId": "model", "value": "m-b"}, "reply": {"configOptions": []}}),
+        json!({"expect": "session/set_config_option", "expect_params": {"configId": "thought_level", "value": "low"}, "reply": {"configOptions": []}}),
+    ]
+}
+
+pub(super) fn tool_ops() -> Vec<Value> {
     let chunk = |t: &str| json!({"op": "update", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": t}}});
     vec![
         chunk("Hel"),
@@ -220,7 +227,7 @@ fn tool_ops() -> Vec<Value> {
     ]
 }
 
-fn end_turn() -> Value {
+pub(super) fn end_turn() -> Value {
     json!({"stopReason": "end_turn", "usage": {"inputTokens": 11, "outputTokens": 3}})
 }
 
@@ -338,19 +345,6 @@ async fn a_google_chat_cannot_be_forked() {
     params.fork = true;
     let text = refused(&rig, params, None).await;
     assert!(text.contains("forked"), "{text}");
-}
-
-/// `HarnessConfig.driver` is `shim` unless set: an account that stores `core` is refused until
-/// the in-process driver runs turns, and the refusal starts no child.
-#[tokio::test]
-async fn an_account_set_to_the_core_driver_is_refused_before_any_child_starts() {
-    let rig = Rig::new();
-    let mut account = google_account(rig.config.path());
-    account.harness = Some(crate::accounts::model::HarnessConfig { driver: crate::accounts::model::HarnessDriver::Core, ..Default::default() });
-    crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[account]).unwrap();
-    let text = refused(&rig, rig.params("core-g"), None).await;
-    assert!(text.contains("in-process driver"), "{text}");
-    assert_eq!(rig.state.sessions.len(), 0);
 }
 
 #[test]

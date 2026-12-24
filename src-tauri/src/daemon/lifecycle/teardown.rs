@@ -2,7 +2,7 @@ use crate::daemon::broadcast;
 use crate::daemon::session::{Session, SessionMap};
 use crate::daemon::state::DaemonState;
 use crate::types::chat::ChatEvent;
-use crate::chat_core::drivers::{Driver, Prompt};
+use crate::chat_core::drivers::Prompt;
 use std::sync::Arc;
 
 use super::spawn::respawn_interactive;
@@ -197,9 +197,8 @@ async fn send_message_inner_echo(
         // what it was last told has to outlive the process.
         crate::sessions::chat_config::set_subchats_told(&session.session_id, subchats_now);
     }
-    // The driver stamps the provenance ledger under the stdin lock and writes the line.
+    // The transport stamps the provenance ledger under its write lock and sends the turn.
     session
-        .claude_driver()
         .send_prompt(Prompt { clean: text, wire: &wire_text, is_meta, author: author_session_id })
         .await?;
     if echo {
@@ -248,7 +247,7 @@ fn echo_user_message(session: &Session, text: &str, is_meta: bool, author_sessio
 /// and no `UserMessage` echo draws it as a Joe bubble. The caller owns the busy
 /// flag, as every sender does.
 pub async fn send_bare_command(session: &Arc<Session>, text: &str) -> Result<(), LifecycleError> {
-    session.claude_driver().send_bare(text).await?;
+    session.send_bare(text).await?;
     Ok(())
 }
 
@@ -379,7 +378,7 @@ pub async fn cancel_turn(map: &SessionMap, session_id: &str) -> Result<(), Lifec
     // closed chat). The stream-json control protocol stops the current turn
     // without that teardown; the trailing `result` line clears busy as usual.
     // The driver flags the interrupt before the write and withdraws the flag if it fails.
-    session.claude_driver().interrupt().await?;
+    session.interrupt().await?;
     // The held-answer rescue (todo 926) reaches the daemon only through here, so
     // this line is what tells a rescued wedge apart from one that self-resolved.
     log::info!("daemon: cancel_turn sent an interrupt to session {session_id}");
@@ -396,7 +395,7 @@ pub async fn end_session(map: &SessionMap, session_id: &str) -> Result<(), Lifec
     // Intentional close only - crash/restart paths never reach end_session.
     crate::ask::store::drop_for_chat(session_id);
     // Close stdin to signal EOF for clean shutdown.
-    let _ = session.claude_driver().close_input().await;
+    let _ = session.close_input().await;
     // Wait up to 3s for claude to exit on its own (pump removes from map on EOF).
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     while std::time::Instant::now() < deadline {
@@ -582,7 +581,7 @@ mod tests {
         let mut child = spawn_fake_session(&map, "prov-s").await;
         let session = map.get("prov-s").unwrap().clone();
         provenance::announce("prov-s", "ship the footer", "ship the footer");
-        let guard = session.stdin.lock().await;
+        let guard = session.stdin().expect("a child session").lock().await;
         let sender = {
             let session = session.clone();
             tokio::spawn(async move { send_message(&session, "ship the footer", false).await })
@@ -654,7 +653,7 @@ mod tests {
         let mut child = spawn_fake_session(&map, "order-s").await;
         let session = map.get("order-s").unwrap().clone();
 
-        let held = session.stdin.lock().await;
+        let held = session.stdin().expect("a child session").lock().await;
         let task = {
             let map = map.clone();
             tokio::spawn(async move { cancel_turn(&map, "order-s").await })

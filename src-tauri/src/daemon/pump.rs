@@ -27,7 +27,7 @@ pub(crate) mod no_stop_hook;
 mod recorded_turn_tests;
 pub(crate) mod turn_boundary;
 mod turn_effects;
-use exit::run_pump_exit;
+use exit::{run_pump_exit, ChatExit};
 use turn_boundary::{TurnAction, TurnBoundary};
 
 /// What a projected `ChatEvent` still needs from the CCP event it came from, which `ChatEvent`
@@ -93,7 +93,32 @@ pub(crate) async fn run_stdout_pump(
 ) {
     // The driver's read half: framing, decoding and the workspace-trust menu are its business,
     // and the turn logic below reads CCP events, never a raw line.
-    let mut driver = ClaudeEvents::new(&pump_session.session_id, stdout);
+    let driver = ClaudeEvents::new(&pump_session.session_id, stdout);
+    run_pump(driver, ChatExit::Child(child), pump_session, map_for_pump, state_for_pump, resumed).await;
+}
+
+/// The pump of a core Google chat: the same turn logic over the in-process driver's events, with
+/// the chat's task as what ends. Nothing replays on open, so `resumed` is false.
+pub(crate) async fn run_core_pump(
+    events: crate::chat_core::drivers::acp::AcpEvents,
+    task: tokio::task::JoinHandle<i32>,
+    pump_session: Arc<Session>,
+    map_for_pump: SessionMap,
+    state_for_pump: Arc<DaemonState>,
+) {
+    run_pump(events, ChatExit::Core { task: Some(task), code: None }, pump_session, map_for_pump, state_for_pump, false).await;
+}
+
+/// The pump over any driver's read half. What differs per driver is only how a chat's end is
+/// reaped (`exit::ChatExit`).
+async fn run_pump<D: DriverEvents>(
+    mut driver: D,
+    exit: ChatExit,
+    pump_session: Arc<Session>,
+    map_for_pump: SessionMap,
+    state_for_pump: Arc<DaemonState>,
+    resumed: bool,
+) {
     // Owns the turn-sound gate and, since chat 20176, the `busy` flag.
     let mut turn = TurnBoundary::new(resumed);
     // Generation of the turn being watched, HANDED over by whoever opened it
@@ -158,7 +183,7 @@ pub(crate) async fn run_stdout_pump(
                         // indefinitely waiting for keyboard input: the driver spots the menu,
                         // and its write half accepts by selecting option 1.
                         if incoming.trust_prompt {
-                            let _ = pump_session.claude_driver().accept_trust_prompt().await;
+                            let _ = pump_session.accept_trust_prompt().await;
                         }
                         let crate::chat_core::drivers::Incoming { events: ccp_events, line, .. } = incoming;
                         // The decoder says `TurnStarted` once per turn, on its first
@@ -225,6 +250,10 @@ pub(crate) async fn run_stdout_pump(
                                 // session via its own synthetic SessionStarted handoff,
                                 // so forwarding these spams "Session started" each turn.
                                 CcpEvent::SessionStarted { .. } => continue,
+                                // A core chat reports its own end as an event (its journal keeps
+                                // it); no frontend is told, as a child's exit is not one either:
+                                // the exit path below does what the end means.
+                                CcpEvent::SessionEnded { .. } => continue,
                                 _ => {}
                             }
                             let projected = project(&cev);
@@ -352,7 +381,7 @@ pub(crate) async fn run_stdout_pump(
         }
     }
     run_pump_exit(
-        child,
+        exit,
         pump_session,
         map_for_pump,
         state_for_pump,

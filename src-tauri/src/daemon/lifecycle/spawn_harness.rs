@@ -28,7 +28,6 @@ use super::{LifecycleError, StartSessionParams};
 
 const NO_GATE: &str = "A push gate runs on Claude, never on a Google account. Start the gate on a Claude account.";
 const NO_FORK: &str = "A Google chat cannot be forked yet. Start a new chat instead.";
-const NO_CORE_YET: &str = "This Google account is set to the in-process driver, which cannot run a turn yet. Set its driver back to the shim.";
 
 /// The argv after the executable: `--acp-shim` FIRST (`harness::entry::is_acp_shim`
 /// only honours it there), then the Claude-style flags the shim reads
@@ -83,12 +82,6 @@ pub(super) async fn spawn_harness(
     if params.fork {
         return Err(LifecycleError::ProviderRefused(NO_FORK.to_string()));
     }
-    // The in-process driver (`chat_core::drivers::acp`) can open a session but not yet run a turn
-    // (K8a2 onward). Falling back to the shim would make a live proof of the core a proof of the
-    // shim, so the choice is refused until the core runs turns.
-    if account.harness.as_ref().is_some_and(|c| c.driver == HarnessDriver::Core) {
-        return Err(LifecycleError::ProviderRefused(NO_CORE_YET.to_string()));
-    }
     let session_id = match &params.resume_id {
         Some(id) => id.clone(),
         None => params.new_session_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
@@ -124,6 +117,11 @@ pub(super) async fn spawn_harness(
         false,
     );
     apply_harness_prompts(&mut claude_style, &role);
+    // The account's driver picks the transport, never a fallback: a core account that quietly ran
+    // the shim would make a live proof of the core a proof of the shim.
+    if account.harness.as_ref().is_some_and(|c| c.driver == HarnessDriver::Core) {
+        return super::spawn_core::spawn_core(state, params, account, role, session_id, claude_style, mcp_config_path, sub_parent).await;
+    }
     let mut cmd = match shim_command(&shim_argv(claude_style, &mcp_config_path)) {
         Ok(cmd) => cmd,
         Err(e) => {
@@ -184,7 +182,7 @@ pub(super) async fn spawn_harness(
     // The row appears only after the session is in the map, as a Claude chat's does (its
     // SessionStart hook runs later): a send that sees the row must find the live session
     // and never respawn a second shim.
-    register_without_session_start(state, &session_id, &params.cwd, pid, &account.config_dir);
+    register_without_session_start(state, &session_id, &params.cwd, pid, &transcript_path(&account.config_dir, &params.cwd, &session_id));
     // After the row exists (a card needs a window). The chat goes ahead whatever these do.
     super::harness_cards::remember_if_expired(&account);
     super::harness_cards::warn_client_code_once(state, &account, &params.cwd, &session_id, sub_parent).await;
@@ -213,7 +211,8 @@ pub(super) async fn spawn_harness(
 /// `on_session_start`): the cwd's project, the registry row with its pid and its
 /// transcript path. A Google chat runs no hook, so the spawn does it. Idempotent:
 /// an existing row keeps what it has and only gets the new pid.
-fn register_without_session_start(state: &DaemonState, session_id: &str, cwd: &Path, pid: u32, config_dir: &Path) {
+/// `pid` is 0 for a chat with no child of its own (a core chat).
+pub(super) fn register_without_session_start(state: &DaemonState, session_id: &str, cwd: &Path, pid: u32, transcript: &Path) {
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     crate::daemon::session_registration::register_project(state, cwd, &now);
     // Taken AFTER the project exists, so `register` finds it.
@@ -225,7 +224,7 @@ fn register_without_session_start(state: &DaemonState, session_id: &str, cwd: &P
             pid,
             kind: InstanceKind::Interactive,
             is_remote: false,
-            transcript_path: Some(transcript_path(config_dir, cwd, session_id)),
+            transcript_path: Some(transcript.to_path_buf()),
             started_at: now.clone(),
         },
         &settings,
@@ -246,10 +245,16 @@ pub(super) fn scrub_metered_env(cmd: &mut Command) {
 
 /// The hook's `poll_first_user_prompt` + `set_name`: wait up to 30 s for the shim to write the
 /// first user line, then name the chat from it (never a name already fixed).
-async fn name_from_first_prompt(state: Arc<DaemonState>, session_id: String, transcript: PathBuf) {
-    for _ in 0..30 {
+pub(super) async fn name_from_first_prompt(state: Arc<DaemonState>, session_id: String, transcript: PathBuf) {
+    // A journal reaches the disk only when a turn ends (`JournalWriter`), so a core chat's first
+    // prompt can take as long as its first turn to show up; the wait ends with the chat.
+    let journal = crate::chat_core::journal_fmt::is_journal_path(&transcript);
+    for _ in 0..if journal { 3600 } else { 30 } {
+        if journal && !state.sessions.contains_key(&session_id) {
+            return;
+        }
         let path = transcript.clone();
-        let found = tokio::task::spawn_blocking(move || crate::tokens::first_user_prompt(&path, 60)).await.ok().flatten();
+        let found = tokio::task::spawn_blocking(move || first_prompt(&path)).await.ok().flatten();
         if let Some(name) = found {
             if !crate::daemon::subchats::name_is_fixed(&state.registry, &session_id) && state.registry.set_name(&session_id, name) {
                 crate::daemon::machines::publish_instances_changed(&state);
@@ -258,6 +263,30 @@ async fn name_from_first_prompt(state: Arc<DaemonState>, session_id: String, tra
         }
         tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
     }
+}
+
+/// The first real user prompt of a transcript or a journal, cut to a title.
+fn first_prompt(path: &Path) -> Option<String> {
+    if !crate::chat_core::journal_fmt::is_journal_path(path) {
+        return crate::tokens::first_user_prompt(path, 60);
+    }
+    use crate::chat_core::event::CcpEvent;
+    use crate::types::chat::ContentBlock;
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines().filter_map(crate::chat_core::journal_fmt::decode).find_map(|line| match line.event {
+        CcpEvent::UserMessage { content, is_meta: false, .. } => {
+            let text = content
+                .iter()
+                .filter_map(|b| match b {
+                    ContentBlock::Text { text } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            crate::tokens::title::user_prompt_label(&serde_json::json!({ "content": text }), 60)
+        }
+        _ => None,
+    })
 }
 
 /// Where the shim writes the chat's transcript (`harness::shim::transcript`):

@@ -6,6 +6,9 @@ use dashmap::DashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use crate::chat_core::drivers::claude::ClaudeDriver;
+use crate::chat_core::drivers::{Driver, Prompt};
+use std::io;
 use tokio::process::ChildStdin;
 use tokio::sync::{broadcast, Mutex};
 
@@ -79,6 +82,23 @@ impl StreamingText {
     }
 }
 
+/// The write half of a chat: a `claude` (or shim) child over its stdin, or a core Google chat
+/// that runs in this process (`chat_core::drivers::acp`).
+pub(crate) enum Transport {
+    Child(Mutex<ChildStdin>),
+    Core(CoreWrite),
+}
+
+/// A core chat's write half. `order` is the stdin mutex's job for a child: the provenance stamp
+/// and the command are taken under it, so two sends are stamped in the order the chat reads them.
+pub(crate) struct CoreWrite {
+    driver: crate::chat_core::drivers::acp::AcpDriver,
+    order: Mutex<()>,
+    /// Ends the chat's task at once (a freeze, a restart, a forced close): dropping its agent
+    /// client kills the `agy` child, which is the tree kill of a chat with no child of its own.
+    abort: tokio::task::AbortHandle,
+}
+
 pub struct Session {
     pub session_id: String,
     pub cwd: PathBuf,
@@ -92,7 +112,10 @@ pub struct Session {
     /// chat gets a new one. Per-chat state that must not leak from an old child to its
     /// successor (`subchats::compaction`, a pending ask) is keyed by chat id plus this.
     pub incarnation: u64,
-    pub stdin: Mutex<ChildStdin>,
+    /// Where this chat's turns, interrupts and close go: a child's stdin or the in-process driver.
+    /// Everything that writes into a chat goes through the `send_*`, `interrupt` and `close_input`
+    /// methods below, so no caller needs to know which one it is.
+    pub(crate) transport: Transport,
     pub events: broadcast::Sender<ChatEvent>,
     /// Path to the per-session .mcp.json file. Removed on session end /
     /// pump exit. None if write_mcp_config failed (degrades to no
@@ -230,9 +253,70 @@ impl crate::chat_core::drivers::claude::InterruptNotes for Session {
 }
 
 impl Session {
-    /// The one way to write into this session's child: every stdin line goes through it.
-    pub fn claude_driver(&self) -> crate::chat_core::drivers::claude::ClaudeDriver<'_, ChildStdin, Session> {
-        crate::chat_core::drivers::claude::ClaudeDriver::new(&self.session_id, &self.stdin, self)
+    /// The child's stdin lock, for a transport that has one.
+    #[cfg(test)]
+    pub(crate) fn stdin(&self) -> Option<&Mutex<ChildStdin>> {
+        match &self.transport {
+            Transport::Child(stdin) => Some(stdin),
+            Transport::Core(_) => None,
+        }
+    }
+
+    /// The one way to write a user turn into this chat: the child's stdin line or the core chat's
+    /// command, stamped in the provenance ledger first as the prompt hook will ask who wrote it.
+    pub async fn send_prompt(&self, prompt: Prompt<'_>) -> io::Result<()> {
+        match &self.transport {
+            Transport::Child(stdin) => ClaudeDriver::new(&self.session_id, stdin, self).send_prompt(prompt).await,
+            Transport::Core(core) => {
+                let _order = core.order.lock().await;
+                // Dropped unconfirmed (a closed chat), the stamp undoes itself.
+                let stamped = crate::daemon::provenance::stamp_guarded(&self.session_id, prompt.clean, prompt.wire, prompt.is_meta, prompt.author);
+                core.driver.send_prompt(prompt).await?;
+                stamped.confirm();
+                Ok(())
+            }
+        }
+    }
+
+    /// A slash command the daemon itself issues (`/compact`). A core chat has none to run.
+    pub async fn send_bare(&self, text: &str) -> io::Result<()> {
+        match &self.transport {
+            Transport::Child(stdin) => ClaudeDriver::new(&self.session_id, stdin, self).send_bare(text).await,
+            Transport::Core(core) => core.driver.send_bare(text).await,
+        }
+    }
+
+    /// Stops the running turn and keeps the chat. The interrupt is flagged before it is written
+    /// (the pump reads its answer concurrently) and the flag is withdrawn if the write fails.
+    pub async fn interrupt(&self) -> io::Result<()> {
+        match &self.transport {
+            Transport::Child(stdin) => ClaudeDriver::new(&self.session_id, stdin, self).interrupt().await,
+            Transport::Core(core) => {
+                let request_id = format!("interrupt-{}", uuid::Uuid::new_v4());
+                let token = self.note_interrupt_sent(&request_id);
+                if let Err(e) = core.driver.interrupt_with(request_id) {
+                    self.withdraw_interrupt_sent(token);
+                    return Err(e);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Ends the chat's input so it exits on its own once its turn is over.
+    pub async fn close_input(&self) -> io::Result<()> {
+        match &self.transport {
+            Transport::Child(stdin) => ClaudeDriver::new(&self.session_id, stdin, self).close_input().await,
+            Transport::Core(core) => core.driver.close_input().await,
+        }
+    }
+
+    /// The answer to a child's workspace-trust menu. A core chat has no such menu.
+    pub async fn accept_trust_prompt(&self) -> io::Result<()> {
+        match &self.transport {
+            Transport::Child(stdin) => ClaudeDriver::new(&self.session_id, stdin, self).accept_trust_prompt().await,
+            Transport::Core(_) => Ok(()),
+        }
     }
 
     /// Flags one interrupt about to be written. The returned token goes to
@@ -262,11 +346,32 @@ impl Session {
         self.interrupt_sent.pending()
     }
 
-    /// Force-kills the child and everything it started. No-op for a transport with no process.
+    /// Force-kills the child and everything it started; a core chat's task is ended instead.
     pub fn kill_tree(&self) {
-        if let Some(pid) = self.pid {
-            crate::util::kill::kill_tree(pid);
+        match &self.transport {
+            Transport::Child(_) => {
+                if let Some(pid) = self.pid {
+                    crate::util::kill::kill_tree(pid);
+                }
+            }
+            Transport::Core(core) => core.abort.abort(),
         }
+    }
+
+    /// A chat that runs in this process: no child, so no pid. `driver` and `abort` are the two
+    /// handles of its task (`chat_core::drivers::acp::CoreChat`).
+    pub fn new_core(
+        session_id: String,
+        cwd: PathBuf,
+        model: String,
+        effort: String,
+        driver: crate::chat_core::drivers::acp::AcpDriver,
+        abort: tokio::task::AbortHandle,
+        mcp_config_path: Option<PathBuf>,
+        account_id: String,
+    ) -> Arc<Self> {
+        let session = Self::build(session_id, cwd, model, effort, None, Transport::Core(CoreWrite { driver, order: Mutex::new(()), abort }), mcp_config_path, None, account_id);
+        Arc::new(session)
     }
 
     pub fn new(
@@ -280,16 +385,32 @@ impl Session {
         hook_settings_path: Option<PathBuf>,
         account_id: String,
     ) -> Arc<Self> {
+        Arc::new(Self::build(
+            session_id, cwd, model, effort, Some(pid), Transport::Child(Mutex::new(stdin)), mcp_config_path, hook_settings_path, account_id,
+        ))
+    }
+
+    fn build(
+        session_id: String,
+        cwd: PathBuf,
+        model: String,
+        effort: String,
+        pid: Option<u32>,
+        transport: Transport,
+        mcp_config_path: Option<PathBuf>,
+        hook_settings_path: Option<PathBuf>,
+        account_id: String,
+    ) -> Self {
         let (tx, _rx) = broadcast::channel(BROADCAST_CAPACITY);
         static NEXT_INCARNATION: AtomicU64 = AtomicU64::new(1);
-        Arc::new(Self {
+        Self {
             session_id,
             cwd,
             model,
             effort,
-            pid: Some(pid),
+            pid,
             incarnation: NEXT_INCARNATION.fetch_add(1, Ordering::Relaxed),
-            stdin: Mutex::new(stdin),
+            transport,
             events: tx,
             mcp_config_path,
             hook_settings_path,
@@ -305,7 +426,7 @@ impl Session {
             stop_seen: std::sync::atomic::AtomicBool::new(false),
             interrupt_sent: InterruptFlag::default(),
             open_tools: std::sync::Mutex::new(std::collections::HashSet::new()),
-        })
+        }
     }
 
     /// The pump hands every event here. A `result` line (`TurnUsage`) ends every

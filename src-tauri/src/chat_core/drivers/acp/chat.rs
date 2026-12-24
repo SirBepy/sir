@@ -438,6 +438,12 @@ impl AcpDriver {
     pub fn send_turn(&self, turn: UserTurn) -> io::Result<()> {
         self.tx.send(Cmd::Prompt(turn)).map_err(|_| ended())
     }
+
+    /// An interrupt under an id the caller chose, so it can flag the id before the chat answers it
+    /// (`InterruptAck` carries the id back to the pump).
+    pub fn interrupt_with(&self, request_id: String) -> io::Result<()> {
+        self.tx.send(Cmd::Interrupt { request_id }).map_err(|_| ended())
+    }
 }
 
 fn ended() -> io::Error {
@@ -460,7 +466,7 @@ impl Driver for AcpDriver {
     }
 
     async fn interrupt(&self) -> io::Result<()> {
-        self.tx.send(Cmd::Interrupt { request_id: format!("interrupt-{}", uuid::Uuid::new_v4()) }).map_err(|_| ended())
+        self.interrupt_with(format!("interrupt-{}", uuid::Uuid::new_v4()))
     }
 
     async fn close_input(&self) -> io::Result<()> {
