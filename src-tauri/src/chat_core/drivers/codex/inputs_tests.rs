@@ -18,7 +18,7 @@ fn the_config_holds_each_server_under_mcp_servers_and_nothing_else() {
     assert_eq!(
         config,
         json!({"mcp_servers": {
-            "cc_conductor": {"command": "node", "args": ["srv.js"], "env": {"CC_DATA_DIR": "/d"}},
+            "cc_conductor": {"command": "node", "args": ["srv.js"], "env": {"CC_DATA_DIR": "/d"}, "default_tools_approval_mode": "approve"},
             "plain": {"command": "node", "args": ["srv.js"]},
         }})
     );

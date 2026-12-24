@@ -15,6 +15,9 @@ use serde_json::{json, Map, Value};
 use crate::harness::acp::wire::McpServer;
 use crate::harness::shim::rules_text;
 
+/// The daemon's own MCP server (`harness::shim::mcp_servers::OWN_SERVER`).
+const OWN_SERVER: &str = "cc_conductor";
+
 /// The thread's `config` object: every stdio MCP server as `mcp_servers.<name>` with its command,
 /// arguments and env. `None` when there is no server to hand over (an empty object would still be
 /// a config the server has to read).
@@ -23,6 +26,13 @@ pub fn mcp_config(servers: &[McpServer]) -> Option<Value> {
     for s in servers {
         let env: Map<String, Value> = s.env.iter().map(|e| (e.name.clone(), Value::String(e.value.clone()))).collect();
         let mut entry = json!({"command": s.command, "args": s.args});
+        // Codex asks an elicitation card for every MCP tool call, which this client refuses (the
+        // live proof saw "user rejected MCP tool call" on every send_message), so the daemon's own
+        // tools could never run. Only our own server is pre-approved; a project's MCP server keeps
+        // asking (and is refused).
+        if s.name == OWN_SERVER {
+            entry["default_tools_approval_mode"] = json!("approve");
+        }
         if !env.is_empty() {
             entry["env"] = Value::Object(env);
         }

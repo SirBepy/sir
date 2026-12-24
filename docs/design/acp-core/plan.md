@@ -97,7 +97,7 @@ The shim parts are reused as library code, not rewritten: the ACP client `harnes
 - **C2c** `model/list` efforts, `account/rateLimits/read` into `provider_usage` and `limits::at_limit`.
 - **DC3** design round, beside anything.
 - **C3** UI (Playwright alone).
-- **C4** live proof (live rig alone).
+- **C4** live proof (live rig alone). **Run 2026-12-24** with `scripts/codex-c4-live.mjs`: usage, main chat with an approval card, a sub that commits and finishes, kill and resume all passed; two bugs that stopped a Codex chat from starting or using any MCP tool were fixed on the way; a Codex sub's review, the fileChange approval, the Settings add and a quota error are unproven. Results: docs/architecture/harness-adapter.md "Round C4"; todos pc-2040, pc-2041.
 
 Every round keeps the Claude golden and pin test green. No Codex shim exists.
 
@@ -141,7 +141,7 @@ A fresh Sonnet reviewer checked the plan against the code. Its 8 findings are fo
 - Round sizes are estimates.
 - Whether an older client ignores an unknown `ChatEvent`: the plan adds none.
 - The `cancel_turn` body past `:398` was not read.
-- The Gemini live proof (K8d) and everything Codex (C1 to C4) are not run yet.
+- The Gemini live proof (K8d) ran (chat-core.md "K8d"). The Codex live proof (C4) ran once on 2026-12-24 with the gaps listed in harness-adapter.md "Round C4"; a Codex sub's daemon review, the Settings add, a quota error and a free plan are still unproven.
 - The plan's file and line references (pump.rs:173, teardown.rs:209 and so on) were read at planning time and may have moved.
 
 ## Claude's calls (overrulable by Joe)
