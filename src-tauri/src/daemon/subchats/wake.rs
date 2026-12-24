@@ -37,7 +37,7 @@ pub(super) fn safe_name(name: &str) -> String {
 
 /// The 8-character id head and the name a notice shows: the name kept to plain
 /// characters, or the id head when the sub has none.
-pub(super) fn short_and_shown(name: &str, sub_id: &str) -> (String, String) {
+pub(crate) fn short_and_shown(name: &str, sub_id: &str) -> (String, String) {
     let short: String = sub_id.chars().take(8).collect();
     let name = safe_name(name);
     let shown = if name.is_empty() { short.clone() } else { name };

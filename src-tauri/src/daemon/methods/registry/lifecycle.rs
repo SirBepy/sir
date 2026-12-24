@@ -20,6 +20,14 @@ pub(crate) async fn restart_live_session(state: &Arc<DaemonState>, caller: &str,
     if state.sessions.get(session_id).is_none() {
         return false;
     }
+    // Before the kill, so a pair the spawn would refuse leaves the chat working on
+    // the one it has instead of dead with nothing to start.
+    if let Some(inst) = state.registry.get(session_id) {
+        if let Some(refused) = crate::daemon::lifecycle::launch_pair_refusal(state, session_id, &inst.model, &inst.effort) {
+            log::warn!("{caller}: not restarting {session_id}, its launch would be refused: {refused}");
+            return false;
+        }
+    }
     let was_busy = crate::daemon::lifecycle::is_busy(state, session_id);
     let was_asked = crate::daemon::lifecycle::has_open_prompt(state, session_id).await;
     match crate::daemon::lifecycle::restart_session(state, session_id).await {
@@ -29,15 +37,36 @@ pub(crate) async fn restart_live_session(state: &Arc<DaemonState>, caller: &str,
                     state, session_id, "continue", false,
                 ).await {
                     log::warn!("{caller}: auto-continue failed for {session_id}: {e}");
+                    tell_main_chat_it_stopped(state, session_id, "was restarted but its interrupted turn was not continued");
                 }
             }
             true
         }
         Err(e) => {
             log::warn!("{caller}: restart failed for {session_id}: {e}");
+            // The kill already cut the turn, so the chat sits childless: the dead sweep
+            // would only say so after its grace and two sweeps.
+            tell_main_chat_it_stopped(state, session_id, "was stopped for the change and could not be started again");
             false
         }
     }
+}
+
+/// A sub that stopped working because of a restart it did not choose has no one
+/// watching its row: its main chat is woken at once with a fixed sentence (the
+/// sub's name kept to plain characters, no byte a sub wrote). Any other chat is
+/// Joe's own, so its row already shows he made the change.
+fn tell_main_chat_it_stopped(state: &Arc<DaemonState>, session_id: &str, what: &str) {
+    let Some(inst) = state.registry.get(session_id) else { return };
+    if !crate::daemon::subchats::is_sub(&inst) {
+        return;
+    }
+    let Some(parent) = inst.subchat_of.clone() else { return };
+    let (short, shown) = crate::daemon::subchats::wake::short_and_shown(inst.name.as_deref().unwrap_or(""), session_id);
+    let notice = format!(
+        "Sub \"{shown}\" (id {short}) {what}, so it is not working now. Send it a message to carry on, or read it with the subchat tool: action status, sub \"{shown}\"."
+    );
+    crate::daemon::subchats::wake::wake_main_chat(state, &parent, notice);
 }
 
 /// A model/effort pick on a live chat. Only a chat actively working (mid-turn,
@@ -130,6 +159,12 @@ pub fn register_lifecycle(router: &mut Router, state: Arc<DaemonState>) {
             async move {
                 let p: EffortParams = serde_json::from_value(params.unwrap_or(Value::Null))
                     .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                // Refused before it is recorded: a pick no spawn accepts would be
+                // applied by a kill that then cannot start the chat again.
+                let model = state.registry.get(&p.session_id).map(|i| i.model).unwrap_or_default();
+                if let Some(refused) = crate::daemon::lifecycle::launch_pair_refusal(&state, &p.session_id, &model, &p.effort) {
+                    return Err(RpcError::invalid_params(refused.to_string()));
+                }
                 state.registry.set_effort(&p.session_id, &p.effort);
                 crate::sessions::chat_config::record(&p.session_id, "", &p.effort);
 
@@ -150,6 +185,10 @@ pub fn register_lifecycle(router: &mut Router, state: Arc<DaemonState>) {
             async move {
                 let p: ModelParams = serde_json::from_value(params.unwrap_or(Value::Null))
                     .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+                let effort = state.registry.get(&p.session_id).map(|i| i.effort).unwrap_or_default();
+                if let Some(refused) = crate::daemon::lifecycle::launch_pair_refusal(&state, &p.session_id, &p.model, &effort) {
+                    return Err(RpcError::invalid_params(refused.to_string()));
+                }
                 state.registry.set_model(&p.session_id, &p.model);
                 crate::sessions::chat_config::record(&p.session_id, &p.model, "");
 
@@ -320,6 +359,79 @@ mod tests {
     #[tokio::test]
     async fn a_model_pick_mid_turn_respawns_the_chat_at_once() {
         assert!(picks_a_model_on(true, false).await, "the running turn is dead either way, so apply it now");
+    }
+
+    /// pc-2035: a pick no spawn accepts used to be recorded, then applied by a kill
+    /// whose respawn was refused, leaving a working chat dead (grey icon, no turn).
+    #[tokio::test]
+    async fn a_model_no_spawn_accepts_is_refused_and_never_recorded() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = dummy_state();
+        state.registry.upsert_interactive("pick", std::path::Path::new("."), "proj", "2026-12-24T00:00:00Z");
+        state.registry.set_model_effort("pick", "opus", "high");
+        let mut r = Router::new();
+        register_lifecycle(&mut r, state.clone());
+        let mut set = |method: &str, params: serde_json::Value| {
+            r.dispatch(Request { jsonrpc: "2.0".into(), id: json!(1), method: method.into(), params: Some(params) }, dummy_ctx())
+        };
+
+        let bad = set("set_session_model", json!({"session_id": "pick", "model": "bad id;rm"})).await;
+        assert!(bad.error.is_some(), "an id no spawn accepts is refused");
+        let bad_effort = set("set_session_effort", json!({"session_id": "pick", "effort": "ultra"})).await;
+        assert!(bad_effort.error.is_some());
+        let row = state.registry.get("pick").unwrap();
+        assert_eq!((row.model.as_str(), row.effort.as_str()), ("opus", "high"), "a refused pick changes nothing");
+
+        let good = set("set_session_model", json!({"session_id": "pick", "model": "sonnet"})).await;
+        assert!(good.error.is_none(), "{:?}", good.error);
+        assert_eq!(state.registry.get("pick").unwrap().model, "sonnet");
+    }
+
+    /// A pair the spawn would refuse never kills the live child: the chat keeps
+    /// working on the pair it has.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_restart_for_a_pair_the_spawn_refuses_keeps_the_child() {
+        let state = dummy_state();
+        let (_child, session) =
+            crate::daemon::lifecycle::probe::live_session(&state, "s", ("opus", "high"), ("bad id;rm", "high"));
+        state.registry.set_busy("s", true);
+        assert!(!restart_live_session(&state, "test", "s").await);
+        assert!(!session.expected_exit.load(std::sync::atomic::Ordering::SeqCst), "the child was not killed");
+        assert!(state.sessions.get("s").is_some());
+    }
+
+    /// A sub whose restart failed after the kill is idle with its turn cut off: the
+    /// main chat is told at once, not after the dead sweep's grace.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_sub_that_could_not_be_restarted_wakes_its_main_chat() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = dummy_state();
+        state.registry.upsert_interactive("main-x", std::path::Path::new("."), "proj", "2026-12-24T00:00:00Z");
+        // The probe's folder does not exist, so the respawn after the kill fails.
+        let (_child, _session) =
+            crate::daemon::lifecycle::probe::live_session(&state, "sub-x", ("opus", "high"), ("sonnet", "high"));
+        state.registry.set_subchat_of("sub-x", Some("main-x".to_string()));
+        state.registry.set_busy("sub-x", true);
+
+        assert!(!restart_live_session(&state, "test", "sub-x").await);
+        let queues = state.repo_channel_wakes.lock().unwrap();
+        let lines = queues.get("main-x").expect("the main chat has a notice");
+        assert!(lines.iter().any(|l| l.code_built && l.text.contains("not working now")), "{:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+    }
+
+    /// Joe's own chat needs no notice: its row shows the change he made.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_plain_chat_that_could_not_be_restarted_wakes_nobody() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = dummy_state();
+        let (_child, _session) =
+            crate::daemon::lifecycle::probe::live_session(&state, "plain", ("opus", "high"), ("sonnet", "high"));
+        state.registry.set_busy("plain", true);
+        assert!(!restart_live_session(&state, "test", "plain").await);
+        assert!(state.repo_channel_wakes.lock().unwrap().values().all(|q| q.is_empty()));
     }
 
     /// Closing a sub from the UI (the X, "Close session", the sub card's Close)

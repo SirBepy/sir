@@ -8,7 +8,7 @@ use crate::daemon::state::DaemonState;
 use std::sync::Arc;
 use tokio::process::Command;
 
-use super::{is_valid_model, LifecycleError, StartSessionParams, VALID_EFFORTS};
+use super::{LifecycleError, StartSessionParams};
 
 pub async fn spawn_session(
     state: &Arc<DaemonState>,
@@ -97,11 +97,7 @@ async fn spawn_session_inner(
         params.account_id.as_deref(),
         default_account_id.as_deref(),
     );
-    let model_fits = match &resolved {
-        Ok(account) => super::is_valid_model_for(&params.model, account),
-        Err(_) => is_valid_model(&params.model),
-    };
-    if !model_fits || !VALID_EFFORTS.contains(&params.effort.as_str()) {
+    if !super::pair_fits(&resolved, &params.model, &params.effort) {
         return Err(LifecycleError::InvalidConfig(params.model, params.effort));
     }
     if !params.cwd.exists() {

@@ -284,6 +284,40 @@ pub(crate) fn is_valid_model_for(model: &str, account: &crate::accounts::Account
     }
 }
 
+/// The model/effort rule `spawn_session` applies, for the account it resolved
+/// (`Err`: the lookup failed, which the spawn reports after this check). The one
+/// definition, so a pick refused here is exactly a pick the spawn would refuse.
+pub(crate) fn pair_fits(
+    resolved: &Result<crate::accounts::Account, crate::accounts::AccountResolveError>,
+    model: &str,
+    effort: &str,
+) -> bool {
+    let model_fits = match resolved {
+        Ok(account) => is_valid_model_for(model, account),
+        Err(_) => is_valid_model(model),
+    };
+    model_fits && VALID_EFFORTS.contains(&effort)
+}
+
+/// `Some(InvalidConfig)` when a respawn of `session_id` with `model` and `effort`
+/// would be refused at the spawn's own model check. Asked BEFORE a live child is
+/// killed for a launch-only pick: the kill comes first and the refusal after it,
+/// which left a working chat dead with no child, no turn and a pick it could never
+/// start. An empty value reads as the spawn default, as a respawn does. A session
+/// with no row has nothing to refuse.
+pub(crate) fn launch_pair_refusal(
+    state: &crate::daemon::state::DaemonState,
+    session_id: &str,
+    model: &str,
+    effort: &str,
+) -> Option<LifecycleError> {
+    let inst = state.registry.get(session_id)?;
+    let (model, effort) = spawn_pair_or_default(model, effort);
+    let default_account_id = state.settings.snapshot().default_account_id;
+    let resolved = crate::accounts::resolve_account(inst.account_id.as_deref(), default_account_id.as_deref());
+    (!pair_fits(&resolved, &model, &effort)).then(|| LifecycleError::InvalidConfig(model, effort))
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct StartSessionParams {
     pub cwd: PathBuf,
