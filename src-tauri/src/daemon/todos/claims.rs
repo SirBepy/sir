@@ -118,7 +118,13 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
         let held = read_held(&store.claims_dir().join(&name), env);
         // A retry of this chat's own claim is not a conflict with itself.
         if held.session.as_deref() == Some(owner.session.as_str()) {
-            return ClaimResult { id, kind: ClaimKind::Claimed, message: format!("already yours: {}", file_label(&path)) };
+            if held.pid == Some(owner.pid) {
+                return ClaimResult { id, kind: ClaimKind::Claimed, message: format!("already yours: {}", file_label(&path)) };
+            }
+            // Same chat, new claude process (resume): rewrite the file so it names the live
+            // pid and a fresh time, or it would turn stale while this chat still holds it.
+            let _ = std::fs::remove_file(&held.path);
+            continue;
         }
         if !held.stale || attempt == 1 {
             return ClaimResult {

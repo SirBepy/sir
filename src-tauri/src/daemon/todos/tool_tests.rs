@@ -76,6 +76,18 @@ fn claiming_a_todo_this_chat_already_holds_is_ok_not_a_conflict() {
 }
 
 #[test]
+fn the_same_chat_on_a_new_process_gets_its_claim_rewritten_with_the_new_pid() {
+    let (_d, s) = store();
+    call(&s, "a", TOOL_FILE, filing("A resumed chat keeps its claim fresh"));
+    call(&s, "a", TOOL_CLAIM, json!({"ids": ["pc-1"]}));
+    let resumed = Owner { session: "a".into(), pid: 4_000_001, start_ticks: Some(1) };
+    let r = run(TOOL_CLAIM, &json!({"ids": ["pc-1"]}), &s, &resumed, "pc", &Env { now: SystemTime::now(), alive: &alive });
+    assert_eq!(r["ok"], true, "{r}");
+    let text = std::fs::read_to_string(s.claims_dir().join("pc-0001.claim")).unwrap();
+    assert!(text.contains("4000001"), "{text}");
+}
+
+#[test]
 fn release_frees_only_the_callers_claim() {
     let (_d, s) = store();
     call(&s, "a", TOOL_FILE, filing("Release is per session"));
