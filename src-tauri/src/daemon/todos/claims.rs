@@ -95,6 +95,12 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
             continue;
         }
         let held = read_held(&old, env);
+        // This chat's own claim under an older spelling is not a conflict with itself: it is
+        // replaced by the canonical one published below.
+        if held.session.as_deref() == Some(owner.session.as_str()) {
+            let _ = std::fs::remove_file(&old);
+            continue;
+        }
         if !held.stale {
             return ClaimResult {
                 id,
@@ -259,9 +265,15 @@ pub(crate) fn clear_for_completion(store: &FileStore, key: &TodoKey, owner: &Own
     for (claim, held) in all {
         // Every claim left here is this session's own or stale: a live peer's refused above.
         let mine = held.session.as_deref() == Some(owner.session.as_str());
-        let text = std::fs::read_to_string(&claim).unwrap_or_default();
-        if std::fs::remove_file(&claim).is_ok() && mine {
-            removed.push((file_label(&claim), text));
+        if mine {
+            let text = std::fs::read_to_string(&claim).unwrap_or_default();
+            if std::fs::remove_file(&claim).is_ok() {
+                removed.push((file_label(&claim), text));
+            }
+        } else {
+            // A stale peer claim goes through the same verified clear a claimer uses, so a live
+            // claim published over it since the read is never deleted.
+            take_stale(&claim, held.session.as_deref(), env);
         }
     }
     Ok(removed)

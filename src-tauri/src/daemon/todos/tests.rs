@@ -388,6 +388,21 @@ fn a_refused_completion_keeps_the_callers_claim_when_a_peer_holds_an_older_spell
 }
 
 #[test]
+fn a_chats_own_claim_under_an_older_name_is_not_a_conflict_with_itself() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    std::fs::write(s.claims_dir().join("pc-0007-thing.claim"), owner("me").file_text("started")).unwrap();
+    let r = claim(&s, &["pc-0007".into()], &owner("me"), "pc", &env_with(&alive));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Claimed], "{r:?}");
+    assert!(s.claims_dir().join("pc-0007.claim").exists() && !s.claims_dir().join("pc-0007-thing.claim").exists());
+    // A peer's live claim under the older name still blocks.
+    std::fs::write(s.claims_dir().join("pc-0007-thing.claim"), owner("peer").file_text("started")).unwrap();
+    let r = claim(&s, &["pc-0007".into()], &owner("other"), "pc", &env_with(&alive));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Conflict]);
+}
+
+#[test]
 fn an_ambiguous_id_is_an_error_even_when_a_done_file_matches() {
     let (_d, s) = store();
     write_todo(&s, "pc-0007-a.md", "# A\n");
