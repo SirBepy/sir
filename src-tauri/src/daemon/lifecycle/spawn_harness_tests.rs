@@ -338,6 +338,19 @@ async fn a_google_chat_is_never_a_gate() {
     crate::sessions::chat_config::set_subchat("gate-g", None);
 }
 
+/// A ChatGPT (Codex) account is a harness account but has no driver: it must be refused, not
+/// started on Google's agy with the Codex config folder.
+#[tokio::test]
+async fn a_codex_account_is_refused_before_any_child_starts() {
+    let rig = Rig::new();
+    let mut codex = google_account(rig.config.path());
+    codex.harness.as_mut().unwrap().provider = crate::accounts::model::HarnessProvider::Codex;
+    crate::accounts::store::save(&crate::settings::paths::accounts_file().unwrap(), &[codex]).unwrap();
+    let text = refused(&rig, rig.params("codex-g"), None).await;
+    assert!(text.contains("ChatGPT"), "{text}");
+    assert_eq!(rig.state.sessions.len(), 0);
+}
+
 #[tokio::test]
 async fn a_google_chat_cannot_be_forked() {
     let rig = Rig::new();

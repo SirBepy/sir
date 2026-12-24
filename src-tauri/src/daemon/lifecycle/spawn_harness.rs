@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::process::Command;
 
-use crate::accounts::model::HarnessDriver;
+use crate::accounts::model::{HarnessDriver, HarnessProvider};
 use crate::accounts::Account;
 use crate::daemon::claude_config::{endpoint_trim, harness_prompts, write_mcp_config};
 use crate::daemon::pump::run_stdout_pump;
@@ -27,6 +27,7 @@ use crate::sessions::registry::RegisterInput;
 use super::{LifecycleError, StartSessionParams};
 
 const NO_GATE: &str = "A push gate runs on Claude, never on a Google account. Start the gate on a Claude account.";
+const NO_CODEX: &str = "A ChatGPT (Codex) account cannot run a chat yet. Start the chat on a Claude or Google account.";
 const NO_FORK: &str = "A Google chat cannot be forked yet. Start a new chat instead.";
 
 /// The argv after the executable: `--acp-shim` FIRST (`harness::entry::is_acp_shim`
@@ -81,6 +82,11 @@ pub(super) async fn spawn_harness(
     // The shim refuses a fork too, but a refusal here never starts a child.
     if params.fork {
         return Err(LifecycleError::ProviderRefused(NO_FORK.to_string()));
+    }
+    // This path starts Google's agy (shim or core). A ChatGPT (Codex) account is a harness account
+    // too but has no driver here yet; without this it would start agy under the Codex config folder.
+    if account.harness.as_ref().is_some_and(|c| c.provider == HarnessProvider::Codex) {
+        return Err(LifecycleError::ProviderRefused(NO_CODEX.to_string()));
     }
     let session_id = match &params.resume_id {
         Some(id) => id.clone(),
