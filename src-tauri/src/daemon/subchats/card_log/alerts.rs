@@ -35,11 +35,25 @@ pub enum Alert {
     Vault,
     /// A chat could not reach the API after every retry.
     RetriesRanOut,
+    /// Recordings wait because the speech-to-text engine cannot start (pc-2003 step 7).
+    VoiceEngine,
+    /// Recordings failed transcription for good and wait for Joe's retry (pc-2003 step 7).
+    VoiceTranscribe,
 }
 
 impl Alert {
-    pub const ALL: [Alert; 8] =
-        [Alert::Stalled, Alert::Stuck, Alert::Died, Alert::Childless, Alert::HeldMerge, Alert::RefusedMerge, Alert::Vault, Alert::RetriesRanOut];
+    pub const ALL: [Alert; 10] = [
+        Alert::Stalled,
+        Alert::Stuck,
+        Alert::Died,
+        Alert::Childless,
+        Alert::HeldMerge,
+        Alert::RefusedMerge,
+        Alert::Vault,
+        Alert::RetriesRanOut,
+        Alert::VoiceEngine,
+        Alert::VoiceTranscribe,
+    ];
 
     pub fn slug(self) -> &'static str {
         match self {
@@ -51,6 +65,8 @@ impl Alert {
             Alert::RefusedMerge => "refused_merge",
             Alert::Vault => "vault",
             Alert::RetriesRanOut => "retries_ran_out",
+            Alert::VoiceEngine => "voice_engine",
+            Alert::VoiceTranscribe => "voice_transcribe",
         }
     }
 
@@ -62,7 +78,7 @@ impl Alert {
     /// that needs Joe is a problem, the app's own plumbing an app problem. Both are locked to Feed.
     pub fn feed_kind(self) -> &'static str {
         match self {
-            Alert::Vault => "app_problem",
+            Alert::Vault | Alert::VoiceEngine | Alert::VoiceTranscribe => "app_problem",
             _ => "problem",
         }
     }
@@ -99,6 +115,7 @@ pub fn alerts_for_card_kind(kind: &str) -> &'static [Alert] {
         "subchat_merge_blocked" => &[Alert::HeldMerge],
         "net_retry_exhausted" => &[Alert::RetriesRanOut],
         "brain_vault_sync" => &[Alert::Vault],
+        "voice_transcribe_failed" => &[Alert::VoiceTranscribe],
         _ => &[],
     }
 }

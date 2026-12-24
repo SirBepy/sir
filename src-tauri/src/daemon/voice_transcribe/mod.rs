@@ -13,6 +13,7 @@
 //! and the job waits while a dictation is live (`stt::dictation_active`).
 
 mod job;
+pub mod problems;
 mod sidecar;
 #[cfg(test)]
 mod tests;
@@ -31,14 +32,16 @@ const BUSY_POLL: Duration = Duration::from_secs(5);
 
 /// Starts the worker, hooks it to the upload store and queues what an earlier run
 /// left unfinished. Called once from daemon boot, inside the runtime.
-pub fn install(app_data: PathBuf) {
+pub fn install(state: Arc<crate::daemon::state::DaemonState>, app_data: PathBuf) {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let ctx = Arc::new(JobCtx {
         transcriber: Arc::new(sidecar::SidecarBatch::new(app_data.clone())),
         vault: Arc::new(vault::vault_dir),
-        busy: Arc::new(crate::daemon::stt::dictation_active),
+        // Gaming mode frees the PC for a game, so a transcription waits it out like a live dictation.
+        busy: Arc::new(|| crate::daemon::stt::dictation_active() || crate::daemon::gaming_mode::load_file().on),
         busy_poll: BUSY_POLL,
     });
+    problems::install(state, tx.clone(), &UploadStore::new(app_data.join("voice-notes").join("audio")));
     spawn_worker(ctx, rx, tx.clone(), RETRY_DELAY);
     let hook_tx = tx.clone();
     // The hook runs inside an upload call, so it only queues.

@@ -222,6 +222,7 @@ pub fn spawn_worker(
                 },
                 _ = probe.tick(), if !parked.is_empty() => {
                     if ctx.transcriber.unavailable().is_none() {
+                        super::problems::engine_back();
                         log::info!("voice transcribe: the engine is reachable again; {} recording(s) go on", parked.len());
                         for r in parked.drain(..) {
                             let _ = tx.send(r);
@@ -266,8 +267,10 @@ pub fn spawn_worker(
                     if parked.is_empty() {
                         probe.reset();
                     }
+                    super::problems::engine_missing(&ctx.transcriber.unavailable().or_else(|| receipt_of(&r.audio).and_then(|v| v["error"].as_str().map(str::to_string))).unwrap_or_default());
                     parked.push(r);
                 }
+                Step::Failed => super::problems::recording_failed(&r),
                 Step::Exported(p) => {
                     log::info!("voice transcribe: {} -> {}", r.recording_id, p.display());
                     crate::daemon::voice_inbox::on_exported(&r, &p);

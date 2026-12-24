@@ -63,6 +63,11 @@ pub fn on_exported(r: &Received, note: &Path) {
     queue::enqueue(r, note);
 }
 
+/// The open No project main chat a voice row or card is shown in, if one is open.
+pub fn main_chat(state: &Arc<DaemonState>) -> Option<String> {
+    driver::find_main(state)
+}
+
 /// Starts the queue's driver and queues what an earlier run left behind. Called once from daemon
 /// boot, inside the runtime.
 pub fn install(state: Arc<DaemonState>, app_data: PathBuf) {

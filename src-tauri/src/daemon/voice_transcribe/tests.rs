@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+#[path = "problems_tests.rs"] mod problems;
 use super::job::*;
 use super::sidecar::{batch_args, parse_result};
 use super::vault::*;

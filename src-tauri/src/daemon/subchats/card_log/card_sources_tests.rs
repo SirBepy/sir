@@ -45,6 +45,8 @@ const CALLERS: &[(&str, usize, Source)] = &[
     // The voice-notes confirm card: Joe files the todos or not. Not persisted; the driver raises it
     // again from the stored report, so a restart or a closed chat never loses it.
     ("daemon/voice_inbox/card.rs", 1, Source::Question),
+    // Recordings that failed to transcribe: a Feed-only Retry card beside its Feed row (a missing engine is a row alone).
+    ("daemon/voice_transcribe/problems.rs", 1, Source::Alert),
 ];
 
 const CALLS: [&str; 4] = ["raise_card(", "raise_card_with(", "raise_quiet_card(", "raise_tiny_card("];
