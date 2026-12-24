@@ -378,6 +378,11 @@ pub(crate) fn resolve_transcript(
 ) -> Option<PathBuf> {
     use crate::tokens::walker;
 
+    // 0. A native driver's chat has a journal, not a CLI transcript.
+    if let Some(journal) = crate::chat_core::journal::existing_journal(session_id) {
+        return Some(journal);
+    }
+
     // 1. Registry: an Instance for this session knows its cwd.
     if let Some(inst) = registry.get(session_id) {
         // Prefer an explicit transcript_path if the registry has one.

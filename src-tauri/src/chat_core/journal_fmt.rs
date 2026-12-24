@@ -40,10 +40,26 @@ pub fn journal_path(data_dir: &Path, session_id: &str) -> Option<PathBuf> {
     ok.then(|| data_dir.join("journal").join(format!("{session_id}.jsonl")))
 }
 
+/// Whether `path` is where a native chat's journal lives (`<...>/journal/<session>.jsonl`), so a
+/// reader handed only a path (the facts scan, the history pages) picks the journal's decoder. A
+/// Claude project folder is the encoded working directory (`C--Users-...`, `-Users-...`), never
+/// the bare name `journal`.
+pub fn is_journal_path(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "jsonl") && path.parent().and_then(Path::file_name).is_some_and(|n| n == "journal")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::types::chat::ContentBlock;
+
+    #[test]
+    fn a_journal_path_is_told_by_its_folder() {
+        assert!(is_journal_path(Path::new("data/journal/abc.jsonl")));
+        assert!(!is_journal_path(Path::new("projects/C--proj/abc.jsonl")));
+        assert!(!is_journal_path(Path::new("data/journal/abc.json")));
+        assert!(!is_journal_path(Path::new("abc.jsonl")));
+    }
 
     fn sample() -> JournalLine {
         JournalLine {

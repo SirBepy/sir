@@ -461,7 +461,7 @@ struct Shim {
 pub(crate) use crate::chat_core::policy::follow_up_prompt;
 
 /// The id of a tool call that has just ended, from the update that says so.
-fn finished_call(u: &SessionUpdate) -> Option<String> {
+pub(crate) fn finished_call(u: &SessionUpdate) -> Option<String> {
     match &u.update {
         Update::ToolCallUpdate(call) if matches!(call.status, Some(ToolStatus::Completed | ToolStatus::Failed)) => {
             Some(call.tool_call_id.clone())
@@ -471,7 +471,7 @@ fn finished_call(u: &SessionUpdate) -> Option<String> {
 }
 
 /// What a call that completed reported, for the after-tool hooks. `None` for a failed or still running call.
-fn completed_output(u: &SessionUpdate) -> Option<String> {
+pub(crate) fn completed_output(u: &SessionUpdate) -> Option<String> {
     match &u.update {
         Update::ToolCallUpdate(call) if call.status == Some(ToolStatus::Completed) => Some(tools::reported_text(call).unwrap_or_default()),
         _ => None,

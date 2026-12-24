@@ -304,3 +304,118 @@ fn a_record_survives_a_transcript_that_stops_mid_line() {
     record_run(&t, 1, &["a.rs".to_string()], "NO FINDINGS", true).unwrap();
     assert_eq!(runs_so_far(&t), 1);
 }
+
+// ---- a core chat's journal -------------------------------------------------------------
+
+fn journal_with_an_edit() -> (tempfile::TempDir, PathBuf) {
+    use crate::chat_core::event::{CcpEvent, ToolCall, ToolCallUpdate, ToolConductorMeta, ToolKind, ToolMeta, ToolStatus};
+    use crate::types::chat::ContentBlock;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal").join("sub-1.jsonl");
+    let writer = crate::chat_core::journal::shared_writer(&path).unwrap();
+    let mut w = writer.lock().unwrap();
+    w.append(CcpEvent::ToolCall(ToolCall {
+        tool_call_id: "e1".into(),
+        title: "Edit".into(),
+        kind: ToolKind::Edit,
+        status: ToolStatus::InProgress,
+        raw_input: json!({"file_path": "C:/r/src-tauri/src/daemon/x.rs", "old_string": "a", "new_string": "b"}),
+        meta: ToolMeta { conductor: ToolConductorMeta { tool_name: "Edit".into(), parent_tool_use_id: None } },
+        timestamp: 1,
+    }))
+    .unwrap();
+    w.append(CcpEvent::ToolCallUpdate(ToolCallUpdate {
+        tool_call_id: "e1".into(),
+        status: ToolStatus::Completed,
+        content: vec![ContentBlock::Text { text: "ok".into() }],
+        timestamp: 2,
+    }))
+    .unwrap();
+    w.flush().unwrap();
+    drop(w);
+    (dir, path)
+}
+
+#[test]
+fn a_review_of_a_core_sub_is_a_review_run_in_its_journal_that_the_facts_scan_reads() {
+    use crate::daemon::subchats::facts::reviewer_fact_from_transcript;
+    let (_dir, path) = journal_with_an_edit();
+    assert_eq!(runs_so_far(&path), 0);
+    // Findings are written as a failed run: the gate counts only a review that came back clean.
+    record_run(&path, 1, &["x.rs".to_string()], "1. x.rs: a bug", false).unwrap();
+    assert_eq!(runs_so_far(&path), 1);
+    assert_ne!(reviewer_fact_from_transcript(&path, None).state, "ran");
+    record_run(&path, 2, &["x.rs".to_string()], "NO FINDINGS", true).unwrap();
+    assert_eq!(runs_so_far(&path), 2);
+    let fact = reviewer_fact_from_transcript(&path, None);
+    assert_eq!((fact.state.as_str(), fact.text.as_deref()), ("ran", Some("NO FINDINGS")), "{fact:?}");
+    // The id the daemon gives a run is the one the sub may name as its reviewer.
+    assert_eq!(reviewer_fact_from_transcript(&path, Some("daemon-review-2")).state, "ran");
+    // Nothing of the Claude format is written into a journal.
+    let raw = std::fs::read_to_string(&path).unwrap();
+    assert!(!raw.contains("\"tool_use\""), "{raw}");
+}
+
+#[test]
+fn a_review_run_lands_after_the_turn_events_the_chat_has_buffered_and_keeps_the_sequence() {
+    use crate::chat_core::event::CcpEvent;
+    let (_dir, path) = journal_with_an_edit();
+    // The running chat holds the same writer: an event it has not flushed yet comes first.
+    let chat = crate::chat_core::journal::shared_writer(&path).unwrap();
+    chat.lock().unwrap().append(crate::chat_core::drivers::acp::Recorder::user("later", false, None, 3)).unwrap();
+    record_run(&path, 1, &["x.rs".to_string()], "NO FINDINGS", true).unwrap();
+    let seqs: Vec<(u64, bool)> = std::fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .map(|v| (v["seq"].as_u64().unwrap(), serde_json::from_value::<CcpEvent>(v["event"].clone()).unwrap()))
+        .map(|(seq, e)| (seq, matches!(e, CcpEvent::ReviewRun(_))))
+        .collect();
+    assert_eq!(seqs.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![0, 1, 2, 3], "{seqs:?}");
+    assert_eq!(seqs.last(), Some(&(3, true)), "{seqs:?}");
+}
+
+/// A request for a Google account on the in-process driver, against the scenario fake agent.
+async fn core_request(tag: &str) -> (Rig, ReviewRequest) {
+    let rig = Rig::new(tag, "g-1", &[]);
+    let mut route = route_reviewer(&rig.st, &rig.root, Some("g-1"), &accounts()).unwrap();
+    // The fake agent offers these two models and efforts.
+    route.model = "m-b".into();
+    route.effort = "low".into();
+    let req = ReviewRequest { route, cwd: rig.root.clone(), system: SYSTEM.to_string(), prompt: build_prompt(&["a.rs".to_string()], "diff") };
+    (rig, req)
+}
+
+fn core_steps(prompt_step: Value) -> Vec<Value> {
+    use crate::chat_core::drivers::acp::open_tests::{config_options, init_steps, set_steps};
+    let mut s = init_steps();
+    s.push(json!({"expect": "session/new", "reply": {"sessionId": "agy-1", "configOptions": config_options()}}));
+    s.extend(set_steps());
+    s.push(prompt_step);
+    s
+}
+
+#[tokio::test]
+async fn the_core_reviewer_runs_one_prompt_in_process_and_returns_the_closing_text() {
+    use super::super::harness_review_live::run_core_in;
+    let (_rig, req) = core_request("gr-core-ok").await;
+    let fake = crate::chat_core::drivers::acp::open_tests::Rig::new();
+    let step = json!({"expect": "session/prompt", "ops": [
+            {"op": "update", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "NO "}}},
+            {"op": "update", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "FINDINGS"}}}],
+        "reply": {"stopReason": "end_turn"}});
+    let env = fake.env(core_steps(step));
+    let report = run_core_in(&env, &req, "rev-1", fake.cfg.path(), fake.cwd.path()).await.unwrap();
+    assert!(is_clean(&report), "{report}");
+}
+
+#[tokio::test]
+async fn a_core_reviewer_that_fails_is_not_a_review() {
+    use super::super::harness_review_live::run_core_in;
+    let (_rig, req) = core_request("gr-core-err").await;
+    let fake = crate::chat_core::drivers::acp::open_tests::Rig::new();
+    let step = json!({"expect": "session/prompt", "error": {"code": -32603, "message": "Service unavailable, try again"}});
+    let env = fake.env(core_steps(step));
+    let e = run_core_in(&env, &req, "rev-2", fake.cfg.path(), fake.cwd.path()).await.unwrap_err();
+    assert!(e.contains("the Google reviewer failed"), "{e}");
+}

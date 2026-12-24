@@ -26,17 +26,17 @@ use crate::harness::shim::out_stream::{commands_line, Out};
 use crate::harness::shim::{quota_event, run, system_append, ShimEnv};
 use crate::types::chat::ChatEvent;
 
-const EXECUTE: &str = include_str!("../../../../tests/fixtures/acp/execute-run_command.jsonl");
+pub(super) const EXECUTE: &str = include_str!("../../../../tests/fixtures/acp/execute-run_command.jsonl");
 const EXECUTE_DENIED: &str = include_str!("../../../../tests/fixtures/acp/execute-run_command-denied.jsonl");
 const WRITE: &str = include_str!("../../../../tests/fixtures/acp/edit-write_file.jsonl");
 const EDIT: &str = include_str!("../../../../tests/fixtures/acp/edit-edit_file.jsonl");
-const READ: &str = include_str!("../../../../tests/fixtures/acp/read-read_file-in-workspace.jsonl");
+pub(super) const READ: &str = include_str!("../../../../tests/fixtures/acp/read-read_file-in-workspace.jsonl");
 const SEARCH: &str = include_str!("../../../../tests/fixtures/acp/search-search_web.jsonl");
 const MCP: &str = include_str!("../../../../tests/fixtures/acp/mcp-mcp_probe_probe_echo.jsonl");
 const ASK: &str = include_str!("../../../../tests/fixtures/acp/other-ask_question.jsonl");
 
 /// The agent's `session/update` lines of a fixture, as fake-agent ops.
-fn ops(fixture: &str) -> Vec<Value> {
+pub(super) fn ops(fixture: &str) -> Vec<Value> {
     fixture
         .lines()
         .map(|l| serde_json::from_str::<Value>(l).unwrap())
@@ -45,21 +45,21 @@ fn ops(fixture: &str) -> Vec<Value> {
         .collect()
 }
 
-fn update(v: Value) -> Value {
+pub(super) fn update(v: Value) -> Value {
     json!({"op": "update", "update": v})
 }
 
-fn chunk(text: &str) -> Value {
+pub(super) fn chunk(text: &str) -> Value {
     update(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}))
 }
 
-fn end_turn() -> Value {
+pub(super) fn end_turn() -> Value {
     json!({"stopReason": "end_turn", "usage": {"inputTokens": 11, "outputTokens": 3, "cachedReadTokens": 5, "cachedWriteTokens": 2}})
 }
 
 /// A session open (no `_meta` expectation: the shim's append text differs from the core's here,
 /// and that is not what this pins) followed by `tail`.
-fn session(tail: Vec<Value>) -> Vec<Value> {
+pub(super) fn session(tail: Vec<Value>) -> Vec<Value> {
     let mut s = init_steps();
     s.push(json!({"expect": "session/new", "expect_params": {"mcpServers": []},
         "reply": {"sessionId": "agy-1", "configOptions": config_options()}}));

@@ -121,9 +121,13 @@ impl ChatLog {
         Ok(Self::at(path))
     }
 
-    /// A log at a path the caller already resolved.
+    /// A log at a path the caller already resolved: a journal when the path is one
+    /// (`journal_fmt::is_journal_path`), else a Claude transcript. A native chat's row carries its
+    /// journal path as its transcript path, so every reader that is handed a path reads it right.
     pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into(), format: Format::Claude }
+        let path = path.into();
+        let format = if journal_fmt::is_journal_path(&path) { Format::Journal } else { Format::Claude };
+        Self { path, format }
     }
 
     /// A native driver's journal at a path the caller already resolved. Its lines are

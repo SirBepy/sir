@@ -20,9 +20,11 @@
 
 use super::event::CcpEvent;
 use super::journal_fmt::{self, JournalLine};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 
 /// Where a chat's history lives, which decides whether it gets a journal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +45,32 @@ pub fn writer_for(data_dir: &Path, session_id: &str, source: ChatSource) -> io::
         Some(path) => JournalWriter::open(path).map(Some),
         None => Ok(None),
     }
+}
+
+/// The journal of `session_id` in the app's data folder, when the chat has one on disk.
+pub fn existing_journal(session_id: &str) -> Option<PathBuf> {
+    let dir = crate::settings::paths::data_dir().ok()?;
+    journal_fmt::journal_path(&dir, session_id).filter(|p| p.is_file())
+}
+
+/// The writers open in this process, one per file. A second writer on the same file would count
+/// its own `seq` and would land its lines ahead of the first one's unflushed turn, so everything
+/// that appends to a journal in this process goes through [`shared_writer`].
+static OPEN: Mutex<BTreeMap<PathBuf, Weak<Mutex<JournalWriter>>>> = Mutex::new(BTreeMap::new());
+
+/// The one writer of the journal at `path`: the live one when a chat holds it, else a new one.
+/// A chat keeps its `Arc` for its life; a caller that only appends (the daemon-run review's
+/// `review_run`) takes it for one write, and its line lands after what the chat has already
+/// recorded, in the order the facts scan reads.
+pub fn shared_writer(path: &Path) -> io::Result<Arc<Mutex<JournalWriter>>> {
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    open.retain(|_, w| w.strong_count() > 0);
+    if let Some(w) = open.get(path).and_then(Weak::upgrade) {
+        return Ok(w);
+    }
+    let w = Arc::new(Mutex::new(JournalWriter::open(path.to_path_buf())?));
+    open.insert(path.to_path_buf(), Arc::downgrade(&w));
+    Ok(w)
 }
 
 /// Bytes held before a turn end writes them out on its own.

@@ -66,6 +66,46 @@ impl AcpDecoder {
         self.mode_drift.take()
     }
 
+    /// Ends the text said so far without ending the turn, for a turn that asks agy a second time
+    /// (the Stop follow-up): the first round's text is closed, so the `TurnEnd` carries only the
+    /// last round's, as the shim's `emit_segment` did.
+    pub fn close_text(&mut self) {
+        self.segment.clear();
+        self.block_open = false;
+    }
+
+    /// A result for every tool call that never ended, at the end of one prompt round: a card
+    /// must not spin, and the next round starts with a fresh map of calls.
+    pub fn close_open_tools(&mut self) -> Vec<CcpEvent> {
+        let ts = now_ms();
+        self.tools.close_open().into_iter().map(|r| tool_result(r, ts)).collect()
+    }
+
+    /// A turn the driver itself ended with `text` as its result (agy switched itself out of the
+    /// pinned mode): the error end `finish_turn` builds for an agent error, with the driver's words.
+    pub fn finish_turn_with_error_text(&mut self, text: String, duration_ms: u64) -> Vec<CcpEvent> {
+        let ts = now_ms();
+        let mut out: Vec<CcpEvent> = self.tools.close_open().into_iter().map(|r| tool_result(r, ts)).collect();
+        self.segment.clear();
+        self.block_open = false;
+        out.push(CcpEvent::TurnEnd(TurnEnd {
+            stop_reason: StopReason::EndTurn,
+            usage: TokenUsage::default(),
+            is_error: true,
+            ok_stated: false,
+            error_kind: Some(error_kind(&text)),
+            interrupted: false,
+            awaiting: None,
+            autopilot_changed: None,
+            has_thinking: false,
+            cost_usd: 0.0,
+            duration_ms,
+            result_text: text,
+            timestamp: ts,
+        }));
+        out
+    }
+
     /// One `session/update` of the running turn.
     pub fn update(&mut self, u: SessionUpdate) -> Vec<CcpEvent> {
         self.update_at(u, now_ms())

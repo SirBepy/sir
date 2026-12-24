@@ -19,13 +19,13 @@ use crate::harness::fake_agent;
 use crate::harness::shim::session_map::{self, SessionRecord};
 use crate::harness::shim::{AUTH_REQUIRED_TEXT, CUT_OFF_NOTE, FRESH_START_NOTE};
 
-pub(super) const ME: &str = "chat_core::drivers::acp::open_tests";
+pub(crate) const ME: &str = "chat_core::drivers::acp::open_tests";
 const DUMP_SCENARIO: &str = "dump-env";
 
 /// Not a test of its own: the lib test binary spawned as the agent runs the fake here and exits,
 /// or, for the env test, prints the names of the variables it was given.
 #[test]
-pub(super) fn fake_agent_child() {
+pub(crate) fn fake_agent_child() {
     // `--exact` is on the child's argv only. Another test sets the scenario variable in the
     // parent process (`spawn_harness_tests`), and a bare env check here would then exit the
     // whole test run from a thread.
@@ -46,22 +46,22 @@ pub(super) fn fake_agent_child() {
 
 static SCENARIOS: AtomicU32 = AtomicU32::new(0);
 
-pub(super) struct Rig {
-    pub(super) cfg: TempDir,
-    pub(super) cwd: TempDir,
-    pub(super) scenarios: TempDir,
+pub(crate) struct Rig {
+    pub(crate) cfg: TempDir,
+    pub(crate) cwd: TempDir,
+    pub(crate) scenarios: TempDir,
 }
 
 impl Rig {
-    pub(super) fn new() -> Rig {
+    pub(crate) fn new() -> Rig {
         Rig { cfg: tempfile::tempdir().unwrap(), cwd: tempfile::tempdir().unwrap(), scenarios: tempfile::tempdir().unwrap() }
     }
 
-    pub(super) fn cwd_str(&self) -> String {
+    pub(crate) fn cwd_str(&self) -> String {
         self.cwd.path().to_string_lossy().to_string()
     }
 
-    pub(super) fn env(&self, steps: Vec<Value>) -> AcpEnv {
+    pub(crate) fn env(&self, steps: Vec<Value>) -> AcpEnv {
         let n = SCENARIOS.fetch_add(1, Ordering::Relaxed);
         let scenario = self.scenarios.path().join(format!("scenario-{n}.json"));
         std::fs::write(&scenario, json!({"steps": steps}).to_string()).unwrap();
@@ -77,7 +77,7 @@ impl Rig {
         }
     }
 
-    pub(super) fn params<'a>(&self, resume: bool, append: &'a str) -> OpenParams<'a> {
+    pub(crate) fn params<'a>(&self, resume: bool, append: &'a str) -> OpenParams<'a> {
         OpenParams { session_id: "sess-1", resume, model: Some("m-b"), effort: Some("low"), append, mcp: &[] }
     }
 
@@ -91,7 +91,7 @@ fn mode_option(current: &str) -> Value {
            "options": [{"value": "default", "name": "Default"}, {"value": "accept-edits", "name": "Accept edits"}]})
 }
 
-pub(super) fn config_options() -> Value {
+pub(crate) fn config_options() -> Value {
     json!([
         {"id": "model", "name": "Model", "category": "model", "currentValue": "m-a",
          "options": [{"value": "m-a", "name": "A"}, {"value": "m-b", "name": "B"}]},
@@ -101,7 +101,7 @@ pub(super) fn config_options() -> Value {
     ])
 }
 
-pub(super) fn init_steps() -> Vec<Value> {
+pub(crate) fn init_steps() -> Vec<Value> {
     vec![json!({"expect": "initialize", "reply": {"protocolVersion": 1}})]
 }
 
@@ -114,7 +114,7 @@ fn mode_steps(read_back: &str) -> Vec<Value> {
     ]
 }
 
-pub(super) fn set_steps() -> Vec<Value> {
+pub(crate) fn set_steps() -> Vec<Value> {
     let mut s = mode_steps("default");
     s.extend([
         json!({"expect": "session/set_config_option", "expect_params": {"configId": "model", "value": "m-b"}, "reply": {"configOptions": []}}),

@@ -15,6 +15,10 @@
 
 use super::spawn::{route_reviewer, ReviewerRoute};
 use crate::accounts::Account;
+use crate::chat_core::event::CcpEvent;
+use crate::chat_core::ext::ReviewRun;
+use crate::chat_core::journal_fmt::is_journal_path;
+use crate::chat_core::log::{ChatLog, Partial};
 use crate::daemon::state::DaemonState;
 use crate::util::BoxFut;
 use serde_json::json;
@@ -143,6 +147,9 @@ impl Drop for RunningGuard {
 
 /// How many daemon-run reviews the transcript already holds.
 pub fn runs_so_far(transcript: &Path) -> usize {
+    if is_journal_path(transcript) {
+        return journal_runs(transcript);
+    }
     let needle = format!("\"id\":\"{ID_PREFIX}");
     std::fs::read_to_string(transcript)
         .map(|raw| raw.lines().filter(|l| l.contains("\"tool_use\"") && l.contains(&needle)).count())
@@ -156,6 +163,9 @@ pub fn runs_so_far(transcript: &Path) -> usize {
 pub fn record_run(transcript: &Path, n: usize, files: &[String], report: &str, clean: bool) -> std::io::Result<()> {
     use std::io::Write;
     let id = format!("{ID_PREFIX}{n}");
+    if is_journal_path(transcript) {
+        return record_journal_run(transcript, id, report, clean);
+    }
     let call = json!({"type": "assistant", "message": {"role": "assistant", "content": [{
         "type": "tool_use", "id": id, "name": "Agent",
         "input": {"description": "Daemon-run review of the sub's diff", "prompt": format!("Review the committed change to: {}", files.join(", "))}
@@ -170,6 +180,33 @@ pub fn record_run(transcript: &Path, n: usize, files: &[String], report: &str, c
     let mut f = std::fs::OpenOptions::new().append(true).open(transcript)?;
     f.write_all(record.as_bytes())?;
     f.flush()
+}
+
+/// The daemon-run reviews a core chat's journal holds: its `_conductor/review_run` events that
+/// carry one of our ids and are not the opening `started` of a run.
+fn journal_runs(journal: &Path) -> usize {
+    let Ok(lines) = ChatLog::at(journal).lines_from(0, Partial::Take) else { return 0 };
+    lines
+        .filter_map(Result::ok)
+        .flat_map(|l| l.events)
+        .filter(|e| matches!(e, CcpEvent::ReviewRun(r) if r.state != "started" && r.reviewer.as_deref().is_some_and(|id| id.starts_with(ID_PREFIX))))
+        .count()
+}
+
+/// The journal's form of [`record_run`]: one `_conductor/review_run` event, which the facts scan
+/// reads as a reviewer call. Written through the chat's own shared writer, so it lands after the
+/// events the running turn has buffered and the sequence numbers stay one run.
+fn record_journal_run(journal: &Path, id: String, report: &str, clean: bool) -> std::io::Result<()> {
+    let writer = crate::chat_core::journal::shared_writer(journal)?;
+    let mut w = writer.lock().unwrap_or_else(|e| e.into_inner());
+    let state = if clean { "finished" } else { "failed" };
+    w.append(CcpEvent::ReviewRun(ReviewRun {
+        reviewer: Some(id),
+        state: state.to_string(),
+        summary: Some(report.to_string()),
+        timestamp: chrono::Utc::now().timestamp_millis(),
+    }))?;
+    w.flush()
 }
 
 /// Runs and records one review of the sub's committed change to `files` when the sub runs on a

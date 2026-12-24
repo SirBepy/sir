@@ -21,6 +21,11 @@ pub use crate::chat::history_page::{read_page, read_single_event};
 /// the encoded dir may not match exactly (case differences on Windows,
 /// junctions, etc.).
 pub fn locate_transcript(session_id: &str, cwd: Option<&str>) -> Result<std::path::PathBuf, String> {
+    // A native driver's chat (a core Google chat) has a journal and no CLI transcript; a Claude
+    // chat never has one, so its presence is the test (`ChatLog::open` does the same).
+    if let Some(journal) = crate::chat_core::journal::existing_journal(session_id) {
+        return Ok(journal);
+    }
     let projects = crate::tokens::claude_projects_dir().ok_or("no home dir")?;
     locate_transcript_in(&projects, session_id, cwd)
 }
