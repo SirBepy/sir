@@ -157,6 +157,23 @@ fn key_word_anywhere(text: &str) -> Option<String> {
     None
 }
 
+/// True when the text holds a TOML unicode escape: a backslash, `u` and four hex digits, or a
+/// backslash, `U` and eight. A basic-string key can spell a routing word that way, which the word
+/// scan never sees, and it is the only way to write a letter by escape. A Windows path such as
+/// `C:\Users\me` is not one (`s` is no hex digit), so Codex's own trust entries pass; an escaped
+/// backslash followed by `u` and hex digits is a false refusal, the safe side.
+fn has_unicode_escape(text: &str) -> bool {
+    let b = text.as_bytes();
+    (0..b.len()).any(|i| {
+        let n = match (b[i], b.get(i + 1)) {
+            (b'\\', Some(b'u')) => 4,
+            (b'\\', Some(b'U')) => 8,
+            _ => return false,
+        };
+        b.get(i + 2..i + 2 + n).is_some_and(|d| d.iter().all(u8::is_ascii_hexdigit))
+    })
+}
+
 /// What one config file's text says that routes to a metered provider or a non-ChatGPT login, or
 /// `None`. Names the key, never its value. A line scan plus a whole-text word scan, not a TOML
 /// parse. The spawn also pins `model_provider` on the command line (`launch::app_server_args`),
@@ -165,10 +182,7 @@ pub fn routing_key_in_toml(text: &str) -> Option<String> {
     if let Some(word) = key_word_anywhere(text) {
         return Some(word);
     }
-    // A basic-string key can spell a routing word with a unicode escape (backslash, `u`, four
-    // hex digits), which the word scan never sees. The only way to write a letter by escape is `\u` or `\U`, so any such escape
-    // refuses (a false refusal for a value that uses one is the safe side).
-    if text.contains("\\u") || text.contains("\\U") {
+    if has_unicode_escape(text) {
         return Some("a unicode escape".to_string());
     }
     text.lines().find_map(|line| {
@@ -380,6 +394,10 @@ mod tests {
             "forced_login_method = \"chatgpt\"\ncli_auth_credentials_store = \"file\"\n",
             "[projects.\"C:/w\"]\ntrust_level = \"trusted\"\n",
             "[mcp_servers.cc_conductor]\ncommand = \"x\"\n",
+            // Codex's own Windows trust entries hold `\Users`, which is no unicode escape.
+            "[projects.'C:\\Users\\me\\proj']\ntrust_level = \"trusted\"\n",
+            "[projects.\"C:\\\\Users\\\\me\"]\ntrust_level = \"trusted\"\n",
+            "x = 'C:\\ubuntu\\udev'\n",
         ] {
             assert_eq!(routing_key_in_toml(text), None, "{text}");
         }
