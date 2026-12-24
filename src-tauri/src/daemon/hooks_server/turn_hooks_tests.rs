@@ -444,6 +444,8 @@ on_both_impls!(an_unhosted_chat_is_never_blocked_on_both, an_unhosted_chat_is_ne
 
 /// The daemon's Stop block is the turn's one follow-up, worded as the CLI's `Stop hook feedback`;
 /// the Stop after it is told it is the second (`stop_hook_active`) and is never blocked.
+/// Windows only: a hosted session comes from `lifecycle::probe::live_session`, which spawns a
+/// `cmd` child and exists on Windows alone (the daemon's own Stop tests share the limit).
 #[cfg(windows)]
 async fn a_daemon_stop_block_is_one_follow_up<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
     let (_child, _session) = crate::daemon::lifecycle::probe::live_session(&rig.ctx.state, "stop-chat", ("opus", "high"), ("opus", "high"));
