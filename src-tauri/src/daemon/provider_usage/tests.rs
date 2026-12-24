@@ -273,6 +273,31 @@ async fn a_failed_agy_run_is_stored_as_an_unknown_read_that_blocks_nothing() {
     assert_eq!(u.error.as_deref(), Some("Antigravity is not installed"));
 }
 
+#[tokio::test]
+async fn a_failed_agy_run_keeps_figures_read_a_moment_ago_but_not_old_ones() {
+    let state = Arc::new(DaemonState::new(new_session_map(), SettingsCache::new(Settings::default())));
+    let accounts = [google_account("g1")];
+    refresh_harness_with(&state, &accounts, || async { Ok::<String, String>(AGY_FIXTURE.to_string()) }).await;
+    let good = state.provider_usage.get("g1").unwrap();
+    assert_eq!(good.windows.len(), 4);
+
+    let fail = || async { Err::<String, String>("agy timed out".into()) };
+    let open_gap = || *state.provider_usage.agy_last_run.lock().unwrap() = None;
+    open_gap();
+    refresh_harness_with(&state, &accounts, fail).await;
+    assert_eq!(state.provider_usage.get("g1").unwrap(), good, "one failed run leaves the dials as they were");
+
+    // Past three polls the figures say nothing about now, so the failure shows.
+    let mut old = good.clone();
+    old.fetched_at = (chrono::Utc::now() - chrono::Duration::seconds(POLL_INTERVAL.as_secs() as i64 * 3 + 60)).to_rfc3339();
+    state.provider_usage.set(old);
+    open_gap();
+    refresh_harness_with(&state, &accounts, fail).await;
+    let u = state.provider_usage.get("g1").unwrap();
+    assert!(u.windows.is_empty());
+    assert_eq!(u.error.as_deref(), Some("agy timed out"));
+}
+
 #[test]
 fn a_window_stored_before_the_group_field_still_reads() {
     let old = r#"{"account_id":"a","fetched_at":"t","windows":[{"label":"Weekly","used_pct":12.5}],"source":"deepseek"}"#;

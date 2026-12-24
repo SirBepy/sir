@@ -127,15 +127,15 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
   // The card's own way to the preview panel, for a card whose questions name no page tile.
   // Looked up once; the header gains the button when the lookup lands (never a rebuild
   // while the card is minimized, which draws no header).
-  const namesAPage = questions.some((q) => questionSlug(q.preview_slug));
+  // A slug nobody pushed draws no tile (linked-page.ts), so naming one is no reason to skip the
+  // button: the lookup itself says whether a named slug resolves.
+  const namedSlugs = questions.map((q) => questionSlug(q.preview_slug)).filter((s): s is string => !!s);
   let chatPreview = false;
-  if (!namesAPage) {
-    void chatHasPreview(opts.sessionId).then((has) => {
-      if (!has || disposed) return;
-      chatPreview = true;
-      if (!minimized) render();
-    });
-  }
+  void chatHasPreview(opts.sessionId, namedSlugs).then((has) => {
+    if (!has || disposed) return;
+    chatPreview = true;
+    if (!minimized) render();
+  });
   // The reply's code blocks and tables carry the chat bubble's buttons. Loaded here, not at the
   // top: that module reaches the app's navigation, which needs a window just to be imported.
   // A question's `copy` block carries the same copy button.

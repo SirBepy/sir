@@ -64,6 +64,9 @@ function lineHtml(l: ClarifyLine): string {
     : `<div class="pcl-msg pcl-msg--claude">${renderMarkdown(l.text)}</div>`;
 }
 
+/** How long "Claude is replying" waits for an answer that may never come. */
+const REPLY_WAIT_MS = 2 * 60_000;
+
 export function createClarify(init: ClarifyInit): ClarifyColumn {
   let thread = init.thread.slice();
   let open = init.reworded && openFor.get(init.sessionId) === true;
@@ -105,9 +108,23 @@ export function createClarify(init: ClarifyInit): ClarifyColumn {
   /** Adopts what the daemon holds: the thread (a line sent from another window shows up too) and
    *  whether the asker can still answer. */
   function adopt(r: ClarifyReply): void {
-    if (Array.isArray(r.thread)) thread = r.thread;
+    if (Array.isArray(r.thread)) {
+      // A line past Joe's own is the asker's answer (or another window's): nothing is pending.
+      if (working && r.thread.length > threadLenAtSend) stopWaiting();
+      thread = r.thread;
+    }
     gone = r.gone === true;
-    if (gone) working = false;
+    if (gone) stopWaiting();
+  }
+
+  // The asker may never answer (it replied in plain text, its turn was refused, or the message sits
+  // behind a long turn): the "replying" line must not spin forever, so it ends after this wait.
+  let threadLenAtSend = 0;
+  let waitTimer: ReturnType<typeof setTimeout> | null = null;
+  function stopWaiting(): void {
+    working = false;
+    if (waitTimer) clearTimeout(waitTimer);
+    waitTimer = null;
   }
 
   // A look that was in flight when a line went out holds the thread from before it: a send bumps
@@ -144,6 +161,14 @@ export function createClarify(init: ClarifyInit): ClarifyColumn {
         return true;
       }
       working = true;
+      threadLenAtSend = thread.length;
+      if (waitTimer) clearTimeout(waitTimer);
+      waitTimer = setTimeout(() => {
+        waitTimer = null;
+        if (disposed || !working) return;
+        working = false;
+        paintThread();
+      }, REPLY_WAIT_MS);
       paintThread();
       await invoke("send_message", {
         sessionId: init.sessionId,
@@ -151,7 +176,7 @@ export function createClarify(init: ClarifyInit): ClarifyColumn {
         blocks: [{ type: "text", text: r.message }],
       });
     } catch (e) {
-      working = false;
+      stopWaiting();
       paintThread();
       showToast(`Could not reach the chat that asked: ${e}`);
       return false;
@@ -212,6 +237,7 @@ export function createClarify(init: ClarifyInit): ClarifyColumn {
     },
     dispose() {
       disposed = true;
+      stopWaiting();
       field?.destroy();
       aside.remove();
     },

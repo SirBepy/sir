@@ -803,7 +803,7 @@ impl Shim {
             }
             Err(e) => {
                 sink.emit_segment(&mut st, TurnTokens::default());
-                if let Some(event) = quota_event(&e, chrono::Utc::now().timestamp()) {
+                if let Some(event) = quota_event(&e, chrono::Utc::now().timestamp()).filter(|_| quota::model_blocks_account(Some(model.as_str()))) {
                     self.out.line(&event);
                 }
                 // What an earlier round used was still spent when a Stop follow-up fails.

@@ -116,6 +116,27 @@ describe("a line sent from the column", () => {
     expect($(".pcl-line--working").textContent).toContain("Claude is replying");
   });
 
+  it("stops saying Claude is replying when the asker never answers, and when its answer lands in the thread", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      daemon();
+      card();
+      $('[data-act="clarify"]').click();
+      await vi.advanceTimersByTimeAsync(0);
+      const ta = $(".prompt-clarify .composer-textarea");
+      ta.value = "what is a lane?";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      $(".prompt-clarify .composer-send").click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect($(".pcl-line--working")).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(2 * 60_000 + 1);
+      expect($(".pcl-line--working")).toBeNull();
+      expect($(".pcl-msg--joe").textContent).toBe("what is a lane?");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is never sent when the chat that asked is gone: the column says so and the field is off", async () => {
     daemon({ gone: true });
     card();

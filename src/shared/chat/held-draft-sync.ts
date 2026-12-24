@@ -142,9 +142,14 @@ export class HeldDraftSync {
    *  in. Null when the call fails or `removed_ids` is missing (outcome unknown). */
   async claimAll(sessionId: string, items?: HeldClaimItem[]): Promise<{ removed: number[]; injected: number[] | null } | null> {
     await this.addsSettled();
+    this.unreadableClaims.delete(sessionId);
     try {
       const res = await inHeldOrder(sessionId, () => this.callClear(sessionId, items));
-      if (!Array.isArray(res?.removed_ids)) return null;
+      if (!Array.isArray(res?.removed_ids)) {
+        // The PC answered, so it may have cleared its list: the caller keeps its marks.
+        this.unreadableClaims.add(sessionId);
+        return null;
+      }
       // An id another page claimed first is sent from there, the same as one the
       // mid-turn inject sent: neither may be sent again from here.
       const injected = Array.isArray(res.injected_ids) ? [...res.injected_ids, ...(res.taken_ids ?? [])] : null;
@@ -153,6 +158,15 @@ export class HeldDraftSync {
       console.warn("[held] clear_held_messages (claim) failed:", e);
       return null;
     }
+  }
+
+  /** Chats whose last claim got an answer with no `removed_ids`, so what the PC cleared is unknown. */
+  private readonly unreadableClaims = new Set<string>();
+
+  /** True once when `sessionId`'s last claim reached the PC but its outcome could not be read. A
+   *  mark kept then risks a duplicate send; a mark lifted risks a reload dropping a held message. */
+  takeUnreadableClaim(sessionId: string): boolean {
+    return this.unreadableClaims.delete(sessionId);
   }
 
   /** Fire-and-forget: the caller already cleared local state. Queued on this chat's

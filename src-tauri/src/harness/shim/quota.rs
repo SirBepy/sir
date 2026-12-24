@@ -9,6 +9,17 @@
 //! says it). A reset it cannot read blocks nothing, which can only leave a spawn
 //! where it would have been.
 
+/// Whether a usage-limit error on a turn run with `model` may block the Google account.
+/// `routing::limits::harness_limit` counts only the Gemini group's windows, so a Claude or GPT
+/// model on agy (another quota pool) must not freeze the Gemini chats. Only a name that reads as
+/// one of those pools is exempt: no model, the daemon's `default` sentinel and an id that names
+/// nothing (agy's own ids are not verified to carry "gemini") run the account's default Gemini
+/// model, so they block as before.
+pub fn model_blocks_account(model: Option<&str>) -> bool {
+    let m = model.map(|m| m.trim().to_ascii_lowercase()).unwrap_or_default();
+    !["claude", "gpt", "openai"].iter().any(|other| m.contains(other))
+}
+
 /// The reset as Unix seconds, when `text` is one of the two shapes above and the
 /// moment is still ahead of `now`.
 pub fn reset_epoch(text: &str, now: i64) -> Option<i64> {

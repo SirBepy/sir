@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
   computeQuestionProgress,
+  questionProgressFor,
   pruneLiveQuestionProgress,
   setLiveQuestionProgress,
 } from "../src/views/sessions/question-progress.ts";
+import { storePendingPrompt } from "../src/views/sessions/permission-modal/gating.ts";
 
 const draft = (freeText = [], selections = []) => ({
   freeText: new Map(freeText),
@@ -37,6 +39,17 @@ describe("computeQuestionProgress", () => {
   it("joins a pick and typed text for one question", () => {
     const p = computeQuestionProgress(qs, draft([[0, "note"]], [[0, "A"]]));
     expect(p.answers[0]).toBe("A + note");
+  });
+});
+
+describe("questionProgressFor", () => {
+  it("counts a Yes pick on an option-less question the card shows with Yes/No defaults", () => {
+    storePendingPrompt("asker", {
+      kind: "question",
+      payload: { id: "q1", session_id: "asker", questions: [{ question: "Post the draft?" }] },
+      draft: draft([], [[0, "Yes"]]),
+    });
+    expect(questionProgressFor("asker")).toMatchObject({ total: 1, answered: 1, answers: ["Yes"] });
   });
 });
 

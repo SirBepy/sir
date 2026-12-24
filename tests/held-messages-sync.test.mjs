@@ -926,6 +926,18 @@ describe("HeldMessages - a message only the page holds survives a reload", () =>
     expect(writes.filter((w) => w.includes("still the PC's")).at(-1)).not.toContain('"unsynced"');
   });
 
+  it("keeps the mark when the PC answered but the answer does not say what it cleared", async () => {
+    addHeldMessage.mockResolvedValue({ id: 41, updated_at: "t" });
+    clearHeldMessages.mockResolvedValue({ updated_at: "t" });
+    const { held } = makeHarness();
+    held.stageFor("sess-B", textBlocks("maybe cleared"));
+    await held.sync.addsSettled();
+    await held.flushBackground("sess-B", vi.fn(), { pcSendsToo: true });
+    // The PC may have emptied its list: a reload must not read the item as sent by the PC.
+    expect(held.map.get("sess-B")[0].unsynced).toBe(true);
+    expect(writes.filter((w) => w.includes("maybe cleared")).at(-1)).toContain('"unsynced":true');
+  });
+
   it.each([
     ["Send now", {}],
     ["the rescue", { onlyIfStalled: true }],

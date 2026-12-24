@@ -1,4 +1,4 @@
-import { isQuestionAnswered } from "./permission-modal/question-state";
+import { isQuestionAnswered, withYesNoDefaults } from "./permission-modal/question-state";
 import { peekPendingPrompt } from "./permission-modal/gating";
 import type { Question, QuestionDraft, Selection } from "./permission-modal/types";
 
@@ -65,5 +65,7 @@ export function questionProgressFor(sessionId: string): QuestionProgress | null 
   const liveEntry = live.get(sessionId);
   if (liveEntry && liveEntry.promptId === parked.payload.id) return liveEntry.progress;
   const qs = Array.isArray(parked.payload.questions) ? parked.payload.questions : [parked.payload.questions];
-  return computeQuestionProgress(qs, parked.draft);
+  // The card reads its questions through the same Yes/No default, so a Yes pick saved in the
+  // draft counts here before the card is ever reopened.
+  return computeQuestionProgress(withYesNoDefaults(qs), parked.draft);
 }

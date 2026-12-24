@@ -45,11 +45,28 @@ pub struct AcpDecoder {
     /// it in its end-of-chat text). From then on its calls may skip the permission relay, so the
     /// turn loop must end the chat (K8b1 reads this).
     mode_drift: Option<String>,
+    /// Whether a usage limit on this chat's model may block the Google account (see
+    /// `quota::model_blocks_account`).
+    limit_blocks_account: bool,
 }
 
 impl AcpDecoder {
     pub fn new(servers: Vec<String>) -> Self {
-        Self { tools: TurnTools::new(servers.clone()), servers, text_block: 0, block_open: false, segment: String::new(), mode_drift: None }
+        Self {
+            tools: TurnTools::new(servers.clone()),
+            servers,
+            text_block: 0,
+            block_open: false,
+            segment: String::new(),
+            mode_drift: None,
+            limit_blocks_account: true,
+        }
+    }
+
+    /// The model the chat runs, which decides whether a usage limit blocks the account.
+    pub fn for_model(mut self, model: Option<&str>) -> Self {
+        self.limit_blocks_account = quota::model_blocks_account(model);
+        self
     }
 
     /// The first event of every turn, before anything it streams: the pump marks the chat busy on
@@ -176,7 +193,9 @@ impl AcpDecoder {
         let end = match reply {
             Ok(r) => ok_end(&r, last, duration_ms, ts_ms),
             Err(e) => {
-                out.extend(rate_limit(&e, ts_ms / 1000));
+                if self.limit_blocks_account {
+                    out.extend(rate_limit(&e, ts_ms / 1000));
+                }
                 error_end(&e, duration_ms, ts_ms)
             }
         };

@@ -24,10 +24,11 @@ export interface GoogleGroup {
   week: GoogleMetric;
 }
 
-const UNKNOWN: GoogleMetric = { pct: null, safePct: null, resetIso: null };
+/** Every figure unknown, never a 0%. Callers copy it (`{ ...UNKNOWN_METRIC }`). */
+export const UNKNOWN_METRIC: GoogleMetric = { pct: null, safePct: null, resetIso: null };
 
 function metric(w: UsageWindow | undefined, windowMs: number, now: number): GoogleMetric {
-  if (!w || w.used_pct === null || w.used_pct === undefined) return UNKNOWN;
+  if (!w || w.used_pct === null || w.used_pct === undefined) return { ...UNKNOWN_METRIC };
   const resetIso = w.resets_at ?? null;
   return {
     pct: pctInForce(Math.round(w.used_pct), resetIso, now),

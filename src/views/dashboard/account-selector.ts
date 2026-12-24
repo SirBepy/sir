@@ -220,7 +220,7 @@ export function googleCardHtml(account: Account, usage: ProviderUsage | undefine
   const body = groups.length
     ? groups.map((g) => `${codex ? "" : `<div class="dash-gname">${escapeHtml(g.name)}</div>`}${ringsOf(g)}`).join("")
     : `<div class="dash-ring-empty">${usage?.error ? "Usage unknown" : "No data yet"}</div>`;
-  return `<div class="dash-gcard v-card v-focusable" role="button" tabindex="0" title="Click to read the limits again" data-g-id="${escapeHtml(account.id)}" style="--acc:${escapeHtml(account.colour)}">
+  return `<div class="dash-gcard v-card v-focusable" role="button" tabindex="0" title="Click to read the limits again (the PC reads them at most every 5 minutes)" data-g-id="${escapeHtml(account.id)}" style="--acc:${escapeHtml(account.colour)}">
     <div class="dash-ah">${accountIconBadgeHtml(account)}<span class="dash-who">${escapeHtml(account.label)}</span></div>
     ${body}
   </div>`;

@@ -649,6 +649,16 @@ fn a_usage_limit_with_a_reset_that_reads_gets_a_rate_limit_event_ahead_of_its_re
 }
 
 #[test]
+fn only_a_gemini_or_default_model_may_block_the_google_account() {
+    use super::quota::model_blocks_account as blocks;
+    assert!(blocks(None) && blocks(Some("")) && blocks(Some("  ")), "the account's default is a Gemini model");
+    assert!(blocks(Some("default")) && blocks(Some("m-7f3a")), "the sentinel and an id that names nothing run the default");
+    assert!(blocks(Some("gemini-4-hydrogen")) && blocks(Some("Gemini 3 Pro")));
+    assert!(!blocks(Some("claude-sonnet-4-5")), "Claude on agy is another quota pool");
+    assert!(!blocks(Some("gpt-oss-120b")), "GPT on agy is another quota pool");
+}
+
+#[test]
 fn a_reset_that_does_not_read_or_another_error_makes_no_rate_limit_event() {
     const NOW: i64 = 1_800_000_000;
     assert!(quota_event(&limit_error(None), NOW).is_none(), "no reset text at all");

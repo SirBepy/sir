@@ -341,6 +341,17 @@ fn the_command_list_equals_the_shims_cut() {
 }
 
 #[test]
+fn a_usage_limit_on_a_claude_or_gpt_model_blocks_no_account() {
+    const NOW: i64 = 1_800_000_000;
+    let e = AcpError::new(AcpErrorKind::UsageLimit { reset: Some("in 3h 20m".into()) }, "quota");
+    let events = AcpDecoder::new(vec![]).for_model(Some("claude-sonnet-4-5")).finish_turn_at(Err(e.clone()), 5, NOW * 1000);
+    assert!(!events.iter().any(|ev| matches!(ev, CcpEvent::RateLimit { .. })), "{events:?}");
+    assert!(matches!(&events[0], CcpEvent::TurnEnd(end) if end.is_error), "{events:?}");
+    let gemini = AcpDecoder::new(vec![]).for_model(Some("gemini-4-hydrogen")).finish_turn_at(Err(e), 5, NOW * 1000);
+    assert!(matches!(&gemini[0], CcpEvent::RateLimit { .. }), "{gemini:?}");
+}
+
+#[test]
 fn a_usage_limit_with_a_readable_reset_blocks_the_account_like_the_shims_event() {
     const NOW: i64 = 1_800_000_000;
     let e = AcpError::new(AcpErrorKind::UsageLimit { reset: Some("in 3h 20m".into()) }, "quota");

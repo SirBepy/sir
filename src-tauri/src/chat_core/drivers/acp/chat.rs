@@ -154,7 +154,7 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
         let pending_note = opened.note.take().map(str::to_string);
         Ok(AcpChat {
             session_id: p.session_id,
-            decoder: AcpDecoder::new(p.servers),
+            decoder: AcpDecoder::new(p.servers).for_model(p.model.as_deref()),
             opened,
             policy,
             notes,

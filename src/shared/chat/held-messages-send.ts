@@ -221,8 +221,10 @@ export class HeldMessagesSend {
     const named = items.map((i) => ({ get id() { return i.id; }, unsynced: wasUnsynced.has(i) }));
     const claim = await this.host.sync.claimAll(sid, named);
     if (!claim) {
-      // Nothing was taken off the PC, so the items are the PC's copies again.
-      this.host.sync.unmark(marked);
+      // A call that never got an answer took nothing off the PC, so the items are its copies
+      // again. An answer with no `removed_ids` may have cleared the list: keep the marks, or a
+      // reload reads the items as sent by the PC and drops them (a duplicate is the lesser cost).
+      if (!this.host.sync.takeUnreadableClaim(sid)) this.host.sync.unmark(marked);
       return null;
     }
     const removed = new Set(claim.removed);

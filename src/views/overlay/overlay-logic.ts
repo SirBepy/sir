@@ -7,7 +7,7 @@
 
 import { computeSafePacePct, pctInForce, windowPctOrNull, SESSION_WINDOW_MS, WEEKLY_WINDOW_MS } from "../../shared/formatters";
 import { isApiCreditAccount, isCodexAccount, isEndpointAccount, isGoogleAccount, isPlanAccount, type AccountLite } from "../../shared/account-chip";
-import { accountGroup } from "../../shared/google-usage";
+import { accountGroup, UNKNOWN_METRIC } from "../../shared/google-usage";
 import { apiCreditLine, grantRemainingFraction } from "../../shared/api-credit-format";
 import { providerLine } from "../../shared/provider-usage-format";
 import type { ApiCreditStatus, ProviderUsage } from "../../types/ipc.generated";
@@ -121,8 +121,8 @@ export function buildOverlayGoogleRow(account: OverlayAccountLite, usage: Provid
     icon: codex ? "open-ai-logo" : "google-logo",
     hasData: group !== null,
     sessionLimited: true,
-    session: group?.five ?? { pct: null, safePct: null, resetIso: null },
-    weekly: group?.week ?? { pct: null, safePct: null, resetIso: null },
+    session: group?.five ?? { ...UNKNOWN_METRIC },
+    weekly: group?.week ?? { ...UNKNOWN_METRIC },
   };
 }
 

@@ -247,6 +247,19 @@ describe("a preview page that cannot be shown", () => {
     expect($(".prompt-visuals")).toBeNull();
   });
 
+  it("gives the header's Open preview button to a card whose named slug was never pushed, and to no card whose slug resolves", async () => {
+    const pushed = [{ id: "pv-own", slug: "own-page", session_id: "asker", version: 1 }];
+    invokeMock.mockImplementation(async (cmd) => (cmd === "list_previews" ? pushed : cmd === "render_preview_doc" ? "http://x/own" : { html: "<p>x</p>" }));
+    card({ id: "typo", questions: [Q(1, { preview_slug: "never-pushed" })] });
+    await vi.waitFor(() => expect($(".prompt-chat-preview")).not.toBeNull());
+    expect($(".prompt-qpage")).toBeNull();
+
+    document.body.innerHTML = "";
+    card({ id: "ok", questions: [Q(1, { preview_slug: "own-page" })] });
+    await vi.waitFor(() => expect($(".prompt-qpage")).not.toBeNull());
+    expect($(".prompt-chat-preview")).toBeNull();
+  });
+
   it("asks again at the next redraw after a dropped link", async () => {
     let down = true;
     invokeMock.mockImplementation(async (cmd) => {

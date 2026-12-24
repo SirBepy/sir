@@ -156,8 +156,22 @@ where
     }
     let read = agy::fetch("", run).await;
     for account in accounts {
+        if read.error.is_some() && read.windows.is_empty() && keeps_last_good(state.provider_usage.get(&account.id)) {
+            // One failed `agy usage` run must not blank dials that were good a moment ago. The
+            // old figures keep their own `fetched_at`, so routing stops counting them once they
+            // are three polls old (`routing::limits`) and the next good read replaces them.
+            log::warn!("daemon: agy usage failed for {}, keeping its last figures: {}", account.id, read.error.as_deref().unwrap_or(""));
+            continue;
+        }
         store(state, ProviderUsage { account_id: account.id.clone(), ..read.clone() });
     }
+}
+
+/// Whether `previous` still holds figures worth showing over a failed read: some windows, no
+/// error of its own, and read within the last three polls (the age routing stops trusting one at).
+fn keeps_last_good(previous: Option<ProviderUsage>) -> bool {
+    let max_age = POLL_INTERVAL.as_secs() as i64 * 3;
+    previous.is_some_and(|p| p.error.is_none() && !p.windows.is_empty() && p.is_fresh(chrono::Utc::now().timestamp(), max_age))
 }
 
 async fn refresh_harness(state: &Arc<DaemonState>, accounts: &[Account]) {

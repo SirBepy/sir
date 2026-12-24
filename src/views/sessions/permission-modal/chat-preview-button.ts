@@ -18,12 +18,18 @@ export function openChatPreview(): void {
   openRelatedPreview("");
 }
 
-/** One lookup for the card's life: whether the asker's chat family has any page. A failed
- *  read counts as none (the next card asks again) and never raises the offline strip. */
-export async function chatHasPreview(sessionId: string | undefined): Promise<boolean> {
+/** One lookup for the card's life: whether the asker's chat family has a page the card has no tile
+ *  for. `named` are the slugs its questions name: a slug that resolves gets a tile (the same rule as
+ *  linked-page.ts's finder: the asker's own page, or the family's shared mockup), so the button
+ *  stays hidden then; a slug nobody pushed gets no tile, and the button is the card's only way in.
+ *  A failed read counts as none (the next card asks again) and never raises the offline strip. */
+export async function chatHasPreview(sessionId: string | undefined, named: readonly string[] = []): Promise<boolean> {
   try {
     const list = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeRoot(sessionId ?? null) }, { background: true });
-    return Array.isArray(list) && list.length > 0;
+    if (!Array.isArray(list) || list.length === 0) return false;
+    // Every named slug needs its tile: one question's page does not give another's card a way in.
+    const resolves = (slug: string): boolean => list.some((p) => p.slug === slug && (p.session_id === sessionId || p.shared));
+    return !(named.length > 0 && named.every(resolves));
   } catch {
     return false;
   }
