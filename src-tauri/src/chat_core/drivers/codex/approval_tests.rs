@@ -95,6 +95,12 @@ fn the_shell_wrapper_codex_puts_around_a_command_is_taken_off() {
 }
 
 #[test]
+fn a_body_of_several_quoted_words_is_not_unquoted_as_one() {
+    assert_eq!(unwrap_shell("bash -lc \"a\" \"b\""), "\"a\" \"b\"");
+    assert_eq!(unwrap_shell("bash -lc 'echo \"hi\"'"), "echo \"hi\"");
+}
+
+#[test]
 fn a_command_that_is_not_a_shell_wrapper_is_left_whole() {
     for plain in ["git status", "node build.js --lc", "bash script.sh", "pwsh -File x.ps1", "  git log  "] {
         assert_eq!(unwrap_shell(plain), plain.trim(), "{plain}");

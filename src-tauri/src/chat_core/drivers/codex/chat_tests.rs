@@ -209,6 +209,22 @@ async fn an_unreachable_card_declines_the_request() {
     chat.driver.send_turn(say("edit")).unwrap();
     until(&mut chat.events, is_end).await;
     assert!(rig.failures().is_empty(), "{:?}", rig.failures());
+    assert_eq!(stub.asked.lock().unwrap().as_slice(), ["guard:Edit", "lock:Edit", "card:Edit"], "the card was tried");
+    assert_eq!(stub.released.lock().unwrap().as_slice(), ["p1"], "a declined call gives its lock back");
+    chat.driver.close_input().await.unwrap();
+    chat.task.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_end_of_an_earlier_turn_does_not_end_this_one() {
+    let rig = Rig::new();
+    let mut steps = open_steps("thr-1");
+    steps.push(turn_steps("t1", vec![turn_completed("old", "completed"), text_delta("m1", "still going"), turn_completed("t1", "completed")]));
+    let stub = Stub::allowing();
+    let mut chat = start(&rig, steps, &stub, None).await;
+    chat.driver.send_turn(say("go")).unwrap();
+    let evs = until(&mut chat.events, is_end).await;
+    assert!(evs.iter().any(|e| matches!(e, CcpEvent::AgentMessageChunk { .. })), "the stale end cut the turn short: {evs:?}");
     chat.driver.close_input().await.unwrap();
     chat.task.await.unwrap();
 }

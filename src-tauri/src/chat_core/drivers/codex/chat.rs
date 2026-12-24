@@ -255,6 +255,9 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
         let notifications = &mut self.opened.notifications;
         let (decoder, out, policy, notes, queued) = (&mut self.decoder, &mut self.out, &self.policy, &mut self.notes, &mut self.queued);
         let mut gone = false;
+        // The reader never ends while a grandchild of a dead server holds stdout open (the Windows
+        // `codex.cmd` chain), so the notification channel alone cannot report that death.
+        let mut alive_check = tokio::time::interval(std::time::Duration::from_millis(500));
         let result = loop {
             tokio::select! {
                 biased;
@@ -271,6 +274,12 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
                     }
                 }
                 Some(n) = notes.recv() => log::info!("codex driver: {n}"),
+                // After the notifications, so what the server sent before it died is still read.
+                _ = alive_check.tick() => {
+                    if client.is_dead() {
+                        break Err(RoundFailed { text: "The Codex app-server stopped unexpectedly.".to_string(), kind: None, fatal: true });
+                    }
+                }
                 cmd = cmds.recv(), if !gone => match cmd {
                     Some(Cmd::Interrupt { request_id }) => {
                         // The pump reads the ack ahead of the end the stop causes. Still read

@@ -75,6 +75,7 @@ impl<H: TurnHooks> CodexRelay<H> {
                     told.push_str(&format!("\nWhat to do instead: {r}"));
                 }
                 self.refusals.lock().unwrap_or_else(|e| e.into_inner()).push(told);
+                self.rules.forget_call(call_id);
                 return ApprovalDecision::Decline;
             }
             // A hook that asks wants Joe to see the call; every call that reaches here is carded.
@@ -234,10 +235,11 @@ fn split_program(line: &str) -> (&str, &str) {
     }
 }
 
-/// Takes one pair of matching quotes off the ends.
+/// Takes one pair of matching quotes off the ends, only when they wrap the whole body: a body
+/// like `"a" "b"` has the same quote inside, so its outer pair is two words' quotes, not a wrapper.
 fn unquote(s: &str) -> &str {
     let b = s.as_bytes();
-    if b.len() >= 2 && (b[0] == b'"' || b[0] == b'\'') && b[b.len() - 1] == b[0] {
+    if b.len() >= 2 && (b[0] == b'"' || b[0] == b'\'') && b[b.len() - 1] == b[0] && !s[1..s.len() - 1].contains(b[0] as char) {
         &s[1..s.len() - 1]
     } else {
         s
