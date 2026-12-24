@@ -323,9 +323,10 @@ fn end_sub_at(state: &Arc<DaemonState>, sub_id: &str, stop_first: bool) -> bool 
     let now = chrono::Utc::now().to_rfc3339();
     let ended = state.registry.mark_ended(sub_id, crate::types::EndReason::Manual, &now);
     super::writers::release(state, sub_id);
-    let pid = state.sessions.get(sub_id).map(|s| s.clone()).and_then(|session| {
+    // The session itself, not its pid: a core chat has no child to kill by pid, and
+    // `Session::kill_tree` ends it too.
+    let session = state.sessions.get(sub_id).map(|s| s.clone()).inspect(|session| {
         session.expected_exit.store(true, std::sync::atomic::Ordering::SeqCst);
-        session.pid
     });
     super::runtime::runtime().reset(sub_id);
     super::ceiling::forget_stored(sub_id);
@@ -357,13 +358,13 @@ fn end_sub_at(state: &Arc<DaemonState>, sub_id: &str, stop_first: bool) -> bool 
     }
     let (state, sub) = (state.clone(), sub_id.to_string());
     if stop_first {
-        if let Some(pid) = pid {
-            crate::util::kill::kill_tree(pid);
+        if let Some(session) = &session {
+            session.kill_tree();
         }
     }
     detached("subchat-end", move || {
-        if let Some(pid) = pid.filter(|_| !stop_first) {
-            crate::util::kill::kill_tree(pid);
+        if let Some(session) = session.filter(|_| !stop_first) {
+            session.kill_tree();
         }
         // A worktree goes with the sub when its commits are merged and nothing is
         // uncommitted; otherwise it stays, and the age sweep retries it. After the

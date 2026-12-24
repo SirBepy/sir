@@ -194,7 +194,6 @@ async fn ending_a_core_chat_closes_it_and_clears_the_map() {
     core_spawn(&core, "core-end").await;
     end_session(&core.rig.state.sessions, "core-end").await.unwrap();
     until_gone(&core, "core-end").await;
-    assert!(core.rig.state.registry.get("core-end").is_none() || !core.rig.state.sessions.contains_key("core-end"));
     assert!(matches!(end_session(&core.rig.state.sessions, "core-end").await, Err(LifecycleError::NotFound(_))));
 }
 
@@ -206,6 +205,44 @@ async fn a_kill_removes_a_core_chat_and_its_session() {
     core_spawn(&core, "core-kill").await;
     crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, "core-kill").await;
     assert!(!core.rig.state.sessions.contains_key("core-kill"), "the pump's exit took the session out");
+}
+
+/// The hard kill mid-turn (a freeze or restart while the agent works) ends the chat too, with the
+/// registry's busy flag cleared by the exit path, never left on.
+#[tokio::test]
+async fn a_kill_in_the_middle_of_a_turn_ends_the_chat_and_clears_busy() {
+    let core = CoreRig::new();
+    let working = json!({"expect": "session/prompt",
+        "ops": [{"op": "update", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "working"}}},
+                {"op": "wait_for", "method": "session/cancel"}],
+        "reply": {"stopReason": "cancelled"}});
+    core.scenario(vec![working]);
+    let session = core_spawn(&core, "core-kill-mid").await;
+    let mut rx = session.events.subscribe();
+    send_message(&session, "go", false).await.unwrap();
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(40), rx.recv()).await.expect("no stream event").unwrap();
+        if matches!(ev, ChatEvent::AssistantDelta { .. }) {
+            break;
+        }
+    }
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, "core-kill-mid").await;
+    assert!(!core.rig.state.sessions.contains_key("core-kill-mid"));
+    assert!(core.rig.state.registry.get("core-kill-mid").is_none_or(|i| !i.busy), "busy is not left on");
+}
+
+/// Two spawns of one id: the second is refused and the first chat stays the live one.
+#[tokio::test]
+async fn a_second_spawn_of_a_live_core_chat_id_is_refused() {
+    let core = CoreRig::new();
+    core.scenario(vec![]);
+    let first = core_spawn(&core, "core-dup").await;
+    match spawn_session(&core.rig.state, core.rig.params("core-dup")).await {
+        Err(_) => {}
+        Ok(second) => assert!(Arc::ptr_eq(&first, &second), "a second chat replaced the live one"),
+    }
+    assert!(Arc::ptr_eq(&first, &core.rig.state.sessions.get("core-dup").unwrap()));
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, "core-dup").await;
 }
 
 /// A resumed core chat starts on the same path, with the resume id as its own.

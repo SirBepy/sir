@@ -140,16 +140,22 @@ async fn wire(
         Some(mcp_config_path.clone()),
         account.id.clone(),
     );
-    // The open took seconds: a second spawn of this id may have got in since the first check.
-    if map.contains_key(&session_id) {
-        task.abort();
-        let _ = std::fs::remove_file(&mcp_config_path);
-        return Err(LifecycleError::AlreadyExists(session_id));
-    }
     // The in-process Stop check settles every turn, so the pump's fallback verdict stays armed
     // only for a turn whose check could not be asked (`pump::no_stop_hook`).
     session.no_stop_hook.store(true, std::sync::atomic::Ordering::SeqCst);
-    map.insert(session_id.clone(), Arc::clone(&session));
+    // The open took seconds: a second spawn of this id may have got in since the first check, so
+    // the claim of the slot is one atomic step. The loser leaves the winner's MCP file alone: it
+    // is the same path only when both spawns share a turn id, which the file name never does.
+    match map.entry(session_id.clone()) {
+        dashmap::mapref::entry::Entry::Occupied(_) => {
+            task.abort();
+            let _ = std::fs::remove_file(&mcp_config_path);
+            return Err(LifecycleError::AlreadyExists(session_id));
+        }
+        dashmap::mapref::entry::Entry::Vacant(slot) => {
+            slot.insert(Arc::clone(&session));
+        }
+    }
     // After the session is in the map, as the shim spawn does: a send that sees the row finds the
     // live session and never respawns a second chat.
     super::spawn_harness::register_without_session_start(state, &session_id, &params.cwd, 0, &journal);
