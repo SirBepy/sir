@@ -1,19 +1,18 @@
 // @vitest-environment jsdom
 // Drives the REAL add-account wizard module (openAddAccountWizard) against a
-// mocked IPC layer, covering the CLI-login-first flow (the claude.ai cookie
-// step is no longer a default step: plan limits are read through Claude
-// Code's own login): step order, the credentials-already-present case, the
-// way back to the browser login, and the dismissal rules (no backdrop
-// dismiss, X + confirm past step 1). The true side-effect boundaries (real
-// Chrome window, real /login terminal) can only be crossed manually or by
-// the wdio harness.
+// mocked IPC layer, covering the CLI-login flow (plan limits are read through
+// Claude Code's own login, so there is no claude.ai browser step): step
+// order, the credentials-already-present case, the "open a /login terminal"
+// way out of a profile with credentials but no recorded account, and the
+// dismissal rules (no backdrop dismiss, X + confirm past step 1). The true
+// side-effect boundary (a real /login terminal) can only be crossed manually
+// or by the wdio harness.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../src/shared/api.ts", () => ({
   api: {
     addAccountCreate: vi.fn(),
-    addAccountCaptureCookie: vi.fn(),
     addAccountStartCliLogin: vi.fn(),
     addAccountCheckLogin: vi.fn(),
     addAccountCancel: vi.fn().mockResolvedValue(undefined),
@@ -72,14 +71,6 @@ async function driveToLoginStep(createOverrides = {}) {
   return { done };
 }
 
-/** Create, then the "Use browser login instead" button back to the cookie step. */
-async function driveToCookieStep(createOverrides = {}) {
-  const driven = await driveToLoginStep(createOverrides);
-  document.querySelector("#aaw-back-to-browser-btn").click();
-  await flush();
-  return driven;
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   api.addAccountStartCliLogin.mockResolvedValue("Claude login - test");
@@ -99,29 +90,40 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-describe("add-account wizard - CLI-login-first flow", () => {
-  it("shows the 4 steps on the first step", () => {
+describe("add-account wizard - CLI-login flow", () => {
+  it("shows the 3 steps on the first step", () => {
     void openAddAccountWizard([]);
     const labels = stepLabels();
-    expect(labels).toHaveLength(4);
+    expect(labels).toHaveLength(3);
     expect(labels[0]).toContain("Create");
-    expect(labels[1]).toContain("Browser login");
-    expect(labels[2]).toContain("CLI login");
-    expect(labels[3]).toContain("Finalize");
+    expect(labels[1]).toContain("CLI login");
+    expect(labels[2]).toContain("Finalize");
+    expect(labels.join(" | ")).not.toContain("Browser login");
     document.querySelector("#aaw-close-btn").click();
   });
 
-  it("Create goes straight to the CLI login step and draws no browser login step", async () => {
+  it("Create goes straight to the CLI login step", async () => {
     await driveToLoginStep();
     expect(currentStep()).toContain("CLI login");
-    expect(stepLabels().join(" | ")).not.toContain("Browser login");
-    expect(stepLabels()).toHaveLength(3);
     expect(stepLabels()[1]).toMatch(/^2\s*CLI login/);
-    expect(document.querySelector("#aaw-capture-btn")).toBeNull();
     expect(api.addAccountCreate).toHaveBeenCalledWith("Test", null);
     expect(api.addAccountStartCliLogin).toHaveBeenCalledWith("sess-1");
-    expect(api.addAccountCaptureCookie).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Claude login - test");
+  });
+
+  it("'Open another /login terminal' starts a fresh terminal and clears the no-profile note", async () => {
+    api.addAccountCheckLogin.mockResolvedValue({ status: "Pending", misdirected: null, credentials_no_profile: true });
+    await driveToLoginStep({ has_credentials: true });
+    await flush();
+    expect(document.body.textContent).toContain("never recorded which account");
+    expect(api.addAccountStartCliLogin).not.toHaveBeenCalled();
+
+    api.addAccountCheckLogin.mockResolvedValue(PENDING);
+    document.querySelector("#aaw-open-terminal-btn").click();
+    await flush();
+    expect(api.addAccountStartCliLogin).toHaveBeenCalledWith("sess-1");
+    expect(document.body.textContent).toContain("Claude login - test");
+    expect(document.body.textContent).not.toContain("never recorded which account");
   });
 
   it("a folder that already holds a login opens no terminal and just checks it", async () => {
@@ -151,52 +153,20 @@ describe("add-account wizard - CLI-login-first flow", () => {
     expect(document.querySelector(".aaw-error").textContent).toContain("cli@x.com");
   });
 
-  it("the way back to the browser login still works and draws that step again", async () => {
-    await driveToCookieStep();
-    expect(currentStep()).toContain("Browser login");
-    expect(stepLabels()).toHaveLength(4);
-    expect(document.querySelector("#aaw-capture-btn")).not.toBeNull();
-    expect(document.querySelector("#aaw-skip-browser-btn")).not.toBeNull();
-  });
-
-  it("browser login with existing credentials skips the CLI step straight to finalize", async () => {
-    await driveToCookieStep({ has_credentials: true });
-    api.addAccountCaptureCookie.mockResolvedValue(IDENTITY);
-    document.querySelector("#aaw-capture-btn").click();
-    await flush();
-
+  it("a folder with a stored login goes straight to finalize once the check is Ready", async () => {
+    api.addAccountCheckLogin.mockResolvedValue({ status: "Ready", identity: IDENTITY });
+    await driveToLoginStep({ has_credentials: true });
     expect(currentStep()).toContain("Finalize");
     expect(api.addAccountStartCliLogin).not.toHaveBeenCalled();
-    // Identity summary + label seeded from the step-1 name.
     expect(document.body.textContent).toContain("joe@example.com");
     expect(document.querySelector("#aaw-finalize-btn").textContent).toContain("Add Test");
   });
 
-  it("browser login without credentials continues into the CLI step naming the account", async () => {
-    await driveToCookieStep({ has_credentials: false });
-    api.addAccountCaptureCookie.mockResolvedValue(IDENTITY);
-    api.addAccountStartCliLogin.mockClear();
-    document.querySelector("#aaw-capture-btn").click();
-    await flush();
-
-    expect(currentStep()).toContain("CLI login");
-    expect(api.addAccountStartCliLogin).toHaveBeenCalledWith("sess-1");
-    expect(document.body.textContent).toContain("Claude login - test");
-    // The wizard tells the user WHICH account to log into.
-    expect(document.body.textContent).toContain("joe@example.com");
-    document.querySelector("#aaw-close-btn").click();
-    await flush();
-    document.querySelector(".app-confirm-ok")?.click();
-    await flush();
-  });
-
   it("finalize submits label/colour/icon and resolves with the account", async () => {
-    await driveToCookieStep({ has_credentials: true });
-    api.addAccountCaptureCookie.mockResolvedValue(IDENTITY);
+    api.addAccountCheckLogin.mockResolvedValue({ status: "Ready", identity: IDENTITY });
+    await driveToLoginStep({ has_credentials: true });
     const account = { id: "acc-1", label: "Test" };
     api.addAccountFinalize.mockResolvedValue(account);
-    document.querySelector("#aaw-capture-btn").click();
-    await flush();
 
     const done = (async () => {
       document.querySelector("#aaw-finalize-btn").click();

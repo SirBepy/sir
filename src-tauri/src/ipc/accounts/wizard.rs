@@ -1,12 +1,10 @@
-//! Add-account wizard flow (browser-first since 2026-07-08): `add_account_create`
-//! (profile dir only, no terminal) -> `add_account_capture_cookie` (web
-//! sessionKey + identity from `GET /api/account`) -> when the dir has no
-//! valid credentials, `add_account_start_cli_login` (spawn the `/login`
-//! terminal) + poll `add_account_check_login` until `Ready` ->
-//! `add_account_finalize` (persist). The browser step is skippable; the flow
-//! then degrades to the original CLI-identity path. `add_account_cancel` at
-//! any point cleans up a dir THIS wizard run created (never an adopted
-//! pre-existing dir).
+//! Add-account wizard flow: `add_account_create` (profile dir only, no
+//! terminal) -> `add_account_start_cli_login` (spawn the `/login` terminal;
+//! skipped when the dir already holds credentials) + poll
+//! `add_account_check_login` until `Ready` -> `add_account_finalize`
+//! (persist). `add_account_cancel` at any point cleans up a dir THIS wizard
+//! run created (never an adopted pre-existing dir). There is no claude.ai
+//! browser step: plan limits are read through the CLI's own login.
 
 use crate::accounts::model::{slugify, Account};
 use crate::accounts::{login_step, profile, store as accounts_store, OauthAccountInfo, WizardSession};
@@ -33,8 +31,7 @@ pub struct AddAccountSession {
     pub adopted_existing: bool,
     pub existing_identity: Option<OauthAccountInfo>,
     /// True when the dir already holds a valid (parseable) `.credentials.json`
-    /// - the CLI `/login` step is unnecessary and the wizard can go straight
-    /// from the browser step to finalize (browser-first flow, 2026-07-08).
+    /// - no terminal is spawned: the wizard only checks the stored login.
     pub has_credentials: bool,
 }
 
@@ -51,8 +48,7 @@ pub enum LoginCheckOutcome {
     /// user isn't stuck waiting on `/login`, they just haven't run an
     /// interactive turn in that terminal since.
     Pending { misdirected: Option<String>, credentials_no_profile: bool },
-    /// A fresh, non-duplicate identity was observed - ready to capture the
-    /// cookie and/or finalize.
+    /// A fresh, non-duplicate identity was observed - ready to finalize.
     Ready { identity: OauthAccountInfo },
     /// The dir being adopted already belonged to a different account than
     /// the one that just logged in.
@@ -61,9 +57,9 @@ pub enum LoginCheckOutcome {
     Duplicate { existing_label: String },
 }
 
-/// Step 1: create (or adopt) the profile dir. No terminal is spawned here -
-/// the browser step comes first; the `/login` terminal only spawns on demand
-/// via `add_account_start_cli_login` when the dir has no credentials yet.
+/// Step 1: create (or adopt) the profile dir. No terminal is spawned here;
+/// the `/login` terminal spawns on demand via `add_account_start_cli_login`
+/// when the dir has no credentials yet.
 /// `slug` defaults to a slugified `label` when omitted.
 #[tauri::command]
 pub async fn add_account_create(
@@ -113,7 +109,6 @@ pub async fn add_account_create(
         pre_existing_identity: existing_identity,
         login_watch: login_step::LoginWatch::default(),
         verified_identity: None,
-        session_key: None,
     };
     state.account_wizard_sessions.lock().unwrap().insert(session_id, session);
     Ok(result)
@@ -121,7 +116,8 @@ pub async fn add_account_create(
 
 /// Spawns the visible `/login` terminal for an in-progress wizard session and
 /// arms the misdirected-login watch. Called when the flow actually needs a
-/// CLI login (fresh dir, or the user skipped the browser step). Returns the
+/// CLI login (fresh dir, or stored credentials with no recorded account,
+/// where a new `/login` writes it). Returns the
 /// terminal window title so the UI can say exactly which window to type into.
 /// Idempotent-ish: calling again just spawns another terminal (matches the
 /// reauth behavior); the watch baseline resets each call.
@@ -151,13 +147,8 @@ pub async fn add_account_start_cli_login(
 }
 
 /// Pure decision core of `add_account_check_login`, split out for unit tests.
-/// `web_identity` is the browser-derived identity when the cookie step
-/// already ran (browser-first flow): it upgrades `CredentialsNoProfile` to
-/// `Ready` (the credentials exist and the account is known) and mismatch-
-/// checks a CLI login against what the browser said.
 fn resolve_login_outcome(
     poll: login_step::LoginPollResult,
-    web_identity: Option<&OauthAccountInfo>,
     pre_existing_identity: Option<&OauthAccountInfo>,
     registered: &[Account],
     config_dir: &std::path::Path,
@@ -167,15 +158,11 @@ fn resolve_login_outcome(
         login_step::LoginPollResult::Pending => {
             return LoginCheckOutcome::Pending { misdirected, credentials_no_profile: false }
         }
+        // Valid credentials but no `oauthAccount`: the CLI only writes it
+        // during /login itself, so the identity stays unknown until the user
+        // runs /login in this profile.
         login_step::LoginPollResult::CredentialsNoProfile => {
-            // Valid credentials + a browser-confirmed identity = complete;
-            // the CLI just never writes `oauthAccount` outside /login itself.
-            match web_identity {
-                Some(web) => return LoginCheckOutcome::Ready { identity: web.clone() },
-                None => {
-                    return LoginCheckOutcome::Pending { misdirected, credentials_no_profile: true }
-                }
-            }
+            return LoginCheckOutcome::Pending { misdirected, credentials_no_profile: true }
         }
         login_step::LoginPollResult::Ready(identity) => identity,
     };
@@ -188,14 +175,6 @@ fn resolve_login_outcome(
         if mismatch_against(pre) {
             return LoginCheckOutcome::Mismatch {
                 existing_email: pre.email_address.clone(),
-                new_email: identity.email_address.clone(),
-            };
-        }
-    }
-    if let Some(web) = web_identity {
-        if mismatch_against(web) {
-            return LoginCheckOutcome::Mismatch {
-                existing_email: web.email_address.clone(),
                 new_email: identity.email_address.clone(),
             };
         }
@@ -214,9 +193,7 @@ fn resolve_login_outcome(
     LoginCheckOutcome::Ready { identity }
 }
 
-/// CLI-login step: poll for a fresh `oauthAccount` (or, browser-first, for
-/// credentials landing in a dir whose identity the cookie already confirmed).
-/// Call repeatedly until it stops returning `Pending` (or the user cancels /
+/// CLI-login step: poll for a fresh `oauthAccount`. Call repeatedly until it stops returning `Pending` (or the user cancels /
 /// a frontend-owned timeout fires `add_account_cancel`).
 #[tauri::command]
 pub async fn add_account_check_login(
@@ -233,7 +210,6 @@ pub async fn add_account_check_login(
 
     let outcome = resolve_login_outcome(
         login_step::poll_login(&session.config_dir),
-        session.verified_identity.as_ref(),
         session.pre_existing_identity.as_ref(),
         &registered,
         &session.config_dir,
@@ -243,87 +219,6 @@ pub async fn add_account_check_login(
         session.verified_identity = Some(identity.clone());
     }
     Ok(outcome)
-}
-
-/// Browser-login step (step 2 in the browser-first flow): grab the web
-/// `sessionKey` cookie via the existing CDP browser flow (own chrome profile
-/// dir per account) and derive the account identity from `GET /api/account`
-/// (email + chat-capable org - one login can also hold an API-only Console
-/// org, see `WebAccountIdentity::chat_org`). Runs the same dedup check the
-/// CLI path uses, and cross-checks against any identity already known (CLI
-/// `Ready` when the user did /login first, or an adopted dir's pre-existing
-/// `oauthAccount`). Returns the derived identity for the wizard to display.
-#[tauri::command]
-pub async fn add_account_capture_cookie(
-    session_id: String,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<OauthAccountInfo, String> {
-    let (chrome_profile_dir, config_dir, known_identity) = {
-        let sessions = state.account_wizard_sessions.lock().unwrap();
-        let session = sessions
-            .get(&session_id)
-            .ok_or_else(|| "wizard session not found or already finished".to_string())?;
-        let known = session
-            .verified_identity
-            .clone()
-            .or_else(|| session.pre_existing_identity.clone());
-        (session.chrome_profile_dir.clone(), session.config_dir.clone(), known)
-    };
-
-    let session_key = crate::auth::login_flow::run_for_account(app, chrome_profile_dir)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let account = crate::scraping::client::fetch_web_account("https://claude.ai", &session_key)
-        .await
-        .map_err(|e| e.to_string())?;
-    let org = account
-        .chat_org()
-        .ok_or_else(|| "the browser account has no claude.ai organization".to_string())?;
-    let identity = OauthAccountInfo {
-        email_address: account.email_address.clone(),
-        organization_uuid: org.uuid.clone(),
-        organization_name: org.name.clone(),
-        organization_type: org.subscription_tier(),
-    };
-
-    // Cross-check: when this profile dir already has a known identity (CLI
-    // login ran first, or an adopted dir's oauthAccount), the browser login
-    // must belong to the same account. Membership in the same org is the
-    // comparison (org uuid), matching the old org-list cross-check.
-    if let Some(known) = &known_identity {
-        if known.organization_uuid != identity.organization_uuid {
-            return Err(format!(
-                "the browser login ({}) belongs to a different account than this profile ({}) - log into the same account",
-                identity.email_address, known.email_address
-            ));
-        }
-    }
-
-    let accounts_path = paths::accounts_file().map_err(|e| e.to_string())?;
-    let registered = accounts_store::load(&accounts_path);
-    if let Some(dup) = accounts_store::find_duplicate(
-        &registered,
-        crate::accounts::AccountKind::Subscription,
-        &identity.organization_uuid,
-        &identity.email_address,
-        Some(config_dir.as_path()),
-    ) {
-        return Err(format!("already added as \"{}\"", dup.label));
-    }
-
-    let mut sessions = state.account_wizard_sessions.lock().unwrap();
-    if let Some(session) = sessions.get_mut(&session_id) {
-        session.session_key = Some(session_key);
-        // A CLI-verified identity (organizationType straight from the CLI)
-        // stays authoritative; only fill in when the browser is the first
-        // identity source.
-        if session.verified_identity.is_none() {
-            session.verified_identity = Some(identity.clone());
-        }
-    }
-    Ok(identity)
 }
 
 /// Cancel an in-progress wizard run. Deletes the profile dir ONLY if this
@@ -340,8 +235,7 @@ pub async fn add_account_cancel(session_id: String, state: State<'_, AppState>) 
 }
 
 /// Step 3: persist the account. Requires a `Ready` identity from
-/// `add_account_check_login`; the web cookie (if captured) is persisted
-/// alongside, keyed by the new account id. Also runs the best-effort
+/// `add_account_check_login`. Also runs the best-effort
 /// legacy-history migration (milestone 08): if a legacy `session.txt` is
 /// still live and its org list contains this account's `org_uuid`, its usage
 /// history + capacity re-key to it and the legacy cookie retires. Async
@@ -365,11 +259,10 @@ pub async fn add_account_finalize(
             .get(&session_id)
             .ok_or_else(|| "wizard session not found or already finished".to_string())?;
         if session.verified_identity.is_none() {
-            return Err("complete the browser or CLI login before finalizing".to_string());
+            return Err("complete the CLI login before finalizing".to_string());
         }
-        // Browser-first flow: an identity can exist without credentials
-        // (fresh dir + cookie captured, CLI step never run). Such an account
-        // could never spawn a chat - refuse to persist it.
+        // Credentials can vanish between the check and finalize; an account
+        // without them could never spawn a chat - refuse to persist it.
         if crate::accounts::identity::read_token_expiry(&session.config_dir).is_none() {
             return Err(
                 "this profile has no CLI credentials yet - complete the /login step before finalizing"
@@ -409,11 +302,6 @@ pub async fn add_account_finalize(
         kind: crate::accounts::AccountKind::Subscription,
         endpoint: None,
     };
-
-    if let Some(session_key) = session.session_key {
-        let session_file = paths::account_session_file(&account.id).map_err(|e| e.to_string())?;
-        crate::auth::session::save(&session_file, &session_key).map_err(|e| e.to_string())?;
-    }
 
     let accounts_path = paths::accounts_file().map_err(|e| e.to_string())?;
     let mut accounts = accounts_store::load(&accounts_path);

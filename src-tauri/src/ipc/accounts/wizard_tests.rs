@@ -32,11 +32,9 @@ fn acct(id: &str, org: &str, email: &str, dir: &str) -> Account {
 const DIR: &str = "C:/wizard-dir";
 
 #[test]
-fn pending_stays_pending_even_with_web_identity() {
-    let web = ident("a@x.com", "org-1");
+fn pending_stays_pending() {
     let out = resolve_login_outcome(
         LoginPollResult::Pending,
-        Some(&web),
         None,
         &[],
         Path::new(DIR),
@@ -46,10 +44,11 @@ fn pending_stays_pending_even_with_web_identity() {
 }
 
 #[test]
-fn credentials_no_profile_without_web_identity_reports_flag() {
+fn credentials_without_a_recorded_account_report_the_flag() {
+    // Valid credentials but no `oauthAccount`: the wizard offers a fresh
+    // `/login` terminal, it never guesses an identity.
     let out = resolve_login_outcome(
         LoginPollResult::CredentialsNoProfile,
-        None,
         None,
         &[],
         Path::new(DIR),
@@ -59,51 +58,24 @@ fn credentials_no_profile_without_web_identity_reports_flag() {
 }
 
 #[test]
-fn credentials_no_profile_with_web_identity_is_ready() {
-    // Browser-first flow: valid credentials + cookie-confirmed identity
-    // completes the step even though the CLI never wrote oauthAccount.
-    let web = ident("a@x.com", "org-1");
+fn cli_ready_mismatching_pre_existing_identity_is_mismatch() {
+    let pre = ident("old@x.com", "org-old");
     let out = resolve_login_outcome(
-        LoginPollResult::CredentialsNoProfile,
-        Some(&web),
-        None,
+        LoginPollResult::Ready(ident("new@x.com", "org-new")),
+        Some(&pre),
         &[],
         Path::new(DIR),
         None,
     );
-    match out {
-        LoginCheckOutcome::Ready { identity } => assert_eq!(identity.email_address, "a@x.com"),
-        other => panic!("expected Ready, got {other:?}"),
-    }
+    assert!(matches!(out, LoginCheckOutcome::Mismatch { .. }));
 }
 
 #[test]
-fn cli_ready_mismatching_web_identity_is_mismatch() {
-    let web = ident("web@x.com", "org-web");
-    let out = resolve_login_outcome(
-        LoginPollResult::Ready(ident("cli@x.com", "org-cli")),
-        Some(&web),
-        None,
-        &[],
-        Path::new(DIR),
-        None,
-    );
-    match out {
-        LoginCheckOutcome::Mismatch { existing_email, new_email } => {
-            assert_eq!(existing_email, "web@x.com");
-            assert_eq!(new_email, "cli@x.com");
-        }
-        other => panic!("expected Mismatch, got {other:?}"),
-    }
-}
-
-#[test]
-fn cli_ready_matching_web_identity_prefers_cli_identity() {
-    let web = ident("a@x.com", "org-1");
+fn cli_ready_matching_pre_existing_identity_is_ready() {
+    let pre = ident("a@x.com", "org-1");
     let out = resolve_login_outcome(
         LoginPollResult::Ready(ident("A@X.COM", "org-1")),
-        Some(&web),
-        None,
+        Some(&pre),
         &[],
         Path::new(DIR),
         None,
@@ -115,25 +87,10 @@ fn cli_ready_matching_web_identity_prefers_cli_identity() {
 }
 
 #[test]
-fn cli_ready_mismatching_pre_existing_identity_is_mismatch() {
-    let pre = ident("old@x.com", "org-old");
-    let out = resolve_login_outcome(
-        LoginPollResult::Ready(ident("new@x.com", "org-new")),
-        None,
-        Some(&pre),
-        &[],
-        Path::new(DIR),
-        None,
-    );
-    assert!(matches!(out, LoginCheckOutcome::Mismatch { .. }));
-}
-
-#[test]
 fn cli_ready_duplicate_org_is_duplicate() {
     let registered = vec![acct("a1", "org-1", "other@x.com", "C:/other-dir")];
     let out = resolve_login_outcome(
         LoginPollResult::Ready(ident("a@x.com", "org-1")),
-        None,
         None,
         &registered,
         Path::new(DIR),
@@ -152,7 +109,6 @@ fn cli_ready_own_dir_is_not_duplicate() {
     let out = resolve_login_outcome(
         LoginPollResult::Ready(ident("a@x.com", "org-1")),
         None,
-        None,
         &registered,
         Path::new(DIR),
         None,
@@ -164,7 +120,6 @@ fn cli_ready_own_dir_is_not_duplicate() {
 fn misdirected_hint_passes_through_pending() {
     let out = resolve_login_outcome(
         LoginPollResult::Pending,
-        None,
         None,
         &[],
         Path::new(DIR),

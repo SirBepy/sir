@@ -1,11 +1,10 @@
 //! Identity/re-auth surfaces: the terminal's own identity, an account's live
-//! identity + drift/cookie status (Settings > Accounts), and the two actions
-//! that fix drift or a missing cookie without touching the account record.
+//! identity + drift status (Settings > Accounts), and the re-auth action that
+//! fixes drift without touching the account record.
 
 use crate::accounts::{drift, identity, login_step, store as accounts_store, OauthAccountInfo};
 use crate::settings::paths;
 use serde::Serialize;
-use tauri::AppHandle;
 
 /// The terminal's observed identity (`~/.claude.json`, HOME dir, not inside
 /// `~/.claude`). Read-only - the terminal is never an app account.
@@ -83,63 +82,4 @@ pub async fn reauth_account(account_id: String) -> Result<(), String> {
         return Err("A Google account signs in through agy in a terminal, not a Claude login".to_string());
     }
     login_step::spawn_login_terminal(&account.config_dir, &account.label).map_err(|e| e.to_string())
-}
-
-/// Per-account cookie (re)capture for accounts that skipped the browser step
-/// during onboarding, or whose cookie was cleared by "Log out". Mirrors
-/// `add_account_capture_cookie` + the session-key-save half of
-/// `add_account_finalize`, but runs directly against an already-registered
-/// account instead of an in-flight wizard session.
-#[tauri::command]
-pub async fn recapture_account_cookie(account_id: String, app: AppHandle) -> Result<(), String> {
-    let (chrome_profile_dir, org_uuid) = {
-        let accounts_path = paths::accounts_file().map_err(|e| e.to_string())?;
-        let accounts = accounts_store::load(&accounts_path);
-        let account = accounts
-            .iter()
-            .find(|a| a.id == account_id)
-            .ok_or_else(|| format!("no account with id {account_id}"))?;
-        if account.is_endpoint() {
-            return Err("An endpoint account has no claude.ai cookie to capture".to_string());
-        }
-        if account.is_harness() {
-            return Err("A Google account has no claude.ai cookie to capture".to_string());
-        }
-        (account.chrome_profile_dir.clone(), account.org_uuid.clone())
-    };
-
-    let session_key = crate::auth::login_flow::run_for_account(app.clone(), chrome_profile_dir)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let orgs = crate::scraping::client::fetch_org_list("https://claude.ai", &session_key)
-        .await
-        .map_err(|e| e.to_string())?;
-    if !orgs.iter().any(|o| o.uuid == org_uuid) {
-        return Err(
-            "the browser login belongs to a different account than this profile - log into the same account"
-                .to_string(),
-        );
-    }
-
-    let session_file = paths::account_session_file(&account_id).map_err(|e| e.to_string())?;
-    crate::auth::session::save(&session_file, &session_key).map_err(|e| e.to_string())?;
-
-    // Without this, `AppState.auth_state_by_account` (and the Dashboard's
-    // "Needs login" badge it feeds - see `get_auth_state_map`) stays stuck on
-    // whatever the last scheduled poll tick recorded, possibly still
-    // `NeedsLogin`, until the next tick happens to land. The cookie just
-    // captured here is known-good (the org-list check above already used it),
-    // so poll with it now instead of leaving the badge stale.
-    if let Err(e) = crate::scheduler::poll_once_scoped(
-        &app,
-        crate::scheduler::PollTrigger::Manual,
-        Some(account_id.as_str()),
-    )
-    .await
-    {
-        log::warn!("recapture_account_cookie: post-capture poll failed for {account_id}: {e:?}");
-    }
-
-    Ok(())
 }

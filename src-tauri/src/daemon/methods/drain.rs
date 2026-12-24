@@ -31,7 +31,7 @@ fn resolve_session(session_id: &str, state: &DaemonState) -> Option<(PathBuf, Pa
 
 /// Mirrors `AppState.current_usage`'s derivation - see `state.rs`'s doc
 /// comment ("mirrors the default account's own entry ... once accounts are
-/// registered") and `scheduler.rs::do_poll`/`do_poll_accounts` (`do_poll`
+/// registered") and `scheduler.rs::do_poll`/`do_poll_cli` (`do_poll`
 /// always writes the branch's result into `current_usage`; the per-account
 /// branch picks `Settings.default_account_id`, falling back to the first
 /// successful account, while the legacy branch writes a single `account_id:

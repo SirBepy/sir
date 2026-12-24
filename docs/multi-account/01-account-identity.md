@@ -54,6 +54,8 @@ interactive `/login` -> identity read -> cookie grab -> cross-check -> auto-fill
    organizationName, organizationType}`. If `org_uuid` or email matches an existing account:
    reject with "already added as <label>" and clean up. Show "Logged in as <email> (<tier>)" for
    the user to confirm before continuing.
+   **SUPERSEDED (2026-12-24):** the browser step and `add_account_capture_cookie` are deleted;
+   the wizard is Create -> CLI login -> Finalize (see claude-usage.md). The text below is history.
    **Browser-first reorder (2026-07-08):** the wizard now runs the BROWSER login before the CLI
    step, because the cookie alone yields the full identity via `GET /api/account` (validated
    live: returns `email_address` + org memberships with `uuid`/`name`/`capabilities`; pick the

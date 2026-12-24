@@ -25,9 +25,9 @@ pub enum LoginPollResult {
     /// ordinary startups against already-valid credentials never backfill it
     /// (confirmed on a real profile with 19 sessions and still no block,
     /// ai_todo 167), so waiting or "running a command" does NOT resolve this
-    /// state. Distinct from `Pending` so the wizard can offer the
-    /// browser-cookie identity fallback (`add_account_capture_cookie`)
-    /// instead of polling forever.
+    /// state. Distinct from `Pending` so the wizard can offer a fresh
+    /// `/login` terminal (which does write `oauthAccount`) instead of polling
+    /// forever.
     CredentialsNoProfile,
     /// The dir holds an identity AND credentials - login is complete.
     Ready(OauthAccountInfo),

@@ -1,9 +1,9 @@
 // Add-account wizard modal (multi-account milestone 01 frontend).
-// Browser-first flow (2026-07-08): Create -> Browser login (cookie +
-// identity via GET /api/account) -> CLI login only when the profile dir has
-// no credentials yet (spawned on demand) -> Finalize. Drives the backend IPC
-// in src-tauri/src/ipc/accounts.rs: add_account_create ->
-// add_account_capture_cookie -> optional add_account_start_cli_login + poll
+// Create -> CLI login (a /login terminal, spawned on demand; only a check when
+// the profile dir already holds credentials) -> Finalize. Plan limits are read
+// through Claude Code's own login, so there is no claude.ai browser step.
+// Drives the backend IPC in src-tauri/src/ipc/accounts/wizard.rs:
+// add_account_create -> optional add_account_start_cli_login + poll
 // add_account_check_login -> add_account_finalize, with add_account_cancel on
 // any bail-out. See docs/multi-account/01-account-identity.md.
 //
@@ -31,11 +31,9 @@ import {
 } from "./wizard-logic";
 import {
   renderCreateStep,
-  renderCookieStep,
   renderLoginStep,
   renderFinalizeStep,
   wireCreateStep,
-  wireCookieStep,
   wireLoginStep,
   wireFinalizeStep,
   type Step,
@@ -73,9 +71,6 @@ function createInitialState(): WizardState {
     configDir: "",
 
     verifiedIdentity: null,
-    cookieCaptured: false,
-    cookieError: null,
-    browserSkipped: false,
 
     terminalTitle: null,
     misdirected: null,
@@ -130,18 +125,15 @@ function requestClose(ctx: WizardCtx): void {
 }
 
 function stepNumber(s: Step): number {
-  return { create: 1, cookie: 2, login: 3, finalize: 4 }[s];
+  return { create: 1, login: 2, finalize: 3 }[s];
 }
 
 function stepsHtml(state: WizardState): string {
-  const all: { key: Step; label: string }[] = [
+  const order: { key: Step; label: string }[] = [
     { key: "create", label: "Create" },
-    { key: "cookie", label: "Browser login" },
     { key: "login", label: "CLI login" },
     { key: "finalize", label: "Finalize" },
   ];
-  // The browser step is not drawn while it is skipped (the default now).
-  const order = state.browserSkipped ? all.filter((o) => o.key !== "cookie") : all;
   const curNum = stepNumber(state.step);
   return order
     .map((o, i) => {
@@ -159,7 +151,6 @@ function stepsHtml(state: WizardState): string {
 function bodyHtml(state: WizardState): string {
   switch (state.step) {
     case "create": return renderCreateStep(state);
-    case "cookie": return renderCookieStep(state);
     case "login": return renderLoginStep(state);
     case "finalize": return renderFinalizeStep(state);
   }
@@ -169,25 +160,11 @@ function buildCallbacks(ctx: WizardCtx): WizardCallbacks {
   return {
     render: () => render(ctx),
     onCreate: () => void doCreate(ctx),
-    onCapture: () => {
-      if (ctx.state.cookieCaptured) { advanceAfterIdentity(ctx); return; }
-      void doCaptureCookie(ctx);
-    },
-    onSkipBrowser: () => {
-      ctx.state.browserSkipped = true;
-      void gotoCliLogin(ctx);
-    },
     onCheckNow: () => {
       ctx.state.manualCheckPending = true;
       void pollLogin(ctx);
     },
-    onBackToBrowser: () => {
-      stopPolling(ctx);
-      ctx.state.loginFailure = null;
-      ctx.state.browserSkipped = false;
-      ctx.state.step = "cookie";
-      render(ctx);
-    },
+    onOpenTerminal: () => void openTerminal(ctx),
     onFinalize: () => void doFinalize(ctx),
   };
 }
@@ -214,7 +191,6 @@ function attach(ctx: WizardCtx): void {
   const callbacks = buildCallbacks(ctx);
   switch (ctx.state.step) {
     case "create": wireCreateStep(ctx.overlay, ctx.state, callbacks); break;
-    case "cookie": wireCookieStep(ctx.overlay, ctx.state, callbacks); break;
     case "login": wireLoginStep(ctx.overlay, ctx.state, callbacks); break;
     case "finalize": wireFinalizeStep(ctx.overlay, ctx.state, callbacks); break;
   }
@@ -233,10 +209,6 @@ async function doCreate(ctx: WizardCtx): Promise<void> {
     state.hasCredentials = session.has_credentials;
     state.configDir = String(session.config_dir);
     state.busy = false;
-    // Plan limits are read through Claude Code's own login now (the CLI usage
-    // read), so the claude.ai cookie sign-in is no longer a step: it stays one
-    // click away ("Back to browser login") for one release.
-    state.browserSkipped = true;
     if (state.hasCredentials) {
       // The folder already holds a login: no terminal, just check it.
       state.step = "login";
@@ -251,34 +223,25 @@ async function doCreate(ctx: WizardCtx): Promise<void> {
   }
 }
 
-async function doCaptureCookie(ctx: WizardCtx): Promise<void> {
+/** The login step's own button: (re)opens a /login terminal for this profile.
+ * It is the way out of "credentials exist but no account is recorded", which
+ * only a /login writes, and a fresh login clock replaces the old timeout. */
+async function openTerminal(ctx: WizardCtx): Promise<void> {
   const { state } = ctx;
   if (!state.sessionId) return;
-  state.busy = true;
-  state.cookieError = null;
-  render(ctx);
   try {
-    state.verifiedIdentity = await api.addAccountCaptureCookie(state.sessionId);
-    state.cookieCaptured = true;
-    state.busy = false;
-    advanceAfterIdentity(ctx);
+    state.terminalTitle = await api.addAccountStartCliLogin(state.sessionId);
   } catch (e) {
-    state.busy = false;
-    state.cookieError = e instanceof Error ? e.message : String(e);
+    stopPolling(ctx);
+    state.loginFailure = { kind: "timeout", message: e instanceof Error ? e.message : String(e) };
     render(ctx);
+    return;
   }
-}
-
-/** After the browser step establishes the identity: skip the CLI step
- * entirely when the profile dir already holds credentials. */
-function advanceAfterIdentity(ctx: WizardCtx): void {
-  if (ctx.state.hasCredentials) {
-    ctx.state.step = "finalize";
-    seedFinalizeDefaults(ctx);
-    render(ctx);
-  } else {
-    void gotoCliLogin(ctx);
-  }
+  state.credentialsNoProfile = false;
+  state.manualCheckPending = false;
+  state.loginStartedAt = Date.now();
+  state.elapsedMs = 0;
+  render(ctx);
 }
 
 async function gotoCliLogin(ctx: WizardCtx): Promise<void> {
@@ -310,9 +273,9 @@ async function pollLogin(ctx: WizardCtx): Promise<void> {
   const { state } = ctx;
   if (!state.sessionId) return;
   state.elapsedMs = Date.now() - state.loginStartedAt;
-  // No timeout while a route back to the browser login is on offer
-  // (credentialsNoProfile) - timing out would replace the escape hatch with
-  // a dead-end failure card.
+  // No timeout while the "open a /login terminal" escape hatch is the way
+  // forward (credentialsNoProfile) - timing out would replace it with a
+  // dead-end failure card.
   if (!state.credentialsNoProfile && isLoginTimedOut(state.elapsedMs)) {
     stopPolling(ctx);
     state.loginFailure = { kind: "timeout", message: "Timed out waiting for /login (5 min). Close and try again." };

@@ -2,7 +2,7 @@
 
 # Claude Conductor
 
-Cross-platform Tauri 2 app (Rust + vanilla JS webview). Usage via the CLI's `get_usage` per account (read docs/architecture/claude-usage.md before editing; the old cookie poll stays unused for one release), interactive Claude chat sessions (daemon-hosted persistent `claude` per session), and hooks/MCP permission relay.
+Cross-platform Tauri 2 app (Rust + vanilla JS webview). Usage via the CLI's `get_usage` per account (read docs/architecture/claude-usage.md before editing), interactive Claude chat sessions (daemon-hosted persistent `claude` per session), and hooks/MCP permission relay.
 
 ## Project
 

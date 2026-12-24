@@ -685,16 +685,12 @@ export const api = {
   addAccountCreate: (label: string, slug: string | null): Promise<AddAccountSession> =>
     invoke("add_account_create", { label, slug }),
   /** Spawns the /login terminal for the wizard session; resolves with the
-   * terminal window title. Browser-first flow: only called when the profile
-   * dir has no credentials yet (or the user skipped the browser step). */
+   * terminal window title. Only called when the profile dir has no
+   * credentials yet, or from the login step's "open a /login terminal". */
   addAccountStartCliLogin: (sessionId: string): Promise<string> =>
     invoke("add_account_start_cli_login", { sessionId }),
   addAccountCheckLogin: (sessionId: string): Promise<LoginCheckOutcome> =>
     invoke("add_account_check_login", { sessionId }),
-  /** Browser-login step: captures the cookie AND derives the account identity
-   * from it (GET /api/account). Resolves with that identity. */
-  addAccountCaptureCookie: (sessionId: string): Promise<OauthAccountInfo> =>
-    invoke("add_account_capture_cookie", { sessionId }),
   addAccountCancel: (sessionId: string): Promise<void> =>
     invoke("add_account_cancel", { sessionId }),
   addAccountFinalize: async (
@@ -744,8 +740,6 @@ export const api = {
     invoke<AccountIdentity>("get_account_identity", { accountId }),
   reauthAccount: (accountId: string): Promise<void> =>
     invoke("reauth_account", { accountId }),
-  recaptureAccountCookie: (accountId: string): Promise<void> =>
-    invoke("recapture_account_cookie", { accountId }),
 
   // --- Accounts (API-credit kind: chats bill the Max plan's monthly API credit) ---
   /** Rejects with a user-readable message (bad key, duplicate label, ...). */

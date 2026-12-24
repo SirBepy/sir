@@ -4,9 +4,8 @@
 //!
 //! No account is ever auto-created here - `/login` cannot be scripted for the
 //! user (00-overview.md, locked decision). Instead:
-//! - The legacy `session.txt` poll (`scheduler::do_poll_legacy`) keeps working
-//!   until the first account is added (`scheduler::account_has_cookie`/
-//!   `do_poll`'s branch choice already handles that half unchanged).
+//! - The legacy `session.txt` is no longer polled (usage comes from the CLI's
+//!   own login); it only stays on disk so the history below can be re-keyed.
 //! - A one-time "set up your accounts" prompt surfaces in the app whenever the
 //!   registry is empty and a legacy `session.txt` still exists
 //!   (`should_show_setup_prompt`), until the user dismisses it or adds an
@@ -16,9 +15,9 @@
 //!   [`migrate_if_matching`]: if the new account's `org_uuid` is among the
 //!   orgs visible to the (still-live) legacy cookie, its usage history +
 //!   capacity re-key to the new account and `session.txt` retires. The legacy
-//!   poll never persisted which org it was scraping (`fetch_usage` /
-//!   `orgs.first()` - see `03-per-account-usage.md`), so that org list is
-//!   fetched fresh, once, at migration time via the legacy cookie itself.
+//!   poll never persisted which org it was scraping (it took `orgs.first()` -
+//!   see `03-per-account-usage.md`), so that org list is fetched fresh, once,
+//!   at migration time via the legacy cookie itself.
 //!
 //! Every effectful step here is idempotent and best-effort: a failure must
 //! never fail account creation, and a no-op re-run (e.g. a second account
@@ -100,10 +99,9 @@ pub fn rekey_capacity_at(legacy_path: &Path, target_path: &Path) -> Result<bool>
     Ok(true)
 }
 
-/// Renames the legacy session file to `<name>.bak` so the legacy poll branch
-/// (`scheduler::account_has_cookie`) stops being reachable for it - renamed
-/// rather than deleted, recoverable if migration ever picked the wrong
-/// account. Idempotent: a missing source (already retired, or never existed)
+/// Renames the legacy session file to `<name>.bak` so a later account add
+/// never migrates from it again - renamed rather than deleted, recoverable if
+/// migration ever picked the wrong account. Idempotent: a missing source (already retired, or never existed)
 /// is a no-op success.
 pub fn retire_legacy_session_at(legacy_session_path: &Path) -> Result<Option<PathBuf>> {
     if !legacy_session_path.exists() {
@@ -136,7 +134,7 @@ pub fn migrate_if_org_matches(
 }
 
 /// Fetches the org uuid(s) visible to the legacy cookie. The legacy poll
-/// (`fetch_usage`/`orgs.first()`) never persisted which org it scraped, so
+/// (`orgs.first()`) never persisted which org it scraped, so
 /// this is the one place that org list gets read - once, at migration time.
 /// Empty (not an error) when there's no legacy cookie on disk at all.
 ///

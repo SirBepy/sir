@@ -78,8 +78,7 @@ pub async fn remove_account(account_id: String, state: State<'_, AppState>, app:
 }
 
 /// Per-account "log out": delete the stored cookie only. Keeps the record and
-/// profile dir intact (CLI credentials untouched); chats simply stop
-/// spawning for it until the cookie is recaptured. Never touches app data.
+/// profile dir intact (CLI credentials untouched). Never touches app data.
 #[tauri::command]
 pub async fn logout_account(account_id: String, state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
     let session_file = paths::account_session_file(&account_id).map_err(|e| e.to_string())?;

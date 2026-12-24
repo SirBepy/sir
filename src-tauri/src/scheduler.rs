@@ -1,20 +1,13 @@
 //! Background task that polls usage on an interval and broadcasts results.
 
 use crate::accounts::Account;
-use crate::auth;
-use crate::scraping::{fetch_usage, fetch_usage_for_org, ScrapeError};
 use crate::state::AppState;
 use crate::types::{AuthState, UsageSnapshot};
-use crate::settings::paths;
-use crate::auth::session;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone, Copy, Debug)]
 pub enum PollTrigger { Scheduled, Manual, Hook }
-
-#[allow(dead_code)] // only the kept cookie poll uses it
-const BASE_URL: &str = "https://claude.ai";
 
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
@@ -123,32 +116,6 @@ async fn sleep_until_next_target(interval_secs: i64) {
     }
 }
 
-/// Runs the Chrome-CDP login flow, guarding against concurrent invocations
-/// by checking `AuthState::InProgress`. Nothing calls it since the plan read
-/// moved to the CLI; it stays for one release with the rest of the cookie code
-/// (docs/architecture/claude-usage.md) and goes with it.
-#[allow(dead_code)]
-async fn trigger_login(app: &AppHandle) {
-    {
-        let state = app.state::<AppState>();
-        let mut guard = state.auth_state.lock().unwrap();
-        if matches!(*guard, AuthState::InProgress) {
-            return; // another trigger already handling it
-        }
-        *guard = AuthState::InProgress;
-    }
-    let _ = app.emit("auth-progress", serde_json::json!({"stage": "starting"}));
-    match auth::run(app.clone()).await {
-        Ok(()) => {
-            *app.state::<AppState>().auth_state.lock().unwrap() = AuthState::LoggedIn;
-        }
-        Err(e) => {
-            log::error!("auto-login failed: {e}");
-            *app.state::<AppState>().auth_state.lock().unwrap() = AuthState::NeedsLogin;
-        }
-    }
-}
-
 fn interval_for(app: &AppHandle) -> u64 {
     let state = app.state::<AppState>();
     let s = state.settings.lock().unwrap();
@@ -180,8 +147,6 @@ pub async fn poll_once_scoped(
     crate::tray::render_tray_now(app);
     if let Ok(snap) = &result {
         let _ = app.emit("usage-updated", snap.clone());
-        // Common exit path for both the legacy and per-account polls (see
-        // `do_poll`) - forwarding here covers both without a second call site.
         // Fire-and-forget: no daemon connection just means the widget falls
         // back to polling `companion.db` instead.
         let state = app.state::<AppState>();
@@ -209,9 +174,7 @@ pub(crate) fn readable_accounts(accounts: Vec<Account>, account_filter: Option<&
 /// through the CLI (`usage::read_account`), then applies the effects once:
 /// mirror the "representative" snapshot into the legacy state fields (tray,
 /// dashboard, and every other consumer not yet migrated to per-account reads
-/// - see `AppState::current_usage`'s doc comment) and prune retention. The
-/// cookie polls (`do_poll_legacy`, `do_poll_accounts`) stay in this file for
-/// one release and are not called.
+/// - see `AppState::current_usage`'s doc comment) and prune retention.
 async fn do_poll(app: &AppHandle, account_filter: Option<&str>, trigger: PollTrigger) -> Result<UsageSnapshot, PollErr> {
     let accounts = readable_accounts(crate::accounts::load_registry(), account_filter);
     if accounts.is_empty() {
@@ -239,61 +202,9 @@ async fn do_poll(app: &AppHandle, account_filter: Option<&str>, trigger: PollTri
     Ok(snap)
 }
 
-/// True if a registered account has a stored, non-empty web sessionKey
-/// cookie. Accounts without one stay on the legacy poll path until their
-/// cookie is captured (migration bridge - `03-per-account-usage.md`).
-#[allow(dead_code)] // the cookie poll's gate, unused for one release; its tests pin the endpoint/harness skip
-pub(crate) fn account_has_cookie(account: &Account) -> bool {
-    // An endpoint account has no claude.ai login to poll usage with.
-    // Same for a Harness account: no claude.ai login at all.
-    if account.is_endpoint() || account.is_harness() {
-        return false;
-    }
-    paths::account_session_file(&account.id)
-        .ok()
-        .and_then(|p| session::load(&p))
-        .is_some()
-}
-
-/// The pre-multi-account poll: single `session.txt`, `orgs.first()` org
-/// selection, one SQLite row tagged `account_id: None`. Kept byte-for-byte
-/// behaviorally identical to the original single-account implementation so
-/// nothing regresses for anyone who hasn't added an account yet.
-#[allow(dead_code)] // the cookie poll, unused for one release (docs/architecture/claude-usage.md)
-async fn do_poll_legacy(app: &AppHandle) -> Result<UsageSnapshot, PollErr> {
-    let session_path = paths::session_file()
-        .map_err(|e| PollErr::Other(format!("{e:#}")))?;
-    let Some(session_key) = session::load(&session_path) else {
-        return Err(PollErr::NoSession);
-    };
-
-    let snap = match fetch_usage(BASE_URL, &session_key).await {
-        Ok(s) => s,
-        Err(ScrapeError::Unauthorized) => return Err(PollErr::NeedsLogin),
-        Err(ScrapeError::Forbidden) => return Err(PollErr::NeedsLogin),
-        Err(e) => return Err(PollErr::Other(format!("{e:#}"))),
-    };
-
-    {
-        let state = app.state::<AppState>();
-        let mgr = state.db.lock().unwrap();
-        crate::storage::usage_store::insert_snapshot(mgr.conn(), &snap)
-            .map_err(|e| PollErr::Other(format!("{e:#}")))?;
-    }
-
-    Ok(snap)
-}
-
-/// Whether a scrape failure means the session needs re-login. Only a 401/403
-/// counts - a network error, timeout, or org-lookup miss is not proof the
-/// login expired (see `get_auth_state_map` daemon comment).
-fn is_auth_failure(e: &ScrapeError) -> bool {
-    matches!(e, ScrapeError::Unauthorized | ScrapeError::Forbidden)
-}
-
-/// One account's poll failure, keeping the 401/403-vs-other distinction alive
-/// through `poll_accounts_isolated` (which only threads an error type, not a
-/// bool) so `do_poll_accounts` can act on it below.
+/// One account's poll failure, keeping the signed-out-vs-other distinction
+/// alive through `poll_accounts_isolated` (which only threads an error type,
+/// not a bool) so `apply_account_outcomes` can act on it.
 enum AccountPollErr {
     NeedsLogin(String),
     Other(String),
@@ -302,40 +213,6 @@ impl AccountPollErr {
     fn message(&self) -> &str {
         match self { Self::NeedsLogin(m) | Self::Other(m) => m }
     }
-}
-
-/// Polls every account that has a stored cookie, independently: one
-/// account's failure (expired cookie, network error, its `org_uuid` missing
-/// from the session's org list, ...) never drops the others. Only a 401/403
-/// (`is_auth_failure`) is recorded as that account's `AuthState::NeedsLogin`;
-/// any other failure leaves the account's prior auth state untouched, since
-/// a network blip is not proof of an expired login. Persists a tagged
-/// snapshot per successful account, then returns the "default" account's
-/// snapshot (`Settings.default_account_id`, falling back to the first
-/// success) as the tick's representative result for the shared legacy-state
-/// mirror in `do_poll`.
-#[allow(dead_code)] // the cookie poll, unused for one release (docs/architecture/claude-usage.md)
-async fn do_poll_accounts(
-    app: &AppHandle,
-    accounts: &[Account],
-) -> Result<UsageSnapshot, PollErr> {
-    let outcomes = poll_accounts_isolated(accounts, |account| async move {
-        let session_path = paths::account_session_file(&account.id)
-            .map_err(|e| AccountPollErr::Other(format!("{e:#}")))?;
-        let Some(session_key) = session::load(&session_path) else {
-            return Err(AccountPollErr::NeedsLogin("no session".to_string()));
-        };
-        match fetch_usage_for_org(BASE_URL, &session_key, Some(&account.org_uuid)).await {
-            Ok(mut snap) => {
-                snap.account_id = Some(account.id.clone());
-                Ok(snap)
-            }
-            Err(e) if is_auth_failure(&e) => Err(AccountPollErr::NeedsLogin(format!("{e:#}"))),
-            Err(e) => Err(AccountPollErr::Other(format!("{e:#}"))),
-        }
-    })
-    .await;
-    apply_account_outcomes(app, outcomes)
 }
 
 /// Reads every account's plan limits through the CLI, each independently (one
@@ -369,8 +246,7 @@ fn account_poll_err(e: crate::usage::ReadError) -> AccountPollErr {
     }
 }
 
-/// The effects half of a per-account poll, shared by the CLI read and the
-/// kept cookie poll: per-account state maps, auth states, one SQLite row per
+/// The effects half of a per-account poll: per-account state maps, auth states, one SQLite row per
 /// good read, and the default account's snapshot (else the first success) as
 /// the tick's representative result.
 fn apply_account_outcomes(
@@ -456,9 +332,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{five_hour_reset_detected, is_auth_failure, next_target_ts, poll_accounts_isolated};
+    use super::{five_hour_reset_detected, next_target_ts, poll_accounts_isolated};
     use crate::accounts::Account;
-    use crate::scraping::ScrapeError;
     use crate::types::{UsageSnapshot, WindowUsage};
 
     fn acct(id: &str) -> Account {
@@ -479,25 +354,9 @@ mod tests {
         }
     }
 
-    /// Usage polling reads a claude.ai cookie; an endpoint account is skipped even
-    /// if a stray cookie file exists under its id, while a subscription account
-    /// with the same file is polled.
-    #[test]
-    fn an_endpoint_account_is_never_polled_for_usage() {
-        let _data = crate::daemon::subchats::TempDataDir::new();
-        let mut endpoint = acct("ep");
-        endpoint.kind = crate::accounts::AccountKind::Endpoint;
-        let sub = acct("sub");
-        for id in ["ep", "sub"] {
-            let file = crate::settings::paths::account_session_file(id).unwrap();
-            crate::auth::session::save(&file, "cookie").unwrap();
-        }
-        assert!(!super::account_has_cookie(&endpoint));
-        assert!(super::account_has_cookie(&sub));
-    }
-
     /// The plan read needs no cookie: a Claude subscription account with no
-    /// `session.txt` of any kind is still read, an endpoint or Google one never is.
+    /// `session.txt` of any kind is still read, an endpoint or Google one never is
+    /// (even with a stray cookie file under its id).
     #[test]
     fn every_subscription_account_is_read_without_a_cookie() {
         let _data = crate::daemon::subchats::TempDataDir::new();
@@ -560,17 +419,6 @@ mod tests {
             extra_usage: None,
             account_id: Some(account_id.to_string()),
         }
-    }
-
-    /// Only 401/403 counts as an auth failure - a network error, timeout, or
-    /// org-lookup miss must not be treated as an expired login.
-    #[test]
-    fn is_auth_failure_only_401_403() {
-        assert!(is_auth_failure(&ScrapeError::Unauthorized));
-        assert!(is_auth_failure(&ScrapeError::Forbidden));
-        assert!(!is_auth_failure(&ScrapeError::NoOrgs));
-        assert!(!is_auth_failure(&ScrapeError::OrgNotFound("x".into())));
-        assert!(!is_auth_failure(&ScrapeError::Other(anyhow::anyhow!("timeout"))));
     }
 
     /// The load-bearing milestone-03 acceptance criterion: one account

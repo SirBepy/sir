@@ -210,37 +210,6 @@ fn spawn_daemon_subscription(app: &tauri::AppHandle) {
     tauri::async_runtime::spawn(crate::daemon_link::run_app_subscription(app_handle));
 }
 
-/// The cookie sign-in window at launch. Nothing calls it since the plan read
-/// moved to the CLI; it stays for one release with the rest of the cookie code
-/// (docs/architecture/claude-usage.md) and goes with it.
-#[allow(dead_code)]
-fn trigger_auto_login_if_needed(app: &tauri::AppHandle) {
-    use crate::types::AuthState;
-    let needs_login = matches!(
-        *app.state::<AppState>().auth_state.lock().unwrap(),
-        AuthState::NeedsLogin
-    );
-    if needs_login {
-        let h = app.clone();
-        tauri::async_runtime::spawn(async move {
-            {
-                *h.state::<AppState>().auth_state.lock().unwrap() = AuthState::InProgress;
-            }
-            let _ = h.emit("auth-progress", serde_json::json!({"stage": "starting"}));
-            match crate::auth::run(h.clone()).await {
-                Ok(()) => {
-                    *h.state::<AppState>().auth_state.lock().unwrap() = AuthState::LoggedIn;
-                    let _ = crate::scheduler::poll_once(&h, crate::scheduler::PollTrigger::Scheduled).await;
-                }
-                Err(e) => {
-                    *h.state::<AppState>().auth_state.lock().unwrap() = AuthState::NeedsLogin;
-                    log::error!("auto-login failed: {e}");
-                }
-            }
-        });
-    }
-}
-
 /// Background loop that polls for new releases every 6h, doing nothing or
 /// auto-installing depending on the current `autoUpdate` setting. Lives for the
 /// app lifetime so toggling the setting from the UI takes effect on the next

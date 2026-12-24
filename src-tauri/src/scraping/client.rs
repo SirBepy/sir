@@ -1,4 +1,6 @@
-//! Fetches usage JSON from claude.ai using a stored sessionKey cookie.
+//! claude.ai reads that still use a stored sessionKey cookie (org list, web
+//! identity), plus the parser for the usage body the CLI's `get_usage` returns.
+//! The plan-limit poll itself goes through the CLI (`usage::cli_read`).
 
 use crate::types::UsageSnapshot;
 use anyhow::{anyhow, Context, Result};
@@ -105,14 +107,6 @@ pub enum ScrapeError {
     Unauthorized,
     #[error("forbidden")]
     Forbidden,
-    #[error("no organizations returned")]
-    NoOrgs,
-    /// The requested `org_uuid` was not present in this session's org list.
-    /// Distinct from `NoOrgs` so per-account poll isolation (milestone 03)
-    /// can log which account's expected org went missing rather than a bare
-    /// "no orgs" message.
-    #[error("organization {0} not found in this session's org list")]
-    OrgNotFound(String),
     #[error(transparent)]
     Other(#[from] anyhow::Error),
 }
@@ -126,10 +120,9 @@ pub(super) fn http_client() -> Result<reqwest::Client, ScrapeError> {
         .map_err(ScrapeError::Other)
 }
 
-/// `GET /api/organizations` for the session behind `session_key`. Used both
-/// by `fetch_usage` (org id needed for the usage call) and the add-account
-/// wizard's cross-check (does the web cookie's org list contain the CLI
-/// login's `organizationUuid`?).
+/// `GET /api/organizations` for the session behind `session_key`. Used by the
+/// legacy `session.txt` history migration (does the old cookie's org list
+/// contain a new account's `organizationUuid`?).
 pub async fn fetch_org_list(base_url: &str, session_key: &str)
     -> Result<Vec<OrgListEntry>, ScrapeError>
 {
@@ -158,9 +151,8 @@ pub async fn fetch_org_list(base_url: &str, session_key: &str)
 }
 
 /// `GET /api/account` for the session behind `session_key`: the account's
-/// email + org memberships. The add-account wizard's cookie-identity fallback
-/// (ai_todo 167) uses this when the profile dir has valid credentials but the
-/// CLI never wrote `oauthAccount`.
+/// email + org memberships. The API-credit Console login uses it to find the
+/// API org behind the Console cookie.
 pub async fn fetch_web_account(base_url: &str, session_key: &str)
     -> Result<WebAccountIdentity, ScrapeError>
 {
@@ -224,60 +216,6 @@ fn idle_window() -> crate::types::WindowUsage {
     crate::types::WindowUsage { utilization: 0.0, resets_at: String::new() }
 }
 
-/// Fetches current usage, always scraping the FIRST org in the session's org
-/// list. This is the legacy single-cookie behavior (`docs/multi-account/
-/// 03-per-account-usage.md`'s migration bridge): correct only when the
-/// session belongs to exactly one org, or the caller doesn't care which.
-/// `base_url` is injected for tests; production passes `"https://claude.ai"`.
-pub async fn fetch_usage(base_url: &str, session_key: &str)
-    -> Result<UsageSnapshot, ScrapeError>
-{
-    fetch_usage_for_org(base_url, session_key, None).await
-}
-
-/// Fetches current usage for a specific org. `org_uuid = Some(uuid)` selects
-/// that org by id (used for every registered account, which knows its own
-/// `org_uuid` - an email that is a member of multiple orgs would otherwise
-/// silently scrape the wrong one via `orgs.first()`); `None` falls back to
-/// the legacy first-org behavior. `base_url` is injected for tests.
-pub async fn fetch_usage_for_org(base_url: &str, session_key: &str, org_uuid: Option<&str>)
-    -> Result<UsageSnapshot, ScrapeError>
-{
-    let client = http_client()?;
-    let cookie_header = format!("sessionKey={session_key}");
-
-    let orgs = fetch_org_list(base_url, session_key).await?;
-    let org_id = match org_uuid {
-        Some(uuid) => orgs.iter().find(|o| o.uuid == uuid)
-            .ok_or_else(|| ScrapeError::OrgNotFound(uuid.to_string()))?
-            .uuid.clone(),
-        None => orgs.first().ok_or(ScrapeError::NoOrgs)?.uuid.clone(),
-    };
-
-    // 2. Get usage
-    let usage_url = format!("{base_url}/api/organizations/{org_id}/usage");
-    let usage_resp = client.get(&usage_url)
-        .header("cookie", &cookie_header)
-        .header("accept", "application/json")
-        .header("referer", format!("{base_url}/settings/usage"))
-        .send().await
-        .context("GET usage").map_err(ScrapeError::Other)?;
-
-    let status = usage_resp.status();
-    if status.as_u16() == 401 { return Err(ScrapeError::Unauthorized); }
-    if status.as_u16() == 403 { return Err(ScrapeError::Forbidden); }
-    if !status.is_success() {
-        return Err(ScrapeError::Other(anyhow!(
-            "usage HTTP {}",
-            status.as_u16()
-        )));
-    }
-
-    let raw: RawUsage = usage_resp.json().await
-        .context("parsing usage").map_err(ScrapeError::Other)?;
-    Ok(snapshot_from_raw(raw))
-}
-
 /// The snapshot for one usage answer. `account_id` stays `None`: the caller
 /// (scheduler) stamps it once it knows which registered account the read was
 /// for; neither the org uuid nor the CLI's own login knows the app-level id.
@@ -311,170 +249,83 @@ pub(crate) fn snapshot_from_usage_json(value: serde_json::Value) -> Option<Usage
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn happy_path_returns_snapshot() {
-        let mut server = mockito::Server::new_async().await;
-        let _m1 = server.mock("GET", "/api/organizations")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"[{"uuid":"ORG-1"}]"#)
-            .create_async().await;
-        let _m2 = server.mock("GET", "/api/organizations/ORG-1/usage")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"{
-                "five_hour": {"utilization": 10.0, "resets_at": "x"},
-                "seven_day": {"utilization": 5.0, "resets_at": "y"}
-            }"#)
-            .create_async().await;
-
-        let snap = fetch_usage(&server.url(), "sk-abc").await.unwrap();
+    #[test]
+    fn happy_path_returns_snapshot() {
+        let snap = snapshot_for(r#"{
+            "five_hour": {"utilization": 10.0, "resets_at": "x"},
+            "seven_day": {"utilization": 5.0, "resets_at": "y"}
+        }"#);
         assert_eq!(snap.five_hour.utilization, 10.0);
         assert_eq!(snap.seven_day.utilization, 5.0);
     }
 
-    #[tokio::test]
-    async fn null_window_reads_as_idle_zero_percent() {
+    #[test]
+    fn null_window_reads_as_idle_zero_percent() {
         // Live 2026-11-01: an idle account answers `"five_hour": null`, which
         // failed every poll ("expected struct WindowUsage") and left the
         // dashboard card on "No data yet".
-        let mut server = mockito::Server::new_async().await;
-        let _m1 = server.mock("GET", "/api/organizations")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"[{"uuid":"ORG-1"}]"#)
-            .create_async().await;
-        let _m2 = server.mock("GET", "/api/organizations/ORG-1/usage")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"{
-                "five_hour": null,
-                "seven_day": {"utilization": 94.0, "resets_at": "y"}
-            }"#)
-            .create_async().await;
-
-        let snap = fetch_usage(&server.url(), "sk-abc").await.unwrap();
+        let snap = snapshot_for(r#"{
+            "five_hour": null,
+            "seven_day": {"utilization": 94.0, "resets_at": "y"}
+        }"#);
         assert_eq!(snap.five_hour.utilization, 0.0);
         assert_eq!(snap.five_hour.resets_at, "");
         assert_eq!(snap.seven_day.utilization, 94.0);
     }
 
-    async fn snapshot_for(body: &str) -> UsageSnapshot {
-        let mut server = mockito::Server::new_async().await;
-        let _m1 = server.mock("GET", "/api/organizations")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"[{"uuid":"ORG-1"}]"#)
-            .create_async().await;
-        let _m2 = server.mock("GET", "/api/organizations/ORG-1/usage")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(body)
-            .create_async().await;
-        fetch_usage(&server.url(), "sk-abc").await.unwrap()
+    fn snapshot_for(body: &str) -> UsageSnapshot {
+        snapshot_from_usage_json(serde_json::from_str(body).unwrap()).expect("a usage body with a window")
     }
 
     /// Shapes read live 2026-11-03: a plan with no 5h limit has a null
     /// `five_hour` and no `session` kind; an idle plan that has one lists it
     /// inactive and still sends a zeroed `five_hour`.
-    #[tokio::test]
-    async fn a_plan_without_a_session_limit_is_not_five_hour_limited() {
+    #[test]
+    fn a_plan_without_a_session_limit_is_not_five_hour_limited() {
         let snap = snapshot_for(r#"{
             "five_hour": null,
             "seven_day": {"utilization": 36.0, "resets_at": "y"},
             "limits": [{"kind": "weekly_all", "percent": 36, "is_active": true}]
-        }"#).await;
+        }"#);
         assert!(!snap.five_hour_limited);
     }
 
-    #[tokio::test]
-    async fn an_idle_session_limit_is_still_five_hour_limited() {
+    #[test]
+    fn an_idle_session_limit_is_still_five_hour_limited() {
         let snap = snapshot_for(r#"{
             "five_hour": {"utilization": 0.0, "resets_at": null},
             "seven_day": {"utilization": 8.0, "resets_at": "y"},
             "limits": [{"kind": "session", "percent": 0, "is_active": false},
                        {"kind": "weekly_all", "percent": 8, "is_active": true}]
-        }"#).await;
+        }"#);
         assert!(snap.five_hour_limited);
     }
 
-    #[tokio::test]
-    async fn a_null_five_hour_with_no_limits_list_counts_as_limited() {
+    #[test]
+    fn a_null_five_hour_with_no_limits_list_counts_as_limited() {
         let snap = snapshot_for(r#"{
             "five_hour": null,
             "seven_day": {"utilization": 36.0, "resets_at": "y"}
-        }"#).await;
+        }"#);
         assert!(snap.five_hour_limited);
     }
 
-    #[tokio::test]
-    async fn a_reshaped_limits_field_does_not_fail_the_poll_and_counts_as_limited() {
+    #[test]
+    fn a_reshaped_limits_field_does_not_fail_the_poll_and_counts_as_limited() {
         let snap = snapshot_for(r#"{
             "five_hour": null,
             "seven_day": {"utilization": 36.0, "resets_at": "y"},
             "limits": {"session": {"percent": 0}}
-        }"#).await;
+        }"#);
         assert!(snap.five_hour_limited);
     }
 
-    /// Live, read-only: polls usage for the chat org of the stored web session
-    /// named by `CC_LIVE_SESSION_FILE` (a `session-<account id>.txt`) and prints
-    /// the two utilizations, never the cookie. Run with
-    /// `cargo test --lib -- --ignored live_usage_poll --nocapture`.
     #[tokio::test]
-    #[ignore]
-    async fn live_usage_poll() {
-        let path = std::env::var("CC_LIVE_SESSION_FILE").expect("set CC_LIVE_SESSION_FILE");
-        let stored = std::fs::read_to_string(path).unwrap();
-        let key = crate::util::secret_store::unprotect(stored.trim()).unwrap();
-        let key = key.trim();
-        let account = fetch_web_account("https://claude.ai", key).await.unwrap();
-        let org = account.chat_org().expect("no chat org in this session");
-        let snap = fetch_usage_for_org("https://claude.ai", key, Some(&org.uuid)).await;
-        match snap {
-            Ok(s) => println!(
-                "LIVE 5h={}% (resets {:?}) 7d={}% (resets {:?})",
-                s.five_hour.utilization, s.five_hour.resets_at,
-                s.seven_day.utilization, s.seven_day.resets_at
-            ),
-            Err(e) => panic!("LIVE poll failed: {e:?}"),
-        }
-    }
-
-    /// Live, read-only: prints the RAW usage JSON body (never the cookie) for
-    /// the session in `CC_LIVE_SESSION_FILE`, to see which windows the plan
-    /// actually sends (`live_usage_poll` only shows the parsed values, where an
-    /// absent window and a real 0% look the same). Run with
-    /// `cargo test --lib -- --ignored live_usage_raw_shape --nocapture`.
-    #[tokio::test]
-    #[ignore]
-    async fn live_usage_raw_shape() {
-        let path = std::env::var("CC_LIVE_SESSION_FILE").expect("set CC_LIVE_SESSION_FILE");
-        let stored = std::fs::read_to_string(path).unwrap();
-        let key = crate::util::secret_store::unprotect(stored.trim()).unwrap();
-        let key = key.trim();
-        let account = fetch_web_account("https://claude.ai", key).await.unwrap();
-        let org = account.chat_org().expect("no chat org in this session");
-        let body = http_client()
-            .unwrap()
-            .get(format!("https://claude.ai/api/organizations/{}/usage", org.uuid))
-            .header("cookie", format!("sessionKey={key}"))
-            .header("accept", "application/json")
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
-        println!("LIVE RAW {body}");
-    }
-
-    #[tokio::test]
-    async fn unauthorized_on_401() {
+    async fn fetch_org_list_unauthorized_on_401() {
         let mut server = mockito::Server::new_async().await;
         let _m = server.mock("GET", "/api/organizations")
             .with_status(401).create_async().await;
-        let err = fetch_usage(&server.url(), "sk-bad").await.unwrap_err();
+        let err = fetch_org_list(&server.url(), "sk-bad").await.unwrap_err();
         assert!(matches!(err, ScrapeError::Unauthorized));
     }
 
@@ -583,73 +434,4 @@ mod tests {
         assert!(account.chat_org().is_none());
     }
 
-    #[tokio::test]
-    async fn no_orgs_returns_no_orgs_error() {
-        let mut server = mockito::Server::new_async().await;
-        let _m = server.mock("GET", "/api/organizations")
-            .with_status(200).with_body("[]")
-            .create_async().await;
-        let err = fetch_usage(&server.url(), "sk").await.unwrap_err();
-        assert!(matches!(err, ScrapeError::NoOrgs));
-    }
-
-    /// Milestone 03 correctness fix: a session that's a member of multiple
-    /// orgs must scrape the org matching the account's `org_uuid`, NOT
-    /// whichever happens to sort first.
-    #[tokio::test]
-    async fn fetch_usage_for_org_selects_requested_uuid_not_first() {
-        let mut server = mockito::Server::new_async().await;
-        let _m1 = server.mock("GET", "/api/organizations")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"[{"uuid":"ORG-1"},{"uuid":"ORG-2"}]"#)
-            .create_async().await;
-        // Only ORG-2's usage endpoint is mocked; if the code ever regresses
-        // to orgs.first(), this test fails with a connection/404 error
-        // instead of the expected snapshot.
-        let _m2 = server.mock("GET", "/api/organizations/ORG-2/usage")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"{
-                "five_hour": {"utilization": 42.0, "resets_at": "x"},
-                "seven_day": {"utilization": 11.0, "resets_at": "y"}
-            }"#)
-            .create_async().await;
-
-        let snap = fetch_usage_for_org(&server.url(), "sk-abc", Some("ORG-2")).await.unwrap();
-        assert_eq!(snap.five_hour.utilization, 42.0);
-    }
-
-    #[tokio::test]
-    async fn fetch_usage_for_org_none_falls_back_to_first() {
-        let mut server = mockito::Server::new_async().await;
-        let _m1 = server.mock("GET", "/api/organizations")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"[{"uuid":"ORG-1"},{"uuid":"ORG-2"}]"#)
-            .create_async().await;
-        let _m2 = server.mock("GET", "/api/organizations/ORG-1/usage")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"{
-                "five_hour": {"utilization": 5.0, "resets_at": "x"},
-                "seven_day": {"utilization": 2.0, "resets_at": "y"}
-            }"#)
-            .create_async().await;
-
-        let snap = fetch_usage_for_org(&server.url(), "sk-abc", None).await.unwrap();
-        assert_eq!(snap.five_hour.utilization, 5.0);
-    }
-
-    #[tokio::test]
-    async fn fetch_usage_for_org_missing_uuid_is_org_not_found() {
-        let mut server = mockito::Server::new_async().await;
-        let _m = server.mock("GET", "/api/organizations")
-            .with_status(200)
-            .with_header("content-type", "application/json")
-            .with_body(r#"[{"uuid":"ORG-1"}]"#)
-            .create_async().await;
-        let err = fetch_usage_for_org(&server.url(), "sk-abc", Some("ORG-GHOST")).await.unwrap_err();
-        assert!(matches!(err, ScrapeError::OrgNotFound(ref u) if u == "ORG-GHOST"));
-    }
 }

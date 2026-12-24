@@ -109,11 +109,10 @@ describe("New-chat account resolution (multi-account milestone 04)", () => {
   });
 });
 
-describe("Add-account wizard (browser-first flow, 2026-07-08)", () => {
+describe("Add-account wizard (CLI-login flow)", () => {
   // Drives the real wizard up to - but never across - the side-effect
-  // boundaries: "Open browser login" (launches a real Chrome) and "Use
-  // terminal /login instead" (spawns a real terminal) are asserted to exist
-  // but never clicked. Create DOES hit the real backend: it makes a
+  // boundary: the "Open a /login terminal" button (spawns a real terminal) is
+  // never clicked. Create DOES hit the real backend: it makes a
   // ~/.claude-<slug> profile dir, which the final Discard deletes again
   // (add_account_cancel removes dirs the wizard created fresh).
   const SLUG = "wdio-wizard-e2e";
@@ -128,7 +127,7 @@ describe("Add-account wizard (browser-first flow, 2026-07-08)", () => {
     await plan.click();
   }
 
-  it("opens from Settings > Accounts and shows the 4-step header on the first step", async () => {
+  it("opens from Settings > Accounts and shows the 3-step header on the first step", async () => {
     await browser.execute(() => window.showView("settings-accounts"));
     await openPlanWizard();
 
@@ -139,13 +138,10 @@ describe("Add-account wizard (browser-first flow, 2026-07-08)", () => {
     const steps = await $$(".aaw-overlay .wz-steps .st");
     const labels = await Promise.all([...steps].map((s) => s.getText()));
     expect(labels.join(" | ")).toContain("Create");
-    expect(labels.join(" | ")).toContain("Browser login");
     expect(labels.join(" | ")).toContain("CLI login");
     expect(labels.join(" | ")).toContain("Finalize");
-    // Browser login must come BEFORE CLI login.
-    expect(labels.findIndex((l) => l.includes("Browser login"))).toBeLessThan(
-      labels.findIndex((l) => l.includes("CLI login")),
-    );
+    expect(labels.join(" | ")).not.toContain("Browser login");
+    expect(labels).toHaveLength(3);
   });
 
   it("does not dismiss on overlay (backdrop) click", async () => {
@@ -164,7 +160,7 @@ describe("Add-account wizard (browser-first flow, 2026-07-08)", () => {
     await browser.waitUntil(async () => !(await $(".aaw-overlay").isExisting()), { timeout: 5000 });
   });
 
-  it("advances to the CLI login step on Create and draws no browser login step", async () => {
+  it("advances to the CLI login step on Create", async () => {
     await openPlanWizard();
 
     const nameEl = await $("#aaw-name");
@@ -174,17 +170,13 @@ describe("Add-account wizard (browser-first flow, 2026-07-08)", () => {
 
     // Plan limits are read through Claude Code's own login (the CLI usage
     // read), so Create goes straight to the CLI login step (it opens the
-    // /login terminal for a fresh folder) and the claude.ai cookie step is
-    // neither current nor drawn in the header.
+    // /login terminal for a fresh folder).
     await (await $(".aaw-overlay .wz-steps .st.cur")).waitForExist({ timeout: 15000 });
     await browser.waitUntil(
       async () => (await (await $(".aaw-overlay .wz-steps .st.cur")).getText()).includes("CLI login"),
       { timeout: 15000 },
     );
-    await expect($("#aaw-capture-btn")).not.toExist();
-    const steps = await $$(".aaw-overlay .wz-steps .st");
-    const labels = await Promise.all([...steps].map((s) => s.getText()));
-    expect(labels.join(" | ")).not.toContain("Browser login");
+    await expect($("#aaw-open-terminal-btn")).toExist();
   });
 
   it("X past step 1 asks for confirmation; 'Keep going' stays open", async () => {

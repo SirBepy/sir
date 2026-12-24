@@ -2,8 +2,6 @@
 //! sessionKey via CDP, kill Chrome.
 
 use super::cdp;
-use super::session;
-use crate::settings::paths;
 use anyhow::{anyhow, Context, Result};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -17,7 +15,8 @@ const LOGIN_TIMEOUT_SECS: u64 = 10 * 60;
 
 /// Which site the browser opens and whose `sessionKey` cookie it waits for.
 /// claude.ai and the Console (platform.claude.com) are separate logins with
-/// separate cookies; the Console org rejects the claude.ai one with 403.
+/// separate cookies; the Console org rejects the claude.ai one with 403. Only
+/// the Console target is built: the claude.ai one went with the cookie poll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginTarget {
     pub login_url: &'static str,
@@ -27,10 +26,6 @@ pub struct LoginTarget {
 }
 
 impl LoginTarget {
-    pub const CLAUDE_AI: LoginTarget = LoginTarget {
-        login_url: "https://claude.ai/login",
-        cookie_domain: "claude.ai",
-    };
     pub const CONSOLE: LoginTarget = LoginTarget {
         login_url: "https://platform.claude.com/login",
         cookie_domain: "platform.claude.com",
@@ -184,30 +179,10 @@ fn kill_browser(child: &mut Child) {
     { let _ = child.kill(); }
 }
 
-/// Legacy single-account login: uses the shared `chrome-login-profile` dir
-/// and saves to the single `session.txt` (`paths::session_file`). Kept
-/// working as-is until the multi-account migration (milestone 08).
-pub async fn run(app: AppHandle) -> Result<()> {
-    let profile = crate::settings::paths::data_dir()
-        .context("data dir")?
-        .join("chrome-login-profile");
-    let session_key = run_with_profile(&app, &profile, LoginTarget::CLAUDE_AI).await?;
-    let session_path = paths::session_file()?;
-    session::save(&session_path, &session_key)?;
-    Ok(())
-}
-
-/// Per-account login: same CDP browser flow, but against `chrome_profile_dir`
-/// (one per account, avoids cookie collisions - 01-account-identity.md step
-/// 5). Returns the raw `sessionKey`; the caller decides where to persist it
-/// (the add-account wizard keys it by account id via
-/// `paths::account_session_file`, never the legacy single-session path).
-pub async fn run_for_account(app: AppHandle, chrome_profile_dir: PathBuf) -> Result<String> {
-    run_with_profile(&app, &chrome_profile_dir, LoginTarget::CLAUDE_AI).await
-}
-
-/// `run_for_account` against another site, for the Console login of an
-/// API-credit account.
+/// Per-account login: the CDP browser flow against `chrome_profile_dir` (one
+/// per account, avoids cookie collisions). Returns the raw `sessionKey`; the
+/// caller decides where to persist it. Only the API-credit Console login uses
+/// it: plan limits come from the CLI's own login, not a claude.ai cookie.
 pub async fn run_for_account_at(
     app: AppHandle,
     chrome_profile_dir: PathBuf,
@@ -300,9 +275,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_two_targets_open_their_own_login_page_and_cookie_domain() {
-        assert_eq!(LoginTarget::CLAUDE_AI.login_url, "https://claude.ai/login");
-        assert_eq!(LoginTarget::CLAUDE_AI.cookie_domain, "claude.ai");
+    fn the_console_target_opens_its_own_login_page_and_cookie_domain() {
         assert_eq!(LoginTarget::CONSOLE.login_url, "https://platform.claude.com/login");
         assert_eq!(LoginTarget::CONSOLE.cookie_domain, "platform.claude.com");
     }
@@ -314,7 +287,7 @@ mod tests {
             json!({"name": "other", "domain": ".platform.claude.com", "value": "nope"}),
             json!({"name": "sessionKey", "domain": ".platform.claude.com", "value": "console-cookie"}),
         ];
-        assert_eq!(session_key_for(&cookies, LoginTarget::CLAUDE_AI.cookie_domain).as_deref(), Some("web-cookie"));
+        assert_eq!(session_key_for(&cookies, "claude.ai").as_deref(), Some("web-cookie"));
         assert_eq!(session_key_for(&cookies, LoginTarget::CONSOLE.cookie_domain).as_deref(), Some("console-cookie"));
         assert_eq!(session_key_for(&cookies[..1], LoginTarget::CONSOLE.cookie_domain), None);
     }

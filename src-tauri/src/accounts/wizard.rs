@@ -12,8 +12,8 @@ use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct WizardSession {
     /// Id this account will get if the wizard completes (minted up front so
-    /// the chrome-profile dir and, later, the sessionKey file can both be
-    /// keyed by it consistently - see `settings::paths::account_*`).
+    /// the chrome-profile dir can be keyed by it consistently - see
+    /// `settings::paths::account_*`).
     pub account_id: String,
     pub slug: String,
     pub config_dir: PathBuf,
@@ -33,8 +33,4 @@ pub struct WizardSession {
     pub login_watch: LoginWatch,
     /// Filled in once `check_login` observes a fresh, non-duplicate identity.
     pub verified_identity: Option<OauthAccountInfo>,
-    /// Filled in once the web-cookie capture step succeeds. Kept in memory
-    /// only; never logged, never written to settings. Cleared (dropped) when
-    /// the session is removed from the map on finalize or cancel.
-    pub session_key: Option<String>,
 }

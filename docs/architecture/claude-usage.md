@@ -62,15 +62,17 @@ path: a click costs one short process, never closer than 15 s to the last read.
   the last one, which carries its own `captured_at`.
 - Failure text is a fixed sentence: nothing `claude` printed is copied into it.
 
-## What stays, unused, for one release
+## The old claude.ai cookie poll is gone
 
-The cookie code is in the tree and not called: `scheduler::do_poll_legacy`,
-`do_poll_accounts`, `trigger_login`, `account_has_cookie`, `bootstrap::
-trigger_auto_login_if_needed`, `scraping::fetch_usage*`, `auth::run`, the
-`start_login` and `recaptureAccountCookie` commands and the wizard's browser step
-(reachable only through "Use browser login instead"). There is no setting that
-turns the cookie poller back on: a rollback is a code change. Delete the lot one
-release after this ships (search `unused for one release`).
+The cookie poll (`do_poll_legacy`, `trigger_login`, `bootstrap::
+trigger_auto_login_if_needed`, `scraping::fetch_usage*`, the `start_login` and
+`recapture_account_cookie` commands, the wizard's browser step) was deleted
+after it sat unused for one release. What stays on purpose: `scraping::
+snapshot_from_usage_json` (the CLI read's parser), `fetch_org_list` (the legacy
+`session.txt` migration), `fetch_web_account` and the Console login
+(`auth::login_flow::run_for_account_at`, API-credit only), and the
+`AccountIdentity.has_cookie` field, kept so the generated IPC types and the
+account-row specs did not change (it now only reports a leftover session file).
 
 What is NOT replaced: the API-credit balance. It needs a Console login
 (`console-session-<id>.txt`), not the claude.ai one, and `get_usage` does not

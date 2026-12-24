@@ -205,7 +205,7 @@ chmod +x Claude-Conductor_<version>_linux_x64.AppImage
 ./Claude-Conductor_<version>_linux_x64.AppImage
 ```
 
-A Chromium-based browser (Google Chrome, Chromium, or Brave) is only needed for the optional API-credit balance sign-in and the "Use browser login instead" step of the add-account wizard; plan limits need none.
+A Chromium-based browser (Google Chrome, Chromium, or Brave) is only needed for the optional API-credit balance sign-in; plan limits and the add-account wizard need none.
 
 </details>
 

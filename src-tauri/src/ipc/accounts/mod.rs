@@ -2,10 +2,10 @@
 //! milestone 01, backend only - see `docs/multi-account/01-account-identity.md`).
 //!
 //! Split by concern so no single file mixes unrelated command groups:
-//! - `wizard` - the add-account flow (create/check-login/capture-cookie/
-//!   cancel/finalize) and its session/outcome types.
+//! - `wizard` - the add-account flow (create/check-login/cancel/finalize) and
+//!   its session/outcome types.
 //! - `management` - registry CRUD (list/remove/logout/update/set-default).
-//! - `identity` - identity/drift read surfaces + reauth/recapture-cookie.
+//! - `identity` - identity/drift read surfaces + reauth.
 //! - `setup_prompt` - the one-time "set up your accounts" migration prompt.
 //!
 //! Each submodule is `pub use`-re-exported here so `crate::ipc::accounts::*`

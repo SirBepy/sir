@@ -234,22 +234,6 @@ mod tests {
         assert!(shared.join("x.jsonl").exists());
     }
 
-    #[test]
-    fn the_cookie_poll_never_picks_up_a_harness_account() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = paths(dir.path());
-        let a = create_harness_account_in(&p, "g1", "Google", config()).unwrap();
-        // Even a stray cookie file under its id must not put it on the claude.ai poll path.
-        let _data = crate::daemon::subchats::TempDataDir::new();
-        let file = crate::settings::paths::account_session_file(&a.id).unwrap();
-        crate::auth::session::save(&file, "sk-ant-test").unwrap();
-        assert!(crate::auth::session::load(&file).is_some());
-        assert!(!crate::scheduler::account_has_cookie(&a));
-        let mut sub = a.clone();
-        sub.kind = AccountKind::Subscription;
-        assert!(crate::scheduler::account_has_cookie(&sub), "the same file does count for a Claude account");
-    }
-
     /// A Google account adds nothing to what an app or a peer reads of a chat:
     /// an older Mac decodes the whole `Vec<Instance>` all or nothing, so a new
     /// field or variant would blank its chat list.
