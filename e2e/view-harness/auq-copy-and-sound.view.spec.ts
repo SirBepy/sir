@@ -3,6 +3,7 @@
 // draws one play chip in its row, Joe's pick, mockup 9e19d6eda). Looked at on desktop and on the phone.
 import { test, expect, type Page } from "@playwright/test";
 import { animationsDone, mountView } from "./harness";
+import type { Question } from "../../src/views/sessions/permission-modal/types";
 
 // 0.4 s of 8 kHz mono 8-bit silence: a real wav the browser can decode and play.
 function silentWavBase64(): string {
@@ -23,7 +24,7 @@ function silentWavBase64(): string {
   return b.toString("base64");
 }
 
-const QUESTION = {
+const QUESTION: Question = {
   question: "**Which pickup sound?**\n\nRun this first to hear them in the app, then pick one.",
   header: "Sound",
   domain: "ux",
@@ -59,7 +60,7 @@ async function checks(page: Page, name: string) {
   // The command is on the card itself, with a copy button that needs no hover.
   const block = card.locator(".prompt-copy .copyable-block");
   await expect(block).toHaveCount(1);
-  await expect(block.locator("pre")).toHaveText(QUESTION.copy);
+  await expect(block.locator("pre")).toHaveText(QUESTION.copy ?? "");
   await expect(block.locator(".copy-btn")).toBeVisible();
   await expect(block.locator(".copy-btn")).toHaveCSS("opacity", "1");
 
