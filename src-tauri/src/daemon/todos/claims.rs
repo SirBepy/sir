@@ -90,15 +90,17 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
 
     // A claim a live session holds under an older spelling guards the same todo.
     let mut cleared_stale = false;
+    let mut own_older: Vec<PathBuf> = Vec::new();
     for old in claims_of(store, &key) {
         if old.file_name().is_some_and(|n| n.to_string_lossy() == name) {
             continue;
         }
         let held = read_held(&old, env);
-        // This chat's own claim under an older spelling is not a conflict with itself: it is
-        // replaced by the canonical one published below.
+        // This chat's own claim under an older spelling is not a conflict with itself. It stays
+        // until the canonical claim is published below, so a later conflict or write error never
+        // leaves the chat holding nothing.
         if held.session.as_deref() == Some(owner.session.as_str()) {
-            let _ = std::fs::remove_file(&old);
+            own_older.push(old);
             continue;
         }
         if !held.stale {
@@ -120,6 +122,9 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
     for attempt in 0..2 {
         match publish_new(&store.claims_dir(), &name, &text) {
             Ok(true) => {
+                for old in &own_older {
+                    let _ = std::fs::remove_file(old);
+                }
                 let kind = if cleared_stale { ClaimKind::Reclaimed } else { ClaimKind::Claimed };
                 return ClaimResult { id, kind, message: format!("claimed {}", file_label(&path)) };
             }
@@ -131,6 +136,9 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
         // A retry of this chat's own claim is not a conflict with itself.
         if held.session.as_deref() == Some(owner.session.as_str()) {
             if held.pid == Some(owner.pid) {
+                for old in &own_older {
+                    let _ = std::fs::remove_file(old);
+                }
                 return ClaimResult { id, kind: ClaimKind::Claimed, message: format!("already yours: {}", file_label(&path)) };
             }
             // Same chat, new claude process (resume): rewrite the file so it names the live
