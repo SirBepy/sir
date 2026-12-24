@@ -104,6 +104,9 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
         }
         if take_stale(&old, held.session.as_deref(), env) {
             cleared_stale = true;
+        } else if old.exists() && !read_held(&old, env).stale {
+            // A peer published a live claim under the older name since it was read.
+            return ClaimResult { id, kind: ClaimKind::Conflict, message: format!("already claimed under the older name {}, not stale", file_label(&old)) };
         }
     }
 

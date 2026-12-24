@@ -388,6 +388,17 @@ fn a_refused_completion_keeps_the_callers_claim_when_a_peer_holds_an_older_spell
 }
 
 #[test]
+fn an_ambiguous_id_is_an_error_even_when_a_done_file_matches() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-a.md", "# A\n");
+    write_todo(&s, "pc-0007-b.md", "# B\n");
+    std::fs::create_dir_all(s.done_dir()).unwrap();
+    write_todo(&s, "done/pc-0007-c.md", "# C\n");
+    let err = complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap_err();
+    assert!(err.contains("several"), "{err}");
+}
+
+#[test]
 fn a_failed_move_leaves_the_callers_claim_in_place() {
     let (_d, s) = store();
     todo_with_plan(&s);
