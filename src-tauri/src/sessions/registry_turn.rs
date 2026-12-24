@@ -120,6 +120,11 @@ impl Registry {
         let ended = |g: u64| g <= gen;
         self.message_sent_gen.lock().unwrap().retain(|id, g| id != session_id || !ended(*g));
         self.answer_sent_gen.lock().unwrap().retain(|id, g| id != session_id || !ended(*g));
+        // A turn the CLI opens from its own queue (a cross-session message, a queued prompt)
+        // reuses the previous gen, so a refusal or ack left behind would be read as that new
+        // turn's and the Stop hook would claim a send was refused when none was tried.
+        self.ack_sent_gen.lock().unwrap().retain(|id, g| id != session_id || !ended(*g));
+        self.send_refused_gen.lock().unwrap().retain(|id, g| id != session_id || !ended(*g));
         self.question_posted.lock().unwrap().retain(|id, p| id != session_id || !ended(p.turn_gen));
         let entry = self.reported_status.lock().unwrap().remove(session_id)?;
         if entry.turn_gen == gen {
@@ -483,6 +488,24 @@ mod tests {
         assert!(!registry.question_posted_this_turn("s", 2));
         assert_eq!(registry.peek_message_sent_gen("s"), None);
         assert!(registry.try_claim_answer("s", 2));
+    }
+
+    /// pc-2034: a refused send of one turn made the Stop hook of a LATER turn that sent
+    /// nothing say "Joe saw nothing of it" (ZNG kickoff chat, 2026-12-23), because the
+    /// refusal and ack marks outlived the turn that made them.
+    #[test]
+    fn a_refused_send_and_an_ack_do_not_outlive_their_turn() {
+        let registry = Registry::new();
+        registry.mark_send_refused("s", 3);
+        registry.mark_ack_sent("s", 3);
+        assert!(registry.send_refused_in_turn("s", 3));
+        registry.take_reported_status_if_gen("s", 3);
+        assert!(!registry.send_refused_in_turn("s", 3), "the next turn, even at the same gen, starts clean");
+        assert!(!registry.ack_sent_in_turn("s", 3));
+        // A newer turn's refusal stays for its own Stop hook, like the other marks.
+        registry.mark_send_refused("s", 4);
+        registry.take_reported_status_if_gen("s", 3);
+        assert!(registry.send_refused_in_turn("s", 4));
     }
 
     #[test]
