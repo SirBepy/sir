@@ -58,6 +58,8 @@ pub fn tool_list_response(
     tools.extend(super::tool_schemas_picks::pick_schemas());
     // For every chat, like the two above: the daemon route holds the scope check.
     tools.extend(super::tool_schemas_broker::broker_schemas());
+    // For every chat: the daemon route resolves the repo, so a chat outside a git repo is refused there.
+    tools.extend(super::tool_schemas_todos::todo_schemas());
 
     // A chat must not park things on a list nobody can see.
     if !crate::sessions::user_todos::shown() {

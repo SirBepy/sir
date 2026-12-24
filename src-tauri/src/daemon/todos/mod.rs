@@ -15,10 +15,12 @@
 
 pub mod claims;
 pub mod complete;
+pub mod exclude;
 pub mod file;
 pub mod guard;
 pub mod ids;
 mod proc_id;
+pub mod tools;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -87,3 +89,5 @@ pub(crate) fn age_secs(then: SystemTime, now: SystemTime) -> u64 {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tool_tests;

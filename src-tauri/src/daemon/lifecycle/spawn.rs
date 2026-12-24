@@ -308,6 +308,9 @@ async fn spawn_session_inner(
     if let Some(line) = tracker.and_then(|(t, _)| crate::tickets::prompt_line(&t)) {
         append_system_prompt(&mut args, &line);
     }
+    // The short todo block rides every Claude chat; the long workflows are read on demand
+    // through `list_todos`'s `guide`, so a turn that never touches todos does not pay for them.
+    append_system_prompt(&mut args, crate::daemon::claude_config::todo_prompts::ALWAYS_ON.trim_end());
     // Baked into argv, so it only describes the toggle at spawn time. A flip
     // while this child lives is delivered by `lifecycle::send_message` as a
     // note on the next message, tracked through `Session::subchats_told`.

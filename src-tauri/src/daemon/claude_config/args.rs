@@ -181,6 +181,12 @@ pub(crate) const TURN_STATUS_PROMPT: &str ="Call the report_turn_status tool as 
 /// card changes is built by the daemon and applied only by Joe's own click, so a permission
 /// prompt before the card would ask him twice for one decision.
 ///
+/// `file_todo`, `claim_todo`, `release_todo`, `complete_todo` and `list_todos` are here because
+/// they replace scripts a chat ran from its shell: the daemon enforces the rules (id reservation,
+/// claim exclusion, the duplicate and em dash guards), they write only the caller's own project's
+/// gitignored backlog (or a project the app already knows, never a raw path), and a card in front
+/// of every filing would stall an unattended run for a note that is plain markdown.
+///
 /// `siblings` is here for the same reason `subchat` is: it reaches only the
 /// other subs of the caller's own main chat, a round its `ask` wakes can edit
 /// nothing, and a hidden sub would otherwise hang on a card for a read. Its
@@ -217,7 +223,12 @@ pub(crate) const PRETRUSTED_TOOLS: &str = "mcp__cc_conductor__ask_user_question 
      mcp__cc_conductor__autopilot_pick \
      mcp__cc_conductor__api_read \
      mcp__cc_conductor__api_write \
-     mcp__cc_conductor__api_card";
+     mcp__cc_conductor__api_card \
+     mcp__cc_conductor__file_todo \
+     mcp__cc_conductor__claim_todo \
+     mcp__cc_conductor__release_todo \
+     mcp__cc_conductor__complete_todo \
+     mcp__cc_conductor__list_todos";
 
 /// Monotonic per-turn suffix, so one session's successive turns never share a
 /// temp-file name (todo 867). Wall-clock nanos would be enough in practice but
@@ -357,10 +368,15 @@ mod tests {
             "mcp__cc_conductor__api_read",
             "mcp__cc_conductor__api_write",
             "mcp__cc_conductor__api_card",
+            "mcp__cc_conductor__file_todo",
+            "mcp__cc_conductor__claim_todo",
+            "mcp__cc_conductor__release_todo",
+            "mcp__cc_conductor__complete_todo",
+            "mcp__cc_conductor__list_todos",
         ] {
             assert!(tools.contains(&name), "PRETRUSTED_TOOLS missing {name}: {tools:?}");
         }
-        assert_eq!(tools.len(), 24, "unexpected extra/missing entry: {tools:?}");
+        assert_eq!(tools.len(), 29, "unexpected extra/missing entry: {tools:?}");
     }
 
     /// The old wording had every chat announce its edits to its peers, in own

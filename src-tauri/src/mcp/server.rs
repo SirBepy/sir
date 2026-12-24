@@ -363,7 +363,7 @@ mod tests {
             "",
         );
         let tools = resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 32);
+        assert_eq!(tools.len(), 37);
         let names: Vec<&str> = tools.iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
@@ -388,6 +388,9 @@ mod tests {
         assert!(names.contains(&"autopilot_pick"), "listed for every chat: the daemon route is the unattended gate");
         assert!(names.contains(&"api_read") && names.contains(&"api_write"), "listed for every chat: the daemon route holds the scope check");
         assert!(names.contains(&"api_card"), "listed for every chat: the card is the gate");
+        for t in ["file_todo", "claim_todo", "release_todo", "complete_todo", "list_todos"] {
+            assert!(names.contains(&t), "{t} is listed for every chat: the daemon route resolves the repo");
+        }
         assert!(names.contains(&"write_draft"));
         assert!(names.contains(&"show_preview"));
         assert!(names.contains(&"pr_preview"));
@@ -513,7 +516,7 @@ mod tests {
             true,
         );
         let tools = resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 37, "32 base tools + 4 jarvis fleet tools + job_defaults");
+        assert_eq!(tools.len(), 42, "37 base tools + 4 jarvis fleet tools + job_defaults");
         let names: Vec<&str> = tools.iter()
             .filter_map(|t| t["name"].as_str())
             .collect();

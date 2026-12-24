@@ -14,6 +14,7 @@ use super::dispatch_broker::broker_tools;
 use super::dispatch_browser::browser_tools;
 use super::dispatch_jarvis::jarvis_tools;
 use super::dispatch_subchat::subchat_tools;
+use super::dispatch_todos::todo_tools;
 use super::relay::{http_post, Ctx, HttpPost};
 use super::server::{mcp_error, question_args, tool_error_result, tool_result, waiting_target};
 use super::tool_schemas::{
@@ -80,6 +81,7 @@ pub(super) fn dispatch_tool_meta(
         .or_else(|| browser_tools(&ctx, name))
         .or_else(|| subchat_tools(&ctx, name))
         .or_else(|| broker_tools(&ctx, name))
+        .or_else(|| todo_tools(&ctx, name))
         .unwrap_or_else(|| mcp_error(id, -32601, "unknown tool"))
 }
 

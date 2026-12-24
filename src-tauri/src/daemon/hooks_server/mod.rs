@@ -57,6 +57,7 @@ mod dive_mcp;
 mod review_mcp;
 mod mcp_proxy;
 mod project_mcp;
+mod todo_tools;
 mod brain_card;
 mod brain_verify;
 mod provenance;
@@ -296,6 +297,7 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route("/hooks/main-chat-retro", post(main_chat_retro::on_main_chat_retro))
         .route("/hooks/autopilot-pick", post(autopilot_pick::on_autopilot_pick))
         .route("/hooks/voice-report", post(voice_report::on_voice_report))
+        .route("/hooks/todo-tools", post(todo_tools::on_todo_tools))
         .route("/hooks/api-broker", post(api_broker::on_api_broker))
         .route("/hooks/api-broker-card", post(api_broker_card::on_api_broker_card))
         .route("/hooks/api-broker-http", post(api_broker_http::on_api_broker_http))

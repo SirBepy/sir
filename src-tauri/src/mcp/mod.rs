@@ -3,6 +3,7 @@ mod dispatch_broker;
 mod dispatch_browser;
 mod dispatch_jarvis;
 mod dispatch_subchat;
+mod dispatch_todos;
 pub(crate) mod relay;
 pub mod server;
 mod tool_schemas;
@@ -13,6 +14,7 @@ mod tool_schemas_jarvis;
 mod tool_schemas_picks;
 mod tool_schemas_retro;
 mod tool_schemas_subchat;
+mod tool_schemas_todos;
 mod tool_schemas_voice;
 pub(crate) mod tool_schemas_workflow;
 

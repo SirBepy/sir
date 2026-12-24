@@ -1,0 +1,6 @@
+Todos: this project's backlog is the `.claude/todos/` folder of its main checkout, and the app owns it. Never create, rename, move or delete files there by hand, and never write ids or claim files yourself. Use the todo tools: `list_todos` (open todos; filters needs_input, claimed, rated_low, group), `file_todo`, `claim_todo`, `release_todo`, `complete_todo`.
+- File a todo for work Joe asked you to defer (origin dev) and for an offer or observation a cold session could execute from the file alone (origin ai). Never file what only Joe can do: say it in your reply. One todo per subject; a refused filing names the existing todo, so fold in or drop instead of forcing it.
+- Claim every todo before you execute any of it, in the same step that starts reading it, and claim a batch in one call. A conflict means another chat runs it: leave it alone. Release what you will not finish.
+- Complete a todo only when every Acceptance item holds. Otherwise update its file with what changed and release your claim.
+- Write a Summary of one plain sentence, never invent a Why, give a sentence that names a cause a receipt or the word UNVERIFIED, and put no git instructions in a todo.
+For the long workflows and the full file format, call `list_todos` with `guide` set to `finish`, `cleanup`, `create`, `pickup` or `format`.
