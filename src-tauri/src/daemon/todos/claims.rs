@@ -116,12 +116,22 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
         }
         // The file exists: a live holder wins, a dead one is cleared once.
         let held = read_held(&store.claims_dir().join(&name), env);
+        // A retry of this chat's own claim is not a conflict with itself.
+        if held.session.as_deref() == Some(owner.session.as_str()) {
+            return ClaimResult { id, kind: ClaimKind::Claimed, message: format!("already yours: {}", file_label(&path)) };
+        }
         if !held.stale || attempt == 1 {
             return ClaimResult {
                 id,
                 kind: ClaimKind::Conflict,
                 message: format!("already claimed (pid {}, age {:.2}h), not stale", pid_text(held.pid), held.age_hours),
             };
+        }
+        // Re-read just before the delete: a peer that cleared the same stale file first
+        // has published a live claim under this name, which must not be removed.
+        let again = read_held(&held.path, env);
+        if !again.stale || again.session != held.session {
+            continue;
         }
         let _ = std::fs::remove_file(&held.path);
         cleared_stale = true;

@@ -66,6 +66,16 @@ fn a_claim_a_peer_holds_makes_the_whole_call_not_ok() {
 }
 
 #[test]
+fn claiming_a_todo_this_chat_already_holds_is_ok_not_a_conflict() {
+    let (_d, s) = store();
+    call(&s, "a", TOOL_FILE, filing("A retried claim is not a conflict"));
+    assert_eq!(call(&s, "a", TOOL_CLAIM, json!({"ids": ["pc-1"]}))["ok"], true);
+    let again = call(&s, "a", TOOL_CLAIM, json!({"ids": ["pc-1"]}));
+    assert_eq!(again["ok"], true, "{again}");
+    assert_eq!(call(&s, "b", TOOL_CLAIM, json!({"ids": ["pc-1"]}))["ok"], false);
+}
+
+#[test]
 fn release_frees_only_the_callers_claim() {
     let (_d, s) = store();
     call(&s, "a", TOOL_FILE, filing("Release is per session"));
