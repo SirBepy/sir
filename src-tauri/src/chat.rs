@@ -1,4 +1,5 @@
 pub mod billing;
+pub mod billing_codex;
 pub mod billing_harness;
 pub mod markers;
 pub mod parser;

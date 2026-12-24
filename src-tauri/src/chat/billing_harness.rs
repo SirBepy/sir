@@ -72,6 +72,12 @@ pub const NEVER_IN_CHILD: &[&str] = &[
     "AGY_ACP_CCPA_PROJECT",
     "AGY_ACP_ENABLE_OAUTH",
     "OPENAI_API_KEY",
+    // What reroutes or re-bills a Codex chat (`billing_codex`); the Google guard keeps these out too.
+    "OPENAI_BASE_URL",
+    "OPENAI_ORG_ID",
+    "OPENAI_ORGANIZATION",
+    "OPENAI_PROJECT",
+    "AZURE_OPENAI_API_KEY",
     "CODEX_API_KEY",
     "ACCESS_TOKEN",
     "CODEX_ACCESS_TOKEN",

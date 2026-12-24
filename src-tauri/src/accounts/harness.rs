@@ -7,7 +7,7 @@
 //! its `projects/` is junctioned to `~/.claude/projects`, the only place the
 //! transcript readers look.
 
-use super::model::{Account, AccountKind, HarnessConfig};
+use super::model::{Account, AccountKind, HarnessConfig, HarnessProvider};
 use super::{profile, store};
 use anyhow::{anyhow, Result};
 use std::path::{Path, PathBuf};
@@ -24,6 +24,22 @@ pub struct HarnessPaths {
 /// `<data_dir>/harness/<id>`: the account's `CLAUDE_CONFIG_DIR`.
 pub fn harness_config_dir(data_dir: &Path, account_id: &str) -> PathBuf {
     data_dir.join("harness").join(account_id)
+}
+
+/// The account's colour and icon: Google's blue and mark, or the ChatGPT green and mark (the
+/// frontend's `PROVIDER_META` carries the same two).
+fn provider_colour(provider: HarnessProvider) -> &'static str {
+    match provider {
+        HarnessProvider::Codex => "#10a37f",
+        _ => "#4285f4",
+    }
+}
+
+fn provider_icon(provider: HarnessProvider) -> &'static str {
+    match provider {
+        HarnessProvider::Codex => "open-ai-logo",
+        _ => "google-logo",
+    }
 }
 
 /// Creates and persists a Harness account: its config folder with the
@@ -46,8 +62,8 @@ pub fn create_harness_account_in(p: &HarnessPaths, id: &str, label: &str, config
     let account = Account {
         id: id.to_string(),
         label: label.trim().to_string(),
-        colour: "#4285f4".to_string(),
-        icon: "google-logo".to_string(),
+        colour: provider_colour(config.provider).to_string(),
+        icon: provider_icon(config.provider).to_string(),
         config_dir: config_dir.clone(),
         chrome_profile_dir: p.chrome_profile_dir.clone(),
         // Identity strings stay required but meaningless: no claude.ai login or

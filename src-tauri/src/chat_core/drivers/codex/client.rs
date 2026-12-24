@@ -26,8 +26,9 @@ use tokio::task::JoinHandle;
 
 use super::error::CodexError;
 use super::wire::{
-    check_pinned, error_line, initialize_params, notification_line, request_line, result_line, thread_id_of, thread_resume_params, thread_start_params,
-    turn_id_of, turn_start_params, ApprovalDecision, ApprovalKind, ApprovalRequest, ThreadParams, TurnParams, ALLOWED_METHODS,
+    account_read_params, check_pinned, chatgpt_account, error_line, initialize_params, notification_line, request_line, result_line, thread_id_of,
+    thread_resume_params, thread_start_params, turn_id_of, turn_start_params, AccountProblem, ApprovalDecision, ApprovalKind, ApprovalRequest,
+    ChatGptAccount, ThreadParams, TurnParams, ALLOWED_METHODS,
 };
 use crate::harness::acp::wire::Incoming;
 
@@ -205,10 +206,12 @@ impl AppServerClient {
         Ok((AppServerClient { inner, child }, notes_rx))
     }
 
-    /// Kills the server process. The caller does this after a timeout.
+    /// Kills the server process and everything it started. On Windows the server is `codex.cmd`
+    /// (cmd, then node, then the native binary), so ending the top process alone would leave the
+    /// rest running and holding the account's folder. The caller does this after a timeout.
     pub async fn kill(&self) {
         let mut child = self.child.lock().await;
-        let _ = child.kill().await;
+        crate::util::kill::kill_child_tree(&mut child).await;
     }
 
     /// True once the server's output closed.
@@ -241,16 +244,32 @@ impl AppServerClient {
         Ok(result)
     }
 
-    /// Opens a new thread in the sandbox, with the approval policy.
+    /// Who is signed in: `account/read`, never asking for a refresh. Ok only for a ChatGPT
+    /// account; a signed-out server or any other account type is an [`CodexErrorKind::Auth`]
+    /// error, because a thread under it would not bill the ChatGPT plan.
+    pub async fn account_read(&self) -> Result<ChatGptAccount, CodexError> {
+        let reply = self.call("account/read", account_read_params()).await?;
+        chatgpt_account(&reply).map_err(|problem| match problem {
+            AccountProblem::SignedOut => CodexError::auth("Codex is not signed in with ChatGPT for this account."),
+            AccountProblem::NotChatGpt(kind) => CodexError::auth(format!(
+                "Codex is signed in with a {kind} account, not ChatGPT, so no chat runs on it: only a ChatGPT sign-in bills your ChatGPT plan."
+            )),
+        })
+    }
+
+    /// Opens a new thread in the sandbox, with the approval policy. `account/read` runs first,
+    /// on this server, every time: a thread never opens under a sign-in that is not ChatGPT.
     pub async fn thread_start(&self, p: &ThreadParams<'_>) -> Result<ThreadOpened, CodexError> {
+        self.account_read().await?;
         let raw = self.call("thread/start", thread_start_params(p)).await?;
         let thread_id = thread_id_of(&raw).ok_or_else(|| CodexError::other("thread/start: the reply names no thread"))?;
         Ok(ThreadOpened { thread_id, raw })
     }
 
     /// Reopens a thread; the sandbox and the policy are sent again, since a resumed thread
-    /// would otherwise keep whatever its last run set.
+    /// would otherwise keep whatever its last run set. Checks the account first, like a start.
     pub async fn thread_resume(&self, thread_id: &str, p: &ThreadParams<'_>) -> Result<ThreadOpened, CodexError> {
+        self.account_read().await?;
         let raw = self.call("thread/resume", thread_resume_params(thread_id, p)).await?;
         let thread_id = thread_id_of(&raw).unwrap_or_else(|| thread_id.to_string());
         Ok(ThreadOpened { thread_id, raw })

@@ -7,7 +7,9 @@
 //! account itself reports (never a list of ours), and saves one `Harness`
 //! account. `agy` keeps its own login; nothing here reads or stores a credential.
 
+use crate::accounts::codex_home::codex_home_dir;
 use crate::accounts::harness::{create_harness_account_in, HarnessPaths};
+use crate::chat_core::drivers::codex::{self, AppServerClient, ChatGptAccount, CodexError, CodexErrorKind, Timeouts as CodexTimeouts};
 use crate::accounts::model::{Account, HarnessConfig, HarnessModel, HarnessProvider};
 use crate::accounts::{profile, store};
 use crate::harness::acp::wire::{PermissionOutcome, SessionSetup};
@@ -183,19 +185,93 @@ pub async fn harness_remove_google(state: State<'_, AppState>, app: AppHandle) -
     Ok(())
 }
 
-/// Whether the Codex program is on this machine: the Settings row to add a ChatGPT account is
-/// drawn only when it is. Always false until round C2a builds the locator (`codex.cmd`,
-/// `CC_CODEX_BIN`), so the row stays the dim "coming later" one.
+/// Whether the Codex program is on this machine (`CC_CODEX_BIN`, the PATH, npm's and nvm's
+/// folders): the Settings row to add a ChatGPT account is the dim "coming later" one until it is.
 #[tauri::command]
 pub async fn harness_codex_installed() -> bool {
-    false
+    crate::util::codex_bin::resolve().is_ok()
 }
 
-/// The add of a ChatGPT account. Refused until round C2a builds the sign-in check and the
-/// per-account `CODEX_HOME`; the UI never offers it while `harness_codex_installed` is false.
+/// What a second ChatGPT add says: one per machine.
+pub const CODEX_ALREADY_ADDED: &str = "A ChatGPT account is already added. Remove it first to add another.";
+
+/// The account's id, fixed so its Codex folder is the same one across a failed add and a retry:
+/// a sign-in made in it between the two is kept.
+const CODEX_ACCOUNT_ID: &str = "codex";
+
+/// What an add says when Codex has no ChatGPT sign-in in the account's folder.
+fn codex_add_error_text(e: &CodexError, home: &Path) -> String {
+    match e.kind {
+        CodexErrorKind::Auth => format!(
+            "{} Sign in with ChatGPT first: set CODEX_HOME to {} and run `codex login`, then add the account again.",
+            e.message,
+            home.display()
+        ),
+        _ => e.message.clone(),
+    }
+}
+
+/// Starts `codex app-server` from `cmd` (ready-built and guarded: the caller owns argv, env and
+/// cwd), runs `initialize` and `account/read`, and returns the ChatGPT account it names. Nothing
+/// else is asked: no thread starts, so nothing runs and nothing bills.
+pub async fn probe_codex_account(cmd: tokio::process::Command, timeouts: CodexTimeouts) -> Result<ChatGptAccount, CodexError> {
+    let (client, _notes) = AppServerClient::spawn(cmd, codex::decline_all(), timeouts)
+        .map_err(|e| CodexError::other(format!("Could not start Codex: {e}. Is it installed?")))?;
+    let outcome = async {
+        client.initialize().await?;
+        client.account_read().await
+    }
+    .await;
+    client.kill().await;
+    outcome
+}
+
+/// Saves the one ChatGPT account (the plan Codex reports is its tier). The model list is read
+/// later (round C2c), so none is stored here.
+pub fn save_codex_account(p: &HarnessPaths, plan: Option<String>) -> Result<Account, String> {
+    if store::load(&p.accounts_file).iter().any(is_codex) {
+        return Err(CODEX_ALREADY_ADDED.to_string());
+    }
+    let config = HarnessConfig { provider: HarnessProvider::Codex, tier: plan, ..HarnessConfig::default() };
+    create_harness_account_in(p, CODEX_ACCOUNT_ID, "ChatGPT", config).map_err(|e| format!("{e:#}"))
+}
+
+/// The add with the command left to the caller (`make_cmd` gets the account's config dir and a
+/// scratch working folder): the production add and the tests run exactly this.
+pub async fn add_codex_with(
+    paths: &HarnessPaths,
+    timeouts: CodexTimeouts,
+    make_cmd: impl FnOnce(&Path, &Path) -> Result<tokio::process::Command, String>,
+) -> Result<Account, String> {
+    if store::load(&paths.accounts_file).iter().any(is_codex) {
+        return Err(CODEX_ALREADY_ADDED.to_string());
+    }
+    let config_dir = crate::accounts::harness::harness_config_dir(&paths.data_dir, CODEX_ACCOUNT_ID);
+    let scratch = paths.data_dir.join("harness").join("probe-codex");
+    std::fs::create_dir_all(&scratch).map_err(|e| format!("could not make the scratch folder: {e}"))?;
+    let cmd = make_cmd(&config_dir, &scratch)?;
+    let account = probe_codex_account(cmd, timeouts).await.map_err(|e| codex_add_error_text(&e, &codex_home_dir(&config_dir)))?;
+    save_codex_account(paths, account.plan)
+}
+
+/// The whole add on this machine: the locator, then the billing guard on exactly the env and
+/// files the child gets, before `codex` starts.
+pub async fn add_codex_in(paths: &HarnessPaths) -> Result<Account, String> {
+    let bin = crate::util::codex_bin::resolve().map_err(|_| "Codex is not installed.".to_string())?;
+    add_codex_with(paths, CodexTimeouts::default(), |config_dir, scratch| {
+        let ambient = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()));
+        crate::chat_core::drivers::codex::guarded_command(&bin, config_dir, scratch, ambient)
+    })
+    .await
+}
+
+/// Adds the ChatGPT account: one `codex app-server` run that only reads who is signed in, under
+/// the account's own `CODEX_HOME`, refused unless that sign-in is ChatGPT's.
 #[tauri::command]
-pub async fn harness_add_codex() -> Result<Account, String> {
-    Err("ChatGPT accounts are not available yet.".to_string())
+pub async fn harness_add_codex(state: State<'_, AppState>, app: AppHandle) -> Result<Account, String> {
+    let account = add_codex_in(&google_paths(CODEX_ACCOUNT_ID)?).await?;
+    super::api_credit::emit_settings_changed(&state, &app);
+    Ok(account)
 }
 
 /// Removes the ChatGPT account (not Codex's own login, which is Codex's).

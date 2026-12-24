@@ -212,6 +212,130 @@ async fn a_program_that_will_not_start_names_agy() {
     assert!(err.contains("agy"), "{err}");
 }
 
+// ---- the ChatGPT (Codex) add ----------------------------------------------------------------
+
+/// Not a test of its own: the lib test binary re-run as the fake `codex app-server`.
+#[test]
+fn fake_codex_child() {
+    use crate::chat_core::drivers::codex::fake_server::{run, SCENARIO_ENV};
+    if !std::env::args().any(|a| a == "--exact") {
+        return;
+    }
+    if let Ok(path) = std::env::var(SCENARIO_ENV) {
+        println!();
+        std::process::exit(run(&path));
+    }
+}
+
+fn fake_codex_cmd(scenario: &Path) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--exact", "ipc::harness::tests::fake_codex_child", "--nocapture", "--test-threads=1"])
+        .env(crate::chat_core::drivers::codex::fake_server::SCENARIO_ENV, scenario);
+    cmd
+}
+
+fn codex_timeouts() -> CodexTimeouts {
+    CodexTimeouts { request: Duration::from_secs(10) }
+}
+
+fn init_steps() -> Vec<Value> {
+    vec![json!({"expect": "initialize", "reply": {"userAgent": "fake"}}), json!({"expect": "initialized"})]
+}
+
+fn with_account(mut steps: Vec<Value>, account: Value) -> Value {
+    steps.push(json!({"expect": "account/read", "expect_params": {"refreshToken": false},
+        "reply": {"account": account, "requiresOpenaiAuth": true}}));
+    json!({"steps": steps})
+}
+
+fn write_codex_scenario(dir: &Path, scenario: Value) -> std::path::PathBuf {
+    let path = dir.join("codex-scenario.json");
+    std::fs::write(&path, scenario.to_string()).unwrap();
+    path
+}
+
+async fn add_with_account(root: &Path, account: Value) -> Result<Account, String> {
+    let p = paths(root);
+    let scenario = write_codex_scenario(root, with_account(init_steps(), account));
+    tokio::time::timeout(
+        Duration::from_secs(40),
+        add_codex_with(&p, codex_timeouts(), |config_dir, scratch| {
+            // The real add builds this through `guarded_command`; the fake needs no binary path.
+            crate::accounts::codex_home::ensure_codex_home(config_dir).map_err(|e| e.to_string())?;
+            assert!(scratch.is_dir());
+            Ok(fake_codex_cmd(&scenario))
+        }),
+    )
+    .await
+    .expect("the add hung")
+}
+
+#[tokio::test]
+async fn a_chatgpt_sign_in_adds_the_account_with_its_own_folder_colour_and_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = add_with_account(dir.path(), json!({"type": "chatgpt", "email": "me@x.y", "planType": "plus"})).await.unwrap();
+    assert_eq!((a.id.as_str(), a.label.as_str()), ("codex", "ChatGPT"));
+    assert_eq!((a.colour.as_str(), a.icon.as_str()), ("#10a37f", "open-ai-logo"));
+    let h = a.harness.as_ref().unwrap();
+    assert_eq!(h.provider, crate::accounts::model::HarnessProvider::Codex);
+    assert_eq!(h.tier.as_deref(), Some("plus"));
+    assert!(h.models.is_empty(), "the model list is read in a later round");
+    assert!(a.config_dir.join("codex-home").join("config.toml").is_file());
+    assert_eq!(store::load(&paths(dir.path()).accounts_file), vec![a]);
+}
+
+#[tokio::test]
+async fn an_account_that_is_not_chatgpt_is_refused_and_nothing_is_saved() {
+    for (account, said) in [(Value::Null, "not signed in"), (json!({"type": "apiKey"}), "apiKey")] {
+        let dir = tempfile::tempdir().unwrap();
+        let err = add_with_account(dir.path(), account).await.unwrap_err();
+        assert!(err.contains(said), "{err}");
+        let home = dir.path().join("data").join("harness").join("codex").join("codex-home");
+        assert!(err.contains("CODEX_HOME") && err.contains("codex login") && err.contains(&home.display().to_string()), "{err}");
+        assert!(store::load(&paths(dir.path()).accounts_file).is_empty());
+        assert!(home.is_dir(), "the folder stays, so a sign-in made in it survives the retry");
+    }
+}
+
+#[tokio::test]
+async fn a_second_chatgpt_add_is_refused_before_codex_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    add_with_account(dir.path(), json!({"type": "chatgpt"})).await.unwrap();
+    let p = paths(dir.path());
+    let err = add_codex_with(&p, codex_timeouts(), |_, _| panic!("a second add must not start Codex")).await.unwrap_err();
+    assert_eq!(err, CODEX_ALREADY_ADDED);
+    assert_eq!(store::load(&p.accounts_file).len(), 1);
+}
+
+/// A Google account beside it does not count as the ChatGPT one, and the Google add works as before.
+#[tokio::test]
+async fn a_google_account_does_not_block_the_chatgpt_add_and_keeps_its_own_colour() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = save_google_account(&paths(dir.path()), some_config()).unwrap();
+    assert_eq!((g.colour.as_str(), g.icon.as_str()), ("#4285f4", "google-logo"));
+    let c = add_with_account(dir.path(), json!({"type": "chatgpt", "planType": "pro"})).await.unwrap();
+    assert_ne!(g.id, c.id);
+    assert_eq!(store::load(&paths(dir.path()).accounts_file).len(), 2);
+}
+
+#[tokio::test]
+async fn a_codex_that_will_not_start_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = add_codex_with(&paths(dir.path()), codex_timeouts(), |_, _| Ok(tokio::process::Command::new("cc-no-such-codex-for-the-add-test")))
+        .await
+        .unwrap_err();
+    assert!(err.contains("Could not start Codex"), "{err}");
+}
+
+/// A command the guard refuses is never built, so nothing starts.
+#[tokio::test]
+async fn a_refusal_from_the_guard_stops_the_add_before_any_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = add_codex_with(&paths(dir.path()), codex_timeouts(), |_, _| Err("refused by the guard".to_string())).await.unwrap_err();
+    assert_eq!(err, "refused by the guard");
+    assert!(store::load(&paths(dir.path()).accounts_file).is_empty());
+}
+
 /// The billed live check of Slice 1 (round S1g), never part of a normal run:
 /// `CC_S1G_DATA_DIR=<folder> cargo test --lib ipc::harness::tests::live -- --ignored --nocapture`.
 /// It runs the real add on Joe's own `agy` login into the named folder.

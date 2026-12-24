@@ -50,7 +50,13 @@ impl Rig {
         self.dir.path().join("log.jsonl")
     }
 
+    /// A server that answers `account/read` as a ChatGPT sign-in before every thread step, which
+    /// is what the client now asks first.
     fn command(&self, steps: Vec<Value>) -> Command {
+        self.command_raw(with_account_reads(steps))
+    }
+
+    fn command_raw(&self, steps: Vec<Value>) -> Command {
         let n = SCENARIOS.fetch_add(1, Ordering::Relaxed);
         let scenario = self.dir.path().join(format!("scenario-{n}.json"));
         std::fs::write(&scenario, json!({"steps": steps}).to_string()).unwrap();
@@ -62,8 +68,17 @@ impl Rig {
     }
 
     fn start(&self, steps: Vec<Value>, handler: ApprovalHandler) -> (AppServerClient, UnboundedReceiver<Notification>) {
+        self.start_with(self.command(steps), handler)
+    }
+
+    /// The scenario exactly as written: no `account/read` step is added.
+    fn start_raw(&self, steps: Vec<Value>) -> (AppServerClient, UnboundedReceiver<Notification>) {
+        self.start_with(self.command_raw(steps), decline_all())
+    }
+
+    fn start_with(&self, cmd: Command, handler: ApprovalHandler) -> (AppServerClient, UnboundedReceiver<Notification>) {
         let timeouts = Timeouts { request: Duration::from_secs(10) };
-        AppServerClient::spawn(self.command(steps), handler, timeouts).expect("the fake server starts")
+        AppServerClient::spawn(cmd, handler, timeouts).expect("the fake server starts")
     }
 
     /// Every message the fake read, in order, and every check it failed.
@@ -102,6 +117,27 @@ impl Rig {
         }
         panic!("the client sent {} answers, expected {n}: {:?}", self.answers().len(), self.log());
     }
+}
+
+fn account_step(account: Value) -> Value {
+    json!({"expect": "account/read", "expect_params": {"refreshToken": false}, "reply": {"account": account, "requiresOpenaiAuth": true}})
+}
+
+fn chatgpt_step() -> Value {
+    account_step(json!({"type": "chatgpt", "email": "a@b.c", "planType": "plus"}))
+}
+
+/// The scenario with a ChatGPT `account/read` step in front of every `thread/start` and
+/// `thread/resume` step.
+fn with_account_reads(steps: Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::new();
+    for s in steps {
+        if matches!(s["expect"].as_str(), Some("thread/start" | "thread/resume")) {
+            out.push(chatgpt_step());
+        }
+        out.push(s);
+    }
+    out
 }
 
 fn init_steps() -> Vec<Value> {
@@ -144,7 +180,7 @@ async fn initialize_is_followed_by_the_initialized_notification() {
     let (client, _notes) = rig.start(steps, decline_all());
     client.initialize().await.unwrap();
     client.thread_start(&thread_params("/w")).await.unwrap();
-    assert_eq!(rig.methods(), ["initialize", "initialized", "thread/start"]);
+    assert_eq!(rig.methods(), ["initialize", "initialized", "account/read", "thread/start"]);
     let init = &rig.sent()[0];
     assert_eq!(init["params"]["clientInfo"]["name"], "claude-conductor");
     assert!(rig.failures().is_empty(), "{:?}", rig.failures());
@@ -514,12 +550,12 @@ async fn a_whole_session_sends_only_allowed_methods_and_every_thread_and_turn_ca
     client.thread_start(&thread_params("/w")).await.unwrap();
     client.thread_resume("thr-1", &ThreadParams { approval: ApprovalPolicy::Untrusted, ..thread_params("/w") }).await.unwrap();
     client.turn_start("thr-1", &[text_input("a")], &turn_params("/w")).await.unwrap();
-    client.turn_start("thr-1", &[text_input("b")], &TurnParams { approval: ApprovalPolicy::OnFailure, ..turn_params("/w") }).await.unwrap();
+    client.turn_start("thr-1", &[text_input("b")], &TurnParams { approval: ApprovalPolicy::Untrusted, ..turn_params("/w") }).await.unwrap();
     client.turn_interrupt("thr-1", "turn-1").await.unwrap();
 
     assert!(rig.failures().is_empty(), "{:?}", rig.failures());
     let sent = rig.sent();
-    assert_eq!(sent.len(), 7, "{sent:?}");
+    assert_eq!(sent.len(), 9, "{sent:?}");
     let mut thread_and_turn = 0;
     for m in &sent {
         let method = m["method"].as_str().unwrap();
@@ -530,12 +566,12 @@ async fn a_whole_session_sends_only_allowed_methods_and_every_thread_and_turn_ca
             "thread/start" | "thread/resume" => {
                 thread_and_turn += 1;
                 assert_eq!(p["sandbox"], "workspace-write", "{method}");
-                assert!(["untrusted", "on-request", "on-failure"].contains(&p["approvalPolicy"].as_str().unwrap()), "{method}: {p}");
+                assert!(["untrusted", "on-request"].contains(&p["approvalPolicy"].as_str().unwrap()), "{method}: {p}");
             }
             "turn/start" => {
                 thread_and_turn += 1;
                 assert_eq!(p["sandboxPolicy"], json!({"type": "workspaceWrite"}));
-                assert!(["untrusted", "on-request", "on-failure"].contains(&p["approvalPolicy"].as_str().unwrap()), "{method}: {p}");
+                assert!(["untrusted", "on-request"].contains(&p["approvalPolicy"].as_str().unwrap()), "{method}: {p}");
             }
             _ => {}
         }
@@ -557,7 +593,7 @@ async fn a_method_outside_the_allowed_list_is_refused_and_never_written() {
         assert!(err.message.contains("does not send"), "{method}: {err}");
     }
     client.thread_start(&thread_params("/w")).await.unwrap();
-    assert_eq!(rig.methods(), ["thread/start"], "a refused method was written");
+    assert_eq!(rig.methods(), ["account/read", "thread/start"], "a refused method was written");
 }
 
 /// Even an allowed method is refused, unwritten, when its params lack the policy or the sandbox:
@@ -573,7 +609,78 @@ async fn a_thread_or_turn_request_without_the_policy_or_the_sandbox_is_refused_a
         assert!(err.message.contains("was refused"), "{method}: {err}");
     }
     client.thread_start(&thread_params("/w")).await.unwrap();
-    assert_eq!(rig.methods(), ["thread/start"], "a refused request was written");
+    assert_eq!(rig.methods(), ["account/read", "thread/start"], "a refused request was written");
+}
+
+// ---- the account gate: nothing runs on a login that is not the ChatGPT plan -----------------
+
+/// The account is read before every thread call, resumes included, not once per client.
+#[tokio::test]
+async fn account_read_comes_before_every_thread_start_and_resume() {
+    let rig = Rig::new();
+    let steps = vec![thread_step("thread/start"), thread_step("thread/resume"), thread_step("thread/start")];
+    let (client, _n) = rig.start(steps, decline_all());
+    client.thread_start(&thread_params("/w")).await.unwrap();
+    client.thread_resume("thr-1", &thread_params("/w")).await.unwrap();
+    client.thread_start(&thread_params("/w")).await.unwrap();
+    assert_eq!(rig.methods(), ["account/read", "thread/start", "account/read", "thread/resume", "account/read", "thread/start"]);
+    assert!(rig.failures().is_empty(), "{:?}", rig.failures());
+}
+
+/// The reply of a ChatGPT sign-in is returned to the caller as the account.
+#[tokio::test]
+async fn account_read_returns_the_chatgpt_account_and_never_asks_for_a_refresh() {
+    let rig = Rig::new();
+    let (client, _n) = rig.start_raw(vec![chatgpt_step()]);
+    let account = client.account_read().await.unwrap();
+    assert_eq!((account.email.as_deref(), account.plan.as_deref()), (Some("a@b.c"), Some("plus")));
+    assert_eq!(rig.sent()[0]["params"], json!({"refreshToken": false}));
+}
+
+/// Signed out, an API key, Bedrock, gcp and a type this client has never heard of: each refuses
+/// with the auth kind, and the thread request behind it is never written.
+#[tokio::test]
+async fn a_thread_call_on_any_account_but_chatgpt_is_refused_and_the_thread_is_never_written() {
+    for (what, account, said) in [
+        ("signed out", Value::Null, "not signed in"),
+        ("api key", json!({"type": "apiKey"}), "apiKey"),
+        ("bedrock", json!({"type": "amazonBedrock"}), "amazonBedrock"),
+        ("gcp", json!({"type": "gcp"}), "gcp"),
+        ("a new type", json!({"type": "somethingNew"}), "somethingNew"),
+        ("no type", json!({}), "unknown"),
+    ] {
+        let rig = Rig::new();
+        // Only the two reads are scripted: a thread request that was written would be an
+        // unmatched step, answered -32601 and listed in the log.
+        let (client, _n) = rig.start_raw(vec![account_step(account.clone()), account_step(account)]);
+        let a = client.thread_start(&thread_params("/w")).await.unwrap_err();
+        assert_eq!(a.kind, CodexErrorKind::Auth, "{what}: {a}");
+        assert!(a.message.contains(said), "{what}: {a}");
+        let b = client.thread_resume("thr-1", &thread_params("/w")).await.unwrap_err();
+        assert_eq!(b.kind, CodexErrorKind::Auth, "{what}: {b}");
+        assert_eq!(rig.methods(), ["account/read", "account/read"], "{what}: a thread request was written");
+    }
+}
+
+/// A server with no `account` key at all is as signed out as an explicit null.
+#[tokio::test]
+async fn a_reply_without_an_account_key_is_signed_out() {
+    let rig = Rig::new();
+    let (client, _n) = rig.start_raw(vec![json!({"expect": "account/read", "reply": {"requiresOpenaiAuth": true}}), thread_step("thread/start")]);
+    let err = client.thread_start(&thread_params("/w")).await.unwrap_err();
+    assert_eq!(err.kind, CodexErrorKind::Auth);
+    assert_eq!(rig.methods(), ["account/read"]);
+}
+
+/// An `account/read` the server fails keeps that failure's own kind: it is not turned into a
+/// pass, and the thread is not written.
+#[tokio::test]
+async fn an_account_read_that_fails_stops_the_thread_call() {
+    let rig = Rig::new();
+    let (client, _n) = rig.start_raw(vec![json!({"expect": "account/read", "error": {"code": -32603, "message": "boom"}}), thread_step("thread/start")]);
+    let err = client.thread_start(&thread_params("/w")).await.unwrap_err();
+    assert_eq!((err.kind, err.message.as_str()), (CodexErrorKind::Other, "boom"));
+    assert_eq!(rig.methods(), ["account/read"]);
 }
 
 /// The production files of the driver name no command-runner request, no policy that never
@@ -592,7 +699,7 @@ fn no_production_file_of_the_driver_names_a_shell_request_an_open_policy_or_a_me
     // Only these exact files are test code; a later production file may sit in a subfolder or
     // be named anything, and is scanned. The runtime gate (`check_pinned`) covers a value
     // built from pieces, which a text scan cannot see.
-    const TEST_FILES: [&str; 3] = ["client_tests.rs", "wire_tests.rs", "fake_server.rs"];
+    const TEST_FILES: [&str; 4] = ["client_tests.rs", "wire_tests.rs", "fake_server.rs", "launch_tests.rs"];
     fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();

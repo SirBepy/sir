@@ -32,7 +32,7 @@ pub fn error_line(id: &Value, code: i64, message: &str) -> String {
 /// Every method the client may send as a request. The public methods of the client are the only
 /// callers, and `AppServerClient::call` refuses anything else, so a method that runs a command
 /// outside the sandbox cannot be added by accident: it has to be added here, in review.
-pub const ALLOWED_METHODS: &[&str] = &["initialize", "thread/start", "thread/resume", "turn/start", "turn/interrupt"];
+pub const ALLOWED_METHODS: &[&str] = &["initialize", "account/read", "thread/start", "thread/resume", "turn/start", "turn/interrupt"];
 
 /// The sandbox a thread is opened with (`thread/start`, `thread/resume`): the workspace is
 /// writable, nothing else is.
@@ -44,7 +44,10 @@ pub fn sandbox_policy() -> Value {
 }
 
 /// When Codex asks before acting. There is deliberately no variant that never asks: such a
-/// policy would let a command run with no card and no relay.
+/// policy would let a command run with no card and no relay. Checked against `codex-cli`
+/// 0.180.0's own schema (`codex app-server generate-json-schema`, C2a): its string policies are
+/// `untrusted`, `on-request` and the one that never asks, so the `on-failure` C1 listed does not
+/// exist in the dialect and is gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ApprovalPolicy {
     /// Only commands Codex knows are safe run on their own; everything else asks.
@@ -52,19 +55,16 @@ pub enum ApprovalPolicy {
     /// The model decides when to ask, normally to leave the sandbox. The default.
     #[default]
     OnRequest,
-    /// Runs in the sandbox and asks only after a failure.
-    OnFailure,
 }
 
 impl ApprovalPolicy {
     /// Every policy there is, for the check that refuses any other value on the wire.
-    pub const ALL: [ApprovalPolicy; 3] = [ApprovalPolicy::Untrusted, ApprovalPolicy::OnRequest, ApprovalPolicy::OnFailure];
+    pub const ALL: [ApprovalPolicy; 2] = [ApprovalPolicy::Untrusted, ApprovalPolicy::OnRequest];
 
     pub fn wire(self) -> &'static str {
         match self {
             ApprovalPolicy::Untrusted => "untrusted",
             ApprovalPolicy::OnRequest => "on-request",
-            ApprovalPolicy::OnFailure => "on-failure",
         }
     }
 }
@@ -146,6 +146,46 @@ pub fn text_input(text: &str) -> Value {
 
 pub fn initialize_params() -> Value {
     json!({"clientInfo": {"name": "claude-conductor", "title": "Claude Conductor", "version": env!("CARGO_PKG_VERSION")}})
+}
+
+/// `account/read`'s params. Never asks for a token refresh: the check reads who is signed in
+/// and nothing else.
+pub fn account_read_params() -> Value {
+    json!({"refreshToken": false})
+}
+
+/// The sign-in a thread may run under: a ChatGPT account, the only kind that bills the
+/// subscription.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatGptAccount {
+    pub email: Option<String>,
+    pub plan: Option<String>,
+}
+
+/// Why an `account/read` reply does not allow a thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccountProblem {
+    /// Nobody is signed in.
+    SignedOut,
+    /// Signed in, but not with ChatGPT (any other account type is a different bill). Carries the
+    /// reply's account type word.
+    NotChatGpt(String),
+}
+
+/// Reads an `account/read` reply (schema checked against `codex-cli` 0.180.0: `account` is null
+/// or `{type, email, planType}`). An allowlist: only the `chatgpt` type passes, so a type nobody
+/// listed yet refuses too.
+pub fn chatgpt_account(result: &Value) -> Result<ChatGptAccount, AccountProblem> {
+    let Some(account) = result.get("account").filter(|a| !a.is_null()) else {
+        return Err(AccountProblem::SignedOut);
+    };
+    match account.get("type").and_then(Value::as_str) {
+        Some("chatgpt") => {
+            let text = |k: &str| account.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+            Ok(ChatGptAccount { email: text("email"), plan: text("planType") })
+        }
+        other => Err(AccountProblem::NotChatGpt(other.unwrap_or("unknown").to_string())),
+    }
 }
 
 /// `result.thread.id` of a `thread/start` or `thread/resume` reply.

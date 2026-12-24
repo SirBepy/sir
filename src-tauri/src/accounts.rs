@@ -7,6 +7,7 @@
 pub mod model;
 pub mod api_credit;
 pub mod api_credit_status;
+pub mod codex_home;
 pub mod endpoint;
 pub mod harness;
 pub mod store;

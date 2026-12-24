@@ -1,5 +1,6 @@
 pub mod agy_bin;
 pub mod claude_bin;
+pub mod codex_bin;
 pub mod kill;
 pub mod path;
 pub mod process;

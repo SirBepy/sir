@@ -36,12 +36,12 @@ fn a_thread_resume_sends_the_policy_and_the_sandbox_again() {
 
 #[test]
 fn a_turn_start_names_the_policy_and_the_sandbox_policy() {
-    let p = TurnParams { cwd: "/w", model: Some("m"), effort: Some("high"), approval: ApprovalPolicy::OnFailure };
+    let p = TurnParams { cwd: "/w", model: Some("m"), effort: Some("high"), approval: ApprovalPolicy::Untrusted };
     assert_eq!(
         turn_start_params("t-1", &[text_input("hi")], &p),
         json!({
             "threadId": "t-1", "input": [{"type": "text", "text": "hi"}], "cwd": "/w",
-            "approvalPolicy": "on-failure", "sandboxPolicy": {"type": "workspaceWrite"},
+            "approvalPolicy": "untrusted", "sandboxPolicy": {"type": "workspaceWrite"},
             "model": "m", "effort": "high",
         })
     );
@@ -54,7 +54,7 @@ fn a_turn_start_names_the_policy_and_the_sandbox_policy() {
 /// Adding a policy breaks this match at build time, so it cannot join `ALL` unreviewed.
 fn every_policy_is_listed(p: ApprovalPolicy) -> bool {
     match p {
-        ApprovalPolicy::Untrusted | ApprovalPolicy::OnRequest | ApprovalPolicy::OnFailure => ApprovalPolicy::ALL.contains(&p),
+        ApprovalPolicy::Untrusted | ApprovalPolicy::OnRequest => ApprovalPolicy::ALL.contains(&p),
     }
 }
 
@@ -87,7 +87,41 @@ fn the_last_gate_refuses_a_thread_or_turn_without_the_policy_or_the_sandbox() {
 
 #[test]
 fn the_allowed_methods_hold_no_command_runner() {
-    assert_eq!(ALLOWED_METHODS, ["initialize", "thread/start", "thread/resume", "turn/start", "turn/interrupt"]);
+    assert_eq!(ALLOWED_METHODS, ["initialize", "account/read", "thread/start", "thread/resume", "turn/start", "turn/interrupt"]);
+}
+
+/// The wire strings are the ones the real schema (codex-cli 0.180.0) names: it has no
+/// `on-failure`.
+#[test]
+fn the_policy_words_are_the_two_the_real_schema_has() {
+    let words: Vec<&str> = ApprovalPolicy::ALL.iter().map(|p| p.wire()).collect();
+    assert_eq!(words, ["untrusted", "on-request"]);
+}
+
+#[test]
+fn the_account_read_asks_for_no_token_refresh() {
+    assert_eq!(account_read_params(), json!({"refreshToken": false}));
+}
+
+#[test]
+fn only_a_chatgpt_account_passes_and_every_other_answer_is_a_named_problem() {
+    let ok = chatgpt_account(&json!({"account": {"type": "chatgpt", "email": "me@x.y", "planType": "pro"}, "requiresOpenaiAuth": true})).unwrap();
+    assert_eq!((ok.email.as_deref(), ok.plan.as_deref()), (Some("me@x.y"), Some("pro")));
+    let bare = chatgpt_account(&json!({"account": {"type": "chatgpt"}})).unwrap();
+    assert_eq!((bare.email, bare.plan), (None, None));
+    for signed_out in [json!({"account": null}), json!({}), json!({"account": null, "requiresOpenaiAuth": false})] {
+        assert_eq!(chatgpt_account(&signed_out), Err(AccountProblem::SignedOut), "{signed_out}");
+    }
+    for (value, kind) in [
+        (json!({"account": {"type": "apiKey"}}), "apiKey"),
+        (json!({"account": {"type": "amazonBedrock"}}), "amazonBedrock"),
+        (json!({"account": {"type": "gcp"}}), "gcp"),
+        (json!({"account": {"type": "ChatGPT"}}), "ChatGPT"),
+        (json!({"account": {"email": "x"}}), "unknown"),
+        (json!({"account": {"type": 7}}), "unknown"),
+    ] {
+        assert_eq!(chatgpt_account(&value), Err(AccountProblem::NotChatGpt(kind.to_string())), "{value}");
+    }
 }
 
 #[test]

@@ -14,6 +14,9 @@ pub enum CodexErrorKind {
     Died,
     /// Our own deadline fired, so the caller kills the process tree.
     Timeout,
+    /// Nobody is signed in with ChatGPT, or the sign-in is another kind: no thread opens. The
+    /// message names what to do and never carries a credential.
+    Auth,
     Other,
 }
 
@@ -36,6 +39,10 @@ impl CodexError {
 
     pub fn other(message: impl Into<String>) -> Self {
         Self::new(CodexErrorKind::Other, message)
+    }
+
+    pub fn auth(message: impl Into<String>) -> Self {
+        Self::new(CodexErrorKind::Auth, message)
     }
 
     pub fn timeout(what: &str, after: std::time::Duration) -> Self {
