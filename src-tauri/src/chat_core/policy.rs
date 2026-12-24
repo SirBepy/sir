@@ -1,14 +1,12 @@
-//! What a harness chat (Gemini through `agy`) adds around a turn, in one place for both of its
-//! drivers: the Google shim (its own process, hooks over HTTP) and the core driver (inside the
-//! daemon, hooks as function calls). `agy` has no hooks of its own, so the driver fetches the
+//! What a harness chat adds around a turn, in one place for the drivers that run inside the
+//! daemon (the Google core driver over `agy` and the Codex driver), with hooks as function calls. `agy` has no hooks of its own, so the driver fetches the
 //! daemon's riders before a prompt, asks Stop before the turn's `result`, runs Joe's own hook
 //! rules (`harness::rules`, the H1 engine) around each tool call, and tells the model in one
 //! follow-up prompt what Stop or his rules refused.
 //!
 //! Everything here is policy over a [`TurnHooks`] and a [`Rules`]; nothing in it knows whether
 //! the hooks travel over a socket. The H1 engine runs its hooks as shell commands wherever it is
-//! built, so "in process" only means a core chat builds it in the daemon ([`open_rules`]) and not
-//! in a child that is started per chat.
+//! built, so "in process" only means a chat builds it in the daemon ([`open_rules`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

@@ -549,7 +549,7 @@ mod tests {
     }
 
     /// A daemon-hosted chat's Stop marks the turn as ruled on, which keeps the pump's
-    /// fallback "done" (`pump::no_stop_hook`) off a Google chat whose shim did post; a
+    /// fallback "done" (`pump::no_stop_hook`) off a Google chat whose driver did post; a
     /// session the daemon does not host is left alone.
     #[cfg(windows)]
     #[tokio::test]

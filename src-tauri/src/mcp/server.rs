@@ -48,7 +48,7 @@ pub(crate) fn read_port() -> Option<u16> {
 }
 
 /// Env that drops `approval_prompt` from this child's tool list (`write_mcp_config`
-/// sets it for a chat whose permission cards come from the ACP shim).
+/// sets it for a chat whose permission cards come from the in-process permission relay).
 pub const NO_APPROVAL_ENV: &str = "CC_NO_APPROVAL_TOOL";
 
 /// True for a `tools/call` this child refuses as unknown: `approval_prompt` while
@@ -583,7 +583,7 @@ mod tests {
         assert_eq!(sub.len(), plain.len() + 2, "a sub gains exactly those two tools");
     }
 
-    /// A Gemini chat's permission cards come from the ACP shim, so the model must
+    /// A Gemini chat's permission cards come from the in-process permission relay, so the model must
     /// not be offered the tool that raises one itself (finding B6): `CC_NO_APPROVAL_TOOL`
     /// unlists exactly `approval_prompt`, and a call that names it anyway is refused.
     #[test]

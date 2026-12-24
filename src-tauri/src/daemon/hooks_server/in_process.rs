@@ -3,7 +3,7 @@
 //! `commit_lock`, `permission::permission_decision`) as function calls, with no port, no JSON
 //! round trip over a socket and no way for a daemon restart to leave it talking to a stranger.
 //!
-//! The guard logic itself is `chat_core::hooks::Hooks`, shared with the shim's HTTP wire. This
+//! The guard logic itself is `chat_core::hooks::Hooks`, the one decider every driver shares. This
 //! file only reaches the handlers, and keeps their fail-closed rule: a daemon whose state is
 //! gone, or a request body the permission route would not decode, is "could not be asked", which
 //! `Hooks` turns into a refusal. The riders, Stop and session-end handlers are axum handlers, so

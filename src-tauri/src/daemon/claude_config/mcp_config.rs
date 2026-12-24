@@ -23,8 +23,8 @@ use std::path::PathBuf;
 /// other chat is offered.
 ///
 /// `no_approval_tool` adds `CC_NO_APPROVAL_TOOL=1`: the child then unlists
-/// `approval_prompt`, for a chat whose permission cards the ACP shim raises
-/// itself, so its model cannot raise a fake one.
+/// `approval_prompt`, for a chat whose permission cards the daemon's in-process
+/// permission relay raises, so its model cannot raise a fake one.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_mcp_config(
     turn_id: &str,
@@ -178,7 +178,7 @@ mod tests {
         assert!(env_of(&plain).get("CC_SUBCHAT").is_none());
     }
 
-    /// A chat whose cards the ACP shim raises sets `CC_NO_APPROVAL_TOOL` on the
+    /// A chat whose cards the in-process permission relay raises sets `CC_NO_APPROVAL_TOOL` on the
     /// `cc_conductor` child, and no other chat's config carries it.
     #[test]
     fn write_mcp_config_sets_cc_no_approval_tool_only_when_asked() {

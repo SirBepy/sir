@@ -37,7 +37,7 @@ pub use super::tool_schemas_workflow::{
 /// a hidden sub (`CC_SUBCHAT`), because it ends the chat that calls it.
 ///
 /// `no_approval_tool` (`CC_NO_APPROVAL_TOOL`) drops `approval_prompt` for a chat
-/// whose permission cards come from the ACP shim instead: the tool exists only
+/// whose permission cards come from the in-process permission relay instead: the tool exists only
 /// as Claude's `--permission-prompt-tool`, and listing it there would let a
 /// Gemini model raise a fake permission card of its own (finding B6).
 pub fn tool_list_response(
