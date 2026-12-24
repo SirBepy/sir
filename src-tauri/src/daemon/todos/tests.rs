@@ -27,8 +27,12 @@ fn alive(_pid: u32, _ticks: Option<i64>) -> bool {
     true
 }
 
+fn no_session(_: &str) -> bool {
+    false
+}
+
 fn env_with(alive: &'static (dyn Fn(u32, Option<i64>) -> bool + Sync)) -> Env<'static> {
-    Env { now: SystemTime::now(), alive }
+    Env { now: SystemTime::now(), alive, session_live: &no_session }
 }
 
 fn write_todo(s: &FileStore, name: &str, body: &str) {
@@ -244,7 +248,7 @@ fn a_filed_todo_has_the_format_the_readers_expect() {
     let f = file_todo(&s, "pc", &t, &owner("a"), &env_with(&dead)).unwrap();
     assert_eq!(f.id, "pc-0001");
     let text = std::fs::read_to_string(&f.path).unwrap();
-    assert!(text.starts_with("# Backlog panel gets a finish button\n\n**Type:** task\n**Origin:** ai\n**Summary:** A plain sentence.\n**Due:** 2026-12-30\n"), "{text}");
+    assert!(text.starts_with("<!-- Claim before executing: .claude/todos/.claims/ per refs/ai-todos-format.md -->\n# Backlog panel gets a finish button\n\n**Type:** task\n**Origin:** ai\n**Summary:** A plain sentence.\n**Due:** 2026-12-30\n"), "{text}");
     assert!(text.contains("\n## Goal\n\nDo the thing.\n") && text.contains("\n## Acceptance\n\n- It works.\n"));
     let head = crate::project_dashboard::todo_read::parse_head(&text, "x");
     assert_eq!(head.title, "Backlog panel gets a finish button");
@@ -260,7 +264,8 @@ fn a_second_filing_on_the_same_subject_is_refused_naming_the_first() {
     again.duplicate_checked = Some("this one is the phone view".into());
     let ok = file_todo(&s, "pc", &again, &owner("a"), &env_with(&dead)).unwrap();
     assert_eq!(ok.id, "pc-0002");
-    assert!(std::fs::read_to_string(ok.path).unwrap().starts_with("<!-- duplicate-checked: this one is the phone view -->"));
+    // The claim line stays first (the contract); the marker follows it.
+    assert!(std::fs::read_to_string(ok.path).unwrap().lines().nth(1).unwrap().starts_with("<!-- duplicate-checked: this one is the phone view -->"));
 }
 
 #[test]
@@ -357,9 +362,92 @@ fn a_dead_sessions_old_claim_does_not_block_completion() {
 }
 
 #[test]
-fn completing_a_todo_that_is_already_done_is_an_error_not_a_second_move() {
+fn completing_a_todo_that_is_already_done_is_a_no_op_not_a_second_move() {
     let (_d, s) = store();
     todo_with_plan(&s);
-    complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap();
-    assert!(complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).is_err());
+    let first = complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap();
+    assert!(!first.already_done);
+    let again = complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap();
+    assert!(again.already_done && again.id == "pc-0007", "{again:?}");
+    assert!(again.done_path.ends_with("pc-0007-thing.md"), "{again:?}");
+    assert!(complete(&s, "pc-9999", None, &owner("me"), "pc", &env_with(&dead)).is_err(), "an id that never existed is still an error");
+}
+
+#[test]
+fn a_refused_completion_keeps_the_callers_claim_when_a_peer_holds_an_older_spelling() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    // This session's claim under the slug spelling sorts before the peer's canonical one, so it
+    // is reached first and would be deleted before the refusal.
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    std::fs::write(s.claims_dir().join("pc-0007-thing.claim"), owner("me").file_text("started")).unwrap();
+    std::fs::write(s.claims_dir().join("pc-0007.claim"), owner("peer").file_text("started")).unwrap();
+    let err = complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&alive)).unwrap_err();
+    assert!(err.contains("another session"), "{err}");
+    assert!(s.claims_dir().join("pc-0007-thing.claim").exists(), "the refusal must not strip this session's own claim");
+}
+
+#[test]
+fn a_failed_move_leaves_the_callers_claim_in_place() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    claim(&s, &["pc-0007".into()], &owner("me"), "pc", &env_with(&alive));
+    // archive refuses to overwrite an existing done/ file, so the move fails after the claim was cleared.
+    std::fs::create_dir_all(s.done_dir()).unwrap();
+    write_todo(&s, "done/pc-0007-thing.md", "old");
+    assert!(complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&alive)).is_err());
+    let text = std::fs::read_to_string(s.claims_dir().join("pc-0007.claim")).unwrap();
+    assert!(text.contains("session: me"), "{text}");
+    assert!(s.dir().join("pc-0007-thing.md").exists());
+}
+
+#[test]
+fn a_claim_older_than_four_hours_stays_live_while_its_chat_is_running() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing
+");
+    claim(&s, &["pc-0007".into()], &owner("a"), "pc", &env_with(&dead));
+    backdate(&s.claims_dir().join("pc-0007.claim"), 6);
+    // The chat was resumed on another process: its recorded pid is dead but the session runs.
+    let running = |sess: &str| sess == "a";
+    let with_session = Env { now: SystemTime::now(), alive: &dead, session_live: &running };
+    let r = claim(&s, &["pc-0007".into()], &owner("b"), "pc", &with_session);
+    assert_eq!(ids_of(&r), vec![ClaimKind::Conflict], "{r:?}");
+    let r = claim(&s, &["pc-0007".into()], &owner("b"), "pc", &env_with(&dead));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Reclaimed], "no running session, dead pid: stale as before");
+}
+
+#[test]
+fn clearing_a_stale_claim_never_takes_a_claim_published_in_its_place() {
+    let (_d, s) = store();
+    let path = s.claims_dir().join("pc-0007.claim");
+    write_todo(&s, "pc-0007-thing.md", "# Thing
+");
+    claim(&s, &["pc-0007".into()], &owner("gone"), "pc", &env_with(&dead));
+    backdate(&path, 6);
+    // Stale and written by the session that was read: removed, and no tombstone is left behind.
+    assert!(super::claims::take_stale(&path, Some("gone"), &env_with(&dead)));
+    assert!(!path.exists());
+    // A peer won the clear first and published a live claim under the same name.
+    claim(&s, &["pc-0007".into()], &owner("winner"), "pc", &env_with(&alive));
+    assert!(!super::claims::take_stale(&path, Some("gone"), &env_with(&alive)));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("session: winner"), "{text}");
+    let leftovers = std::fs::read_dir(s.claims_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".dead-")).count();
+    assert_eq!(leftovers, 0);
+}
+
+#[test]
+fn a_filed_todo_carries_the_claim_line_and_a_one_line_heading() {
+    let (_d, s) = store();
+    let mut t = new_todo("Heading injection");
+    t.sections.push(Section { heading: "Why
+# Injected".into(), body: "Because.".into() });
+    let f = file_todo(&s, "pc", &t, &owner("a"), &env_with(&dead)).unwrap();
+    let text = std::fs::read_to_string(&f.path).unwrap();
+    assert_eq!(text.lines().next().unwrap(), "<!-- Claim before executing: .claude/todos/.claims/ per refs/ai-todos-format.md -->");
+    assert!(text.contains("
+## Why # Injected
+") && !text.contains("
+# Injected"), "{text}");
 }

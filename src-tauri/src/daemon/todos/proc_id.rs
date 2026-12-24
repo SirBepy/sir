@@ -73,11 +73,26 @@ pub struct Env<'a> {
     pub now: SystemTime,
     /// Whether `(pid, start ticks)` still names the process that wrote a file.
     pub alive: &'a dyn Fn(u32, Option<i64>) -> bool,
+    /// Whether a chat session is running right now. A claim stores the pid that wrote it, and a
+    /// chat resumed on a new claude process keeps its session id but not the pid, so a claim
+    /// older than the stale age is still live while its session runs.
+    pub session_live: &'a dyn Fn(&str) -> bool,
+}
+
+fn no_session(_: &str) -> bool {
+    false
 }
 
 impl Env<'static> {
     pub fn real() -> Env<'static> {
-        Env { now: SystemTime::now(), alive: &real_alive }
+        Env { now: SystemTime::now(), alive: &real_alive, session_live: &no_session }
+    }
+}
+
+impl<'a> Env<'a> {
+    /// The real clock and process table, with the daemon's running chats as the session check.
+    pub fn real_with_sessions(session_live: &'a dyn Fn(&str) -> bool) -> Env<'a> {
+        Env { now: SystemTime::now(), alive: &real_alive, session_live }
     }
 }
 

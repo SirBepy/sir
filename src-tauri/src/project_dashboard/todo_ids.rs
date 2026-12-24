@@ -140,11 +140,25 @@ pub fn parse_wanted(input: &str) -> Option<Wanted> {
 /// loudly without it; a reader falls back to the legacy label instead, since
 /// the only todos that exist without a label were made on the PC.
 pub fn device_label() -> String {
-    dirs::home_dir()
-        .and_then(|h| std::fs::read_to_string(h.join(".claude").join("device-label")).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| is_label(s))
-        .unwrap_or_else(|| LEGACY_LABEL.to_string())
+    dirs::home_dir().and_then(|h| label_in(&h)).unwrap_or_else(|| LEGACY_LABEL.to_string())
+}
+
+fn label_in(home: &Path) -> Option<String> {
+    std::fs::read_to_string(home.join(".claude").join("device-label")).ok().map(|s| s.trim().to_string()).filter(|s| is_label(s))
+}
+
+/// The label a WRITER needs: a todo filed under a guessed `pc` on a second machine would
+/// collide with the first machine's ids, so a missing or malformed file is an error naming
+/// the one-line fix (the contract in `refs/ai-todos-format.md`), never a default.
+pub fn device_label_for_write() -> Result<String, String> {
+    label_for_write_in(dirs::home_dir().as_deref())
+}
+
+fn label_for_write_in(home: Option<&Path>) -> Result<String, String> {
+    home.and_then(label_in).ok_or_else(|| {
+        let path = home.map_or_else(|| "~/.claude/device-label".to_string(), |h| h.join(".claude").join("device-label").display().to_string());
+        format!("this machine has no device label: write one line, lowercase letters plus an optional number (pc, mac, pc2), into {path}, then retry")
+    })
 }
 
 /// Every backlog todo file directly in `todos_dir`, with its parsed id.
@@ -202,6 +216,20 @@ mod tests {
 
     fn key(label: &str, number: u64) -> TodoKey {
         TodoKey { label: label.into(), number }
+    }
+
+    #[test]
+    fn a_writer_needs_a_device_label_file_and_a_reader_falls_back() {
+        let home = tempfile::tempdir().unwrap();
+        let e = label_for_write_in(Some(home.path())).unwrap_err();
+        assert!(e.contains("device-label") && e.contains("pc2"), "{e}");
+        assert!(label_for_write_in(None).is_err());
+        std::fs::create_dir_all(home.path().join(".claude")).unwrap();
+        std::fs::write(home.path().join(".claude").join("device-label"), "Not A Label\n").unwrap();
+        assert!(label_for_write_in(Some(home.path())).is_err(), "a malformed label is not a label");
+        std::fs::write(home.path().join(".claude").join("device-label"), "mac2\n").unwrap();
+        assert_eq!(label_for_write_in(Some(home.path())).unwrap(), "mac2");
+        assert_eq!(label_in(home.path()).as_deref(), Some("mac2"));
     }
 
     #[test]

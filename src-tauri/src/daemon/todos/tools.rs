@@ -77,7 +77,7 @@ pub fn run(tool: &str, args: &Value, store: &FileStore, owner: &Owner, device: &
             };
             let note = args.get("note").and_then(Value::as_str);
             match complete::complete(store, id, note, owner, device, env) {
-                Ok(done) => json!({"ok": true, "id": done.id, "done_path": done.done_path}),
+                Ok(done) => json!({"ok": true, "id": done.id, "done_path": done.done_path, "already_done": done.already_done}),
                 Err(e) => fail(e),
             }
         }

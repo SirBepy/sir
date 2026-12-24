@@ -41,7 +41,9 @@ fn read_held(path: &Path, env: &Env) -> Held {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let rec = parse_recorded(&text);
     let age = std::fs::metadata(path).and_then(|m| m.modified()).map(|t| age_secs(t, env.now)).unwrap_or(0);
-    let owner_alive = rec.pid.is_some_and(|p| (env.alive)(p, rec.start_ticks));
+    // A resumed chat keeps its session id on a new claude process, so a running session
+    // holds its claim whatever pid the file names.
+    let owner_alive = rec.pid.is_some_and(|p| (env.alive)(p, rec.start_ticks)) || rec.session.as_deref().is_some_and(|s| (env.session_live)(s));
     Held {
         path: path.to_path_buf(),
         session: rec.session,
@@ -100,8 +102,9 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
                 message: format!("already claimed under the older name {} (pid {}, age {:.2}h), not stale", file_label(&old), pid_text(held.pid), held.age_hours),
             };
         }
-        let _ = std::fs::remove_file(&old);
-        cleared_stale = true;
+        if take_stale(&old, held.session.as_deref(), env) {
+            cleared_stale = true;
+        }
     }
 
     let text = owner.file_text("started");
@@ -133,16 +136,44 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
                 message: format!("already claimed (pid {}, age {:.2}h), not stale", pid_text(held.pid), held.age_hours),
             };
         }
-        // Re-read just before the delete: a peer that cleared the same stale file first
-        // has published a live claim under this name, which must not be removed.
-        let again = read_held(&held.path, env);
-        if !again.stale || again.session != held.session {
-            continue;
+        if take_stale(&held.path, held.session.as_deref(), env) {
+            cleared_stale = true;
         }
-        let _ = std::fs::remove_file(&held.path);
-        cleared_stale = true;
     }
     err(&id, "could not claim after clearing a stale claim".into())
+}
+
+/// Removes the stale claim `path` that `session` wrote. The file is first renamed to a
+/// private tombstone, so of two chats clearing the same stale claim only the rename winner
+/// proceeds; the loser finds nothing. A claim another chat published under the same name
+/// in between is not the one read as stale: it is recognised by its session, put back, and
+/// reported as not taken. Returns whether a stale claim was removed.
+pub(crate) fn take_stale(path: &Path, session: Option<&str>, env: &Env) -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
+    let Some(dir) = path.parent() else { return false };
+    // Re-read first: a claim published since the caller's read is live and is never moved, which
+    // narrows (it cannot close) the window in which a third chat could publish into the gap below.
+    let now = read_held(path, env);
+    if !now.stale || now.session.as_deref() != session {
+        return false;
+    }
+    // Not a `.claim` name, so no claim reader sees the tombstone as a claim.
+    let tomb = dir.join(format!("{name}.dead-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    if std::fs::rename(path, &tomb).is_err() {
+        return false;
+    }
+    let taken = read_held(&tomb, env);
+    let was_stale_one = taken.stale && taken.session.as_deref() == session;
+    if !was_stale_one {
+        // hard_link, not rename: it fails rather than replacing a claim published meanwhile.
+        if let Err(e) = std::fs::hard_link(&tomb, path) {
+            log::warn!("todo claim {name}: a live claim was moved aside and could not be put back: {e}");
+        }
+    }
+    let _ = std::fs::remove_file(&tomb);
+    was_stale_one
 }
 
 fn file_label(p: &Path) -> String {
@@ -200,19 +231,35 @@ pub fn release(store: &FileStore, ids: &[String], owner: &Owner, device: &str, e
         .collect()
 }
 
-/// Deletes every claim on `key` that is `owner`'s or stale; a live peer's stays.
-pub(crate) fn clear_for_completion(store: &FileStore, key: &TodoKey, owner: &Owner, env: &Env) -> Result<(), String> {
-    for claim in claims_of(store, key) {
-        let held = read_held(&claim, env);
-        if held.stale || held.session.as_deref() == Some(owner.session.as_str()) {
-            let _ = std::fs::remove_file(&claim);
-        } else {
-            return Err(format!(
-                "{} is claimed by another session ({}); only that session can complete it",
-                key.canonical(),
-                held.session.as_deref().unwrap_or("unknown")
-            ));
+/// Puts back claims [`clear_for_completion`] removed.
+pub(crate) fn restore_claims(store: &FileStore, removed: &[(String, String)]) {
+    for (name, text) in removed {
+        let _ = publish_new(&store.claims_dir(), name, text);
+    }
+}
+
+/// Deletes every claim on `key` that is `owner`'s or stale; a live peer's stays. Returns
+/// the owner's own claims it removed as `(file name, text)`, so a completion that then
+/// fails can put them back instead of leaving the todo unclaimed.
+pub(crate) fn clear_for_completion(store: &FileStore, key: &TodoKey, owner: &Owner, env: &Env) -> Result<Vec<(String, String)>, String> {
+    // A live peer's claim refuses before any of this session's own is removed, so a refusal
+    // never leaves the todo unclaimed.
+    let all: Vec<(PathBuf, Held)> = claims_of(store, key).into_iter().map(|c| (c.clone(), read_held(&c, env))).collect();
+    if let Some((_, held)) = all.iter().find(|(_, h)| !h.stale && h.session.as_deref() != Some(owner.session.as_str())) {
+        return Err(format!(
+            "{} is claimed by another session ({}); only that session can complete it",
+            key.canonical(),
+            held.session.as_deref().unwrap_or("unknown")
+        ));
+    }
+    let mut removed = Vec::new();
+    for (claim, held) in all {
+        // Every claim left here is this session's own or stale: a live peer's refused above.
+        let mine = held.session.as_deref() == Some(owner.session.as_str());
+        let text = std::fs::read_to_string(&claim).unwrap_or_default();
+        if std::fs::remove_file(&claim).is_ok() && mine {
+            removed.push((file_label(&claim), text));
         }
     }
-    Ok(())
+    Ok(removed)
 }

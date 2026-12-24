@@ -80,7 +80,8 @@ fn render(todo: &NewTodo, due: Option<&str>) -> Result<String, String> {
     if !has_goal {
         return Err("a Goal section is required: one or two sentences naming the outcome".into());
     }
-    let mut out = String::new();
+    // The contract's first line: it tells a chat that opens the file to claim before running it.
+    let mut out = String::from("<!-- Claim before executing: .claude/todos/.claims/ per refs/ai-todos-format.md -->\n");
     if let Some(reason) = todo.duplicate_checked.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
         out.push_str(&format!("<!-- duplicate-checked: {} -->\n", reason.replace("-->", "")));
     }
@@ -89,7 +90,9 @@ fn render(todo: &NewTodo, due: Option<&str>) -> Result<String, String> {
         out.push_str(&format!("**Due:** {d}\n"));
     }
     for s in todo.sections.iter().filter(|s| !s.body.trim().is_empty()) {
-        out.push_str(&format!("\n## {}\n\n{}\n", s.heading.trim(), s.body.trim()));
+        // A heading is one line: a newline in it would start a heading of the model's choosing.
+        let heading = s.heading.split_whitespace().collect::<Vec<_>>().join(" ");
+        out.push_str(&format!("\n## {heading}\n\n{}\n", s.body.trim()));
     }
     Ok(out)
 }

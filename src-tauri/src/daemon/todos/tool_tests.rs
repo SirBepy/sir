@@ -22,7 +22,7 @@ fn alive(_pid: u32, _ticks: Option<i64>) -> bool {
 }
 
 fn call(s: &FileStore, who: &str, tool: &str, args: Value) -> Value {
-    run(tool, &args, s, &owner(who), "pc", &Env { now: SystemTime::now(), alive: &alive })
+    run(tool, &args, s, &owner(who), "pc", &Env { now: SystemTime::now(), alive: &alive, session_live: &|_| false })
 }
 
 fn filing(title: &str) -> Value {
@@ -81,7 +81,7 @@ fn the_same_chat_on_a_new_process_gets_its_claim_rewritten_with_the_new_pid() {
     call(&s, "a", TOOL_FILE, filing("A resumed chat keeps its claim fresh"));
     call(&s, "a", TOOL_CLAIM, json!({"ids": ["pc-1"]}));
     let resumed = Owner { session: "a".into(), pid: 4_000_001, start_ticks: Some(1) };
-    let r = run(TOOL_CLAIM, &json!({"ids": ["pc-1"]}), &s, &resumed, "pc", &Env { now: SystemTime::now(), alive: &alive });
+    let r = run(TOOL_CLAIM, &json!({"ids": ["pc-1"]}), &s, &resumed, "pc", &Env { now: SystemTime::now(), alive: &alive, session_live: &|_| false });
     assert_eq!(r["ok"], true, "{r}");
     let text = std::fs::read_to_string(s.claims_dir().join("pc-0001.claim")).unwrap();
     assert!(text.contains("4000001"), "{text}");

@@ -69,17 +69,44 @@ pub(super) async fn on_todo_tools(
     };
     let owner = Owner::of_process(&body.session_id, pid);
     let (tool, args, session) = (body.tool, Value::Object(body.args), body.session_id);
+    let device = match device_for(&tool, &args, crate::project_dashboard::todo_ids::device_label_for_write) {
+        Ok(d) => d,
+        Err(e) => return rejected_sends::reply("/hooks/todo-tools", &session, e),
+    };
+    let sessions = ctx.state.sessions.clone();
     let out = tokio::task::spawn_blocking(move || {
         // Writes only: a read must not touch the repo's git config.
         if tool == tools::TOOL_FILE || tool == tools::TOOL_CLAIM {
             todos::exclude::ensure(&repo);
         }
-        tools::run(&tool, &args, &FileStore::for_repo(&repo), &owner, &crate::project_dashboard::todo_ids::device_label(), &Env::real())
+        // A chat holds its claim while its session runs, whatever claude pid wrote the file.
+        let live = |s: &str| sessions.contains_key(s);
+        tools::run(&tool, &args, &FileStore::for_repo(&repo), &owner, &device, &Env::real_with_sessions(&live))
     })
     .await;
     match out {
         Ok(v) => (StatusCode::OK, Json(v)),
         Err(e) => rejected_sends::reply("/hooks/todo-tools", &session, format!("todo tool failed: {e}")),
+    }
+}
+
+/// The device label a call runs under. `file_todo` mints an id from it and a bare-number
+/// `claim_todo` resolves against it, so those need the machine's real label (`strict`
+/// errors with the fix when it is missing); every other call only reads and keeps the
+/// reader fallback.
+fn device_for(tool: &str, args: &Value, strict: impl Fn() -> Result<String, String>) -> Result<String, String> {
+    use crate::project_dashboard::todo_ids::{parse_wanted, Wanted};
+    let named: Vec<&str> = match args.get("ids") {
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+        Some(Value::String(s)) => vec![s.as_str()],
+        _ => Vec::new(),
+    };
+    let one = args.get("id").and_then(Value::as_str);
+    let bare_claim = named.into_iter().chain(one).any(|i| matches!(parse_wanted(i), Some(Wanted::Bare(_))));
+    if tool == tools::TOOL_FILE || (tool == tools::TOOL_CLAIM && bare_claim) {
+        strict()
+    } else {
+        Ok(crate::project_dashboard::todo_ids::device_label())
     }
 }
 
@@ -173,6 +200,18 @@ mod tests {
         for (tool, needs) in [("file_todo", true), ("claim_todo", true), ("release_todo", false), ("complete_todo", false), ("list_todos", false)] {
             assert_eq!(stamps_pid(tool), needs, "{tool}");
         }
+    }
+
+    #[test]
+    fn only_file_and_a_bare_number_claim_need_the_strict_device_label() {
+        let missing = || Err("no label".to_string());
+        assert!(device_for("file_todo", &json!({}), missing).is_err());
+        assert!(device_for("claim_todo", &json!({"ids": ["1407"]}), missing).is_err());
+        assert!(device_for("claim_todo", &json!({"id": "1407-slug"}), missing).is_err());
+        assert!(device_for("claim_todo", &json!({"ids": ["pc-1407"]}), missing).is_ok());
+        assert!(device_for("list_todos", &json!({}), missing).is_ok());
+        assert!(device_for("release_todo", &json!({"ids": ["1407"]}), missing).is_ok());
+        assert_eq!(device_for("file_todo", &json!({}), || Ok("mac".to_string())).unwrap(), "mac");
     }
 
     #[test]
