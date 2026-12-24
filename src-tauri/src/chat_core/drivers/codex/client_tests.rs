@@ -521,6 +521,27 @@ async fn a_request_the_server_never_answers_times_out() {
     client.kill().await;
 }
 
+/// Only the top process is observable here; the tree kill itself (cmd, node, native) needs a real
+/// `codex.cmd` and is part of the live proof.
+#[tokio::test]
+async fn a_client_dropped_with_a_running_server_ends_the_server() {
+    let rig = Rig::new();
+    let steps = vec![json!({"expect": "thread/start", "no_reply": true})];
+    let (client, _n) = rig.start(steps, decline_all());
+    let pid = client.server_pid().expect("the server runs");
+    assert!(crate::util::process::pid_process_name(pid).is_some());
+    drop(client);
+    let mut gone = false;
+    for _ in 0..50 {
+        if crate::util::process::pid_process_name(pid).is_none() {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(gone, "the server outlived its client");
+}
+
 #[test]
 fn a_missing_binary_is_a_spawn_error() {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

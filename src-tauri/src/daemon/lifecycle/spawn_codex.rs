@@ -86,8 +86,9 @@ async fn open_chat(
     let args = ShimArgs::parse(&super::spawn_harness::shim_argv(claude_style, mcp_config_path)[1..]);
     let data_dir = crate::settings::paths::data_dir().map_err(|e| refused(format!("no data folder for the chat's journal: {e}")))?;
     let journal = journal_path(&data_dir, session_id).ok_or_else(|| refused("this chat id cannot name a journal"))?;
-    let writer = crate::chat_core::journal::shared_writer(&journal).map_err(|e| refused(format!("could not open the chat's journal: {e}")))?;
+    // The env first: a refusal here must not leave a journal writer registered for a chat that never starts.
     let env = codex_env(&account.config_dir, &params.cwd).map_err(refused)?;
+    let writer = crate::chat_core::journal::shared_writer(&journal).map_err(|e| refused(format!("could not open the chat's journal: {e}")))?;
 
     let home = dirs::home_dir().unwrap_or_default();
     let cwd = params.cwd.to_string_lossy().into_owned();

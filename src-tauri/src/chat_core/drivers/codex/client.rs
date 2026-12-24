@@ -219,6 +219,25 @@ impl AppServerClient {
         self.inner.state.lock().unwrap().dead.is_some()
     }
 
+    #[cfg(test)]
+    pub(super) fn server_pid(&self) -> Option<u32> {
+        self.child.try_lock().ok()?.id()
+    }
+
+    /// Ends the tree of a server that is still running, without awaiting: the sync half of `kill`.
+    /// A dropped client (a chat task aborted mid-turn) would otherwise end only the top process
+    /// through `kill_on_drop`, leaving `codex.cmd`'s node and native children running.
+    fn kill_tree_now(&self) {
+        let Ok(mut child) = self.child.try_lock() else { return };
+        // A child that already exited has a pid the system may have given to another process.
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        if let Some(pid) = child.id() {
+            crate::util::kill::kill_tree(pid);
+        }
+    }
+
     /// One request, refused before it is written when the method is not in [`ALLOWED_METHODS`]
     /// or a thread or turn call lacks the approval policy or the sandbox (`wire::check_pinned`).
     /// Private: only the typed methods below reach it, so the check holds for every caller.
@@ -322,6 +341,12 @@ async fn answer_approval(handler: &ApprovalHandler, req: ApprovalRequest, cancel
 /// handle alone would leave the handler running, and in C2b it is the future that waits on a
 /// card in the window: a dead server must not leave one open.
 struct AbortOnDrop(JoinHandle<ApprovalDecision>);
+
+impl Drop for AppServerClient {
+    fn drop(&mut self) {
+        self.kill_tree_now();
+    }
+}
 
 impl Drop for AbortOnDrop {
     fn drop(&mut self) {
