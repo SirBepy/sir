@@ -29,14 +29,13 @@ When Sleep ends, `sleep/summary.rs` raises one morning summary card (`CARD_KIND`
 
 ## RPCs and the popup
 
-`set_mode`, `mode_preview`, `mode_log` and `undo_mode_entry` (`daemon/methods/modes.rs`) have no `TRANSPORT_TABLE` row, so they are desktop-pipe only (test `modes_rpcs_are_desktop_pipe_only`). `mode_preview {mode}` answers what switching would do (projects whose chats pause and which keep going, from the registry) and changes nothing.
+`get_mode`, `mode_preview` and `set_mode` are phone-only (`P`) rows of `TRANSPORT_TABLE`, so Joe's own phone can open the popup and switch the mode; a paired machine never can (test `the_mode_switch_is_phone_only_and_the_log_and_undo_stay_desktop_only`). `mode_log` and `undo_mode_entry` (`daemon/methods/modes.rs`) have no row, so they stay desktop-pipe only: the popup uses neither and an undo reopens a card Sleep answered. The acting flags still come only from `set_mode`'s in-app request. The Settings > Modes page stays desktop only (it also writes settings). `mode_preview {mode}` answers what switching would do (projects whose chats pause and which keep going, from the registry) and changes nothing.
 
 The popup (`src/shared/mode-popup/`, shortcut `open-mode-popup`, the palette's "Mode" command) shows three cards (Normal, Gaming, Sleep), a warning box built from `mode_preview`, and Cancel / Apply; Apply calls `set_mode`. Settings > Modes (`src/views/settings/subviews/modes/`) holds the same switch, Away, the Focus pin, the per-project stamp toggles and a "Schedule every day" button that creates two daily `SetMode` items. Both are desktop only (`isRemote()` skips the shortcut, the Settings row is `desktopOnly`).
 
 ## Known limits
 
-- No phone toggle: it needs `TRANSPORT_TABLE` rows and `peer_scope` work, which is a follow-up.
-- Details are two tabs (Will pause, Keeps going) with a chat count each. Each tab is a vertical list of projects like the dashboard's: the badge on the left, on the right a "+N" then a strip of up to five state icons (a project can hold dozens of chats), no count column. Only the "+N" opens the chat names; a keeps-going project's reason sits after its badge. A chat's state is `running`, `waiting` or `idle` from `mode_preview` (`preview.rs` `state_of`: busy is running, an open question is waiting). A queued sub or a held chat is not told apart from idle.
+- Details are two tabs (Will pause, Keeps going) with a chat count each. Each tab is a vertical list of projects like the dashboard's: the badge on the left, on the right a "+N" then a strip of up to five state icons (a project can hold dozens of chats), no count column. Only the "+N" opens the chat names; a keeps-going project's reason sits after its badge. A chat's state is `running`, `waiting`, `queued` or `idle` from `mode_preview` (`preview.rs` `state_of`: a sub waiting to start, `subchats::tool::status_word` is `queued`, reads queued; busy is running; an open question is waiting). A held chat that is not a waiting sub still reads idle.
 - Most final stamps are held in practice: the "never push" norm leaves work unpushed, so `decide` rarely proves a project clean.
 - Away is a name only (no behaviour behind it yet).
 - Not run live: a real stamp taken by Sleep, Undo of a taken stamp, the real idle check, a real Mac.

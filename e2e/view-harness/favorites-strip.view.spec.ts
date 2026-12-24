@@ -160,3 +160,4 @@ test("no favourites set means no strip at all", async ({ page }) => {
 
 // Reviewed 2026-12-16 (pc-2007 round 4: the recorder is a screen of the app, the voice change hook fans out to every listener): nothing this spec asserts changed, run after it and passing.
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
+// Checked against boot.ts when the mode popup's command opened on a phone: nothing asserted here changed.

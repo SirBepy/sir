@@ -18,8 +18,8 @@ pub fn register_gaming_mode(router: &mut Router, state: Arc<DaemonState>) {
         Ok(serde_json::to_value(gaming_mode::summary_of(&file)).unwrap_or(Value::Null))
     });
 
-    // The current mode (`daemon::modes`), for the webview's mute check. Desktop-pipe
-    // only like the gaming RPCs: absent from the transport table.
+    // The current mode (`daemon::modes`), for the webview's mute check and the mode popup.
+    // A phone may read it (a phone-only transport row); the gaming RPCs stay desktop-pipe only.
     router.register("get_mode", move |_params, _ctx| async move {
         Ok(crate::daemon::modes::state_json(&crate::daemon::modes::current()))
     });

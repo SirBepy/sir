@@ -83,3 +83,4 @@ for (const [label, url] of [
   });
 }
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
+// Checked against boot.ts when the mode popup's command opened on a phone: nothing asserted here changed.

@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import { capture, invokeCalls, mountView } from "./harness";
 
 // Settings > Modes: the mode switch, the Focus pin, which projects Sleep may answer a final stamp in, and a
-// daily Sleep on a schedule. Desktop only (the mode RPCs are desktop-pipe only), so no phone page.
+// daily Sleep on a schedule. Desktop only (the page also writes settings, which a phone cannot), so no phone page.
 
 const SETTINGS = {
   theme: "void",

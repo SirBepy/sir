@@ -9,12 +9,16 @@ use serde::Serialize;
 pub struct PreviewChat {
     pub id: String,
     pub name: String,
-    /// `running` (a turn is in flight), `waiting` (the last turn ended on a question for Joe) or `idle`.
+    /// `queued` (a sub registered but not started: it waits for a sibling, the writer slot or a hold), `running`
+    /// (a turn is in flight), `waiting` (the last turn ended on a question for Joe) or `idle`.
     pub state: String,
 }
 
 fn state_of(i: &Instance) -> &'static str {
-    if i.busy {
+    // A queued sub has no process yet, so it is never busy; the word is the one the dashboard's strip draws.
+    if crate::daemon::subchats::tool::status_word(i) == "queued" {
+        "queued"
+    } else if i.busy {
         "running"
     } else if i.awaiting.as_deref() == Some("question") {
         "waiting"
@@ -117,6 +121,15 @@ mod tests {
         let p = preview(SLEEP, &rows, &Settings::default());
         let states: Vec<&str> = p.pause[0].chats.iter().map(|c| c.state.as_str()).collect();
         assert_eq!(states, ["running", "waiting", "idle", "running"], "a turn in flight is running even with an old question flag");
+    }
+
+    #[test]
+    fn a_sub_that_waits_to_start_reads_queued_not_idle() {
+        let mut held = chat_in("1", "a", Some("Held sub"), false, false, None);
+        held.progress.waiting_for = Some("a sibling".to_string());
+        let p = preview(SLEEP, &[held, chat("2", "a", Some("Plain"), false)], &Settings::default());
+        let states: Vec<&str> = p.pause[0].chats.iter().map(|c| c.state.as_str()).collect();
+        assert_eq!(states, ["queued", "idle"]);
     }
 
     #[test]

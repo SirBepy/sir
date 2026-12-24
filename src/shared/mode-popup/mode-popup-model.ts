@@ -26,7 +26,7 @@ export interface StoredMode {
   event?: string | null;
 }
 
-export type ChatState = "running" | "waiting" | "idle";
+export type ChatState = "running" | "waiting" | "queued" | "idle";
 
 export interface PreviewChat {
   id: string;
@@ -39,10 +39,12 @@ export interface PreviewChat {
 export const CHAT_STATES: Record<ChatState, { icon: string; word: string }> = {
   running: { icon: "ph-code", word: "Running" },
   waiting: { icon: "ph-hourglass", word: "Waiting" },
+  /** A sub registered but not started (waits for a sibling, the writer slot or a hold). */
+  queued: { icon: "ph-clock-countdown", word: "Queued" },
   idle: { icon: "ph-check", word: "Idle" },
 };
 
-const STATE_ORDER: readonly ChatState[] = ["running", "waiting", "idle"];
+const STATE_ORDER: readonly ChatState[] = ["running", "waiting", "queued", "idle"];
 
 export function stateOf(c: PreviewChat): ChatState {
   return c.state && c.state in CHAT_STATES ? c.state : "idle";
@@ -58,10 +60,10 @@ export function totalChats(projects: readonly { chats: readonly PreviewChat[] }[
   return projects.reduce((n, p) => n + p.chats.length, 0);
 }
 
-/** "2 running, 1 waiting" for a project's line; idle chats are the rest and stay unsaid. */
+/** "2 running, 1 waiting, 1 queued" for a project's line; idle chats are the rest and stay unsaid. */
 export function stateSummary(chats: readonly PreviewChat[]): string {
   const n = (s: ChatState) => chats.filter((c) => stateOf(c) === s).length;
-  return [n("running") ? `${n("running")} running` : "", n("waiting") ? `${n("waiting")} waiting` : ""].filter(Boolean).join(", ");
+  return [n("running") ? `${n("running")} running` : "", n("waiting") ? `${n("waiting")} waiting` : "", n("queued") ? `${n("queued")} queued` : ""].filter(Boolean).join(", ");
 }
 
 export interface PreviewProject {

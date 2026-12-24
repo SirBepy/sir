@@ -1,6 +1,6 @@
 // Settings > Modes: the mode itself (the same switch as the palette's "Mode" popup), the Focus pin, which
 // projects Sleep may answer a final stamp in, and a daily Sleep on a schedule. The mode RPCs are
-// desktop-pipe only, so this page is desktop only (settings-index.ts).
+// desktop-pipe only here (the page also writes settings), so this page is desktop only (settings-index.ts); a phone switches the mode from the popup.
 import { html, render } from "lit-html";
 import { invoke } from "../../../../shared/ipc";
 import { getSettings, type SettingsShape } from "../../../../shared/state";

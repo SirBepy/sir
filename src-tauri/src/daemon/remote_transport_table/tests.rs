@@ -313,11 +313,16 @@
         assert!(TRANSPORT_TABLE.iter().all(|(m, _)| *m != "attention_queue"));
     }
 
-    /// The mode popup's RPCs switch the whole machine into a mode that answers cards for Joe and read the
-    /// night's log, so a phone or a paired machine never gets them: absent from `TRANSPORT_TABLE`.
+    /// The mode popup's switch (`get_mode`, `mode_preview`, `set_mode`) is open to a phone, Joe's own device, and
+    /// never to a paired machine. The night's log and the undo of a stamp Sleep took stay on the desktop pipe.
     #[test]
-    fn modes_rpcs_are_desktop_pipe_only() {
-        for m in ["set_mode", "mode_preview", "mode_log", "undo_mode_entry"] {
+    fn the_mode_switch_is_phone_only_and_the_log_and_undo_stay_desktop_only() {
+        for m in ["get_mode", "mode_preview", "set_mode"] {
+            assert!(allowed(m, &Transport::Phone), "{m}");
+            assert!(!allowed(m, &Transport::PeerMachine("x".into())), "{m} must not be callable by a peer machine");
+            assert!(allowed(m, &Transport::Local), "{m}");
+        }
+        for m in ["mode_log", "undo_mode_entry"] {
             assert!(!allowed(m, &Transport::Phone), "{m}");
             assert!(!allowed(m, &Transport::PeerMachine("x".into())), "{m}");
             assert!(allowed(m, &Transport::Local), "{m}");

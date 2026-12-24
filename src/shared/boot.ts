@@ -374,6 +374,6 @@ export function initBoot(): void {
   shortcuts.register("go-home", () => showView("dashboard"));
   shortcuts.register("go-chats", () => showView("sessions"));
   shortcuts.register("command-palette", toggleCommandPalette);
-  // The mode RPCs are desktop-pipe only, so a phone offers no Mode command.
-  if (!isRemote()) shortcuts.register("open-mode-popup", toggleModePopup);
+  // The phone may switch the mode too (get_mode, mode_preview and set_mode are phone rows), so it offers the command.
+  shortcuts.register("open-mode-popup", toggleModePopup);
 }

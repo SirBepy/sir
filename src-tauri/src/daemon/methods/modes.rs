@@ -1,7 +1,8 @@
 //! The mode popup's RPCs (docs/architecture/modes-sleep.md): `set_mode`, `mode_preview`, `mode_log` and
-//! `undo_mode_entry`. All desktop-pipe only: absent from `remote_transport_table::TRANSPORT_TABLE`
-//! (pinned by `modes_rpcs_are_desktop_pipe_only` there), because a phone or a paired machine must not
-//! switch the machine into a mode that answers cards for Joe, nor read another machine's night log.
+//! `undo_mode_entry`. `set_mode` and `mode_preview` (and `get_mode`, `methods/gaming_mode.rs`) are phone-only rows of
+//! `remote_transport_table::TRANSPORT_TABLE`: Joe's own phone may switch the mode, a paired machine never may. `mode_log` and
+//! `undo_mode_entry` stay desktop-pipe only (pinned by `the_mode_switch_is_phone_only_and_the_log_and_undo_stay_desktop_only`
+//! there), because the popup does not use them and an undo reopens a card Sleep answered.
 //!
 //! `set_mode` is the only door that can start Sleep with the daemon-acting flags: a request through it is
 //! in-app (`ModeRequest::for_mode_id` sets `in_app`), which `POST /hooks/mode` can never be.

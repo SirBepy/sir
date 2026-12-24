@@ -5,7 +5,7 @@
 // split of the chats come from the daemon's `mode_preview`, so the popup never decides who pauses.
 //
 // A DOM overlay like confirm.ts (never window.confirm): it opens from the command palette's "Mode"
-// command or the shortcut. The mode RPCs are desktop-pipe only, so a phone never offers it.
+// command or the shortcut, on the desktop and on the phone (`get_mode`, `mode_preview` and `set_mode` are phone rows).
 import "./mode-popup.css";
 import { html, nothing, render, type TemplateResult } from "lit-html";
 import { invoke } from "../ipc";

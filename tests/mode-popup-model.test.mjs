@@ -63,6 +63,13 @@ describe("chat states in Details", () => {
     expect(chatsByState(chats).map((c) => c.id)).toEqual(["3", "5", "2", "1", "4"]);
   });
 
+  it("lists a queued chat after the waiting ones and before the idle ones, and says so in the summary", () => {
+    const withQueued = [...chats, { id: "6", name: "Held sub", state: "queued" }];
+    expect(chatsByState(withQueued).map((c) => c.id)).toEqual(["3", "5", "2", "6", "1", "4"]);
+    expect(stateOf({ id: "6", name: "Held sub", state: "queued" })).toBe("queued");
+    expect(stateSummary(withQueued)).toBe("2 running, 1 waiting, 1 queued");
+  });
+
   it("reads a missing or unknown state as idle", () => {
     expect(stateOf({ id: "x", name: "x" })).toBe("idle");
     expect(stateOf({ id: "x", name: "x", state: "weird" })).toBe("idle");

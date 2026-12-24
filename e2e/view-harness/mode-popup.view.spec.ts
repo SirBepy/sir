@@ -4,8 +4,8 @@ import { capture, invokeCalls, mountView, runPaletteCommand } from "./harness";
 
 // The mode popup opens from the palette's "Mode" command: three cards, one warning line under them,
 // Details as two tabs (will pause, keeps going) with a chat count each and every chat's state, Cancel and Apply. Agreed picture:
-// docs/design/jarvis-dashboard/layout-v8-mode-popup.png. The mode RPCs are desktop-pipe only, so there
-// is no phone page: the narrow block below is a desktop window at 390 px with touch.
+// docs/design/jarvis-dashboard/layout-v8-mode-popup.png. A phone gets the same popup (get_mode, mode_preview and
+// set_mode are phone rows); the narrow block below is a desktop window at 390 px with touch.
 
 const chat = (id: string, name: string, state = "idle") => ({ id, name, state });
 const SLEEP = {
@@ -28,7 +28,7 @@ const SLEEP = {
       ],
       note: "",
     },
-    { project_id: "p-zng", name: "Zng app", chats: [chat("d", "Billing", "idle"), chat("e", "Chat", "waiting")], note: "" },
+    { project_id: "p-zng", name: "Zng app", chats: [chat("d", "Billing", "queued"), chat("e", "Chat", "waiting")], note: "" },
     { project_id: "p-rodge", name: "Rodge", chats: [chat("f", "Triage", "running")], note: "" },
   ],
   keeps: [{ project_id: "p-biller", name: "Biller", chats: [chat("g", "Invoices", "running"), chat("h", "Chat", "idle")], note: "own final stamps only" }],
@@ -111,6 +111,8 @@ test.describe("view-harness / the mode popup", () => {
     await expect(sir.locator(".mode-proj-strip > i.is-running")).toHaveCount(3);
     await expect(sir.locator(".mode-proj-strip > i.is-running").first()).toHaveClass(/ph-code/);
     await expect(sir.locator(".mode-proj-strip > i.is-waiting").first()).toHaveClass(/ph-hourglass/);
+    // A sub waiting to start reads queued (a clock), apart from idle.
+    await expect(page.locator(".mode-proj").nth(1).locator(".mode-proj-strip > i.is-queued")).toHaveClass(/ph-clock-countdown/);
     await expect(page.locator(".mode-proj").nth(2).locator(".mode-proj-more")).toHaveCount(0);
     await expect(page.locator(".mode-chat")).toHaveCount(0);
     await capture(page, "mode-popup-sleep-details");
