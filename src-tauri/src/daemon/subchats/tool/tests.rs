@@ -249,6 +249,47 @@
         assert_eq!(sent.as_slice(), &[("tool-verbatim-a".to_string(), joe.to_string())], "not paraphrased, not retyped");
     }
 
+    /// pc-2004: one long message of Joe's for two subs. Each gets the lines picked for it, copied by
+    /// the daemon, so neither reads (and asks Joe about) what was meant for the other.
+    #[tokio::test]
+    async fn send_with_lines_copies_only_those_lines_of_joes_message_to_each_sub() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sent) = setup("tool-lines");
+        sub(&st, &main, "tool-lines-a", "Footer", "t");
+        sub(&st, &main, "tool-lines-b", "Header", "t");
+        let joe = "footer: make it sticky\nand blue\n\nheader: drop the logo\n<file:C:/shots/a.png>";
+        joe_message::note_sent(&main, joe, false, None);
+        let v = call(&st, &main, json!({"action": "send", "sub": "Footer", "lines": "1-2"}), &sent).await;
+        assert_eq!(v["ok"], json!(true), "{v}");
+        assert!(v["message"].as_str().unwrap().contains("lines of Joe's message you picked"), "{v}");
+        let v = call(&st, &main, json!({"action": "send", "sub": "Header", "lines": "4-5"}), &sent).await;
+        assert_eq!(v["ok"], json!(true), "{v}");
+        let got: Vec<(String, String)> = sent.lock().unwrap().clone();
+        assert_eq!(got[0], ("tool-lines-a".to_string(), "footer: make it sticky\nand blue".to_string()));
+        assert_eq!(got[1], ("tool-lines-b".to_string(), "header: drop the logo\n<file:C:/shots/a.png>".to_string()));
+        let logged: Vec<String> = super::super::joe_log::read("tool-lines-b").into_iter().map(|e| e.text).collect();
+        assert_eq!(logged, ["header: drop the logo\n<file:C:/shots/a.png>"], "the card shows what that sub was given");
+        let again = call(&st, &main, json!({"action": "send", "sub": "Footer", "lines": "4"}), &sent).await;
+        assert_eq!(again["ok"], json!(false), "a sub that had Joe's message gets no second copy: {again}");
+    }
+
+    #[tokio::test]
+    async fn send_with_a_bad_lines_refuses_and_sends_nothing() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sent) = setup("tool-badlines");
+        sub(&st, &main, "tool-badlines-a", "Footer", "t");
+        joe_message::note_sent(&main, "one\ntwo", false, None);
+        for lines in ["0", "3", "2-1", "1-9", "a", "1,2"] {
+            let v = call(&st, &main, json!({"action": "send", "sub": "Footer", "lines": lines}), &sent).await;
+            assert_eq!(v["ok"], json!(false), "{lines}: {v}");
+        }
+        assert!(sent.lock().unwrap().is_empty());
+        let (st, main, sent) = setup("tool-badlines-b");
+        sub(&st, &main, "tool-badlines-b-a", "Footer", "t");
+        let v = call(&st, &main, json!({"action": "send", "sub": "Footer", "text": "mine", "lines": "1"}), &sent).await;
+        assert!(v["error"].as_str().unwrap().contains("none in this turn to cut"), "{v}");
+    }
+
     /// The record behind the Feed's Context fold: the message `subchat send` copies is Joe's, so the
     /// sub's cards after it show it; the main chat's own words are not his and never enter it.
     #[tokio::test]

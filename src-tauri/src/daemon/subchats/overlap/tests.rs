@@ -186,6 +186,7 @@ fn the_first_message_block_lands_only_on_a_hit() {
     let block = sub_block(&[hit]).unwrap();
     assert!(block.contains("\"header\" (queued): f0.ts, f1.ts, f2.ts, f3.ts, f4.ts, f5.ts, and 2 more"), "{block}");
     assert!(block.contains("siblings with action wait") && block.contains("agree with it who builds the piece"), "{block}");
+    assert!(block.contains("belongs to the sub that builds them") && block.contains("short topic id"), "one owner per question: {block}");
 }
 
 /// A repo on `master` with a branch `feat` that committed `src/a.ts`, edited `base.txt`

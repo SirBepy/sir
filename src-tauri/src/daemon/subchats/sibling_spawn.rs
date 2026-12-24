@@ -38,7 +38,7 @@ pub(crate) fn needs_no_card(state: &DaemonState, session_id: &str, tool_name: &s
 }
 
 /// The sub's main chat, once the caller is one that may act for Joe at all.
-fn main_chat_of(state: &DaemonState, caller: &Instance) -> Result<String, &'static str> {
+pub(super) fn main_chat_of(state: &DaemonState, caller: &Instance) -> Result<String, &'static str> {
     let id = &caller.session_id;
     if super::is_gate(id) {
         return Err(GATE_CALLER);

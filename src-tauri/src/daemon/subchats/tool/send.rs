@@ -119,6 +119,29 @@ fn framed_text(joe: Option<&str>, explicit: Option<&str>) -> Option<String> {
     }
 }
 
+/// The lines of Joe's message a `lines` argument picks, copied by the daemon: "3" or "2-5"
+/// (1-based, inclusive, a blank line counts). It is how one long message goes to several
+/// subs without any of them reading what was meant for another, and the main chat still
+/// writes none of Joe's words (pc-2004). Anything else is refused with the form.
+pub(super) fn select_lines(joe: &str, spec: &str) -> Result<String, String> {
+    const FORM: &str = "lines must be one line number (3) or a range (2-5) of Joe's message, counting from 1";
+    let spec = spec.trim();
+    let (from, to) = match spec.split_once('-') {
+        Some((a, b)) => (a.trim().parse::<usize>(), b.trim().parse::<usize>()),
+        None => (spec.parse::<usize>(), spec.parse::<usize>()),
+    };
+    let (Ok(from), Ok(to)) = (from, to) else { return Err(FORM.to_string()) };
+    let all: Vec<&str> = joe.split('\n').collect();
+    if from == 0 || to < from || to > all.len() {
+        return Err(format!("{FORM}: his message has {} lines.", all.len()));
+    }
+    let part = all[from - 1..to].join("\n");
+    if part.trim().is_empty() {
+        return Err("those lines of Joe's message are blank.".to_string());
+    }
+    Ok(part)
+}
+
 pub(super) async fn send<F, Fut>(
     state: &Arc<DaemonState>,
     caller: &str,
@@ -142,6 +165,18 @@ where
     if explicit.is_none() && joe.is_none() {
         return refusal(NO_MESSAGE_REFUSAL);
     }
+    // `lines` cuts Joe's message to the part meant for this target. The slot keeps the whole
+    // message, so a later send can pick the rest for another sub.
+    let part: Option<String> = match args["lines"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(spec) => match joe.as_deref() {
+            Some(j) => match select_lines(j, spec) {
+                Ok(p) => Some(p),
+                Err(e) => return refusal(e),
+            },
+            None => return refusal("lines cuts Joe's message, and there is none in this turn to cut."),
+        },
+    };
     let (targets, remote_targets): (Vec<Instance>, Vec<RemoteSub>) = if all {
         let running = remote.iter().filter(|r| matches!(r.state, RemoteState::Running | RemoteState::Held)).cloned().collect();
         (spawn_mod::running_subs(&state.registry, caller), running)
@@ -193,7 +228,8 @@ where
         // Joe's message, if he typed one this sub has not had, is what is sent, word
         // for word. The main agent's text only follows it, framed as not his.
         let joe_for_this_sub = joe.as_deref().filter(|_| !joe_message::already_passed(caller, &sub.session_id));
-        let Some(text) = framed_text(joe_for_this_sub, explicit) else {
+        let sent_part = joe_for_this_sub.map(|j| part.as_deref().unwrap_or(j));
+        let Some(text) = framed_text(sent_part, explicit) else {
             failed.push(json!({"sub": name, "error": ALREADY_GOT_JOES}));
             continue;
         };
@@ -222,7 +258,8 @@ where
         // not, and neither does passing it on to a second sub, or one sentence
         // would start siblings from each.
         let mut passed_announcement = None;
-        if let Some(j) = joe_for_this_sub.filter(|j| !all && joe_message::claim_unlock(caller, &sub.session_id, j)) {
+        // A part of his message proves nothing about what the rest asked for, so it unlocks nothing.
+        if let Some(j) = joe_for_this_sub.filter(|j| !all && part.is_none() && joe_message::claim_unlock(caller, &sub.session_id, j)) {
             super::super::joe_unlock::expect_passed(caller, &sub.session_id, &text, j);
             // Only the first sub gets the pass (`claim_unlock`), as for the unlock: one
             // sentence of Joe's is one passed message, not one per sub.
@@ -237,7 +274,7 @@ where
                 }
                 if let Some(j) = joe_for_this_sub {
                     joe_message::mark_passed(caller, &sub.session_id, j);
-                    joe_log::record(&sub.session_id, j, joe_log::SOURCE_PASSED);
+                    joe_log::record(&sub.session_id, sent_part.unwrap_or(j), joe_log::SOURCE_PASSED);
                 }
                 if let Some(q) = &question {
                     record_question(&sub.session_id, q);
@@ -256,7 +293,8 @@ where
     for rec in &remote_targets {
         let name = actions::name_of(rec);
         let joe_for_this_sub = joe.as_deref().filter(|_| !joe_message::already_passed(caller, &rec.sub_id));
-        let Some(text) = framed_text(joe_for_this_sub, explicit) else {
+        let sent_part = joe_for_this_sub.map(|j| part.as_deref().unwrap_or(j));
+        let Some(text) = framed_text(sent_part, explicit) else {
             failed.push(json!({"sub": name, "error": ALREADY_GOT_JOES}));
             continue;
         };
@@ -271,7 +309,7 @@ where
                 }
                 if let Some(j) = joe_for_this_sub {
                     joe_message::mark_passed(caller, &rec.sub_id, j);
-                    joe_log::record(&rec.sub_id, j, joe_log::SOURCE_PASSED);
+                    joe_log::record(&rec.sub_id, sent_part.unwrap_or(j), joe_log::SOURCE_PASSED);
                 }
                 reached.push(rec.sub_id.clone());
                 match d {
@@ -289,6 +327,7 @@ where
     }
     let message = match (joe.is_some(), explicit.is_some()) {
         (true, true) => "Joe's message word for word, then your text framed as from the main chat (a sub that already had Joe's message got only your text)",
+        (true, false) if part.is_some() => "the lines of Joe's message you picked, word for word (a sub you send other lines to gets those)",
         (true, false) => "Joe's message, word for word",
         _ => "your text, framed as from the main chat",
     };

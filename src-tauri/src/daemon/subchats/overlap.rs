@@ -322,7 +322,7 @@ pub fn sub_block(hits: &[Hit]) -> Option<String> {
     for h in hits {
         out.push_str(&format!("\n- \"{}\" ({}): {}", h.name, h.state, shown(&h.files)));
     }
-    out.push_str("\nIf you need what that sub builds, call siblings with action wait naming it and end your turn. If you both must change the same lines, agree with it who builds the piece.");
+    out.push_str("\nIf you need what that sub builds, call siblings with action wait naming it and end your turn. If you both must change the same lines, agree with it who builds the piece.\nA question for Joe about those files belongs to the sub that builds them: do not raise a card on a topic it may already be asking about. Read its report first (siblings report), and when you must ask, pass ask_user_question a short topic id: a twin of an open card is refused and you wait for that card's answer instead.");
     Some(out)
 }
 

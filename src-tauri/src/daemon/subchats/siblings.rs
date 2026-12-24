@@ -209,11 +209,12 @@ pub async fn run(state: &Arc<DaemonState>, me: &str, body: &Value) -> Value {
         "report" => report(state, me, arg("sub")),
         "ask" => asks::ask(state, me, arg("sub"), arg("text")).await,
         "pass" => super::sibling_spawn::pass_live(state, me, arg("sub")).await,
+        "tell_main" => super::tell_main::tell_main(state, me),
         "question" => asks::question(state, me),
         "answer" => asks::answer(state, me, arg("text"), body.get("wrong_chat").and_then(Value::as_bool).unwrap_or(false)),
         "which_chat" => asks::which_chat(state, me, arg("text")).await,
         "wait" => super::waits::declare(state, me, arg("sub"), arg("for")).await,
-        other => asks::refusal(format!("Unknown action \"{other}\": use list, report, pass, ask, question, answer, which_chat or wait.")),
+        other => asks::refusal(format!("Unknown action \"{other}\": use list, report, pass, tell_main, ask, question, answer, which_chat or wait.")),
     }
 }
 

@@ -29,6 +29,7 @@ pub fn chat_schemas() -> Vec<Value> {
                 "all": {"type": "boolean", "description": "send to every running sub instead of one. Finished subs are not woken."},
                 "writes": {"type": "boolean", "description": "send: the follow-up needs the sub to edit files. Only one sub edits files at a time in a project: if another holds the writer slot this sub is queued for it, and the result says so."},
                 "text": {"type": "string", "description": "send: your own instruction, only when there is no message from Joe to copy. It reaches the sub framed as coming from the main chat."},
+                "lines": {"type": "string", "description": "send: when Joe's one message holds work for several subs, the lines of it meant for this sub, as a number (3) or a range (2-5) counting from 1. The app copies exactly those lines, so send each sub its own and none reads what was meant for another. Leave it out to send the whole message."},
                 "question": {"type": "string", "maxLength": QUESTION_MAX, "description": "send: when Joe's follow-up asks for information, his question rewritten as one clear question (at most 200 chars). The sub's finish is then drawn as the answer in his Answers card, so you relay nothing."}
             },
             "required": ["action"]
@@ -151,11 +152,11 @@ pub fn subchat_schemas() -> Vec<Value> {
 fn siblings_schema() -> Value {
     json!({
         "name": TOOL_SIBLINGS,
-        "description": "The other subs of your main chat. Use it when Joe told you to talk to another chat, or when you really need something only another sub knows: never for FYIs, status updates or acknowledgements. `list`: every other sub, running and done, with task, files and finish verdict. `report` needs sub: its brief and finish report. Both wake nobody, so read first. `ask` needs sub and text: one question to a sibling, answered in this call's result; ask only when the report does not answer it. A finished sub is woken to answer only (it edits nothing) and is done again; the main chat is not woken or messaged. If its work needs a change, make the change yourself and say so in your finish. The first ask between two chats is a request: the other first checks that it is the right chat and may answer wrong_chat. Then ask another only if you are sure who, else use `which_chat`. `question`: read what a sibling is asking you. `answer` needs text: answer it; set wrong_chat=true when it is not about your work, with text saying so and who it might be. `which_chat` needs text (what you want to talk about): the one question your main chat takes from a sub. `ask` and `which_chat` block until the answer, at most 10 minutes. `pass` needs sub: the app gives that running sibling Joe's message, word for word, and tells your main chat. Only when Joe told you to pass it on, and only in the turn his message opened; you write no text. To start a new sibling instead, use spawn_chat. `wait`: you cannot go on until something else is done, so say what, end your turn and never poll or loop for it. With sub, a sibling: Joe's card shows you waiting for it and you are sent a message when it has finished and its work has landed; commit your files first, and call wait again if a message from Joe or your main chat ended the wait but you still wait. With for (something outside the app, in a few words): only shown to Joe until your next turn, so keep a background command running that wakes you.",
+        "description": "The other subs of your main chat. Use it when Joe told you to talk to another chat, or when you really need something only another sub knows: never for FYIs, status updates or acknowledgements. `list`: every other sub, running and done, with task, files and finish verdict. `report` needs sub: its brief and finish report. Both wake nobody, so read first. `ask` needs sub and text: one question to a sibling, answered in this call's result; ask only when the report does not answer it. A finished sub is woken to answer only (it edits nothing) and is done again; the main chat is not woken or messaged. If its work needs a change, make the change yourself and say so in your finish. The first ask between two chats is a request: the other first checks that it is the right chat and may answer wrong_chat. Then ask another only if you are sure who, else use `which_chat`. `question`: read what a sibling is asking you. `answer` needs text: answer it; set wrong_chat=true when it is not about your work, with text saying so and who it might be. `which_chat` needs text (what you want to talk about): the one question your main chat takes from a sub. `ask` and `which_chat` block until the answer, at most 10 minutes. `pass` needs sub: the app gives that running sibling Joe's message, word for word, and tells your main chat. Only when Joe told you to pass it on, and only in the turn his message opened; you write no text. To start a new sibling instead, use spawn_chat. `tell_main` takes no other argument: when the message of Joe's that opened this turn asks for work beyond your own job (a list of things to do, more subs to queue, a run, anything for the whole job), the app gives it to your main chat word for word and wakes it to queue the work; then tell Joe in one line that you passed it on. Never for a message that only concerns your job, and you write no text. `wait`: you cannot go on until something else is done, so say what, end your turn and never poll or loop for it. With sub, a sibling: Joe's card shows you waiting for it and you are sent a message when it has finished and its work has landed; commit your files first, and call wait again if a message from Joe or your main chat ended the wait but you still wait. With for (something outside the app, in a few words): only shown to Joe until your next turn, so keep a background command running that wakes you.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["list", "report", "pass", "ask", "question", "answer", "which_chat", "wait"]},
+                "action": {"type": "string", "enum": ["list", "report", "pass", "tell_main", "ask", "question", "answer", "which_chat", "wait"]},
                 "sub": {"type": "string", "description": "report, ask, pass, wait: a sibling's name, a unique start of it, or its id."},
                 "for": {"type": "string", "maxLength": 80, "description": "wait, without sub: the thing outside the app you wait for."},
                 "text": {"type": "string", "description": "ask: your question. answer: your answer. which_chat: what you want to talk about."},
@@ -176,7 +177,7 @@ mod tests {
         let s = all.iter().find(|t| t["name"] == TOOL_SUBCHAT).unwrap();
         assert_eq!(s["name"], TOOL_SUBCHAT);
         let props = s["inputSchema"]["properties"].as_object().unwrap();
-        for k in ["action", "sub", "all", "writes", "text", "question"] {
+        for k in ["action", "sub", "all", "writes", "text", "question", "lines"] {
             assert!(props.contains_key(k), "{k}");
         }
         let actions: Vec<&str> = props["action"]["enum"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
@@ -213,9 +214,9 @@ mod tests {
         let all = subchat_schemas();
         let s = all.iter().find(|t| t["name"] == TOOL_SIBLINGS).expect("listed for a sub");
         let actions = &s["inputSchema"]["properties"]["action"]["enum"];
-        assert_eq!(actions, &json!(["list", "report", "pass", "ask", "question", "answer", "which_chat", "wait"]));
+        assert_eq!(actions, &json!(["list", "report", "pass", "tell_main", "ask", "question", "answer", "which_chat", "wait"]));
         let d = s["description"].as_str().unwrap();
-        for needle in ["never for FYIs", "wake nobody", "only when the report does not answer", "edits nothing", "make the change yourself", "wrong_chat", "sure who", "which_chat", "never poll or loop", "Only when Joe told you to pass it on", "To start a new sibling instead, use spawn_chat"] {
+        for needle in ["never for FYIs", "wake nobody", "only when the report does not answer", "edits nothing", "make the change yourself", "wrong_chat", "sure who", "which_chat", "never poll or loop", "Only when Joe told you to pass it on", "`tell_main` takes no other argument","To start a new sibling instead, use spawn_chat"] {
             assert!(d.contains(needle), "description must mention {needle}: {d}");
         }
         assert!(!d.contains('\u{2014}'));

@@ -315,12 +315,12 @@ fn pair(a: &str, b: &str) -> (String, String) {
 }
 
 /// The wake body for `author`'s lines delivered to `target`.
-fn peer_wake_text(target: &str, author: &str, message_count: usize) -> String {
+pub(crate) fn peer_wake_text(target: &str, author: &str, message_count: usize) -> String {
     let first = !MET.lock().unwrap_or_else(|e| e.into_inner()).contains(&pair(target, author));
     wake_notice(message_count, author, first)
 }
 
-fn note_met(target: &str, author: &str) {
+pub(crate) fn note_met(target: &str, author: &str) {
     MET.lock().unwrap_or_else(|e| e.into_inner()).insert(pair(target, author));
 }
 
