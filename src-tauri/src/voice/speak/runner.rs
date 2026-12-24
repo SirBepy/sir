@@ -28,29 +28,44 @@ fn debug_gate() -> bool {
 
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let mut heard = Heard::default();
-        let mut seeded = false;
+        let heard_path = heard_path();
+        // A saved file means what Joe already heard is known across the restart, so an ask that
+        // arrived while the app was closed is read. With no file (first run, or one that cannot be
+        // read) the first poll is the backlog he already knows about.
+        let saved = heard_path.as_deref().and_then(Heard::load);
+        let mut seeded = saved.is_some();
+        let mut heard = saved.unwrap_or_default();
         let mut told: HashSet<&'static str> = HashSet::new();
         let mut empty_polls = 0u32;
         loop {
             tokio::time::sleep(POLL).await;
             let Some(queue) = read_queue(&app).await else { continue };
+            let before = heard.clone();
             // An empty list is believed only on its second poll in a row: the daemon can answer
             // empty for a moment while it loads, and forgetting everything then would read it all again.
             empty_polls = if queue.is_empty() { empty_polls + 1 } else { 0 };
             if !queue.is_empty() || empty_polls >= 2 {
                 heard.retain_in(&queue);
             }
-            // The first read after the app starts is the backlog Joe already knows about: counted as
-            // heard so a restart never reads out everything waiting.
             if !seeded {
                 heard.mark(&queue);
                 seeded = true;
-                continue;
+            } else {
+                tick(&app, &queue, &mut heard, &mut told).await;
             }
-            tick(&app, &queue, &mut heard, &mut told).await;
+            if heard != before {
+                if let Some(p) = &heard_path {
+                    if let Err(e) = heard.save(p) {
+                        log::warn!("spoken ask: could not save what was heard: {e}");
+                    }
+                }
+            }
         }
     });
+}
+
+fn heard_path() -> Option<std::path::PathBuf> {
+    Some(crate::settings::paths::data_dir().ok()?.join("voice").join("speech-heard.json"))
 }
 
 async fn read_queue(app: &AppHandle) -> Option<Vec<QueueItem>> {

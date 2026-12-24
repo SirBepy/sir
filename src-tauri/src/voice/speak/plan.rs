@@ -7,8 +7,9 @@
 //! `at_ms` moved), never because time passed.
 
 use crate::types::VOICE_OFF;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
 
 /// The part of an attention item the voice needs (`daemon::attention::AttentionItem`).
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -23,10 +24,29 @@ pub struct QueueItem {
 }
 
 /// Items the voice has already read, by id, with the `at_ms` it read them at.
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Heard(HashMap<String, i64>);
 
 impl Heard {
+    /// Reads the file `save` wrote. `None` when there is no readable file, so the caller falls back
+    /// to counting the first poll as the backlog Joe already knows (a corrupt file must never make
+    /// the whole queue read aloud).
+    pub fn load(path: &Path) -> Option<Heard> {
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    }
+
+    /// Writes through a temp file and a rename, so a crash never leaves half a file that `load`
+    /// would reject (and so re-read the whole backlog next start).
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.part");
+        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
+        std::fs::rename(&tmp, path)
+    }
+
     pub fn has(&self, item: &QueueItem) -> bool {
         self.0.get(&item.id) == Some(&item.at_ms)
     }
@@ -271,6 +291,30 @@ mod tests {
                 assert_eq!(plan, Plan { action: Action::Nothing, mark: Vec::new() }, "{g:?} {voice:?}");
             }
         }
+    }
+
+    #[test]
+    fn heard_survives_a_restart_so_an_ask_that_arrived_while_closed_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("voice").join("speech-heard.json");
+        let before = vec![item("a", "p1", "question", 1, "Q")];
+        let mut heard = Heard::default();
+        heard.mark(&before);
+        heard.save(&path).unwrap();
+        let back = Heard::load(&path).expect("the file reads back");
+        assert_eq!(back, heard);
+        let now = vec![item("a", "p1", "question", 1, "Q"), item("n", "p2", "stuck", 9, "Fresh")];
+        let plan = decide(Some("pocket:alba"), open(), &now, &back, name);
+        assert_eq!(plan.action, Action::Speak { voice: "pocket:alba".into(), text: "Sir is stuck on you: Fresh.".into() });
+    }
+
+    #[test]
+    fn a_missing_or_corrupt_heard_file_is_none_never_an_empty_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("speech-heard.json");
+        assert_eq!(Heard::load(&path), None);
+        std::fs::write(&path, b"{not json").unwrap();
+        assert_eq!(Heard::load(&path), None);
     }
 
     #[test]

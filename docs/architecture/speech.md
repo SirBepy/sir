@@ -46,7 +46,7 @@ Left out on purpose: Pocket cosette (CC BY-NC) and jean (CC BY-NC) because NonCo
 
 - **The voice never sorts.** The daemon's order is plan.md section 3. The voice reads the first item it has not read, ends with "and N more", and counts all of them as heard.
 - **Heard is per item and `at_ms`.** An item is read again only when it changed, never because time passed. An item that left the queue is forgotten, so a re-ask is read.
-- **The first poll after the app starts is the backlog Joe already knows about.** It is marked heard without a word.
+- **The first poll after the app starts is the backlog Joe already knows about, unless a heard file exists.** With no file it is marked heard without a word; with one (`speech-heard.json`) only what changed while closed is read.
 - **A new item never interrupts a line being read.** The loop awaits the line before it polls again.
 - **No voice chosen is a toast, never a silent fallback and never another voice.** One toast per app run per kind (`no_voice`, `not_ready`, `failed`); clicking it opens the picker. The item is marked heard so the toast does not repeat.
 - **Gates hold a line back without marking it heard**: a debug build (it shares the PC with the installed app; `CC_SPEAK_IN_DEBUG=1` overrides), quiet time, a meeting (`AppState.meeting_active` and the "pause notifications in meetings" setting). It is read when the gate opens.
@@ -76,5 +76,5 @@ Left out on purpose: Pocket cosette (CC BY-NC) and jean (CC BY-NC) because NonCo
 - Hosted sample clips: Joe approved publishing (2026-12-23) and the folder sits in the site repo as `public/sir-voices/` (voices.json plus 32 clips), uncommitted, for him to push. Until it is live on sirbepy.dev the picker shows "Could not reach the voice list" with Try again (the pinned "No spoken asks" still works). CORS on the live host is UNVERIFIED. Todo pc-2026.
 - UNVERIFIED: a live render of a Kokoro voice through the app (the `render.py --engine kokoro` path was run once by hand with `bm_george`, 209 KB wav, exit 0), `setup.ps1 -Engine kokoro` end to end, and the picker on a Mac.
 - The voice reads every project and every kind (plan.md: until S5 the levels are hardcoded). Modes (S2: Sleep, Away, Hands-off) own "voice only if Hands-off"; gaming mode is not read here.
-- Heard state is in memory: a restart marks the backlog heard instead of reading it.
+- Heard state is saved to `<app data>/voice/speech-heard.json` (`Heard::save`, temp file plus rename) whenever it changes. With a readable file the first poll after a start reads whatever changed while the app was closed; with none (first run, or a corrupt file) the first poll is counted as heard, as before. A debug build also keeps this file in step but never speaks.
 - Kokoro is offered for its English male voices only (Joe rejected the female ones); they were not part of his earlier listening round, so none carries a verdict.
