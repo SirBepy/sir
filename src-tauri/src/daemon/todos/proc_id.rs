@@ -22,9 +22,11 @@ pub struct Owner {
 }
 
 impl Owner {
-    /// An owner whose start time is read from the live process `pid`.
+    /// An owner whose start time is read from the live process `pid`. Pid 0 is a chat with no
+    /// process of its own, so it records no start time.
     pub fn of_process(session: &str, pid: u32) -> Owner {
-        Owner { session: session.to_string(), pid, start_ticks: crate::util::process::pid_start_unix_secs(pid).map(|s| ticks_of(s as i64)) }
+        let start_ticks = if pid == 0 { None } else { crate::util::process::pid_start_unix_secs(pid).map(|s| ticks_of(s as i64)) };
+        Owner { session: session.to_string(), pid, start_ticks }
     }
 
     /// The text of a claim or marker file.
@@ -99,7 +101,12 @@ impl<'a> Env<'a> {
 /// A pid alone is not proof: a recycled pid belongs to an unrelated process, so
 /// when the file recorded a start time it must match; a file without one falls
 /// back to "some process has this pid".
+/// Pid 0 is never a writer's process: an in-process chat stamps it, and on Windows it names the
+/// System Idle Process, which would keep such a claim held forever.
 fn real_alive(pid: u32, start_ticks: Option<i64>) -> bool {
+    if pid == 0 {
+        return false;
+    }
     let Some(start) = crate::util::process::pid_start_unix_secs(pid) else { return false };
     match start_ticks {
         Some(t) => (ticks_of(start as i64) - t).abs() <= START_TOLERANCE_SECS * TICKS_PER_SEC,
@@ -137,5 +144,12 @@ mod tests {
     fn a_recorded_start_time_that_does_not_match_means_a_recycled_pid() {
         let me = Owner::of_process("t", std::process::id());
         assert!(!real_alive(me.pid, me.start_ticks.map(|t| t - 3600 * TICKS_PER_SEC)));
+    }
+
+    #[test]
+    fn pid_zero_is_never_alive_and_records_no_start_time() {
+        let o = Owner::of_process("in-process", 0);
+        assert_eq!(o.start_ticks, None);
+        assert!(!real_alive(0, None));
     }
 }

@@ -60,12 +60,10 @@ pub(super) async fn on_todo_tools(
     // The daemon's own pid is never a fallback: it outlives every chat, so a claim
     // stamped with it would look held forever.
     // Only a call that writes a claim file stamps the pid; the others compare the session id.
-    let pid = match owner_pid(ctx.state.sessions.get(&body.session_id).and_then(|s| s.pid), inst.pid) {
+    let session_pid = ctx.state.sessions.get(&body.session_id).map(|s| s.pid);
+    let pid = match stamp_pid(session_pid, inst.pid, stamps_pid(&body.tool)) {
         Some(p) => p,
-        None if stamps_pid(&body.tool) => {
-            return rejected_sends::reply("/hooks/todo-tools", &body.session_id, "this chat's claude process is not known yet; retry in a moment")
-        }
-        None => 0,
+        None => return rejected_sends::reply("/hooks/todo-tools", &body.session_id, "this chat's claude process is not known yet; retry in a moment"),
     };
     let owner = Owner::of_process(&body.session_id, pid);
     let (tool, args, session) = (body.tool, Value::Object(body.args), body.session_id);
@@ -114,6 +112,18 @@ fn device_for(tool: &str, args: &Value, strict: impl Fn() -> Result<String, Stri
 /// (0 until a SessionStart hook lands). `None` when neither is known.
 fn owner_pid(session_pid: Option<u32>, registry_pid: u32) -> Option<u32> {
     session_pid.filter(|p| *p != 0).or(Some(registry_pid).filter(|p| *p != 0))
+}
+
+/// The pid a todo call stamps, `None` meaning refuse. `session` is the session map's entry:
+/// `Some(None)` is a running chat with no child of its own (a Google core or Codex chat runs in
+/// the daemon), which has no pid to wait for, so it stamps 0 and its claim stays live through
+/// its running session alone. A call that writes no claim never needs a pid.
+fn stamp_pid(session: Option<Option<u32>>, registry_pid: u32, stamps: bool) -> Option<u32> {
+    match owner_pid(session.flatten(), registry_pid) {
+        Some(p) => Some(p),
+        None if stamps && session != Some(None) => None,
+        None => Some(0),
+    }
 }
 
 /// `file_todo` and `claim_todo` write a claim file carrying the owner's pid.
@@ -193,6 +203,15 @@ mod tests {
         assert_eq!(owner_pid(Some(0), 7), Some(7));
         assert_eq!(owner_pid(None, 7), Some(7));
         assert_eq!(owner_pid(None, 0), None, "no known pid means refuse, not the daemon's pid");
+    }
+
+    #[test]
+    fn a_chat_with_no_child_of_its_own_claims_with_pid_zero_and_an_unstarted_one_is_refused() {
+        assert_eq!(stamp_pid(Some(None), 0, true), Some(0), "an in-process chat has no pid to wait for");
+        assert_eq!(stamp_pid(None, 0, true), None, "a chat whose claude pid is not known yet retries");
+        assert_eq!(stamp_pid(Some(Some(0)), 0, true), None);
+        assert_eq!(stamp_pid(None, 0, false), Some(0), "a call that writes no claim needs no pid");
+        assert_eq!(stamp_pid(Some(Some(41)), 7, true), Some(41));
     }
 
     #[test]
