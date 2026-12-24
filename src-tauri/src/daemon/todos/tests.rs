@@ -1,0 +1,365 @@
+use super::claims::{claim, release, ClaimKind};
+use super::complete::complete;
+use super::file::{file_todo, NewTodo, Section};
+use super::guard;
+use super::ids;
+use super::{Env, FileStore, Owner};
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+fn store() -> (tempfile::TempDir, FileStore) {
+    let dir = tempfile::tempdir().unwrap();
+    let todos = dir.path().join(".claude").join("todos");
+    std::fs::create_dir_all(&todos).unwrap();
+    let s = FileStore::at(todos);
+    (dir, s)
+}
+
+fn owner(session: &str) -> Owner {
+    Owner { session: session.into(), pid: 4_000_000, start_ticks: Some(1) }
+}
+
+fn dead(_pid: u32, _ticks: Option<i64>) -> bool {
+    false
+}
+
+fn alive(_pid: u32, _ticks: Option<i64>) -> bool {
+    true
+}
+
+fn env_with(alive: &'static (dyn Fn(u32, Option<i64>) -> bool + Sync)) -> Env<'static> {
+    Env { now: SystemTime::now(), alive }
+}
+
+fn write_todo(s: &FileStore, name: &str, body: &str) {
+    std::fs::write(s.dir().join(name), body).unwrap();
+}
+
+fn backdate(p: &Path, hours: u64) {
+    let f = std::fs::OpenOptions::new().write(true).open(p).unwrap();
+    f.set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
+}
+
+fn ids_of(rs: &[super::claims::ClaimResult]) -> Vec<ClaimKind> {
+    rs.iter().map(|r| r.kind).collect()
+}
+
+fn new_todo(title: &str) -> NewTodo {
+    NewTodo {
+        title: title.into(),
+        kind: "task".into(),
+        origin: "ai".into(),
+        summary: "A plain sentence.".into(),
+        due: None,
+        sections: vec![Section { heading: "Goal".into(), body: "Do the thing.".into() }],
+        duplicate_checked: None,
+    }
+}
+
+// ---- claims ----
+
+#[test]
+fn two_claims_on_one_todo_have_exactly_one_winner() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# t\n");
+    let wins = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..8)
+            .map(|i| {
+                let s = &s;
+                sc.spawn(move || claim(s, &["pc-7".into()], &owner(&format!("s{i}")), "pc", &env_with(&dead)).remove(0).kind)
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).filter(|k| *k == ClaimKind::Claimed).count()
+    });
+    assert_eq!(wins, 1);
+}
+
+#[test]
+fn a_claim_file_the_powershell_script_wrote_blocks_an_app_claim() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# t\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    std::fs::write(s.claims_dir().join("pc-0007.claim"), "session: ps\r\npid: 12\r\nprocStartTicks: 5\r\nstarted: x\r\n").unwrap();
+    let r = claim(&s, &["pc-0007".into()], &owner("app"), "pc", &env_with(&alive));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Conflict]);
+}
+
+#[test]
+fn an_app_claim_has_the_scripts_file_name_and_lines() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# t\n");
+    claim(&s, &["7".into()], &owner("sess-a"), "pc", &env_with(&dead));
+    let text = std::fs::read_to_string(s.claims_dir().join("pc-0007.claim")).unwrap();
+    assert!(text.contains("session: sess-a") && text.contains("pid: 4000000") && text.contains("procStartTicks: 1"), "{text}");
+}
+
+#[test]
+fn a_claim_under_a_legacy_name_still_blocks() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# t\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    std::fs::write(s.claims_dir().join("7.claim"), "session: old\r\npid: 12\r\n").unwrap();
+    let r = claim(&s, &["pc-0007".into()], &owner("app"), "pc", &env_with(&alive));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Conflict]);
+    assert!(!s.claims_dir().join("pc-0007.claim").exists());
+}
+
+#[test]
+fn a_claim_is_stale_only_when_old_and_its_owner_is_gone() {
+    for (hours, alive_owner, want) in [
+        (5, false, ClaimKind::Reclaimed),
+        (5, true, ClaimKind::Conflict),
+        (1, false, ClaimKind::Conflict),
+    ] {
+        let (_d, s) = store();
+        write_todo(&s, "pc-0007-thing.md", "# t\n");
+        claim(&s, &["pc-0007".into()], &owner("first"), "pc", &env_with(&dead));
+        backdate(&s.claims_dir().join("pc-0007.claim"), hours);
+        let probe: &'static (dyn Fn(u32, Option<i64>) -> bool + Sync) = if alive_owner { &alive } else { &dead };
+        let r = claim(&s, &["pc-0007".into()], &owner("second"), "pc", &env_with(probe));
+        assert_eq!(r[0].kind, want, "{hours}h alive={alive_owner}");
+    }
+}
+
+#[test]
+fn a_batch_claims_the_free_ones_and_reports_the_bad_one() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0001-a.md", "# a\n");
+    write_todo(&s, "pc-0002-b.md", "# b\n");
+    claim(&s, &["pc-0002".into()], &owner("other"), "pc", &env_with(&alive));
+    let r = claim(&s, &["pc-0001".into(), "pc-0002".into(), "pc-0099".into()], &owner("me"), "pc", &env_with(&alive));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Claimed, ClaimKind::Conflict, ClaimKind::Error]);
+}
+
+#[test]
+fn release_deletes_only_this_sessions_claims() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0001-a.md", "# a\n");
+    write_todo(&s, "pc-0002-b.md", "# b\n");
+    claim(&s, &["pc-0001".into()], &owner("me"), "pc", &env_with(&alive));
+    claim(&s, &["pc-0002".into()], &owner("peer"), "pc", &env_with(&alive));
+    let r = release(&s, &["pc-0001".into(), "pc-0002".into(), "pc-0003".into()], &owner("me"), "pc", &env_with(&alive));
+    assert!(r[0].released);
+    assert!(!r[1].released && r[1].message.contains("another session"));
+    assert!(!r[2].released);
+    assert!(!s.claims_dir().join("pc-0001.claim").exists());
+    assert!(s.claims_dir().join("pc-0002.claim").exists());
+}
+
+// ---- ids ----
+
+#[test]
+fn concurrent_reservations_get_different_ids() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0010-a.md", "# a\n");
+    let mut got: Vec<u64> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..8)
+            .map(|i| {
+                let s = &s;
+                sc.spawn(move || ids::reserve(s, "pc", &owner(&format!("s{i}")), &env_with(&dead)).unwrap().number)
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    got.sort();
+    got.dedup();
+    assert_eq!(got.len(), 8);
+    assert_eq!(got[0], 11);
+}
+
+#[test]
+fn a_reservation_counts_the_done_folder_and_only_its_own_label() {
+    let (_d, s) = store();
+    std::fs::create_dir_all(s.done_dir()).unwrap();
+    std::fs::write(s.done_dir().join("pc-0050-x.md"), "# x\n").unwrap();
+    write_todo(&s, "mac-0900-y.md", "# y\n");
+    assert_eq!(ids::reserve(&s, "pc", &owner("a"), &env_with(&dead)).unwrap().number, 51);
+    assert_eq!(ids::reserve(&s, "mac", &owner("a"), &env_with(&dead)).unwrap().number, 901);
+}
+
+#[test]
+fn a_stale_marker_is_reused_and_a_fresh_one_is_not() {
+    let (_d, s) = store();
+    let first = ids::reserve(&s, "pc", &owner("a"), &env_with(&dead)).unwrap();
+    assert_eq!(first.number, 1);
+    let second = ids::reserve(&s, "pc", &owner("b"), &env_with(&dead)).unwrap();
+    assert_eq!(second.number, 2, "a fresh marker holds its id");
+    backdate(&s.dir().join("pc-0002-.reserved"), 5);
+    let third = ids::reserve(&s, "pc", &owner("c"), &env_with(&dead)).unwrap();
+    assert_eq!(third.number, 2, "a marker over four hours old with a dead owner is pruned and its id reused");
+    backdate(&s.dir().join("pc-0002-.reserved"), 5);
+    let fourth = ids::reserve(&s, "pc", &owner("d"), &env_with(&alive)).unwrap();
+    assert_eq!(fourth.number, 3, "an old marker whose owner still runs is kept");
+}
+
+#[test]
+fn a_marker_without_a_start_time_waits_a_day() {
+    let (_d, s) = store();
+    std::fs::write(s.dir().join("pc-0001-.reserved"), "session: x\r\npid: 3\r\n").unwrap();
+    backdate(&s.dir().join("pc-0001-.reserved"), 5);
+    let two = ids::reserve(&s, "pc", &owner("a"), &env_with(&dead)).unwrap();
+    assert_eq!(two.number, 2);
+    ids::drop_marker(&s, &two);
+    backdate(&s.dir().join("pc-0001-.reserved"), 25);
+    assert_eq!(ids::reserve(&s, "pc", &owner("a"), &env_with(&dead)).unwrap().number, 1);
+}
+
+#[test]
+fn an_unknown_label_is_refused() {
+    let (_d, s) = store();
+    assert!(ids::reserve(&s, "Not A Label", &owner("a"), &env_with(&dead)).is_err());
+}
+
+// ---- file_todo and the guards ----
+
+#[test]
+fn concurrent_filings_get_different_ids_and_leave_no_marker() {
+    let (_d, s) = store();
+    let ids: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..6)
+            .map(|i| {
+                let s = &s;
+                sc.spawn(move || {
+                    let t = new_todo(&format!("Subject{i}zeta unrelated{i}omega topic{i}kappa"));
+                    file_todo(s, "pc", &t, &owner(&format!("s{i}")), &env_with(&dead)).unwrap().id
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut u = ids.clone();
+    u.sort();
+    u.dedup();
+    assert_eq!(u.len(), 6);
+    let markers = std::fs::read_dir(s.dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".reserved")).count();
+    assert_eq!(markers, 0);
+}
+
+#[test]
+fn a_filed_todo_has_the_format_the_readers_expect() {
+    let (_d, s) = store();
+    let mut t = new_todo("Backlog panel gets a finish button");
+    t.due = Some("2026-12-30".into());
+    t.sections.push(Section { heading: "Acceptance".into(), body: "- It works.".into() });
+    let f = file_todo(&s, "pc", &t, &owner("a"), &env_with(&dead)).unwrap();
+    assert_eq!(f.id, "pc-0001");
+    let text = std::fs::read_to_string(&f.path).unwrap();
+    assert!(text.starts_with("# Backlog panel gets a finish button\n\n**Type:** task\n**Origin:** ai\n**Summary:** A plain sentence.\n**Due:** 2026-12-30\n"), "{text}");
+    assert!(text.contains("\n## Goal\n\nDo the thing.\n") && text.contains("\n## Acceptance\n\n- It works.\n"));
+    let head = crate::project_dashboard::todo_read::parse_head(&text, "x");
+    assert_eq!(head.title, "Backlog panel gets a finish button");
+}
+
+#[test]
+fn a_second_filing_on_the_same_subject_is_refused_naming_the_first() {
+    let (_d, s) = store();
+    file_todo(&s, "pc", &new_todo("Backlog filters needing Joe input lens"), &owner("a"), &env_with(&dead)).unwrap();
+    let err = file_todo(&s, "pc", &new_todo("Backlog lens filters for Joe input"), &owner("a"), &env_with(&dead)).unwrap_err();
+    assert!(err.contains("possible duplicate") && err.contains("pc-0001-"), "{err}");
+    let mut again = new_todo("Backlog lens filters for Joe input");
+    again.duplicate_checked = Some("this one is the phone view".into());
+    let ok = file_todo(&s, "pc", &again, &owner("a"), &env_with(&dead)).unwrap();
+    assert_eq!(ok.id, "pc-0002");
+    assert!(std::fs::read_to_string(ok.path).unwrap().starts_with("<!-- duplicate-checked: this one is the phone view -->"));
+}
+
+#[test]
+fn a_refused_filing_frees_its_id() {
+    let (_d, s) = store();
+    file_todo(&s, "pc", &new_todo("Backlog filters needing Joe input lens"), &owner("a"), &env_with(&dead)).unwrap();
+    assert!(file_todo(&s, "pc", &new_todo("Backlog lens filters for Joe input"), &owner("a"), &env_with(&dead)).is_err());
+    let next = file_todo(&s, "pc", &new_todo("Voice recorder uploads stall overnight"), &owner("a"), &env_with(&dead)).unwrap();
+    assert_eq!(next.id, "pc-0002");
+}
+
+#[test]
+fn a_done_todo_counts_for_the_duplicate_check() {
+    let (_d, s) = store();
+    std::fs::create_dir_all(s.done_dir()).unwrap();
+    std::fs::write(s.done_dir().join("pc-0003-old.md"), "# Backlog filters needing Joe input lens\n\n## Goal\n\nx\n").unwrap();
+    let err = file_todo(&s, "pc", &new_todo("Backlog lens filters for Joe input"), &owner("a"), &env_with(&dead)).unwrap_err();
+    assert!(err.contains("pc-0003-old.md"), "{err}");
+}
+
+#[test]
+fn an_em_dash_is_refused_unless_the_todo_is_about_it() {
+    let (_d, s) = store();
+    let mut t = new_todo("Stop the dash hook misfiring");
+    t.sections[0].body = "Fix the \u{2014} hook.".into();
+    let err = file_todo(&s, "pc", &t, &owner("a"), &env_with(&dead)).unwrap_err();
+    assert!(err.contains("em dash"), "{err}");
+    t.sections.push(Section { heading: "Notes".into(), body: guard::EM_DASH_EXEMPT.into() });
+    assert!(file_todo(&s, "pc", &t, &owner("a"), &env_with(&dead)).is_ok());
+}
+
+#[test]
+fn the_required_fields_are_checked() {
+    let (_d, s) = store();
+    let cases: Vec<(&str, Box<dyn Fn(&mut NewTodo)>)> = vec![
+        ("title", Box::new(|t| t.title = " ".into())),
+        ("summary", Box::new(|t| t.summary = "".into())),
+        ("one line", Box::new(|t| t.summary = "a\nb".into())),
+        ("kind", Box::new(|t| t.kind = "bug".into())),
+        ("origin", Box::new(|t| t.origin = "me".into())),
+        ("Goal", Box::new(|t| t.sections.clear())),
+        ("not a day", Box::new(|t| t.due = Some("soon".into()))),
+    ];
+    for (want, mutate) in cases {
+        let mut t = new_todo("Some fresh subject entirely");
+        mutate(&mut t);
+        let err = file_todo(&s, "pc", &t, &owner("a"), &env_with(&dead)).unwrap_err();
+        assert!(err.contains(want), "{want}: {err}");
+    }
+    assert_eq!(std::fs::read_dir(s.dir()).unwrap().count(), 0, "nothing written or reserved");
+}
+
+// ---- complete ----
+
+fn todo_with_plan(s: &FileStore) {
+    write_todo(s, "pc-0007-thing.md", "# Thing\n\n## Acceptance\n\n- ok\n");
+    write_todo(s, "PLAN.md", "# Plan\n\n- [ ] pc-0007 - the thing\n- [ ] pc-0008 - other\n");
+}
+
+#[test]
+fn completing_moves_the_file_notes_it_clears_the_claim_and_prunes_the_plan() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    claim(&s, &["pc-0007".into()], &owner("me"), "pc", &env_with(&alive));
+    complete(&s, "pc-0007", Some("built, sha abc"), &owner("me"), "pc", &env_with(&alive)).unwrap();
+    assert!(!s.dir().join("pc-0007-thing.md").exists());
+    let done = std::fs::read_to_string(s.done_dir().join("pc-0007-thing.md")).unwrap();
+    assert!(done.contains("## Notes") && done.contains("- built, sha abc"), "{done}");
+    assert!(!s.claims_dir().join("pc-0007.claim").exists());
+    let plan = std::fs::read_to_string(s.dir().join("PLAN.md")).unwrap();
+    assert!(!plan.contains("pc-0007") && plan.contains("pc-0008"), "{plan}");
+}
+
+#[test]
+fn a_live_claim_of_another_session_refuses_completion_and_changes_nothing() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    claim(&s, &["pc-0007".into()], &owner("peer"), "pc", &env_with(&alive));
+    let err = complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&alive)).unwrap_err();
+    assert!(err.contains("another session"), "{err}");
+    assert!(s.dir().join("pc-0007-thing.md").exists());
+    assert!(s.claims_dir().join("pc-0007.claim").exists());
+}
+
+#[test]
+fn a_dead_sessions_old_claim_does_not_block_completion() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    claim(&s, &["pc-0007".into()], &owner("gone"), "pc", &env_with(&dead));
+    backdate(&s.claims_dir().join("pc-0007.claim"), 6);
+    complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap();
+    assert!(s.done_dir().join("pc-0007-thing.md").exists());
+    assert!(!s.claims_dir().join("pc-0007.claim").exists());
+}
+
+#[test]
+fn completing_a_todo_that_is_already_done_is_an_error_not_a_second_move() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap();
+    assert!(complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).is_err());
+}

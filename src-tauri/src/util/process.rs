@@ -159,6 +159,16 @@ pub fn pid_process_name(pid: u32) -> Option<String> {
     s.process(Pid::from_u32(pid)).map(|p| p.name().to_string_lossy().into_owned())
 }
 
+/// Start time of the live process `pid` as Unix seconds, or None when no such
+/// process exists. Pairs with the pid to tell a todo claim's real owner from a
+/// later process that inherited a recycled pid.
+pub fn pid_start_unix_secs(pid: u32) -> Option<u64> {
+    use sysinfo::{Pid, ProcessesToUpdate};
+    let mut s = shared_system().lock().unwrap();
+    s.refresh_processes(ProcessesToUpdate::All);
+    s.process(Pid::from_u32(pid)).map(|p| p.start_time())
+}
+
 /// Snapshot of every currently-live pid. Used by the detector's reconcile loop
 /// to mark instances whose process has gone away.
 pub fn live_pids() -> Vec<u32> {
