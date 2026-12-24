@@ -8,7 +8,6 @@ use crate::chat::parser::{parse_line, ParserContext};
 use crate::chat_core::event::CcpEvent;
 use crate::chat_core::ext::ErrorKind;
 use crate::chat_core::project::project_all;
-use crate::harness::shim::out_stream as shim;
 use crate::types::chat::ChatEvent;
 use serde_json::{json, Value};
 
@@ -27,34 +26,10 @@ const FAKE_CLAUDE: &str = r#"{"type":"system","subtype":"init","cwd":"C:\\proj",
 {"type":"result","subtype":"success","is_error":false,"result":"fake reply","session_id":"SESSION-ID","duration_ms":5,"duration_api_ms":5,"num_turns":1,"total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1},"uuid":"u4"}
 "#;
 
-/// What the Google shim's `out_stream` writes for a turn that talks, calls a tool, hits a limit,
-/// fails, and answers an interrupt. Built with the shim's own functions so a shape change there
-/// moves this corpus with it.
-fn shim_lines() -> String {
-    let t = shim::TurnTokens { input: 12, output: 3, cache_read: 40, cache_write: 2 };
-    let lines: Vec<Value> = vec![
-        shim::init_line("SESSION-ID", "C:/proj", "gemini-4-hydrogen"),
-        shim::note_line("SESSION-ID", "permission_note", "denied"),
-        shim::commands_line("SESSION-ID", &[json!({"name": "/boost", "description": "Go", "input": {"hint": "h"}}), json!({"name": "goal"})]),
-        shim::message_start(),
-        shim::text_block_start(0),
-        shim::text_delta(0, "Hel"),
-        shim::text_delta(0, "lo"),
-        shim::block_stop(0),
-        shim::message_stop(),
-        shim::assistant_line("SESSION-ID", &shim::assistant_message("gemini-4-hydrogen", "Hello", t), "a1"),
-        shim::assistant_line("SESSION-ID", &shim::tool_use_message("gemini-4-hydrogen", "toolu_1", "Bash", &json!({"command": "ls", "description": "list"}), t), "a2"),
-        shim::user_line("SESSION-ID", &shim::tool_result_message("toolu_1", "a.txt", false), "r1"),
-        shim::user_line("SESSION-ID", &shim::tool_result_message("toolu_2", "boom", true), "r2"),
-        shim::interrupt_ack("interrupt-4c2f"),
-        shim::rate_limit_event("five_hour", 1_781_274_600),
-        shim::result_line("SESSION-ID", "Hello\n<cc-status:done>", false, t, 900),
-        shim::message_start(),
-        shim::result_line("SESSION-ID", "API Error: Can't reach the API server - check your internet or DNS", true, t, 10),
-        shim::result_line("SESSION-ID", crate::harness::shim::AUTH_REQUIRED_TEXT, true, shim::TurnTokens::default(), 0),
-    ];
-    lines.iter().map(|l| format!("{l}\n")).collect()
-}
+/// What the retired Google shim's `out_stream` wrote for a turn that talks, calls a tool, hits a
+/// limit, fails, and answers an interrupt, frozen from its own functions when it was deleted (K9):
+/// a shim-made chat's transcript holds these shapes, which the history still reads.
+const GOOGLE_SHIM: &str = include_str!("../../../../tests/fixtures/chat_core/google-shim-stream.jsonl");
 
 fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n")
@@ -68,7 +43,7 @@ fn corpus() -> Vec<(&'static str, String)> {
         ("compact-spike stdout", normalize(COMPACT_STDOUT)),
         ("compact-spike transcript", normalize(COMPACT_TRANSCRIPT)),
         ("fake-claude", FAKE_CLAUDE.to_string()),
-        ("shim out_stream", shim_lines()),
+        ("google shim stream (frozen at K9)", normalize(GOOGLE_SHIM)),
     ]
 }
 

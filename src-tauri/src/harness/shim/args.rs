@@ -22,7 +22,7 @@ pub struct ShimArgs {
 }
 
 impl ShimArgs {
-    /// `argv` is what follows `--acp-shim`.
+    /// `argv` is the chat's Claude-style flags (`spawn_harness::driver_argv`).
     pub fn parse(argv: &[String]) -> ShimArgs {
         let mut out = ShimArgs::default();
         let mut i = 0;

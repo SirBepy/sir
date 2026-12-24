@@ -25,12 +25,10 @@ use super::{LifecycleError, StartSessionParams};
 const NO_GATE: &str = "A push gate runs on Claude, never on a Google account. Start the gate on a Claude account.";
 const NO_FORK: &str = "A Google chat cannot be forked yet. Start a new chat instead.";
 
-/// The argv after the executable: `--acp-shim` FIRST (`harness::entry::is_acp_shim`
-/// only honours it there), then the Claude-style flags the shim reads
-/// (`harness::shim::args`; every flag it does not know is skipped).
-pub(super) fn shim_argv(claude_style: Vec<String>, mcp_config: &Path) -> Vec<String> {
-    let mut argv = vec!["--acp-shim".to_string()];
-    argv.extend(claude_style);
+/// The Claude-style flags an in-process driver reads (`harness::shim::args::ShimArgs`; every
+/// flag it does not know is skipped), with the chat's MCP config last.
+pub(super) fn driver_argv(claude_style: Vec<String>, mcp_config: &Path) -> Vec<String> {
+    let mut argv = claude_style;
     argv.push("--mcp-config".to_string());
     argv.push(mcp_config.to_string_lossy().into_owned());
     argv
@@ -131,8 +129,8 @@ pub(super) fn register_without_session_start(state: &DaemonState, session_id: &s
     crate::daemon::machines::publish_instances_changed(state);
 }
 
-/// The hook's `poll_first_user_prompt` + `set_name`: wait up to 30 s for the shim to write the
-/// first user line, then name the chat from it (never a name already fixed).
+/// The hook's `poll_first_user_prompt` + `set_name`: wait for the chat's first user line to reach
+/// its transcript, then name the chat from it (never a name already fixed).
 pub(super) async fn name_from_first_prompt(state: Arc<DaemonState>, session_id: String, transcript: PathBuf) {
     // A journal reaches the disk only when a turn ends (`JournalWriter`), so a core chat's first
     // prompt can take as long as its first turn to show up; the wait ends with the chat.
@@ -177,7 +175,7 @@ fn first_prompt(path: &Path) -> Option<String> {
     })
 }
 
-/// Where the retired shim wrote a chat's transcript (`harness::shim::transcript`), read once to
+/// Where the retired shim wrote a chat's Claude-format transcript, read once to
 /// copy its history into the journal (`spawn_core::import_shim_history`):
 /// `<CLAUDE_CONFIG_DIR>/projects/<slug>/<session>.jsonl`.
 pub(super) fn transcript_path(config_dir: &Path, cwd: &Path, session_id: &str) -> PathBuf {

@@ -1,7 +1,6 @@
-//! agy's ACP `session/update` stream as CCP events: the core's replacement for what the shim
-//! writes as Claude stream-json lines and `chat::parser` reads back. ACP is already CCP's base,
-//! so most kinds pass through; the work is in the three places agy differs from what a card
-//! needs:
+//! agy's ACP `session/update` stream as CCP events: what the retired `--acp-shim` wrote as Claude
+//! stream-json lines for `chat::parser` to read back. ACP is already CCP's base, so most kinds
+//! pass through; the work is in the three places agy differs from what a card needs:
 //!
 //! - **Tool calls** are named and shaped like Claude's (`harness::shim::tools::map_call`), so the
 //!   cards, the changes panel and the history render them unchanged. The mapped input is the
@@ -12,9 +11,9 @@
 //! - **A text block** is what streams between two tool calls: the ordinal moves each time one
 //!   opens, as the parser's did for the shim's `content_block_start`.
 //!
-//! Pinned by `decode_tests.rs`: the S1c1 fixtures and a few turns run through the real shim and
-//! through this decoder project to the same `ChatEvent`s. Not here: the turn loop, the
-//! permission relay, the journal.
+//! Pinned by `decode_tests.rs`: the S1c1 fixtures and a few turns run through this decoder
+//! project to the `ChatEvent`s the shim's last run wrote (`tests/fixtures/acp/parity/`, frozen
+//! when the shim was deleted in K9). Not here: the turn loop, the permission relay, the journal.
 
 use serde_json::{json, Value};
 
@@ -251,8 +250,8 @@ fn plan_entry(v: &Value) -> PlanEntry {
 }
 
 /// agy's slash commands cut to what the composer's popup draws: the name without its slash, the
-/// description and the input hint. A nameless entry is dropped. Equal to `out_stream::commands_line`
-/// (pinned), kept here so the shim's half can go (K9).
+/// description and the input hint. A nameless entry is dropped. The shim wrote the same cut, which
+/// the frozen parity goldens hold.
 fn cut_commands(commands: &[Value]) -> Vec<Value> {
     commands
         .iter()
@@ -302,7 +301,7 @@ fn ok_end(r: &PromptResult, text: String, duration_ms: u64, ts: i64) -> TurnEnd 
         interrupted: false,
         awaiting: detect_awaiting(&text),
         autopilot_changed: detect_autopilot(&text),
-        // The shim never marked thinking, and the pin holds the chat's wire equal to it.
+        // The shim never marked thinking, and the frozen parity goldens hold the wire equal to it.
         has_thinking: false,
         cost_usd: 0.0,
         duration_ms,

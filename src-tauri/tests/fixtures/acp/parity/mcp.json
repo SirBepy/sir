@@ -1,0 +1,38 @@
+[
+  {
+    "id": "T0",
+    "input": {
+      "text": "hello"
+    },
+    "parent_tool_use_id": null,
+    "timestamp": 0,
+    "tool_name": "mcp__probe__probe_echo",
+    "type": "tool_use"
+  },
+  {
+    "full_seq": null,
+    "is_error": false,
+    "output": {
+      "text": "Done.",
+      "type": "text"
+    },
+    "output_bytes": null,
+    "output_truncated": false,
+    "timestamp": 0,
+    "tool_use_id": "T0",
+    "type": "tool_result"
+  },
+  {
+    "autopilot_changed": null,
+    "awaiting": null,
+    "cache_creation_input_tokens": 2,
+    "cache_read_input_tokens": 5,
+    "duration_ms": 0,
+    "has_thinking": false,
+    "input_tokens": 11,
+    "model": null,
+    "output_tokens": 3,
+    "total_cost_usd": 0.0,
+    "type": "turn_usage"
+  }
+]

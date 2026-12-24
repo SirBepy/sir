@@ -1,4 +1,4 @@
-//! A scenario-driven fake ACP agent, so the client, the shim and the spawn
+//! A scenario-driven fake ACP agent, so the client, the core driver and the spawn
 //! branch are tested with no Node, no network and no `agy` (CI runs
 //! `cargo test --lib` on Windows and macOS). It is NOT started by tests
 //! directly: the daemon executables run it as `<exe> acp` when the env var

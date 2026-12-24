@@ -81,7 +81,7 @@ async fn open_chat(
     claude_style: Vec<String>,
     mcp_config_path: &Path,
 ) -> Result<(CoreChat, PathBuf, KeepAlive), LifecycleError> {
-    let args = ShimArgs::parse(&super::spawn_harness::shim_argv(claude_style, mcp_config_path)[1..]);
+    let args = ShimArgs::parse(&super::spawn_harness::driver_argv(claude_style, mcp_config_path));
     let data_dir = crate::settings::paths::data_dir().map_err(|e| refused(format!("no data folder for the chat's journal: {e}")))?;
     let journal = journal_path(&data_dir, session_id).ok_or_else(|| refused("this chat id cannot name a journal"))?;
     if params.resume_id.is_some() {

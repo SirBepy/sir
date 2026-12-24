@@ -278,7 +278,7 @@ pub async fn ensure_review(
 }
 
 /// The real accounts and the real runners: a Claude account through `lean_call`, a Google one
-/// through the shim.
+/// through the in-process ACP driver (`harness_review_live`).
 pub struct Live;
 
 impl ReviewHost for Live {

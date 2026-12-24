@@ -1,14 +1,14 @@
-//! K8a2's pin: the S1c1 fixtures (and a few whole turns) run through the real shim and through
-//! the in-process decoder project to the same `ChatEvent`s, so a card, the history and the pump
-//! cannot tell the two drivers apart. The shim half is `harness::shim::run` over the scenario fake
-//! agent, read back through `ParserContext` as the pump read it; the core half is `open`, one
-//! prompt, and `AcpDecoder` over the same scenario. Only what legitimately differs is
+//! K8a2's pin: the S1c1 fixtures (and a few whole turns) run through the in-process decoder
+//! project to the `ChatEvent`s the retired `--acp-shim` wrote for them, so a card, the history and
+//! the pump cannot tell a core chat from a shim-made one. The shim's side was its `run` over the
+//! scenario fake agent, read back through `ParserContext` as the pump read it; its last run froze
+//! those events in `tests/fixtures/acp/parity/` when it was deleted (K9). The core's side is
+//! `open`, one prompt, and `AcpDecoder` over the same scenario. Only what legitimately differs is
 //! normalised: timestamps, the turn's measured duration, the generated tool ids (by order of
 //! appearance) and a quota reset's epoch (two clocks).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::path::Path;
 
 use serde_json::{json, Value};
 
@@ -16,14 +16,11 @@ use super::decode::AcpDecoder;
 use super::inputs::{mcp_setup, own_env, system_prompt};
 use super::open::{open, refuse_all_permissions};
 use super::open_tests::{config_options, init_steps, set_steps, Rig};
-use crate::chat::parser::ParserContext;
 use crate::chat_core::event::CcpEvent;
 use crate::chat_core::project::project_all;
 use crate::harness::acp::wire::{ConfigOption, ContentBlock, PromptResult, SessionUpdate, StopReason as AcpStop, ToolCall, Update};
 use crate::harness::acp::{AcpError, AcpErrorKind};
-use crate::harness::shim::args::ShimArgs;
-use crate::harness::shim::out_stream::{commands_line, Out};
-use crate::harness::shim::{quota_event, run, system_append, ShimEnv};
+use crate::harness::shim::system_append;
 use crate::types::chat::ChatEvent;
 
 pub(super) const EXECUTE: &str = include_str!("../../../../tests/fixtures/acp/execute-run_command.jsonl");
@@ -76,49 +73,15 @@ fn prompt_err(code: i64, message: &str) -> Vec<Value> {
     session(vec![json!({"expect": "session/prompt", "error": {"code": code, "message": message}})])
 }
 
-#[derive(Clone)]
-struct Buf(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Buf {
-    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(b);
-        Ok(b.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
+/// What the shim's last run wrote for the case `name`, normalised as below.
+fn golden(name: &str) -> Vec<Value> {
+    let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp/parity").join(format!("{slug}.json"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str(&text).unwrap()
 }
 
-/// What the pump read for one turn of the shim: its stdout through the live parser.
-async fn shim_events(steps: Vec<Value>) -> Vec<ChatEvent> {
-    let rig = Rig::new();
-    let env = rig.env(steps);
-    let home = tempfile::tempdir().unwrap();
-    let hub = tempfile::tempdir().unwrap();
-    let shim_env = ShimEnv {
-        config_dir: env.config_dir,
-        cwd: env.cwd,
-        home: home.path().to_path_buf(),
-        agent: env.agent,
-        timeouts: env.timeouts,
-        daemon_port: Arc::new(|| None),
-        cc_session_id: Some("cc-chat".into()),
-        own_env: Vec::new(),
-        is_sub: false,
-        hub_dir: hub.path().to_path_buf(),
-    };
-    let args = ShimArgs { session_id: Some("sess-1".into()), model: Some("m-b".into()), effort: Some("low".into()), ..Default::default() };
-    let stdin = format!("{}\n", json!({"type": "user", "message": {"content": "go"}})).into_bytes();
-    let buf = Buf(Arc::new(Mutex::new(Vec::new())));
-    tokio::time::timeout(Duration::from_secs(40), run(args, shim_env, tokio::io::BufReader::new(&stdin[..]), Out::new(Box::new(buf.clone()))))
-        .await
-        .expect("the shim hung");
-    let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
-    let mut ctx = ParserContext::new_live();
-    text.lines().flat_map(|l| ctx.feed(format!("{l}\n").as_bytes())).collect()
-}
-
-/// The same turn through the core's open and the decoder, projected.
+/// The turn through the core's open and the decoder, projected.
 async fn core_events(steps: Vec<Value>) -> Vec<ChatEvent> {
     let rig = Rig::new();
     let env = rig.env(steps);
@@ -152,7 +115,8 @@ fn norm(events: &[ChatEvent]) -> Vec<Value> {
         .filter(|e| !matches!(e, ChatEvent::SessionStarted { .. }))
         // A Claude stream-json tool result travels in a user line, which the parser also reports as
         // a blank user message (`dashboard_digest::is_blank_user` skips it). ACP has no such line,
-        // so only the shim side has the blank one; a user message with content still counts.
+        // so only the shim's side had the blank one (the goldens were frozen without it); a user
+        // message with content still counts.
         .filter(|e| !matches!(e, ChatEvent::UserMessage { content, .. } if content.is_empty()))
         .map(|e| {
             let mut v = serde_json::to_value(e).unwrap();
@@ -188,9 +152,9 @@ fn walk(v: &mut Value, ids: &mut HashMap<String, String>) {
 }
 
 async fn assert_same(name: &str, steps: Vec<Value>) -> Vec<Value> {
-    let shim = norm(&shim_events(steps.clone()).await);
+    let shim = golden(name);
     let core = norm(&core_events(steps).await);
-    assert!(!shim.is_empty(), "{name}: the shim produced nothing, the pin is vacuous");
+    assert!(!shim.is_empty(), "{name}: the shim's frozen events are empty, the pin is vacuous");
     assert_eq!(core, shim, "{name}: the core's events differ from the shim's");
     core
 }
@@ -337,7 +301,49 @@ fn the_command_list_equals_the_shims_cut() {
     let mut d = AcpDecoder::new(vec![]);
     let events = d.update(su(Update::AvailableCommands { commands: raw.clone() }));
     let CcpEvent::AvailableCommandsUpdate { available_commands } = &events[0] else { panic!("{events:?}") };
-    assert_eq!(available_commands, &commands_line("s", &raw)["commands"]);
+    // What the shim's `commands_line` wrote for the same list.
+    let shims = json!([
+        {"name": "boost", "description": "Go faster", "args": "what to speed up"},
+        {"name": "goal", "description": "", "args": null},
+    ]);
+    assert_eq!(available_commands, &shims);
+}
+
+/// The fixture's op that ends its call (completed or failed).
+fn ended_op(ops: &[Value]) -> Value {
+    ops.iter().rev().find(|o| matches!(o["update"]["status"].as_str(), Some("completed" | "failed"))).expect("the fixture ends its call").clone()
+}
+
+/// agy may still report on a call after its turn ended (a late result). That turn's calls are
+/// closed, so the update draws nothing in the next one.
+#[test]
+fn a_late_update_for_a_call_of_an_earlier_turn_draws_nothing() {
+    let ask = ops(ASK);
+    let first = Update::from_value(&ask.iter().find(|o| o["update"]["sessionUpdate"] == "tool_call").unwrap()["update"]);
+    let last = Update::from_value(&ended_op(&ask)["update"]);
+    let mut d = AcpDecoder::new(vec![]);
+    d.begin_turn();
+    assert!(!d.update(su(first)).is_empty());
+    d.finish_turn(Ok(PromptResult { stop_reason: AcpStop::EndTurn, usage: None }), 1);
+    d.begin_turn();
+    let late = d.update(su(last));
+    assert!(late.is_empty(), "{late:?}");
+}
+
+/// Only the first end of a call is its result: a repeated completion is not a second card.
+#[test]
+fn only_the_first_end_of_a_call_is_a_result() {
+    let mut steps = ops(EXECUTE);
+    steps.push(ended_op(&steps));
+    let mut d = AcpDecoder::new(vec![]);
+    d.begin_turn();
+    let events: Vec<CcpEvent> = steps.iter().flat_map(|op| d.update(su(Update::from_value(&op["update"])))).collect();
+    let calls = events.iter().filter(|e| matches!(e, CcpEvent::ToolCall(_))).count();
+    let ends = events
+        .iter()
+        .filter(|e| matches!(e, CcpEvent::ToolCallUpdate(u) if matches!(u.status, crate::chat_core::event::ToolStatus::Completed | crate::chat_core::event::ToolStatus::Failed)))
+        .count();
+    assert_eq!((calls, ends), (1, 1), "{events:?}");
 }
 
 #[test]
@@ -358,12 +364,22 @@ fn a_usage_limit_with_a_readable_reset_blocks_the_account_like_the_shims_event()
     let events = AcpDecoder::new(vec![]).finish_turn_at(Err(e.clone()), 5, NOW * 1000);
     let CcpEvent::RateLimit { info, resets_at } = &events[0] else { panic!("{events:?}") };
     assert_eq!(*resets_at, Some(NOW + 3 * 3600 + 20 * 60));
-    assert_eq!(info, &quota_event(&e, NOW).unwrap()["rate_limit_info"]);
+    // The `rate_limit_info` the shim's `quota_event` wrote for the same error.
+    assert_eq!(info, &json!({"status": "rejected", "rateLimitType": "five_hour", "resetsAt": NOW + 3 * 3600 + 20 * 60}));
+    let weekly = AcpError::new(AcpErrorKind::UsageLimit { reset: Some("in 4 days, 7 hours".into()) }, "quota");
+    let CcpEvent::RateLimit { info, .. } = &AcpDecoder::new(vec![]).finish_turn_at(Err(weekly), 5, NOW * 1000)[0] else { panic!() };
+    assert_eq!(info["rateLimitType"], "seven_day");
     let CcpEvent::TurnEnd(end) = &events[1] else { panic!("{events:?}") };
     assert!(end.is_error && !end.ok_stated);
     assert!(end.result_text.contains("Usage limit"), "{}", end.result_text);
     // A reset that does not read, or any other error, blocks nothing.
-    for kind in [AcpErrorKind::UsageLimit { reset: Some("soon".into()) }, AcpErrorKind::UsageLimit { reset: None }, AcpErrorKind::Other] {
+    for kind in [
+        AcpErrorKind::UsageLimit { reset: Some("soon".into()) },
+        AcpErrorKind::UsageLimit { reset: Some("at 14:00".into()) },
+        AcpErrorKind::UsageLimit { reset: Some("2001-01-01T00:00:00Z".into()) },
+        AcpErrorKind::UsageLimit { reset: None },
+        AcpErrorKind::Other,
+    ] {
         let events = AcpDecoder::new(vec![]).finish_turn_at(Err(AcpError::new(kind, "x")), 5, NOW * 1000);
         assert!(matches!(events.as_slice(), [CcpEvent::TurnEnd(_)]), "{events:?}");
     }

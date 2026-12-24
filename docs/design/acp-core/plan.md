@@ -85,7 +85,7 @@ The shim parts are reused as library code, not rewritten: the ACP client `harnes
 - **K8d** BILLING, live rig alone, never overnight, fresh reviewer.
   - `scripts/gemini-live.mjs` on a dev daemon (`CC_DAEMON_INSTANCE`) with driver core: the S1g steps, plus a Gemini sub that commits, is reviewed and finishes.
   - Then flip the default to core. **Release III.**
-- **K9** after one release on core, delete the shim's Claude-format outside half: `out_stream.rs`, `transcript.rs`, the hooks HTTP client, `no_stop_hook`, `stop_seen`, `--acp-shim`. Cargo `harness::`, `chat_core`, `daemon::pump`. Release.
+- **K9** after one release on core, delete the shim's Claude-format outside half: `out_stream.rs`, `transcript.rs`, the hooks HTTP client, `no_stop_hook`, `stop_seen`, `--acp-shim`. Cargo `harness::`, `chat_core`, `daemon::pump`. Release. **Built 2026-12-24** after pc-2039 moved shim-made chats onto the core, with one change: `no_stop_hook` and `stop_seen` stay, because the core chat sets and reads them too (docs/architecture/harness-adapter.md "Round K9").
 
 ## Codex on the core
 

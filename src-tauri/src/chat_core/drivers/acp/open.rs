@@ -1,8 +1,8 @@
 //! Opening a Google chat's `agy acp` session in the daemon's own process: start the agent,
 //! `initialize`, resume or load or create the conversation, pin the `default` mode, apply the
 //! chat's model and effort, and record the pair in the session map. The same steps, in the same
-//! order and with the same texts, as `harness::shim::Shim::start`, built from the same library
-//! parts (`harness::acp`, `harness::shim::{session_map, enter_default_mode, open_existing}`).
+//! order and with the same texts, as the retired `--acp-shim` took, built from its library parts
+//! (`harness::acp`, `harness::shim::{session_map, enter_default_mode, open_existing}`).
 //! Read docs/architecture/harness-adapter.md ("Round K8a1").
 //!
 //! Not here: a turn (prompts, updates, the interrupt), the rules text, the MCP server list and

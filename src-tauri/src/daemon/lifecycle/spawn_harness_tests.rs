@@ -11,13 +11,13 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::spawn_core::test_env::TEST_ENV;
-use super::spawn_harness::{shim_argv, transcript_path};
+use super::spawn_harness::{driver_argv, transcript_path};
 use super::*;
 use crate::chat_core::drivers::acp::AcpEnv;
 use crate::daemon::session::{new_session_map, Session};
 use crate::daemon::settings_cache::SettingsCache;
 use crate::daemon::state::DaemonState;
-use crate::harness::entry::{is_acp_shim, FAKE_SCENARIO_ENV};
+use crate::harness::entry::FAKE_SCENARIO_ENV;
 use crate::harness::shim::args::ShimArgs;
 use crate::types::chat::ChatEvent;
 use crate::types::Settings;
@@ -106,7 +106,8 @@ impl Rig {
     pub(super) fn steps(&self, steps: Vec<Value>) {
         let path = self.scenarios.path().join("scenario.json");
         std::fs::write(&path, json!({"steps": steps}).to_string()).unwrap();
-        std::env::set_var(FAKE_SCENARIO_ENV, &path);
+        // The scenario goes on the agent child's own env, never the test process's: the other
+        // fake-agent children of the lib tests exit the whole run when they see it set.
         let make = move |config: &Path, cwd: &Path, _id: &str| -> Result<AcpEnv, String> {
             let scenario = path.clone();
             Ok(AcpEnv::with_agent(
@@ -114,7 +115,8 @@ impl Rig {
                 cwd.to_path_buf(),
                 Box::new(move || {
                     let mut cmd = tokio::process::Command::new(std::env::current_exe().unwrap());
-                    cmd.args(["--exact", "harness::shim::tests::fake_agent_child", "--nocapture", "--test-threads=1"])
+                    let fake = format!("{}::fake_agent_child", crate::chat_core::drivers::acp::open_tests::ME);
+                    cmd.args(["--exact", fake.as_str(), "--nocapture", "--test-threads=1"])
                         .env(FAKE_SCENARIO_ENV, &scenario);
                     cmd
                 }),
@@ -163,7 +165,6 @@ impl Rig {
 impl Drop for Rig {
     fn drop(&mut self) {
         *TEST_ENV.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        std::env::remove_var(FAKE_SCENARIO_ENV);
         let _ = &self.config;
     }
 }
@@ -208,16 +209,14 @@ pub(super) fn end_turn() -> Value {
 
 // ---- the argv -----------------------------------------------------------------
 
-/// `is_acp_shim` honours `--acp-shim` only as the first argument; the Claude-style flags
-/// `ShimArgs` reads (the core parses the same argv) follow, and the MCP config path comes last.
+/// The driver argv is the Claude-style flags `ShimArgs` reads, whole, with the MCP config path
+/// last; the retired `--acp-shim` mode flag is in it nowhere.
 #[test]
-fn the_shim_argv_starts_with_the_hidden_mode_and_carries_the_chats_flags() {
+fn the_driver_argv_carries_the_chats_flags_and_no_hidden_mode() {
     let claude_style = crate::daemon::claude_config::endpoint_trim::chat_args(Some("s-1"), "s-1", "m-b", "low", false, false, false);
-    let argv = shim_argv(claude_style, Path::new("C:/mcp/turn.json"));
-    let mut full = vec!["exe".to_string()];
-    full.extend(argv.clone());
-    assert!(is_acp_shim(&full), "{argv:?}");
-    let parsed = ShimArgs::parse(&argv[1..]);
+    let argv = driver_argv(claude_style, Path::new("C:/mcp/turn.json"));
+    assert!(!argv.iter().any(|a| a == "--acp-shim"), "{argv:?}");
+    let parsed = ShimArgs::parse(&argv);
     assert_eq!(parsed.resume_id.as_deref(), Some("s-1"));
     assert_eq!(parsed.model.as_deref(), Some("m-b"));
     assert_eq!(parsed.effort.as_deref(), Some("low"));
@@ -227,7 +226,7 @@ fn the_shim_argv_starts_with_the_hidden_mode_and_carries_the_chats_flags() {
 /// A Google chat's argv carries the harness base prompt, which names no Claude-only tool;
 /// the Claude argv of the same builder keeps the Claude one.
 #[test]
-fn the_shim_argv_carries_the_harness_base_prompt_and_the_claude_argv_does_not() {
+fn the_driver_argv_carries_the_harness_base_prompt_and_the_claude_argv_does_not() {
     use crate::daemon::claude_config::harness_prompts::HARNESS_TURN_STATUS_PROMPT;
     let _data = crate::daemon::subchats::TempDataDir::new();
     let st = test_state();

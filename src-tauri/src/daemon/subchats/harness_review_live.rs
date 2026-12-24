@@ -17,8 +17,8 @@ pub(super) async fn run(req: &ReviewRequest) -> Result<String, String> {
     run_core(req).await
 }
 
-/// A Google (Harness) account on the in-process driver: the same guarded `agy acp` the shim
-/// runs, opened in the daemon's own process with every permission refused (the reviewer has no
+/// A Google (Harness) account on the in-process driver: the same guarded `agy acp` a Google
+/// chat runs, opened in the daemon's own process with every permission refused (the reviewer has no
 /// tool and no MCP config), one prompt, and the turn's closing text read back through the decoder
 /// the chats use. The open and the turn are pinned against the fake agent in
 /// `harness_review_tests.rs`.

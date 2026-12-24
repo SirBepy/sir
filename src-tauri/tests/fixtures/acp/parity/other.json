@@ -1,0 +1,26 @@
+[
+  {
+    "content": [
+      {
+        "text": "Antigravity error: Something odd happened",
+        "type": "text"
+      }
+    ],
+    "streaming": false,
+    "timestamp": 0,
+    "type": "assistant_message"
+  },
+  {
+    "autopilot_changed": null,
+    "awaiting": null,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "duration_ms": 0,
+    "has_thinking": false,
+    "input_tokens": 0,
+    "model": null,
+    "output_tokens": 0,
+    "total_cost_usd": 0.0,
+    "type": "turn_usage"
+  }
+]

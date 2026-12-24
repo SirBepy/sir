@@ -1,6 +1,6 @@
-//! A core Google chat's turn loop (K8c): the in-process counterpart of `harness::shim::run`.
+//! A core Google chat's turn loop (K8c), which replaced the retired `--acp-shim` process's.
 //!
-//! [`AcpChat`] owns an opened `agy acp` session and runs its turns the way the shim does, step for
+//! [`AcpChat`] owns an opened `agy acp` session and runs its turns the way the shim did, step for
 //! step: the riders and Joe's startup hooks in front of the user's words, the permission relay on
 //! every request, the one Stop follow-up, the interrupt, a mode switch ending the chat, a kill
 //! mid-turn told to the model next time. The difference is the output. The shim writes

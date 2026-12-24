@@ -1,30 +1,23 @@
 //! Round K8b1: the guard suites of S1c2 and S2a (sub write guard, push refusal, commit lock,
-//! permission card, fail-closed) run against BOTH impls of `chat_core::hooks::TurnHooks`: the
-//! shim's HTTP one (`HookBridge`, posting to the real handlers served on a loopback port) and
-//! the in-process one (`InProcessHooks`, calling the same handlers as functions). One daemon
-//! state backs both, so a scenario that passes on one and fails on the other is a drift.
+//! permission card, fail-closed) run against `chat_core::hooks::TurnHooks` as the core drives it:
+//! `InProcessHooks`, calling the daemon's real handlers as functions on a fresh daemon state. They
+//! ran against the shim's HTTP impl too until it was deleted with the shim in K9.
 //!
 //! Round K8b2 adds the rest of a turn to the same rig: the riders, Stop and session-end routes,
-//! and `TurnPolicy` (the follow-up prompt and Joe's hook rules) over each impl.
+//! and `TurnPolicy` (the follow-up prompt and Joe's hook rules).
 //!
 //! A scenario takes `live` (a chat's hooks on the running daemon) and `dead` (hooks whose daemon
-//! cannot be asked) as closures of `(session id, is_sub)`.
+//! cannot be asked) as closures of `(session id, is_sub)`, so another `TurnHooks` impl can run the
+//! same suite.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::{extract::State as AxState, routing::post, Json, Router};
 use serde_json::{json, Value};
 
-use super::commit_lock::{commit_lock_decision_with_budget, on_commit_lock_release, LEAK_GRACE};
 use super::in_process::{InProcessHooks, InProcessWire};
-use super::lifecycle::on_session_end;
-use super::permission::on_permission_request;
-use super::stop::on_stop;
 use super::stop_verdict::QUESTION_UNDELIVERED_REASON;
-use super::subchat_write_guard::on_sub_write_guard;
-use super::user_todos::on_prompt_submit;
 use super::HookCtx;
 use crate::chat_core::hooks::{frame_context, stop_feedback, HookScope, Hooks, TurnHooks};
 use crate::chat_core::policy::{open_rules, TurnPolicy};
@@ -34,24 +27,16 @@ use crate::daemon::session::new_session_map;
 use crate::daemon::settings_cache::SettingsCache;
 use crate::daemon::state::DaemonState;
 use crate::daemon::subchats::{git::test_repo, store_sub_brief, SubchatBrief, TempDataDir};
-use crate::harness::shim::hooks::HookBridge;
 use crate::types::Settings;
 
-/// How long a commit lock request waits for a lock another chat holds, on both impls.
+/// How long a commit lock request waits for a lock another chat holds.
 const LOCK_WAIT: Duration = Duration::from_millis(900);
 const LOCK_POLL: Duration = Duration::from_millis(40);
 const NOW: &str = "2026-12-23T00:00:00Z";
 
-/// The four routes the hooks reach, with the real handlers and a short commit-lock wait.
-async fn lock_request(AxState(ctx): AxState<Arc<HookCtx>>, Json(body): Json<Value>) -> Json<Value> {
-    Json(commit_lock_decision_with_budget(&ctx, body, LOCK_WAIT, LOCK_POLL, LEAK_GRACE).await)
-}
-
 struct Rig {
     ctx: Arc<HookCtx>,
     root: PathBuf,
-    port: u16,
-    server: tokio::task::JoinHandle<()>,
     _repo: tempfile::TempDir,
     _data: TempDataDir,
 }
@@ -61,21 +46,7 @@ impl Rig {
         let data = TempDataDir::new();
         let (repo, root) = test_repo::init();
         let ctx = Arc::new(HookCtx { state: DaemonState::new(new_session_map(), SettingsCache::new(Settings::default())) });
-        let router = Router::new()
-            .route("/hooks/sub-write-guard", post(on_sub_write_guard))
-            .route("/hooks/commit-lock-request", post(lock_request))
-            .route("/hooks/commit-lock-release", post(on_commit_lock_release))
-            .route("/permissions/request", post(on_permission_request))
-            .route("/hooks/prompt-submit", post(on_prompt_submit))
-            .route("/hooks/stop", post(on_stop))
-            .route("/hooks/session-end", post(on_session_end))
-            .with_state(ctx.clone());
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
-        Self { ctx, root, port, server, _repo: repo, _data: data }
+        Self { ctx, root, _repo: repo, _data: data }
     }
 
     fn chat(&self, id: &str) {
@@ -97,20 +68,11 @@ impl Rig {
         HookScope { session_id: id.to_string(), cwd: self.root.to_string_lossy().into_owned(), transcript: "/t.jsonl".to_string(), is_sub }
     }
 
-    fn http(&self, id: &str, is_sub: bool) -> HookBridge {
-        let port = self.port;
-        HookBridge::new(id.to_string(), self.scope(id, is_sub).cwd, PathBuf::from("/t.jsonl"), is_sub, Arc::new(move || Some(port)))
-    }
-
     fn in_process(&self, id: &str, is_sub: bool) -> InProcessHooks {
         Hooks::new(self.scope(id, is_sub), InProcessWire::new(&self.ctx).with_lock_wait(LOCK_WAIT, LOCK_POLL))
     }
 
-    /// Hooks whose daemon cannot be asked: no port to read, and a daemon state that is gone.
-    fn dead_http(&self, id: &str, is_sub: bool) -> HookBridge {
-        HookBridge::new(id.to_string(), self.scope(id, is_sub).cwd, PathBuf::from("/t.jsonl"), is_sub, Arc::new(|| None))
-    }
-
+    /// Hooks whose daemon cannot be asked: a daemon state that is gone.
     fn dead_in_process(&self, id: &str, is_sub: bool) -> InProcessHooks {
         let gone = Arc::new(HookCtx { state: DaemonState::new(new_session_map(), SettingsCache::new(Settings::default())) });
         let wire = InProcessWire::new(&gone);
@@ -119,23 +81,11 @@ impl Rig {
     }
 }
 
-impl Drop for Rig {
-    fn drop(&mut self) {
-        self.server.abort();
-    }
-}
-
-/// Runs `scenario` once per impl, each on a fresh daemon state.
+/// Runs `scenario` on the in-process hooks, on a fresh daemon state.
 macro_rules! on_both_impls {
     ($name:ident, $scenario:ident) => {
         mod $name {
             use super::*;
-
-            #[tokio::test]
-            async fn http() {
-                let rig = Rig::new().await;
-                $scenario(&rig, |id, sub| rig.http(id, sub), |id, sub| rig.dead_http(id, sub)).await;
-            }
 
             #[tokio::test]
             async fn in_process() {

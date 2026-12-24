@@ -13,7 +13,7 @@
 // real add flow saved: `CC_S1G_DATA_DIR=... cargo test --lib ipc::harness::tests::live -- --ignored`), its own
 // CC_DAEMON_INSTANCE and remote port, CC_DAEMON_NO_AUTOSTART. It never touches the live app or port 27183.
 // Nothing of the caller's ANTHROPIC_, CLAUDE_CODE_ or CC_ variables reaches it. `--dummy-key` sets a dummy
-// GEMINI_API_KEY in the daemon's env to prove it never reaches agy (the shim drops it, the guard allowlists).
+// GEMINI_API_KEY in the daemon's env to prove it never reaches agy (the driver's env allowlist drops it).
 // Teardown kills only the daemon PID this script started.
 import { spawn, spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
@@ -28,9 +28,10 @@ const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : n
 const steps = (argv[0] || "").split(",").filter(Boolean);
 const dummyKey = argv.includes("--dummy-key");
 const daemonSrc = flag("--daemon");
-// `--driver core|shim` (default shim) is the account's `harness.driver` the rig seeds (round K8d): each driver
-// gets its own scratch root, data folder and instance label, so the two proofs never share a journal or a port.
-const driver = flag("--driver") || "shim";
+// `--driver core|shim` (default core) is the account's `harness.driver` the rig seeds (round K8d). Since K9 the
+// daemon reads every stored value as core, so `shim` only picks the old scratch root (and its instance label)
+// that a shim run left behind; each root keeps its own data folder, so two proofs never share a journal or a port.
+const driver = flag("--driver") || "core";
 // `default` writes no `driver` key at all, which is what a stored account has: it proves the default driver.
 if (!["core", "shim", "default"].includes(driver)) { console.error("--driver is core, shim or default"); process.exit(2); }
 // `--root shim|core` picks the scratch root apart from the driver: `--driver core --root shim` starts a core daemon

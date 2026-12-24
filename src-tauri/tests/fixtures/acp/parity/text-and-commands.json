@@ -1,0 +1,47 @@
+[
+  {
+    "body": "[{\"args\":\"what to speed up\",\"description\":\"Go faster\",\"name\":\"boost\"},{\"args\":null,\"description\":\"\",\"name\":\"goal\"}]",
+    "kind": "available_commands",
+    "type": "notification"
+  },
+  {
+    "block": 1,
+    "seq": 0,
+    "snapshot": false,
+    "text": "Hel",
+    "timestamp": 0,
+    "type": "assistant_delta"
+  },
+  {
+    "block": 1,
+    "seq": 0,
+    "snapshot": false,
+    "text": "lo",
+    "timestamp": 0,
+    "type": "assistant_delta"
+  },
+  {
+    "content": [
+      {
+        "text": "Hello",
+        "type": "text"
+      }
+    ],
+    "streaming": false,
+    "timestamp": 0,
+    "type": "assistant_message"
+  },
+  {
+    "autopilot_changed": null,
+    "awaiting": null,
+    "cache_creation_input_tokens": 2,
+    "cache_read_input_tokens": 5,
+    "duration_ms": 0,
+    "has_thinking": false,
+    "input_tokens": 11,
+    "model": null,
+    "output_tokens": 3,
+    "total_cost_usd": 0.0,
+    "type": "turn_usage"
+  }
+]

@@ -1,13 +1,12 @@
-//! `TurnHooks`: what a chat driver asks the daemon around a tool call, in one trait with two
-//! impls. The sub write guard, the cross-chat commit lock and the permission card are the
-//! daemon's own handlers (`daemon/hooks_server/`); the Google shim, a separate process, reaches
-//! them over HTTP (`harness::shim::hooks::HttpWire`), and a driver inside the daemon calls the
-//! same handlers as functions (`daemon::hooks_server::in_process::InProcessWire`).
+//! `TurnHooks`: what a chat driver asks the daemon around a tool call. The sub write guard, the
+//! cross-chat commit lock and the permission card are the daemon's own handlers
+//! (`daemon/hooks_server/`); a driver inside the daemon calls them as functions
+//! (`daemon::hooks_server::in_process::InProcessWire`).
 //!
-//! The two differ only in how a hook body reaches a handler ([`HookWire`]); everything that
-//! decides, the matcher, the fail-closed rule and the commit-lock bookkeeping, is [`Hooks`] and
-//! is shared, so the impls cannot drift. A guard (`guard`, `commit_lock`) fails CLOSED: a daemon
-//! that cannot be asked, or an answer that cannot be read, ends as a refusal.
+//! A [`HookWire`] is only how a hook body reaches a handler; everything that decides, the
+//! matcher, the fail-closed rule and the commit-lock bookkeeping, is [`Hooks`], so a second wire
+//! could not drift from it. A guard (`guard`, `commit_lock`) fails CLOSED: a daemon that cannot
+//! be asked, or an answer that cannot be read, ends as a refusal.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -96,7 +95,7 @@ pub struct HookScope {
     /// The Conductor chat (`CC_SESSION_ID`), as the hook handlers key it.
     pub session_id: String,
     pub cwd: String,
-    /// The transcript the Stop handler reads, in the file `transcript.rs` writes.
+    /// The transcript the Stop handler reads (a core chat's journal).
     pub transcript: String,
     /// `CC_SUBCHAT=1`: only a sub's calls ask the write guard.
     pub is_sub: bool,

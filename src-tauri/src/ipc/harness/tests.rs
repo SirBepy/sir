@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 /// Not a test of its own: `probe` re-runs the lib test binary into this and it
-/// becomes the fake agent (the same trick as `harness::shim::tests`).
+/// becomes the fake agent (the same trick as `chat_core::drivers::acp::open_tests`).
 #[test]
 fn fake_agent_child() {
     if let Ok(path) = std::env::var(FAKE_SCENARIO_ENV) {

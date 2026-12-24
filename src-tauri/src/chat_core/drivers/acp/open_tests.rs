@@ -26,9 +26,8 @@ const DUMP_SCENARIO: &str = "dump-env";
 /// or, for the env test, prints the names of the variables it was given.
 #[test]
 pub(crate) fn fake_agent_child() {
-    // `--exact` is on the child's argv only. Another test sets the scenario variable in the
-    // parent process (`spawn_harness_tests`), and a bare env check here would then exit the
-    // whole test run from a thread.
+    // `--exact` is on the child's argv only, so a scenario variable that reaches the test
+    // process itself never makes this exit the whole run from a thread.
     if !std::env::args().any(|a| a == "--exact") {
         return;
     }
@@ -470,7 +469,7 @@ fn the_agent_the_guard_builds_starts_from_an_empty_env() {
 }
 
 /// The adapter's ban on a metered auth method or endpoint covers the driver too: this folder is
-/// outside `harness/`, so `harness::shim::guard_tests` does not scan it.
+/// outside `harness/`, so `harness::shim::tests` does not scan it.
 #[test]
 fn no_production_file_of_the_driver_names_a_metered_auth_method_or_endpoint() {
     let banned = ["authenticate", "gemini-api-key", "agent-platform", "cloud_code_endpoint", "apiKey", "api_key", "vertex"];
