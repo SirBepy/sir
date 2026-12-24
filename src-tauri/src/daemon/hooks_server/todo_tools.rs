@@ -59,8 +59,13 @@ pub(super) async fn on_todo_tools(
     };
     // The daemon's own pid is never a fallback: it outlives every chat, so a claim
     // stamped with it would look held forever.
-    let Some(pid) = owner_pid(ctx.state.sessions.get(&body.session_id).and_then(|s| s.pid), inst.pid) else {
-        return rejected_sends::reply("/hooks/todo-tools", &body.session_id, "this chat's claude process is not known yet; retry in a moment");
+    // Only a call that writes a claim file stamps the pid; the others compare the session id.
+    let pid = match owner_pid(ctx.state.sessions.get(&body.session_id).and_then(|s| s.pid), inst.pid) {
+        Some(p) => p,
+        None if stamps_pid(&body.tool) => {
+            return rejected_sends::reply("/hooks/todo-tools", &body.session_id, "this chat's claude process is not known yet; retry in a moment")
+        }
+        None => 0,
     };
     let owner = Owner::of_process(&body.session_id, pid);
     let (tool, args, session) = (body.tool, Value::Object(body.args), body.session_id);
@@ -82,6 +87,11 @@ pub(super) async fn on_todo_tools(
 /// (0 until a SessionStart hook lands). `None` when neither is known.
 fn owner_pid(session_pid: Option<u32>, registry_pid: u32) -> Option<u32> {
     session_pid.filter(|p| *p != 0).or(Some(registry_pid).filter(|p| *p != 0))
+}
+
+/// `file_todo` and `claim_todo` write a claim file carrying the owner's pid.
+fn stamps_pid(tool: &str) -> bool {
+    tool == tools::TOOL_FILE || tool == tools::TOOL_CLAIM
 }
 
 /// `list_todos` with a `guide` reads shipped text and never the repo's backlog.
@@ -156,6 +166,13 @@ mod tests {
         assert_eq!(owner_pid(Some(0), 7), Some(7));
         assert_eq!(owner_pid(None, 7), Some(7));
         assert_eq!(owner_pid(None, 0), None, "no known pid means refuse, not the daemon's pid");
+    }
+
+    #[test]
+    fn only_the_tools_that_write_a_claim_need_a_known_pid() {
+        for (tool, needs) in [("file_todo", true), ("claim_todo", true), ("release_todo", false), ("complete_todo", false), ("list_todos", false)] {
+            assert_eq!(stamps_pid(tool), needs, "{tool}");
+        }
     }
 
     #[test]
