@@ -6,8 +6,8 @@
 //! before every thread (the client). Round C2b is the chat: the decode of `item/*` to CCP
 //! ([`decode`]), the three approval requests through the in-process `TurnHooks` ([`approval`]),
 //! the MCP servers and instructions a thread opens with ([`inputs`]), the open with resume
-//! ([`open`], [`env`]) and the turn loop with its journal ([`chat`]). Not here yet: model and
-//! rate-limit reads (C2c). Read `docs/architecture/harness-adapter.md` ("Round C1", "Round C2b")
+//! ([`open`], [`env`]) and the turn loop with its journal ([`chat`]). Round C2c is the account's own
+//! reads: the models with their efforts and the plan limits ([`catalog`], [`usage`]). Read `docs/architecture/harness-adapter.md` ("Round C1", "Round C2b")
 //! and `docs/design/acp-core/plan.md` ("Codex on the core").
 //!
 //! The safety pins: every thread and turn is sent with an approval policy (a policy that never
@@ -16,6 +16,7 @@
 //! outside the sandbox.
 
 pub mod approval;
+pub mod catalog;
 pub mod chat;
 pub mod client;
 pub mod decode;
@@ -24,9 +25,12 @@ pub mod error;
 pub mod inputs;
 pub mod launch;
 pub mod open;
+pub mod usage;
 pub mod wire;
 
 pub use approval::CodexRelay;
+pub use catalog::{default_model, CodexModel, RateLimits, RateWindow};
+pub use usage::{read_info, read_info_in, CodexInfo};
 pub use chat::{CodexChat, StartParams};
 pub use client::{decline_all, AppServerClient, ApprovalHandler, Notification, ThreadOpened, Timeouts, TurnStarted};
 pub use decode::CodexDecoder;
@@ -38,6 +42,8 @@ pub use launch::{app_server_args, guarded_command, launch_command};
 pub use wire::{ApprovalDecision, ApprovalKind, ApprovalPolicy, ApprovalRequest, ChatGptAccount, ThreadParams, TurnParams};
 
 #[cfg(test)]
+mod catalog_tests;
+#[cfg(test)]
 mod client_tests;
 #[cfg(test)]
 pub(crate) mod fake_server;
@@ -45,5 +51,7 @@ pub(crate) mod fake_server;
 mod launch_tests;
 #[cfg(test)]
 pub(crate) mod rig_tests;
+#[cfg(test)]
+mod usage_tests;
 #[cfg(test)]
 mod wire_tests;

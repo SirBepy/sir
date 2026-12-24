@@ -2,7 +2,9 @@
 //! OpenRouter, later Kimi Code and Z.ai) has left, read from the provider's own
 //! usage endpoint with the key Conductor already stores, and what a Google
 //! (Harness) account has left, read from `agy usage --json` (see `agy.rs`; no key,
-//! no provider endpoint, one run per `agy::MIN_GAP`). Built like
+//! no provider endpoint, one run per `agy::MIN_GAP`), and what a ChatGPT (Codex) account has
+//! left, read from `codex app-server` (see `codex.rs`, one session per account per
+//! `codex::MIN_GAP`). Built like
 //! `daemon::api_credit` (cache, poller, turn-end nudge, change event) but with
 //! no gate: provider usage never refuses a turn. Read
 //! docs/architecture/providers.md ("Provider usage") before editing.
@@ -12,6 +14,7 @@
 //! read yet, an error, a stale read) is never a limit.
 
 pub mod agy;
+pub mod codex;
 pub mod fetch;
 pub mod model;
 mod switch;
@@ -46,6 +49,9 @@ pub struct ProviderUsageHub {
     /// When `agy usage` last started. One login per machine, so one run serves
     /// every Google account and one gap guards all of them.
     agy_last_run: Mutex<Option<Instant>>,
+    /// When each ChatGPT (Codex) account's read last started. Every account has its own login, so
+    /// the gap is per account.
+    codex_last_run: Mutex<HashMap<String, Instant>>,
 }
 
 impl ProviderUsageHub {
@@ -94,6 +100,7 @@ impl ProviderUsageHub {
     pub fn retain_accounts(&self, keep: &HashSet<String>) {
         self.usage.lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| keep.contains(id));
         self.last_try.lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| keep.contains(id));
+        self.codex_last_run.lock().unwrap_or_else(|e| e.into_inner()).retain(|id, _| keep.contains(id));
     }
 
     /// True when `account_id` has figures and its last turn-end refresh is
@@ -131,6 +138,66 @@ impl ProviderUsageHub {
         *last = Some(now);
         true
     }
+}
+
+impl ProviderUsageHub {
+    /// True when `account_id`'s Codex read may start now (none started in the last
+    /// `codex::MIN_GAP`); records `now`. The gate the poll, a turn-end nudge and a page's first
+    /// read all pass.
+    pub(crate) fn codex_run_due(&self, account_id: &str, now: Instant) -> bool {
+        let mut last = self.codex_last_run.lock().unwrap_or_else(|e| e.into_inner());
+        if last.get(account_id).is_some_and(|t| now.saturating_duration_since(*t) < codex::MIN_GAP) {
+            return false;
+        }
+        last.insert(account_id.to_string(), now);
+        true
+    }
+}
+
+/// The ChatGPT (Codex) accounts: they read `codex app-server`, not a provider endpoint.
+fn codex_accounts() -> Vec<Account> {
+    crate::accounts::load_registry()
+        .into_iter()
+        .filter(|a| {
+            a.kind == crate::accounts::AccountKind::Harness
+                && a.harness.as_ref().is_some_and(|h| h.provider == crate::accounts::HarnessProvider::Codex)
+        })
+        .collect()
+}
+
+/// Reads each of `accounts` once (when its gap allows) and stores its figures; the models a read
+/// found go into the account's config. `run` is the read; a test hands a fixture.
+pub(crate) async fn refresh_codex_with<F, Fut>(state: &Arc<DaemonState>, accounts: &[Account], run: F)
+where
+    F: Fn(&Account) -> Fut,
+    Fut: std::future::Future<Output = Result<crate::chat_core::drivers::codex::CodexInfo, crate::chat_core::drivers::codex::CodexError>>,
+{
+    for account in accounts {
+        if !state.provider_usage.codex_run_due(&account.id, Instant::now()) {
+            continue;
+        }
+        let read = codex::read_from(&account.id, run(account).await);
+        if let Some(models) = read.models.as_deref() {
+            if let Err(e) = crate::accounts::harness::update_config(&account.id, |c| codex::apply_models(c, models)) {
+                log::warn!("daemon: could not save {}'s Codex model list: {e}", account.id);
+            }
+        }
+        if read.usage.error.is_some() && read.usage.windows.is_empty() && keeps_last_good(state.provider_usage.get(&account.id)) {
+            // One failed read must not blank dials that were good a moment ago; routing stops
+            // counting the old figures once they are three polls old (`routing::limits`).
+            log::warn!("daemon: codex usage failed for {}, keeping its last figures: {}", account.id, read.usage.error.as_deref().unwrap_or(""));
+            continue;
+        }
+        store(state, read.usage);
+    }
+}
+
+async fn refresh_codex(state: &Arc<DaemonState>, accounts: &[Account]) {
+    refresh_codex_with(state, accounts, |a| {
+        let account = a.clone();
+        async move { codex::read_account(&account).await }
+    })
+    .await;
 }
 
 /// The Google (Antigravity) accounts: they read `agy usage`, not a provider endpoint.
@@ -269,12 +336,15 @@ pub fn store(state: &DaemonState, usage: ProviderUsage) {
 async fn poll_all(state: &Arc<DaemonState>) {
     let accounts = fetchable_accounts();
     let harness = harness_accounts();
-    let keep: HashSet<String> = accounts.iter().map(|(a, _)| a.id.clone()).chain(harness.iter().map(|a| a.id.clone())).collect();
+    let codex = codex_accounts();
+    let keep: HashSet<String> =
+        accounts.iter().map(|(a, _)| a.id.clone()).chain(harness.iter().map(|a| a.id.clone())).chain(codex.iter().map(|a| a.id.clone())).collect();
     state.provider_usage.retain_accounts(&keep);
     for (account, fetcher) in &accounts {
         refresh_account(state, account, *fetcher).await;
     }
     refresh_harness(state, &harness).await;
+    refresh_codex(state, &codex).await;
 }
 
 /// Starts the poll over every fetchable Endpoint account. The first tick runs
@@ -306,7 +376,11 @@ pub fn nudge_after_turn(state: &Arc<DaemonState>, account_id: &str) {
 /// Debounced per account.
 pub fn kick_missing(state: &Arc<DaemonState>) {
     let have = state.provider_usage.snapshot();
-    let ids = fetchable_accounts().into_iter().map(|(a, _)| a.id).chain(harness_accounts().into_iter().map(|a| a.id));
+    let ids = fetchable_accounts()
+        .into_iter()
+        .map(|(a, _)| a.id)
+        .chain(harness_accounts().into_iter().map(|a| a.id))
+        .chain(codex_accounts().into_iter().map(|a| a.id));
     for id in ids {
         if !have.contains_key(&id) && state.provider_usage.try_due(&id, Instant::now()) {
             refresh_in_background(state, &id);
@@ -323,6 +397,9 @@ fn refresh_in_background(state: &Arc<DaemonState>, account_id: &str) {
         } else if harness_accounts().iter().any(|a| a.id == account_id) {
             // One `agy usage` run serves every Google account, behind the 5 minute gap.
             refresh_harness(&state, &harness_accounts()).await;
+        } else if let Some(account) = codex_accounts().into_iter().find(|a| a.id == account_id) {
+            // One session per account, behind the 5 minute gap.
+            refresh_codex(&state, &[account]).await;
         }
     });
 }

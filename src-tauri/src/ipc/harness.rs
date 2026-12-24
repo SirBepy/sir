@@ -9,7 +9,7 @@
 
 use crate::accounts::codex_home::codex_home_dir;
 use crate::accounts::harness::{create_harness_account_in, HarnessPaths};
-use crate::chat_core::drivers::codex::{self, AppServerClient, ChatGptAccount, CodexError, CodexErrorKind, Timeouts as CodexTimeouts};
+use crate::chat_core::drivers::codex::{self, AppServerClient, ChatGptAccount, CodexError, CodexErrorKind, CodexModel, Timeouts as CodexTimeouts};
 use crate::accounts::model::{Account, HarnessConfig, HarnessModel, HarnessProvider};
 use crate::accounts::{profile, store};
 use crate::harness::acp::wire::{PermissionOutcome, SessionSetup};
@@ -214,27 +214,32 @@ fn codex_add_error_text(e: &CodexError, home: &Path) -> String {
 }
 
 /// Starts `codex app-server` from `cmd` (ready-built and guarded: the caller owns argv, env and
-/// cwd), runs `initialize` and `account/read`, and returns the ChatGPT account it names. Nothing
-/// else is asked: no thread starts, so nothing runs and nothing bills.
-pub async fn probe_codex_account(cmd: tokio::process::Command, timeouts: CodexTimeouts) -> Result<ChatGptAccount, CodexError> {
+/// cwd), runs `initialize`, `account/read` and `model/list`, and returns the ChatGPT account it
+/// names with the models it offers. Nothing else is asked: no thread starts, so nothing runs and
+/// nothing bills. A model list that cannot be read is empty, not an error: the add still works and
+/// the usage poll fills the list in on its next read.
+pub async fn probe_codex_account(cmd: tokio::process::Command, timeouts: CodexTimeouts) -> Result<(ChatGptAccount, Vec<CodexModel>), CodexError> {
     let (client, _notes) = AppServerClient::spawn(cmd, codex::decline_all(), timeouts)
         .map_err(|e| CodexError::other(format!("Could not start Codex: {e}. Is it installed?")))?;
     let outcome = async {
         client.initialize().await?;
-        client.account_read().await
+        let account = client.account_read().await?;
+        let models = client.model_list().await.unwrap_or_default();
+        Ok((account, models))
     }
     .await;
     client.kill().await;
     outcome
 }
 
-/// Saves the one ChatGPT account (the plan Codex reports is its tier). The model list is read
-/// later (round C2c), so none is stored here.
-pub fn save_codex_account(p: &HarnessPaths, plan: Option<String>) -> Result<Account, String> {
+/// Saves the one ChatGPT account (the plan Codex reports is its tier, the models it offers are
+/// its model list).
+pub fn save_codex_account(p: &HarnessPaths, plan: Option<String>, models: &[CodexModel]) -> Result<Account, String> {
     if store::load(&p.accounts_file).iter().any(is_codex) {
         return Err(CODEX_ALREADY_ADDED.to_string());
     }
-    let config = HarnessConfig { provider: HarnessProvider::Codex, tier: plan, ..HarnessConfig::default() };
+    let mut config = HarnessConfig { provider: HarnessProvider::Codex, tier: plan, ..HarnessConfig::default() };
+    crate::daemon::provider_usage::codex::apply_models(&mut config, models);
     create_harness_account_in(p, CODEX_ACCOUNT_ID, "ChatGPT", config).map_err(|e| format!("{e:#}"))
 }
 
@@ -252,8 +257,8 @@ pub async fn add_codex_with(
     let scratch = paths.data_dir.join("harness").join("probe-codex");
     std::fs::create_dir_all(&scratch).map_err(|e| format!("could not make the scratch folder: {e}"))?;
     let cmd = make_cmd(&config_dir, &scratch)?;
-    let account = probe_codex_account(cmd, timeouts).await.map_err(|e| codex_add_error_text(&e, &codex_home_dir(&config_dir)))?;
-    save_codex_account(paths, account.plan)
+    let (account, models) = probe_codex_account(cmd, timeouts).await.map_err(|e| codex_add_error_text(&e, &codex_home_dir(&config_dir)))?;
+    save_codex_account(paths, account.plan, &models)
 }
 
 /// The whole add on this machine: the locator, then the billing guard on exactly the env and

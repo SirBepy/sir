@@ -24,6 +24,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use super::catalog::{model_list_params, parse_model_page, parse_rate_limits, rate_limits_params, CodexModel, RateLimits, MAX_MODEL_PAGES};
 use super::error::CodexError;
 use super::wire::{
     account_read_params, check_pinned, chatgpt_account, error_line, initialize_params, notification_line, request_line, result_line, thread_id_of,
@@ -274,6 +275,30 @@ impl AppServerClient {
                 "Codex is signed in with a {kind} account, not ChatGPT, so no chat runs on it: only a ChatGPT sign-in bills your ChatGPT plan."
             )),
         })
+    }
+
+    /// The models the account may run, with the efforts each takes (`model/list`), every page.
+    /// Read-only: it starts no thread, so it needs no sandbox and no policy.
+    pub async fn model_list(&self) -> Result<Vec<CodexModel>, CodexError> {
+        let mut models = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_MODEL_PAGES {
+            let reply = self.call("model/list", model_list_params(cursor.as_deref())).await?;
+            let (page, next) = parse_model_page(&reply);
+            models.extend(page);
+            match next {
+                Some(n) if cursor.as_deref() != Some(n.as_str()) => cursor = Some(n),
+                _ => break,
+            }
+        }
+        Ok(models)
+    }
+
+    /// The account's plan limits (`account/rateLimits/read`). An error when the reply has no
+    /// window: nothing is then drawn as a limit.
+    pub async fn rate_limits_read(&self) -> Result<RateLimits, CodexError> {
+        let reply = self.call("account/rateLimits/read", rate_limits_params()).await?;
+        parse_rate_limits(&reply).ok_or_else(|| CodexError::other("account/rateLimits/read: the reply names no usage window"))
     }
 
     /// Opens a new thread in the sandbox, with the approval policy. `account/read` runs first,

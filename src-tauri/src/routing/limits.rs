@@ -86,6 +86,27 @@ fn harness_limit(p: &ProviderUsage, now: i64) -> Option<Limit> {
     )
 }
 
+/// A ChatGPT (Codex) account is at its limit when any window of its plan read is full with a
+/// reset still ahead: Codex has one pool for the plan, so unlike a Google account there is no
+/// other group to set aside. `Limit.window` is `5h` or `weekly` from the window's label, `plan`
+/// for a window of another length.
+fn codex_limit(p: &ProviderUsage, now: i64) -> Option<Limit> {
+    full_window_limit(
+        p,
+        now,
+        |_| true,
+        |w| {
+            if w.label.starts_with("5h") {
+                "5h"
+            } else if w.label.starts_with("Weekly") {
+                "weekly"
+            } else {
+                "plan"
+            }
+        },
+    )
+}
+
 fn full_window_limit(
     p: &ProviderUsage,
     now: i64,
@@ -108,7 +129,8 @@ fn full_window_limit(
 /// The limit `account` is at, if any. A live rate-limit block with a future
 /// reset counts for every kind; the usage snapshot only for a Claude
 /// subscription, and the provider's own figures only for an Endpoint account
-/// and a Google (Harness) account, whose `agy usage` Gemini group counts (an
+/// and a Google (Harness) account, whose `agy usage` Gemini group counts, and a ChatGPT
+/// (Codex) account, whose plan windows all count (an
 /// API-credit account is never a rule's target and has its own cap gate).
 pub fn at_limit(account: &Account, s: &Signals) -> Option<Limit> {
     if let Some((resets_at, window)) = &s.rate_limit {
@@ -125,7 +147,8 @@ pub fn at_limit(account: &Account, s: &Signals) -> Option<Limit> {
         return s.provider.as_ref().and_then(|p| provider_limit(p, s.now));
     }
     if account.kind == AccountKind::Harness {
-        return s.provider.as_ref().and_then(|p| harness_limit(p, s.now));
+        let codex = account.harness.as_ref().is_some_and(|h| h.provider == crate::accounts::HarnessProvider::Codex);
+        return s.provider.as_ref().and_then(|p| if codex { codex_limit(p, s.now) } else { harness_limit(p, s.now) });
     }
     if account.kind != AccountKind::Subscription {
         return None;

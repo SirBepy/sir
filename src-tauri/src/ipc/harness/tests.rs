@@ -245,6 +245,13 @@ fn init_steps() -> Vec<Value> {
 fn with_account(mut steps: Vec<Value>, account: Value) -> Value {
     steps.push(json!({"expect": "account/read", "expect_params": {"refreshToken": false},
         "reply": {"account": account, "requiresOpenaiAuth": true}}));
+    // A refused sign-in never reaches this step.
+    steps.push(json!({"expect": "model/list", "reply": {"data": [
+        {"id": "gpt-a", "model": "gpt-a", "displayName": "GPT A", "hidden": false, "isDefault": true,
+         "supportedReasoningEfforts": [{"reasoningEffort": "low", "description": ""}, {"reasoningEffort": "high", "description": ""}]},
+        {"id": "gpt-b", "model": "gpt-b", "displayName": "GPT B", "hidden": false, "isDefault": false,
+         "supportedReasoningEfforts": [{"reasoningEffort": "minimal", "description": ""}]},
+    ], "nextCursor": null}}));
     json!({"steps": steps})
 }
 
@@ -279,9 +286,32 @@ async fn a_chatgpt_sign_in_adds_the_account_with_its_own_folder_colour_and_plan(
     let h = a.harness.as_ref().unwrap();
     assert_eq!(h.provider, crate::accounts::model::HarnessProvider::Codex);
     assert_eq!(h.tier.as_deref(), Some("plus"));
-    assert!(h.models.is_empty(), "the model list is read in a later round");
+    assert_eq!(h.models.iter().map(|m| (m.id.as_str(), m.label.as_str(), m.efforts.clone())).collect::<Vec<_>>(), [
+        ("gpt-a", "GPT A", vec!["low".to_string(), "high".to_string()]),
+        ("gpt-b", "GPT B", vec!["minimal".to_string()]),
+    ], "each model keeps its own effort ladder");
+    assert_eq!(h.default_model.as_deref(), Some("gpt-a"), "the model the server marks default");
     assert!(a.config_dir.join("codex-home").join("config.toml").is_file());
     assert_eq!(store::load(&paths(dir.path()).accounts_file), vec![a]);
+}
+
+/// A server that cannot list models still adds the account: the usage poll fills the list in.
+#[tokio::test]
+async fn an_add_whose_model_list_fails_still_saves_the_account_with_no_models() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut steps = init_steps();
+    steps.push(json!({"expect": "account/read", "reply": {"account": {"type": "chatgpt", "planType": "plus"}, "requiresOpenaiAuth": true}}));
+    steps.push(json!({"expect": "model/list", "error": {"code": -32603, "message": "no catalog"}}));
+    let scenario = write_codex_scenario(dir.path(), json!({"steps": steps}));
+    let a = add_codex_with(&paths(dir.path()), codex_timeouts(), |config_dir, _| {
+        crate::accounts::codex_home::ensure_codex_home(config_dir).map_err(|e| e.to_string())?;
+        Ok(fake_codex_cmd(&scenario))
+    })
+    .await
+    .unwrap();
+    let h = a.harness.unwrap();
+    assert!(h.models.is_empty() && h.default_model.is_none());
+    assert_eq!(h.tier.as_deref(), Some("plus"));
 }
 
 #[tokio::test]

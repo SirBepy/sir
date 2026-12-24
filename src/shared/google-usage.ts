@@ -62,7 +62,7 @@ export function geminiGroup(groups: readonly GoogleGroup[]): GoogleGroup | null 
  * secondary: a 5h and a weekly one), named "ChatGPT". Codex reports no model groups, so unlike
  * `googleGroups` the windows need no `group`; they are found by label ("5h ...", "Weekly ...").
  * Null with no read, a failed one, or no such window: an unknown figure is never drawn as 0%.
- * The labels are UNVERIFIED until round C2c reads the real response (decisions.md of DC3). */
+ * The labels are the ones `daemon/provider_usage/codex.rs` writes (round C2c); the real reply is UNVERIFIED until C4. */
 export function codexGroup(usage: ProviderUsage | undefined, now: number = Date.now()): GoogleGroup | null {
   if (!usage || usage.error) return null;
   const five = usage.windows.find((w) => w.label.startsWith("5h"));

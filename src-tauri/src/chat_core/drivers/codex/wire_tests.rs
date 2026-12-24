@@ -124,7 +124,14 @@ fn a_thread_config_with_any_key_but_mcp_servers_is_refused() {
 
 #[test]
 fn the_allowed_methods_hold_no_command_runner() {
-    assert_eq!(ALLOWED_METHODS, ["initialize", "account/read", "thread/start", "thread/resume", "turn/start", "turn/interrupt"]);
+    assert_eq!(
+        ALLOWED_METHODS,
+        ["initialize", "account/read", "model/list", "account/rateLimits/read", "thread/start", "thread/resume", "turn/start", "turn/interrupt"]
+    );
+    // The two read-only calls C2c added start nothing: no thread, no turn, no command.
+    for m in ["model/list", "account/rateLimits/read"] {
+        assert!(!m.contains("thread") && !m.contains("turn") && !m.to_lowercase().contains("shell") && !m.contains("exec"), "{m}");
+    }
 }
 
 /// The wire strings are the ones the real schema (codex-cli 0.180.0) names: it has no

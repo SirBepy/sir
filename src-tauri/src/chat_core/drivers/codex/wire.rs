@@ -32,7 +32,8 @@ pub fn error_line(id: &Value, code: i64, message: &str) -> String {
 /// Every method the client may send as a request. The public methods of the client are the only
 /// callers, and `AppServerClient::call` refuses anything else, so a method that runs a command
 /// outside the sandbox cannot be added by accident: it has to be added here, in review.
-pub const ALLOWED_METHODS: &[&str] = &["initialize", "account/read", "thread/start", "thread/resume", "turn/start", "turn/interrupt"];
+pub const ALLOWED_METHODS: &[&str] =
+    &["initialize", "account/read", "model/list", "account/rateLimits/read", "thread/start", "thread/resume", "turn/start", "turn/interrupt"];
 
 /// The sandbox a thread is opened with (`thread/start`, `thread/resume`): the workspace is
 /// writable, nothing else is.

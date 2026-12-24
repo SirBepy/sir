@@ -222,6 +222,68 @@ fn a_live_rate_limit_block_counts_for_a_google_account_too() {
     assert_eq!(l, Limit { window: "5h", resets_at: Some(NOW + 600) });
 }
 
+// ---- a ChatGPT (Codex) account: the windows of `account/rateLimits/read` ----
+
+fn codex_account() -> Account {
+    let mut a = account(AccountKind::Harness);
+    a.harness = Some(crate::accounts::model::HarnessConfig { provider: crate::accounts::HarnessProvider::Codex, ..Default::default() });
+    a
+}
+
+/// A window as `provider_usage::codex` stores it: no group.
+fn cw(label: &str, pct: f64, reset: Option<i64>) -> crate::daemon::provider_usage::UsageWindow {
+    crate::daemon::provider_usage::UsageWindow { label: label.into(), used_pct: Some(pct), resets_at: reset.map(rfc), ..Default::default() }
+}
+
+#[test]
+fn a_full_codex_window_blocks_a_chatgpt_account_with_its_own_window_name() {
+    let acct = codex_account();
+    let five = google(vec![cw("5h limit", 100.0, Some(NOW + 3600)), cw("Weekly limit", 21.0, Some(NOW + 9000))]);
+    assert_eq!(at_limit(&acct, &five), Some(Limit { window: "5h", resets_at: Some(NOW + 3600) }));
+    let week = google(vec![cw("5h limit", 5.0, Some(NOW + 3600)), cw("Weekly limit", 100.0, Some(NOW + 9000))]);
+    assert_eq!(at_limit(&acct, &week), Some(Limit { window: "weekly", resets_at: Some(NOW + 9000) }));
+    let other = google(vec![cw("2d limit", 100.0, Some(NOW + 9000))]);
+    assert_eq!(at_limit(&acct, &other), Some(Limit { window: "plan", resets_at: Some(NOW + 9000) }));
+}
+
+/// The same figures that block a ChatGPT account mean nothing for a Google one: the Gemini rule
+/// reads only the Gemini group, so a group-less window is not its limit.
+#[test]
+fn a_codex_window_is_not_a_google_limit_and_a_gemini_group_is_not_a_chatgpt_limit_by_kind() {
+    let s = google(vec![cw("5h limit", 100.0, Some(NOW + 3600))]);
+    assert_eq!(at_limit(&account(AccountKind::Harness), &s), None);
+    assert!(at_limit(&codex_account(), &s).is_some());
+}
+
+#[test]
+fn an_unknown_or_unstarted_codex_figure_is_not_a_limit() {
+    let acct = codex_account();
+    assert_eq!(at_limit(&acct, &signals(None, None)), None, "no read");
+    assert_eq!(at_limit(&acct, &google(vec![cw("5h limit", 100.0, None)])), None, "no reset time: a window nobody started");
+    assert_eq!(at_limit(&acct, &google(vec![cw("5h limit", 100.0, Some(NOW - 1))])), None, "already reset");
+    assert_eq!(at_limit(&acct, &google(vec![cw("5h limit", 99.0, Some(NOW + 60))])), None, "not full");
+    let mut stale = provider(crate::daemon::provider_usage::POLL_INTERVAL.as_secs() as i64 * 3 + 1, None, None);
+    stale.windows = vec![cw("5h limit", 100.0, Some(NOW + 60))];
+    assert_eq!(at_limit(&acct, &with_provider(stale)), None, "older than three polls");
+    let mut errored = provider(0, None, None);
+    errored.windows = vec![cw("5h limit", 100.0, Some(NOW + 60))];
+    errored.error = Some("codex failed".into());
+    assert_eq!(at_limit(&acct, &with_provider(errored)), None);
+}
+
+#[test]
+fn a_live_rate_limit_block_counts_for_a_chatgpt_account_too() {
+    let l = at_limit(&codex_account(), &signals(None, Some((NOW + 600, "five_hour")))).unwrap();
+    assert_eq!(l, Limit { window: "5h", resets_at: Some(NOW + 600) });
+}
+
+#[test]
+fn codex_figures_never_move_another_kind() {
+    let s = google(vec![cw("5h limit", 100.0, Some(NOW + 3600))]);
+    assert_eq!(at_limit(&sub(), &s), None);
+    assert_eq!(at_limit(&account(AccountKind::ApiCredit), &s), None);
+}
+
 #[test]
 fn google_figures_never_move_another_kind() {
     let s = google(vec![gw("Gemini Models", "5h limit", 100.0, Some(NOW + 3600))]);
