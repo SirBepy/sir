@@ -62,7 +62,7 @@ pub(super) async fn spawn_core(
 ) -> Result<Arc<Session>, LifecycleError> {
     match open_chat(state, &params, &account, &role, &session_id, claude_style, &mcp_config_path).await {
         Ok((chat, journal, keep_alive)) => {
-            Ok(wire(state, params, account, session_id, mcp_config_path, sub_parent, chat, journal, keep_alive).await?)
+            Ok(wire(state, params, account, session_id, mcp_config_path, sub_parent, chat, journal, keep_alive, true).await?)
         }
         Err(e) => {
             let _ = std::fs::remove_file(&mcp_config_path);
@@ -116,8 +116,10 @@ async fn open_chat(
     Ok((chat.spawn(), journal, keep_alive))
 }
 
+/// `google` is false for a Codex chat (`spawn_codex`), which shares everything below but not the
+/// Google login-expiry and client-code cards.
 #[allow(clippy::too_many_arguments)]
-async fn wire(
+pub(super) async fn wire(
     state: &Arc<DaemonState>,
     params: StartSessionParams,
     account: Account,
@@ -127,6 +129,7 @@ async fn wire(
     chat: CoreChat,
     journal: PathBuf,
     keep_alive: KeepAlive,
+    google: bool,
 ) -> Result<Arc<Session>, LifecycleError> {
     let map = &state.sessions;
     let CoreChat { driver, events, task } = chat;
@@ -159,11 +162,13 @@ async fn wire(
     // After the session is in the map, as the shim spawn does: a send that sees the row finds the
     // live session and never respawns a second chat.
     super::spawn_harness::register_without_session_start(state, &session_id, &params.cwd, 0, &journal);
-    super::harness_cards::remember_if_expired(&account);
-    super::harness_cards::warn_client_code_once(state, &account, &params.cwd, &session_id, sub_parent).await;
+    if google {
+        super::harness_cards::remember_if_expired(&account);
+        super::harness_cards::warn_client_code_once(state, &account, &params.cwd, &session_id, sub_parent).await;
+    }
     tokio::spawn(super::spawn_harness::name_from_first_prompt(Arc::clone(state), session_id.clone(), journal));
     state.registry.bump_channel_epoch(&session_id);
-    log::info!("daemon: google session {} live (core, resume={})", session_id, params.resume_id.is_some());
+    log::info!("daemon: {} session {} live (core, resume={})", if google { "google" } else { "codex" }, session_id, params.resume_id.is_some());
 
     let (pump_session, pump_map, pump_state) = (Arc::clone(&session), Arc::clone(map), Arc::clone(state));
     tokio::spawn(async move {

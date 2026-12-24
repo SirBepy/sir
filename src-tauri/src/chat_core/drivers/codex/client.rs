@@ -329,6 +329,27 @@ impl Drop for AbortOnDrop {
     }
 }
 
+/// Most open items kept for approval requests: a turn has a handful, so a bigger book means a
+/// server that never completes its items, and it starts over rather than grow.
+const MAX_OPEN_ITEMS: usize = 256;
+
+fn track_item(open: &mut HashMap<String, Value>, method: &str, params: &Value) {
+    let Some(item) = params.get("item") else { return };
+    let Some(id) = item.get("id").and_then(Value::as_str) else { return };
+    match method {
+        "item/started" => {
+            if open.len() >= MAX_OPEN_ITEMS {
+                open.clear();
+            }
+            open.insert(id.to_string(), item.clone());
+        }
+        "item/completed" => {
+            open.remove(id);
+        }
+        _ => {}
+    }
+}
+
 /// Fails every request when the server process exits, even if a grandchild still holds the
 /// stdout pipe open (so the reader never sees EOF). Holds the client only weakly: dropping the
 /// client ends this task and kills the child.
@@ -372,6 +393,10 @@ async fn read_loop(
     let mut buf = Vec::new();
     // Dropping the set when the server is gone aborts cards nobody can answer.
     let mut cards = tokio::task::JoinSet::new();
+    // The items that have started and not completed, so an approval request can carry its item
+    // (the request names only an id). Filled here, in line order, before a later request line
+    // is read, which the decoder's own channel could not promise.
+    let mut open_items: HashMap<String, Value> = HashMap::new();
     loop {
         buf.clear();
         match reader.read_until(b'\n', &mut buf).await {
@@ -388,11 +413,13 @@ async fn read_loop(
                 }
             }
             Incoming::Notification { method, params } => {
+                track_item(&mut open_items, &method, &params);
                 let _ = notes_tx.send(Notification { method, params });
             }
             Incoming::Request { id, method, params } => match ApprovalKind::from_method(&method) {
                 Some(kind) => {
-                    let req = ApprovalRequest::parse(id.clone(), kind, params);
+                    let mut req = ApprovalRequest::parse(id.clone(), kind, params);
+                    req.item = open_items.get(&req.item_id).cloned();
                     let handler = on_approval.clone();
                     let inner = inner.clone();
                     // Subscribed here, before the task runs, so an interrupt that lands between

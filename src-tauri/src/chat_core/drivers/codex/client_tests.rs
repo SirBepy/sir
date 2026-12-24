@@ -156,7 +156,7 @@ fn turn_step() -> Value {
 }
 
 fn thread_params(cwd: &str) -> ThreadParams<'_> {
-    ThreadParams { cwd, model: Some("gpt-x"), approval: ApprovalPolicy::OnRequest }
+    ThreadParams { cwd, model: Some("gpt-x"), approval: ApprovalPolicy::OnRequest, ..Default::default() }
 }
 
 fn turn_params(cwd: &str) -> TurnParams<'_> {

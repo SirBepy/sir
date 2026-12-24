@@ -75,7 +75,20 @@ pub struct ThreadParams<'a> {
     pub cwd: &'a str,
     pub model: Option<&'a str>,
     pub approval: ApprovalPolicy,
+    /// The system-prompt append (Joe's rules text, the daemon's own text): the thread's
+    /// `developerInstructions`, which Codex keeps in front of every turn.
+    pub developer_instructions: Option<&'a str>,
+    /// The thread's config overrides. Only the keys in [`ALLOWED_CONFIG_KEYS`] ever go out
+    /// (`check_pinned`): the object is the one way a thread request could carry a routing
+    /// setting past the billing guard's config scan.
+    pub config: Option<&'a Value>,
 }
+
+/// The only top-level keys a thread's `config` may carry: the MCP servers Conductor hands the
+/// chat. A model provider, a base URL or a profile there would route a turn off the ChatGPT
+/// subscription, which `chat::billing_codex` refuses in every config FILE, so the wire may not be
+/// a way around it.
+pub const ALLOWED_CONFIG_KEYS: &[&str] = &["mcp_servers"];
 
 /// What starts a turn.
 #[derive(Debug, Clone, Copy, Default)]
@@ -90,6 +103,12 @@ fn thread_body(p: &ThreadParams) -> Value {
     let mut v = json!({"cwd": p.cwd, "approvalPolicy": p.approval.wire(), "sandbox": SANDBOX});
     if let Some(m) = p.model.filter(|m| !m.is_empty()) {
         v["model"] = json!(m);
+    }
+    if let Some(d) = p.developer_instructions.filter(|d| !d.trim().is_empty()) {
+        v["developerInstructions"] = json!(d);
+    }
+    if let Some(c) = p.config {
+        v["config"] = c.clone();
     }
     v
 }
@@ -136,6 +155,12 @@ pub fn check_pinned(method: &str, params: &Value) -> Result<(), String> {
     }
     if !sandbox_ok {
         return Err(format!("{method} was refused: its {what} is not the workspace-write sandbox"));
+    }
+    if let Some(config) = params.get("config").filter(|c| !c.is_null()) {
+        let only_allowed = config.as_object().is_some_and(|o| o.keys().all(|k| ALLOWED_CONFIG_KEYS.contains(&k.as_str())));
+        if !only_allowed {
+            return Err(format!("{method} was refused: its config carries more than {ALLOWED_CONFIG_KEYS:?}"));
+        }
     }
     Ok(())
 }
@@ -229,12 +254,17 @@ pub struct ApprovalRequest {
     pub turn_id: String,
     pub item_id: String,
     pub params: Value,
+    /// The item this request is about, as its `item/started` notification carried it (the file
+    /// changes of a patch, the command line): the request itself names only the item's id. The
+    /// client's reader fills it from the notifications it has already read, so a handler never
+    /// races the decoder for it. `None` when the item was not seen.
+    pub item: Option<Value>,
 }
 
 impl ApprovalRequest {
     pub fn parse(id: Value, kind: ApprovalKind, params: Value) -> ApprovalRequest {
         let text = |k: &str| params.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        ApprovalRequest { id, kind, thread_id: text("threadId"), turn_id: text("turnId"), item_id: text("itemId"), params }
+        ApprovalRequest { id, kind, thread_id: text("threadId"), turn_id: text("turnId"), item_id: text("itemId"), params, item: None }
     }
 }
 

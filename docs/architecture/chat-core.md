@@ -25,6 +25,7 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 | `chat_core/hooks.rs` | `TurnHooks` (the sub write guard, the commit lock, the permission card, riders, Stop, session end), `HookWire`, `Hooks<W>`: the logic both impls share (K8b1, K8b2) |
 | `chat_core/policy.rs` | `TurnPolicy<H>`: riders, the one Stop follow-up and Joe's hook rules around a turn, `open_rules`, `hub_dir`, `follow_up_prompt` (K8b2) |
 | `chat_core/drivers/acp/chat.rs` | `AcpChat`: a core Google chat's turn loop, the in-process counterpart of the shim's `run`; `AcpDriver` (write half) and `AcpEvents` (read half) (K8c); tests in `chat_tests.rs` |
+| `chat_core/drivers/codex/{decode,approval,inputs,open,chat,env}.rs` | A core Codex chat (C2b): `item/*` to `CcpEvent`, the three approval requests through `TurnHooks`, developer instructions and `mcp_servers`, resume through the session map, `CodexChat`'s turn loop (hands out the ACP driver's two halves). Read docs/architecture/harness-adapter.md "Round C2b" |
 | `chat_core/drivers/acp/record.rs` | `Recorder`: the live events of a chat shaped into the events its journal holds (K8c); tests in `record_tests.rs` |
 | `chat_core/drivers/acp/inputs.rs` | `mcp_setup`, `own_env`, `system_prompt`: what agy is handed at open, from the shim's own library code (K8a2) |
 

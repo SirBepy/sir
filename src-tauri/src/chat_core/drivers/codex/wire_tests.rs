@@ -14,7 +14,7 @@ fn a_request_line_has_no_jsonrpc_header_and_a_notification_no_id() {
 
 #[test]
 fn a_thread_start_names_the_policy_and_the_sandbox_and_a_model_only_when_given() {
-    let p = ThreadParams { cwd: "C:/work", model: Some("gpt-x"), approval: ApprovalPolicy::Untrusted };
+    let p = ThreadParams { cwd: "C:/work", model: Some("gpt-x"), approval: ApprovalPolicy::Untrusted, ..Default::default() };
     assert_eq!(
         thread_start_params(&p),
         json!({"cwd": "C:/work", "approvalPolicy": "untrusted", "sandbox": "workspace-write", "model": "gpt-x"})
@@ -83,6 +83,43 @@ fn the_last_gate_refuses_a_thread_or_turn_without_the_policy_or_the_sandbox() {
     assert!(check_pinned("turn/start", &json!({"approvalPolicy": "on-request", "sandboxPolicy": {"type": "dangerFullAccess"}})).is_err());
     assert!(check_pinned("turn/start", &json!({"sandboxPolicy": {"type": "workspaceWrite"}})).is_err());
     assert_eq!(check_pinned("turn/interrupt", &json!({})), Ok(()));
+}
+
+#[test]
+fn instructions_and_config_ride_on_the_thread_calls_and_a_blank_instruction_is_left_out() {
+    let config = json!({"mcp_servers": {"cc_conductor": {"command": "x", "args": []}}});
+    let p = ThreadParams { cwd: "/w", developer_instructions: Some("be brief"), config: Some(&config), ..Default::default() };
+    let start = thread_start_params(&p);
+    assert_eq!(start["developerInstructions"], "be brief");
+    assert_eq!(start["config"], config);
+    assert_eq!(thread_resume_params("t-1", &p)["config"], config);
+    let blank = ThreadParams { cwd: "/w", developer_instructions: Some("  "), ..Default::default() };
+    assert!(thread_start_params(&blank).get("developerInstructions").is_none());
+}
+
+/// A config key that routes a request or names a credential would bypass the billing guard's scan
+/// of the config files, so a thread's `config` may hold `mcp_servers` and nothing else.
+#[test]
+fn a_thread_config_with_any_key_but_mcp_servers_is_refused() {
+    let pinned = |config: Value| {
+        let mut p = json!({"approvalPolicy": "on-request", "sandbox": "workspace-write"});
+        p["config"] = config;
+        p
+    };
+    for m in ["thread/start", "thread/resume"] {
+        assert_eq!(check_pinned(m, &pinned(json!({"mcp_servers": {}}))), Ok(()), "{m}");
+        assert_eq!(check_pinned(m, &pinned(Value::Null)), Ok(()), "{m}");
+        for bad in [
+            json!({"model_provider": "x"}),
+            json!({"mcp_servers": {}, "model_providers": {}}),
+            json!({"profile": "y"}),
+            json!("mcp_servers"),
+            json!(["mcp_servers"]),
+        ] {
+            assert!(check_pinned(m, &pinned(bad.clone())).is_err(), "{m} with {bad}");
+        }
+    }
+    assert_eq!(ALLOWED_CONFIG_KEYS, ["mcp_servers"]);
 }
 
 #[test]

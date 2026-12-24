@@ -10,10 +10,13 @@ use thiserror::Error;
 pub(crate) mod broker_env;
 pub(crate) mod harness_cards;
 mod spawn;
+mod spawn_codex;
 mod spawn_core;
 mod spawn_harness;
 #[cfg(test)]
 mod spawn_harness_tests;
+#[cfg(test)]
+mod spawn_codex_tests;
 #[cfg(test)]
 mod spawn_core_tests;
 mod stall;

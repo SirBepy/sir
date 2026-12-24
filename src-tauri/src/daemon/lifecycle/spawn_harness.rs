@@ -117,6 +117,10 @@ pub(super) async fn spawn_harness(
         false,
     );
     apply_harness_prompts(&mut claude_style, &role);
+    // A Codex account has no shim: it must never reach the agy one below.
+    if account.harness.as_ref().is_some_and(|c| c.provider == crate::accounts::model::HarnessProvider::Codex) {
+        return super::spawn_codex::spawn_codex(state, params, account, role, session_id, claude_style, mcp_config_path, sub_parent).await;
+    }
     // The account's driver picks the transport, never a fallback: a core account that quietly ran
     // the shim would make a live proof of the core a proof of the shim.
     // One exception: a chat that already has a history but no journal was made by the shim, and its

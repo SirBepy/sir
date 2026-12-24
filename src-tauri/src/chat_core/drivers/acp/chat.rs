@@ -76,16 +76,26 @@ pub struct StartParams<H> {
     pub journal: Option<Arc<Mutex<JournalWriter>>>,
 }
 
-/// Where the chat's events go: the live stream and the journal.
-struct Out {
-    recorder: Recorder,
+/// Where the chat's events go: the live stream and the journal. Shared with the Codex chat
+/// (`drivers::codex::chat`), which writes the same journal and feeds the same pump.
+pub(crate) struct Out {
+    pub(crate) recorder: Recorder,
     journal: Option<Arc<Mutex<JournalWriter>>>,
     events: Option<UnboundedSender<CcpEvent>>,
 }
 
 impl Out {
+    pub(crate) fn new(journal: Option<Arc<Mutex<JournalWriter>>>) -> Out {
+        Out { recorder: Recorder::new(), journal, events: None }
+    }
+
+    /// The stream the pump reads; events before it is set go to the journal only.
+    pub(crate) fn attach(&mut self, tx: UnboundedSender<CcpEvent>) {
+        self.events = Some(tx);
+    }
+
     /// A live event: to the pump, and its journal shape to the journal.
-    fn emit(&mut self, ev: CcpEvent) {
+    pub(crate) fn emit(&mut self, ev: CcpEvent) {
         for j in self.recorder.record(&ev) {
             self.write(j);
         }
@@ -94,14 +104,14 @@ impl Out {
         }
     }
 
-    fn emit_all(&mut self, evs: Vec<CcpEvent>) {
+    pub(crate) fn emit_all(&mut self, evs: Vec<CcpEvent>) {
         for ev in evs {
             self.emit(ev);
         }
     }
 
     /// An event only the journal holds (the user's message: the pump never sees one).
-    fn write(&self, ev: CcpEvent) {
+    pub(crate) fn write(&self, ev: CcpEvent) {
         let Some(journal) = &self.journal else { return };
         // Sync I/O under a std mutex, never held across an await.
         let mut w = journal.lock().unwrap_or_else(|e| e.into_inner());
@@ -158,7 +168,7 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
             opened,
             policy,
             notes,
-            out: Out { recorder: Recorder::new(), journal: p.journal, events: None },
+            out: Out::new(p.journal),
             pending_note,
             queued: VecDeque::new(),
             drift: None,
@@ -169,9 +179,9 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
     pub fn spawn(mut self) -> CoreChat {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-        self.out.events = Some(events_tx);
+        self.out.attach(events_tx);
         let task = tokio::spawn(self.run(cmd_rx));
-        CoreChat { driver: AcpDriver { tx: cmd_tx }, events: AcpEvents { rx: events_rx }, task }
+        CoreChat { driver: AcpDriver::new(cmd_tx), events: AcpEvents::new(events_rx), task }
     }
 
     /// Runs until the commands end or the agent is gone. The exit code is 0 for a clean end.
@@ -434,6 +444,10 @@ pub struct AcpDriver {
 }
 
 impl AcpDriver {
+    pub(crate) fn new(tx: UnboundedSender<Cmd>) -> AcpDriver {
+        AcpDriver { tx }
+    }
+
     /// A turn with its images, which `Driver::send_prompt` has no room for.
     pub fn send_turn(&self, turn: UserTurn) -> io::Result<()> {
         self.tx.send(Cmd::Prompt(turn)).map_err(|_| ended())
@@ -447,7 +461,7 @@ impl AcpDriver {
 }
 
 fn ended() -> io::Error {
-    io::Error::new(io::ErrorKind::BrokenPipe, "the Google chat has ended")
+    io::Error::new(io::ErrorKind::BrokenPipe, "the chat has ended")
 }
 
 impl Driver for AcpDriver {
@@ -462,7 +476,7 @@ impl Driver for AcpDriver {
     }
 
     async fn send_bare(&self, _text: &str) -> io::Result<()> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "a Google chat has no slash commands the daemon can issue"))
+        Err(io::Error::new(io::ErrorKind::Unsupported, "this chat has no slash commands the daemon can issue"))
     }
 
     async fn interrupt(&self) -> io::Result<()> {
@@ -477,6 +491,12 @@ impl Driver for AcpDriver {
 /// The read half: what the chat reports, one CCP event per read.
 pub struct AcpEvents {
     rx: UnboundedReceiver<CcpEvent>,
+}
+
+impl AcpEvents {
+    pub(crate) fn new(rx: UnboundedReceiver<CcpEvent>) -> AcpEvents {
+        AcpEvents { rx }
+    }
 }
 
 impl DriverEvents for AcpEvents {
