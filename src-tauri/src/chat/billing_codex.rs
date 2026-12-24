@@ -165,8 +165,8 @@ pub fn routing_key_in_toml(text: &str) -> Option<String> {
     if let Some(word) = key_word_anywhere(text) {
         return Some(word);
     }
-    // A basic-string key can spell a routing word with a `a` escape, which the word scan
-    // never sees. The only way to write a letter by escape is `\u` or `\U`, so any such escape
+    // A basic-string key can spell a routing word with a unicode escape (backslash, `u`, four
+    // hex digits), which the word scan never sees. The only way to write a letter by escape is `\u` or `\U`, so any such escape
     // refuses (a false refusal for a value that uses one is the safe side).
     if text.contains("\\u") || text.contains("\\U") {
         return Some("a unicode escape".to_string());
