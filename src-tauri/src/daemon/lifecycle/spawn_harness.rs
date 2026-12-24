@@ -27,7 +27,6 @@ use crate::sessions::registry::RegisterInput;
 use super::{LifecycleError, StartSessionParams};
 
 const NO_GATE: &str = "A push gate runs on Claude, never on a Google account. Start the gate on a Claude account.";
-const NO_CODEX: &str = "A ChatGPT (Codex) account cannot run a chat yet. Start the chat on a Claude or Google account.";
 const NO_FORK: &str = "A Google chat cannot be forked yet. Start a new chat instead.";
 
 /// The argv after the executable: `--acp-shim` FIRST (`harness::entry::is_acp_shim`
@@ -83,11 +82,6 @@ pub(super) async fn spawn_harness(
     if params.fork {
         return Err(LifecycleError::ProviderRefused(NO_FORK.to_string()));
     }
-    // This path starts Google's agy (shim or core). A ChatGPT (Codex) account is a harness account
-    // too but has no driver here yet; without this it would start agy under the Codex config folder.
-    if account.harness.as_ref().is_some_and(|c| c.provider == HarnessProvider::Codex) {
-        return Err(LifecycleError::ProviderRefused(NO_CODEX.to_string()));
-    }
     let session_id = match &params.resume_id {
         Some(id) => id.clone(),
         None => params.new_session_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
@@ -124,7 +118,7 @@ pub(super) async fn spawn_harness(
     );
     apply_harness_prompts(&mut claude_style, &role);
     // A Codex account has no shim: it must never reach the agy one below.
-    if account.harness.as_ref().is_some_and(|c| c.provider == crate::accounts::model::HarnessProvider::Codex) {
+    if account.harness.as_ref().is_some_and(|c| c.provider == HarnessProvider::Codex) {
         return super::spawn_codex::spawn_codex(state, params, account, role, session_id, claude_style, mcp_config_path, sub_parent).await;
     }
     // The account's driver picks the transport, never a fallback: a core account that quietly ran

@@ -431,7 +431,17 @@ mod tests {
 
     #[cfg(windows)]
     fn alive(pid: u32) -> bool {
-        win::snapshot().is_some_and(|s| s.iter().any(|p| p.pid == pid))
+        // Asks the process itself, never a Toolhelp snapshot: a snapshot can fail while the parallel lib run
+        // churns processes, and a failed one read as "gone" made `alive(kid)` flake before the kill.
+        use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+            let mut code = 0u32;
+            let ok = GetExitCodeProcess(h, &mut code).is_ok();
+            let _ = CloseHandle(h);
+            ok && code == STILL_ACTIVE.0 as u32
+        }
     }
 
     /// A throwaway `cmd` that starts `ping` for about 30 seconds: a parent with one child.

@@ -219,7 +219,8 @@ pub(super) fn sub_card_candidates(
                 if c.question.as_deref().is_some_and(|q| !q.trim().is_empty()) {
                     continue;
                 }
-                if !finish_facts_trouble(c) && is_release_finish(c) {
+                // Mirrors `dashboard-feed.ts` `subNoteRow`: a release that names a move for Joe is not the quiet card.
+                if !finish_facts_trouble(c) && c.your_move.is_empty() && is_release_finish(c) {
                     continue;
                 }
                 // `finish_notes`: only lists what it left, no trouble, no move for Joe.
