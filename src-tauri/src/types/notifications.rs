@@ -394,6 +394,10 @@ impl Settings {
     /// (`daemon::brain::review`). Off when absent: every review spends Joe's usage.
     pub fn brain_review(&self) -> bool { self.bool_extra(crate::daemon::brain::review::SETTING_KEY) }
 
+    /// Whether the daemon runs the brain's digest once a day with one Sonnet call on the subscription
+    /// (`daemon::brain::digest`). Off when absent: every run spends Joe's usage.
+    pub fn brain_digest(&self) -> bool { self.bool_extra(crate::daemon::brain::digest::SETTING_KEY) }
+
     /// Reviews the daemon may start per local day: 1 to 50, [`crate::daemon::brain::review::DEFAULT_DAILY_CAP`] when
     /// absent or not a number.
     pub fn brain_review_cap(&self) -> u32 {

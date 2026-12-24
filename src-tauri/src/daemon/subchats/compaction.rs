@@ -251,6 +251,8 @@ pub async fn idle_sweep(state: &Arc<DaemonState>) {
     // And the brain's session review: one cheap model call for a chat that went quiet (off until Joe turns it on; the
     // call returns at once and the review runs in a task, one at a time).
     crate::daemon::brain::review::sweep(state).await;
+    // And the brain's daily digest: one Sonnet call a day, after the day note exists (off until Joe turns it on).
+    crate::daemon::brain::digest::sweep(state).await;
 }
 
 async fn run(state: &Arc<DaemonState>, session_id: &str, trigger: Trigger) -> Result<(), Skip> {

@@ -536,7 +536,7 @@ impl Clock {
         Self { ts, day: d }
     }
 
-    fn day(&self) -> &str {
+    pub(crate) fn day(&self) -> &str {
         std::str::from_utf8(&self.day).unwrap_or("")
     }
 }

@@ -103,7 +103,13 @@ pub(crate) fn run_output(cmd: Command, timeout: Duration) -> Option<(bool, Strin
 
 /// [`run_output`] that writes `input` to the child's stdin and closes it (the brain's `import` reads its rows there).
 /// A thread writes it, so a child that stops reading cannot block this loop past the timeout.
-pub(crate) fn run_output_with(mut cmd: Command, input: Option<Vec<u8>>, timeout: Duration) -> Option<(bool, String)> {
+pub(crate) fn run_output_with(cmd: Command, input: Option<Vec<u8>>, timeout: Duration) -> Option<(bool, String)> {
+    run_output_capped(cmd, input, timeout, MAX_STDOUT)
+}
+
+/// [`run_output_with`] with its own stdout cap: a verb that hands a model a day's material prints far more than a status
+/// object. Output that fills the cap is cut there, so a caller that needs all of it treats a full buffer as a failure.
+pub(crate) fn run_output_capped(mut cmd: Command, input: Option<Vec<u8>>, timeout: Duration, max_stdout: u64) -> Option<(bool, String)> {
     crate::util::process::hide_console(&mut cmd);
     let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
     let mut child = cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
@@ -117,7 +123,7 @@ pub(crate) fn run_output_with(mut cmd: Command, input: Option<Vec<u8>>, timeout:
     let mut pipe = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut out = Vec::new();
-        let _ = (&mut pipe).take(MAX_STDOUT).read_to_end(&mut out);
+        let _ = (&mut pipe).take(max_stdout).read_to_end(&mut out);
         out
     });
     let deadline = Instant::now() + timeout;
@@ -186,7 +192,12 @@ pub(crate) fn health_line(cwd: &Path) -> Option<String> {
     let claude_dir = dirs::home_dir()?.join(".claude");
     line_with(&cwd.to_string_lossy(), || {
         let script = plugin_script(&claude_dir)?;
-        parse(&run_capped(status_command(python(), &script, cwd), STATUS_TIMEOUT)?)
+        let line = parse(&run_capped(status_command(python(), &script, cwd), STATUS_TIMEOUT)?)?;
+        // The daily digest's last token cost rides on the same line: Joe sees what the summaries cost where he sees the brain.
+        Some(match crate::settings::paths::data_dir().ok().and_then(|root| crate::daemon::brain::digest::cost_text(&root)) {
+            Some(cost) => format!("{line}, {cost}"),
+            None => line,
+        })
     })
 }
 

@@ -28,7 +28,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(6 * 60);
 pub const GUARD_ENV: &str = "CC_BRAIN_REVIEW";
 
 /// Every built-in tool a CLI could offer, named so that none is ever usable.
-const DENIED_BUILTINS: &str = "Bash BashOutput KillShell PowerShell Read Edit Write NotebookEdit Grep Glob Task Agent TodoWrite WebSearch WebFetch Skill SlashCommand ExitPlanMode";
+pub(super) const DENIED_BUILTINS: &str = "Bash BashOutput KillShell PowerShell Read Edit Write NotebookEdit Grep Glob Task Agent TodoWrite WebSearch WebFetch Skill SlashCommand ExitPlanMode";
 
 /// The system prompt addition: what the job is, and what the stretch is.
 pub fn playbook() -> String {

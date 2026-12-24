@@ -3,6 +3,8 @@
 //! where it is (Auto Memory off today, the provenance stamp's hook beside it).
 
 pub mod cards;
+pub mod digest;
+pub(crate) mod digest_run;
 pub mod feed;
 pub(crate) mod grants;
 pub mod review;
