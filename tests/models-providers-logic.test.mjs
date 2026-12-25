@@ -501,8 +501,13 @@ describe("account rows", () => {
   });
 
   it("names the company and host of an endpoint", () => {
-    expect(rows.companyLine(KIMI)).toBe("Kimi Code · api.kimi.ai");
-    expect(rows.companyLine(OR)).toBe("OpenRouter · openrouter.ai");
+    const line = (a) => {
+      const host = document.createElement("div");
+      host.innerHTML = row(a);
+      return host.querySelector(".acc-sub").textContent;
+    };
+    expect(line(KIMI)).toBe("Kimi Code · api.kimi.ai");
+    expect(line(OR)).toBe("OpenRouter · openrouter.ai");
   });
 });
 

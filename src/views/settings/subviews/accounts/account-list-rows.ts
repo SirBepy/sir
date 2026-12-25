@@ -38,13 +38,11 @@ export function sortAccounts<T extends { id: string }>(accounts: readonly T[], d
   return [...first, ...accounts.filter((a) => a.id !== defaultAccountId)];
 }
 
-/** The line under the name: which company and plan it is. An API-credit row's line is its repainted figures instead. */
-export function companyLine(a: Account, surface?: IdentitySurfaceView): string {
-  const { plan, email } = companyParts(a, surface);
-  return email ? `${plan} · ${email}` : plan;
-}
-
-/** The same line as markup: a plan's email sits in its own span, which the phone drops for room. */
+/**
+ * The line under the name: which company and plan it is. A plan's email sits in
+ * its own span, which the phone drops for room. An API-credit row's line is its
+ * repainted figures instead.
+ */
 function companyLineHtml(a: Account, surface?: IdentitySurfaceView): string {
   const { plan, email } = companyParts(a, surface);
   return escapeHtml(plan) + (email ? `<span class="acc-email"> · ${escapeHtml(email)}</span>` : "");

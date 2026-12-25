@@ -131,3 +131,4 @@ test.describe("view-harness / Settings > Accounts: ChatGPT account on the phone"
     await expect.poll(() => page.locator("#aam-kind option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(["subscription", "api_credit"]);
   });
 });
+// Contract rechecked 2026-12-25 after the unused plain-text companyLine export left account-list-rows.ts; the drawn row is unchanged.
