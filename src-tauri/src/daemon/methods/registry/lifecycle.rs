@@ -384,8 +384,25 @@ mod tests {
         state.registry.set_turn_activity("bg", TurnActivity::WaitingOnProcess);
         assert!(!state.registry.get("bg").unwrap().busy);
         assert!(is_working(&state, "bg"), "the restart owes it a continue");
+        // Plays the pump: the killed child leaves the map, so the restart gets past
+        // its kill wait (a child that never leaves keeps its activity on purpose).
+        let reaper = {
+            let state = state.clone();
+            let session = session.clone();
+            tokio::spawn(async move {
+                // Bounded, so a pick that never kills fails the assert below instead of hanging.
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while !session.expected_exit.load(std::sync::atomic::Ordering::SeqCst)
+                    && std::time::Instant::now() < deadline
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                state.sessions.remove("bg");
+            })
+        };
 
         apply_launch_change(&state, "test", "bg").await;
+        reaper.await.unwrap();
         assert!(session.expected_exit.load(std::sync::atomic::Ordering::SeqCst), "the pick was left for a kill with no continue");
         assert!(!state.registry.get("bg").unwrap().local_task_running, "the task died with the child");
     }
