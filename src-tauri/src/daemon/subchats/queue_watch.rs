@@ -129,7 +129,12 @@ pub(crate) fn tick_with(state: &Arc<DaemonState>, now: DateTime<Utc>, has_transc
     let mut stalled: Vec<(Instance, QueueStall)> = Vec::new();
     for inst in state.registry.list() {
         if let Some(stall) = stall_of(state, &inst, &held, has_transcript) {
-            stalled.push((inst, stall));
+            // A wait behind a merge held on dirty files is the merge notice's to tell (pc-1986).
+            let owned = matches!(stall, QueueStall::MergeBehind { .. })
+                && held.iter().find(|h| h.sub_id == inst.session_id).zip(inst.subchat_of.as_deref()).is_some_and(|(h, main)| merge_tick_owns(state, h, main, now));
+            if !owned {
+                stalled.push((inst, stall));
+            }
         }
     }
     let mut due: Vec<(Instance, QueueStall, i64)> = Vec::new();
@@ -183,8 +188,28 @@ pub fn merge_notice(name: &str, sub_id: &str, files: &[String], minutes: i64, de
     )
 }
 
+/// Whether [`merge_tick`] speaks for the wait of the queued `entry` (pc-1986: one wake owner per
+/// dirty-files merge): a sub it waits for is a finished sub of `main` whose merge waits on dirty
+/// files, and the tick has woken `main` for that wait already or will once it is
+/// [`MERGE_WAKE_AFTER`] old. The queue stall wake and the idle-chain wake stay quiet about such a
+/// wait; one the tick did not wake for in time is theirs again, so a missed notice is still covered.
+fn merge_tick_owns(state: &Arc<DaemonState>, entry: &Held, main: &str, now: DateTime<Utc>) -> bool {
+    use super::pending_merges::{self, Cause};
+    let owner = owner_of(state);
+    entry.target_ids().into_iter().any(|id| {
+        let Some(p) = pending_merges::get(id).filter(|p| p.cause == Cause::DirtyFiles) else { return false };
+        if !state.registry.get(id).is_some_and(|t| t.subchat_finished && t.subchat_of.as_deref() == Some(main)) {
+            return false;
+        }
+        let announced = MERGE_WOKEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|w| w.contains(&(owner, format!("{id}|{}", p.since))));
+        let due_soon = DateTime::parse_from_rfc3339(&p.since).is_ok_and(|since| now.signed_duration_since(since.with_timezone(&Utc)) < MERGE_WAKE_AFTER);
+        announced || due_soon
+    })
+}
+
 /// Wakes a main chat once when a finished sub's merge has waited on dirty files for
-/// [`MERGE_WAKE_AFTER`]. Returns the subs woken.
+/// [`MERGE_WAKE_AFTER`]. Returns the subs woken. It owns the wake about that merge: see
+/// [`merge_tick_owns`], and `last_out` counts such a merge as still landing.
 pub(crate) fn merge_tick(state: &Arc<DaemonState>, now: DateTime<Utc>) -> Vec<String> {
     use super::pending_merges::{self, Cause};
     let pending = pending_merges::all();
@@ -236,15 +261,21 @@ pub fn idle_chain_notice(state: &DaemonState, main_id: &str) -> Option<String> {
     idle_chain_notice_at(state, main_id, Instant::now())
 }
 
-fn idle_chain_notice_at(state: &DaemonState, main_id: &str, now: Instant) -> Option<String> {
-    let queued: Vec<Held> = held::all()
+/// The queued subs of `main_id` the idle chain judges: not ended, not held back by a pause or
+/// put-away, and not a worktree sub setting up its own tree.
+fn queued_of(state: &DaemonState, main_id: &str) -> Vec<Held> {
+    held::all()
         .into_iter()
         .filter(|h| state.registry.get(&h.sub_id).is_some_and(|i| i.subchat_of.as_deref() == Some(main_id) && i.ended_at.is_none() && i.end_reason.is_none()))
         // The same two waits `stall_of` skips: a put-away family's start is withheld by the
         // gate (or Joe's pause), and a worktree sub held without `after` is setting up its
         // own tree. Neither is a stall, so neither blocks a Stop or wakes the main chat.
         .filter(|h| !super::pause::held_back(state, &h.sub_id) && !(h.after.is_none() && super::worktree::is_worktree_sub(&h.sub_id)))
-        .collect();
+        .collect()
+}
+
+fn idle_chain_notice_at(state: &DaemonState, main_id: &str, now: Instant) -> Option<String> {
+    let queued = queued_of(state, main_id);
     if queued.is_empty() || held::parked_any(&queued) || queued.iter().any(|h| held::launch_moving(&h.sub_id, now)) {
         return None;
     }
@@ -294,6 +325,11 @@ pub(crate) fn idle_chain_tick(state: &Arc<DaemonState>, now: DateTime<Utc>) -> V
         .collect();
     let mut stalled: Vec<(String, String, bool)> = Vec::new();
     for main in &mains {
+        // Every queued sub waits behind a merge held on dirty files: the merge notice tells it (pc-1986).
+        let queued = queued_of(state, main);
+        if !queued.is_empty() && queued.iter().all(|h| merge_tick_owns(state, h, main, now)) {
+            continue;
+        }
         if let Some(text) = idle_chain_notice(state, main) {
             let idle = state.registry.get(main).is_some_and(|i| !i.busy);
             stalled.push((main.clone(), text, idle));
@@ -328,12 +364,18 @@ pub(crate) fn idle_chain_tick(state: &Arc<DaemonState>, now: DateTime<Utc>) -> V
     woken
 }
 
-/// The production pass, against the real transcripts.
-pub fn tick(state: &Arc<DaemonState>, now: DateTime<Utc>) {
+/// Every wake pass about this daemon's own subs, in the order the tick runs them: the merge
+/// notice first, so the passes after it see what it announced.
+pub(crate) fn local_tick(state: &Arc<DaemonState>, now: DateTime<Utc>, has_transcript: &(dyn Fn(&str) -> bool + Sync)) {
     merge_tick(state, now);
     idle_chain_tick(state, now);
     super::last_out::tick(state);
-    tick_with(state, now, &|id| crate::context_status::resolve_transcript(&state.registry, id).is_some());
+    tick_with(state, now, has_transcript);
+}
+
+/// The production pass, against the real transcripts.
+pub fn tick(state: &Arc<DaemonState>, now: DateTime<Utc>) {
+    local_tick(state, now, &|id| crate::context_status::resolve_transcript(&state.registry, id).is_some());
     // A sub held on a paired machine has no row here; its wait is in its record.
     super::remote::after::stalled_tick(state, now);
 }
@@ -684,6 +726,49 @@ mod tests {
         idle_chain_tick(&st, t0 + chrono::Duration::minutes(20));
         assert_eq!(after_merge, 4, "a settled merge keeps no mark");
         assert_eq!(marks(&st, "pr-"), 0, "a removed chat keeps no mark");
+    }
+
+    /// pc-1986: one merge held on dirty files, with a sub queued behind it and the main chat idle,
+    /// used to wake the main chat three times (the idle chain at 1 min, the merge notice at 2, the
+    /// queue stall at 5). The merge notice owns it: one wake, naming the files.
+    #[test]
+    fn one_merge_held_on_dirty_files_wakes_the_main_chat_once() {
+        use crate::daemon::subchats::pending_merges::{self, Cause};
+        let _d = TempDataDir::new();
+        let st = state();
+        sub_of(&st, "ow-main", "ow-first", "first");
+        sub_of(&st, "ow-main", "ow-next", "next");
+        st.registry.set_subchat_finished("ow-first", true);
+        pending_merges::store("ow-first", Cause::DirtyFiles, vec!["src/a.rs".into()]);
+        hold_behind(&st, "ow-next", "ow-first", "first");
+        let since = DateTime::parse_from_rfc3339(&pending_merges::get("ow-first").unwrap().since).unwrap().with_timezone(&Utc);
+        for minute in 0..=40 {
+            local_tick(&st, since + chrono::Duration::minutes(minute), &no_transcript);
+        }
+        let lines = wakes_for(&st, "ow-main");
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("NOT landed") && lines[0].contains("src/a.rs"), "{}", lines[0]);
+        pending_merges::remove("ow-first");
+    }
+
+    /// A merge refused for another cause has no merge notice, so the queue stall wake still tells it.
+    #[test]
+    fn a_wait_behind_a_merge_refused_for_another_cause_still_wakes_by_the_queue_stall() {
+        use crate::daemon::subchats::pending_merges::{self, Cause};
+        let _d = TempDataDir::new();
+        let st = state();
+        sub_of(&st, "or-main", "or-first", "first");
+        sub_of(&st, "or-main", "or-next", "next");
+        st.registry.set_subchat_finished("or-first", true);
+        pending_merges::store("or-first", Cause::Refused, vec!["src/a.rs".into()]);
+        hold_behind(&st, "or-next", "or-first", "first");
+        let held = held::all();
+        let entry = held.iter().find(|h| h.sub_id == "or-next").unwrap();
+        assert!(!merge_tick_owns(&st, entry, "or-main", Utc::now()), "only a dirty-files merge has the merge notice");
+        let t0 = Utc::now();
+        tick_with(&st, t0, &no_transcript);
+        assert_eq!(tick_with(&st, t0 + WAKE_AFTER, &no_transcript), vec!["or-next".to_string()]);
+        pending_merges::remove("or-first");
     }
 
     #[test]

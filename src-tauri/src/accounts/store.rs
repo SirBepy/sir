@@ -41,14 +41,27 @@ pub fn load(path: &Path) -> Vec<Account> {
     };
     items
         .into_iter()
-        .filter_map(|v| match serde_json::from_value::<Account>(v) {
-            Ok(a) => Some(a),
-            Err(err) => {
-                log::error!("[accounts] dropped unparsable account entry: {err}");
-                None
+        .filter_map(|v| {
+            let id = entry_id(&v);
+            match serde_json::from_value::<Account>(v) {
+                Ok(a) => Some(a),
+                Err(err) => {
+                    log::error!("{}", dropped_line(&id, &err));
+                    None
+                }
             }
         })
         .collect()
+}
+
+/// The `id` of a raw account entry, or a marker when it has none, so the log names which
+/// account a chat bound to it lost (pc-1902 #9: it moves to the subscription default).
+fn entry_id(v: &serde_json::Value) -> String {
+    v.get("id").and_then(|i| i.as_str()).map_or_else(|| "(no id)".to_string(), |i| i.chars().take(80).collect())
+}
+
+fn dropped_line(id: &str, err: &serde_json::Error) -> String {
+    format!("[accounts] dropped unparsable account entry {id}: {err}")
 }
 
 /// Saves the accounts registry to disk, creating parent dirs as needed.
@@ -173,6 +186,16 @@ mod tests {
         assert!(path.exists(), "one bad entry must not trigger the broken-file path");
         assert_eq!(loaded.len(), 1, "the broken entry drops, the good one survives");
         assert_eq!(loaded[0], good);
+    }
+
+    /// pc-1902 #9: the drop line names the entry's id, so the app log says which account a chat lost.
+    #[test]
+    fn the_dropped_entry_log_line_names_its_id() {
+        let err = serde_json::from_value::<Account>(serde_json::json!({ "id": "broken" })).unwrap_err();
+        let line = dropped_line(&entry_id(&serde_json::json!({ "id": "broken", "label": "B" })), &err);
+        assert!(line.contains("entry broken:"), "{line}");
+        assert_eq!(entry_id(&serde_json::json!({ "label": "B" })), "(no id)");
+        assert_eq!(entry_id(&serde_json::json!(5)), "(no id)");
     }
 
     #[test]
