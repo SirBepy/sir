@@ -207,6 +207,18 @@
   border-left: 3px solid var(--color-border);
 }
 .fd-dr-rodge .mt-mail a { color: var(--color-primary); text-decoration: underline; text-underline-offset: 2px; }
+/* Gmail's formatted body (mail-html-preview.ts): the plain text of the same mail, invisible, gives the height a
+   sandboxed frame cannot report, and the frame lies over it. 120px plus the box's padding and border is its 140px. */
+.fd-dr-rodge .mt-html { position: relative; min-height: 120px; }
+.fd-dr-rodge .mt-html-sizer { visibility: hidden; white-space: pre-wrap; }
+.fd-dr-rodge .mt-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
 
 /* Sending one of rodge's drafts: the review, then the hold with Undo. */
 .fd-dr-rodge .dr-sf-k { width: 36px; }

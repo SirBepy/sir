@@ -18,6 +18,8 @@ use std::sync::Arc;
 
 /// A draft's text is far under this; a longer string is not one.
 const MAX_TEXT_CHARS: usize = 200_000;
+/// A formatted body runs a few times its text; past this the panel shows the text instead.
+const MAX_HTML_CHARS: usize = 400_000;
 const MAX_FIELD_CHARS: usize = 2_000;
 const MAX_ROWS: usize = 200;
 
@@ -97,6 +99,13 @@ pub(crate) fn parse_detail(answer: &Value) -> Result<RodgeDraftDetail, &'static 
             cc,
             subject,
             text,
+            // Only a preview hangs on it, so a missing, oversized or odd value drops to the plain text instead of
+            // failing the read. Not in the digest: rodge's own digest has no HTML, and a draft with one is lossy, never sent from here.
+            body_html: answer
+                .get("bodyHtml")
+                .and_then(Value::as_str)
+                .filter(|h| !h.trim().is_empty() && h.chars().count() <= MAX_HTML_CHARS)
+                .map(str::to_string),
             lossy: answer.get("lossy")?.as_bool()?,
             attachments,
             digest,
@@ -340,6 +349,26 @@ mod tests {
         }
         d["attachments"] = json!([{"filename": "no-id.pdf"}]);
         assert!(parse_detail(&d).is_err());
+    }
+
+    #[test]
+    fn an_html_body_rides_along_untouched_and_a_missing_or_oversized_one_falls_back_to_the_text() {
+        // A rodge too old to send one: no field, and the read still works.
+        let plain = parse_detail(&detail_json()).unwrap();
+        assert_eq!(plain.body_html, None);
+        assert!(serde_json::to_value(&plain).unwrap().get("body_html").is_none());
+        let mut d = detail_json();
+        d["bodyHtml"] = json!("<div><b>Pozdrav</b> <img src=x onerror=alert(1)></div>");
+        let formatted = parse_detail(&d).unwrap();
+        // Passed as is: the panel sanitizes it and draws it sandboxed, the daemon never edits markup.
+        assert_eq!(formatted.body_html.as_deref(), Some("<div><b>Pozdrav</b> <img src=x onerror=alert(1)></div>"));
+        // The HTML is not part of what a Send vouches for.
+        assert_eq!(formatted.digest, plain.digest);
+        for odd in [json!(null), json!(7), json!("   "), json!("x".repeat(MAX_HTML_CHARS + 1))] {
+            let mut d = detail_json();
+            d["bodyHtml"] = odd;
+            assert_eq!(parse_detail(&d).unwrap().body_html, None);
+        }
     }
 
     #[tokio::test]

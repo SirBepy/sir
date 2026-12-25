@@ -40,6 +40,12 @@ pub struct RodgeDraftDetail {
     pub cc: Vec<String>,
     pub subject: String,
     pub text: String,
+    /// The HTML body Gmail holds, when it holds one (a draft rodge wrote has none). Untrusted markup: the panel
+    /// draws it only sanitized, inside a sandboxed iframe with no scripts and no network. Absent from a rodge too old
+    /// to send it, so the panel falls back to `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub body_html: Option<String>,
     /// Gmail holds formatting a save would flatten: rodge refuses an edit then.
     pub lossy: bool,
     /// The draft's files in its order.

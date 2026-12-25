@@ -2,8 +2,9 @@
 // from Gmail Drafts through rodge when the row is opened and live only in this
 // card's DOM while it is open; nothing is stored. The text is untrusted (it can
 // quote a mail), so it is only ever set as textContent or a textarea value, never
-// as HTML. The card opens on the mail as it will look (mail-text-preview.ts, built
-// from DOM nodes) and Edit swaps in the textarea. An edit is written back through rodge's update_draft on Save, Ctrl+S or
+// as HTML in this page. The card opens on the mail as it will look (mail-text-preview.ts, built
+// from DOM nodes; or, when rodge hands over Gmail's HTML body, mail-html-preview.ts's sanitized sandboxed iframe)
+// and Edit swaps in the textarea. An edit is written back through rodge's update_draft on Save, Ctrl+S or
 // Back. Send opens the review step in drafts-rodge-send.ts (whole mail, then a
 // hold with Undo); the daemon makes the call, this card never holds the send key.
 
@@ -11,6 +12,7 @@ import { invoke } from "../../shared/ipc";
 import { showToast } from "../../shared/toast";
 import { escapeHtml } from "../../shared/escape-html";
 import { fillMailPreview } from "../../shared/chat/mail-text-preview";
+import { fillMailHtmlPreview } from "../../shared/chat/mail-html-preview";
 import { RodgeSendFlow } from "./drafts-rodge-send";
 import type { RodgeDraftDetail, RodgeDraftPointer } from "../../types/ipc.generated";
 
@@ -155,11 +157,17 @@ export class RodgeDraftEditor {
     return `<span class="dr-rodge-recips-v"><span class="dr-rodge-k">From</span> ${escapeHtml(d.inbox)}${who}</span>${caret}`;
   }
 
-  /** The preview shows the box's words, typed or not, so leaving Edit never shows an older mail than the one Back would save. */
+  /** The preview shows the box's words, typed or not, so leaving Edit never shows an older mail than the one Back would save.
+   *  Gmail's own formatted body is shown only while those words are untouched: a typed edit is plain text, and so is the mail it saves. */
   private drawPreview(): void {
     const box = this.textEl();
     const view = this.root.querySelector<HTMLElement>("[data-preview]");
-    if (box && view) fillMailPreview(view, box.value);
+    if (!box || !view) return;
+    // Only a lossy draft (read-only, never saved or sent from here) shows Gmail's HTML: an editable one sends its text,
+    // so its preview must be that text.
+    const html = this.draft?.lossy ? this.draft.body_html : undefined;
+    if (html && box.value === this.base) fillMailHtmlPreview(view, html, box.value);
+    else fillMailPreview(view, box.value);
   }
 
   private setEditing(on: boolean): void {
@@ -221,7 +229,9 @@ export class RodgeDraftEditor {
             showToast("Saved to your Gmail Drafts.");
           } catch (err) {
             // The write landed; only the read-back failed.
-            fresh = { ...d, text };
+            // The old HTML body is not this text any more.
+            const { body_html: _stale, ...rest } = d;
+            fresh = { ...rest, text };
             showToast(`Saved, but it could not be read back: ${reason(err)}`);
           }
           if (!this.destroyed) {

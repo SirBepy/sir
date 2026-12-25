@@ -1,4 +1,4 @@
-// asserts: src/shared/chat/mail-text-preview.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.css, src/views/sessions/chat-dashboard/rodge-list.ts, src/shared/chat/dashboard/rodge-drafts-model.ts, src/views/sessions/drafts-rodge-editor.ts, src/views/sessions/drafts-rodge-send.ts, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
+// asserts: src/shared/chat/mail-text-preview.ts, src/shared/chat/mail-html-preview.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.css, src/views/sessions/chat-dashboard/rodge-list.ts, src/shared/chat/dashboard/rodge-drafts-model.ts, src/views/sessions/drafts-rodge-editor.ts, src/views/sessions/drafts-rodge-send.ts, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 // Reviewed 2026-12-18 (a closed draft card has no Copy): what this spec asserts is unchanged, run after it and passing.
 import { test, expect, type Page } from "@playwright/test";
 import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
@@ -714,6 +714,118 @@ test("on a phone the opened card fits the screen", async ({ page }) => {
   expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await capture(c, "feed-r10-rodge-open-phone");
 });
+// Gmail's formatted body: a draft whose read_draft answer carries body_html is drawn sanitized inside a sandboxed
+// frame that runs nothing, loads nothing and follows no link; without one it is the plain-text mail above.
+
+const FORMATTED_TEXT = "Pozdrav Marta,\n\nhvala na ponudi. Cijena 4.200 EUR nam odgovara.\n\nVidi ugovor\n\nLijep pozdrav,\nJoe";
+const FORMATTED_HTML =
+  '<div dir="ltr">Pozdrav Marta,<br><br>hvala na ponudi. <b>Cijena 4.200 EUR nam odgovara.</b><br><br>' +
+  'Vidi <a href="https://example.com/ugovor-4471">ugovor</a><img src="https://evil.example/pixel.png" onerror="window.__pwned=7">' +
+  '<p style="background:url(https://evil.example/bg.png)">Lijep pozdrav,<br><i>Joe</i></p></div>';
+
+async function openFormatted(page: Page, width = 1280) {
+  await openChat(page, "ok", width);
+  await page.evaluate(
+    ({ text, html }) => {
+      (window as any).__rodge.text = text;
+      const tauri = (window as any).__TAURI__;
+      const prev = tauri.core.invoke;
+      // A draft with an HTML body is one Gmail made, so rodge marks it lossy.
+      tauri.core.invoke = (cmd: string, args: any) =>
+        cmd === "rodge_draft_read" ? prev(cmd, args).then((d: any) => (d.kind === "reply" ? { ...d, body_html: html, lossy: true } : d)) : prev(cmd, args);
+    },
+    { text: FORMATTED_TEXT, html: FORMATTED_HTML },
+  );
+  const fetched: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("evil.example") || r.url().includes("example.com/ugovor")) fetched.push(r.url());
+  });
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  return { c, fetched };
+}
+
+test("a draft with an HTML body shows its bold in a sandboxed frame that loads nothing and follows no link", async ({ page }) => {
+  const { c, fetched } = await openFormatted(page);
+  const frameEl = c.locator("[data-preview] iframe.mt-frame");
+  await expect(frameEl).toHaveAttribute("sandbox", "");
+  const frame = c.frameLocator("[data-preview] iframe.mt-frame");
+  await expect(frame.locator("b")).toHaveText("Cijena 4.200 EUR nam odgovara.");
+  await expect(frame.locator("i")).toHaveText("Joe");
+  // The link keeps its words, names its target as a tooltip, and has nothing to follow.
+  const link = frame.locator("a");
+  await expect(link).toHaveText("ugovor");
+  await expect(link).toHaveAttribute("title", "https://example.com/ugovor-4471");
+  expect(await link.getAttribute("href")).toBeNull();
+  await link.click();
+  await expect(frame.locator("b")).toBeVisible();
+  // The hostile picture is gone, its handler never ran, and neither it nor the CSS url() was ever asked for.
+  await expect(frame.locator("img")).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+  expect(fetched).toEqual([]);
+  // None of the markup reached the app's own page: only the invisible plain-text sizer is there.
+  await expect(c.locator("[data-preview] b, [data-preview] img")).toHaveCount(0);
+  await expect(c.locator("[data-preview] .mt-html-sizer")).toHaveAttribute("aria-hidden", "true");
+  // The frame covers the sizer's box, so the card is as tall as the plain-text mail would be.
+  const [frameBox, sizerBox] = await Promise.all([frameEl.boundingBox(), c.locator(".mt-html-sizer").boundingBox()]);
+  expect(Math.abs(frameBox!.height - sizerBox!.height)).toBeLessThan(1);
+  expect(frameBox!.height).toBeGreaterThan(100);
+  // Gmail spaces paragraphs with whole empty lines; the box still holds the whole mail, the last line included.
+  const overflow = await frame.locator("body").evaluate((b) => b.ownerDocument.documentElement.scrollHeight - b.ownerDocument.documentElement.clientHeight);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await capture(c, "feed-rodge-html-preview");
+});
+
+test("a draft without an HTML body is still the plain-text mail, with no frame", async ({ page }) => {
+  await openChat(page);
+  // The same Gmail-made draft from a rodge too old to send the body: what the card drew before.
+  await page.evaluate((text) => {
+    (window as any).__rodge.text = text;
+    const tauri = (window as any).__TAURI__;
+    const prev = tauri.core.invoke;
+    tauri.core.invoke = (cmd: string, args: any) => (cmd === "rodge_draft_read" ? prev(cmd, args).then((d: any) => ({ ...d, lossy: true })) : prev(cmd, args));
+  }, FORMATTED_TEXT);
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator("[data-preview] .mt-p").first()).toBeVisible();
+  await expect(c.locator("[data-preview] iframe")).toHaveCount(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await capture(c, "feed-rodge-html-before");
+});
+
+test("an editable draft previews the text it would send, even when an HTML body comes along", async ({ page }) => {
+  await openChat(page);
+  await page.evaluate(
+    ({ text, html }) => {
+      (window as any).__rodge.text = text;
+      const tauri = (window as any).__TAURI__;
+      const prev = tauri.core.invoke;
+      tauri.core.invoke = (cmd: string, args: any) =>
+        cmd === "rodge_draft_read" ? prev(cmd, args).then((d: any) => ({ ...d, body_html: html, lossy: false })) : prev(cmd, args);
+    },
+    { text: FORMATTED_TEXT, html: FORMATTED_HTML },
+  );
+  const c = cards(page).first();
+  await c.locator("[data-act='fd-dr-open']").click();
+  await expect(c.locator("[data-preview] .mt-p").first()).toBeVisible();
+  await expect(c.locator("[data-preview] iframe")).toHaveCount(0);
+});
+
+test("on a phone width the formatted mail fits the card", async ({ page }) => {
+  const { c } = await openFormatted(page, 390);
+  await expect(c.frameLocator("[data-preview] iframe.mt-frame").locator("b")).toBeVisible();
+  await waitForPaneSettled(page);
+  // The card's open motion, as the other measuring cases wait it out.
+  await page.waitForTimeout(500);
+  const box = (await c.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await capture(c, "feed-rodge-html-preview-phone");
+});
+
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
 // Reviewed 2026-12-12 (topic cards round 12, tiny yes/no): the contract this spec asserts still holds.
 // Reviewed for round 14 (visual slot on the Feed card): the contract here still holds, run green 2026-12-13.

@@ -1,6 +1,7 @@
 // A plain-text mail drawn the way a mail client draws one: paragraphs, line breaks kept, links and addresses
-// clickable, a quoted reply set off by a bar, the signature after "-- " in a quieter colour. rodge hands the card the
-// draft as plain text only (read_draft has no HTML body), so this is the whole look the recipient gets from it.
+// clickable, a quoted reply set off by a bar, the signature after "-- " in a quieter colour. This is the look of every
+// draft whose read_draft answer has no HTML body (all the ones rodge wrote); one with an HTML body is drawn by
+// mail-html-preview.ts in a sandboxed frame.
 //
 // The text is untrusted (it can quote a mail). Everything here is built with createElement and textContent, never
 // innerHTML, and an href is only ever one of the two shapes the link pattern below can match (http(s) or an address
