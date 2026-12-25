@@ -10,7 +10,7 @@
 //! itself when no page does (`subchats::window_held`), so a message only its
 //! queue held was lost at a restart, and a page reconciling against an empty
 //! list after one dropped its own copy as "sent elsewhere". That file is
-//! [`held_file`]'s.
+//! `held_file`'s.
 
 mod held_file;
 
