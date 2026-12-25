@@ -34,3 +34,4 @@ e2e/chat-flow-findings.json
 # Spoken asks: the Pocket voice helper's venv (tts-sidecar/setup.ps1 makes it)
 tts-sidecar/.venv/
 tts-sidecar/models/
+tts-sidecar/__pycache__/

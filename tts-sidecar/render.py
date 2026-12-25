@@ -10,10 +10,44 @@ process list.
 """
 
 import argparse
+import os
+import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+
+def missing_from_cache(e: BaseException) -> bool:
+    """Whether an offline render failed only because a file was never downloaded."""
+    try:
+        from huggingface_hub.errors import LocalEntryNotFoundError
+    except ImportError:
+        return False
+    return isinstance(e, LocalEntryNotFoundError)
+
+
+def render_pocket_cached_first(voice: str, text: str, out: str) -> int:
+    """Renders offline from the Hugging Face cache, and goes online only for a file not cached yet.
+
+    Online, the hub asks the server whether every cached file changed before using it, which cost
+    about 30 s of a 50 s line on Joe's PC (2026-12-25: 50.6 s online, 19.6 s offline, same voice).
+    The offline flag is read when huggingface_hub is imported, so the online try is a fresh process.
+    """
+    if os.environ.get("HF_HUB_OFFLINE") is not None:
+        # Whoever started us already chose; respect it either way.
+        render_pocket(voice, text, out)
+        return 0
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    try:
+        render_pocket(voice, text, out)
+        return 0
+    except Exception as e:
+        if not missing_from_cache(e):
+            raise
+    env = {k: v for k, v in os.environ.items() if k != "HF_HUB_OFFLINE"}
+    cmd = [sys.executable, str(Path(__file__).resolve()), "--engine", "pocket", "--voice", voice, "--out", out, "--online"]
+    return subprocess.run(cmd, input=text, text=True, env=env).returncode
 
 
 def render_pocket(voice: str, text: str, out: str) -> None:
@@ -55,6 +89,7 @@ def main() -> int:
     parser.add_argument("--engine", choices=["pocket", "kokoro"], default="pocket")
     parser.add_argument("--voice", required=True, help="the engine's voice name, e.g. alba or am_adam")
     parser.add_argument("--out", required=True, help="wav file to write")
+    parser.add_argument("--online", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     text = sys.stdin.read().strip()
@@ -64,9 +99,11 @@ def main() -> int:
 
     if args.engine == "kokoro":
         render_kokoro(args.voice, text, args.out)
-    else:
+        return 0
+    if args.online:
         render_pocket(args.voice, text, args.out)
-    return 0
+        return 0
+    return render_pocket_cached_first(args.voice, text, args.out)
 
 
 if __name__ == "__main__":
