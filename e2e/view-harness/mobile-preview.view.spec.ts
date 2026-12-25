@@ -27,8 +27,16 @@ import { mountSessionsLayout, mountView } from "./harness";
 
 const PHONE = { width: 390, height: 780 };
 
-async function mountPhone(page: Page, opts: { fab?: boolean } = {}): Promise<void> {
-  await mountView(page, { invoke: { list_previews: [] } });
+// One page of mountSessionsLayout's chat ("sess-1"): a chat with none dims the split's Preview tab.
+const PAGE_HTML = "<h1>Split page</h1>";
+const ONE_PAGE = {
+  list_previews: [{ id: "pv-1", slug: "split", title: "Split", source: "terminal", session_id: "sess-1", version: 1, created_at: 1 }],
+  get_preview: { id: "pv-1", slug: "split", title: "Split", html: PAGE_HTML, source: "terminal", session_id: "sess-1", version: 1, created_at: 1 },
+  render_preview_doc: "data:text/html;charset=utf-8," + encodeURIComponent(PAGE_HTML),
+};
+
+async function mountPhone(page: Page, opts: { fab?: boolean; onePage?: boolean } = {}): Promise<void> {
+  await mountView(page, { invoke: opts.onePage ? ONE_PAGE : { list_previews: [] } });
   // Joe's own list is switched off for now; the shared-window test below opens it.
   await page.evaluate(async () => { (await import("/shared/user-todos-switch.ts")).userTodosSwitch.shown = true; });
   await mountSessionsLayout(page, { header: true, fab: opts.fab });
@@ -295,7 +303,7 @@ test("a failed merge degrades to the old layout rather than losing the kebab", a
 
 test("desktop keeps the side-by-side split: Preview shrinks the chat instead of covering it", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
-  await mountPhone(page, { fab: true });
+  await mountPhone(page, { fab: true, onePage: true });
 
   const SPLIT = '.sp-panel[data-active="preview"]';
   await expect(page.locator(SPLIT)).toBeHidden();
