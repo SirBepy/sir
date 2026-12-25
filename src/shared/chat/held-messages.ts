@@ -90,6 +90,9 @@ export interface HeldAttach {
   /** Return focus to the composer's textarea (dropdown row Ctrl+Enter). */
   focusComposer: () => void;
   getIsBusy: () => boolean;
+  /** True for a chat the PC also sends queued messages to (a hidden sub,
+   *  `subchats::window_held`): its auto-flush asks the PC what it sent first. */
+  pcSendsToo?: () => boolean;
   /** Re-evaluate the working-bar visibility + chip (-> updateThinkingBar). */
   onChange: () => void;
 }
@@ -440,6 +443,13 @@ export class HeldMessages {
     // "Send now" may go out ahead of it.
     if (!includeDraft && (awaitsRetry(sid) || this.claiming.has(sid) || this.sendingNow.get(sid)?.holdCompletion)) return;
     const items = this.itemsForActive();
+    // The PC sends a hidden sub's queue once no page has for a while, so a page that
+    // slept with the sub open still holds what the PC sent. "Send now" and the
+    // rescue run (still in `sendingNow` when it flushes) claimed already.
+    if (!includeDraft && items.length > 0 && !this.sendingNow.has(sid) && a.pcSendsToo?.()) {
+      if (this.rescue.sid === sid) this.rescue.clear();
+      return this.flushAskingPc(sid, a.send, true);
+    }
     const draftBlocks = includeDraft && !a.isDraftEmpty() ? a.getDraftBlocks() : [];
     if (items.length === 0 && draftBlocks.length === 0) return;
     const bundle = bundleItems(items, draftBlocks);
@@ -618,62 +628,17 @@ export class HeldMessages {
     // these the turn was already handed.
     if (this.sendingNow.get(sid)?.holdCompletion) return;
     const items = this.map.get(sid) ?? [];
-    if (items.length === 0 || awaitsRetry(sid) || this.claiming.has(sid) || (pcSendsToo && this.sendingNow.has(sid))) return;
+    if (items.length === 0 || awaitsRetry(sid) || this.claiming.has(sid)) return;
+    if (pcSendsToo) return this.flushAskingPc(sid, send, false);
     if (this.deferredSid === sid) this.deferredSid = null;
-    let due = items;
-    if (pcSendsToo) {
-      const asked = [...items];
-      this.claiming.add(sid);
-      const unsent = await this.sender.claimUnsent(sid, asked).finally(() => this.claiming.delete(sid));
-      // No answer: they stay held, and the next sweep asks again. A "Send now" in
-      // the chat opened meanwhile sends what is still listed itself.
-      if (!unsent) return;
-      // That "Send now" claims after this one: unmarked, an item the PC put back reads as sent.
-      if (this.sendingNow.has(sid)) {
-        // What the PC sent is not that run's to send: the rescue's `onCompletion`
-        // would send it again if its interrupt is refused.
-        this.dropDelivered(sid, (i) => asked.includes(i) && !unsent.includes(i));
-        this.sync.keepLocal(unsent);
-        return;
-      }
-      // A row deleted or sent from that opened chat during the wait is not sent here.
-      const live = this.map.get(sid) ?? [];
-      due = unsent.filter((i) => live.includes(i));
-      const kept = live.filter((i) => due.includes(i) || !asked.includes(i));
-      this.map.set(sid, kept);
-      // What the PC sent leaves first: if a Retry's turn went with it, the rest waits.
-      const gone = asked.filter((i) => !due.includes(i));
-      this.released(sid, gone);
-      const heldBack = gone.some((i) => i.goesFirst) && awaitsRetry(sid);
-      // Opened and typed in meanwhile: defer as onCompletion does. Handing the items
-      // back to the PC would change their ids and redraw the row being typed in.
-      const typing = this.attached?.sessionId === sid && (this.attached.isComposing() || this.render.isEditingRow());
-      if (typing || heldBack) {
-        this.sync.keepLocal(due);
-        if (gone.length > 0 && this.attached?.sessionId === sid && !this.render.isEditingRow()) this.attached.onChange();
-        if (typing) {
-          this.deferredSid = sid;
-          this.scheduleDeferRetry();
-        }
-        return;
-      }
-      this.map.set(sid, kept.filter((i) => !asked.includes(i)));
-      this.persist();
-      // The chat may have been opened while the PC was being asked.
-      if (this.attached?.sessionId === sid) {
-        this.render.renderChip();
-        this.attached.onChange();
-      }
-    } else {
-      // Cleared BEFORE any await so a concurrent flush path can't double-fire, and
-      // no await at all: the send must take its place in the chat's order now.
-      this.map.set(sid, []);
-      this.persist();
-      this.clearServerHeld(sid, items);
-    }
-    const bundle = bundleItems(due);
+    // Cleared BEFORE any await so a concurrent flush path can't double-fire, and
+    // no await at all: the send must take its place in the chat's order now.
+    this.map.set(sid, []);
+    this.persist();
+    this.clearServerHeld(sid, items);
+    const bundle = bundleItems(items);
     if (bundle.length === 0) {
-      this.released(sid, due);
+      this.released(sid, items);
       return;
     }
     try {
@@ -685,11 +650,99 @@ export class HeldMessages {
       if (isSessionBusyError(err)) this.stageFor(sid, bundle, sendIdOf(bundle));
       else console.error("[held] background flush send failed", err);
     }
-    // Not `items`: a message staged while the PC was asked was pushed onto that array.
-    this.noteFlushed(sid, due, bundle);
-    // A message typed into the chat opened meanwhile waited behind the claim; the
-    // completion it would have flushed on already passed.
-    if (pcSendsToo && this.attached?.sessionId === sid && !this.attached.getIsBusy()) this.onCompletion(sid, false);
+    this.noteFlushed(sid, items, bundle);
+  }
+
+  /** A flush for a chat the PC also sends to: the items stay listed while the PC is
+   *  asked which it already sent, so no other flush takes them and a message typed
+   *  meanwhile queues behind them, then only the rest goes out through `send`.
+   *  `attached` is the open chat's own auto-flush, whose failed send is restaged
+   *  whatever the error, as the plain attached flush does. */
+  private async flushAskingPc(
+    sid: string,
+    send: (blocks: ContentBlock[]) => Promise<void> | void,
+    attached: boolean,
+  ): Promise<void> {
+    if (this.sendingNow.has(sid)) return;
+    const items = this.map.get(sid) ?? [];
+    if (items.length === 0) return;
+    if (this.deferredSid === sid) this.deferredSid = null;
+    const asked = [...items];
+    this.claiming.add(sid);
+    const unsent = await this.sender.claimUnsent(sid, asked).finally(() => this.claiming.delete(sid));
+    // No answer: they stay held, and the next sweep asks again. A "Send now" in
+    // the chat opened meanwhile sends what is still listed itself. The open chat has
+    // no sweep, and its completion already passed, so it asks again after a pause.
+    if (!unsent) {
+      if (this.attached?.sessionId === sid) {
+        this.deferredSid = sid;
+        this.scheduleDeferRetry();
+      }
+      return;
+    }
+    // That "Send now" claims after this one: unmarked, an item the PC put back reads as sent.
+    if (this.sendingNow.has(sid)) {
+      // What the PC sent is not that run's to send: the rescue's `onCompletion`
+      // would send it again if its interrupt is refused.
+      this.dropDelivered(sid, (i) => asked.includes(i) && !unsent.includes(i));
+      this.sync.keepLocal(unsent);
+      return;
+    }
+    // A row deleted or sent from that opened chat during the wait is not sent here.
+    const live = this.map.get(sid) ?? [];
+    const due = unsent.filter((i) => live.includes(i));
+    const kept = live.filter((i) => due.includes(i) || !asked.includes(i));
+    this.map.set(sid, kept);
+    // What the PC sent leaves first: if a Retry's turn went with it, the rest waits.
+    const gone = asked.filter((i) => !due.includes(i));
+    this.released(sid, gone);
+    const heldBack = gone.some((i) => i.goesFirst) && awaitsRetry(sid);
+    // Opened and typed in meanwhile: defer as onCompletion does. Handing the items
+    // back to the PC would change their ids and redraw the row being typed in.
+    const typing = this.attached?.sessionId === sid && (this.attached.isComposing() || this.render.isEditingRow());
+    if (typing || heldBack) {
+      this.sync.keepLocal(due);
+      if (gone.length > 0 && this.attached?.sessionId === sid && !this.render.isEditingRow()) this.attached.onChange();
+      if (typing) {
+        this.deferredSid = sid;
+        this.scheduleDeferRetry();
+      }
+      return;
+    }
+    this.map.set(sid, kept.filter((i) => !asked.includes(i)));
+    this.persist();
+    // The chat may have been opened while the PC was being asked.
+    if (this.attached?.sessionId === sid) {
+      if (attached) this.render.reset();
+      this.render.renderChip();
+      this.attached.onChange();
+    }
+    const bundle = bundleItems(due);
+    let sent = false;
+    let failed = false;
+    if (bundle.length === 0) {
+      this.released(sid, due);
+    } else {
+      try {
+        await send(bundle);
+        sent = true;
+      } catch (err) {
+        failed = true;
+        // The set was cleared before the send, so a refusal here would otherwise
+        // eat the messages outright. A mid-turn refusal is a handled outcome, not
+        // a failure: the next completion or idle sweep sends the re-staged set.
+        if (attached || isSessionBusyError(err)) this.stageFor(sid, bundle, sendIdOf(bundle));
+        if (!isSessionBusyError(err)) console.error("[held] flush send failed", err);
+      }
+      // Not `items`: a message staged while the PC was asked was pushed onto that array.
+      this.noteFlushed(sid, due, bundle);
+    }
+    // A message typed into the open chat waited behind the claim; the completion it
+    // would have flushed on already passed. In the open chat's own flush, a bundle
+    // that went out starts a turn whose end flushes it. A refused send is restaged and
+    // waits for the next completion, as the plain flush's does: flushing it again now
+    // would ask and refuse in a loop while the chat reads idle.
+    if (!failed && (!attached || !sent) && this.attached?.sessionId === sid && !this.attached.getIsBusy()) this.onCompletion(sid, false);
   }
 
   /** Busy went true->false for the active session. Auto-flush unless Claude is

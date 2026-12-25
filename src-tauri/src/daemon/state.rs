@@ -98,8 +98,8 @@ pub struct DaemonState {
     /// `repo_channel_wake::restore_at_boot` runs, so tests never write a file.
     pub repo_channel_wake_file: OnceLock<std::path::PathBuf>,
     /// Cross-surface draft sync (composer text, AUQ partial answers, held
-    /// messages) - see `draft_store.rs` module doc. In-memory only, never
-    /// persisted; `held_count` on `Instance` is the separate broadcast signal.
+    /// messages) - see `draft_store.rs` module doc. Only the held queue is
+    /// saved (from boot on); `held_count` on `Instance` is the separate broadcast signal.
     pub draft_store: DraftStore,
     /// Idempotency keys for `start_session` - see `daemon::start_tokens`. A
     /// dropped connection doesn't cancel a spawn, so a retry under the same

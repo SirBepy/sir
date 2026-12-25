@@ -18,7 +18,7 @@ import { api } from "../../shared/api";
 import { isCurrentSessionBusy, updateThinkingBar } from "./session-thinking-bar";
 import { isBlocked, formatClockLabel, capitalize, getCachedAccount } from "../../shared/chat/rate-limit-banner";
 import { isIdleFrozen } from "./chat-heads-model";
-import { loadHiddenSessions, saveHiddenSessions } from "./sessions-helpers";
+import { isSubchat, loadHiddenSessions, saveHiddenSessions } from "./sessions-helpers";
 import { inPutAwayFamily } from "./put-away";
 import { renderSidebar } from "./sidebar";
 import { sendWithFailureRecovery } from "./send-with-failure-recovery";
@@ -185,6 +185,7 @@ export function mountComposer(
       clearComposer: (refreshStrip, parked) => composer.clearComposer(refreshStrip, parked),
       focusComposer: () => composer.focus(),
       getIsBusy: () => isCurrentSessionBusy(),
+      pcSendsToo: () => state.sessions.some((s) => s.session_id === sessionId && isSubchat(s)),
       onChange: () => updateThinkingBar(),
     });
     // Switching back to a chat that already finished while it wasn't

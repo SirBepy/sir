@@ -132,3 +132,4 @@ test.describe("view-harness / AUQ review-step extra message rides in the SAME se
 
 // pc-1940: held-send guards re-checked against this spec, still holds.
 // Reviewed 2026-12-23 (an available_commands notification is no transcript row; Google slash rows in the popup): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-25 (an open sub's own held auto-flush asks the PC what it already sent before sending; held queues are saved across a daemon restart): nothing this spec asserts changed.

@@ -127,6 +127,10 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     // not survive.
     state.init_pending_questions(&app_data).await;
 
+    // Held messages queued before the restart, read back before any server can
+    // take a claim or an add (`draft_store::DraftStore::restore_from`).
+    state.draft_store.restore_from(&crate::daemon::draft_store::held_messages_path(&app_data));
+
     let mut router = Router::new();
     health::register(&mut router);
     methods::register(&mut router, state.clone());
@@ -374,6 +378,9 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     // earlier sub finished while the daemon was down. After the snapshot restore,
     // which is what brings their rows back.
     crate::daemon::subchats::held::on_boot(&state);
+    // A hidden sub's message still queued at the restart gets its sender back.
+    // After the snapshot restore, which is what says which chats are subs.
+    crate::daemon::subchats::window_held::rewatch_at_boot(&state);
     // After the resumes above are queued: a move into a main chat that waits for a
     // turn nobody will continue completes now.
     crate::daemon::subchats::adopt::sweep(&state);

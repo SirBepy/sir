@@ -601,8 +601,8 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     ("list_claude_md_scopes", P),
     // Cross-surface draft sync: composer text, AUQ answers, held messages.
     // Session-scoped, not path-scoped - same "session_id known to this
-    // daemon" boundary as send_message/respond_permission above. In-memory
-    // (draft_store.rs), capped + LRU-evicted, never touches disk.
+    // daemon" boundary as send_message/respond_permission above. Capped +
+    // LRU-evicted (draft_store.rs); only the held queue is saved to disk.
     ("get_session_drafts", PM),
     ("set_composer_draft", PM),
     ("clear_composer_draft", PM),

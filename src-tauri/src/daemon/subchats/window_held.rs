@@ -70,6 +70,22 @@ pub(crate) fn watch(state: &Arc<DaemonState>, session_id: &str, item_id: u64) {
     });
 }
 
+/// Boot step: every chat's held count is set from the queues read back from disk,
+/// and each queued message of a hidden sub is waited on again, since the watch
+/// that would have sent it died with the daemon before. Test daemons never spend
+/// a turn: their messages stay queued for a window.
+pub(crate) fn rewatch_at_boot(state: &Arc<DaemonState>) {
+    let autostart = std::env::var_os("CC_DAEMON_NO_AUTOSTART").is_none();
+    for (session_id, ids) in state.draft_store.held_ids() {
+        crate::daemon::methods::drafts::sync_held_count(state, &session_id);
+        if autostart {
+            for id in ids {
+                watch(state, &session_id, id);
+            }
+        }
+    }
+}
+
 /// Whether a queued message may be written to the sub now.
 fn free_for_it(state: &DaemonState, sub: &Instance, prose: bool) -> bool {
     let id = sub.session_id.as_str();
@@ -284,6 +300,26 @@ mod tests {
         state.draft_store.clear_held("wh-window");
         assert!(!done(task).await);
         assert!(sent.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_message_queued_at_a_restart_is_waited_on_again() {
+        let _data = TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held-messages.json");
+        let before = sub("wh-boot");
+        before.draft_store.restore_from(&path);
+        let item = queue(&before, "wh-boot", "sent after the restart");
+        queue(&before, "wh-boot-main", "a plain chat's is left to its window");
+        // The restarted daemon: same rows, the queue only on disk.
+        let state = sub("wh-boot");
+        state.registry.set_frozen("wh-boot", true);
+        state.draft_store.restore_from(&path);
+        rewatch_at_boot(&state);
+        assert!(is_watched("wh-boot", item));
+        assert_eq!(state.registry.get("wh-boot").unwrap().held_count, 1);
+        assert_eq!(state.registry.get("wh-boot-main").unwrap().held_count, 1);
+        assert!(!watched().iter().any(|(sub, _, _)| sub == "wh-boot-main"));
     }
 
     #[tokio::test]

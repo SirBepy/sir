@@ -1,7 +1,7 @@
 // asserts: src/shared/chat/held-messages.ts
 // Overlapping send runs for one chat deliver each held item at most once, and a
 // claim names only the items the page holds (pc-1939, pc-1940, pc-1949 item 3).
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { JSDOM } from "jsdom";
 
 const { addHeldMessage, updateHeldMessage, removeHeldMessage, clearHeldMessages, getSessionDrafts } = vi.hoisted(() => ({
@@ -353,5 +353,100 @@ describe("what a claim leaves behind when another run owns the chat (pc-1940)", 
 
     expect(held.map.get("sess-R") ?? []).toEqual([]);
     expect(addHeldMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("an open sub's own auto-flush asks the PC what it sent first (pc-1988)", () => {
+  async function stagedOnSub() {
+    const list = fakeDaemon();
+    const h = makeHarness();
+    h.attach.pcSendsToo = () => true;
+    h.held.stage(text("one"));
+    await vi.waitFor(() => expect(h.held.itemsForActive()[0]?.id).toBe(41));
+    return { list, ...h };
+  }
+
+  it("does not send again what the PC sent while the page slept with the sub open", async () => {
+    const { list, held, send, state } = await stagedOnSub();
+    // The PC sent it (subchats::window_held) and this page never heard the delivered event.
+    list.splice(0);
+    clearHeldMessages.mockImplementation(async () => ({ updated_at: "t", removed_ids: [], injected_ids: [41], taken_ids: [] }));
+    state.busy = false;
+    held.onCompletion("sess-A", false);
+    await vi.waitFor(() => expect(held.hasItemsForActive()).toBe(false));
+    expect(clearHeldMessages).toHaveBeenCalledWith("sess-A", [41], expect.any(String));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("sends what the PC still held, once", async () => {
+    const { list, held, send, state } = await stagedOnSub();
+    state.busy = false;
+    held.onCompletion("sess-A", false);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send).toHaveBeenCalledWith(text("one"));
+    expect(list).toEqual([]);
+    expect(held.hasItemsForActive()).toBe(false);
+  });
+
+  it("keeps the items listed while the PC is asked, so a second completion sends nothing more", async () => {
+    const { held, send, state } = await stagedOnSub();
+    let answer;
+    clearHeldMessages.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    state.busy = false;
+    held.onCompletion("sess-A", false);
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    expect(held.hasItemsForActive()).toBe(true);
+    held.onCompletion("sess-A", false);
+    answer({ updated_at: "t", removed_ids: [41], injected_ids: [], taken_ids: [] });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(clearHeldMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it("a rescue run's own flush sends what it claimed", async () => {
+    const { held, send } = await stagedOnSub();
+    // The interrupt ends the stalled turn; the run claims, then flushes itself.
+    await expect(held.sendNow({ onlyIfStalled: true })).resolves.toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(text("one"));
+    expect(held.hasItemsForActive()).toBe(false);
+  });
+
+  it("asks the PC again a little later when it did not answer", async () => {
+    vi.useFakeTimers();
+    const list = fakeDaemon();
+    const h = makeHarness();
+    h.attach.pcSendsToo = () => true;
+    h.held.stage(text("one"));
+    await vi.advanceTimersByTimeAsync(0);
+    const answered = clearHeldMessages.getMockImplementation();
+    clearHeldMessages.mockImplementationOnce(async () => { throw new Error("link down"); });
+    h.state.busy = false;
+    h.held.onCompletion("sess-A", false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.send).not.toHaveBeenCalled();
+    expect(h.held.hasItemsForActive()).toBe(true);
+    clearHeldMessages.mockImplementation(answered);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(list).toEqual([]);
+  });
+
+  it("a send that fails is restaged once, not asked and sent again at once", async () => {
+    const { held, send, state } = await stagedOnSub();
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+    // A timer before the refusal, so a loop lets the check below run instead of hanging.
+    send.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      throw new Error("pipe closed");
+    });
+    state.busy = false;
+    held.onCompletion("sess-A", false);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(held.itemsForActive().map((i) => i.blocks)).toEqual([text("one")]);
   });
 });

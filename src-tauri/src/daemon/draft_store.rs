@@ -1,18 +1,24 @@
-//! In-memory cross-surface draft store: composer text, AUQ partial answers,
-//! and the held-message queue, fetched on demand per session
+//! Cross-surface draft store: composer text, AUQ partial answers, and the
+//! held-message queue, fetched on demand per session
 //! (`daemon::methods::drafts`). `Instance.held_count` is the cheap sibling
 //! signal that DOES ride `instances_changed` - see that field's doc.
 
-//! Never persisted: every surface already keeps its own localStorage copy,
-//! which survives a daemon restart on its own - adding daemon persistence
-//! here would add risk without adding durability.
+//! Composer and AUQ drafts stay in memory: every surface keeps its own
+//! localStorage copy of those, which survives a daemon restart on its own.
+//! The held queue is also written to `held-messages.json` (see
+//! [`DraftStore::restore_from`]): the daemon sends a hidden sub's queued message
+//! itself when no page does (`subchats::window_held`), so a message only its
+//! queue held was lost at a restart, and a page reconciling against an empty
+//! list after one dropped its own copy as "sent elsewhere".
 
+use crate::daemon::subchats::jsonfile;
 use crate::types::ContentBlock;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Hard cap on tracked sessions. Bounds memory regardless of how a session
@@ -34,10 +40,12 @@ pub struct AuqDraft {
     pub updated_at: String,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct HeldDraftItem {
     pub id: u64,
+    #[serde(default)]
     pub blocks: Vec<ContentBlock>,
+    #[serde(default)]
     pub updated_at: String,
 }
 
@@ -57,7 +65,7 @@ const MAX_INJECTED_IDS: usize = 32;
 const MAX_CLAIMED_IDS: usize = 32;
 
 /// First held id a session hands out in this daemon run. Ids are only unique per
-/// session, and the list is not persisted, so counting from 1 after a restart
+/// session, and a chat with nothing saved starts its count afresh, so counting from 1 after a restart
 /// would give a page that slept through it an older item whose id now names a
 /// newer one. The boot time in milliseconds moves every run past every id of the
 /// run before (a run hands out far fewer ids than the milliseconds it takes to
@@ -88,6 +96,34 @@ pub struct DraftStore {
     /// Monotonic counter (not wall-clock) so LRU ordering is deterministic
     /// under test and immune to clock-resolution ties.
     seq: AtomicU64,
+    /// Where the held queues are written. Unset until [`Self::restore_from`]
+    /// runs at boot, so tests and the app side never write a file.
+    file: OnceLock<PathBuf>,
+    /// Snapshot-and-write runs under this, so an older snapshot never lands
+    /// after a newer one. Taken before `inner`, never while holding it.
+    write_order: Mutex<()>,
+}
+
+/// One chat's held queue as `held-messages.json` keeps it. Every field is
+/// optional, so a file from an older or newer build still reads.
+#[derive(Serialize, Deserialize, Default)]
+struct HeldRecord {
+    #[serde(default)]
+    held: Vec<HeldDraftItem>,
+    #[serde(default)]
+    held_updated_at: Option<String>,
+    #[serde(default)]
+    next_held_id: u64,
+    #[serde(default)]
+    injected: Vec<u64>,
+    #[serde(default)]
+    claimed: Vec<(u64, String)>,
+}
+
+/// `held-messages<instance>.json` under the daemon's data folder.
+pub fn held_messages_path(app_data: &Path) -> PathBuf {
+    let suffix = crate::daemon::instance::instance_suffix();
+    app_data.join(format!("held-messages{suffix}.json"))
 }
 
 fn now_iso() -> String {
@@ -96,7 +132,114 @@ fn now_iso() -> String {
 
 impl DraftStore {
     pub fn new() -> Self {
-        Self { inner: Mutex::new(HashMap::new()), seq: AtomicU64::new(0) }
+        Self { inner: Mutex::new(HashMap::new()), seq: AtomicU64::new(0), file: OnceLock::new(), write_order: Mutex::new(()) }
+    }
+
+    /// Boot step: reads back the held queues a previous daemon left in `path`,
+    /// ahead of anything queued since, and writes every held change to it from
+    /// here on. A chat entry that does not decode costs only itself, and the
+    /// whole text is kept as `<name>.bad` first. A file that exists but cannot be
+    /// read now (locked), or whose copy cannot be kept, turns saving off for
+    /// this run: writing would replace queues that were never read. True when
+    /// saving is on.
+    pub fn restore_from(&self, path: &Path) -> bool {
+        if self.file.get().is_some() {
+            return false;
+        }
+        let records = match Self::read_records(path) {
+            Ok(r) => r,
+            Err(e) => {
+                log::error!("draft_store: {} could not be read ({e}); held messages are not saved this run", path.display());
+                return false;
+            }
+        };
+        {
+            let mut map = self.inner.lock().unwrap();
+            for (sid, rec) in records {
+                if rec.held.is_empty() && rec.injected.is_empty() && rec.claimed.is_empty() {
+                    continue;
+                }
+                let e = self.touch(&mut map, &sid);
+                // The file's items are from the run before, so they go first.
+                let mut held = rec.held;
+                held.append(&mut e.drafts.held);
+                e.drafts.held = held;
+                if e.drafts.held_updated_at.is_none() {
+                    e.drafts.held_updated_at = rec.held_updated_at;
+                }
+                e.next_held_id = e.next_held_id.max(rec.next_held_id);
+                let mut injected = rec.injected;
+                injected.append(&mut e.injected);
+                e.injected = injected;
+                cap_front(&mut e.injected, MAX_INJECTED_IDS);
+                let mut claimed = rec.claimed;
+                claimed.append(&mut e.claimed);
+                e.claimed = claimed;
+                cap_front(&mut e.claimed, MAX_CLAIMED_IDS);
+            }
+        }
+        // Set only once the old queues are in: a write before this point would
+        // replace the file with only what was queued since.
+        let _ = self.file.set(path.to_path_buf());
+        self.persist();
+        true
+    }
+
+    fn read_records(path: &Path) -> std::io::Result<Vec<(String, HeldRecord)>> {
+        let Some((raw, value)) = jsonfile::read_json_guarded(path)? else { return Ok(Vec::new()) };
+        let Value::Object(entries) = value else {
+            jsonfile::keep_bad_copy(path, &raw, "it is not an object of chats")?;
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::with_capacity(entries.len());
+        let mut unreadable = 0;
+        for (sid, entry) in entries {
+            match serde_json::from_value::<HeldRecord>(entry) {
+                Ok(rec) => out.push((sid, rec)),
+                Err(_) => unreadable += 1,
+            }
+        }
+        if unreadable > 0 {
+            jsonfile::keep_bad_copy(path, &raw, &format!("{unreadable} of its chats did not decode"))?;
+        }
+        Ok(out)
+    }
+
+    /// Writes every chat's held queue to the file [`Self::restore_from`] set, one
+    /// small write per held change (an add, an edit push, a removal, a claim, an
+    /// inject). A no-op before that. Failures are logged: a held message must not
+    /// fail to queue because the data folder is read-only.
+    fn persist(&self) {
+        let Some(path) = self.file.get() else { return };
+        let _order = self.write_order.lock().unwrap_or_else(|e| e.into_inner());
+        let records: BTreeMap<String, HeldRecord> = {
+            let map = self.inner.lock().unwrap();
+            map.iter()
+                .filter(|(_, e)| !e.drafts.held.is_empty() || !e.injected.is_empty() || !e.claimed.is_empty())
+                .map(|(sid, e)| {
+                    (sid.clone(), HeldRecord {
+                        held: e.drafts.held.clone(),
+                        held_updated_at: e.drafts.held_updated_at.clone(),
+                        next_held_id: e.next_held_id,
+                        injected: e.injected.clone(),
+                        claimed: e.claimed.clone(),
+                    })
+                })
+                .collect()
+        };
+        if let Err(e) = jsonfile::write_json(path, &records) {
+            log::warn!("draft_store: could not write held messages to {}: {e}", path.display());
+        }
+    }
+
+    /// Every chat with a queued message and the ids queued, for the boot step
+    /// that gives each a sender again (`subchats::window_held::rewatch_at_boot`).
+    pub fn held_ids(&self) -> Vec<(String, Vec<u64>)> {
+        let map = self.inner.lock().unwrap();
+        map.iter()
+            .filter(|(_, e)| !e.drafts.held.is_empty())
+            .map(|(sid, e)| (sid.clone(), e.drafts.held.iter().map(|i| i.id).collect()))
+            .collect()
     }
 
     /// Get-or-create `session_id`'s entry, evicting the least-recently-
@@ -226,30 +369,38 @@ impl DraftStore {
         e.next_held_id += 1;
         e.drafts.held.push(HeldDraftItem { id, blocks, updated_at: now.clone() });
         e.drafts.held_updated_at = Some(now.clone());
+        drop(map);
+        self.persist();
         (id, now)
     }
 
     pub fn update_held(&self, session_id: &str, id: u64, blocks: Vec<ContentBlock>) -> Option<String> {
         let now = now_iso();
-        let mut map = self.inner.lock().unwrap();
-        let e = map.get_mut(session_id)?;
-        let item = e.drafts.held.iter_mut().find(|i| i.id == id)?;
-        item.blocks = blocks;
-        item.updated_at = now.clone();
-        e.drafts.held_updated_at = Some(now.clone());
+        {
+            let mut map = self.inner.lock().unwrap();
+            let e = map.get_mut(session_id)?;
+            let item = e.drafts.held.iter_mut().find(|i| i.id == id)?;
+            item.blocks = blocks;
+            item.updated_at = now.clone();
+            e.drafts.held_updated_at = Some(now.clone());
+        }
+        self.persist();
         Some(now)
     }
 
     pub fn remove_held(&self, session_id: &str, id: u64) -> Option<String> {
         let now = now_iso();
-        let mut map = self.inner.lock().unwrap();
-        let e = map.get_mut(session_id)?;
-        let before = e.drafts.held.len();
-        e.drafts.held.retain(|i| i.id != id);
-        if e.drafts.held.len() == before {
-            return None;
+        {
+            let mut map = self.inner.lock().unwrap();
+            let e = map.get_mut(session_id)?;
+            let before = e.drafts.held.len();
+            e.drafts.held.retain(|i| i.id != id);
+            if e.drafts.held.len() == before {
+                return None;
+            }
+            e.drafts.held_updated_at = Some(now.clone());
         }
-        e.drafts.held_updated_at = Some(now.clone());
+        self.persist();
         Some(now)
     }
 
@@ -257,11 +408,14 @@ impl DraftStore {
     /// under the id it had: a page still holding that id must find it here, or it
     /// reads it as sent and drops its own copy while this one waits.
     pub fn restore_held(&self, session_id: &str, item: HeldDraftItem) {
-        let mut map = self.inner.lock().unwrap();
-        let e = self.touch(&mut map, session_id);
-        let at = e.drafts.held.iter().position(|i| i.id > item.id).unwrap_or(e.drafts.held.len());
-        e.drafts.held.insert(at, item);
-        e.drafts.held_updated_at = Some(now_iso());
+        {
+            let mut map = self.inner.lock().unwrap();
+            let e = self.touch(&mut map, session_id);
+            let at = e.drafts.held.iter().position(|i| i.id > item.id).unwrap_or(e.drafts.held.len());
+            e.drafts.held.insert(at, item);
+            e.drafts.held_updated_at = Some(now_iso());
+        }
+        self.persist();
     }
 
     /// Empties the queue and returns the timestamp plus the ids it actually
@@ -307,28 +461,30 @@ impl DraftStore {
             if !removed.is_empty() {
                 if let Some(by) = claimer {
                     e.claimed.extend(removed.iter().map(|id| (*id, by.to_string())));
-                    if e.claimed.len() > MAX_CLAIMED_IDS {
-                        let excess = e.claimed.len() - MAX_CLAIMED_IDS;
-                        e.claimed.drain(..excess);
-                    }
+                    cap_front(&mut e.claimed, MAX_CLAIMED_IDS);
                 }
             }
+        }
+        drop(map);
+        if !removed.is_empty() {
+            self.persist();
         }
         (now, removed, taken)
     }
 
     /// Remembers ids the mid-turn nudge removed and served, newest last, capped
     /// at [`MAX_INJECTED_IDS`]. `clear_held`'s `removed_ids` cannot say this:
-    /// this store is never persisted, so a client that sees an id missing from
-    /// it cannot tell "already injected" from "this daemon never held it".
+    /// a client that sees an id missing from it cannot tell "already injected"
+    /// from "this daemon never held it" (one whose file was unreadable, or a
+    /// removal by another page).
     pub fn record_injected(&self, session_id: &str, ids: &[u64]) {
-        let mut map = self.inner.lock().unwrap();
-        let e = self.touch(&mut map, session_id);
-        e.injected.extend_from_slice(ids);
-        if e.injected.len() > MAX_INJECTED_IDS {
-            let excess = e.injected.len() - MAX_INJECTED_IDS;
-            e.injected.drain(..excess);
+        {
+            let mut map = self.inner.lock().unwrap();
+            let e = self.touch(&mut map, session_id);
+            e.injected.extend_from_slice(ids);
+            cap_front(&mut e.injected, MAX_INJECTED_IDS);
         }
+        self.persist();
     }
 
     pub fn injected_ids(&self, session_id: &str) -> Vec<u64> {
@@ -365,7 +521,17 @@ impl DraftStore {
             dst.drafts.held.push(HeldDraftItem { id, blocks: item.blocks, updated_at: now.clone() });
         }
         dst.drafts.held_updated_at = Some(now);
+        drop(map);
+        self.persist();
         moved
+    }
+}
+
+/// Keeps the newest `cap` entries of a newest-last list.
+fn cap_front<T>(list: &mut Vec<T>, cap: usize) {
+    if list.len() > cap {
+        let excess = list.len() - cap;
+        list.drain(..excess);
     }
 }
 
@@ -513,6 +679,71 @@ mod tests {
         // The same page asking again is not told its own send went elsewhere.
         let (_, removed, taken) = s.clear_held_ids("s", Some(&[a]), Some("page-1"));
         assert_eq!((removed, taken), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_queued_message_survives_a_daemon_restart_under_its_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held-messages.json");
+        let before = DraftStore::new();
+        assert!(before.restore_from(&path));
+        let (a, _) = before.add_held("s", text("one"));
+        let (b, _) = before.add_held("s", text("two"));
+        let (sent, _) = before.add_held("s", text("sent mid-turn"));
+        before.remove_held("s", sent);
+        before.record_injected("s", &[sent]);
+        before.clear_held_ids("s", Some(&[a]), Some("page-1"));
+        before.set_composer("s", "not saved".into());
+
+        let after = DraftStore::new();
+        assert!(after.restore_from(&path));
+        assert_eq!(held_texts(&after, "s"), ["two"]);
+        assert_eq!(after.get("s").held[0].id, b, "a page holding this id must find it");
+        assert!(after.get("s").composer.is_none(), "composer drafts stay in memory");
+        assert_eq!(after.injected_ids("s"), [sent], "a page asking after the restart hears it was sent");
+        let (_, removed, taken) = after.clear_held_ids("s", Some(&[a, b]), Some("page-2"));
+        assert_eq!((removed, taken), (vec![b], vec![a]), "the claim made before the restart still counts");
+        let (next, _) = after.add_held("s", text("three"));
+        assert!(next > sent, "ids keep counting past the run before");
+    }
+
+    #[test]
+    fn a_restored_queue_goes_ahead_of_what_was_queued_before_the_file_was_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held-messages.json");
+        let before = DraftStore::new();
+        before.restore_from(&path);
+        before.add_held("s", text("old"));
+        let after = DraftStore::new();
+        after.add_held("s", text("new"));
+        after.restore_from(&path);
+        assert_eq!(held_texts(&after, "s"), ["old", "new"]);
+        assert!(!after.restore_from(&path), "read once per run");
+    }
+
+    #[test]
+    fn a_store_never_given_a_file_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = DraftStore::new();
+        s.add_held("s", text("x"));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_unreadable_chat_entry_costs_only_itself_and_the_whole_text_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held-messages.json");
+        let damaged = r#"{"good": {"held": [{"id": 7, "blocks": [{"type": "text", "text": "kept"}]}]}, "bad": {"held": "nope"}}"#;
+        std::fs::write(&path, damaged).unwrap();
+        let s = DraftStore::new();
+        assert!(s.restore_from(&path));
+        assert_eq!(held_texts(&s, "good"), ["kept"]);
+        assert_eq!(std::fs::read_to_string(dir.path().join("held-messages.json.bad")).unwrap(), damaged);
+        std::fs::write(&path, "{ torn").unwrap();
+        let s = DraftStore::new();
+        assert!(s.restore_from(&path), "a torn file is set aside, and saving goes on");
+        assert!(s.get("good").held.is_empty());
+        assert!(std::fs::read_dir(dir.path()).unwrap().flatten().any(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| t == "{ torn")));
     }
 
     #[test]
