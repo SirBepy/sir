@@ -29,31 +29,41 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 /// when `.git` is not a directory (a worktree or submodule pointer file: the
 /// backlog lives in the main checkout). Never fails the caller.
 pub fn ensure(repo: &Path) {
+    ensure_with(repo, git_tracks_backlog);
+}
+
+/// [`ensure`] with the `git ls-files` call passed in, so a test can make it slow.
+fn ensure_with(repo: &Path, ls_files: impl FnOnce(&Path) -> bool) {
     let git = repo.join(".git");
     if !git.is_dir() {
         return;
     }
     let path = git.join("info").join("exclude");
-    if let Err(e) = ensure_lines_with(&path, || !backlog_is_tracked(repo)) {
+    if let Err(e) = ensure_lines_with(&path, || !backlog_is_tracked(repo, ls_files)) {
         log::warn!("todos: could not update {}: {e}", path.display());
     }
 }
 
-fn backlog_is_tracked(repo: &Path) -> bool {
+/// The lock covers the map only: `ls_files` runs outside it, so one slow `git` never holds up
+/// another repo's check. Two first calls for the same repo may both run it; the answers agree.
+fn backlog_is_tracked(repo: &Path, ls_files: impl FnOnce(&Path) -> bool) -> bool {
     static CACHE: Mutex<Option<HashMap<PathBuf, (Instant, bool)>>> = Mutex::new(None);
-    let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
-    let map = cache.get_or_insert_with(HashMap::new);
-    if let Some((at, tracked)) = map.get(repo) {
+    let cached = CACHE.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(repo).copied());
+    if let Some((at, tracked)) = cached {
         if at.elapsed() < TRACKED_TTL {
-            return *tracked;
+            return tracked;
         }
     }
+    let tracked = ls_files(repo);
+    CACHE.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(repo.to_path_buf(), (Instant::now(), tracked));
+    tracked
+}
+
+fn git_tracks_backlog(repo: &Path) -> bool {
     let mut cmd = std::process::Command::new("git");
     cmd.arg("-C").arg(repo).args(["ls-files", "--", BACKLOG]);
     crate::util::process::hide_console(&mut cmd);
-    let tracked = cmd.output().map(|o| o.status.success() && !o.stdout.iter().all(u8::is_ascii_whitespace)).unwrap_or(false);
-    map.insert(repo.to_path_buf(), (Instant::now(), tracked));
-    tracked
+    cmd.output().map(|o| o.status.success() && !o.stdout.iter().all(u8::is_ascii_whitespace)).unwrap_or(false)
 }
 
 /// Appends the missing lines to the exclude file at `path`; `with_backlog`
@@ -66,11 +76,16 @@ pub(crate) fn ensure_lines(path: &Path, with_backlog: bool) -> std::io::Result<(
 /// [`ensure_lines`] that asks `with_backlog` only when the answer matters: a file that
 /// already has every line (the usual case) needs no `git` call.
 fn ensure_lines_with(path: &Path, with_backlog: impl FnOnce() -> bool) -> std::io::Result<()> {
+    let has_line = |text: &str, line: &str| text.lines().any(|l| l.trim() == line);
+    // Asked before the lock, since it may run `git`: WRITE_LOCK is one lock for every repo's
+    // file, so holding it across a slow `git` would stall them all. The file is read again
+    // under the lock, so a line another writer added meanwhile is still not repeated.
+    let want_backlog = !has_line(&std::fs::read_to_string(path).unwrap_or_default(), BACKLOG) && with_backlog();
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let existing = std::fs::read_to_string(path).unwrap_or_default();
-    let has = |line: &str| existing.lines().any(|l| l.trim() == line);
+    let has = |line: &str| has_line(&existing, line);
     let mut wanted: Vec<&str> = ALWAYS.to_vec();
-    if !has(BACKLOG) && with_backlog() {
+    if want_backlog {
         wanted.insert(0, BACKLOG);
     }
     let missing: Vec<&str> = wanted.into_iter().filter(|l| !has(l)).collect();
@@ -169,6 +184,43 @@ mod tests {
         assert_eq!(read(&p), ".claude/todos/\n.claude/todos/.claims/\n.claude/todos/*-.reserved\n");
         let others = std::fs::read_dir(d.path().join("info")).unwrap().count();
         assert_eq!(others, 1, "only the exclude file is left");
+    }
+
+    /// pc-2049: repo A's first check stuck in a slow `git` does not hold up repo B's.
+    #[test]
+    fn a_slow_git_for_one_repo_does_not_block_another_repos_check() {
+        use std::sync::mpsc::channel;
+        let repo = || {
+            let d = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(d.path().join(".git")).unwrap();
+            d
+        };
+        let (a, b) = (repo(), repo());
+        let (pa, pb) = (a.path().to_path_buf(), b.path().to_path_buf());
+        let (started_tx, started_rx) = channel::<()>();
+        let (release_tx, release_rx) = channel::<()>();
+        let (b_done_tx, b_done_rx) = channel::<()>();
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                ensure_with(&pa, |_| {
+                    started_tx.send(()).unwrap();
+                    // Bounded, so a regression fails the assertion below instead of hanging the run.
+                    let _ = release_rx.recv_timeout(Duration::from_secs(20));
+                    false
+                })
+            });
+            started_rx.recv_timeout(Duration::from_secs(10)).expect("repo A's git never started");
+            s.spawn(move || {
+                ensure_with(&pb, |_| false);
+                b_done_tx.send(()).unwrap();
+            });
+            let b_finished = b_done_rx.recv_timeout(Duration::from_secs(5)).is_ok();
+            release_tx.send(()).unwrap();
+            assert!(b_finished, "repo B's check waited on repo A's git");
+        });
+        for r in [&a, &b] {
+            assert_eq!(read(&r.path().join(".git").join("info").join("exclude")), ".claude/todos/\n.claude/todos/.claims/\n.claude/todos/*-.reserved\n");
+        }
     }
 
     #[test]
