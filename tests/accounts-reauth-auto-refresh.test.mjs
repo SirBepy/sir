@@ -11,6 +11,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: (...a) => invokeMock(...a) }));
+// jsdom has no window.__TAURI__, so isRemote() would read this as the phone,
+// which skips the identity reads (its transport refuses get_account_identity)
+// and shifts the identity-call count this test's fake /login relies on.
+// Reauth's poll is a desktop path, so pin the desktop.
+vi.mock("../src/shared/transport.ts", async (importOriginal) => ({ ...(await importOriginal()), isRemote: () => false }));
 
 const { renderAccountsSettingsView } = await import(
   "../src/views/settings/subviews/accounts/accounts.ts"

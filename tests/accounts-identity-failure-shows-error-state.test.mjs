@@ -12,6 +12,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: (...a) => invokeMock(...a) }));
+// jsdom has no window.__TAURI__, so isRemote() would read this as the phone,
+// which never asks for an identity (its transport refuses get_account_identity)
+// and so can never hit the failure this file is about. Pin the desktop.
+vi.mock("../src/shared/transport.ts", async (importOriginal) => ({ ...(await importOriginal()), isRemote: () => false }));
 
 const { renderAccountsSettingsView } = await import(
   "../src/views/settings/subviews/accounts/accounts.ts"
