@@ -2758,3 +2758,81 @@ test("0.2.183 the brain digest switch in chat settings", async ({ page }) => {
   await shootUnion(page, boxes, V183, "brain-digest", 40);
 });
 // 0.2.183 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
+
+const V184 = "0.2.184";
+test("0.2.184 Settings is a full-screen page with the flat accounts list", async ({ page }) => {
+  const accounts = [
+    { ...acc("acct-personal", "Personal", "#d97757", "sparkle", "subscription"), org_uuid: "org-1" },
+    { ...acc("acct-work", "Work", "#4f8fea", "briefcase", "subscription"), org_uuid: "org-2" },
+    { ...acc("acct-credit", "API credit", "#57b894", "flask", "api_credit"), org_uuid: "org-1" },
+  ];
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mountView(page, {
+    view: "blank",
+    invoke: {
+      list_accounts: accounts,
+      get_settings: { theme: "void", default_account_id: "acct-personal" },
+      save_settings: null,
+      get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
+      get_auth_state_map: {}, get_terminal_identity: null, list_api_keys: [], get_api_credit_status: {},
+      get_usage_map: { "acct-personal": usage("acct-personal", 34, 18), "acct-work": usage("acct-work", 8, 41) },
+      get_provider_usage: { usage: {}, tokens: {} },
+      get_app_version: "0.2.184", list_characters: [], list_projects: [], list_installed_skills: [], get_settings_load_notice: null,
+      list_machines: { self: { machine_id: "m0", label: "Desktop", os: "windows" }, peers: [] },
+      list_remote_devices: [], remote_access_status: { enabled: false }, list_auto_accept: [],
+    },
+  });
+  // The Chats window the way boot builds it: a chat underneath and the standalone rail.
+  await page.evaluate(async () => {
+    document.body.classList.add("chats-window-mode");
+    const chat = document.createElement("main");
+    chat.style.cssText = "position:fixed;inset:0 44px 0 0;background:#14141c";
+    document.body.appendChild(chat);
+    (await import("/shared/navigation.ts")).setActiveView("sessions");
+    const rail = await import("/shared/app-rail.ts");
+    rail.mountAppRail();
+    rail.syncAppRail("sessions");
+  });
+  await page.locator('#app-rail [data-rail-go="settings"]').click();
+  await page.locator('.settings-page .sp-ni[data-go="settings-accounts"]').click();
+  await expect(page.locator(".settings-page #acc-list .acc-row")).toHaveCount(3);
+  await page.waitForTimeout(800);
+  // The section list scrolls its open row into view; the picture wants the search field on top.
+  await page.locator(".settings-page .sp-nav").evaluate((nav) => {
+    for (const el of [nav, ...nav.querySelectorAll<HTMLElement>("*")]) el.scrollTop = 0;
+  });
+  await page.mouse.move(1270, 790);
+  await page.waitForTimeout(200);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  await page.screenshot({ path: path.join(IMG, V184, "settings-page.png"), clip: { x: 0, y: 0, width: 1280, height: 800 } });
+});
+
+test("0.2.184 Needs you shows quiet rows while it loads", async ({ page }) => {
+  const main = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+  const at = Date.parse("2026-12-25T09:00:00Z");
+  const history = [{ type: "user_message", content: [{ type: "text", text: "run the release gate" }], timestamp: at / 1000 }];
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await mountView(page, {
+    view: "sessions", chatView: "dashboard",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], list_subchat_cards: [],
+      load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
+      load_dashboard_digest: { events: [], continues_from: null },
+      answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {} },
+    },
+  });
+  await installFeedMarks(page);
+  // What Joe cleared is slow to read, so the Feed is caught while it loads.
+  await page.evaluate(() => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (cmd: string, a?: unknown) => Promise<unknown> } } }).__TAURI__.core;
+    const orig = core.invoke;
+    core.invoke = (cmd, a) => (cmd === "answers_state" ? new Promise(() => {}) : orig(cmd, a));
+  });
+  await page.locator('#sessions-list li[data-session-id="main"]').first().click();
+  await expect(page.locator("#session-pane .cdash-feed .fd-skel .fd-skel-row").first()).toBeVisible();
+  await page.waitForTimeout(600);
+  // The chat list's column sits at the crop's left edge, so it is hidden to keep the picture on the Feed.
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; } #sessions-list { visibility: hidden !important; }" });
+  await shoot(page, page.locator("#session-pane .cdash-feed"), V184, "needs-you-loading", 24);
+});
+// 0.2.184 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).

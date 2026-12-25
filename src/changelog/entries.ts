@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import needsYouLoading from "./img/0.2.184/needs-you-loading.png";
+import settingsPage from "./img/0.2.184/settings-page.png";
 import brainDigest from "./img/0.2.183/brain-digest.png";
 import chatgptLimits from "./img/0.2.183/chatgpt-limits.png";
 import googleCoreChat from "./img/0.2.182/google-core-chat.png";
@@ -163,6 +165,45 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.184",
+    date: "2026-12-25",
+    items: [
+      {
+        icon: "ph-gear",
+        title: "Settings, full screen",
+        caption: "Settings is a full-screen page with a search field and its sections on the left, and opens on the one you used last.",
+        image: settingsPage,
+        alt: "Settings as a full-screen page: search and the section list on the left, the Accounts list on the right",
+        details: [
+          "Accounts are one flat list, and every account wears its own icon and colour, which you pick when you add it.",
+          "Models and effort is one table: a row per chat kind and job, with its account, model and effort set right in the row.",
+          "On the phone, Settings is still a list that opens each section.",
+        ],
+      },
+      {
+        icon: "ph-circle-notch",
+        title: "Never a blank screen",
+        caption: "While something loads you see quiet shimmer rows instead of an empty screen.",
+        image: needsYouLoading,
+        alt: "The Feed card of a chat with three quiet shimmer rows while it loads",
+        details: [
+          "The phone shows a quiet ring while the app comes over a slow link.",
+          "Needs you shows shimmer rows until it knows what is there, and says nothing needs you only after that.",
+          "A slow Settings section shows its title and quiet rows.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Smaller fixes",
+        caption: "Your main chat's reports reach the Feed even while it runs subs.",
+        details: [
+          "A message held for a hidden sub is delivered once, even across a restart.",
+          "Google and Codex chats follow your hook rules for every app tool they call.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.183",
     date: "2026-12-24",

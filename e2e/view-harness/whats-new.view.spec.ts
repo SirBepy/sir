@@ -401,3 +401,4 @@ test.describe("What's new on the empty session screen", () => {
 // 0.2.182 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed), passes.
 // 0.2.182 entry gained a third picture card (Google chats on the new engine): contract unchanged (reviewed), passes.
 // 0.2.183 entry added to src/changelog/entries.ts (one picture): contract unchanged (reviewed), passes.
+// 0.2.184 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed), passes.
