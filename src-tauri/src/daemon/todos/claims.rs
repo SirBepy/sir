@@ -215,12 +215,20 @@ pub fn release(store: &FileStore, ids: &[String], owner: &Owner, device: &str, e
     ids.iter()
         .map(|raw| {
             let raw = raw.trim();
-            let key = match find_todo_file(store.dir(), raw, device).ok().as_deref().and_then(key_of_file) {
+            let refused = |message: String| ReleaseResult { id: raw.to_string(), released: false, message };
+            let found = match find_todo_file(store.dir(), raw, device) {
+                Ok(p) => key_of_file(&p),
+                // Only "no such todo" can be a todo already in done/; an id that matches several
+                // todos, or a folder that cannot be read, is said as it is.
+                Err(e) if !e.starts_with("no todo") && !e.ends_with("is not a todo id") => return refused(e),
+                Err(_) => None,
+            };
+            let key = match found {
                 Some(k) => k,
                 // A todo already in done/ has no backlog file; still release by id.
                 None => match crate::project_dashboard::todo_ids::parse_wanted(raw) {
                     Some(crate::project_dashboard::todo_ids::Wanted::Key(k)) => k,
-                    _ => return ReleaseResult { id: raw.to_string(), released: false, message: format!("'{raw}' is not a todo id") },
+                    _ => return refused(format!("'{raw}' is not a todo id")),
                 },
             };
             let id = key.canonical();
@@ -248,41 +256,36 @@ pub fn release(store: &FileStore, ids: &[String], owner: &Owner, device: &str, e
         .collect()
 }
 
-/// Puts back claims [`clear_for_completion`] removed.
-pub(crate) fn restore_claims(store: &FileStore, removed: &[(String, String)]) {
-    for (name, text) in removed {
-        let _ = publish_new(&store.claims_dir(), name, text);
-    }
-}
-
-/// Deletes every claim on `key` that is `owner`'s or stale; a live peer's stays. Returns
-/// the owner's own claims it removed as `(file name, text)`, so a completion that then
-/// fails can put them back instead of leaving the todo unclaimed.
-pub(crate) fn clear_for_completion(store: &FileStore, key: &TodoKey, owner: &Owner, env: &Env) -> Result<Vec<(String, String)>, String> {
-    // A live peer's claim refuses before any of this session's own is removed, so a refusal
-    // never leaves the todo unclaimed.
-    let all: Vec<(PathBuf, Held)> = claims_of(store, key).into_iter().map(|c| (c.clone(), read_held(&c, env))).collect();
-    if let Some((_, held)) = all.iter().find(|(_, h)| !h.stale && h.session.as_deref() != Some(owner.session.as_str())) {
+/// Whether `owner` may complete `key`: it holds a claim on it and no live peer does. A
+/// completion without a claim could archive a todo a peer is about to claim, so the caller
+/// claims first (a dead session's leftover is taken over by that claim).
+pub(crate) fn check_completion(store: &FileStore, key: &TodoKey, owner: &Owner, env: &Env) -> Result<(), String> {
+    let all: Vec<Held> = claims_of(store, key).iter().map(|c| read_held(c, env)).collect();
+    let mine = |h: &Held| owner.completes_for(h.session.as_deref());
+    if let Some(held) = all.iter().find(|h| !h.stale && !mine(h)) {
         return Err(format!(
             "{} is claimed by another session ({}); only that session can complete it",
             key.canonical(),
             held.session.as_deref().unwrap_or("unknown")
         ));
     }
-    let mut removed = Vec::new();
-    for (claim, held) in all {
-        // Every claim left here is this session's own or stale: a live peer's refused above.
-        let mine = held.session.as_deref() == Some(owner.session.as_str());
-        if mine {
-            let text = std::fs::read_to_string(&claim).unwrap_or_default();
-            if std::fs::remove_file(&claim).is_ok() {
-                removed.push((file_label(&claim), text));
-            }
-        } else {
+    if !all.iter().any(mine) {
+        return Err(format!("{} is not claimed by this chat: claim it with claim_todo first, then complete it", key.canonical()));
+    }
+    Ok(())
+}
+
+/// Deletes every claim on `key` that is `owner`'s (or its main chat's) or stale, once its todo
+/// is done; a live peer's stays.
+pub(crate) fn clear_after_completion(store: &FileStore, key: &TodoKey, owner: &Owner, env: &Env) {
+    for claim in claims_of(store, key) {
+        let held = read_held(&claim, env);
+        if owner.completes_for(held.session.as_deref()) {
+            let _ = std::fs::remove_file(&claim);
+        } else if held.stale {
             // A stale peer claim goes through the same verified clear a claimer uses, so a live
             // claim published over it since the read is never deleted.
             take_stale(&claim, held.session.as_deref(), env);
         }
     }
-    Ok(removed)
 }

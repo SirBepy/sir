@@ -77,6 +77,19 @@ pub fn archive(todos_dir: &Path, id: &str, note: Option<&str>, device: &str) -> 
             key.canonical()
         ));
     }
+    move_to_done(todos_dir, path, key, note)
+}
+
+/// [`archive`] for the chat that holds the todo's claim (`daemon::todos::complete`, which
+/// checked that itself): its own live claim must not refuse the move, and it is cleared only
+/// once the move landed, so a failed move never leaves the todo free for a peer.
+pub(crate) fn archive_claimed(todos_dir: &Path, id: &str, note: Option<&str>, device: &str) -> Result<AiTodoArchived, String> {
+    let path = find_todo_file(todos_dir, id, device)?;
+    let key = key_of(&path)?;
+    move_to_done(todos_dir, path, key, note)
+}
+
+fn move_to_done(todos_dir: &Path, path: PathBuf, key: TodoKey, note: Option<&str>) -> Result<AiTodoArchived, String> {
     let raw = std::fs::read_to_string(&path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
     let original = raw.strip_prefix('\u{feff}').unwrap_or(&raw).to_string();
     let name = file_name(&path);

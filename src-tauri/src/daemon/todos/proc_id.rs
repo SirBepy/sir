@@ -19,6 +19,10 @@ pub struct Owner {
     pub pid: u32,
     /// Start time of `pid` in .NET ticks (local time), when known.
     pub start_ticks: Option<i64>,
+    /// The main chat a sub works for. A finish run's main chat claims the todos and hands
+    /// them to its subs, so its claim counts as the sub's own when the sub completes one.
+    /// Never written into a file.
+    pub on_behalf_of: Option<String>,
 }
 
 impl Owner {
@@ -26,7 +30,12 @@ impl Owner {
     /// process of its own, so it records no start time.
     pub fn of_process(session: &str, pid: u32) -> Owner {
         let start_ticks = if pid == 0 { None } else { crate::util::process::pid_start_unix_secs(pid).map(|s| ticks_of(s as i64)) };
-        Owner { session: session.to_string(), pid, start_ticks }
+        Owner { session: session.to_string(), pid, start_ticks, on_behalf_of: None }
+    }
+
+    /// Whether a claim written by `session` is this owner's to complete: its own, or its main chat's.
+    pub(crate) fn completes_for(&self, session: Option<&str>) -> bool {
+        session.is_some_and(|s| s == self.session || self.on_behalf_of.as_deref() == Some(s))
     }
 
     /// The text of a claim or marker file.
@@ -120,7 +129,7 @@ mod tests {
 
     #[test]
     fn a_written_file_reads_back_with_its_three_owner_lines() {
-        let o = Owner { session: "s-1".into(), pid: 42, start_ticks: Some(7) };
+        let o = Owner { session: "s-1".into(), pid: 42, start_ticks: Some(7), on_behalf_of: Some("main".into()) };
         let r = parse_recorded(&o.file_text("started"));
         assert_eq!(r, Recorded { session: Some("s-1".into()), pid: Some(42), start_ticks: Some(7) });
     }

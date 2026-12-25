@@ -136,11 +136,32 @@ pub fn parse_wanted(input: &str) -> Option<Wanted> {
     Some(if p.legacy { Wanted::Bare(p.key.number) } else { Wanted::Key(p.key) })
 }
 
-/// This machine's device label (`~/.claude/device-label`). The id scripts fail
-/// loudly without it; a reader falls back to the legacy label instead, since
+/// The Conductor setting that names this machine's todo label, a key in `settings.json`
+/// (`Settings::extra`). Machine-local: it is not on `settings::sync`'s whitelist, so a paired
+/// Mac never gets the PC's label. No UI yet; it wins over `~/.claude/device-label`.
+pub const DEVICE_LABEL_SETTING: &str = "todoDeviceLabel";
+
+/// This machine's device label: the Conductor setting, else `~/.claude/device-label`. The id
+/// scripts fail loudly without one; a reader falls back to the legacy label instead, since
 /// the only todos that exist without a label were made on the PC.
 pub fn device_label() -> String {
-    dirs::home_dir().and_then(|h| label_in(&h)).unwrap_or_else(|| LEGACY_LABEL.to_string())
+    configured_label(settings_text().as_deref(), dirs::home_dir().as_deref()).unwrap_or_else(|| LEGACY_LABEL.to_string())
+}
+
+/// The raw `settings.json` text. Read, never loaded: `settings::store::load` migrates and
+/// moves a corrupt file aside, which a label lookup must not do.
+fn settings_text() -> Option<String> {
+    std::fs::read_to_string(crate::settings::paths::settings_file().ok()?).ok()
+}
+
+fn label_from_settings(settings_json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(settings_json).ok()?;
+    let label = v.get(DEVICE_LABEL_SETTING)?.as_str()?.trim().to_string();
+    is_label(&label).then_some(label)
+}
+
+fn configured_label(settings_json: Option<&str>, home: Option<&Path>) -> Option<String> {
+    settings_json.and_then(label_from_settings).or_else(|| home.and_then(label_in))
 }
 
 fn label_in(home: &Path) -> Option<String> {
@@ -148,16 +169,16 @@ fn label_in(home: &Path) -> Option<String> {
 }
 
 /// The label a WRITER needs: a todo filed under a guessed `pc` on a second machine would
-/// collide with the first machine's ids, so a missing or malformed file is an error naming
-/// the one-line fix (the contract in `refs/ai-todos-format.md`), never a default.
+/// collide with the first machine's ids, so a missing or malformed label is an error naming
+/// the one-line fix, never a default.
 pub fn device_label_for_write() -> Result<String, String> {
-    label_for_write_in(dirs::home_dir().as_deref())
+    label_for_write_in(settings_text().as_deref(), dirs::home_dir().as_deref())
 }
 
-fn label_for_write_in(home: Option<&Path>) -> Result<String, String> {
-    home.and_then(label_in).ok_or_else(|| {
+fn label_for_write_in(settings_json: Option<&str>, home: Option<&Path>) -> Result<String, String> {
+    configured_label(settings_json, home).ok_or_else(|| {
         let path = home.map_or_else(|| "~/.claude/device-label".to_string(), |h| h.join(".claude").join("device-label").display().to_string());
-        format!("this machine has no device label: write one line, lowercase letters plus an optional number (pc, mac, pc2), into {path}, then retry")
+        format!("this machine has no device label: set \"{DEVICE_LABEL_SETTING}\" in Conductor's settings.json, or write one line into {path}; a label is lowercase letters plus an optional number (pc, mac, pc2). Then retry")
     })
 }
 
@@ -221,15 +242,30 @@ mod tests {
     #[test]
     fn a_writer_needs_a_device_label_file_and_a_reader_falls_back() {
         let home = tempfile::tempdir().unwrap();
-        let e = label_for_write_in(Some(home.path())).unwrap_err();
-        assert!(e.contains("device-label") && e.contains("pc2"), "{e}");
-        assert!(label_for_write_in(None).is_err());
+        let e = label_for_write_in(None, Some(home.path())).unwrap_err();
+        assert!(e.contains("device-label") && e.contains("pc2") && e.contains(DEVICE_LABEL_SETTING), "{e}");
+        assert!(label_for_write_in(None, None).is_err());
         std::fs::create_dir_all(home.path().join(".claude")).unwrap();
         std::fs::write(home.path().join(".claude").join("device-label"), "Not A Label\n").unwrap();
-        assert!(label_for_write_in(Some(home.path())).is_err(), "a malformed label is not a label");
+        assert!(label_for_write_in(None, Some(home.path())).is_err(), "a malformed label is not a label");
         std::fs::write(home.path().join(".claude").join("device-label"), "mac2\n").unwrap();
-        assert_eq!(label_for_write_in(Some(home.path())).unwrap(), "mac2");
+        assert_eq!(label_for_write_in(None, Some(home.path())).unwrap(), "mac2");
         assert_eq!(label_in(home.path()).as_deref(), Some("mac2"));
+    }
+
+    /// pc-1996: the Conductor setting names the label and wins over the `~/.claude` file; a
+    /// malformed or absent one falls back to the file.
+    #[test]
+    fn the_conductor_setting_names_the_label_before_the_global_file() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join(".claude")).unwrap();
+        std::fs::write(home.path().join(".claude").join("device-label"), "mac2\n").unwrap();
+        let set = |label: &str| format!(r#"{{"poll_interval_secs": 60, "{DEVICE_LABEL_SETTING}": "{label}"}}"#);
+        assert_eq!(label_for_write_in(Some(&set("pc3")), Some(home.path())).unwrap(), "pc3");
+        assert_eq!(label_for_write_in(Some(&set("pc3")), None).unwrap(), "pc3", "no global folder needed");
+        assert_eq!(label_for_write_in(Some(&set("Bad Label")), Some(home.path())).unwrap(), "mac2");
+        assert_eq!(label_for_write_in(Some("{}"), Some(home.path())).unwrap(), "mac2");
+        assert_eq!(label_for_write_in(Some("not json"), Some(home.path())).unwrap(), "mac2");
     }
 
     #[test]

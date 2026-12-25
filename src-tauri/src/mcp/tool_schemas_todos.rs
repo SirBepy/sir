@@ -57,7 +57,7 @@ pub fn todo_schemas() -> Vec<Value> {
         }),
         json!({
             "name": TOOL_COMPLETE_TODO,
-            "description": "Finish a todo: appends your note, moves it to done/, clears your claim and its PLAN.md line. Refused while another chat holds a live claim.",
+            "description": "Finish a todo: appends your note, moves it to done/, clears your claim and its PLAN.md line. Needs your claim (a sub: its main chat's counts); refused while another chat holds one.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"id": {"type": "string"}, "note": {"type": "string", "description": "What was done, in a line or two."}, "repo": repo_prop()},

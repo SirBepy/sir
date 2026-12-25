@@ -65,20 +65,24 @@ pub(super) async fn on_todo_tools(
         Some(p) => p,
         None => return rejected_sends::reply("/hooks/todo-tools", &body.session_id, "this chat's claude process is not known yet; retry in a moment"),
     };
-    let owner = Owner::of_process(&body.session_id, pid);
+    let mut owner = Owner::of_process(&body.session_id, pid);
+    // From the registry row, never the body: a sub completes the todos its own main chat claimed.
+    if crate::daemon::subchats::is_sub(&inst) {
+        owner.on_behalf_of = inst.subchat_of.clone();
+    }
     let (tool, args, session) = (body.tool, Value::Object(body.args), body.session_id);
     let device = match device_for(&tool, &args, crate::project_dashboard::todo_ids::device_label_for_write) {
         Ok(d) => d,
         Err(e) => return rejected_sends::reply("/hooks/todo-tools", &session, e),
     };
-    let sessions = ctx.state.sessions.clone();
+    let state = ctx.state.clone();
     let out = tokio::task::spawn_blocking(move || {
         // Writes only: a read must not touch the repo's git config.
         if tool == tools::TOOL_FILE || tool == tools::TOOL_CLAIM {
             todos::exclude::ensure(&repo);
         }
         // A chat holds its claim while its session runs, whatever claude pid wrote the file.
-        let live = |s: &str| sessions.contains_key(s);
+        let live = |s: &str| holds_claims(state.sessions.contains_key(s), state.registry.get(s).as_ref());
         tools::run(&tool, &args, &FileStore::for_repo(&repo), &owner, &device, &Env::real_with_sessions(&live))
     })
     .await;
@@ -86,6 +90,16 @@ pub(super) async fn on_todo_tools(
         Ok(v) => (StatusCode::OK, Json(v)),
         Err(e) => rejected_sends::reply("/hooks/todo-tools", &session, format!("todo tool failed: {e}")),
     }
+}
+
+/// Whether a chat still holds the claims it wrote. A running session does; so does a frozen
+/// chat that was not ended or finished: an idle freeze kills its child and drops it from the
+/// session map, but the chat wakes on the next send and has not let go of its work, so a
+/// peer must not take its todo after 4 hours. Like a running chat's, that hold has no time
+/// limit: it lasts until the chat is ended or finishes, and only then does the 4-hour stale
+/// rule let a peer take the todo.
+fn holds_claims(in_session_map: bool, row: Option<&crate::types::Instance>) -> bool {
+    in_session_map || row.is_some_and(|i| i.frozen && i.ended_at.is_none() && i.end_reason.is_none() && !i.subchat_finished)
 }
 
 /// The device label a call runs under. `file_todo` mints an id from it and a bare-number
@@ -143,7 +157,7 @@ pub(super) fn resolve_repo(projects: &[ProjectConfig], cwd: &Path, repo: Option<
         return projects
             .iter()
             .find(|p| p.id == named || p.name.eq_ignore_ascii_case(named) || normalize_path(&p.path) == key)
-            .map(|p| p.path.clone())
+            .map(|p| main_checkout(&p.path))
             .ok_or_else(|| {
                 let known: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
                 format!("repo {named:?} is not a project the app knows. Known: {}", known.join(", "))
@@ -151,11 +165,17 @@ pub(super) fn resolve_repo(projects: &[ProjectConfig], cwd: &Path, repo: Option<
     }
     if let Some(id) = resolve_project_id(projects, cwd) {
         if let Some(p) = projects.iter().find(|p| p.id == id) {
-            return Ok(p.path.clone());
+            return Ok(main_checkout(&p.path));
         }
     }
     let root = find_repo_root(cwd).ok_or_else(|| "this chat is not in a git repo and no `repo` was given".to_string())?;
-    Ok(worktree_main_repo(&root).unwrap_or(root))
+    Ok(main_checkout(&root))
+}
+
+/// The main checkout of `path` when it is a git worktree (a project can be registered at
+/// one), else `path` itself: the backlog is gitignored, so a worktree never has one.
+fn main_checkout(path: &Path) -> PathBuf {
+    worktree_main_repo(path).unwrap_or_else(|| path.to_path_buf())
 }
 
 #[cfg(test)]
@@ -195,6 +215,10 @@ mod tests {
         assert_eq!(resolve_repo(&ps, &wt, None).unwrap(), main);
         // And with no registered project the main checkout is still found from the tree.
         assert_eq!(normalize_path(&resolve_repo(&[], &wt, None).unwrap()), normalize_path(&main));
+        // pc-1996 (d): a project registered at the worktree itself still acts on the main checkout.
+        let at_tree = [project("p-w", "Tree", &wt)];
+        assert_eq!(normalize_path(&resolve_repo(&at_tree, &wt, None).unwrap()), normalize_path(&main));
+        assert_eq!(normalize_path(&resolve_repo(&at_tree, dir.path(), Some("Tree")).unwrap()), normalize_path(&main));
     }
 
     #[test]
@@ -212,6 +236,22 @@ mod tests {
         assert_eq!(stamp_pid(Some(Some(0)), 0, true), None);
         assert_eq!(stamp_pid(None, 0, false), Some(0), "a call that writes no claim needs no pid");
         assert_eq!(stamp_pid(Some(Some(41)), 7, true), Some(41));
+    }
+
+    /// pc-2043: an idle-frozen chat is out of the session map but keeps its claims; an ended
+    /// or finished one does not.
+    #[test]
+    fn a_frozen_chat_keeps_its_claims_and_an_ended_one_lets_go() {
+        let st = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        st.registry.upsert_interactive("tt-frozen", Path::new("."), "proj", "2026-12-25T00:00:00Z");
+        let row = || st.registry.get("tt-frozen");
+        assert!(holds_claims(true, None), "a running session holds");
+        assert!(!holds_claims(false, row().as_ref()), "a row that is neither running nor frozen does not");
+        st.registry.set_frozen("tt-frozen", true);
+        assert!(holds_claims(false, row().as_ref()), "frozen, not ended: it wakes on the next send");
+        st.registry.set_subchat_finished("tt-frozen", true);
+        assert!(!holds_claims(false, row().as_ref()), "a finished sub holds nothing");
+        assert!(!holds_claims(false, None));
     }
 
     #[test]

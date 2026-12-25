@@ -16,7 +16,7 @@ fn store() -> (tempfile::TempDir, FileStore) {
 }
 
 fn owner(session: &str) -> Owner {
-    Owner { session: session.into(), pid: 4_000_000, start_ticks: Some(1) }
+    Owner { session: session.into(), pid: 4_000_000, start_ticks: Some(1), on_behalf_of: None }
 }
 
 fn dead(_pid: u32, _ticks: Option<i64>) -> bool {
@@ -350,13 +350,47 @@ fn a_live_claim_of_another_session_refuses_completion_and_changes_nothing() {
     assert!(s.claims_dir().join("pc-0007.claim").exists());
 }
 
+/// pc-1996 (b): a dead session's old claim does not block completion, but the caller takes it
+/// over with a claim first: completing a todo this chat does not hold is refused.
 #[test]
-fn a_dead_sessions_old_claim_does_not_block_completion() {
+fn a_dead_sessions_old_claim_is_taken_over_by_a_claim_then_completed() {
     let (_d, s) = store();
     todo_with_plan(&s);
     claim(&s, &["pc-0007".into()], &owner("gone"), "pc", &env_with(&dead));
     backdate(&s.claims_dir().join("pc-0007.claim"), 6);
+    let err = complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap_err();
+    assert!(err.contains("not claimed by this chat") && err.contains("claim_todo"), "{err}");
+    assert!(s.dir().join("pc-0007-thing.md").exists(), "a refused completion moves nothing");
+    assert_eq!(ids_of(&claim(&s, &["pc-0007".into()], &owner("me"), "pc", &env_with(&dead))), vec![ClaimKind::Reclaimed]);
     complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap();
+    assert!(s.done_dir().join("pc-0007-thing.md").exists());
+    assert!(!s.claims_dir().join("pc-0007.claim").exists());
+}
+
+/// pc-1996 (b): with no claim at all, completion is refused and nothing moves.
+#[test]
+fn completing_an_unclaimed_todo_is_refused() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    let err = complete(&s, "pc-0007", Some("done"), &owner("me"), "pc", &env_with(&alive)).unwrap_err();
+    assert!(err.contains("not claimed by this chat"), "{err}");
+    assert!(s.dir().join("pc-0007-thing.md").exists());
+    assert!(std::fs::read_to_string(s.dir().join("PLAN.md")).unwrap().contains("pc-0007"));
+}
+
+/// A finish run's main chat claims the todo and its sub completes it: the main chat's claim
+/// counts as the sub's own, and it is cleared with the move. Another chat's sub gets no such pass.
+#[test]
+fn a_sub_completes_the_todo_its_main_chat_claimed() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    claim(&s, &["pc-0007".into()], &owner("main"), "pc", &env_with(&alive));
+    let mut stranger = owner("sub-x");
+    stranger.on_behalf_of = Some("other-main".into());
+    assert!(complete(&s, "pc-0007", None, &stranger, "pc", &env_with(&alive)).unwrap_err().contains("another session"));
+    let mut sub = owner("sub-1");
+    sub.on_behalf_of = Some("main".into());
+    complete(&s, "pc-0007", Some("built"), &sub, "pc", &env_with(&alive)).unwrap();
     assert!(s.done_dir().join("pc-0007-thing.md").exists());
     assert!(!s.claims_dir().join("pc-0007.claim").exists());
 }
@@ -365,6 +399,7 @@ fn a_dead_sessions_old_claim_does_not_block_completion() {
 fn completing_a_todo_that_is_already_done_is_a_no_op_not_a_second_move() {
     let (_d, s) = store();
     todo_with_plan(&s);
+    claim(&s, &["pc-0007".into()], &owner("me"), "pc", &env_with(&dead));
     let first = complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap();
     assert!(!first.already_done);
     let again = complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&dead)).unwrap();
@@ -427,12 +462,26 @@ fn an_ambiguous_id_is_an_error_even_when_a_done_file_matches() {
     assert!(err.contains("several"), "{err}");
 }
 
+/// pc-2043: a release of an id that matches several todos says so, never "no claim" or "not a todo id".
+#[test]
+fn releasing_an_ambiguous_id_says_several_todos_match() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-a.md", "# A\n");
+    write_todo(&s, "pc-0007-b.md", "# B\n");
+    write_todo(&s, "mac-0009-c.md", "# C\n");
+    write_todo(&s, "pc2-0009-d.md", "# D\n");
+    for id in ["pc-0007", "9"] {
+        let r = release(&s, &[id.into()], &owner("me"), "pc", &env_with(&alive));
+        assert!(!r[0].released && r[0].message.contains("several todos match"), "{id}: {r:?}");
+    }
+}
+
 #[test]
 fn a_failed_move_leaves_the_callers_claim_in_place() {
     let (_d, s) = store();
     todo_with_plan(&s);
     claim(&s, &["pc-0007".into()], &owner("me"), "pc", &env_with(&alive));
-    // archive refuses to overwrite an existing done/ file, so the move fails after the claim was cleared.
+    // archive refuses to overwrite an existing done/ file, so the move fails; the claim was never cleared.
     std::fs::create_dir_all(s.done_dir()).unwrap();
     write_todo(&s, "done/pc-0007-thing.md", "old");
     assert!(complete(&s, "pc-0007", None, &owner("me"), "pc", &env_with(&alive)).is_err());

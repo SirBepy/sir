@@ -1,9 +1,9 @@
-//! `complete_todo`: the owner's claim goes, the note is appended, the file moves
-//! to `done/` and its PLAN.md line is pruned. The move itself is
-//! `todo_actions::archive`, the same code the Backlog panel's Archive uses, so a
-//! todo completed by a chat and one archived by hand end in the same state.
+//! `complete_todo`: the note is appended, the file moves to `done/`, its PLAN.md
+//! line is pruned, and only then the owner's claim goes. The move itself is
+//! `todo_actions::archive_claimed`, the Backlog panel's Archive without its claim
+//! check, so a todo completed by a chat and one archived by hand end in the same state.
 
-use super::claims::{clear_for_completion, restore_claims};
+use super::claims::{check_completion, clear_after_completion};
 use super::proc_id::{Env, Owner};
 use super::FileStore;
 use crate::project_dashboard::{todo_actions, todo_ids};
@@ -31,7 +31,7 @@ pub fn complete(store: &FileStore, id: &str, note: Option<&str>, owner: &Owner, 
                 todo_ids::Wanted::Key(k) => Some(k),
                 _ => None,
             }) {
-                let _ = clear_for_completion(store, &key, owner, env);
+                clear_after_completion(store, &key, owner, env);
             }
             return Ok(done);
         }
@@ -41,18 +41,13 @@ pub fn complete(store: &FileStore, id: &str, note: Option<&str>, owner: &Owner, 
         .and_then(|n| todo_ids::parse_file_name(&n.to_string_lossy()))
         .map(|p| p.key)
         .ok_or_else(|| format!("{} is not a todo file", path.display()))?;
-    // A live peer's claim refuses before anything is touched; this session's own
-    // and a dead session's are cleared so `archive` (which refuses a live claim)
-    // can run. If the move then fails, this session's own claim is put back so the
-    // todo is not left free for a peer while the chat still holds it.
-    let removed = clear_for_completion(store, &key, owner, env)?;
-    match todo_actions::archive(store.dir(), id, note, device) {
-        Ok(a) => Ok(Completed { id: a.id, done_path: a.done_path, already_done: false }),
-        Err(e) => {
-            restore_claims(store, &removed);
-            Err(e)
-        }
-    }
+    // The caller must hold the claim and no live peer may: checked before anything is
+    // touched. The claim stays through the move, so a move that fails leaves the todo
+    // still held by this chat instead of free for a peer.
+    check_completion(store, &key, owner, env)?;
+    let a = todo_actions::archive_claimed(store.dir(), id, note, device)?;
+    clear_after_completion(store, &key, owner, env);
+    Ok(Completed { id: a.id, done_path: a.done_path, already_done: false })
 }
 
 fn already_done(store: &FileStore, id: &str, device: &str) -> Option<Completed> {
