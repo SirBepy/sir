@@ -42,7 +42,7 @@ const OWNS_SIDEWAYS = [
 ].join(",");
 
 /** Anything drawn over the page that has its own gestures. */
-const OVERLAYS = "[role='dialog'][aria-modal='true'], dialog[open], .msheet, .settings-popup-backdrop, .app-confirm-overlay";
+const OVERLAYS = "[role='dialog'][aria-modal='true'], dialog[open], .msheet, .settings-page-host, .app-confirm-overlay";
 
 /** A drag in progress that another handler owns (a Feed card, a picture track, a lifted chat head). */
 const OTHERS_DRAGGING = ".fd-item.is-swiping, .pf-track.is-drag, .chat-head.is-dragging";

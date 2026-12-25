@@ -34,14 +34,16 @@ export interface SettingsHeaderOpts {
  * The standard `.view-header`: title plus either a burger icon-btn (root pages, see menuLead)
  * or a back icon-btn (subviews) that navigates to `opts.backTo ?? "settings"`
  * itself via the global `navigateTo`. Keeps the `icon-btn` / `back-to-settings`
- * class names so the existing CSS applies unchanged.
+ * class names so the existing CSS applies unchanged. `data-back-to` names the
+ * target, so the desktop Settings page can drop an arrow that only leads to the
+ * Settings root its sidebar already is (settings-popup.css).
  */
 export function settingsHeader(title: string, opts?: SettingsHeaderOpts): TemplateResult {
   const backTo = opts?.backTo ?? "settings";
   const button = opts?.burger
     ? menuLead()
     : html`
-      <button class="icon-btn back-to-settings" title="Back" @click=${() => (opts?.onBack ? opts.onBack() : void globalNav().navigateTo(backTo))}>
+      <button class="icon-btn back-to-settings" title="Back" data-back-to=${opts?.onBack ? "" : backTo} @click=${() => (opts?.onBack ? opts.onBack() : void globalNav().navigateTo(backTo))}>
         <i class="ph ph-arrow-left"></i>
       </button>
     `;

@@ -401,11 +401,11 @@ async function navigateNow(name: string): Promise<void> {
     showView(name);
     return;
   }
-  // Settings and its subpages render into a popup over whatever view is active,
-  // which stays mounted: no active-view, hash or history change.
+  // Settings and its subpages render into the Settings page over whatever view is
+  // active, which stays mounted: no active-view, hash or history change.
   const popupView = opensInSettingsPopup(name) ? views.get(name) : undefined;
   if (popupView) {
-    await showInSettingsPopup(name, popupView, (v) => void navigateTo(v));
+    await showInSettingsPopup(name, popupView, (v) => void navigateTo(v), (v) => views.get(v));
     return;
   }
   // Any other screen takes over from the popup.

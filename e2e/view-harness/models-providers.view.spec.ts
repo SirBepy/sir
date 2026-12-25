@@ -574,3 +574,4 @@ test.describe("view-harness / Accounts & models clip", () => {
 
 // CU1: accounts.ts no longer renders the cookie recapture row; contract rechecked and passing (2026-12-21).
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
+// Reviewed 2026-12-25 (Settings S1: the Chats window's Settings is a full-screen page with a sidebar and search, the router hands it a view lookup so "settings" opens a section, settingsHeader marks its back target, the role sheet is a side panel there): what this spec asserts is unchanged, run after it and passing.

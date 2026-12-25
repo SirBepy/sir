@@ -91,6 +91,10 @@ const EXEMPT = [
   ".view-settings-models-providers button.mp-tab",
   // The character picker's tile: a 52px portrait over a name in a grid of cards, an avatar tile and not a control in a row.
   "button.cc-char-card",
+  // The Settings page's section list: nav rows in a sidebar (the agreed picture's 32px pitch,
+  // docs/design/settings-redesign/desktop-accounts.png), two lines when a search names a row inside the
+  // section. The Settings root draws the same rows as .kit-nav-row divs, which are not measured either.
+  "button.sp-ni",
   // The review step's answer rows: the question over its chosen answer, a two-line row that happens to be a <button>.
   // A 2px progress line with a 12px hit area, not a control.
   "button.prompt-seg",
@@ -402,9 +406,9 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
       expect(summarise(bad)).toEqual([]);
     });
 
-    // Settings in the Chats window is a popup over the chat; its pages are measured above as full screens, so
-    // this measures the same pages inside the popup frame (its own header and close button).
-    test("settings popup: the frame, its close button and the index inside it", async ({ page }) => {
+    // Settings in the Chats window is a full-screen page with a sidebar; its sections are measured above as full
+    // screens, so this measures the page frame (search field, section list, close button) and its first section.
+    test("settings page: the frame, its search, section list and close button, and the first section", async ({ page }) => {
       page.setDefaultTimeout(30_000);
       await mountView(page, { view: "blank", invoke: { ...INVOKE, list_installed_skills: [], list_projects: [] } });
       await page.evaluate(async () => {
@@ -419,7 +423,7 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
         rail.syncAppRail("sessions");
       });
       await page.locator("#app-rail [data-rail-go=\"settings\"]").click();
-      await page.locator(".settings-popup .view-settings").waitFor();
+      await page.locator(".settings-page .settings-popup-view .view").waitFor();
       await page.waitForTimeout(800);
       await shoot(page, "settings-popup");
       const { bad } = await offenders(page);

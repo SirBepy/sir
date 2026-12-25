@@ -233,7 +233,13 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
   }
 
   root.addEventListener("click", (e) => {
-    const card = (e.target as HTMLElement).closest<HTMLElement>(".mp-card");
+    const target = e.target as HTMLElement;
+    // Beside a side panel (the desktop Settings page) the inert page shows through; a click on it closes the panel.
+    if (sheet) {
+      if (!sheetEl.contains(target)) closeSheet();
+      return;
+    }
+    const card = target.closest<HTMLElement>(".mp-card");
     if (card) openSheet(card.dataset["group"]!, card.dataset["kind"]!);
   });
   q("#mp-sh-back").onclick = closeSheet;
@@ -249,6 +255,8 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
     if (e.key !== "Escape" || !sheet) return;
     // A modal on the shared host owns Escape while it is open.
     if (document.getElementById("modal-host")?.classList.contains("open")) return;
+    // Claimed, so the Settings page under the panel does not also close on it.
+    e.preventDefault();
     closeSheet();
   };
   document.addEventListener("keydown", onKey);

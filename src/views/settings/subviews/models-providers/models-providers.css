@@ -9,7 +9,8 @@
   flex: 1; min-height: 0; display: flex; flex-direction: column;
   transition: opacity var(--motion-slow) ease, transform var(--motion-slow) var(--motion-ease);
 }
-.view-settings-models-providers.sheet-open .mp-page { opacity: .35; transform: translateX(-18px); }
+/* `sheet-open` lands on the element the page was rendered into, the view's parent on the Accounts page. */
+:is(.view-settings-models-providers.sheet-open, .sheet-open > .view-settings-models-providers) .mp-page { opacity: .35; transform: translateX(-18px); }
 
 .view-settings-models-providers .mp-inner { max-width: 940px; }
 .view-settings-models-providers .mp-inner-narrow { max-width: 640px; }
@@ -213,7 +214,7 @@
   .view-settings-models-providers .mp-page,
   .view-settings-models-providers .mp-panel,
   .view-settings-models-providers .mp-sheet { transform: none !important; }
-  .view-settings-models-providers.sheet-open .mp-page { transform: none; }
+  :is(.view-settings-models-providers.sheet-open, .sheet-open > .view-settings-models-providers) .mp-page { transform: none; }
   :is(.view-settings-models-providers, .view-project-settings) .mp-go { transform: none !important; }
 }
 

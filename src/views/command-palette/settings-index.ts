@@ -4,8 +4,13 @@
 // fails when a `label` no longer appears in its page's source, which is how a
 // renamed row gets caught instead of silently opening the page and flashing nothing.
 
+/** The Settings root's section headings, in the order it shows them. */
+export type SettingsGroup = "Look & sound" | "Chats" | "Accounts" | "System";
+
 export interface SettingsPage {
   route: string;
+  /** Heading the page sits under, on the Settings root and in the desktop page's sidebar. */
+  group: SettingsGroup;
   title: string;
   icon: string;
   /** Folder under src/views/settings/subviews/ the drift test reads. */
@@ -23,26 +28,26 @@ export interface SettingEntry {
 }
 
 export const SETTINGS_PAGES: readonly SettingsPage[] = [
-  { route: "settings-appearance", title: "Appearance", icon: "paint-brush", dir: "appearance", keywords: ["theme", "colors", "look"] },
-  { route: "settings-usage-meter", title: "Usage meter", icon: "gauge", dir: "usage-meter", desktopOnly: true, keywords: ["overlay", "taskbar", "limits"] },
-  { route: "settings-notifications", title: "Notifications", icon: "bell", dir: "notifications", keywords: ["sounds", "alerts"] },
-  { route: "settings-voice", title: "Voice & dictation", icon: "microphone", dir: "voice", keywords: ["mic", "speech"] },
-  { route: "settings-speech", title: "Spoken asks", icon: "speaker-high", dir: "speech", desktopOnly: true, keywords: ["voice", "read aloud", "tts", "speak", "reads my questions"] },
-  { route: "settings-characters", title: "Characters", icon: "smiley", dir: "characters", keywords: ["avatars"] },
-  { route: "settings-chat-defaults", title: "Chat defaults", icon: "chats-circle", dir: "chat-defaults", keywords: ["model", "effort"] },
-  { route: "settings-feed", title: "Feed", icon: "stack", dir: "feed", keywords: ["cards", "history", "hide", "release", "pages"] },
-  { route: "settings-modes", title: "Modes", icon: "moon", dir: "modes", desktopOnly: true, keywords: ["sleep", "gaming", "away", "focus", "stamps", "schedule"] },
-  { route: "settings-permissions", title: "Permissions", icon: "shield-check", dir: "permissions", keywords: ["allow", "auto-accept"] },
-  { route: "settings-browser", title: "Claude's browser", icon: "browser", dir: "browser", desktopOnly: true },
-  { route: "settings-accounts", title: "Accounts & models", icon: "user-circle", dir: "accounts", keywords: ["claude", "login", "payment", "billing", "subscription", "api credit", "routing", "kimi", "deepseek", "openrouter", "endpoint", "provider", "who does what", "payment group"] },
-  { route: "settings-api-keys", title: "API keys", icon: "key", dir: "api-keys", desktopOnly: true, keywords: ["token", "shortcut", "linear", "figma", "trackers"] },
-  { route: "settings-project-groups", title: "Project groups", icon: "stack-simple", dir: "project-groups", desktopOnly: true, keywords: ["repos", "multi-repo", "defaults", "inherit", "home repo", "zirtue"] },
-  { route: "settings-remote-access", title: "Remote access", icon: "device-mobile", dir: "remote-access", keywords: ["phone", "pairing", "machines"] },
-  { route: "settings-power", title: "Power & startup", icon: "power", dir: "power", keywords: ["sleep", "shutdown", "login"] },
-  { route: "settings-triage", title: "Mail deep dives", icon: "envelope-open", dir: "triage", keywords: ["rodge", "urgent", "mail", "draft"] },
-  { route: "settings-shortcuts", title: "Shortcuts", icon: "keyboard", dir: "shortcuts", desktopOnly: true, keywords: ["keybindings", "hotkeys"] },
-  { route: "settings-data", title: "Data & storage", icon: "database", dir: "data", desktopOnly: true, keywords: ["retention", "history"] },
-  { route: "settings-about", title: "About & updates", icon: "info", dir: "about", keywords: ["version", "update"] },
+  { route: "settings-appearance", group: "Look & sound", title: "Appearance", icon: "paint-brush", dir: "appearance", keywords: ["theme", "colors", "look"] },
+  { route: "settings-usage-meter", group: "Look & sound", title: "Usage meter", icon: "gauge", dir: "usage-meter", desktopOnly: true, keywords: ["overlay", "taskbar", "limits"] },
+  { route: "settings-notifications", group: "Look & sound", title: "Notifications", icon: "bell", dir: "notifications", keywords: ["sounds", "alerts"] },
+  { route: "settings-voice", group: "Look & sound", title: "Voice & dictation", icon: "microphone", dir: "voice", keywords: ["mic", "speech"] },
+  { route: "settings-speech", group: "Look & sound", title: "Spoken asks", icon: "speaker-high", dir: "speech", desktopOnly: true, keywords: ["voice", "read aloud", "tts", "speak", "reads my questions"] },
+  { route: "settings-characters", group: "Look & sound", title: "Characters", icon: "smiley", dir: "characters", keywords: ["avatars"] },
+  { route: "settings-chat-defaults", group: "Chats", title: "Chat defaults", icon: "chats-circle", dir: "chat-defaults", keywords: ["model", "effort"] },
+  { route: "settings-feed", group: "Chats", title: "Feed", icon: "stack", dir: "feed", keywords: ["cards", "history", "hide", "release", "pages"] },
+  { route: "settings-modes", group: "Chats", title: "Modes", icon: "moon", dir: "modes", desktopOnly: true, keywords: ["sleep", "gaming", "away", "focus", "stamps", "schedule"] },
+  { route: "settings-permissions", group: "Chats", title: "Permissions", icon: "shield-check", dir: "permissions", keywords: ["allow", "auto-accept"] },
+  { route: "settings-browser", group: "Chats", title: "Claude's browser", icon: "browser", dir: "browser", desktopOnly: true },
+  { route: "settings-accounts", group: "Accounts", title: "Accounts & models", icon: "user-circle", dir: "accounts", keywords: ["claude", "login", "payment", "billing", "subscription", "api credit", "routing", "kimi", "deepseek", "openrouter", "endpoint", "provider", "who does what", "payment group"] },
+  { route: "settings-api-keys", group: "Accounts", title: "API keys", icon: "key", dir: "api-keys", desktopOnly: true, keywords: ["token", "shortcut", "linear", "figma", "trackers"] },
+  { route: "settings-project-groups", group: "Accounts", title: "Project groups", icon: "stack-simple", dir: "project-groups", desktopOnly: true, keywords: ["repos", "multi-repo", "defaults", "inherit", "home repo", "zirtue"] },
+  { route: "settings-remote-access", group: "Accounts", title: "Remote access", icon: "device-mobile", dir: "remote-access", keywords: ["phone", "pairing", "machines"] },
+  { route: "settings-power", group: "System", title: "Power & startup", icon: "power", dir: "power", keywords: ["sleep", "shutdown", "login"] },
+  { route: "settings-triage", group: "System", title: "Mail deep dives", icon: "envelope-open", dir: "triage", keywords: ["rodge", "urgent", "mail", "draft"] },
+  { route: "settings-shortcuts", group: "System", title: "Shortcuts", icon: "keyboard", dir: "shortcuts", desktopOnly: true, keywords: ["keybindings", "hotkeys"] },
+  { route: "settings-data", group: "System", title: "Data & storage", icon: "database", dir: "data", desktopOnly: true, keywords: ["retention", "history"] },
+  { route: "settings-about", group: "System", title: "About & updates", icon: "info", dir: "about", keywords: ["version", "update"] },
 ];
 
 export const SETTING_ENTRIES: readonly SettingEntry[] = [

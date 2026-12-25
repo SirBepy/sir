@@ -367,10 +367,10 @@ test("Escape on the Settings popup leaves an open chat panel as it is", async ({
   await tab(page, "backlog").click();
   await expect(panel(page)).toHaveAttribute("data-active", "backlog");
   await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("settings"));
-  await expect(page.locator(".settings-popup")).toBeVisible();
+  await expect(page.locator(".settings-page")).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await expect(page.locator(".settings-popup")).toHaveCount(0);
+  await expect(page.locator(".settings-page")).toHaveCount(0);
   await expect(panel(page)).toBeVisible();
   await expect(panel(page)).toHaveAttribute("data-active", "backlog");
 });

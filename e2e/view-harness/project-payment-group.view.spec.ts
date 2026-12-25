@@ -192,3 +192,4 @@ test.describe("view-harness / project payment group", () => {
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 // Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.
 // Reviewed for the Every job strip (R2: applyToKinds in routing-rules.ts, strip rules in models-providers.css): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-25 (Settings S1: the Chats window's Settings is a full-screen page with a sidebar and search, the router hands it a view lookup so "settings" opens a section, settingsHeader marks its back target, the role sheet is a side panel there): what this spec asserts is unchanged, run after it and passing.

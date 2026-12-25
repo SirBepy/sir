@@ -68,3 +68,4 @@ test.describe("view-harness / Settings > Modes", () => {
     await expect(page.locator("#sleepSchedule")).toBeEnabled();
   });
 });
+// Reviewed 2026-12-25 (Settings S1: the Chats window's Settings is a full-screen page with a sidebar and search, the router hands it a view lookup so "settings" opens a section, settingsHeader marks its back target, the role sheet is a side panel there): what this spec asserts is unchanged, run after it and passing.

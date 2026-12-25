@@ -1,35 +1,139 @@
-/* Settings popup (settings-popup.ts): a 560px card centred over the Chats view.
- * Backdrop and card look are modal.css's loading card (#modal-host), so the two
- * read as the same family; the z-index sits under confirm.css's 2700 and the
- * 2600 modals so a dialog opened from a settings page lands on top of it. */
-.settings-popup-backdrop {
+/* Settings page (settings-popup.ts): full screen in the Chats window, the search
+ * and section list on the left, the open section on the right. Agreed picture:
+ * docs/design/settings-redesign/desktop-accounts.png. It starts under the Windows
+ * title bar so the window can still be moved and closed while it is open. The
+ * z-index sits under confirm.css's 2700 and the 2600 modals, so a dialog opened
+ * from a section lands on top of it. */
+.settings-page-host {
   position: fixed;
-  inset: 0;
+  inset: var(--win-titlebar-h, 0px) 0 0 0;
   z-index: 2500;
-  background: rgba(0, 0, 0, 0.55);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  background: var(--color-background);
+  color: var(--color-text);
+  transition: opacity var(--motion-base) ease;
+}
+.settings-page-host.closing {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--motion-fast);
+}
+@starting-style {
+  .settings-page-host { opacity: 0; }
 }
 
-.settings-popup {
+.sp-card {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  outline: none;
+  transition: transform var(--motion-base) var(--motion-ease);
+}
+.settings-page-host.closing .sp-card {
+  transform: scale(0.99);
+  transition-duration: var(--motion-fast);
+}
+@starting-style {
+  .sp-card { transform: scale(0.985); }
+}
+
+/* ── Left column: search and sections ── */
+.sp-nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 10px 16px;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  overflow-y: auto;
+}
+/* The app's own field (inputs.css) with the magnifier set inside its left edge. */
+.sp-search {
+  position: relative;
+  flex: none;
+  display: block;
+  margin-bottom: 8px;
+}
+.sp-search > i {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--sb-muted);
+  font-size: 14px;
+  pointer-events: none;
+}
+.sp-search .sp-search-input {
+  width: 100%;
+  padding: 0 10px 0 34px;
+  border-radius: 8px;
+  background: var(--color-background);
+}
+.sp-search-input::placeholder { color: var(--sb-muted); }
+
+.sp-list { display: flex; flex-direction: column; gap: 1px; }
+.sp-group { display: flex; flex-direction: column; gap: 1px; }
+.sp-ng {
+  margin: 14px 10px 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sb-muted);
+}
+.sp-ni {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-body);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease, opacity var(--motion-fast) ease;
+}
+.sp-ni > i { font-size: 16px; flex: none; transition: color var(--motion-fast) ease; }
+.sp-ni-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sp-ni-t small {
+  font-size: var(--fs-micro);
+  color: var(--sb-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-ni.on {
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  color: var(--color-text);
+}
+.sp-ni.on > i { color: var(--color-primary); }
+@media (hover: hover) {
+  .sp-ni:not(.on):hover { background: var(--color-surface-alt); color: var(--color-text); }
+}
+.sp-ni:not(.on):active { background: color-mix(in srgb, var(--color-surface-alt) 70%, var(--color-border)); }
+.sp-ni:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+/* A search result fades in rather than popping when the query changes. */
+@starting-style {
+  .sp-ni { opacity: 0; }
+}
+.sp-empty {
+  margin: 14px 10px 0;
+  font-size: var(--fs-micro);
+  color: var(--sb-muted);
+}
+
+/* ── Right column: the open section ── */
+.sp-main {
   position: relative;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  width: 560px;
-  max-width: calc(100vw - 32px);
-  /* A fixed height keeps the card from jumping as pages of different length swap
-     in; the 24px margins are what cap it to a short window. */
-  height: 660px;
-  max-height: calc(100vh - 48px);
-  max-height: calc(100dvh - 48px);
-  overflow: hidden;
-  background: var(--color-surface, #1c1c24);
-  border: 1px solid var(--color-border, #2a2a36);
-  border-radius: 10px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
-  outline: none;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* .view is flex:1 in a column already; this is the column it fills. The views'
@@ -40,6 +144,7 @@
   flex: 1;
   min-height: 0;
 }
+.sp-card .view { min-height: 0; }
 
 /* The X and the back arrow sit in the view header's row: header padding 14px
    puts its 36px controls at top 14, and 16px in from each side. */
@@ -53,28 +158,94 @@
 .settings-popup-back { left: 16px; }
 .settings-popup-back[hidden] { display: none; }
 
-/* Every page's header row is as tall as one holding a 36px control, so the X (and the
-   back arrow) centre on the title whether or not the page has a control of its own. */
-.settings-popup .view-header {
+/* Every section's header row is as tall as one holding a 36px control, so the X
+   centres on the title whether or not the section has a control of its own. The
+   title reads from the left, as the page's heading, and clears the X on the right. */
+.sp-card .view-header {
   box-sizing: border-box;
   min-height: calc(var(--control-h) + 29px);
-}
-
-/* A page's right-hand header actions (Characters' kebab) would sit under the X. */
-.settings-popup .view-header:has(.view-header-actions) {
+  gap: 8px;
+  padding-left: 28px;
   padding-right: calc(16px + var(--control-h) + 8px);
 }
+.sp-card .view-header h2 { text-align: left; }
 
-/* Pages with no left-hand control (the index, and Skills / Characters whose burger
-   Chats mode hides) balance the title against the 32px spacer on the right. */
-.settings-popup[data-view="settings"] .view-header,
-.settings-popup[data-view="skills"] .view-header,
-.settings-popup[data-view="characters"] .view-header {
-  padding-left: 48px;
+/* The section list is the way between sections, so a back arrow that only leads
+   to the Settings root goes; one that leads to a section's own parent page stays. */
+.sp-card .back-to-settings[data-back-to="settings"] { display: none; }
+
+/* Skills and Characters show the page's own Back in their header's left slot. */
+.sp-card[data-view="skills"] .view-header,
+.sp-card[data-view="characters"] .view-header {
+  padding-left: calc(16px + var(--control-h) + 12px);
 }
 
-/* The pages size to the window elsewhere (viewport units, #app's flex column);
-   inside the card the card is the bound. */
-.settings-popup .view {
-  min-height: 0;
+/* Sections read as a page, not a centred column: the body starts at the title's
+   edge and keeps to a readable width. */
+.sp-card[data-view^="settings-"] .view-body { padding: 20px 28px 32px; }
+.sp-card[data-view^="settings-"] .view-body > * { max-width: 860px; margin-left: 0; margin-right: 0; }
+.sp-card[data-view^="settings-"] .view-body > .view-body-inner { margin: 0; }
+
+/* A section's first paint is out: its title and quiet rows hold the pane, so it is
+   never blank. Showing is instant (a quick section replaces it before it paints);
+   leaving fades, and the rows only fade in once a load takes a beat. */
+.sp-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-background);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) ease, visibility 0s var(--motion-fast);
+}
+.sp-loading.on {
+  opacity: 1;
+  visibility: visible;
+  transition: none;
+}
+.sp-loading-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 860px;
+  padding: 20px 28px;
+}
+.sp-loading-rows .v-skeleton { display: block; height: 52px; }
+.sp-loading-rows .v-skeleton:nth-child(2) { width: 82%; }
+.sp-loading-rows .v-skeleton:nth-child(3) { width: 64%; }
+.sp-loading.on .sp-loading-rows { animation: sp-rows-in var(--motion-base) ease 300ms both; }
+@keyframes sp-rows-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.sp-load-failed-text {
+  margin: 0;
+  padding: 20px 28px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-body);
+}
+
+/* The role sheet (Accounts & models > Who does what) is a side panel here: it docks
+   at the right of the page and the page stays in view, dimmed, beside it. */
+.sp-card .view-settings-models-providers .mp-sheet {
+  inset: 0 0 0 auto;
+  width: min(480px, 100%);
+  border-left: 1px solid var(--color-border);
+}
+.sp-card :is(.view-settings-models-providers.sheet-open, .sheet-open > .view-settings-models-providers) .mp-page {
+  opacity: 0.55;
+  transform: none;
+}
+.sp-card .view-settings-models-providers .mp-sheet .view-header { padding-left: 16px; padding-right: 16px; }
+.sp-card .view-settings-models-providers .mp-sheet .view-body { padding: 16px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-card,
+  .settings-page-host.closing .sp-card { transform: none; }
+  @starting-style {
+    .sp-card { transform: none; }
+  }
 }
