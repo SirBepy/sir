@@ -300,6 +300,7 @@ async fn a_worktree_sub_whose_repo_is_merging_is_running_not_done() {
         target: "main".into(),
         repo: "C:/adv".into(),
         base: None,
+        tip: None,
     });
     crate::sessions::chat_config::set_subchat("A", Some(brief));
     let key = crate::settings::identity::project_key(Path::new("C:/adv"));

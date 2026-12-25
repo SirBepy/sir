@@ -398,6 +398,7 @@ fn the_start_up_sweep_reads_the_repos_of_visiting_subs_off_their_stored_briefs()
         target: "t".into(),
         repo: pair.host.to_string_lossy().into_owned(),
         base: None,
+        tip: None,
     });
     crate::sessions::chat_config::set_subchat("visitor", Some(visiting.clone()));
     // A local sub's repo is not this sweep's business: its own machine sweeps it.

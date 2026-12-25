@@ -1511,6 +1511,7 @@
             target: target_of(&root),
             repo: root.to_string_lossy().into_owned(),
             base: None,
+            tip: None,
         };
         assert!(matches!(remove_if_safe(&info), Removal::Kept(_)));
         assert!(root.join("base.txt").is_file());

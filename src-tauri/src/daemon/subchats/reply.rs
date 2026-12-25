@@ -172,6 +172,7 @@ mod tests {
             target: "main".into(),
             repo: folder,
             base: None,
+            tip: None,
         });
         crate::sessions::chat_config::set_subchat("vm-sub", Some(brief));
         move_to_sidebar(&st, "vm-sub").await.unwrap();

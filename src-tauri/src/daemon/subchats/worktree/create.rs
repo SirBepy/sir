@@ -191,6 +191,7 @@ fn info_for(top: &Path, prefix: &str, path: &Path, branch: String, target: Strin
         target,
         repo: top.to_string_lossy().into_owned(),
         base: Some(base),
+        tip: None,
     }
 }
 

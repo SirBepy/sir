@@ -747,6 +747,7 @@
             target: "main".into(),
             repo: "C:/x".into(),
             base: None,
+            tip: None,
         }
     }
 

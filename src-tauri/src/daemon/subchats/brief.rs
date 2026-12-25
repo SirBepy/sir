@@ -340,6 +340,12 @@ pub struct WorktreeInfo {
     /// counted as this job's.
     #[serde(default)]
     pub base: Option<String>,
+    /// The branch's last commit when a refused merge left it for Joe to land by hand
+    /// (`worktree::on_moved`). A branch deleted after that merge can only be proved
+    /// landed by its target holding this commit. `None` everywhere else, and in rows
+    /// kept before it existed, where a gone branch settles nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<String>,
 }
 
 /// Reads `after` as a string or a list of strings into one string, a name per line.

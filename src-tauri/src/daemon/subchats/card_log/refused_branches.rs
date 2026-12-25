@@ -8,8 +8,10 @@
 //! [`settle_merged_refusals`] counts from that, off the async worker: once the branch holds
 //! nothing its target lacks (Joe or the chat merged it by hand), every open row about it goes.
 //!
-//! A branch that is gone, or a count git could not make, settles nothing: only a clean
-//! "0 commits ahead" is proof the work landed. An entry is forgotten once its row is no longer
+//! Only a clean "0 commits ahead" is proof the work landed, or, for a branch that is gone
+//! (merged by hand, then deleted), a target that holds the tip kept with it
+//! ([`WorktreeInfo::tip`]). A gone branch kept with no tip (a row from an older build), or a
+//! count git could not make, settles nothing. An entry is forgotten once its row is no longer
 //! open anywhere and not held for a main chat either (the chat ended, the row was retracted).
 
 use super::*;
@@ -85,7 +87,7 @@ pub(crate) async fn settle_merged_refusals_in(root: &Path, state: &Arc<DaemonSta
         Vec::new()
     } else {
         tokio::task::spawn_blocking(move || {
-            kept.into_iter().filter(|(_, info)| crate::daemon::subchats::worktree::unmerged_count(info) == Some(0)).map(|(id, _)| id).collect()
+            kept.into_iter().filter(|(_, info)| crate::daemon::subchats::worktree::has_landed(info)).map(|(id, _)| id).collect()
         })
         .await
         .unwrap_or_default()

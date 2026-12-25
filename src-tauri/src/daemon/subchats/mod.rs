@@ -1080,6 +1080,7 @@ mod tests {
             target: "master".into(),
             repo: "C:/repo".into(),
             base: None,
+            tip: None,
         });
         crate::sessions::chat_config::set_subchat("wt-sub", Some(brief));
 
@@ -1143,6 +1144,7 @@ mod tests {
             target: "master".into(),
             repo: "C:/repo".into(),
             base: None,
+            tip: None,
         });
         crate::sessions::chat_config::set_subchat("h-sub", Some(brief));
         chat(&st, "h-plain", None, "sonnet", "high");

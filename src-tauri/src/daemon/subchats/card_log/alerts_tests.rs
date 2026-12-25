@@ -279,6 +279,50 @@ mod alert_sources_leave_a_card {
         assert_eq!(kept, vec![sub.clone()], "only the open row's branch is still kept");
     }
 
+    fn tip_of(repo: &Path, branch: &str) -> String {
+        let out = std::process::Command::new("git").arg("-C").arg(repo).args(["rev-parse", branch]).output().unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    /// A refused-merge branch merged by hand and then deleted settles its row when the move kept its tip and the
+    /// target holds that tip. A row kept with no tip (an older build) stays, the way it did before tips were kept,
+    /// and so does a kept tip the target never got (the branch was deleted unmerged).
+    #[tokio::test]
+    async fn a_deleted_branch_settles_only_when_its_kept_tip_is_in_the_target() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let root = crate::settings::paths::data_dir().unwrap();
+        let mut rows = Vec::new();
+        for (name, with_tip, merge) in [("al-tip-merged", true, true), ("al-tip-old-row", false, true), ("al-tip-unmerged", true, false)] {
+            let (main, sub) = world(&st, name);
+            let (dir, repo, mut info) = branch_ahead();
+            if with_tip {
+                info.tip = Some(tip_of(&repo, "sub/x"));
+            }
+            raise_or_hold_in(&root, &st, Some(&main), &sub, Alert::RefusedMerge, refused());
+            keep_refused_branch_in(&root, &sub, &info);
+            if merge {
+                crate::daemon::subchats::git::test_repo::git(&repo, &["merge", "-q", "--ff-only", "sub/x"]);
+            }
+            crate::daemon::subchats::git::test_repo::git(&repo, &["branch", "-D", "sub/x"]);
+            rows.push((main, sub, dir));
+        }
+        assert_eq!(settle_merged_refusals_in(&root, &st).await, 1, "only the merged branch with a kept tip settles");
+        assert_retracted(&rows[0].0, Alert::RefusedMerge);
+        assert_one_row(&rows[1].0, Alert::RefusedMerge, Some(&rows[1].1));
+        assert_one_row(&rows[2].0, Alert::RefusedMerge, Some(&rows[2].1));
+        let mut kept: Vec<String> = read_branches(&root).unwrap().into_iter().map(|b| b.sub_id).collect();
+        kept.sort();
+        assert_eq!(kept, vec![rows[1].1.clone(), rows[2].1.clone()]);
+    }
+
+    /// A refused-merge row kept before `tip` existed still loads, with no tip.
+    #[test]
+    fn a_kept_branch_written_before_tips_loads_with_none() {
+        let old: RefusedBranch = serde_json::from_value(json!({ "sub_id": "s", "info": { "repo": "r", "branch": "sub/s", "target": "main" } })).unwrap();
+        assert_eq!(old.info.unwrap().tip, None);
+    }
+
     #[tokio::test]
     async fn refused_merge_with_no_parent_and_no_main_chat_is_held_until_one_launches() {
         let _data = TempDataDir::new();

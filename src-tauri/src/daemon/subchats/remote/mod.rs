@@ -70,6 +70,7 @@ mod tests {
             target: "t".into(),
             repo: pair.host.to_string_lossy().into_owned(),
             base: None,
+            tip: None,
         });
         crate::sessions::chat_config::set_subchat("visitor", Some(visiting));
         leftover(&pair.home);

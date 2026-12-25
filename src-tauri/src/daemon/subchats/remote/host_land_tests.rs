@@ -40,6 +40,7 @@ fn visiting(sub: &str, machine: &str, with_tree: bool) {
             target: "main".into(),
             repo: ".".into(),
             base: None,
+            tip: None,
         });
     }
     crate::sessions::chat_config::set_subchat(sub, Some(brief));

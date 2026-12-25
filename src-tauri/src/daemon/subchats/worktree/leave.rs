@@ -11,6 +11,26 @@ pub(in crate::daemon::subchats) fn unmerged_count(info: &WorktreeInfo) -> Option
     branch_exists(repo, &info.branch).then(|| count(repo, &format!("{}..{}", branch_ref(&info.target), branch_ref(&info.branch))).unwrap_or(1))
 }
 
+/// Whether a refused-merge branch has landed in its target. While the branch exists only a
+/// clean "0 commits ahead" proves it. Once it is gone (merged by hand, then deleted) the
+/// target must hold the tip it had when the merge was refused; with no tip kept (a row from
+/// an older build) or a target that lacks it, a gone branch is no proof.
+pub(in crate::daemon::subchats) fn has_landed(info: &WorktreeInfo) -> bool {
+    match unmerged_count(info) {
+        Some(n) => n == 0,
+        None => {
+            let repo = Path::new(&info.repo);
+            info.tip.as_deref().is_some_and(|tip| branch_exists(repo, &info.target) && is_ancestor(repo, tip, &branch_ref(&info.target)))
+        }
+    }
+}
+
+/// The commit `branch` points at, `None` when it is gone or git failed.
+fn branch_tip(repo: &Path, branch: &str) -> Option<String> {
+    let o = run(repo, &["rev-parse", "--verify", "--quiet", &branch_ref(branch)]);
+    (o.ok && !o.out.trim().is_empty()).then(|| o.out.trim().to_string())
+}
+
 /// Whether the sub's own worktree branch holds commits its target lacks (a merge
 /// refused for some cause, or never run). Closing such a sub strands them, because
 /// `subchat merge` refuses an ended sub. A visiting sub is never unmerged here: its
@@ -64,14 +84,16 @@ pub fn unmerged_subs(state: &DaemonState, parent: &str) -> Vec<(String, u32)> {
 /// removed under it. A refused merge is a `blocker` card naming the branch and
 /// path. `parent` is the chat the sub had; with none, the row is drawn in the
 /// project's own main chat, or held in held-alerts.json until one launches.
-pub async fn on_moved(state: &Arc<DaemonState>, sub_id: &str, info: WorktreeInfo, parent: Option<String>) {
+pub async fn on_moved(state: &Arc<DaemonState>, sub_id: &str, mut info: WorktreeInfo, parent: Option<String>) {
     let (id, tree) = (sub_id.to_string(), info.clone());
     let outcome = tokio::task::spawn_blocking(move || {
         let ahead = unmerged_count(&tree).unwrap_or(0);
-        (ahead, land(&id, &tree))
+        let landing = land(&id, &tree);
+        // Read after the merge try, so it is the tip the refused row is about.
+        (ahead, landing, branch_tip(Path::new(&tree.repo), &tree.branch))
     })
     .await;
-    let Ok((ahead, landing)) = outcome else { return };
+    let Ok((ahead, landing, tip)) = outcome else { return };
     let where_it_is = format!("It keeps its worktree at {} as its folder, on branch {}.", info.path, info.branch);
     // Only a refused merge is Joe's to act on. A clean move (merged, or nothing to
     // merge) is a fact for the app log: a `blocker` card for it would sit in Waiting
@@ -99,5 +121,7 @@ pub async fn on_moved(state: &Arc<DaemonState>, sub_id: &str, info: WorktreeInfo
     card_log::raise_or_hold(state, parent.as_deref(), sub_id, card_log::Alert::RefusedMerge, draft);
     // After the row exists, so the pass that forgets branches no open row needs cannot drop this one first. The
     // brief is gone, so the branch is kept beside the row for the pass that settles it once merged by hand.
+    // Its tip goes with it: a branch merged by hand and then deleted is proved landed only by that commit.
+    info.tip = tip;
     card_log::keep_refused_branch(sub_id, &info);
 }
