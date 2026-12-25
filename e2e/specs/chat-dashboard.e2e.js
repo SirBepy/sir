@@ -3,9 +3,10 @@
 // message containing DASH_ANSWER with a send_message answer card, so no billed turn runs.
 // scripts/wdio-sweep.ps1 sets CC_CLAUDE_BIN for this spec.
 //
-// The daily flow: send a question, see it under the title, read the answer as a row of the Feed,
-// open the row, dismiss it, and bring it back through the eye. The transcript keeps rendering
-// underneath, hidden, which is what the other chat specs count rows in.
+// The daily flow: send a question, read the answer as a row of the Feed, find the question in the
+// chat sheet the status icon opens, open the row, dismiss it, and put it back from the History tab.
+// A desktop chat that is not a sub draws no strip under the title (chat-sheet-gate.ts): the
+// transcript lives in the shut sheet, still rendering, which is what the other chat specs count rows in.
 //
 // Run: scripts\wdio-sweep.ps1 -Spec chat-dashboard
 
@@ -21,12 +22,12 @@ const text = (sel) => browser.execute((s) => document.querySelector(s)?.textCont
 // A Feed row is found by its verdict, so the spec never depends on the row's key.
 const rowCount = () =>
   browser.execute(
-    (v) => Array.from(document.querySelectorAll(".cdash .fd-row")).filter((r) => r.querySelector(".fd-verdict")?.textContent === v).length,
+    (v) => Array.from(document.querySelectorAll(".cdash .fd-list .fd-row")).filter((r) => r.querySelector(".fd-verdict")?.textContent === v).length,
     VERDICT,
   );
 
 describe("Chat dashboard (default view)", () => {
-  it("shows Joe's question and the answer as a Feed row that opens, dismisses and comes back through the eye", async () => {
+  it("shows the answer as a Feed row and Joe's question in the chat sheet; the row opens, dismisses and comes back from History", async () => {
     await browser.execute(() => window.showView("sessions"));
 
     await openNewChatPicker();
@@ -46,10 +47,10 @@ describe("Chat dashboard (default view)", () => {
       timeout: 30000,
       timeoutMsg: "the chat did not open as a dashboard",
     });
-    // Joe's message sits under the title.
-    await browser.waitUntil(async () => ((await text(".cdash-strip-msg")) ?? "").includes("does the dashboard show this answer"), {
+    // A main chat on the desktop draws the chat sheet: a status icon in the message box, no strip.
+    await browser.waitUntil(async () => (await $(".session-pane[data-chat-sheet] .composer-shell .cs-ib")).isExisting(), {
       timeout: 30000,
-      timeoutMsg: "Joe's message never reached the dashboard's strip",
+      timeoutMsg: "the chat drew no chat sheet status icon",
     });
     // The answer lands in the Feed as a closed row led by its verdict.
     await browser.waitUntil(async () => (await rowCount()) === 1, {
@@ -57,12 +58,41 @@ describe("Chat dashboard (default view)", () => {
       interval: 500,
       timeoutMsg: "the answer card never showed as a Feed row",
     });
-    // The transcript still builds underneath, hidden, so row counts elsewhere hold.
-    const hidden = await browser.execute(() => {
-      const el = document.querySelector(".session-pane[data-chat-view='dashboard'] .session-messages");
-      return el ? getComputedStyle(el).display : null;
+    const strip = await browser.execute(() => {
+      const el = document.querySelector(".session-pane[data-chat-view='dashboard'] .cdash-strip");
+      return el ? { hidden: el.hidden, msg: !!el.querySelector(".cdash-strip-msg") } : null;
     });
-    if (hidden !== "none") throw new Error(`the transcript should be hidden under the dashboard, display was ${hidden}`);
+    if (strip && (!strip.hidden || strip.msg)) throw new Error(`a main chat should draw no strip, got ${JSON.stringify(strip)}`);
+    // The transcript still builds, inside the shut sheet, so row counts elsewhere hold.
+    const shut = await browser.execute(() => {
+      const panel = document.querySelector(".session-pane[data-chat-view='dashboard'] .cs-panel");
+      return panel ? { messages: !!panel.querySelector(":scope > .session-messages"), visibility: getComputedStyle(panel).visibility } : null;
+    });
+    if (!shut?.messages || shut.visibility !== "hidden") throw new Error(`the transcript should sit in the shut sheet, got ${JSON.stringify(shut)}`);
+
+    // The status icon opens the sheet, and Joe's message is the chat's last user row in it.
+    const icon = await $(".session-pane[data-chat-sheet] .cs-ib");
+    await icon.click();
+    await browser.waitUntil(
+      async () => ((await browser.execute(() => {
+        const rows = document.querySelectorAll(".session-pane[data-sheet-open] .cs-panel .msg.user");
+        return rows.length ? rows[rows.length - 1].textContent : null;
+      })) ?? "").includes("does the dashboard show this answer"),
+      { timeout: 10000, timeoutMsg: "Joe's message never showed in the open chat sheet" },
+    );
+    await icon.click();
+    await browser.waitUntil(async () => !(await $(".session-pane[data-sheet-open]").isExisting()), {
+      timeout: 10000,
+      timeoutMsg: "a second click on the status icon never shut the sheet",
+    });
+    // The panel turns hidden only after its exit transition, and the Feed row underneath must be clickable.
+    await browser.waitUntil(
+      async () => (await browser.execute(() => {
+        const panel = document.querySelector(".session-pane .cs-panel");
+        return panel ? getComputedStyle(panel).visibility : null;
+      })) === "hidden",
+      { timeout: 5000, timeoutMsg: "the shut sheet never hid its panel" },
+    );
 
     // A click opens the row and shows the whole message.
     const row = await $(".cdash .fd-row");
@@ -72,20 +102,39 @@ describe("Chat dashboard (default view)", () => {
       timeoutMsg: "opening the row never showed the answer's text",
     });
 
-    // x dismisses it: the row leaves the list and the eye appears for the dismissed one.
+    // x dismisses it: the row leaves the Feed.
     await (await $(".cdash .fd-row .fd-x")).click();
     await browser.waitUntil(async () => (await rowCount()) === 0, {
       timeout: 10000,
       timeoutMsg: "Dismiss never took the row off the Feed",
     });
-    const eye = await $(".cdash .fd-eye");
-    await eye.waitForExist({ timeout: 10000, timeoutMsg: "no eye offered for the dismissed row" });
 
-    // The eye brings the dismissed row back, muted and with a way to restore it.
-    await eye.click();
-    await browser.waitUntil(async () => (await $(".cdash .fd-row.is-off .fd-restore")).isExisting(), {
+    // The History tab holds the dismissed topic as one line, titled by its verdict.
+    await (await $(".cdash .fd-tab[data-tab='history']")).click();
+    const line = () =>
+      browser.execute(
+        (v) => Array.from(document.querySelectorAll(".cdash .fd-hist .fd-hl")).find((l) => l.querySelector(".fd-hl-t")?.textContent === v)?.getAttribute("data-hl") ?? null,
+        VERDICT,
+      );
+    await browser.waitUntil(async () => (await line()) !== null, {
       timeout: 10000,
-      timeoutMsg: "the eye never showed the dismissed row",
+      timeoutMsg: "History never showed a line for the dismissed answer",
+    });
+
+    // A tap reads the line open; its button puts the topic back in the Feed.
+    const key = await line();
+    await (await $(`.cdash .fd-hist .fd-hl[data-hl="${key}"]`)).click();
+    const back = await $(`.cdash .fd-hist .fd-hl[data-hl="${key}"].is-open .fd-hl-back`);
+    await back.waitForDisplayed({ timeout: 10000, timeoutMsg: "opening the History line never offered the way back" });
+    await back.click();
+    await browser.waitUntil(async () => (await line()) === null, {
+      timeout: 10000,
+      timeoutMsg: "putting the line back never took it off History",
+    });
+    await (await $(".cdash .fd-tab[data-tab='feed']")).click();
+    await browser.waitUntil(async () => (await rowCount()) === 1, {
+      timeout: 10000,
+      timeoutMsg: "the restored answer never came back as a Feed row",
     });
   });
 });
