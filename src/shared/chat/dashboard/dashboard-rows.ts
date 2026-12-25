@@ -49,6 +49,16 @@ export function reportClosed(msgs: readonly RenderedMessage[], r: number): boole
   return false;
 }
 
+/** The turn that sent row `r` has ended: a status call of any kind came after it, since that call is a turn's last.
+ *  The Feed reads this, not `reportClosed`: a main chat ends every turn with "working" while its subs run, and those
+ *  reports sat out of the Feed for hours, then were filed as Replaced unseen (pc-2034, ZNG main chat 2026-12-23). The
+ *  Plan card's Result still waits for `reportClosed`, the job's end. A chat that never reports its status counts at once. */
+export function turnEnded(msgs: readonly RenderedMessage[], r: number): boolean {
+  if (!msgs.some((m) => turnStatusOf(m) !== null)) return true;
+  for (let i = r + 1; i < msgs.length; i++) if (turnStatusOf(msgs[i]!) !== null) return true;
+  return false;
+}
+
 // subCardRow builds a fresh row per call; cardHtml caches its HTML per row object.
 const poolRows = new WeakMap<SubCardEntry, RenderedMessage>();
 export function poolRow(e: SubCardEntry): RenderedMessage | null {

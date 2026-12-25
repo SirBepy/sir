@@ -119,3 +119,4 @@ test.describe("the desktop's Needs you never sits blank", () => {
     await capture(page.locator("#session-pane"), "never-blank-desktop-needs-you-final");
   });
 });
+// pc-2034 reviewed: a report counts once its turn ended, a "working" end too (dashboard-feed.ts turnEnded); this spec's contract holds.

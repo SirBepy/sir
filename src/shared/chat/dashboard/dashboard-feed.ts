@@ -21,7 +21,7 @@ import { buildDraftsState, type DraftsState } from "./drafts-model";
 import type { SubCardEntry } from "../subchat-cards";
 import { cardContextKey, joeStampOf } from "./sub-joe-stamp";
 import { isGoodNews } from "./blocker-notice";
-import { lastIndexWhere, poolRow, reportClosed, rowMs, turnStatusOf } from "./dashboard-rows";
+import { lastIndexWhere, poolRow, rowMs, turnEnded, turnStatusOf } from "./dashboard-rows";
 import type { DashboardInput, DeriveCtx } from "./dashboard-input";
 import { applyPlacement, FINISH_CLEAN } from "./feed-contract";
 import { releaseVersionOf, startOfDay } from "./feed-release";
@@ -308,14 +308,13 @@ export function previewSlugOf(m: RenderedMessage): string | null {
   return typeof slug === "string" && PREVIEW_SLUG_RE.test(slug.trim()) ? slug.trim() : null;
 }
 
-/** The turn each row belongs to: the row of the first turn-closing status call at or after it, or
- *  "open" for a turn still running. Sends of one turn fold into one Feed row. */
+/** The turn each row belongs to: the row of the first status call at or after it (a "working" one too, see
+ *  `turnEnded`), or "open" for a turn still running. Sends of one turn fold into one Feed row. */
 function turnKeys(msgs: readonly RenderedMessage[]): string[] {
   const keys: string[] = new Array(msgs.length);
   let next = "open";
   for (let i = msgs.length - 1; i >= 0; i--) {
-    const s = turnStatusOf(msgs[i]!);
-    if (s !== null && s !== "working") next = `t${i}`;
+    if (turnStatusOf(msgs[i]!) !== null) next = `t${i}`;
     keys[i] = next;
   }
   return keys;
@@ -419,10 +418,11 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
     });
   });
 
-  // A report-style row stands until Joe writes after it or a newer one lands.
+  // A report-style row stands until Joe writes after it or a newer one lands. It counts once the turn that sent it
+  // ended, a "working" end too (`turnEnded`).
   let newestReport = -1;
   msgs.forEach((m, i) => {
-    if (isOwnMessage(m) && FEED_REPORT_KINDS.has(messageKindOf(m)) && reportClosed(msgs, i)) newestReport = i;
+    if (isOwnMessage(m) && FEED_REPORT_KINDS.has(messageKindOf(m)) && turnEnded(msgs, i)) newestReport = i;
   });
   let newestPreview = -1;
   msgs.forEach((m, i) => { if (isOwnMessage(m) && messageKindOf(m) === "artifact" && previewSlugOf(m)) newestPreview = i; });
@@ -446,7 +446,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
         cands.push({ ...base(m, i, key), kind: "do_this", tone: "warning", verdict, text, cleared: i > typed ? null : "You replied", ...stepsField(text) });
       } else if (k === "artifact" && previewSlugOf(m)) {
         cands.push({ ...base(m, i, key), kind: "preview", tone: "primary", verdict, text, previewSlug: previewSlugOf(m)!, cleared: i < newestPreview ? "Replaced" : null });
-      } else if (FEED_REPORT_KINDS.has(k) && reportClosed(msgs, i)) {
+      } else if (FEED_REPORT_KINDS.has(k) && turnEnded(msgs, i)) {
         // "You replied" is Joe typing after it: answering some other question card covers nothing (feed contract).
         const cleared = i < typed ? "You replied" : i < newestReport ? "Replaced" : restatesPlan(m, input) ? FINISH_CLEAN : null;
         // A report that lists a move of Joe's or work left undone brings back a topic he closed; a plain one is news.

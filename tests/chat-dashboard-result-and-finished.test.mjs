@@ -61,13 +61,14 @@ describe("Feed report rows", () => {
     }
   });
 
-  it("takes a message only once its turn closed, so a note mid-turn never replaces the last result", () => {
+  it("takes a message only once its turn ended, so a note mid-turn never replaces the last result", () => {
     const c = chat().joe("a").send({ kind: "report", verdict: "First", text: "t" }).status("done")
-      .joe("b").send({ kind: "report", verdict: "Mid-turn", text: "t" }).status("working");
-    // Joe wrote after "First", which cleared it; the mid-turn report is not a result yet.
+      .joe("b").send({ kind: "report", verdict: "Mid-turn", text: "t" });
+    // Joe wrote after "First", which cleared it; the mid-turn report waits for its turn's status call.
     expect(closing(feedRows(c))).toEqual([]);
     expect(zone(c.dash(), "feed").hidden.map((r) => [r.verdict, r.reason])).toEqual([["First", "You replied"]]);
-    c.status("done");
+    // A "working" end is the end of the turn too: a main chat ends every turn that way while its subs run (pc-2034).
+    c.status("working");
     expect(closing(feedRows(c)).map((r) => r.verdict)).toEqual(["Mid-turn"]);
   });
 

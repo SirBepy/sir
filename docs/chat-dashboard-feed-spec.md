@@ -58,7 +58,7 @@ Content:
 | a sub's clean finish (no not_done row, no trouble in its facts, or no facts: a card stored by an older build) | History only, reason "Finished", never a Feed row (2026-12-15, Joe after the overnight run: a card per finished sub) | nothing waits on Joe: the main chat reports what matters in one message |
 | write_draft | blue, Open to edit | the draft is copied, posted, dropped, archived or deleted |
 | artifact with a preview slug | blue, miniature | Joe opens it, or a newer preview row lands |
-| report, call, discovery, correction, other artifacts, once their turn closed | green for a report, otherwise grey | Joe writes after it, or a newer one lands |
+| report, call, discovery, correction, other artifacts, once their turn ended (any report_turn_status after it, "working" too: a main chat ends every turn that way while its subs run, and its reports sat out of the Feed for hours, pc-2034; the Plan card's Result still waits for a non-working status) | green for a report, otherwise grey | Joe writes after it, or a newer one lands |
 
 Never a row: plan, ack, handoff (a line saying work went to another chat; the sender's transcript still shows it, 2026-12-10), a failed, refused or retracted send, question cards, a main chat's relay of a sub's answer, good-news blockers, a sub's finish that carries no question and names no your_move or not_done row. A sub's plan, report and other kinds stay in the sub; its finish card carries the report. A visiting sub's (another machine's) do_this and correction are not carried yet: the host-to-home card wire knows blocker, answer and rating only.
 
