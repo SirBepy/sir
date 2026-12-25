@@ -6,7 +6,7 @@ use super::*;
 /// or the branch is gone. A branch that exists but cannot be counted (the target
 /// ref is missing, git failed) reads as one commit: it may hold work, and
 /// `remove_if_safe_onto` keeps such a tree the same way.
-pub(super) fn unmerged_count(info: &WorktreeInfo) -> Option<u32> {
+pub(in crate::daemon::subchats) fn unmerged_count(info: &WorktreeInfo) -> Option<u32> {
     let repo = Path::new(&info.repo);
     branch_exists(repo, &info.branch).then(|| count(repo, &format!("{}..{}", branch_ref(&info.target), branch_ref(&info.branch))).unwrap_or(1))
 }
@@ -97,4 +97,7 @@ pub async fn on_moved(state: &Arc<DaemonState>, sub_id: &str, info: WorktreeInfo
     // `held-alerts.json` and is drawn once a main chat launches (`card_log::flush_held_alerts`).
     let draft = card_log::AlertText { verdict: blocker.verdict.to_string(), text: blocker.text, points: blocker.points };
     card_log::raise_or_hold(state, parent.as_deref(), sub_id, card_log::Alert::RefusedMerge, draft);
+    // After the row exists, so the pass that forgets branches no open row needs cannot drop this one first. The
+    // brief is gone, so the branch is kept beside the row for the pass that settles it once merged by hand.
+    card_log::keep_refused_branch(sub_id, &info);
 }

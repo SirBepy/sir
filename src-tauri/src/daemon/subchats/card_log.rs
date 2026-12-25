@@ -384,6 +384,7 @@ mod alerts;
 mod answers;
 mod blockers;
 mod notes;
+mod refused_branches;
 mod remote_cards;
 mod reports;
 #[cfg(test)]
@@ -397,5 +398,6 @@ pub use alerts::*;
 pub use answers::*;
 pub use blockers::*;
 pub use notes::*;
+pub use refused_branches::*;
 pub(crate) use remote_cards::*;
 pub use reports::*;

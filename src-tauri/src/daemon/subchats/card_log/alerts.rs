@@ -94,7 +94,7 @@ pub struct AlertText {
 
 /// The data dir the alert entries go to. A test that never chose one (`TempDataDir`) writes
 /// nothing, so a run of the suite never leaves a card log in the real app data.
-fn alert_root() -> Option<PathBuf> {
+pub(super) fn alert_root() -> Option<PathBuf> {
     #[cfg(test)]
     if std::env::var_os("CC_DATA_DIR").is_none() {
         return None;
@@ -102,7 +102,7 @@ fn alert_root() -> Option<PathBuf> {
     crate::settings::paths::data_dir().ok()
 }
 
-fn is_open(e: &CardEntry, alert: Alert, sub_id: Option<&str>) -> bool {
+pub(super) fn is_open(e: &CardEntry, alert: Alert, sub_id: Option<&str>) -> bool {
     e.kind == KIND_BLOCKER && !e.retracted && e.alert.as_deref() == Some(alert.slug()) && e.sub_id.as_deref() == sub_id
 }
 
@@ -202,6 +202,20 @@ pub(crate) fn settle_alerts_everywhere_in(root: &Path, state: &Arc<DaemonState>,
         let name = file.file_name().to_string_lossy().into_owned();
         if let Some(parent) = name.strip_suffix(".cards.jsonl") {
             n += settle_alerts_in(root, state, parent, None, alerts);
+        }
+    }
+    n
+}
+
+/// Takes down the open `alert` rows about `sub_id` in every main chat's log. For a row whose main chat is not
+/// known any more: a refused merge drawn in the project's main chat, or flushed there later from the hold.
+pub(crate) fn settle_sub_alert_everywhere_in(root: &Path, state: &Arc<DaemonState>, sub_id: &str, alert: Alert) -> usize {
+    let Ok(dir) = std::fs::read_dir(root.join("subchats")) else { return 0 };
+    let mut n = 0;
+    for file in dir.flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        if let Some(parent) = name.strip_suffix(".cards.jsonl") {
+            n += settle_alerts_in(root, state, parent, Some(sub_id), &[alert]);
         }
     }
     n
@@ -347,7 +361,7 @@ pub(crate) fn read_held(root: &Path) -> std::io::Result<Vec<HeldAlert>> {
     super::super::jsonfile::read_list_guarded(&held_path(root))
 }
 
-fn write_held(root: &Path, held: &[HeldAlert]) {
+pub(super) fn write_held(root: &Path, held: &[HeldAlert]) {
     let path = held_path(root);
     if held.is_empty() {
         let _ = std::fs::remove_file(path);

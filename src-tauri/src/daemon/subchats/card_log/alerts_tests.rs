@@ -216,6 +216,69 @@ mod alert_sources_leave_a_card {
         assert_retracted(&main, Alert::RefusedMerge);
     }
 
+    /// A scratch repo on `main` with branch `sub/x` one commit ahead, and the tree info a move keeps for it.
+    fn branch_ahead() -> (tempfile::TempDir, PathBuf, crate::daemon::subchats::brief::WorktreeInfo) {
+        use crate::daemon::subchats::git::test_repo;
+        let (dir, repo) = test_repo::init();
+        test_repo::git(&repo, &["branch", "-M", "main"]);
+        test_repo::git(&repo, &["checkout", "-q", "-b", "sub/x"]);
+        std::fs::write(repo.join("work.txt"), "work\n").unwrap();
+        test_repo::git(&repo, &["add", "work.txt"]);
+        test_repo::git(&repo, &["commit", "-q", "-m", "work"]);
+        test_repo::git(&repo, &["checkout", "-q", "main"]);
+        let info = serde_json::from_value(json!({ "repo": repo.to_string_lossy(), "path": "x", "branch": "sub/x", "target": "main" })).unwrap();
+        (dir, repo, info)
+    }
+
+    /// pc-2014 item 1: the sub left the sub role, so its brief (and `info_of`) is gone. The row settles from the
+    /// branch kept beside it once that branch is merged by hand, and stays while the branch is still ahead.
+    #[tokio::test]
+    async fn a_refused_merge_row_settles_once_its_kept_branch_is_merged_by_hand() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let (main, sub) = world(&st, "al-refused-hand");
+        let root = crate::settings::paths::data_dir().unwrap();
+        let (_dir, repo, info) = branch_ahead();
+        raise_or_hold_in(&root, &st, Some(&main), &sub, Alert::RefusedMerge, refused());
+        keep_refused_branch_in(&root, &sub, &info);
+
+        assert_eq!(settle_merged_refusals_in(&root, &st).await, 0, "the branch is still ahead: a live refused row stays");
+        assert_one_row(&main, Alert::RefusedMerge, Some(&sub));
+        assert_eq!(read_branches(&root).unwrap().len(), 1, "its branch is still kept");
+
+        crate::daemon::subchats::git::test_repo::git(&repo, &["merge", "-q", "--ff-only", "sub/x"]);
+        assert_eq!(settle_merged_refusals_in(&root, &st).await, 1);
+        assert_retracted(&main, Alert::RefusedMerge);
+        assert!(!branches_path(&root).exists(), "the branch is forgotten once its row is down");
+    }
+
+    /// A row still held for want of a main chat goes from the hold when its branch lands, and a branch that is gone
+    /// (or that git cannot count) is no proof the work landed, so its row stays.
+    #[tokio::test]
+    async fn a_held_refused_merge_goes_when_merged_and_a_deleted_branch_settles_nothing() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let root = crate::settings::paths::data_dir().unwrap();
+        let (held_sub, gone_sub) = ("al-refused-held-hand", "al-refused-gone");
+        st.registry.upsert_interactive(held_sub, Path::new("."), "proj", "2026-11-05T00:00:00Z");
+        let (_dir, repo, info) = branch_ahead();
+        assert_eq!(raise_or_hold_in(&root, &st, None, held_sub, Alert::RefusedMerge, refused()), None, "held: no main chat yet");
+        keep_refused_branch_in(&root, held_sub, &info);
+
+        let (main, sub) = world(&st, gone_sub);
+        let (_dir2, repo2, info2) = branch_ahead();
+        raise_or_hold_in(&root, &st, Some(&main), &sub, Alert::RefusedMerge, refused());
+        keep_refused_branch_in(&root, &sub, &info2);
+        crate::daemon::subchats::git::test_repo::git(&repo2, &["branch", "-D", "sub/x"]);
+
+        crate::daemon::subchats::git::test_repo::git(&repo, &["merge", "-q", "--ff-only", "sub/x"]);
+        assert_eq!(settle_merged_refusals_in(&root, &st).await, 0, "the held row has no log line to retract");
+        assert!(!read_held(&root).unwrap().iter().any(|h| h.sub_id == held_sub), "the merged branch's hold is gone");
+        assert_one_row(&main, Alert::RefusedMerge, Some(&sub));
+        let kept: Vec<String> = read_branches(&root).unwrap().into_iter().map(|b| b.sub_id).collect();
+        assert_eq!(kept, vec![sub.clone()], "only the open row's branch is still kept");
+    }
+
     #[tokio::test]
     async fn refused_merge_with_no_parent_and_no_main_chat_is_held_until_one_launches() {
         let _data = TempDataDir::new();
@@ -269,4 +332,10 @@ fn old_shaped_state_still_loads() {
     assert!(!kept_aside(&root.join("subchats")));
     let _ = read_held(&root);
     assert!(kept_aside(&root.join("subchats")), "the unreadable bytes are kept");
+
+    // The refused-merge branch file: an entry with no tree info loads and settles nothing.
+    std::fs::write(branches_path(&root), r#"[{"sub_id":"s"},{"sub_id":"t","info":{"branch":"b"},"new_field":1}]"#).unwrap();
+    let kept = read_branches(&root).unwrap();
+    assert_eq!(kept[0], RefusedBranch { sub_id: "s".into(), info: None });
+    assert_eq!(kept[1].info.as_ref().map(|i| i.branch.as_str()), Some("b"));
 }

@@ -219,6 +219,7 @@ pub async fn sweep_now(state: &Arc<DaemonState>, now: DateTime<Utc>, resumed_at:
     // refused merge held for want of a main chat is drawn once one is open (see `card_log::alerts`).
     card_log::reconcile_alerts(state);
     card_log::flush_held_alerts(state);
+    card_log::settle_merged_refusals(state).await;
     // Last, after every pass that could have started it: a sub still waiting
     // with nothing in its way is told to its main chat.
     super::queue_watch::tick(state, now);
