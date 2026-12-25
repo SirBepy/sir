@@ -543,6 +543,9 @@ pub async fn restart_session(
     // Before the kill: a restart the respawn would refuse must not tear down a live chat.
     refuse_if_put_away(state, session_id)?;
     super::teardown::kill_and_wait_for_teardown(state, session_id).await;
+    // A killed child sends no Stop hook, so the background task it took with it
+    // would stay on the row as running (sleep-when-done and the sub views read it).
+    state.registry.set_turn_activity(session_id, crate::sessions::registry_turn::TurnActivity::Unknown);
     // The kill wait gives up after a few seconds; a child still in the map would be
     // handed back by the respawn as if it were new, so say so instead.
     if state.sessions.get(session_id).is_some() {

@@ -28,7 +28,7 @@ pub(crate) async fn restart_live_session(state: &Arc<DaemonState>, caller: &str,
             return false;
         }
     }
-    let was_busy = crate::daemon::lifecycle::is_busy(state, session_id);
+    let was_busy = is_working(state, session_id);
     let was_asked = crate::daemon::lifecycle::has_open_prompt(state, session_id).await;
     match crate::daemon::lifecycle::restart_session(state, session_id).await {
         Ok(_) => {
@@ -69,17 +69,26 @@ fn tell_main_chat_it_stopped(state: &Arc<DaemonState>, session_id: &str, what: &
     crate::daemon::subchats::wake::wake_main_chat(state, &parent, notice);
 }
 
-/// A model/effort pick on a live chat. Only a chat actively working (mid-turn,
-/// no question card open) is respawned now and nudged with "continue", since its
-/// turn dies with the child. An idle chat, or one parked on a question card
-/// (the child is just waiting, nothing is running), keeps its child: the pick
-/// is already in the registry and `lifecycle::refresh_stale_launch` applies it
-/// when Joe next sends, so no unwanted "continue" turn is spent on it.
-/// Returns whether it respawned.
+/// Whether the chat is doing work a kill cuts off: a turn running, or its own
+/// background task (a build, a poller) between turns. `busy` is false for the
+/// second, so on `busy` alone a pick waits for the next send, whose stale-launch
+/// respawn kills the task and sends no "continue" (pc-2035).
+fn is_working(state: &DaemonState, session_id: &str) -> bool {
+    crate::daemon::lifecycle::is_busy(state, session_id)
+        || state.registry.get(session_id).is_some_and(|i| i.local_task_running)
+}
+
+/// A model/effort pick on a live chat. Only a chat actively working (mid-turn or
+/// waiting on its own background task, no question card open) is respawned now
+/// and nudged with "continue", since its work dies with the child. An idle chat,
+/// or one parked on a question card (the child is just waiting, nothing is
+/// running), keeps its child: the pick is already in the registry and
+/// `lifecycle::refresh_stale_launch` applies it when Joe next sends, so no
+/// unwanted "continue" turn is spent on it. Returns whether it respawned.
 pub(crate) async fn apply_launch_change(state: &Arc<DaemonState>, caller: &str, session_id: &str) -> bool {
-    let busy = crate::daemon::lifecycle::is_busy(state, session_id);
-    let has_prompt = busy && crate::daemon::lifecycle::has_open_prompt(state, session_id).await;
-    crate::daemon::lifecycle::respawn_would_kill_a_turn(busy, has_prompt)
+    let working = is_working(state, session_id);
+    let has_prompt = working && crate::daemon::lifecycle::has_open_prompt(state, session_id).await;
+    crate::daemon::lifecycle::respawn_would_kill_a_turn(working, has_prompt)
         && restart_live_session(state, caller, session_id).await
 }
 
@@ -359,6 +368,38 @@ mod tests {
     #[tokio::test]
     async fn a_model_pick_mid_turn_respawns_the_chat_at_once() {
         assert!(picks_a_model_on(true, false).await, "the running turn is dead either way, so apply it now");
+    }
+
+    /// pc-2035: a sub between turns with its own background task running (`busy`
+    /// false) is working too. The pick respawns it now, so the "continue" follows,
+    /// and the task the kill took is no longer shown as running.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_model_pick_on_a_chat_waiting_on_its_background_task_respawns_it() {
+        use crate::sessions::registry_turn::TurnActivity;
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = dummy_state();
+        let (_child, session) =
+            crate::daemon::lifecycle::probe::live_session(&state, "bg", ("opus", "high"), ("sonnet", "low"));
+        state.registry.set_turn_activity("bg", TurnActivity::WaitingOnProcess);
+        assert!(!state.registry.get("bg").unwrap().busy);
+        assert!(is_working(&state, "bg"), "the restart owes it a continue");
+
+        apply_launch_change(&state, "test", "bg").await;
+        assert!(session.expected_exit.load(std::sync::atomic::Ordering::SeqCst), "the pick was left for a kill with no continue");
+        assert!(!state.registry.get("bg").unwrap().local_task_running, "the task died with the child");
+    }
+
+    /// A scheduled wake leaves nothing running on this machine: still idle.
+    #[tokio::test]
+    async fn a_chat_waiting_on_a_scheduled_wake_is_not_working() {
+        use crate::sessions::registry_turn::TurnActivity;
+        let state = dummy_state();
+        state.registry.upsert_interactive("sched", std::path::Path::new("."), "proj", "2026-12-25T00:00:00Z");
+        state.registry.set_turn_activity("sched", TurnActivity::WaitingOnSchedule);
+        assert!(!is_working(&state, "sched"));
+        state.registry.set_turn_activity("sched", TurnActivity::WaitingOnProcess);
+        assert!(is_working(&state, "sched"));
     }
 
     /// pc-2035: a pick no spawn accepts used to be recorded, then applied by a kill
