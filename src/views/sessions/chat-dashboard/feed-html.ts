@@ -394,7 +394,11 @@ export function headHtml(tab: FeedTab, canClear: boolean): string {
     + `<button type="button" class="fd-all${tab === "feed" ? "" : " is-away"}" data-act="fd-all" title="Clear every card that is not pinned (Ctrl+Z brings them back)"${canClear ? "" : " disabled"}${tab === "feed" ? "" : " tabindex=\"-1\""}><i class="ph ph-broom"></i>Clear all</button>`;
 }
 
-/** The card's fixed frame: the header strip, the Feed's list and the History tab's, which waits `hidden`. */
+/** The rows that stand in while the Feed is loading (feed-card.css shows them only under `.is-loading`): row-sized
+ *  shimmer blocks, outside the list, so no reconcile ever meets them. */
+const SKELETON_HTML = `<div class="fd-skel" aria-hidden="true">${[0, 1, 2].map((i) => `<div class="fd-skel-row v-skeleton" style="--fd-i:${i}"></div>`).join("")}</div>`;
+
+/** The card's fixed frame: the header strip, the Feed's list with its loading rows and the History tab's, which waits `hidden`. */
 export function frameHtml(): string {
-  return `<div class="fd-head">${headHtml("feed", false)}</div><div class="fd-list" role="list"></div><div class="fd-hist" role="list" hidden></div>`;
+  return `<div class="fd-head">${headHtml("feed", false)}</div><div class="fd-list" role="list"></div>${SKELETON_HTML}<div class="fd-hist" role="list" hidden></div>`;
 }

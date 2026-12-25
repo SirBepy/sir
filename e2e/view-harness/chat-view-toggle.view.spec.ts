@@ -132,3 +132,4 @@ test("the palette flips the open chat between Dashboard and Messages in place", 
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
 // Reviewed 2026-12-23 (a missed question lapses after a week and a day-old line has a Dismiss): what this spec asserts is unchanged, run after it and passing.
 // reviewed for the Jarvis screen zones (S4): the contract asserted here is unchanged
+// Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.

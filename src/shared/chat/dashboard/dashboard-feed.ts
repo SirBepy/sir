@@ -354,11 +354,13 @@ function blockerContext(card: SubCardEntry): Pick<FeedCandidate, "contextKey" | 
  *  Joe's removals so a dismissed row is still known and can be brought back with the eye. */
 export function deriveFeed(ctx: DeriveCtx): FeedState | null {
   const cands = feedCandidates(ctx);
-  if (cands.length === 0 && !ctx.input.feed) return null;
+  // Nothing to draw yet is not "nothing for Joe": while the reads are out the card stands with its skeleton.
+  const none = ctx.input.feedLoading ? { live: [], hidden: [], loading: true } : null;
+  if (cands.length === 0 && !ctx.input.feed) return none;
   // The day's start rides the marks so a seen quiet card leaves for History at the day change (topic-model.ts `seenDayAgo`).
   const marks = { ...(ctx.input.feed ?? NO_MARKS), dayStart: startOfDay(ctx.input.now ?? Date.now()) };
   const state = feedStateOf(cands, marks);
-  return state.live.length === 0 && state.hidden.length === 0 ? null : state;
+  return state.live.length === 0 && state.hidden.length === 0 ? none : state;
 }
 
 /** The Feed's rows before Joe's marks: every message that can be a row, each with its liveness rule's verdict in `cleared`.

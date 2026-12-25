@@ -105,6 +105,13 @@ describe("Needs you", () => {
   it("draws nothing when nothing asks", () => {
     expect(deriveJarvisNeeds(side({ asks: [] }))).toBeNull();
   });
+
+  // Joe, 2026-12-25: the card sat blank while it loaded. No asks before the queue's first answer is not "nothing needs you".
+  it("stands as loading until the queue's first read answers, and leaves only once that read finds nothing", () => {
+    expect(deriveJarvisNeeds(side({ asks: [], loading: true }))).toEqual({ asks: [], unavailable: false, loading: true });
+    expect(deriveJarvisNeeds(side({ asks: [], loading: false }))).toBeNull();
+    expect(deriveJarvisNeeds(side({ asks: [ask("1", "a")], loading: true })).loading).toBeFalsy();
+  });
 });
 
 describe("project tiles (view B)", () => {

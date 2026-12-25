@@ -128,7 +128,7 @@ export class JarvisSource {
         id: i.id, chatId: i.chat_id, projectId: i.project_id, kind: i.kind, title: i.title, text: i.text, ageMs: i.age_ms, rank: i.rank,
         ...askFace(i, sessions, projects),
       }));
-    return { asks, projects, view: readJarvisView(settings), look: readJarvisLook(settings) };
+    return { asks, loading: asks !== null && this.items === null, projects, view: readJarvisView(settings), look: readJarvisLook(settings) };
   }
 
   dispose(): void {

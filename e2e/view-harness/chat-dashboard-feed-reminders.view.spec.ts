@@ -208,3 +208,4 @@ test.describe("Feed reminder card on a phone", () => {
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
 // Reviewed 2026-12-23 (a missed question lapses after a week and a day-old line has a Dismiss): what this spec asserts is unchanged, run after it and passing.
 // reviewed for the Jarvis screen zones (S4): the contract asserted here is unchanged
+// Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.

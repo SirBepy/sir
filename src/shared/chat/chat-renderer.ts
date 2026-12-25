@@ -565,7 +565,27 @@ export class ChatRenderer {
     handleChatEvent(this, ev, opts);
   }
 
+  /** A history load (loadFromStore) is still on its way: a surface drawn from the transcript, such as the chat
+   *  dashboard's Feed, cannot call it empty yet. */
+  historyPending = false;
+
   async loadFromStore(cwd?: string, opts: BulkLoadOpts = {}): Promise<void> {
+    if (!this.sessionId) return;
+    this.historyPending = true;
+    // loadPage takes the next sequence number before its first await.
+    const seq = this._loadSeq + 1;
+    try {
+      await this.loadPage(cwd, opts);
+    } finally {
+      // Only the newest load clears it, and says so: the flush its replay fired ran while it was still set.
+      if (this._loadSeq === seq) {
+        this.historyPending = false;
+        this.onFlushed?.();
+      }
+    }
+  }
+
+  private async loadPage(cwd: string | undefined, opts: BulkLoadOpts): Promise<void> {
     if (!this.sessionId) return;
     const sid = this.sessionId;
     this.paginator.cwdHint = cwd;

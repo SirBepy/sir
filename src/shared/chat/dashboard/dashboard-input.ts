@@ -67,6 +67,8 @@ export interface DashboardInput {
   openCard?: OpenCardRef | null;
   /** What Joe dismissed or restored in the Feed, daemon-side per chat (feed-card.ts). */
   feed?: FeedMarks;
+  /** The chat's first history page or Joe's Feed marks have not been read yet: an empty Feed is not known to be empty. */
+  feedLoading?: boolean;
   /** Every sub card of this main chat the renderer fetched (ChatRenderer.subCardPool),
    *  including ones older than the loaded transcript pages: the dashboard hides the
    *  transcript, so its older pages never load and their cards would never show. */

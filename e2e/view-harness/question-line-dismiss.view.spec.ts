@@ -109,3 +109,4 @@ test.describe("phone", () => {
     await capture(page.locator("#session-pane"), "question-line-dismiss-after-phone");
   });
 });
+// Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.

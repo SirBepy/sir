@@ -87,3 +87,4 @@ test.describe("view-harness / the phone's bar screens slide by bar order", () =>
   });
 });
 // Reviewed 2026-12-17 (pc-2007 round 7: a swipe lands without the view-transition slide, a tap still slides): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.

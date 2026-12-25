@@ -335,3 +335,4 @@ test.describe("view-harness / the screen swipe gives way", () => {
   });
 });
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
+// Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.

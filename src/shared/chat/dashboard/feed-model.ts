@@ -179,6 +179,9 @@ export interface FeedState {
   hidden: FeedRow[];
   /** The same messages as topic cards, one row per topic (topic-feed.ts): what the Feed draws while the `topicCards` flag is on. */
   cards?: FeedState;
+  /** The chat's history or Joe's marks are still on their way and no row stands yet: the card draws its skeleton
+   *  rows, and "Nothing waiting for you." waits until the read says the Feed really is empty. */
+  loading?: boolean;
 }
 
 /** The message-row list (the Feed without topic cards) never keeps more than this many cleared rows.

@@ -58,3 +58,4 @@ test.describe("view-harness / boot", () => {
 // Reviewed 2026-12-16 (pc-2007 round 4: the recorder is a screen of the app, the voice change hook fans out to every listener): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-17 (pc-2007 round 7: the phone installs the screen swipe at boot): what this spec asserts is unchanged, run after it and passing.
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
+// Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.

@@ -79,3 +79,4 @@ test.describe("phone", () => {
     await expect(pane.locator(".jv-open")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.

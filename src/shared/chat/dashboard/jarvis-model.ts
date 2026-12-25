@@ -59,6 +59,8 @@ export type JarvisLook = "p1" | "p2" | "p3";
 export interface JarvisSide {
   /** The queue's items in its own order; null when this window cannot read it (the phone: the queue is a desktop-pipe read). */
   asks: readonly JarvisAsk[] | null;
+  /** The queue has not answered its first read yet, so no asks is not known to mean nothing needs Joe. */
+  loading?: boolean;
   /** Every project with something open or finished-unseen, in the order the source gave. */
   projects: readonly JarvisProject[];
   view: JarvisView;
@@ -76,12 +78,15 @@ export interface NeedsState {
   asks: JarvisAsk[];
   /** This window cannot read the queue, so an empty card is not "nothing needs you". */
   unavailable: boolean;
+  /** The queue's first read is still out: the card draws its shimmer rows, and leaves only if the read finds nothing. */
+  loading?: boolean;
 }
 
 export function deriveJarvisNeeds(side: JarvisSide | undefined): NeedsState | null {
   if (!side || side.view !== "a") return null;
   if (side.asks === null) return { asks: [], unavailable: true };
-  return side.asks.length > 0 ? { asks: [...side.asks], unavailable: false } : null;
+  if (side.asks.length > 0) return { asks: [...side.asks], unavailable: false };
+  return side.loading ? { asks: [], unavailable: false, loading: true } : null;
 }
 
 // ---- Projects card (P1, P2, P3) -----------------------------------------------------------------------

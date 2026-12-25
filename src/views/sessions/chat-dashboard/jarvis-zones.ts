@@ -57,11 +57,16 @@ function askRow(a: JarvisAsk): string {
     + `<em class="jv-age">${escapeHtml(ageWord(a.ageMs))}</em></button>`;
 }
 
+/** Two ask-shaped shimmer rows while the queue's first read is out (jarvis-card.css). */
+const SKELETON_ASKS = `<div class="jv-skel" aria-hidden="true">${[0, 1].map((i) => `<div class="jv-skel-row" style="--jv-i:${i}"><span class="jv-skel-face v-skeleton"></span><span class="jv-skel-lines"><span class="v-skeleton"></span><span class="v-skeleton"></span></span></div>`).join("")}</div>`;
+
 export function renderJarvisNeeds(s: NeedsState): string {
   const count = s.asks.length > 0 ? `<span class="cdash-count">${s.asks.length}</span>` : "";
   const body = s.unavailable
     ? `<p class="jv-note">This window cannot read the queue of asks yet. Open the app on the PC to see it.</p>`
-    : `<div class="jv-asks">${s.asks.map(askRow).join("")}</div>`;
+    : s.loading
+      ? SKELETON_ASKS
+      : `<div class="jv-asks">${s.asks.map(askRow).join("")}</div>`;
   return `<section class="cdash-zone cdash-card jv-needs">${head("ph-hand-waving", "Needs you", count)}${body}</section>`;
 }
 

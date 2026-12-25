@@ -552,6 +552,7 @@ export class ChatDashboard {
       projectFeedKinds: projectFeedKindsOf(getSettings(), state.sessions.find((s) => s.session_id === this.renderer.sessionId)?.project_id),
       openCard: this.renderer.sessionId ? activeCardFor(this.renderer.sessionId) : null,
       feed: this.feed.marks(),
+      feedLoading: !!this.renderer.sessionId && (this.renderer.historyPending || !this.feed.marksKnown()),
       subCards: this.renderer.subCardPool,
       mainChat,
       jarvis,

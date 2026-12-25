@@ -27,6 +27,7 @@ import { initBoot, applySettingsToDocument } from "./shared/boot";
 import { followAppearanceChanges } from "./shared/theme-sync";
 import { api } from "./shared/api";
 import { ensureRemoteToken } from "./shared/remote-gate";
+import { dismissBootSplash, dismissBootSplashOnPaint } from "./shared/boot-splash";
 import { isRemote } from "./shared/transport";
 import { CHATS_WINDOW_MODE_CLASS, isChatsWindow, runsRendererHeartbeat } from "./shared/window-roles";
 import { openJarvisSafely } from "./shared/open-jarvis-safely";
@@ -247,6 +248,7 @@ const detachedSessionId = detachedSessionFromHash();
 void (async () => {
 if (!await ensureRemoteToken()) {
   // Gate rendered - boot stops here. The form's submit handler reloads the page.
+  dismissBootSplash();
 } else {
 // Install the permission/question relay listener once per window, regardless
 // of whether this is the main window or a detached single-session window. The
@@ -274,6 +276,11 @@ setSidebarRerenderHook(() => {
 setAuthorTagResolver((sessionId) => ({
   cwd: sessionsState.sessions.find((s) => s.session_id === sessionId)?.cwd ?? null,
 }));
+// The single-purpose windows below render straight into #app; the router's own screens dismiss
+// the boot splash when the first one is on show.
+if (detachedSessionId || isScheduleWindow || codeSessionId || fileWindowTarget || previewSessionId) {
+  dismissBootSplashOnPaint(app);
+}
 if (detachedSessionId) {
   document.body.classList.add("detached-mode");
   // Hide all static legacy views from index.html so only #app renders.

@@ -1,0 +1,121 @@
+// asserts: src/index.html, src/shared/boot-splash.ts, src/router.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/dashboard/dashboard-feed.ts
+import { test, expect, type Page, type Route } from "@playwright/test";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+
+// Joe, 2026-12-25: the phone app showed the record button, then a fully blank dark screen; the phone's link journal put
+// the SPA's boot 15s after the tunnel came up over a relay path, all of it spent fetching the main bundle with nothing on
+// screen. And the dashboard's Needs you sat blank while it loaded. Neither may ever show the bare background again.
+
+test.use({ serviceWorkers: "block" });
+
+const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+const T = Date.parse("2026-12-16T09:00:00Z");
+const DEAD = sessionInstance({
+  session_id: "gate", name: "release-gate-dec16b", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc", subchat_of: "main",
+  busy: false, progress: { plan: null, state_since: new Date(Date.now() - 10 * 60_000).toISOString() },
+});
+const CARDS = [{
+  id: "left", ts: T + 1000, parent_id: "main", kind: "finish", sub_id: "sub-left", sub_name: "Job left", round: 1, tone: null, points: [],
+  done: [], not_done: ["Push to origin: the network was down"], waiting_on: [], your_move: ["Push it once the network is back"],
+  facts: { merged: true, uncommitted: 0 }, sum: null, set_key: null, verdict: "Gate passed, push left", text: "All checks are green.",
+}];
+const HISTORY = [{ type: "user_message", content: [{ type: "text", text: "run the release gate" }], timestamp: T / 1000 }];
+const INVOKE = {
+  ...SESSIONS_BASE_INVOKE,
+  list_instances: [MAIN, DEAD], get_active_sessions: [MAIN, DEAD], list_subchats_on: ["main"],
+  list_subchat_cards: CARDS,
+  load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+  load_dashboard_digest: { events: [], continues_from: null },
+  answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {} },
+};
+
+const feed = (page: Page) => page.locator("#session-pane .cdash-feed");
+const skeleton = (page: Page) => page.locator("#session-pane .cdash-feed .fd-skel .fd-skel-row");
+const verdicts = (page: Page) => page.locator("#session-pane .cdash-feed .fd-list .fd-row .fd-verdict");
+
+test.describe("the phone never boots to a blank screen", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("a ring holds the screen while the main bundle is on its way, and leaves once the chats are up", async ({ page }) => {
+    test.setTimeout(60_000);
+    // The tunnel is slow: the app's main bundle does not arrive until the test lets it through.
+    const held: Route[] = [];
+    await page.route(/\/main\.ts(\?|$)/, (route) => { held.push(route); });
+    const mounted = mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    await expect.poll(() => held.length, { timeout: 15_000 }).toBeGreaterThan(0);
+    const ring = page.locator("#boot-splash .boot-splash-ring");
+    await expect(ring).toBeVisible();
+    // Past the fade-in delay, the ring is on screen, not merely in the page.
+    await expect.poll(() => page.locator("#boot-splash").evaluate((el) => Number(getComputedStyle(el).opacity)), { timeout: 3000 }).toBeGreaterThan(0.9);
+    await capture(page.locator("body"), "never-blank-phone-boot-loading");
+
+    await page.unroute(/\/main\.ts(\?|$)/);
+    for (const r of held) await r.continue();
+    await mounted;
+    await expect(page.locator("#boot-splash")).toHaveCount(0, { timeout: 5000 });
+    await expect(page.locator(".view-sessions")).toBeVisible();
+    await capture(page.locator("body"), "never-blank-phone-boot-final");
+  });
+
+  test("a quick boot never shows the ring", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    await expect(page.locator("#boot-splash")).toHaveCount(0, { timeout: 5000 });
+  });
+
+  test("Needs you shows shimmer rows, not its empty text, while Joe's marks are read, then the cards", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+    const held: Route[] = [];
+    let holding = true;
+    await page.route("**/api/rpc", async (route) => {
+      const body = route.request().postDataJSON() as { method: string };
+      if (holding && body.method === "answers_state") { held.push(route); return; }
+      await route.fallback();
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await page.locator("#session-pane .session-composer").waitFor();
+    await expect(skeleton(page).first()).toBeVisible();
+    await expect(skeleton(page)).toHaveCount(3);
+    await expect(page.locator("#session-pane .cdp-empty").first()).toBeHidden();
+    await expect(verdicts(page)).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await capture(page.locator("#session-pane"), "never-blank-phone-needs-you-loading");
+
+    holding = false;
+    for (const r of held) await r.fallback();
+    await expect(verdicts(page)).toHaveCount(2, { timeout: 5000 });
+    await expect(skeleton(page).first()).toBeHidden();
+    await page.waitForTimeout(500);
+    await capture(page.locator("#session-pane"), "never-blank-phone-needs-you-final");
+  });
+});
+
+test.describe("the desktop's Needs you never sits blank", () => {
+  test("the Feed card shows shimmer rows while the marks are read, then its rows come in", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
+    await installFeedMarks(page);
+    // The daemon is slow to say what Joe cleared: the read waits until the test lets it answer.
+    await page.evaluate(() => {
+      const w = window as unknown as { __TAURI__: { core: { invoke: (cmd: string, a?: unknown) => Promise<unknown> } }; __releaseMarks: () => void };
+      const core = w.__TAURI__.core;
+      const orig = core.invoke;
+      let open!: () => void;
+      const gate = new Promise<void>((res) => { open = res; });
+      w.__releaseMarks = open;
+      core.invoke = (cmd, a) => (cmd === "answers_state" ? gate.then(() => orig(cmd, a)) : orig(cmd, a));
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().click();
+    await expect(feed(page)).toHaveClass(/is-loading/);
+    await expect(skeleton(page).first()).toBeVisible();
+    await expect(verdicts(page)).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await capture(page.locator("#session-pane"), "never-blank-desktop-needs-you-loading");
+
+    await page.evaluate(() => (window as unknown as { __releaseMarks: () => void }).__releaseMarks());
+    await expect(verdicts(page)).toHaveCount(2, { timeout: 5000 });
+    await expect(feed(page)).not.toHaveClass(/is-loading/);
+    await expect(skeleton(page).first()).toBeHidden();
+    await page.waitForTimeout(500);
+    await capture(page.locator("#session-pane"), "never-blank-desktop-needs-you-final");
+  });
+});

@@ -70,6 +70,8 @@ export class FeedCard {
   private state: FeedState | null = null;
   /** The first rows drawn after the wait animate in (staggered) instead of appearing. */
   private intro = false;
+  /** The last draw showed the loading rows: the next real one is the first after the wait. */
+  private waited = false;
   /** Which tab shows. In memory only: a refresh opens on the Feed, where what needs Joe is. */
   private tab: FeedTab = "feed";
   private readonly tabScroll = new TabScroll();
@@ -439,10 +441,18 @@ export class FeedCard {
     const list = this.listEl;
     const host = this.host;
     if (!list || !host) return;
-    const gated = !this.store.ready();
-    // Not drawn at all while the dismissed state is unknown (not even the empty text): the zone collapses and the rows animate in once it is.
+    const gated = !this.store.ready() || !!this.state?.loading;
+    // No row and no empty text while the dismissed state or the chat's history is unknown: the card shows its
+    // shimmer rows (feed-card.css), and the rows animate in once both are known.
     host.closest(".cdash-feed")?.classList.toggle("is-loading", gated);
-    if (gated) return;
+    if (gated) {
+      this.waited = true;
+      return;
+    }
+    if (this.waited) {
+      this.waited = false;
+      this.intro = true;
+    }
     const rows = this.shown();
     // The pinned cards changed: the list is about to change order, so every item's place is read first and slid from afterwards.
     const pins = pinSignature(rows);

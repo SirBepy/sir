@@ -9,6 +9,7 @@ import { isRemote } from "./shared/transport";
 import { noteView } from "./shared/on-screen-chat";
 import { syncAppRail } from "./shared/app-rail";
 import { syncPhoneNav } from "./shared/phone-nav";
+import { dismissBootSplash } from "./shared/boot-splash";
 
 type RenderFn = (
   root: HTMLElement,
@@ -80,6 +81,8 @@ function showSlot(slot: Slot): void {
   slot.el.removeAttribute("data-hidden");
   slot.el.inert = false;
   if (keptSlots.get(slot.name) === slot) announce(slot, true);
+  // The first screen on show is what the boot splash waits for.
+  dismissBootSplash();
 }
 
 function runTeardown(slot: Slot): void {
@@ -490,6 +493,7 @@ async function navigateNow(name: string): Promise<void> {
     currentRoot.style.display = "none";
     hideAllLegacyViews();
     showLegacyView(name);
+    dismissBootSplash();
     const legacyEl = document.getElementById(`view-${name}`);
     if (legacyEl) retriggerEnter(legacyEl);
   }

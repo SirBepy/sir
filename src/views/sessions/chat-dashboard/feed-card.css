@@ -141,9 +141,36 @@
   /* --fd-i staggers the rows of the first draw after the wait for the dismissed state (feed-card.ts `intro`). */
   animation: fd-in var(--motion-slow) var(--motion-ease) calc(min(var(--fd-i, 0), 6) * 45ms) both;
 }
-/* The dismissed state is not known yet: nothing of the Feed is drawn, not even its frame. */
-.cdash-feed.is-loading {
+/* The chat's history or the dismissed state is not known yet: no row is drawn (a cleared one must never flash), and
+   shimmer rows hold the card's place so it never sits blank. They fade in after a beat, so a quick read never shows
+   them; the real rows then come in with their `fd-in` stagger. */
+.fd-skel {
   display: none;
+}
+.cdash-feed.is-loading .fd-list:not([hidden]) + .fd-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fd-skel .fd-skel-row {
+  height: 52px;
+  animation:
+    fd-skel-in var(--motion-slow) var(--motion-ease) calc(150ms + var(--fd-i, 0) * 45ms) both,
+    v-shimmer 1.6s ease-in-out infinite;
+}
+.fd-skel .fd-skel-row:nth-child(3) {
+  height: 40px;
+}
+@keyframes fd-skel-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* motion.css drops the shimmer; the rows still fade in. */
+  .fd-skel .fd-skel-row {
+    animation: fd-skel-in var(--motion-slow) ease calc(150ms + var(--fd-i, 0) * 45ms) both !important;
+  }
 }
 /* Opening or closing (feed-motion.ts animates the height): the content is clipped to it. */
 .fd-item.is-entering,

@@ -52,9 +52,48 @@
          build shows a broken app instead of a blank one. -->
     <style>html:not(.app-ready) body { visibility: hidden; }</style>
     <script>setTimeout(function () { document.documentElement.classList.add("app-ready"); }, 3000);</script>
+    <!-- The boot splash (shared/boot-splash.ts): a quiet ring while the main bundle is on its way,
+         so a slow link never leaves the bare background. visibility: visible lifts it out of the
+         body gate above; it fades in only after 400ms, so a quick boot never shows it. -->
+    <style>
+        #boot-splash {
+            position: fixed;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            z-index: 50;
+            pointer-events: none;
+            visibility: visible;
+            opacity: 0;
+            animation: boot-splash-in 240ms ease-out 400ms forwards;
+            transition: opacity 200ms ease-out;
+        }
+        #boot-splash.is-gone {
+            animation: none;
+        }
+        #boot-splash .boot-splash-ring {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 3px solid var(--color-border, #2e3148);
+            border-top-color: var(--color-primary, #7c7cf5);
+            animation: boot-splash-spin 0.9s linear infinite;
+        }
+        @keyframes boot-splash-in { to { opacity: 1; } }
+        @keyframes boot-splash-spin { to { transform: rotate(360deg); } }
+        @keyframes boot-splash-pulse { 50% { opacity: 0.45; } }
+        @media (prefers-reduced-motion: reduce) {
+            #boot-splash .boot-splash-ring {
+                border-color: var(--color-primary, #7c7cf5);
+                animation: boot-splash-pulse 1.6s ease-in-out infinite;
+            }
+        }
+    </style>
 </head>
 
 <body>
+
+<div id="boot-splash" aria-hidden="true"><div class="boot-splash-ring"></div></div>
 
 <!-- ══════════════════════════════════════════════════════════════════════
      Sidemenu (overlay)
