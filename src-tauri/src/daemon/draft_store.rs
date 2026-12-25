@@ -244,10 +244,19 @@ impl DraftStore {
 
     /// Get-or-create `session_id`'s entry, evicting the least-recently-
     /// touched one first if already at [`MAX_SESSIONS`]. Every write path
-    /// goes through this so activity always refreshes LRU position.
+    /// goes through this so activity always refreshes LRU position. An entry
+    /// that holds a queued message or the ids a page still asks about is never
+    /// the victim: the next [`Self::persist`] would drop it from the file too, and
+    /// the message would be lost at a restart. With only such entries left the
+    /// map grows past the cap instead, bounded by what is really queued.
     fn touch<'a>(&self, map: &'a mut HashMap<String, Entry>, session_id: &str) -> &'a mut Entry {
         if !map.contains_key(session_id) && map.len() >= MAX_SESSIONS {
-            if let Some(victim) = map.iter().min_by_key(|(_, e)| e.touched_seq).map(|(k, _)| k.clone()) {
+            let victim = map
+                .iter()
+                .filter(|(_, e)| e.drafts.held.is_empty() && e.injected.is_empty() && e.claimed.is_empty())
+                .min_by_key(|(_, e)| e.touched_seq)
+                .map(|(k, _)| k.clone());
+            if let Some(victim) = victim {
                 map.remove(&victim);
             }
         }
@@ -810,5 +819,32 @@ mod tests {
             s.get(&format!("s{}", MAX_SESSIONS - 1)).composer.is_some(),
             "recently touched entries must survive"
         );
+    }
+
+    #[test]
+    fn a_chat_with_a_queued_message_is_never_evicted_and_stays_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held-messages.json");
+        let s = DraftStore::new();
+        assert!(s.restore_from(&path));
+        let (id, _) = s.add_held("queued", text("keep me"));
+        s.record_injected("served", &[7]);
+        let (c, _) = s.add_held("claimed", text("taken"));
+        s.clear_held_ids("claimed", Some(&[c]), Some("page-1"));
+        for i in 0..MAX_SESSIONS {
+            s.set_composer(&format!("s{i}"), "x".into());
+        }
+        // Any held change rewrites the file from what the map still has.
+        s.add_held("last", text("x"));
+        assert_eq!(held_texts(&s, "queued"), ["keep me"], "the oldest entry holds a message: another goes instead");
+        assert_eq!(s.injected_ids("served"), [7]);
+        let after = DraftStore::new();
+        assert!(after.restore_from(&path));
+        assert_eq!(held_texts(&after, "queued"), ["keep me"]);
+        assert_eq!(after.get("queued").held[0].id, id);
+        assert_eq!(after.injected_ids("served"), [7]);
+        let (_, _, taken) = after.clear_held_ids("claimed", Some(&[c]), Some("page-2"));
+        assert_eq!(taken, [c], "the claim survives too");
+        assert!(s.get("s0").composer.is_none(), "an entry with only a draft is still the one evicted");
     }
 }
