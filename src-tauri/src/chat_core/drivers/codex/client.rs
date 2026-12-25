@@ -12,6 +12,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -41,6 +43,47 @@ const STDERR_TAIL_LINES: usize = 20;
 const STDERR_DRAIN: Duration = Duration::from_millis(500);
 /// How often the exit watcher checks the child.
 const EXIT_POLL: Duration = Duration::from_millis(200);
+
+/// A dev switch for reading a live run on the wire: naming a file here makes every line to and
+/// from the app-server be appended to it, the server's as the raw bytes it sent, before any
+/// decoding (a patch approval that never completed, pc-2040; text that came back as mojibake,
+/// pc-2041). Unset, nothing is written. The app never sets it; the file holds what the account
+/// read answers (the sign-in's email), so it is for a dev machine only.
+pub const WIRE_LOG_ENV: &str = "CC_CODEX_WIRE_LOG";
+
+/// The file [`WIRE_LOG_ENV`] names, when one is named.
+pub fn wire_log_from_env() -> Option<PathBuf> {
+    std::env::var_os(WIRE_LOG_ENV).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// One app-server's lines in the wire log, each `<ms> <pid> <-|-> <line>`: `<-` from the server.
+#[derive(Clone, Default)]
+struct WireLog {
+    file: Option<Arc<Mutex<std::fs::File>>>,
+    pid: u32,
+}
+
+impl WireLog {
+    fn open(path: Option<&Path>, pid: u32) -> WireLog {
+        let file = path.and_then(|p| match std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            Ok(f) => Some(Arc::new(Mutex::new(f))),
+            Err(e) => {
+                log::warn!("codex client: cannot open the wire log {}: {e}", p.display());
+                None
+            }
+        });
+        WireLog { file, pid }
+    }
+
+    fn line(&self, dir: &str, bytes: &[u8]) {
+        let Some(file) = &self.file else { return };
+        let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+        let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+        let mut f = file.lock().unwrap_or_else(|p| p.into_inner());
+        let head = format!("{} {} {dir} ", chrono::Utc::now().timestamp_millis(), self.pid);
+        let _ = f.write_all(head.as_bytes()).and_then(|_| f.write_all(bytes)).and_then(|_| f.write_all(b"\n"));
+    }
+}
 
 pub type ApprovalFuture = Pin<Box<dyn Future<Output = ApprovalDecision> + Send>>;
 /// Answers an approval request. The handler decides; the client never answers one itself.
@@ -161,15 +204,26 @@ impl AppServerClient {
     /// Spawns the server from a ready-built command (the caller owns argv, env and cwd) and
     /// starts talking to it. Returns the client and the stream of server notifications.
     pub fn spawn(
+        cmd: Command,
+        on_approval: ApprovalHandler,
+        timeouts: Timeouts,
+    ) -> std::io::Result<(AppServerClient, mpsc::UnboundedReceiver<Notification>)> {
+        Self::spawn_logged(cmd, on_approval, timeouts, wire_log_from_env().as_deref())
+    }
+
+    /// [`Self::spawn`] with the wire log at `wire_log` (`None`: none).
+    pub(super) fn spawn_logged(
         mut cmd: Command,
         on_approval: ApprovalHandler,
         timeouts: Timeouts,
+        wire_log: Option<&Path>,
     ) -> std::io::Result<(AppServerClient, mpsc::UnboundedReceiver<Notification>)> {
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         let mut child = cmd.spawn()?;
         let mut stdin = child.stdin.take().expect("stdin was piped");
         let stdout = child.stdout.take().expect("stdout was piped");
         let stderr = child.stderr.take().expect("stderr was piped");
+        let wire = WireLog::open(wire_log, child.id().unwrap_or(0));
 
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
         let (notes_tx, notes_rx) = mpsc::unbounded_channel();
@@ -186,8 +240,10 @@ impl AppServerClient {
         let stderr_task = tokio::spawn(drain_stderr(stderr, tail.clone()));
 
         let writer_inner = inner.clone();
+        let writer_wire = wire.clone();
         tokio::spawn(async move {
             while let Some(line) = out_rx.recv().await {
+                writer_wire.line("->", line.as_bytes());
                 let io = async {
                     stdin.write_all(line.as_bytes()).await?;
                     stdin.write_all(b"\n").await?;
@@ -200,7 +256,7 @@ impl AppServerClient {
             }
         });
 
-        tokio::spawn(read_loop(inner.clone(), stdout, notes_tx, on_approval, stderr_task, tail));
+        tokio::spawn(read_loop(inner.clone(), stdout, notes_tx, on_approval, stderr_task, tail, wire));
 
         let child = Arc::new(tokio::sync::Mutex::new(child));
         tokio::spawn(watch_exit(Arc::downgrade(&inner), Arc::downgrade(&child)));
@@ -380,23 +436,52 @@ impl Drop for AbortOnDrop {
 }
 
 /// Most open items kept for approval requests: a turn has a handful, so a bigger book means a
-/// server that never completes its items, and it starts over rather than grow.
-const MAX_OPEN_ITEMS: usize = 256;
+/// server that never completes its items, and the oldest go first rather than the book grow.
+pub(super) const MAX_OPEN_ITEMS: usize = 256;
 
-fn track_item(open: &mut HashMap<String, Value>, method: &str, params: &Value) {
-    let Some(item) = params.get("item") else { return };
-    let Some(id) = item.get("id").and_then(Value::as_str) else { return };
-    match method {
-        "item/started" => {
-            if open.len() >= MAX_OPEN_ITEMS {
-                open.clear();
+/// The items that have started and not completed, oldest first.
+#[derive(Default)]
+pub(super) struct OpenItems {
+    items: HashMap<String, Value>,
+    order: VecDeque<String>,
+}
+
+impl OpenItems {
+    pub(super) fn get(&self, id: &str) -> Option<&Value> {
+        self.items.get(id)
+    }
+
+    pub(super) fn track(&mut self, method: &str, params: &Value) {
+        match method {
+            "item/started" => {
+                let Some(item) = params.get("item") else { return };
+                let Some(id) = item.get("id").and_then(Value::as_str) else { return };
+                // Only the oldest go: the item an approval request is about to name is almost
+                // always one of the latest, and emptying the whole book dropped it too.
+                while self.items.len() >= MAX_OPEN_ITEMS {
+                    let Some(old) = self.order.pop_front() else { break };
+                    self.items.remove(&old);
+                }
+                if self.items.insert(id.to_string(), item.clone()).is_none() {
+                    self.order.push_back(id.to_string());
+                }
             }
-            open.insert(id.to_string(), item.clone());
+            "item/completed" => {
+                let Some(id) = params.pointer("/item/id").and_then(Value::as_str) else { return };
+                if self.items.remove(id).is_some() {
+                    self.order.retain(|i| i != id);
+                }
+            }
+            // A patch can start with no changes and get them here, so the approval request that
+            // follows names the files it writes instead of only the folder.
+            "item/fileChange/patchUpdated" => {
+                let (Some(id), Some(changes)) = (params.get("itemId").and_then(Value::as_str), params.get("changes")) else { return };
+                if let Some(item) = self.items.get_mut(id) {
+                    item["changes"] = changes.clone();
+                }
+            }
+            _ => {}
         }
-        "item/completed" => {
-            open.remove(id);
-        }
-        _ => {}
     }
 }
 
@@ -438,6 +523,7 @@ async fn read_loop(
     on_approval: ApprovalHandler,
     stderr_task: JoinHandle<()>,
     tail: Arc<Mutex<VecDeque<String>>>,
+    wire: WireLog,
 ) {
     let mut reader = BufReader::new(stdout);
     let mut buf = Vec::new();
@@ -446,13 +532,14 @@ async fn read_loop(
     // The items that have started and not completed, so an approval request can carry its item
     // (the request names only an id). Filled here, in line order, before a later request line
     // is read, which the decoder's own channel could not promise.
-    let mut open_items: HashMap<String, Value> = HashMap::new();
+    let mut open_items = OpenItems::default();
     loop {
         buf.clear();
         match reader.read_until(b'\n', &mut buf).await {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
+        wire.line("<-", &buf);
         let line = String::from_utf8_lossy(&buf);
         let Some(msg) = Incoming::parse(&line) else { continue };
         match msg {
@@ -463,7 +550,7 @@ async fn read_loop(
                 }
             }
             Incoming::Notification { method, params } => {
-                track_item(&mut open_items, &method, &params);
+                open_items.track(&method, &params);
                 let _ = notes_tx.send(Notification { method, params });
             }
             Incoming::Request { id, method, params } => match ApprovalKind::from_method(&method) {

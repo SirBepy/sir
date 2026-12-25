@@ -144,6 +144,64 @@ fn a_patch_is_one_write_or_edit_per_file_under_ids_the_first_of_which_is_the_ite
     assert_eq!(end.finished[0].item_id, "p1");
 }
 
+/// pc-2040: the `item/completed` of an approved patch, every field as the codex-cli 0.180.0
+/// schema names it (`ItemCompletedNotification`, `FileChangeThreadItem`, `FileUpdateChange`),
+/// closes the Write card as a completed result, which the facts scan counts as a landed edit.
+#[test]
+fn a_schema_shaped_patch_completion_closes_its_write_as_completed() {
+    let mut d = CodexDecoder::new();
+    d.begin_turn();
+    let item = |status: &str| {
+        json!({"type": "fileChange", "id": "call_9", "status": status,
+            "changes": [{"path": "C:\\w\\notes.txt", "kind": {"type": "add"}, "diff": "PELICAN\n"}]})
+    };
+    let start = d.notification("item/started", &json!({"threadId": "t", "turnId": "u", "startedAtMs": 1, "item": item("inProgress")}));
+    assert_eq!(tool_names(&start.events), [("call_9".to_string(), "Write".to_string())]);
+    let done = d.notification("item/completed", &json!({"threadId": "t", "turnId": "u", "completedAtMs": 2, "item": item("completed")}));
+    let [CcpEvent::ToolCallUpdate(u)] = &done.events[..] else { panic!("{:?}", done.events) };
+    assert_eq!((u.tool_call_id.as_str(), u.status), ("call_9", ToolStatus::Completed));
+    assert_eq!(u.content, vec![ChatBlock::Text { text: "The file C:\\w\\notes.txt has been updated.".to_string() }]);
+    assert_eq!(done.finished, vec![Finished { item_id: "call_9".to_string(), output: Some("The file C:\\w\\notes.txt has been updated.".to_string()) }]);
+}
+
+fn tool_names(evs: &[CcpEvent]) -> Vec<(String, String)> {
+    evs.iter()
+        .filter_map(|e| match e {
+            CcpEvent::ToolCall(c) => Some((c.tool_call_id.clone(), c.meta.conductor.tool_name.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// pc-2042 item 3: a patch that started with no changes gave no call at all, so its result had
+/// nothing to land on and the transcript never showed the write.
+#[test]
+fn a_patch_that_starts_with_no_changes_gets_its_call_from_the_update_or_from_its_completion() {
+    let changes = json!([{"path": "/w/a.txt", "kind": {"type": "add"}, "diff": "hi"}]);
+    let empty = json!({"type": "fileChange", "id": "p1", "status": "inProgress", "changes": []});
+    let done = json!({"type": "fileChange", "id": "p1", "status": "completed", "changes": changes});
+
+    // The changes come in `item/fileChange/patchUpdated` (codex-cli 0.180.0).
+    let mut d = CodexDecoder::new();
+    d.begin_turn();
+    assert!(d.notification("item/started", &started(empty.clone())).events.is_empty());
+    let update = d.notification("item/fileChange/patchUpdated", &json!({"threadId": "t", "turnId": "u", "itemId": "p1", "changes": changes}));
+    assert_eq!(tool_names(&update.events), [("p1".to_string(), "Write".to_string())]);
+    let end = d.notification("item/completed", &started(done.clone()));
+    assert!(tool_names(&end.events).is_empty(), "no second call");
+    assert!(matches!(&end.events[..], [CcpEvent::ToolCallUpdate(u)] if u.status == ToolStatus::Completed));
+    assert_eq!(end.finished[0].item_id, "p1");
+
+    // No update: the completed item carries them.
+    let mut d = CodexDecoder::new();
+    d.begin_turn();
+    d.notification("item/started", &started(empty));
+    let end = d.notification("item/completed", &started(done));
+    assert_eq!(tool_names(&end.events), [("p1".to_string(), "Write".to_string())]);
+    assert!(matches!(&end.events[1], CcpEvent::ToolCallUpdate(u) if u.tool_call_id == "p1" && u.status == ToolStatus::Completed));
+    assert_eq!(end.finished.len(), 1, "the item still gives its locks back");
+}
+
 #[test]
 fn an_mcp_call_is_named_for_its_server_and_tool_and_reports_its_text() {
     let mut d = CodexDecoder::new();
@@ -243,7 +301,8 @@ fn a_failed_turn_is_an_error_end_whose_kind_follows_codexs_own_word() {
         (json!({"httpConnectionFailed": {"httpStatusCode": 502}}), ErrorKind::Transient),
         (json!({"responseStreamConnectionFailed": {"httpStatusCode": null}}), ErrorKind::Transient),
         (json!("unauthorized"), ErrorKind::Auth),
-        (json!("usageLimitExceeded"), ErrorKind::Other),
+        (json!("usageLimitExceeded"), ErrorKind::UsageLimit { reset: None }),
+        (json!("rateLimitExceeded"), ErrorKind::UsageLimit { reset: None }),
         (json!("contextWindowExceeded"), ErrorKind::Other),
         (Value::Null, ErrorKind::Other),
     ];
@@ -261,6 +320,77 @@ fn a_failed_turn_is_an_error_end_whose_kind_follows_codexs_own_word() {
             assert!(!crate::daemon::net_retry::classify::is_transient(&t.result_text), "{}", t.result_text);
         }
     }
+}
+
+/// `account/rateLimits/updated` as codex-cli 0.180.0's schema shapes it (`RateLimitSnapshot`).
+fn rate_limits(primary: Value, secondary: Value) -> Value {
+    json!({"rateLimits": {"limitId": "codex", "limitName": null, "planType": "plus", "credits": null,
+        "primary": primary, "secondary": secondary, "rateLimitReachedType": null}})
+}
+
+fn window(used: i64, mins: i64, resets_at: i64) -> Value {
+    json!({"usedPercent": used, "windowDurationMins": mins, "resetsAt": resets_at})
+}
+
+const NOW_MS: i64 = 1_800_000_000_000;
+const NOW: i64 = NOW_MS / 1000;
+
+fn usage_limit_end(d: &mut CodexDecoder) -> Vec<CcpEvent> {
+    let c = done(d, &completed("failed", json!({"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"})));
+    d.finish_turn_at(c, 3, NOW_MS)
+}
+
+#[test]
+fn a_usage_limit_end_blocks_the_account_until_the_full_window_resets() {
+    let mut d = CodexDecoder::new();
+    d.begin_turn();
+    // A sparse update: the second one names only the weekly window, the 5-hour one stays as told.
+    d.notification("account/rateLimits/updated", &rate_limits(window(100, 300, NOW + 3600), Value::Null));
+    d.notification("account/rateLimits/updated", &rate_limits(Value::Null, window(40, 10080, NOW + 86_400)));
+    let evs = usage_limit_end(&mut d);
+    let at = NOW + 3600;
+    assert_eq!(
+        evs.iter().find(|e| matches!(e, CcpEvent::RateLimit { .. })),
+        Some(&CcpEvent::RateLimit { info: json!({"status": "rejected", "rateLimitType": "five_hour", "resetsAt": at}), resets_at: Some(at) }),
+        "{evs:?}"
+    );
+    let rate_at = evs.iter().position(|e| matches!(e, CcpEvent::RateLimit { .. })).unwrap();
+    let end_at = evs.iter().position(|e| matches!(e, CcpEvent::TurnEnd(_))).unwrap();
+    assert!(rate_at < end_at, "the block is set before the end is read: {evs:?}");
+    assert_eq!(end_of(&evs).error_kind, Some(ErrorKind::UsageLimit { reset: Some(at) }));
+}
+
+#[test]
+fn a_full_weekly_window_names_the_weekly_limit_and_its_later_reset() {
+    let mut d = CodexDecoder::new();
+    d.begin_turn();
+    d.notification("account/rateLimits/updated", &rate_limits(window(100, 300, NOW + 3600), window(100, 10080, NOW + 86_400)));
+    let evs = usage_limit_end(&mut d);
+    let at = NOW + 86_400;
+    assert!(evs.contains(&CcpEvent::RateLimit { info: json!({"status": "rejected", "rateLimitType": "seven_day", "resetsAt": at}), resets_at: Some(at) }), "{evs:?}");
+    assert_eq!(end_of(&evs).error_kind, Some(ErrorKind::UsageLimit { reset: Some(at) }));
+}
+
+#[test]
+fn a_usage_limit_with_no_full_window_or_a_past_reset_blocks_nothing() {
+    for limits in [rate_limits(window(80, 300, NOW + 3600), Value::Null), rate_limits(window(100, 300, NOW - 60), Value::Null)] {
+        let mut d = CodexDecoder::new();
+        d.begin_turn();
+        d.notification("account/rateLimits/updated", &limits);
+        let evs = usage_limit_end(&mut d);
+        assert!(!evs.iter().any(|e| matches!(e, CcpEvent::RateLimit { .. })), "{evs:?}");
+        assert_eq!(end_of(&evs).error_kind, Some(ErrorKind::UsageLimit { reset: None }));
+    }
+}
+
+#[test]
+fn a_full_window_on_a_turn_that_failed_for_another_reason_blocks_nothing() {
+    let mut d = CodexDecoder::new();
+    d.begin_turn();
+    d.notification("account/rateLimits/updated", &rate_limits(window(100, 300, NOW + 3600), Value::Null));
+    let c = done(&mut d, &completed("failed", json!({"message": "it broke", "codexErrorInfo": "internalServerError"})));
+    let evs = d.finish_turn_at(c, 3, NOW_MS);
+    assert!(!evs.iter().any(|e| matches!(e, CcpEvent::RateLimit { .. })), "{evs:?}");
 }
 
 #[test]

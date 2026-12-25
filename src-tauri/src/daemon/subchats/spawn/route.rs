@@ -193,8 +193,10 @@ pub struct ReviewerRoute {
 
 /// The account, model and effort that review a sub's diff: the `sub_reviewer` rule when one is
 /// set, else the sub's own account (`base_account_id`, or the default account when a chat names
-/// none). Only a Claude subscription or a Google account may review: an API-credit or endpoint
-/// account never does, whatever a rule says. A reviewer is read-only, so a Claude tier is the
+/// none). Only a Claude subscription or a Google account may review: an API-credit, endpoint or
+/// ChatGPT (Codex) account never does, whatever a rule says. A Codex sub with no reviewer rule is
+/// reviewed on Claude (`first_claude`), since there is no Codex review runner (`harness_review_live`
+/// runs a Claude call or the Google driver). A reviewer is read-only, so a Claude tier is the
 /// read-only one (`resolve_tier` with `writes` false); a rule's tier that no sub may run falls
 /// back to the tier default.
 pub(in crate::daemon::subchats) fn route_reviewer(
@@ -208,12 +210,24 @@ pub(in crate::daemon::subchats) fn route_reviewer(
     let base = base_account_id.filter(|a| !a.is_empty()).or(settings.default_account_id.as_deref());
     let probe = routing::limits::prober(state, settings.poll_interval_secs);
     let r = routing::resolve_with(&settings, project, accounts, routing::SUB_REVIEWER_KIND, base, Explicit::default(), &probe);
-    let account = r
+    let mut account = r
         .account_id
         .as_deref()
         .or(base)
         .and_then(|id| accounts.iter().find(|a| a.id == id))
         .ok_or("no account to run the reviewer on: the sub has none and no default account is set")?;
+    let codex = |a: &Account| a.harness.as_ref().is_some_and(|h| h.provider == HarnessProvider::Codex);
+    if codex(account) {
+        if r.sources.account != Source::Default {
+            return Err(format!(
+                "Account {} cannot run a reviewer: a ChatGPT account has no reviewer. Bind the reviewer to a Claude subscription or a Google account.",
+                account.label
+            ));
+        }
+        account = first_claude(accounts, settings.default_account_id.as_deref()).ok_or_else(|| {
+            format!("Account {} cannot run a reviewer and no Claude subscription account is added to review this sub on. Add one, or bind the reviewer to a Google account.", account.label)
+        })?;
+    }
     if account.is_harness() {
         let (model, effort, _) = harness_launch(account, r.model.as_deref(), r.effort.as_deref(), r.sources.model, false)?;
         return Ok(ReviewerRoute { account: account.clone(), model, effort });

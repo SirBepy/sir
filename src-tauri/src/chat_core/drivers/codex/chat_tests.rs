@@ -282,6 +282,25 @@ async fn a_prompt_sent_during_a_turn_waits_for_it() {
     chat.task.await.unwrap();
 }
 
+/// pc-2042 item 1: the queue was read before the close flag, so a prompt that waited behind the
+/// turn a close arrived in still started a fresh turn after Joe closed the chat.
+#[tokio::test]
+async fn a_prompt_waiting_behind_a_turn_is_dropped_when_the_chat_is_closed_in_it() {
+    let rig = Rig::new();
+    let mut steps = open_steps("thr-1");
+    steps.push(turn_steps("t1", vec![text_delta("m1", "one"), json!({"op": "delay_ms", "ms": 300}), turn_completed("t1", "completed")]));
+    steps.push(turn_steps("t2", vec![text_delta("m2", "two"), turn_completed("t2", "completed")]));
+    let stub = Stub::allowing();
+    let mut chat = start(&rig, steps, &stub, None).await;
+    chat.driver.send_turn(say("first")).unwrap();
+    until(&mut chat.events, |e| matches!(e, CcpEvent::AgentMessageChunk { .. })).await;
+    chat.driver.send_turn(say("second")).unwrap();
+    chat.driver.close_input().await.unwrap();
+    until(&mut chat.events, is_end).await;
+    assert_eq!(chat.task.await.unwrap(), 0);
+    assert_eq!(prompt_texts(&rig), ["first"], "nothing starts after the close");
+}
+
 #[tokio::test]
 async fn a_stop_block_runs_one_follow_up_turn_and_its_own_stop_is_told_so() {
     let rig = Rig::new();

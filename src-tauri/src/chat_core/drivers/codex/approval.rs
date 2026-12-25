@@ -202,16 +202,63 @@ pub fn unwrap_shell(command: &str) -> String {
             rest = stripped;
         }
     }
+    let posix = matches!(name, "bash" | "sh" | "zsh" | "dash");
     let lower = rest.to_ascii_lowercase();
     for flag in flags {
         if let Some(after) = lower.strip_prefix(flag) {
             if after.starts_with(char::is_whitespace) {
                 let body = rest[flag.len()..].trim();
+                // Codex quotes the body the POSIX way (`"git commit -m \"x\""`, or `'it'"'"'s'`),
+                // so a bash body is read as the shell reads it; a plain pair of ends would leave the
+                // escapes in and the commit lock would see `"git ...` instead of `git ...`.
+                if posix {
+                    return shell_word(body).unwrap_or_else(|| body.to_string());
+                }
                 return unquote(body).to_string();
             }
         }
     }
     trimmed.to_string()
+}
+
+/// The value of `s` read as exactly one POSIX shell word (quotes and backslash escapes resolved),
+/// `None` when it is several words or a quote never closes: then the body is shown as it came.
+fn shell_word(s: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => loop {
+                match chars.next()? {
+                    '\'' => break,
+                    ch => out.push(ch),
+                }
+            },
+            '"' => loop {
+                match chars.next()? {
+                    '"' => break,
+                    // Inside double quotes a backslash escapes only these; before anything else it
+                    // stays a backslash.
+                    '\\' => match chars.next()? {
+                        e @ ('"' | '\\' | '$' | '`') => out.push(e),
+                        '\n' => {}
+                        e => {
+                            out.push('\\');
+                            out.push(e);
+                        }
+                    },
+                    ch => out.push(ch),
+                }
+            },
+            '\\' => match chars.next()? {
+                '\n' => {}
+                e => out.push(e),
+            },
+            c if c.is_whitespace() => return None,
+            c => out.push(c),
+        }
+    }
+    Some(out)
 }
 
 /// `-NoProfile` style switches that take no value; `-Command` ends them.

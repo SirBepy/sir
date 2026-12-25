@@ -100,6 +100,30 @@ fn a_body_of_several_quoted_words_is_not_unquoted_as_one() {
     assert_eq!(unwrap_shell("bash -lc 'echo \"hi\"'"), "echo \"hi\"");
 }
 
+/// pc-2042 item 2: Codex quotes a bash body with escapes, so the escaped quote inside used to keep
+/// the outer pair on and the commit lock read `"git commit ...` (no `git ` prefix, no lock).
+#[test]
+fn a_bash_body_with_escaped_or_glued_quotes_is_read_as_the_shell_reads_it() {
+    for (wrapped, want) in [
+        ("/bin/bash -lc \"git commit -m \\\"x\\\"\"", "git commit -m \"x\""),
+        ("bash -lc 'git commit -m '\"'\"'x'\"'\"''", "git commit -m 'x'"),
+        ("bash -lc \"echo \\$HOME \\\\ \\n\"", "echo $HOME \\ \\n"),
+        // A quote that never closes is shown as it came, never half read.
+        ("bash -lc \"git push", "\"git push"),
+    ] {
+        assert_eq!(unwrap_shell(wrapped), want, "{wrapped}");
+    }
+}
+
+#[tokio::test]
+async fn the_commit_lock_sees_git_commit_through_an_escaped_bash_body() {
+    let stub = Stub::answering(json!({"behavior": "allow"}));
+    let (relay, _notes, _dir) = relay(&stub);
+    relay.decide(command_request("/bin/bash -lc \"git commit -m \\\"x\\\"\"")).await;
+    let lock_saw = stub.asked.lock().unwrap().iter().find(|(k, _)| k == "lock:Bash").map(|(_, v)| v["command"].clone());
+    assert_eq!(lock_saw, Some(json!("git commit -m \"x\"")));
+}
+
 #[test]
 fn a_command_that_is_not_a_shell_wrapper_is_left_whole() {
     for plain in ["git status", "node build.js --lc", "bash script.sh", "pwsh -File x.ps1", "  git log  "] {

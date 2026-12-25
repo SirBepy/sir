@@ -130,12 +130,14 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
     pub async fn run(mut self, mut cmds: UnboundedReceiver<Cmd>) -> i32 {
         let mut closed = false;
         let code = loop {
+            // A close ends the chat at the turn it was sent in: a prompt that waited behind that
+            // turn is dropped with it, never run after the daemon asked the chat to end.
+            if closed {
+                self.opened.client.kill().await;
+                break 0;
+            }
             let next = match self.queued.pop_front() {
                 Some(t) => t,
-                None if closed => {
-                    self.opened.client.kill().await;
-                    break 0;
-                }
                 None => match cmds.recv().await {
                     None | Some(Cmd::Close) => {
                         self.opened.client.kill().await;

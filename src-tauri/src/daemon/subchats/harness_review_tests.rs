@@ -285,6 +285,38 @@ async fn an_api_credit_account_cannot_review() {
     assert!(r.err().is_some_and(|e| e.contains("cannot run a reviewer")));
 }
 
+fn codex_account() -> Account {
+    let mut a = account("c-1", AccountKind::Harness);
+    a.harness.as_mut().unwrap().provider = crate::accounts::model::HarnessProvider::Codex;
+    a
+}
+
+#[tokio::test]
+async fn a_codex_sub_with_no_reviewer_rule_is_reviewed_on_claude() {
+    let rig = Rig::new("gr-codex", "c-1", &[]);
+    let mut list = accounts();
+    list.push(codex_account());
+    let r = route_reviewer(&rig.st, &rig.root, Some("c-1"), &list).unwrap();
+    assert_eq!(r.account.id, "max-1");
+    assert_eq!(r.account.kind, AccountKind::Subscription);
+}
+
+#[tokio::test]
+async fn a_reviewer_rule_that_names_a_chatgpt_account_is_refused() {
+    let rig = Rig::new("gr-codex-rule", "max-1", &[("sub_reviewer", rule(Some("c-1"), None))]);
+    let mut list = accounts();
+    list.push(codex_account());
+    let e = route_reviewer(&rig.st, &rig.root, Some("max-1"), &list).err().expect("refused");
+    assert!(e.contains("ChatGPT") && e.contains("cannot run a reviewer"), "{e}");
+}
+
+#[tokio::test]
+async fn a_codex_sub_with_no_claude_account_to_review_on_is_refused() {
+    let rig = Rig::new("gr-codex-alone", "c-1", &[]);
+    let e = route_reviewer(&rig.st, &rig.root, Some("c-1"), &[codex_account(), account("g-1", AccountKind::Harness)]).err().expect("refused");
+    assert!(e.contains("no Claude subscription account"), "{e}");
+}
+
 #[test]
 fn a_record_survives_a_transcript_that_stops_mid_line() {
     let dir = tempfile::tempdir().unwrap();

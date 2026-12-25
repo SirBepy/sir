@@ -704,6 +704,81 @@ async fn an_account_read_that_fails_stops_the_thread_call() {
     assert_eq!(rig.methods(), ["account/read"]);
 }
 
+/// pc-2040: a dev run can read the wire. Both directions land in the named file, the server's
+/// line byte for byte (a non-ASCII answer is the bytes it sent, not a decoded copy), and a
+/// client with no log named writes none.
+#[tokio::test]
+async fn the_wire_log_holds_every_line_both_ways_and_the_servers_bytes_as_sent() {
+    let rig = Rig::new();
+    let wire = rig.dir.path().join("wire.log");
+    let steps = vec![json!({"expect": "initialize", "reply": {"userAgent": "fake \u{2019}s"}}), json!({"expect": "initialized"})];
+    let (client, _n) = AppServerClient::spawn_logged(rig.command_raw(steps), decline_all(), Timeouts { request: Duration::from_secs(10) }, Some(&wire)).unwrap();
+    client.initialize().await.unwrap();
+    // The `initialized` notification goes out after the reply is read.
+    for _ in 0..100 {
+        if std::fs::read_to_string(&wire).unwrap_or_default().contains("\"initialized\"") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let text = std::fs::read_to_string(&wire).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines.iter().any(|l| l.contains(" -> ") && l.contains("\"initialize\"")), "{text}");
+    assert!(lines.iter().any(|l| l.contains(" <- ") && l.contains("fake \u{2019}s")), "the server's own bytes: {text}");
+    assert!(lines.iter().any(|l| l.contains(" -> ") && l.contains("\"initialized\"")), "{text}");
+}
+
+#[test]
+fn the_wire_log_is_off_unless_its_env_names_a_file() {
+    let _guard = crate::util::env_lock();
+    std::env::remove_var(super::client::WIRE_LOG_ENV);
+    assert_eq!(super::client::wire_log_from_env(), None);
+    std::env::set_var(super::client::WIRE_LOG_ENV, "");
+    assert_eq!(super::client::wire_log_from_env(), None, "an empty value names nothing");
+    // A client another test starts meanwhile writes here, never outside the test's own folder.
+    let dir = tempfile::tempdir().unwrap();
+    let named = dir.path().join("wire.log");
+    std::env::set_var(super::client::WIRE_LOG_ENV, &named);
+    assert_eq!(super::client::wire_log_from_env(), Some(named));
+    std::env::remove_var(super::client::WIRE_LOG_ENV);
+}
+
+fn item_started(id: &str) -> Value {
+    json!({"threadId": "t", "turnId": "u", "item": {"type": "fileChange", "id": id, "changes": [], "status": "inProgress"}})
+}
+
+/// pc-2042 item 4: at the cap the whole book was emptied, so the item an approval request was
+/// about to name (the latest one) was gone too and the card showed only the folder.
+#[test]
+fn a_full_book_of_open_items_drops_the_oldest_and_keeps_the_latest() {
+    use super::client::{OpenItems, MAX_OPEN_ITEMS};
+    let mut open = OpenItems::default();
+    for n in 0..MAX_OPEN_ITEMS {
+        open.track("item/started", &item_started(&format!("i{n}")));
+    }
+    open.track("item/started", &item_started("latest"));
+    assert!(open.get("latest").is_some());
+    assert!(open.get(&format!("i{}", MAX_OPEN_ITEMS - 1)).is_some(), "the one before it is kept");
+    assert!(open.get("i0").is_none(), "only the oldest went");
+    open.track("item/completed", &json!({"item": {"id": "latest"}}));
+    assert!(open.get("latest").is_none());
+}
+
+/// A patch that starts with no changes gets them in `item/fileChange/patchUpdated` (codex-cli
+/// 0.180.0 schema), and the approval request after it carries them.
+#[test]
+fn a_patch_update_fills_in_the_changes_an_open_item_started_without() {
+    use super::client::OpenItems;
+    let mut open = OpenItems::default();
+    open.track("item/started", &item_started("p1"));
+    let changes = json!([{"path": "/w/a.txt", "kind": {"type": "add"}, "diff": "hi"}]);
+    open.track("item/fileChange/patchUpdated", &json!({"threadId": "t", "turnId": "u", "itemId": "p1", "changes": changes}));
+    assert_eq!(open.get("p1").unwrap()["changes"], changes);
+    // An update for an item that is not open adds nothing.
+    open.track("item/fileChange/patchUpdated", &json!({"itemId": "p9", "changes": changes}));
+    assert!(open.get("p9").is_none());
+}
+
 /// The production files of the driver name no command-runner request, no policy that never
 /// asks, no full-access sandbox and no metered credential.
 #[test]

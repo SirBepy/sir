@@ -86,6 +86,17 @@ pub struct CodexDecoder {
     /// Agent messages whose text has streamed as deltas, so their completion adds nothing.
     streamed: HashSet<String>,
     usage: TokenUsage,
+    /// The plan's two windows (`primary`, `secondary`) as `account/rateLimits/updated` last told
+    /// them, merged (an update is sparse): a usage-limit end reads its reset from the full one.
+    windows: [Option<Window>; 2],
+}
+
+/// One usage window of the ChatGPT plan (`RateLimitWindow`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Window {
+    used_percent: i64,
+    resets_at: Option<i64>,
+    duration_mins: Option<i64>,
 }
 
 impl Default for CodexDecoder {
@@ -104,6 +115,7 @@ impl CodexDecoder {
             order: Vec::new(),
             streamed: HashSet::new(),
             usage: TokenUsage::default(),
+            windows: [None, None],
         }
     }
 
@@ -169,6 +181,12 @@ impl CodexDecoder {
                     self.item_completed(item, ts, &mut out);
                 }
             }
+            // A patch that started with no changes shows its calls once it has some.
+            "item/fileChange/patchUpdated" => {
+                if let (Some(id), Some(changes)) = (text_of(params, "itemId"), params.get("changes")) {
+                    out.events.extend(self.item_started(&json!({"type": "fileChange", "id": id, "changes": changes}), ts));
+                }
+            }
             "thread/tokenUsage/updated" => out.events.extend(self.token_usage(params.get("tokenUsage"))),
             "turn/plan/updated" => {
                 let entries = params.get("plan").and_then(Value::as_array).map(|a| a.iter().map(plan_entry).collect()).unwrap_or_default();
@@ -188,6 +206,7 @@ impl CodexDecoder {
                 }
             }
             "turn/completed" => out.completed = Some(completed_of(params.get("turn"))),
+            "account/rateLimits/updated" => self.merge_windows(params.get("rateLimits")),
             // `turn/started`, the thread and account notices, model reroutes, hook and diff
             // updates, the MCP server status: the pump has no use for them yet.
             _ => {}
@@ -248,6 +267,11 @@ impl CodexDecoder {
             }
             return;
         }
+        // A patch whose changes were empty at its start (and never updated) had no card: it gets
+        // its calls now, so the transcript and the changes panel still show what it wrote.
+        if text_of(item, "type") == Some("fileChange") && !self.calls.contains_key(id) {
+            out.events.extend(self.item_started(item, ts));
+        }
         let Some(ids) = self.calls.remove(id) else { return };
         self.order.retain(|i| i != id);
         let (status, text) = outcome(item);
@@ -276,6 +300,36 @@ impl CodexDecoder {
         vec![CcpEvent::UsageUpdate { used, size, model: None }]
     }
 
+    fn merge_windows(&mut self, snapshot: Option<&Value>) {
+        let Some(snapshot) = snapshot else { return };
+        for (slot, key) in self.windows.iter_mut().zip(["primary", "secondary"]) {
+            let Some(w) = snapshot.get(key).filter(|w| !w.is_null()) else { continue };
+            let Some(used_percent) = w.get("usedPercent").and_then(Value::as_i64) else { continue };
+            let num = |k: &str| w.get(k).and_then(Value::as_i64);
+            *slot = Some(Window { used_percent, resets_at: num("resetsAt"), duration_mins: num("windowDurationMins") });
+        }
+    }
+
+    /// When the plan's usage comes back: the latest reset among the windows that are full, the
+    /// moment every one of them has reset. `None` when no full window with a future reset is known,
+    /// so an unknown figure never blocks the account.
+    fn limit_reset(&self, now_secs: i64) -> Option<(i64, &'static str)> {
+        self.windows
+            .iter()
+            .flatten()
+            .filter(|w| w.used_percent >= 100)
+            .filter_map(|w| Some((w.resets_at.filter(|at| *at > now_secs)?, w.duration_mins)))
+            .max_by_key(|(at, _)| *at)
+            .map(|(at, mins)| {
+                let window = match mins {
+                    Some(m) if m > 5 * 60 => "seven_day",
+                    Some(_) => "five_hour",
+                    None => crate::harness::shim::quota::window_type(at, now_secs),
+                };
+                (at, window)
+            })
+    }
+
     /// The events that close a turn: a result for every call that never ended, then the `TurnEnd`.
     pub fn finish_turn(&mut self, done: Completed, duration_ms: u64) -> Vec<CcpEvent> {
         self.finish_turn_at(done, duration_ms, now_ms())
@@ -292,7 +346,16 @@ impl CodexDecoder {
             Status::Interrupted => ok_end(StopReason::Cancelled, usage, last, duration_ms, ts),
             Status::Failed => {
                 let failure = done.error.unwrap_or(TurnFailure { message: "Codex ended the turn with an error.".to_string(), info: None });
-                error_end(&failure, usage, duration_ms, ts)
+                let mut reset = None;
+                if matches!(failure_kind(failure.info.as_ref()), Failure::UsageLimit) {
+                    // The block the daemon puts the account behind until the plan resets, in the
+                    // Claude CLI's `rate_limit_info` shape, ahead of the end as for a Claude chat.
+                    if let Some((at, window)) = self.limit_reset(ts / 1000) {
+                        reset = Some(at);
+                        out.push(CcpEvent::RateLimit { info: json!({"status": "rejected", "rateLimitType": window, "resetsAt": at}), resets_at: Some(at) });
+                    }
+                }
+                error_end(&failure, reset, usage, duration_ms, ts)
             }
         };
         out.push(CcpEvent::TurnEnd(end));
@@ -484,9 +547,10 @@ fn ok_end(stop_reason: StopReason, usage: TokenUsage, text: String, duration_ms:
 }
 
 /// A failed turn: the error text is the result. A server that was busy or unreachable is worded
-/// so `net_retry` retries it (the same words the Google chat uses), and a sign-in that Codex
-/// refused is an `Auth` end; a usage limit stays `Other` until C2c reads the rate limits.
-fn error_end(failure: &TurnFailure, usage: TokenUsage, duration_ms: u64, ts: i64) -> TurnEnd {
+/// so `net_retry` retries it (the same words the Google chat uses), a sign-in that Codex refused
+/// is an `Auth` end, and a usage limit is a `UsageLimit` end with the plan's reset when the rate
+/// limits named one (`reset`).
+fn error_end(failure: &TurnFailure, reset: Option<i64>, usage: TokenUsage, duration_ms: u64, ts: i64) -> TurnEnd {
     let detail = failure.message.trim();
     let detail = if detail.is_empty() { "Codex reported an error." } else { detail };
     let (kind, text) = match failure_kind(failure.info.as_ref()) {
@@ -495,7 +559,7 @@ fn error_end(failure: &TurnFailure, usage: TokenUsage, duration_ms: u64, ts: i64
             Some(ErrorKind::Auth),
             "Codex is not signed in with ChatGPT for this account. Run `codex login` for it, then send your message again.".to_string(),
         ),
-        Failure::UsageLimit => (Some(ErrorKind::Other), "Usage limit reached on your ChatGPT plan. Try again later.".to_string()),
+        Failure::UsageLimit => (Some(ErrorKind::UsageLimit { reset }), "Usage limit reached on your ChatGPT plan. Try again later.".to_string()),
         Failure::Other => {
             let text = no_retry_words(format!("Codex error: {}", clip(detail)));
             (Some(error_kind(&text)), text)
