@@ -321,13 +321,17 @@ pub(crate) fn is_partly_done(record: &FinishRecord) -> bool {
     let first = lower.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty());
     // A verdict that says the job failed or was stopped is not partly done, whatever `done` lists.
     // A negated word ("0 tests failing", "no errors", "without crashes") says the opposite.
-    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    let ended_badly = words.iter().enumerate().any(|(i, w)| {
-        let bad = ["fail", "stopped", "abort", "crash", "error", "cancel", "abandon"].iter().any(|stem| w.starts_with(stem)) || matches!(*w, "unable" | "incomplete");
-        let no_word = |w: &str| matches!(w, "no" | "zero" | "0" | "without" | "never" | "none");
-        // "0 tests failing": the count sits one noun before the word.
-        let negated = (i > 0 && no_word(words[i - 1])) || (i > 1 && no_word(words[i - 2]) && matches!(words[i - 1], "test" | "tests" | "check" | "checks" | "spec" | "specs"));
-        bad && !negated
+    // The negation must sit in the same clause: in "No, tests failed" the "no" answers
+    // something else and the tests still failed.
+    let ended_badly = lower.split([',', ';', ':', '.', '!', '?', '(', ')']).any(|clause| {
+        let words: Vec<&str> = clause.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        words.iter().enumerate().any(|(i, w)| {
+            let bad = ["fail", "stopped", "abort", "crash", "error", "cancel", "abandon"].iter().any(|stem| w.starts_with(stem)) || matches!(*w, "unable" | "incomplete");
+            let no_word = |w: &str| matches!(w, "no" | "zero" | "0" | "without" | "never" | "none");
+            // "0 tests failing": the count sits one noun before the word.
+            let negated = (i > 0 && no_word(words[i - 1])) || (i > 1 && no_word(words[i - 2]) && matches!(words[i - 1], "test" | "tests" | "check" | "checks" | "spec" | "specs"));
+            bad && !negated
+        })
     });
     first != Some("blocked") && !ended_badly && record.done.iter().any(|d| !d.trim().is_empty()) && !record.text.trim().is_empty()
 }

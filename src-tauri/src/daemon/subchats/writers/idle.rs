@@ -133,7 +133,7 @@ pub(crate) fn unreadable_notice(name: &str, sub_id: &str, waiting: usize) -> Str
     let (short, shown) = super::super::wake::short_and_shown(name, sub_id);
     let who = if waiting == 1 { "1 sub waits".to_string() } else { format!("{waiting} subs wait") };
     format!(
-        "Sub \"{shown}\" (id {short}) has sat idle for {IDLE_HOLDER_MINUTES} minutes holding this project's writer slot, and {who} for the slot. The app cannot read its transcript, so it cannot tell whether it has edits it has not committed, and left it holding the slot. Ask it with the subchat tool (action send, sub \"{shown}\") to commit or finish, or end it (action end) if you know it holds no half-written files."
+        "Sub \"{shown}\" (id {short}) has sat idle for {IDLE_HOLDER_MINUTES} minutes holding this project's writer slot, and {who} for the slot. The app cannot read its transcript, so it cannot tell whether it has edits it has not committed, and left it holding the slot. Ask it with the subchat tool (action send, sub \"{shown}\") to commit or finish; ending it is Joe's, from its card, since `subchat end` refuses a holder whose edits cannot be seen."
     )
 }
 

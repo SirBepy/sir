@@ -6,7 +6,8 @@
 //! Each rule is held by a test in `digest_tests.rs`:
 //!
 //! - **Once a day, after the day note.** The run is for yesterday, only once the brain has written that day's note
-//!   (`Brain/journal/day-<day>-*.md`, `day_note_exists`), and a day settled is never run again. A failed run may try again
+//!   (`Brain/journal/day-<day>-*.md`, `day_note_exists`), and a day settled is never run again. A day whose summary the brain took is not called again even when its settle
+//!   could not be saved: a later tick of the same process settles it with no model call. A failed run may try again
 //!   after an hour, at most [`MAX_TRIES`] times a day, and a try is counted BEFORE the model is called, in
 //!   `<data_dir>/brain-digest.json`: a restart loop cannot hand the tries back, and an unreadable file reads as "tries used
 //!   up for today", never as empty.
@@ -314,6 +315,32 @@ impl Deps {
     }
 }
 
+/// Days whose summary the brain took but whose settle could not be saved, per data folder. In memory only: a restart
+/// in between forgets it and the day may run once more, which is the rare case left (the file was unwritable just then).
+fn written_unsettled() -> std::sync::MutexGuard<'static, std::collections::HashSet<(PathBuf, String)>> {
+    static SET: OnceLock<Mutex<std::collections::HashSet<(PathBuf, String)>>> = OnceLock::new();
+    SET.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// True when `target` was written but not settled: no run is due for it. Settles it now when the file takes the write.
+/// Older days are forgotten, since `due` only ever asks about yesterday.
+fn settle_written(root: &Path, today: &str, target: &str) -> bool {
+    let mut set = written_unsettled();
+    set.retain(|(r, d)| r != root || d.as_str() >= target);
+    if !set.contains(&(root.to_path_buf(), target.to_string())) {
+        return false;
+    }
+    let settled = edit(root, today, |s| {
+        if s.done.as_str() < target {
+            s.done = target.to_string();
+        }
+    });
+    if matches!(settled, Some(((), true))) {
+        set.remove(&(root.to_path_buf(), target.to_string()));
+    }
+    true
+}
+
 /// Held for the length of a run; dropping it (on any exit, a dropped task included) frees the slot.
 struct InFlight(Arc<AtomicBool>);
 
@@ -344,6 +371,9 @@ pub(crate) async fn sweep_with(state: &Arc<DaemonState>, root: &Path, deps: Arc<
     let clock = (deps.clock)();
     let today = clock.day().to_string();
     let target = yesterday(&today)?;
+    if settle_written(root, &today, &target) {
+        return None;
+    }
     let stored = read(root, &today)?;
     if !due(&stored, &target, &today, clock.ts) {
         return None;
@@ -497,7 +527,9 @@ async fn run_day(state: &Arc<DaemonState>, root: &Path, deps: &Arc<Deps>, script
     };
     // A summary the brain took settles the day and logs its cost in one write.
     if !log_run(root, &today, target, now, "written", usage, true) {
-        log::warn!("brain digest: {target} was written but the cost line could not be saved; the day will be tried again");
+        // The notes are written: running the day again would spend a second model call on them.
+        written_unsettled().insert((root.to_path_buf(), target.to_string()));
+        log::warn!("brain digest: {target} was written but its settle could not be saved; a later tick settles it with no model call");
     }
     Outcome::Written { topics: count(&applied, "written"), rejected: count(&applied, "rejected") }
 }

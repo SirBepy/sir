@@ -56,6 +56,8 @@ struct FakeBrain {
     source_calls: Mutex<Vec<String>>,
     /// (day, the file's content at the time of the call)
     applied: Mutex<Vec<(String, String)>>,
+    /// A state file to turn into a folder during `apply`, so the settle that follows cannot be saved.
+    break_state: Mutex<Option<PathBuf>>,
 }
 
 fn material() -> Value {
@@ -77,6 +79,7 @@ impl FakeBrain {
             apply: Mutex::new(Some(json!({"ok": true, "written": [{"topic": "quince-video"}], "rejected": []}))),
             source_calls: Mutex::new(Vec::new()),
             applied: Mutex::new(Vec::new()),
+            break_state: Mutex::new(None),
         })
     }
 
@@ -94,6 +97,10 @@ impl DigestBrain for FakeBrain {
     fn apply(&self, _script: &Path, _vault: &Path, day: &str, file: &Path) -> Option<Value> {
         let text = std::fs::read_to_string(file).unwrap_or_default();
         self.applied.lock().unwrap().push((day.to_string(), text));
+        if let Some(p) = self.break_state.lock().unwrap().take() {
+            std::fs::remove_file(&p).unwrap();
+            std::fs::create_dir(&p).unwrap();
+        }
         self.apply.lock().unwrap().clone()
     }
 }
@@ -320,6 +327,26 @@ async fn a_day_with_its_note_is_summarised_once_and_the_cost_is_logged() {
     assert_eq!(rig.sweep().await, Some(Outcome::Written { topics: 1, rejected: 0 }));
     assert_eq!(rig.host.calls(), 2);
     assert_eq!(rig.brain.source_calls.lock().unwrap().clone(), vec![TARGET.to_string(), "2026-12-24".to_string()]);
+}
+
+/// pc-2043: the brain took the summary but the settle could not be saved; once the file can be written again, the day
+/// is settled with no second model call.
+#[tokio::test]
+async fn a_written_day_whose_settle_failed_is_settled_later_without_a_second_call() {
+    let rig = rig();
+    let state_file = state_path(rig.root.path());
+    *rig.brain.break_state.lock().unwrap() = Some(state_file.clone());
+    assert_eq!(rig.sweep().await, Some(Outcome::Written { topics: 1, rejected: 0 }));
+    assert_eq!(rig.host.calls(), 1);
+    // The file comes back writable (here: empty, so the tries read as unused) an hour later.
+    std::fs::remove_dir(&state_file).unwrap();
+    rig.at(7200, TODAY);
+    assert_eq!(rig.sweep().await, None);
+    assert_eq!(rig.host.calls(), 1, "the written day spends no second call");
+    assert_eq!(rig.stored().done, TARGET);
+    rig.at(10_800, TODAY);
+    assert_eq!(rig.sweep().await, None);
+    assert_eq!(rig.host.calls(), 1);
 }
 
 #[tokio::test]

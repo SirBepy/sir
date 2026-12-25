@@ -126,10 +126,16 @@ pub(super) fn end_by_main_chat_with(state: &Arc<DaemonState>, sub_id: &str, tran
     }
     let name = name_of(state, sub_id);
     // A holder with edits it has not committed keeps the slot (the idle sweep does the same): ending
-    // it would free the slot for a second writer beside half-written files.
+    // it would free the slot for a second writer beside half-written files. One whose transcript
+    // cannot be read keeps it too, as in the sweep: its edits cannot be seen, so it is not clean.
     if writers::holds_slot(sub_id) {
         let cwd = inst.cwd.clone();
-        let dirty = transcript.map(|t| super::git::own_uncommitted(&t, &cwd)).unwrap_or_default();
+        let Some(transcript) = transcript else {
+            return Err(format!(
+                "{name} holds this project's writer slot and its transcript cannot be read, so the app cannot tell whether it has edits it has not committed. Ask it to commit or finish with the subchat tool (action send), or ask Joe to end it from its card."
+            ));
+        };
+        let dirty = super::git::own_uncommitted(&transcript, &cwd);
         if !dirty.is_empty() {
             return Err(format!(
                 "{name} holds this project's writer slot with edits it has not committed ({}): ending it would free the slot beside those files. Tell it to commit with the subchat tool (action send), then end it.",
@@ -348,7 +354,8 @@ mod tests {
         let waiter = started_sub(&st, "qd-end-w", &root);
         writers::queue_behind_for_test(&root, &holder, &waiter);
         assert_eq!(writers::holder_of(&root).as_deref(), Some(holder.as_str()));
-        assert_eq!(end_by_main_chat(&st, &holder).unwrap(), "qd-end-h");
+        let tp = crate::daemon::subchats::git::test_repo::transcript(_dir.path(), &[]);
+        assert_eq!(end_by_main_chat_with(&st, &holder, Some(tp)).unwrap(), "qd-end-h");
         assert!(st.registry.get(&holder).unwrap().ended_at.is_some());
         assert_eq!(writers::holder_of(&root).as_deref(), Some(waiter.as_str()), "the slot moved on");
         assert!(end_by_main_chat(&st, &holder).unwrap_err().contains("already ended"));
@@ -374,6 +381,22 @@ mod tests {
         crate::daemon::subchats::git::test_repo::git(&root, &["add", "mine.txt"]);
         crate::daemon::subchats::git::test_repo::git(&root, &["commit", "-q", "-m", "mine"]);
         assert_eq!(end_by_main_chat_with(&st, &holder, Some(tp)).unwrap(), "qd-end-dirty-h", "committed, it may end");
+    }
+
+    /// pc-2043: a holder whose transcript cannot be read keeps the slot, the same rule the
+    /// idle sweep (`writers/idle.rs`) follows: unseen edits are not a clean tree.
+    #[tokio::test]
+    async fn end_refuses_a_slot_holder_whose_transcript_cannot_be_read() {
+        let _data = TempDataDir::new();
+        let st = state();
+        let (_dir, root) = crate::daemon::subchats::git::test_repo::init();
+        let holder = started_sub(&st, "qd-end-unread-h", &root);
+        let waiter = started_sub(&st, "qd-end-unread-w", &root);
+        writers::queue_behind_for_test(&root, &holder, &waiter);
+        let e = end_by_main_chat_with(&st, &holder, None).unwrap_err();
+        assert!(e.contains("cannot be read") && e.contains("Joe"), "{e}");
+        assert!(st.registry.get(&holder).unwrap().ended_at.is_none());
+        assert_eq!(writers::holder_of(&root).as_deref(), Some(holder.as_str()), "the slot stays with it");
     }
 
     #[tokio::test]

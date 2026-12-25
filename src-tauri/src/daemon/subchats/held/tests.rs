@@ -155,6 +155,14 @@
         }
     }
 
+    /// pc-2043: a "no" in another clause does not negate the failure after it.
+    #[test]
+    fn a_no_in_an_earlier_clause_does_not_negate_a_failure() {
+        for verdict in ["No, tests failed, one blocked", "3 of 4 done; no: checks failing, one blocked", "Zero. Errors everywhere, one blocked"] {
+            assert!(is_blocked_finish(&partly(verdict, &["step 1"], "Some text.", None)), "{verdict}");
+        }
+    }
+
     /// A finish record stored before `done` and `text` existed still reads, and reads as blocked.
     #[test]
     fn an_old_stored_finish_without_done_or_text_still_reads_and_stays_blocked() {

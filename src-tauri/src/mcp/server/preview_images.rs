@@ -45,10 +45,50 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The few entities an attribute value is written with. The browser decodes them before it
-/// reads the URL, so `a&amp;b.png` draws `a&b.png`; `&amp;` goes last so `&amp;lt;` stays `&lt;`.
+/// The named entities an attribute value is written with, and every numeric one (`&#32;`,
+/// `&#x20;`). The browser decodes them before it reads the URL, so `a&amp;b.png` draws
+/// `a&b.png`. One pass, so `&amp;lt;` stays `&lt;`; an entity it does not know is kept as written.
 fn decode_entities(s: &str) -> String {
-    s.replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        // The longest entity read here, `&#x10FFFF;`, is 10 bytes. The window is bytes, not a str slice: a cut
+        // inside a multi-byte character after a short entity must not hide that entity.
+        let window = &tail.as_bytes()[1..tail.len().min(11)];
+        let decoded = window.iter().position(|&b| b == b';').and_then(|end| {
+            let body = &tail[1..end + 1];
+            let ch = match body {
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "amp" => Some('&'),
+                _ => {
+                    let num = body.strip_prefix('#')?;
+                    let code = match num.strip_prefix(['x', 'X']) {
+                        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                        None => num.parse::<u32>().ok()?,
+                    };
+                    char::from_u32(code)
+                }
+            };
+            ch.map(|c| (c, end + 2))
+        });
+        match decoded {
+            Some((c, len)) => {
+                out.push(c);
+                rest = &tail[len..];
+            }
+            None => {
+                out.push('&');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The local path a `file:///` tail names: `C:/a/b.png` on Windows,
@@ -149,6 +189,17 @@ mod tests {
 
     fn tag(p: &Path) -> String {
         format!("<img src=\"file:///{}\">", p.display().to_string().replace('\\', "/"))
+    }
+
+    /// pc-2043: every numeric entity decodes, not only `&#39;`, in one pass.
+    #[test]
+    fn named_and_numeric_entities_decode_in_one_pass() {
+        assert_eq!(decode_entities("a&#32;b&#x20;c&#X41;&#39;&quot;&lt;&gt;&apos;"), "a b cA'\"<>'");
+        assert_eq!(decode_entities("&amp;lt; &amp;#32;"), "&lt; &#32;", "a decoded ampersand never starts a second entity");
+        assert_eq!(decode_entities("&nbsp; & &#; &#xZZ; &#99999999; &"), "&nbsp; & &#; &#xZZ; &#99999999; &", "unknown or bad ones stay as written");
+        assert_eq!(decode_entities("ü&#252;"), "üü");
+        // `&amp;Jerry` is 10 bytes, so the window's end falls inside the é.
+        assert_eq!(decode_entities("Tom&amp;Jerryé.png"), "Tom&Jerryé.png");
     }
 
     #[test]

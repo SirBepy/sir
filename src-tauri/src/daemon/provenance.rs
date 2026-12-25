@@ -172,11 +172,17 @@ impl Chat {
         // second would find none and take Joe's pending one of the same words.
         if joes {
             if let Some(o) = self.announced.iter_mut().find(|o| o.written == a.written && o.source.is_joes()) {
+                // One write keeps one `card_passed` entry: the earlier pass's goes, the refreshed one's
+                // stays, so a later withdraw (which takes back one) leaves none behind.
+                if o.card_pushed {
+                    if let Some(i) = self.card_passed.iter().rposition(|t| *t == o.typed) {
+                        self.card_passed.remove(i);
+                    }
+                }
                 o.source = a.source;
                 o.typed = a.typed;
                 o.at = a.at;
-                // The refreshed pass may have put its own `card_passed` entry: a later withdraw takes it back.
-                o.card_pushed |= a.card_pushed;
+                o.card_pushed = a.card_pushed;
                 if o.scoped && !a.scoped {
                     // A held item now announces these words too: no send's guard may withdraw them.
                     o.scoped = false;

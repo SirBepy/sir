@@ -592,3 +592,17 @@ fn a_refused_card_pass_takes_its_card_note_back() {
     }
     assert!(book().chats.get("pt-rb-sub").map_or(true, |c| c.card_passed.is_empty()));
 }
+
+/// pc-2043: the same pass announced twice is one write, so it keeps one card note, and a
+/// refusal of it leaves none.
+#[test]
+fn a_card_pass_announced_twice_and_refused_takes_its_one_card_note_back() {
+    joe_sends("pt-r2-main", CLICK);
+    let written = "Joe said to you: use tabs everywhere";
+    {
+        let _first = announce_passed("pt-r2-main", "pt-r2-sub", written, CLICK);
+        let _again = announce_passed("pt-r2-main", "pt-r2-sub", written, CLICK);
+        assert_eq!(book().chats.get("pt-r2-sub").map_or(0, |c| c.card_passed.len()), 1, "one write, one note");
+    }
+    assert!(book().chats.get("pt-r2-sub").map_or(true, |c| c.card_passed.is_empty()));
+}
