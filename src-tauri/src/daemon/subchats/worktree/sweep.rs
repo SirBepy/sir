@@ -266,7 +266,8 @@ pub(super) fn remove_idle_tree(state: &DaemonState, data_root: &Path, id: &str, 
 }
 
 /// Frees the build folder of every idle finished sub (`build_target::sweep_idle`)
-/// and logs what the folders hold in total and what went, so their growth is visible.
+/// and logs what the folders hold in total and what went, plus one [`size_line`] per
+/// repo, so their growth is visible without a manual scan (pc-2013).
 pub(super) fn sweep_targets(state: &DaemonState, roots: &[PathBuf], now: std::time::SystemTime) {
     // With the setting on (and a platform that can compress) an idle folder is kept compressed
     // for a week instead of freed after 3 hours.
@@ -274,7 +275,9 @@ pub(super) fn sweep_targets(state: &DaemonState, roots: &[PathBuf], now: std::ti
     let delete_after = if keep { COMPRESSED_KEEP } else { TARGET_IDLE };
     let mut all = build_target::Swept::default();
     for root in roots {
-        all.add(build_target::sweep_idle(root, now, delete_after, &|name| holder_is_idle(state, root, name)));
+        let one = build_target::sweep_idle(root, now, delete_after, &|name| holder_is_idle(state, root, name));
+        log::info!("{}", size_line(root, &one));
+        all.add(one);
     }
     log::info!(
         "subchats: sub build folders held {} bytes in total; freed {} bytes from {} idle finished sub(s), kept {}",
@@ -294,6 +297,33 @@ pub(super) fn sweep_targets(state: &DaemonState, roots: &[PathBuf], now: std::ti
             log::info!("subchats: freed {} bytes of incremental cache from {} idle sub(s), kept {}", cache.freed, cache.freed_subs, cache.kept_subs);
         }
     }
+}
+
+/// One repo's worktrees size line: how many `sub-*` folders `root` holds, what their checkouts
+/// weigh and what their build folders weighed before `build` freed some. The build bytes are the
+/// walk `sweep_idle` just made; the checkouts are a metadata-only walk of each `sub-*/tree`
+/// (links not followed, so the `node_modules` junctions add nothing), once per sweep on the
+/// sweep thread, never on the 60 second tick.
+pub(super) fn size_line(root: &Path, build: &build_target::Swept) -> String {
+    let gb = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
+    let holders: Vec<PathBuf> = std::fs::read_dir(root)
+        .map(|dir| {
+            dir.flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("sub-") && e.file_type().is_ok_and(|t| t.is_dir()))
+                .map(|e| e.path())
+                .collect()
+        })
+        .unwrap_or_default();
+    let checkouts: u64 = holders.iter().map(|h| build_target::dir_size(&h.join(TREE_DIR))).sum();
+    format!(
+        "subchats: worktrees size of {}: {} sub folder(s), checkouts {} ({checkouts} bytes), build folders {} ({} bytes) before this pass freed {}",
+        root.display(),
+        holders.len(),
+        gb(checkouts),
+        gb(build.total),
+        build.total,
+        gb(build.freed)
+    )
 }
 
 /// With `Settings.sub_compress_idle_builds` on (Windows), compresses ONE idle finished sub's build

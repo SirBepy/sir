@@ -241,6 +241,25 @@ fn rowless_holder(repo: &Path, tag: &str) -> PathBuf {
     h
 }
 
+/// pc-2013 acceptance 3: every sweep logs one size line per repo's worktrees folder, naming the
+/// folder count, the checkouts' bytes and the build folders' bytes from the build walk it made.
+#[test]
+fn the_size_line_names_the_repo_the_sub_folders_and_what_checkouts_and_builds_weigh() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = rowless_holder(dir.path(), "size0000");
+    let b = rowless_holder(dir.path(), "size0001");
+    std::fs::write(a.join("tree").join("big.txt"), vec![b'x'; 3000]).unwrap();
+    std::fs::write(b.join("tree").join("small.txt"), vec![b'x'; 500]).unwrap();
+    let root = dir.path().join(".claude").join("worktrees");
+    // A folder that is no sub's is not counted.
+    std::fs::create_dir_all(root.join(".build-base")).unwrap();
+    let swept = build_target::sweep_idle(&root, std::time::SystemTime::now(), TARGET_IDLE, &|_| false);
+    assert_eq!(swept.total, 4096, "the two build folders' bytes, nothing freed");
+    let line = size_line(&root, &swept);
+    assert!(line.contains(&root.display().to_string()), "{line}");
+    assert!(line.contains("2 sub folder(s)") && line.contains("(3500 bytes)") && line.contains("(4096 bytes)"), "{line}");
+}
+
 /// R6: the sweep's second pass frees only the incremental cache of an idle holder whose
 /// build folder the first pass keeps (here, written to 20 minutes ago, far under 3 hours).
 #[test]
