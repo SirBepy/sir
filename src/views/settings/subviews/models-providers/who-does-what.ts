@@ -1,31 +1,44 @@
-// The markup of the "Who does what" cards and their role sheet on Settings >
-// Models & effort (models-page.ts), kept apart from the mount in models-providers.ts.
+// The markup of Settings > Models & effort (models-page.ts): the For dropdown,
+// the Every job strip, the one models table, the offered-models fold, and the
+// side panel for a row's limit and range. The mount lives in models-providers.ts.
 
 import { html } from "lit-html";
 import { PAYMENT_GROUPS } from "../../../../shared/routing-rules";
 
-/** What the page keeps once the tab is mounted. */
+/** What the page keeps once it is mounted. */
 export interface WhoHandle {
-  /** Re-measures the panel height and the tab indicator; call once the tab is visible. */
-  fit: () => void;
+  /** Settles once accounts and rules are loaded and the table is drawn (or the load failed and said so). */
+  ready: Promise<void>;
   dispose: () => void;
 }
 
-const TIP = "A chat's own pick, then the project's routing, then its payment group's roles, then the default.";
+export interface WhoTemplateOpts {
+  /** The payment group the page opens on. */
+  group: string;
+  /** The phone: the daemon refuses its settings writes, so the page reads the rules and says where to change them. */
+  readOnly: boolean;
+}
 
-export function whoTemplate() {
+export function whoTemplate(opts: WhoTemplateOpts) {
   return html`
-    <p class="acc-explainer">Which account and model each kind of job runs on, per payment group. ${TIP}</p>
-    <div class="mp-tabs" id="mp-tabs" role="tablist">
-      ${PAYMENT_GROUPS.map((g, i) => html`<button type="button" class="mp-tab${i === 0 ? " on" : ""}" role="tab" id="mp-tab-${g.id}" aria-selected=${i === 0 ? "true" : "false"} aria-controls="mp-panel-${g.id}" data-group=${g.id}><i class="ph ${g.icon}"></i> ${g.label} <span class="cnt" id="mp-cnt-${g.id}"></span></button>`)}
-      <span class="mp-ind" id="mp-ind"></span>
+    <div class="mp-toprow">
+      <p class="acc-explainer">What every chat and job runs on, one row each, changed in place. The caret opens the rarer parts: what happens at its limit, and how far the main chat may move it.</p>
+      <label class="mp-for">For <cc-select id="mp-for" aria-label="Payment group">${PAYMENT_GROUPS.map((g) => html`<option value=${g.id} ?selected=${g.id === opts.group}>${g.label}</option>`)}</cc-select></label>
     </div>
-    <div class="mp-panels" id="mp-panels">
-      ${PAYMENT_GROUPS.map((g, i) => html`<div class="mp-panel${i === 0 ? " on" : ""}" id="mp-panel-${g.id}" role="tabpanel" aria-labelledby="mp-tab-${g.id}" ?inert=${i !== 0}>
-        <div class="mp-projects" id="mp-proj-${g.id}"></div>
-        <div class="mp-bulk" id="mp-bulk-${g.id}" role="group" aria-label="Set every job in ${g.label}"></div>
-        <div id="mp-cards-${g.id}"></div>
-      </div>`)}
+    ${opts.readOnly ? html`<p class="hint mp-ro-hint"><i class="ph ph-desktop"></i> Change these on your PC: the phone shows them but cannot set them.</p>` : ""}
+    <div class="mp-bulk" id="mp-bulk-${opts.group}" role="group" aria-label="Set every job"><span class="v-skeleton mp-skel mp-skel-bulk"></span></div>
+    <div class="mp-tbl" id="mp-tbl" role="table" aria-label="Account, model and effort per chat and job"></div>
+    <div class="mp-offer" id="mp-offer">
+      <button type="button" class="mp-offer-head" id="mp-offer-toggle" aria-expanded="false" aria-controls="mp-offer-fold">
+        <i class="ph ph-caret-right mp-offer-caret"></i>
+        <span><b>Models offered in the New chat picker</b><small id="mp-offer-sum"></small></span>
+      </button>
+      <div class="mp-fold" id="mp-offer-fold"><div>
+        <div class="mp-offer-body">
+          <input type="text" class="kit-select mp-offer-input" id="mp-offer-input" aria-label="Models offered in the New chat picker" placeholder="haiku, sonnet, opus" autocomplete="off" spellcheck="false" disabled>
+          <p class="hint">Comma-separated. These are also the models the rows above offer.</p>
+        </div>
+      </div></div>
     </div>
     <div class="mp-foot"><i class="ph ph-info"></i> Helpers a chat starts inside itself use that chat's account.</div>`;
 }

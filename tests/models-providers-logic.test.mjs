@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // Settings > Models & providers: the provider table, the role-kind table, the
-// rule read/write helpers, the sheet's reducer, the card honesty about unset
+// rule read/write helpers, the sheet's reducer, the models table's honesty about unset
 // fields, the keyed list's motion hooks, and the Endpoint-kind sweep over the
 // places that used to read "not API credit" as "has plan usage".
 
@@ -14,6 +14,7 @@ const kinds = await import("../src/shared/routing-kinds.ts");
 const rules = await import("../src/shared/routing-rules.ts");
 const sheet = await import("../src/views/settings/subviews/models-providers/role-sheet.ts");
 const cards = await import("../src/views/settings/subviews/models-providers/role-cards.ts");
+const table = await import("../src/views/settings/subviews/models-providers/models-table.ts");
 const rows = await import("../src/views/settings/subviews/accounts/account-list-rows.ts");
 const keyed = await import("../src/views/settings/subviews/models-providers/keyed-list.ts");
 const modals = await import("../src/views/settings/subviews/models-providers/provider-modals.ts");
@@ -313,46 +314,54 @@ describe("role sheet reducer", () => {
   });
 });
 
-describe("cards say Default honestly", () => {
-  it("a kind with no rule shows Default and no invented value", () => {
+describe("the models table says Default honestly", () => {
+  const TCTX = { ...CTX, newChat: { model: "sonnet", effort: "high" } };
+  const row = (kind, rule, ctx = TCTX) => table.tableRowHtml(kinds.routingKind(kind), rule, ctx);
+  // The selected option's label in a row's account, model or effort dropdown.
+  const picked = (html, cell) => html.match(new RegExp(`data-cell="${cell}"[^>]*>(?:<option[^>]*>[^<]*</option>)*?<option value="[^"]*" selected>([^<]*)</option>`))?.[1];
+  const bars = (html) => [(html.match(/<i class="f"><\/i>/g) ?? []).length, (html.match(/<i class="(f)?"><\/i>/g) ?? []).length];
+
+  it("a kind with no rule reads Default in every cell and invents no value", () => {
     const v = cards.ruleView(undefined, ACCOUNTS);
     expect(v.isDefault).toBe(true);
-    const html = cards.cardHtml(kinds.routingKind("build"), undefined, ACCOUNTS, "personal");
-    expect(html).toContain("<b>Default</b>");
-    expect(html).toContain("Same as today");
+    const html = row("build", undefined);
+    expect(picked(html, "account")).toBe("Main chat&#39;s");
+    expect(picked(html, "model")).toBe("Default model");
+    expect(picked(html, "effort")).toBe("Default effort");
+    expect((html.match(/is-dflt/g) ?? []).length).toBe(3);
     expect(html).not.toContain("mp-then");
-    expect(html).not.toContain("mp-eff");
-    expect(html).not.toContain("At its limit");
-    expect(v.level).toBe(0);
+    expect(html).not.toContain("mp-pips");
   });
 
-  it("the limit fallback and flexible flag are chips beside the value, not a line of their own", () => {
-    const kind = kinds.routingKind("plan");
-    const wait = cards.cardHtml(kind, { account_id: "s", model: "opus", effort: "high", fallback: { kind: "wait" } }, ACCOUNTS, "personal");
-    expect(wait).toContain('<span class="mp-then" title="At its limit: wait"><i class="ph ph-hourglass-medium"></i>Waits at limit</span>');
-    expect(wait).not.toContain("mp-card-foot");
-    const then = cards.cardHtml(kind, { account_id: "s", model: "opus", fallback: { kind: "account", account_id: "k" } }, ACCOUNTS, "personal");
-    expect(then).toContain(">Then Kimi Code</span>");
-    const flex = cards.cardHtml(kind, { account_id: "s", model: "opus", range: { min_model: "sonnet", max_model: "opus" } }, ACCOUNTS, "personal");
+  it("the limit fallback and flexible flag are chips under the row, not a column", () => {
+    const wait = row("plan", { account_id: "s", model: "opus", effort: "high", fallback: { kind: "wait" } });
+    expect(wait).toContain('<span class="mp-chip-row"><span class="mp-then" title="At its limit: wait"><i class="ph ph-hourglass-medium"></i>Waits at limit</span>');
+    expect(row("plan", { account_id: "s", model: "opus", fallback: { kind: "account", account_id: "k" } })).toContain(">Then Kimi Code</span>");
+    const flex = row("plan", { account_id: "s", model: "opus", range: { min_model: "sonnet", max_model: "opus" } });
     expect(flex).toContain("Main chat can adjust</span>");
     expect(flex).toContain('title="The main chat may change this when it starts a sub: model Sonnet to Opus."');
     expect(flex).not.toContain("Waits at limit");
     // No fallback set and not flexible: nothing to say.
-    expect(cards.cardHtml(kind, { account_id: "s", model: "opus" }, ACCOUNTS, "personal")).not.toContain("mp-then");
+    expect(row("plan", { account_id: "s", model: "opus" })).not.toContain("mp-chip-row");
   });
 
-  it("a Claude model on a row shows its level on the Haiku-Sonnet-Opus-Fable ladder, an Endpoint model none", () => {
-    const kind = kinds.routingKind("plan");
-    const opus = cards.cardHtml(kind, { account_id: "s", model: "opus", effort: "high" }, ACCOUNTS, "personal");
-    expect(opus).not.toContain("ph-battery");
+  it("a set cell shows its value, and the row's caret opens the rest", () => {
+    const html = row("plan", { account_id: "s", model: "opus", effort: "high" });
+    expect(picked(html, "account")).toBe("Claude personal");
+    expect(picked(html, "model")).toBe("Opus");
+    expect(picked(html, "effort")).toBe("High");
+    expect(html).not.toContain("is-dflt");
+    expect(html).toContain('class="icon-btn-sq mp-row-go" data-kind="plan"');
+  });
+
+  it("the role sheet's summary and model picker name a Claude model's level, an Endpoint model none", () => {
+    const opus = sheet.summaryHtml({ account_id: "s", model: "opus", effort: "high" }, CTX, "plan");
     expect(opus).toContain(">level 3/4</span>");
     expect(opus).toContain("Opus is level 3 of 4");
-    expect(cards.cardHtml(kind, { account_id: "s", model: "haiku" }, ACCOUNTS, "personal")).toContain("1/4</span>");
-    expect(cards.cardHtml(kind, { account_id: "k", model: "k3.1-pro" }, ACCOUNTS, "personal")).not.toContain("mp-lvl");
-    expect(cards.cardHtml(kind, { account_id: "s" }, ACCOUNTS, "personal")).not.toContain("mp-lvl");
-    // The model picker names the level too, so the pick is informed.
-    const sel = sheet.sheetBodyHtml("plan", { account_id: "s" }, CTX, false);
-    expect(sel).toContain("Opus (level 3 of 4)");
+    expect(sheet.summaryHtml({ account_id: "s", model: "haiku" }, CTX, "plan")).toContain("1/4</span>");
+    expect(sheet.summaryHtml({ account_id: "k", model: "k3.1-pro" }, CTX, "plan")).not.toContain("mp-lvl");
+    expect(sheet.summaryHtml({ account_id: "s" }, CTX, "plan")).not.toContain("mp-lvl");
+    expect(sheet.sheetBodyHtml("plan", { account_id: "s" }, CTX, false)).toContain("Opus (level 3 of 4)");
   });
 
   it("a chat row on Default names Settings' default account, model and effort", () => {
@@ -360,62 +369,75 @@ describe("cards say Default honestly", () => {
     expect(def.chat.account?.id).toBe("s");
     expect(def.chat.model).toBe("opus");
     expect(def.chat.effort).toBe("xhigh");
-    const html = cards.cardHtml(kinds.routingKind("new_chat"), undefined, ACCOUNTS, "personal", def);
-    expect(html).toContain("<b>Opus<span");
-    expect(html).toContain("Default · Claude personal");
-    expect(html).not.toContain("Same as today");
-    expect(html).toContain("<small>xhigh</small>");
-    expect((html.match(/<i class="f"><\/i>/g) ?? []).length).toBe(4);
-    expect(html).toContain("is-default");
-    // A kind with a rule of its own ignores the defaults.
-    expect(cards.cardHtml(kinds.routingKind("new_chat"), { account_id: "k", model: "k3.1-pro", effort: "high" }, ACCOUNTS, "personal", def)).not.toContain("Default ·");
+    const html = row("main_chat", undefined, { ...TCTX, defaults: def });
+    expect(picked(html, "account")).toBe("Claude personal (default)");
+    expect(picked(html, "model")).toBe("Opus (default)");
+    expect(picked(html, "effort")).toBe("Xhigh (default)");
+    expect(bars(html)).toEqual([4, 5]);
+    // The badge is the default account's, since that is what the row runs on.
+    expect(html).toContain('style="--acc:#8b5cf6"');
+    // A kind with a rule of its own shows the rule.
+    expect(picked(row("main_chat", { account_id: "k", model: "k3.1-pro", effort: "high" }, { ...TCTX, defaults: def }), "model")).toBe("k3.1-pro");
+  });
+
+  it("the New chat row's model and effort are Settings' defaultModel and defaultEffort, never its rule's", () => {
+    const ctx = { ...TCTX, newChat: { model: "opus", effort: "xhigh" } };
+    // An old-shape new_chat rule may still carry a model and effort: the row reads the app-wide default instead.
+    const html = row("new_chat", { account_id: "s", model: "haiku", effort: "low" }, ctx);
+    expect(picked(html, "account")).toBe("Claude personal");
+    expect(picked(html, "model")).toBe("Opus");
+    expect(picked(html, "effort")).toBe("Xhigh");
+    expect(html).not.toContain("is-dflt");
+    expect(html).not.toContain("(default)</option>");
+    expect(bars(html)).toEqual([4, 5]);
+    // A default model the offered list dropped stays selectable, as Chat defaults kept it.
+    const custom = row("new_chat", undefined, { ...TCTX, newChat: { model: "claude-x-9", effort: "high" } });
+    expect(custom).toContain('<option value="claude-x-9" selected>');
   });
 
   it("a sub's job row on Default shows the tier default, never Settings' chat default", () => {
     const def = cards.defaultSpec({ default_account_id: "s", defaultModel: "claude-opus-4-8", defaultEffort: "max" }, ACCOUNTS);
-    const build = cards.cardHtml(kinds.routingKind("build"), undefined, ACCOUNTS, "personal", def);
-    expect(build).toContain("<b>Sonnet<span");
-    expect(build).toContain("2/4</span>");
-    expect(build).toContain("Default · its main chat&#39;s account");
-    expect(build).toContain("<small>medium</small>");
-    expect(build).not.toContain("<b>Opus");
-    expect(cards.cardHtml(kinds.routingKind("gate"), undefined, ACCOUNTS, "personal", def)).toContain("<small>high</small>");
+    const build = row("build", undefined, { ...TCTX, defaults: def });
+    expect(picked(build, "account")).toBe("Main chat&#39;s");
+    expect(picked(build, "model")).toBe("Sonnet (default)");
+    expect(picked(build, "effort")).toBe("Medium (default)");
+    expect(build).toContain("mp-ab is-none");
+    expect(picked(row("gate", undefined, { ...TCTX, defaults: def }), "effort")).toBe("High (default)");
+    // On an Endpoint account the job runs that account's own model, so the row names no Claude model.
+    expect(picked(row("build", { account_id: "k" }, { ...TCTX, defaults: def }), "model")).toBe("Default model");
   });
 
   it("names Settings' fallback model when none is set, and never a model id for an Endpoint default account", () => {
     const none = cards.defaultSpec({}, ACCOUNTS);
     expect(none.chat.account).toBeNull();
     expect(none.chat.model).toBe("sonnet");
-    expect(cards.cardHtml(kinds.routingKind("main_chat"), undefined, ACCOUNTS, "personal", none)).toContain("Default · Default account");
+    expect(picked(row("main_chat", undefined, { ...TCTX, defaults: none }), "account")).toBe("Default account");
     const kimi = cards.defaultSpec({ default_account_id: "k", defaultEffort: "high" }, ACCOUNTS);
-    const html = cards.cardHtml(kinds.routingKind("main_chat"), undefined, ACCOUNTS, "personal", kimi);
-    expect(html).toContain("<b>Default model</b>");
-    expect(html).toContain("Default · Kimi Code");
-    expect((html.match(/<i class="f"><\/i>/g) ?? []).length).toBe(3);
+    const html = row("main_chat", undefined, { ...TCTX, defaults: kimi });
+    expect(picked(html, "account")).toBe("Kimi Code (default)");
+    expect(picked(html, "model")).toBe("Default model");
+    expect(bars(html)).toEqual([3, 3]);
     expect(sheet.summaryHtml(undefined, { ...CTX, defaults: kimi }, "main_chat")).toContain("Default · Kimi Code");
     expect(sheet.summaryHtml(undefined, { ...CTX, defaults: kimi }, "build")).toContain("its main chat");
   });
 
   it("draws every bar at the highest level the account offers, and none when there is no ladder position", () => {
-    const bars = (html) => [(html.match(/<i class="f"><\/i>/g) ?? []).length, (html.match(/<i class="(f)?"><\/i>/g) ?? []).length];
-    const kind = kinds.routingKind("build");
-    expect(bars(cards.cardHtml(kind, { account_id: "k", effort: "high" }, ACCOUNTS, "personal"))).toEqual([3, 3]);
-    expect(bars(cards.cardHtml(kind, { account_id: "s", effort: "max" }, ACCOUNTS, "personal"))).toEqual([5, 5]);
-    expect(bars(cards.cardHtml(kind, { account_id: "s", effort: "high" }, ACCOUNTS, "personal"))).toEqual([3, 5]);
-    const none = cards.cardHtml(kind, { account_id: "s", model: "opus" }, ACCOUNTS, "personal");
-    expect(none).not.toContain("mp-pips");
-    expect(none).toContain("<small>default</small>");
+    expect(bars(row("build", { account_id: "k", effort: "high" }))).toEqual([3, 3]);
+    expect(bars(row("build", { account_id: "s", effort: "max" }))).toEqual([5, 5]);
+    expect(bars(row("build", { account_id: "s", effort: "high" }))).toEqual([3, 5]);
+    expect(row("build", { account_id: "s", model: "opus" })).not.toContain("mp-pips");
   });
 
-  it("a partial rule shows Default for each field it leaves unset", () => {
-    const v = cards.ruleView({ effort: "high" }, ACCOUNTS);
-    expect(v.accountText).toBe("Default account");
-    expect(v.modelText).toBe("Default model");
-    expect(v.level).toBe(3);
+  it("an Endpoint row offers that account's models and its three efforts, and a typed id shows as itself", () => {
+    const html = row("build", { account_id: "k", model: "custom-7b" });
+    expect(html).toContain('<option value="k3.1-pro">k3.1-pro</option>');
+    expect(html).not.toContain('<option value="opus">');
+    expect(picked(html, "model")).toBe("custom-7b");
+    expect(html).not.toContain('<option value="max">');
   });
 
-  it("a rule naming a removed account says so and a model shows the endpoint's id", () => {
-    expect(cards.ruleView({ account_id: "gone" }, ACCOUNTS).accountText).toBe("Removed account");
+  it("a rule naming a removed account says so", () => {
+    expect(picked(row("plan", { account_id: "gone" }), "account")).toBe("Removed account");
     expect(cards.ruleView({ account_id: "k", model: "k3.1-pro" }, ACCOUNTS).modelText).toBe("k3.1-pro");
   });
 
@@ -425,17 +447,46 @@ describe("cards say Default honestly", () => {
     expect(cards.ruleView({ model: "opus" }, ACCOUNTS).fallbackText).toBe("At its limit: not set");
   });
 
+  it("API credit is never offered to a row", () => {
+    expect(row("build", undefined)).not.toContain("API credit");
+  });
+
   it("escapes a label so an account name never becomes markup", () => {
-    const html = cards.cardHtml(kinds.routingKind("plan"), { account_id: "x" }, [{ ...SUB, id: "x", label: "<img src=x>" }], "personal");
+    const html = row("plan", { account_id: "x" }, { ...TCTX, accounts: [{ ...SUB, id: "x", label: "<img src=x>" }] });
     expect(html).not.toContain("<img");
     expect(rows.accountListRowHtml({ ...SUB, label: "<b>x</b>" }, { defaultAccountId: null })).not.toContain("<b>x</b>");
   });
 
-  it("draws one card per kind, in two groups", () => {
-    const html = cards.cardsHtml("personal", undefined, ACCOUNTS);
-    expect((html.match(/class="mp-card[ "]/g) ?? []).length).toBe(13);
+  it("draws one row per kind, in two groups, and the same rows as quiet bars while loading", () => {
+    const html = table.modelsTableHtml("personal", undefined, TCTX);
+    expect((html.match(/class="mp-tr"/g) ?? []).length).toBe(13);
     expect(html).toContain("Chats you talk to");
     expect(html).toContain("Jobs subs do");
+    const loading = table.modelsTableLoadingHtml();
+    expect((loading.match(/class="mp-tr is-loading"/g) ?? []).length).toBe(13);
+    expect((loading.match(/v-skeleton/g) ?? []).length).toBe(39);
+    expect(loading).toContain("<b>Main chat</b>");
+  });
+
+  it("on the phone every dropdown is disabled and no caret opens the sheet", () => {
+    const html = row("plan", { account_id: "s", fallback: { kind: "wait" } }, { ...TCTX, readOnly: true });
+    expect((html.match(/<cc-select aria-label="[^"]*" disabled/g) ?? []).length).toBe(3);
+    expect(html).not.toContain("mp-row-go");
+    expect(html).toContain("Waits at limit");
+  });
+});
+
+describe("the New chat sheet", () => {
+  it("offers no model or effort of its own and its summary reads Settings' new-chat default", () => {
+    const ctx = { ...CTX, newChat: { model: "opus", effort: "xhigh" } };
+    const body = sheet.sheetBodyHtml("new_chat", { account_id: "s", model: "haiku" }, ctx, false);
+    expect(body).not.toContain('id="sh-model"');
+    expect(body).not.toContain('id="sh-eff"');
+    expect(body).toContain('id="sh-acc"');
+    expect(body).toContain('id="sh-then"');
+    expect(sheet.summaryHtml({ account_id: "s", model: "haiku" }, ctx, "new_chat")).toContain("<b>Opus<span");
+    // Every other kind keeps them.
+    expect(sheet.sheetBodyHtml("main_chat", {}, ctx, false)).toContain('id="sh-model"');
   });
 });
 

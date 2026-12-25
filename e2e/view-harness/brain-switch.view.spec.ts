@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings S3): Chat defaults lost its default model, effort and offered-models fields to Models & effort; the brain switches asserted here are untouched.
 // asserts: src/views/settings/subviews/chat-defaults/chat-defaults.ts
 import { test, expect } from "@playwright/test";
 import { invokeCalls, mountView } from "./harness";

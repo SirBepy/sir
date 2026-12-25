@@ -1,14 +1,15 @@
+// Reviewed 2026-12-25 (Settings S3): Models & effort is one table (a row per chat kind and job, its account, model and effort dropdowns in the row, a For dropdown for the payment group, the caret to the side panel, the offered-models fold); the Models tests drive those.
 // Reviewed 2026-12-25 (Settings S2): Accounts is one flat list with one Add account modal (Account kind first), and Who does what moved to its own Settings > Models & effort page (route settings-models); the tests drive those.
 // Reviewed 2026-11-25: rewritten for the merged Accounts & models page (route settings-accounts, Accounts and Who does what tabs, one section per company with its own Add, the Endpoint rows' provider figures and counted tokens); the old Models & providers page it asserted is gone.
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { pickCc, ccValue } from "./cc-select-pick";
-import { capture, fireEvent, invokeCalls, mountView } from "./harness";
+import { capture, fireEvent, invokeCalls, mountView, mountViewPhone } from "./harness";
 
-// asserts: src/views/settings/subviews/models-providers/models-providers.ts, src/views/settings/subviews/models-providers/provider-modals.ts, src/views/settings/subviews/models-providers/role-sheet.ts, src/views/settings/subviews/models-providers/role-cards.ts, src/views/settings/subviews/accounts/account-list-rows.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts, src/views/settings/subviews/models-providers/who-does-what.ts, src/views/settings/subviews/models-providers/bulk-strip.ts, src/shared/routing-rules.ts,src/views/settings/subviews/models-providers/models-providers.css, src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/add-account-modal.ts, src/views/settings/subviews/models-providers/models-page.ts, src/shared/provider-usage-format.ts, src/shared/provider-usage-watch.ts
+// asserts: src/views/settings/subviews/models-providers/models-providers.ts, src/views/settings/subviews/models-providers/provider-modals.ts, src/views/settings/subviews/models-providers/role-sheet.ts, src/views/settings/subviews/models-providers/role-cards.ts, src/views/settings/subviews/accounts/account-list-rows.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts, src/views/settings/subviews/models-providers/who-does-what.ts, src/views/settings/subviews/models-providers/bulk-strip.ts, src/shared/routing-rules.ts,src/views/settings/subviews/models-providers/models-providers.css, src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/add-account-modal.ts, src/views/settings/subviews/models-providers/models-page.ts, src/views/settings/subviews/models-providers/models-table.ts, src/shared/provider-usage-format.ts, src/shared/provider-usage-watch.ts
 
 // Settings > Accounts (one flat list, the Add account modal, each Endpoint row's
-// figures) and Settings > Models & effort (the Who does what role cards and the
-// role sheet) in the browser harness.
+// figures) and Settings > Models & effort (the one models table and the role
+// sheet behind each row's caret) in the browser harness.
 
 const SUB = {
   id: "acct-sub", label: "Claude personal", colour: "#d97757", icon: "sparkle", config_dir: "", chrome_profile_dir: "",
@@ -63,6 +64,7 @@ async function mount(
   accounts: unknown[] = [SUB, CREDIT, KIMI, DEEPSEEK],
   providerUsage: unknown = NO_FIGURES,
   view = "settings-accounts",
+  settings: Record<string, unknown> = {},
 ): Promise<void> {
   await page.setViewportSize({ width: 1100, height: 900 });
   await mountView(page, {
@@ -70,7 +72,7 @@ async function mount(
     invoke: {
       list_accounts: accounts,
       list_projects: PROJECTS,
-      get_settings: { theme: "void", routing, default_account_id: "acct-sub" },
+      get_settings: { theme: "void", routing, default_account_id: "acct-sub", ...settings },
       save_settings: null,
       add_endpoint_account: {},
       remove_account: null,
@@ -84,10 +86,10 @@ async function mount(
   if (view === "settings-accounts") await page.locator("#acc-list .acc-row").first().waitFor();
 }
 
-/** Mounts the Models & effort page. */
-async function mountWho(page: Page, routing: unknown = ROUTING, accounts: unknown[] = [SUB, CREDIT, KIMI, DEEPSEEK]): Promise<void> {
-  await mount(page, routing, accounts, NO_FIGURES, "settings-models");
-  await page.locator(".view-settings-models .mp-card").first().waitFor();
+/** Mounts the Models & effort page and waits for its rows to load. */
+async function mountWho(page: Page, routing: unknown = ROUTING, accounts: unknown[] = [SUB, CREDIT, KIMI, DEEPSEEK], settings: Record<string, unknown> = {}): Promise<void> {
+  await mount(page, routing, accounts, NO_FIGURES, "settings-models", settings);
+  await page.locator(".view-settings-models .mp-tr:not(.is-loading)").first().waitFor();
 }
 
 /** Opens the Add account modal and picks a kind. */
@@ -96,7 +98,16 @@ async function addKind(page: Page, kind: string): Promise<void> {
   await pickCc(page.locator("#aam-kind"), kind);
 }
 
-const card = (page: Page, kind: string, group = "personal") => page.locator(`.mp-card[data-group="${group}"][data-kind="${kind}"]`);
+const row = (page: Page, kind: string) => page.locator(`.mp-tr[data-kind="${kind}"]`);
+const cell = (page: Page, kind: string, c: "account" | "model" | "effort") => row(page, kind).locator(`[data-cell="${c}"]`);
+/** What a dropdown's closed face reads. */
+const face = (sel: Locator) => sel.locator(".ccs-value");
+const openSheet = (page: Page, kind: string) => row(page, kind).locator(".mp-row-go").click();
+
+async function lastSaved(page: Page): Promise<Record<string, unknown>> {
+  const calls = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings");
+  return (calls[calls.length - 1]?.args as { updated: Record<string, unknown> } | undefined)?.updated ?? {};
+}
 const usageSlot = (page: Page, id: string) => page.locator(`.mp-usage[data-usage-for="${id}"]`);
 
 async function savedRule(page: Page, kind: string, group = "personal"): Promise<Record<string, unknown> | undefined> {
@@ -122,91 +133,103 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     await capture(page, "mp-page-accounts");
   });
 
-  test("Accounts draws no role cards", async ({ page }) => {
+  test("Accounts draws no models table", async ({ page }) => {
     await mount(page);
-    await expect(page.locator(".mp-card, #mp-sheet")).toHaveCount(0);
+    await expect(page.locator(".mp-tbl, #mp-sheet")).toHaveCount(0);
   });
 
   test("Models & effort is its own page with no account list", async ({ page }) => {
     await mountWho(page);
     await expect(page.locator("#mp-page > .view-header h2").first()).toHaveText("Models & effort");
     await expect(page.locator("#acc-list")).toHaveCount(0);
+    await expect(page.locator(".mp-tr")).toHaveCount(13);
+    await capture(page, "mp-page-personal");
   });
 
-  test("payment-group tabs switch the group, with the projects that use it", async ({ page }) => {
+  test("the For dropdown switches the table and the strip to the other payment group", async ({ page }) => {
     await mountWho(page);
-    await expect(page.locator("#mp-proj-personal .mp-chip")).toHaveText(["claude_usage_in_taskbar", "save-christmas"]);
-    await expect(page.locator("#mp-cnt-personal")).toHaveText("2");
-    await expect(page.locator("#mp-tab-personal")).toHaveAttribute("aria-selected", "true");
-    await page.locator("#mp-tab-client").click();
-    await expect(page.locator("#mp-tab-client")).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator("#mp-panel-client")).toHaveClass(/\bon\b/);
-    await expect(page.locator("#mp-panel-personal")).not.toHaveClass(/\bon\b/);
-    await expect(page.locator("#mp-proj-client .mp-chip")).toHaveText(["zng-app"]);
-    await page.waitForTimeout(400);
+    await expect.poll(() => ccValue(page.locator("#mp-for"))).toBe("personal");
+    await expect(face(cell(page, "build", "model"))).toHaveText("deepseek-v4-pro");
+    await pickCc(page.locator("#mp-for"), "client");
+    await expect(face(cell(page, "build", "model"))).toHaveText("Sonnet (default)");
+    await expect(page.locator("#mp-bulk-client .mp-bulk-go")).toBeVisible();
+    await expect(page.locator("#mp-bulk-personal")).toHaveCount(0);
     await capture(page, "mp-page-client");
   });
 
-  test("a kind with no rule says Default and names the default account, a kind with one shows its account, model and chips", async ({ page }) => {
+  test("a cell left on its default names what it runs today, a set one shows its value and the row its chips", async ({ page }) => {
     await mountWho(page);
-    await expect(card(page, "research")).toHaveClass(/\bis-default\b/);
     // A job with no rule runs on its main chat's account at the tier default; a chat kind on Settings' default account.
-    await expect(card(page, "research")).toContainText("Default · its main chat's account");
-    await expect(card(page, "research").locator(".mp-lvl")).toHaveText("level 2/4");
-    await expect(card(page, "main_chat")).toHaveClass(/\bis-default\b/);
-    await expect(card(page, "main_chat")).toContainText("Default · Claude personal");
-    await expect(card(page, "build")).toContainText("deepseek-v4-pro");
-    await expect(card(page, "build")).toContainText("DeepSeek");
-    await expect(card(page, "build").locator(".mp-then")).toHaveText("Waits at limit");
-    await expect(card(page, "plan")).toContainText("Opus");
-    await expect(card(page, "plan").locator(".mp-lvl")).toHaveText("level 3/4");
-    await expect(card(page, "plan").locator(".mp-then")).toHaveText("Main chat can adjust");
-    await expect(card(page, "plan").locator(".mp-pips i.f")).toHaveCount(4);
+    await expect(face(cell(page, "research", "account"))).toHaveText("Main chat's");
+    await expect(face(cell(page, "research", "model"))).toHaveText("Sonnet (default)");
+    await expect(face(cell(page, "research", "effort"))).toHaveText("Medium (default)");
+    await expect(row(page, "research").locator(".mp-cell.is-dflt")).toHaveCount(3);
+    await expect(face(cell(page, "main_chat", "account"))).toHaveText("Claude personal (default)");
+    await expect(face(cell(page, "build", "account"))).toHaveText("DeepSeek");
+    await expect(face(cell(page, "build", "model"))).toHaveText("deepseek-v4-pro");
+    await expect(row(page, "build").locator(".mp-then")).toHaveText("Waits at limit");
+    await expect(face(cell(page, "plan", "model"))).toHaveText("Opus");
+    await expect(face(cell(page, "plan", "effort"))).toHaveText("Xhigh");
+    await expect(row(page, "plan").locator(".mp-then")).toHaveText("Main chat can adjust");
+    await expect(row(page, "plan").locator(".mp-pips i.f")).toHaveCount(4);
   });
 
-  test("the sheet opens on a card, saves each change to Settings.routing and Done closes it", async ({ page }) => {
+  test("a row's dropdowns save each change to Settings.routing in place and keep the rest of the rule", async ({ page }) => {
     await mountWho(page);
-    await card(page, "build").click();
-    const sheet = page.locator("#mp-sheet");
-    await expect(sheet).toHaveClass(/\bopen\b/);
-    await expect(page.locator("#mp-sh-title")).toHaveText("Build");
-    await expect.poll(() => ccValue(page.locator("#sh-acc"))).toBe("acct-ds");
-    await expect.poll(() => ccValue(page.locator("#sh-model"))).toBe("deepseek-v4-pro");
-    await pickCc(page.locator("#sh-model"), "deepseek-flash");
-    await expect.poll(() => savedRule(page, "build")).toMatchObject({ account_id: "acct-ds", model: "deepseek-flash", effort: "high", fallback: { kind: "wait" } });
-    await pickCc(page.locator("#sh-eff"), "low");
-    await expect.poll(() => savedRule(page, "build")).toMatchObject({ model: "deepseek-flash", effort: "low" });
-    await page.waitForTimeout(450);
-    await capture(page, "mp-sheet-build");
-    await page.locator("#mp-sh-done").click();
-    await expect(sheet).not.toHaveClass(/\bopen\b/);
-    await expect(card(page, "build")).toContainText("deepseek-flash");
+    await pickCc(cell(page, "build", "model"), "deepseek-flash");
+    await expect.poll(() => savedRule(page, "build")).toEqual({ account_id: "acct-ds", model: "deepseek-flash", effort: "high", fallback: { kind: "wait" } });
+    await pickCc(cell(page, "build", "effort"), "low");
+    await expect.poll(() => savedRule(page, "build")).toEqual({ account_id: "acct-ds", model: "deepseek-flash", effort: "low", fallback: { kind: "wait" } });
+    await expect(face(cell(page, "build", "effort"))).toHaveText("Low");
+    await expect(row(page, "build").locator(".mp-pips i.f")).toHaveCount(1);
+    // Back on Default drops just that field.
+    await pickCc(cell(page, "plan", "effort"), "");
+    await expect.poll(() => savedRule(page, "plan")).toEqual({ account_id: "acct-sub", model: "opus", range: { min_model: "sonnet", max_model: "opus" } });
+    await expect(cell(page, "plan", "effort").locator("xpath=..")).toHaveClass(/\bis-dflt\b/);
+    await capture(page, "mp-row-edit");
   });
 
-  test("Escape closes the sheet", async ({ page }) => {
+  test("changing a row's account re-lists its models and drops a model it does not serve", async ({ page }) => {
     await mountWho(page);
-    await card(page, "plan").click();
-    await expect(page.locator("#mp-sheet")).toHaveClass(/\bopen\b/);
-    await page.keyboard.press("Escape");
-    await expect(page.locator("#mp-sheet")).not.toHaveClass(/\bopen\b/);
-  });
-
-  test("changing the account re-lists its models and drops a model it does not serve", async ({ page }) => {
-    await mountWho(page);
-    await card(page, "plan").click();
-    await expect(page.locator("#sh-model option")).toHaveText(["Default model", "Haiku (level 1 of 4)", "Sonnet (level 2 of 4)", "Opus (level 3 of 4)", "Fable (level 4 of 4)"]);
-    await pickCc(page.locator("#sh-acc"), "acct-kimi");
-    await expect(page.locator("#sh-model option")).toHaveText(["Default model", "k3.1-pro", "kimi-for-coding", "Other model id..."]);
-    await expect.poll(() => ccValue(page.locator("#sh-model"))).toBe("");
+    await expect(cell(page, "plan", "model").locator("option")).toHaveText(["Sonnet (default)", "Haiku", "Sonnet", "Opus", "Fable"]);
+    await pickCc(cell(page, "plan", "account"), "acct-kimi");
+    await expect(cell(page, "plan", "model").locator("option")).toHaveText(["Default model", "k3.1-pro", "kimi-for-coding"]);
+    await expect(cell(page, "plan", "effort").locator("option")).toHaveText(["Medium (default)", "Low", "Medium", "High"]);
     await expect.poll(() => savedRule(page, "plan")).toMatchObject({ account_id: "acct-kimi" });
     const saved = await savedRule(page, "plan");
     expect(saved).not.toHaveProperty("model");
     expect(saved).not.toHaveProperty("range");
   });
 
+  test("the caret opens the side panel with the limit and range, Done closes it and puts the keyboard back on the caret", async ({ page }) => {
+    await mountWho(page);
+    await openSheet(page, "build");
+    const sheet = page.locator("#mp-sheet");
+    await expect(sheet).toHaveClass(/\bopen\b/);
+    await expect(page.locator("#mp-sh-title")).toHaveText("Build");
+    await expect(page.locator("#mp-sh-scope")).toContainText("Personal projects");
+    await expect.poll(() => ccValue(page.locator("#sh-then"))).toBe("wait");
+    await pickCc(page.locator("#sh-then"), "account:acct-sub");
+    await expect.poll(() => savedRule(page, "build")).toMatchObject({ model: "deepseek-v4-pro", fallback: { kind: "account", account_id: "acct-sub" } });
+    await page.waitForTimeout(450);
+    await capture(page, "mp-sheet-build");
+    await page.locator("#mp-sh-done").click();
+    await expect(sheet).not.toHaveClass(/\bopen\b/);
+    await expect(row(page, "build").locator(".mp-then")).toHaveText("Then Claude personal");
+    await expect(row(page, "build").locator(".mp-row-go")).toBeFocused();
+  });
+
+  test("Escape closes the side panel", async ({ page }) => {
+    await mountWho(page);
+    await openSheet(page, "plan");
+    await expect(page.locator("#mp-sheet")).toHaveClass(/\bopen\b/);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#mp-sheet")).not.toHaveClass(/\bopen\b/);
+  });
+
   test("Other model id on an Endpoint account saves the typed id and refuses a bad one", async ({ page }) => {
     await mountWho(page);
-    await card(page, "build").click();
+    await openSheet(page, "build");
     await pickCc(page.locator("#sh-model"), "__other__");
     await expect(page.locator("#sh-other-fold")).toHaveClass(/\bon\b/);
     await page.locator("#sh-model-other").fill("-bad");
@@ -216,14 +239,17 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     await page.locator("#sh-model-other").blur();
     await expect.poll(() => savedRule(page, "build")).toMatchObject({ model: "my/model:7b" });
     await expect(page.locator("#sh-model-error")).toBeHidden();
+    await page.locator("#mp-sh-done").click();
+    // The row shows a typed id as itself.
+    await expect(face(cell(page, "build", "model"))).toHaveText("my/model:7b");
   });
 
   test("the raise-or-lower switch is only on jobs and writes a range", async ({ page }) => {
     await mountWho(page);
-    await card(page, "main_chat").click();
+    await openSheet(page, "main_chat");
     await expect(page.locator("#sh-flex")).toHaveCount(0);
     await page.locator("#mp-sh-back").click();
-    await card(page, "review").click();
+    await openSheet(page, "review");
     await expect(page.locator("#sh-flex")).not.toBeChecked();
     await page.locator("#sh-flex").evaluate((el: HTMLInputElement) => { el.click(); });
     await expect(page.locator("#sh-fold")).toHaveClass(/\bon\b/);
@@ -232,14 +258,64 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     await expect.poll(() => savedRule(page, "review")).toMatchObject({ range: { min_model: "sonnet", max_model: "fable" } });
   });
 
+  test("a row's new account that drops its range says so, and Undo on the toast puts the rule back", async ({ page }) => {
+    await mountWho(page);
+    await pickCc(cell(page, "plan", "account"), "acct-kimi");
+    await expect(page.locator(".toast")).toContainText("Plan lost its model, effort, range: the new account works differently.");
+    await capture(page, "mp-account-undo");
+    await page.locator(".toast .toast-act").last().click();
+    await expect.poll(() => savedRule(page, "plan")).toEqual({ account_id: "acct-sub", model: "opus", effort: "xhigh", range: { min_model: "sonnet", max_model: "opus" } });
+    await expect(face(cell(page, "plan", "model"))).toHaveText("Opus");
+    await expect(row(page, "plan").locator(".mp-then")).toHaveText("Main chat can adjust");
+  });
+
   test("Reset to default removes the rule", async ({ page }) => {
     await mountWho(page);
-    await card(page, "build").click();
+    await openSheet(page, "build");
     await page.locator("#mp-sh-reset").click();
     await expect.poll(() => savedRule(page, "build")).toBeUndefined();
     await page.locator("#mp-sh-done").click();
-    await expect(card(page, "build")).toHaveClass(/\bis-default\b/);
-    await expect(card(page, "build")).toContainText("Default · its main chat's account");
+    await expect(row(page, "build").locator(".mp-cell.is-dflt")).toHaveCount(3);
+    await expect(face(cell(page, "build", "account"))).toHaveText("Main chat's");
+    await expect(row(page, "build").locator(".mp-then")).toHaveCount(0);
+  });
+
+  test("the New chat row's model and effort are Settings' defaultModel and defaultEffort, saved where Chat defaults saved them", async ({ page }) => {
+    const routing = { groups: { personal: { ...ROUTING.groups.personal, new_chat: { account_id: "acct-sub", model: "haiku", effort: "low" } }, client: {} } };
+    await mountWho(page, routing, [SUB, CREDIT, KIMI, DEEPSEEK], { defaultModel: "claude-opus-4-8", defaultEffort: "xhigh" });
+    await expect(face(cell(page, "new_chat", "account"))).toHaveText("Claude personal");
+    await expect(face(cell(page, "new_chat", "model"))).toHaveText("Opus");
+    await expect(face(cell(page, "new_chat", "effort"))).toHaveText("Xhigh");
+    // The Main chat row with no rule names the same default.
+    await expect(face(cell(page, "main_chat", "model"))).toHaveText("Opus (default)");
+    // The old New chat rule's own model and effort still steer a chat another chat starts: the row names them.
+    await expect(row(page, "new_chat").locator(".mp-then")).toHaveText("Started by a chat: Haiku, Low");
+    await pickCc(cell(page, "new_chat", "model"), "sonnet");
+    await expect.poll(async () => (await lastSaved(page))["defaultModel"]).toBe("sonnet");
+    // The pick takes only that field off the rule; every other rule stays.
+    expect((await lastSaved(page))["routing"]).toEqual({ groups: { personal: { ...ROUTING.groups.personal, new_chat: { account_id: "acct-sub", effort: "low" } }, client: {} } });
+    await expect(row(page, "new_chat").locator(".mp-then")).toHaveText("Started by a chat: Low");
+    await pickCc(cell(page, "new_chat", "effort"), "medium");
+    await expect.poll(async () => (await lastSaved(page))["defaultEffort"]).toBe("medium");
+    await expect(face(cell(page, "main_chat", "effort"))).toHaveText("Medium (default)");
+    // Its side panel leaves model and effort to the row.
+    await openSheet(page, "new_chat");
+    await expect(page.locator("#sh-model, #sh-eff")).toHaveCount(0);
+    await expect(page.locator("#sh-acc")).toBeVisible();
+  });
+
+  test("the offered models fold opens under the table and saves the list the New chat picker and the rows offer", async ({ page }) => {
+    await mountWho(page, ROUTING, [SUB, CREDIT, KIMI, DEEPSEEK], { models: ["haiku", "sonnet", "opus"] });
+    await expect(page.locator("#mp-offer-sum")).toHaveText("haiku, sonnet, opus");
+    await expect(page.locator("#mp-offer-input")).toBeHidden();
+    await page.locator("#mp-offer-toggle").click();
+    await expect(page.locator("#mp-offer-toggle")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#mp-offer-input")).toBeVisible();
+    await page.locator("#mp-offer-input").fill("sonnet, opus");
+    await expect.poll(async () => (await lastSaved(page))["models"]).toEqual(["sonnet", "opus"]);
+    await expect(cell(page, "research", "model").locator("option")).toHaveText(["Sonnet (default)", "Sonnet", "Opus"]);
+    await page.waitForTimeout(400);
+    await capture(page, "mp-offer-open", { fullPage: true });
   });
 
   test("the Every job strip stays dim until a pick, then sets model and effort on all 11 jobs of its own group and keeps each rule's account, fallback and range", async ({ page }) => {
@@ -264,9 +340,9 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     expect(groups["personal"]!["plan"]).toEqual({ account_id: "acct-sub", model: "opus", effort: "high", range: { min_model: "sonnet", max_model: "opus" } });
     expect(groups["personal"]!["build"]).toEqual({ account_id: "acct-ds", model: "deepseek-v4-pro", effort: "high", fallback: { kind: "wait" } });
     expect(groups["client"]).toEqual({});
-    await expect(card(page, "research")).toContainText("Opus");
-    await expect(card(page, "research")).not.toHaveClass(/\bis-default\b/);
-    await expect(card(page, "main_chat")).toHaveClass(/\bis-default\b/);
+    await expect(face(cell(page, "research", "model"))).toHaveText("Opus");
+    await expect(cell(page, "research", "model").locator("xpath=..")).not.toHaveClass(/\bis-dflt\b/);
+    await expect(cell(page, "main_chat", "model").locator("xpath=..")).toHaveClass(/\bis-dflt\b/);
     await capture(page, "mp-bulk-applied");
   });
 
@@ -274,9 +350,9 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     await mountWho(page);
     await pickCc(page.locator("#mp-bulk-model-personal"), "opus");
     await page.locator("#mp-bulk-go-personal").click();
-    await expect(card(page, "research")).toContainText("Opus");
+    await expect(face(cell(page, "research", "model"))).toHaveText("Opus");
     await page.locator("#mp-bulk-reset-personal").click();
-    await expect(card(page, "research")).toHaveClass(/\bis-default\b/);
+    await expect(face(cell(page, "research", "model"))).toHaveText("Sonnet (default)");
     const saved = async (): Promise<Record<string, Record<string, unknown>>> => {
       const calls = (await invokeCalls(page)).filter((c) => c.cmd === "save_settings");
       return (calls[calls.length - 1]!.args as { updated: { routing: { groups: Record<string, Record<string, Record<string, unknown>>> } } }).updated.routing.groups["personal"]!;
@@ -289,12 +365,12 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     await page.locator(".toast .toast-act").last().click();
     await expect.poll(async () => (await saved())["build"]).toEqual({ account_id: "acct-ds", model: "deepseek-v4-pro", effort: "high", fallback: { kind: "wait" } });
     expect((await saved())["plan"]).toEqual({ account_id: "acct-sub", model: "opus", effort: "xhigh", range: { min_model: "sonnet", max_model: "opus" } });
-    await expect(card(page, "research")).toContainText("Opus");
+    await expect(face(cell(page, "research", "model"))).toHaveText("Opus");
   });
 
-  test("each payment group tab has its own strip, and a field left on Keep each is not written", async ({ page }) => {
+  test("each payment group has its own strip, and a field left on Keep each is not written", async ({ page }) => {
     await mountWho(page);
-    await page.locator("#mp-tab-client").click();
+    await pickCc(page.locator("#mp-for"), "client");
     await expect(page.locator("#mp-bulk-go-client")).toBeDisabled();
     await pickCc(page.locator("#mp-bulk-effort-client"), "max");
     await page.locator("#mp-bulk-go-client").click();
@@ -349,27 +425,31 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     expect(after).toEqual(before);
   });
 
-  test("hovering a role card or a payment-group tab leaves every box where it was", async ({ page }) => {
+  test("hovering a row, its caret or the For dropdown leaves every box where it was", async ({ page }) => {
     await mountWho(page);
     const boxes = async (): Promise<unknown[]> => page.evaluate(() => {
-      const sel = ".mp-card, .mp-tab, .mp-chip, .mp-ind";
+      const sel = ".mp-tr, .mp-cell, .mp-row-go, .mp-for, .mp-offer";
       const scrolled = document.querySelector(".mp-page .view-body")!.scrollTop;
       return Array.from(document.querySelectorAll(sel)).map((e) => {
         const r = e.getBoundingClientRect();
         return [Math.round(r.x * 10), Math.round((r.y + scrolled) * 10), Math.round(r.width * 10), Math.round(r.height * 10)];
       });
     });
-    await card(page, "build").scrollIntoViewIfNeeded();
+    await row(page, "build").scrollIntoViewIfNeeded();
     await page.waitForTimeout(700);
     const before = await boxes();
-    await card(page, "build").hover();
+    await row(page, "build").hover();
     await page.waitForTimeout(250);
     const during = await boxes();
-    await page.locator("#mp-tab-client").hover();
+    await row(page, "build").locator(".mp-row-go").hover();
+    await page.waitForTimeout(250);
+    const caret = await boxes();
+    await page.locator("#mp-for").hover();
     await page.waitForTimeout(250);
     const after = await boxes();
-    // The card's chevron nudges by transform only; no box moves.
+    // The caret's chevron nudges by transform only; no box moves.
     expect(during).toEqual(before);
+    expect(caret).toEqual(before);
     expect(after).toEqual(before);
   });
 
@@ -378,14 +458,41 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     expect(await page.locator(".acc-row").first().evaluate((e) => getComputedStyle(e).transitionProperty)).toContain("border-color");
   });
 
-  test("the sheet, the tab panels and the folds declare transitions", async ({ page }) => {
+  test("the sheet, the rows and the folds declare transitions", async ({ page }) => {
     await mountWho(page);
     const props = async (sel: string): Promise<string> => page.locator(sel).first().evaluate((e) => getComputedStyle(e).transitionProperty);
     expect(await props("#mp-sheet")).toContain("transform");
-    expect(await props(".mp-panel")).toContain("opacity");
-    expect(await props(".mp-card")).toContain("border-color");
-    await card(page, "review").click();
+    expect(await props(".mp-tr")).toContain("background");
+    expect(await props("#mp-offer-fold")).toContain("grid-template-rows");
+    expect(await props(".mp-offer-caret")).toContain("transform");
+    await openSheet(page, "review");
     expect(await props("#sh-fold")).toContain("grid-template-rows");
+  });
+
+  test("on the phone the table reads the rules with every control disabled and says where to change them", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mountViewPhone(page, {
+      view: "settings-models",
+      invoke: {
+        list_accounts: [SUB, CREDIT, KIMI, DEEPSEEK],
+        list_projects: PROJECTS,
+        get_settings: { theme: "void", routing: ROUTING, default_account_id: "acct-sub", defaultModel: "opus", defaultEffort: "medium" },
+      },
+    });
+    await page.locator(".view-settings-models .mp-tr:not(.is-loading)").first().waitFor();
+    await expect(page.locator(".mp-ro-hint")).toBeVisible();
+    await expect(page.locator(".mp-cell-sel:not([disabled])")).toHaveCount(0);
+    await expect(page.locator(".mp-row-go")).toHaveCount(0);
+    await expect(page.locator("#mp-bulk-go-personal")).toBeDisabled();
+    await expect(face(cell(page, "new_chat", "model"))).toHaveText("Opus");
+    // Each row stacks: the name, then the account on its own line, then model beside effort.
+    const [acc, mod, eff] = await Promise.all(["account", "model", "effort"].map((c) => cell(page, "plan", c as "account").boundingBox()));
+    expect(mod!.y).toBeGreaterThan(acc!.y + acc!.height - 1);
+    expect(Math.abs(mod!.y - eff!.y)).toBeLessThan(2);
+    await expect(page.locator(".mp-th")).toBeHidden();
+    // Nothing runs off the side of the phone.
+    expect(await page.evaluate(() => document.querySelector(".mp-page .view-body")!.scrollWidth <= document.querySelector(".mp-page .view-body")!.clientWidth)).toBe(true);
+    await capture(page, "mp-phone");
   });
 
   test("Add account > Kimi Code posts the preset's URL, auth style and models with the typed key", async ({ page }) => {
@@ -534,23 +641,23 @@ test.describe("view-harness / Accounts & models: provider figures", () => {
   });
 });
 
-// Records the real-speed clip Joe reviews (tab switch, open sheet, change model, close).
+// Records the real-speed clip Joe reviews (group switch, open sheet, change model, close).
 // Off unless MP_CLIP=1: the video lands in test-results/.
 // `use({ video })` is only legal at the top level of the file.
 if (process.env["MP_CLIP"]) test.use({ video: { mode: "on", size: { width: 1100, height: 900 } } });
 test.describe("view-harness / Accounts & models clip", () => {
   test.skip(!process.env["MP_CLIP"], "set MP_CLIP=1 to record");
 
-  test("group tab switch, open sheet, change model, close", async ({ page }) => {
+  test("group switch, open sheet, change model, close", async ({ page }) => {
     await mountWho(page);
     await page.waitForTimeout(800);
-    await card(page, "build").scrollIntoViewIfNeeded();
+    await row(page, "build").scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
-    await page.locator("#mp-tab-client").click();
+    await pickCc(page.locator("#mp-for"), "client");
     await page.waitForTimeout(900);
-    await page.locator("#mp-tab-personal").click();
+    await pickCc(page.locator("#mp-for"), "personal");
     await page.waitForTimeout(900);
-    await card(page, "build").click();
+    await openSheet(page, "build");
     await page.waitForTimeout(1000);
     await pickCc(page.locator("#sh-model"), "deepseek-flash");
     await page.waitForTimeout(800);

@@ -157,10 +157,10 @@ describe("Permissions defaults", () => {
 });
 
 describe("Chat defaults after the split", () => {
-  it("keeps Models, drops Sort, and has no moved control", async () => {
+  it("drops Sort and the models list (now on Models & effort), and has no moved control", async () => {
     const { root, dispose } = await mount(renderChatDefaultsView);
     expect(root.querySelector("#chatDefaultsSort")).toBeNull();
-    expect(root.querySelector("#chatDefaultsModels")).not.toBeNull();
+    expect(root.querySelector("#chatDefaultsModels")).toBeNull();
     expect(root.querySelector("#chatDefaultsAutoAllow")).toBeNull();
     expect(root.querySelector("#chatDefaultsInheritAutoAllow")).toBeNull();
     expect(root.querySelector("#chatDefaultsWorkersAutoAllow")).toBeNull();

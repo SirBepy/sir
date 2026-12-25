@@ -22,7 +22,12 @@ export interface SheetCtx {
   claudeModels: readonly string[];
   /** What a Default row runs today; absent where the sheet is not about the app-wide default. */
   defaults?: DefaultSpec;
+  /** Settings' new-chat model and effort. Given, the New chat sheet reads them and offers no model or effort of its own: the models table's New chat row sets them. */
+  newChat?: { model: string; effort: string };
 }
+
+/** The New chat kind runs on Settings' new-chat model and effort, not its rule's, wherever the sheet has them. */
+const ownsNewChat = (kindId: string, ctx: SheetCtx): boolean => kindId === "new_chat" && !!ctx.newChat;
 
 const accountOf = (rule: RouteRule, ctx: SheetCtx): Account | undefined =>
   rule.account_id ? ctx.accounts.find((a) => a.id === rule.account_id) : undefined;
@@ -58,7 +63,9 @@ export function usesOtherModel(rule: RouteRule, ctx: SheetCtx): boolean {
 
 export function summaryHtml(rule: RouteRule | undefined, ctx: SheetCtx, kindId = ""): string {
   // An empty working rule is the same as no rule: the summary says Default.
-  return mainHtml(ruleView(rule ? normalizeRule(rule) ?? undefined : undefined, ctx.accounts, defaultFor(ctx.defaults, kindId)));
+  let r = rule ? normalizeRule(rule) ?? undefined : undefined;
+  if (r && ownsNewChat(kindId, ctx)) r = { ...r, model: ctx.newChat!.model, effort: ctx.newChat!.effort };
+  return mainHtml(ruleView(r, ctx.accounts, defaultFor(ctx.defaults, kindId)));
 }
 
 /** `otherOpen`: the free-text field is shown even though the rule has no custom id yet (the user just picked "Other"). */
@@ -100,12 +107,13 @@ export function sheetBodyHtml(kindId: string, rule: RouteRule, ctx: SheetCtx, ot
     <div class="mp-summary" id="sh-sum">${summaryHtml(rule, ctx, kindId)}</div>
     <div class="kit-section"><div class="kit-section-title">Runs on</div>
       ${row("Account", selectHtml({ id: "sh-acc", className: "mp-kit-sel", options: accountOpts, selected: rule.account_id && account ? rule.account_id : "" }))}
+      ${ownsNewChat(kindId, ctx) ? `<p class="hint">Model and effort are what every new chat opens on, set in the New chat row of the table.</p>` : `
       ${row("Model", selectHtml({ id: "sh-model", className: "mp-kit-sel", options: modelOptions(account, ctx), selected: modelSelected }))}
       <div class="mp-fold${showOther ? " on" : ""}" id="sh-other-fold"><div>
         ${row("Model id", `<input type="text" id="sh-model-other" class="kit-select mp-kit-sel" autocomplete="off" spellcheck="false" placeholder="the provider's model id" value="${escapeHtml(otherValue)}">`)}
         <p class="hint mp-field-error" id="sh-model-error" hidden></p>
       </div></div>
-      ${row("Effort", selectHtml({ id: "sh-eff", className: "mp-kit-sel", options: effortOptions(account, true), selected: rule.effort ?? "" }))}
+      ${row("Effort", selectHtml({ id: "sh-eff", className: "mp-kit-sel", options: effortOptions(account, true), selected: rule.effort ?? "" }))}`}
     </div>
     <div class="kit-section"><div class="kit-section-title">When the account hits its limit</div>
       ${row("Then", selectHtml({ id: "sh-then", className: "mp-kit-sel", options: thenOpts, selected: fallbackValue(rule.fallback) }))}

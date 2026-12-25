@@ -643,7 +643,7 @@ test("the role sheet is a side panel at the page's right; Escape and a click bes
     get_provider_usage: { usage: {}, tokens: {} },
   });
   await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("settings-models"));
-  await popup(page).locator(".mp-card").first().click();
+  await popup(page).locator(".mp-row-go").first().click();
   const sheet = popup(page).locator("#mp-sheet");
   await expect(sheet).toHaveClass(/\bopen\b/);
   await page.waitForTimeout(400);
@@ -660,7 +660,7 @@ test("the role sheet is a side panel at the page's right; Escape and a click bes
   await expect(sheet).not.toHaveClass(/\bopen\b/);
   await expect(popup(page)).toBeVisible();
 
-  await popup(page).locator(".mp-card").first().click();
+  await popup(page).locator(".mp-row-go").first().click();
   await expect(sheet).toHaveClass(/\bopen\b/);
   await page.mouse.click(500, 400);
   await expect(sheet).not.toHaveClass(/\bopen\b/);

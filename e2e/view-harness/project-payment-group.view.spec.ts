@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings S3): models-providers.css swapped the payment-group tabs and role cards for one models table; the project payment-group rail and role sheet rules asserted here are untouched.
 // Reviewed 2026-12-25 (Settings redesign S2: Models & effort moved to its own settings-models page and the role sheet's comments name it): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-01 (project groups, step 7: project settings rows gained from-group tags and a Broker services row): nothing this spec asserts changed, and it passes.

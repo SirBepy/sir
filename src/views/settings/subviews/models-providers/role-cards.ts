@@ -1,16 +1,18 @@
-// Markup for the "Who does what" cards and the summary strip of the role sheet.
+// What a rule runs on, in words and marks: the defaults a rule-less kind falls
+// back to, the summary strip of the role sheet, and the account badge and effort
+// bars the models table (models-table.ts) reuses.
 // A field the rule leaves unset reads "Default": the daemon then behaves as it
 // did before routing existed. Given the defaults (`DefaultSpec`) the row names
 // what that is today (account, model, effort); without them it says only "Same
 // as today" rather than show a value nothing enforces.
 
-import type { Account, RouteRule, RoutingConfig } from "../../../../types/ipc.generated";
+import type { Account, RouteRule } from "../../../../types/ipc.generated";
 import { escapeHtml } from "../../../../shared/escape-html";
 import { modelDisplayLabel, readGlobalDefault } from "../../../../shared/effort-presets";
 import { accountLook } from "../../../../shared/provider-meta";
 import { MODEL_RANK_COUNT, modelRank } from "../../../sessions/sidebar-row-visuals";
-import { isJobKind, ROUTING_KIND_GROUPS, ROUTING_KINDS, type RoutingKindMeta } from "../../../../shared/routing-kinds";
-import { effortFill, isEndpoint, readRule } from "../../../../shared/routing-rules";
+import { isJobKind } from "../../../../shared/routing-kinds";
+import { effortFill, isEndpoint } from "../../../../shared/routing-rules";
 
 /** What a kind with no rule runs on. `model` null = no family to name (an Endpoint account's model is its own). */
 export interface DefaultRow {
@@ -148,30 +150,10 @@ export function pipsHtml(level: number, levels: number): string {
   return `<span class="mp-pips" aria-hidden="true">${Array.from({ length: levels }, (_, i) => `<i class="${i < level ? "f" : ""}"></i>`).join("")}</span>`;
 }
 
-/** The account, model and effort strip shared by a card and the sheet's summary. */
-/** `chips`: markup placed between the model and the effort bars (a card's limit and flexible chips). */
-export function mainHtml(v: RuleView, chips = ""): string {
+/** The account, model and effort strip of the role sheet's summary. */
+export function mainHtml(v: RuleView): string {
   const sub = v.fromDefaults ? `Default · ${v.accountText}` : v.isDefault ? "Same as today" : v.accountText;
   const showsValue = !v.isDefault || v.fromDefaults;
-  return `${badgeHtml(v.account)}<span class="m"><b>${escapeHtml(showsValue ? v.modelText : "Default")}${showsValue ? levelHtml(v.rankModel) : ""}</b><span>${escapeHtml(sub)}</span></span>${chips}
+  return `${badgeHtml(v.account)}<span class="m"><b>${escapeHtml(showsValue ? v.modelText : "Default")}${showsValue ? levelHtml(v.rankModel) : ""}</b><span>${escapeHtml(sub)}</span></span>
     ${!showsValue ? "" : `<span class="mp-eff">${pipsHtml(v.level, v.levels)}<small>${escapeHtml(v.effortText)}</small></span>`}`;
-}
-
-export function cardHtml(kind: RoutingKindMeta, rule: RouteRule | undefined, accounts: readonly Account[], group: string, defaults?: DefaultSpec): string {
-  const v = ruleView(rule, accounts, defaultFor(defaults, kind.id));
-  const acc = v.account ? accountLook(v.account).colour : "var(--sb-muted)";
-  // What happens at the limit and whether the main chat may move it are small chips beside the value, never a line of their own.
-  const chips = v.isDefault ? "" : `${v.fallbackChip ? `<span class="mp-then" title="${escapeHtml(v.fallbackText)}"><i class="ph ${v.fallbackIcon}"></i>${escapeHtml(v.fallbackChip)}</span>` : ""}${v.flexible ? `<span class="mp-then" title="${escapeHtml(v.flexibleText)}"><i class="ph ph-arrows-down-up"></i>Main chat can adjust</span>` : ""}`;
-  return `<button type="button" class="mp-card${v.isDefault ? " is-default" : ""}" style="--acc:${escapeHtml(acc)}" data-kind="${escapeHtml(kind.id)}" data-group="${escapeHtml(group)}" aria-label="${escapeHtml(kind.label)}: ${escapeHtml(v.fromDefaults ? `default, ${v.modelText} on ${v.accountText}` : v.isDefault ? "default" : `${v.modelText} on ${v.accountText}`)}">
-    <span class="mp-card-head"><span class="mp-rb"><i class="${escapeHtml(kind.icon)}"></i></span><span class="t"><b>${escapeHtml(kind.label)}</b><span class="s">${escapeHtml(kind.blurb)}</span></span></span>
-    <span class="mp-card-main">${mainHtml(v, chips)}</span>
-    <i class="ph ph-caret-right mp-go"></i>
-  </button>`;
-}
-
-/** Both card groups of one payment group's tab. */
-export function cardsHtml(group: string, routing: RoutingConfig | undefined, accounts: readonly Account[], defaults?: DefaultSpec): string {
-  return ROUTING_KIND_GROUPS.map((g) =>
-    `<div class="mp-gt">${escapeHtml(g.title)}</div><div class="mp-cards">${ROUTING_KINDS.filter((k) => k.group === g.id)
-      .map((k) => cardHtml(k, readRule(routing, group, k.id), accounts, group, defaults)).join("")}</div>`).join("");
 }

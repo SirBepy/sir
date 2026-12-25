@@ -2,11 +2,7 @@ import { html, render } from "lit-html";
 import { getSettings } from "../../../../shared/state";
 import { updateSettings } from "../../../../shared/settings-update";
 import { isRemote } from "../../../../shared/transport";
-import {
-  EFFORTS, modelDisplayLabel, readGlobalDefault, readModels,
-} from "../../../../shared/effort-presets";
-import { settingsData } from "../../../sessions/new-session-cache";
-import { settingsHeader, toggleRow } from "../../ui";
+import { navRow, settingsHeader, toggleRow } from "../../ui";
 import { JARVIS_LOOKS, JARVIS_LOOK_KEY, JARVIS_VIEWS, JARVIS_VIEW_KEY, readJarvisLook, readJarvisView, saveJarvisChoice } from "../../../sessions/chat-dashboard/jarvis-pref";
 import { CHAT_VIEW_CHANGED, OPEN_SUB_KEY, SECTIONS_KEY, readChatView, readOpenSubAs, readSections, saveChatView, type ChatView, type OpenSubAs } from "../../../sessions/chat-dashboard/chat-view-pref";
 import type { AutoCompact } from "../../../../shared/auto-compact";
@@ -15,16 +11,6 @@ import { kToTokens, readAutoCompact, tokensToK, withAutoCompact } from "../../..
 import { AUTO_OPEN_PREVIEW_KEY, autoOpenPreviewOn } from "../../../sessions/permission-modal/related-preview";
 import { CHAT_DETAIL_KEY, readChatDetail, type ChatDetailView } from "../../../../shared/chat/chat-detail-pref";
 import "./chat-defaults.css";
-
-/** Parse a comma-separated models string into a trimmed, deduped, non-empty list. */
-function parseModels(raw: string): string[] {
-  const out: string[] = [];
-  for (const part of raw.split(",")) {
-    const t = part.trim();
-    if (t && !out.includes(t)) out.push(t);
-  }
-  return out;
-}
 
 /** Dashboard cards Joe can switch off or on. The rest (the Feed, Plan) always draw. */
 const DASHBOARD_SECTIONS: ReadonlyArray<{ id: string; label: string; tooltip: string }> = [
@@ -54,30 +40,17 @@ export const BRAIN_REVIEW_KEY = "brainReview";
 /** Settings key of the daily digest switch; the daemon reads the same key (`daemon::brain::digest::SETTING_KEY`). Off until set. */
 export const BRAIN_DIGEST_KEY = "brainDigest";
 
-function template(models: string[], def: { model: string; effort: string }, chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, detail: ChatDetailView, brain: boolean, brainSync: boolean, brainReview: boolean, brainDigest: boolean, openSubAs: OpenSubAs) {
+function template(chips: boolean, view: ChatView, sections: Record<string, boolean>, compact: AutoCompact, offload: boolean, autoHide: boolean, openPreview: boolean, detail: ChatDetailView, brain: boolean, brainSync: boolean, brainReview: boolean, brainDigest: boolean, openSubAs: OpenSubAs) {
   return html`
     <div class="view view-settings-chat-defaults">
       ${settingsHeader("Chat defaults")}
       <div class="view-body">
 
-        ${isRemote()
-          ? ""
-          : html`<div class="kit-section">
-              <div class="kit-section-title">New chats</div>
-              <div class="kit-row">
-                <span class="kit-row-label">Default model</span>
-                <cc-select id="chatDefaultsModel">
-                  ${models.map((m) => html`<option value=${m} ?selected=${m === def.model}>${modelDisplayLabel(m)}</option>`)}
-                </cc-select>
-              </div>
-              <div class="kit-row">
-                <span class="kit-row-label">Default effort</span>
-                <cc-select id="chatDefaultsEffort">
-                  ${EFFORTS.map((e) => html`<option value=${e} ?selected=${e === def.effort}>${e}</option>`)}
-                </cc-select>
-              </div>
-              <p class="cd-hint">What a new chat opens on. A project can set its own in its project settings.</p>
-            </div>`}
+        <div class="kit-section">
+          <div class="kit-section-title">New chats</div>
+          ${navRow("Model and effort", "ph-sliders-horizontal", () => void (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("settings-models"))}
+          <p class="cd-hint">What a new chat opens on is the New chat row of Models &amp; effort, beside the models the New chat picker offers. A project can set its own in its project settings.</p>
+        </div>
 
         <div class="kit-section">
           <div class="kit-section-title">Behavior</div>
@@ -201,17 +174,6 @@ function template(models: string[], def: { model: string; effort: string }, chip
                 <span class="kit-row-label">Compact at (K tokens)</span>
                 <input type="number" id="chatDefaultsCompactK" class="kit-select cd-compact-k" min="1" max="10000" step="1" .value=${String(tokensToK(compact.tokens))}>
               </div>
-            </div>
-            <div class="kit-section">
-              <div class="kit-section-title">Models</div>
-              <input
-                type="text"
-                class="cd-models-input"
-                id="chatDefaultsModels"
-                .value=${models.join(", ")}
-                placeholder="haiku, sonnet, opus"
-              >
-              <p class="cd-hint">Models offered in the New session picker, comma-separated.</p>
             </div>`}
 
       </div>
@@ -220,13 +182,8 @@ function template(models: string[], def: { model: string; effort: string }, chip
 }
 
 export async function renderChatDefaultsView(root: HTMLElement): Promise<() => void> {
-  let models = readModels(getSettings());
-  // The default model may not be in the offered list (a removed custom model): keep it selectable.
-  const def = readGlobalDefault(getSettings());
-  if (!models.includes(def.model)) models = [...models, def.model];
-
   // Default on: an absent key resolves to true.
-  render(template(models, def, getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readChatDetail(getSettings()), getSettings()[BRAIN_KEY] === true, getSettings()[BRAIN_VAULT_SYNC_KEY] === true, getSettings()[BRAIN_REVIEW_KEY] === true, getSettings()[BRAIN_DIGEST_KEY] === true, readOpenSubAs(getSettings())), root);
+  render(template(getSettings().nextActionChips !== false, readChatView(getSettings()), readSections(getSettings()), readAutoCompact(getSettings(), null), getSettings()[OFFLOAD_KEY] === true, getSettings()[AUTO_HIDE_KEY] !== false, autoOpenPreviewOn(getSettings()), readChatDetail(getSettings()), getSettings()[BRAIN_KEY] === true, getSettings()[BRAIN_VAULT_SYNC_KEY] === true, getSettings()[BRAIN_REVIEW_KEY] === true, getSettings()[BRAIN_DIGEST_KEY] === true, readOpenSubAs(getSettings())), root);
 
   for (const id of Object.keys(SECTION_DEFAULTS)) {
     root.querySelector<HTMLInputElement>(`#chatDefaultsSection-${id}`)?.addEventListener("change", (e) => {
@@ -331,41 +288,5 @@ export async function renderChatDefaultsView(root: HTMLElement): Promise<() => v
       .catch((err) => console.error("[chat-defaults] saving quick reply chips failed", err));
   });
 
-  for (const [id, key] of [["#chatDefaultsModel", "defaultModel"], ["#chatDefaultsEffort", "defaultEffort"]] as const) {
-    root.querySelector<HTMLElement & { value: string }>(id)?.addEventListener("change", (e) => {
-      const value = (e.currentTarget as HTMLElement & { value: string }).value;
-      // Fresh-read inside updateSettings, so a concurrent daemon-owned write is kept.
-      void updateSettings((fresh) => ({ ...fresh, [key]: value }))
-        // The new-chat draft reads settings from a stale-while-revalidate cache.
-        .then(() => settingsData().ready.catch(() => {}))
-        .catch((err) => console.error("[chat-defaults] saving the default failed", err));
-    });
-  }
-
-  function readModelsField(): string[] {
-    const raw = root.querySelector<HTMLInputElement>("#chatDefaultsModels")?.value ?? "";
-    const parsed = parseModels(raw);
-    return parsed.length > 0 ? parsed : models;
-  }
-
-  // Autosave: the models input persists on its own input event (no Save
-  // button). Fresh-read + retry: building from the frontend's own
-  // settings cache could revert a concurrent daemon-owned write.
-  async function persist(): Promise<void> {
-    models = readModelsField();
-    await updateSettings((fresh) => ({ ...fresh, models }));
-  }
-
-  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-  function persistDebounced(): void {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => { void persist(); }, 400);
-  }
-
-  const modelsInput = root.querySelector<HTMLInputElement>("#chatDefaultsModels");
-  if (modelsInput) modelsInput.addEventListener("input", () => persistDebounced());
-
-  return () => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-  };
+  return () => { /* nothing to tear down */ };
 }

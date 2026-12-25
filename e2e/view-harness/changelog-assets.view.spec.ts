@@ -730,7 +730,7 @@ test.describe("@changelog-assets", () => {
         get_auth_state_map: {}, get_terminal_identity: null, get_api_credit_status: {},
       },
     });
-    await page.locator(".view-settings-models .mp-card").first().waitFor();
+    await page.locator(".view-settings-models .mp-tr:not(.is-loading)").first().waitFor();
     await page.waitForTimeout(900);
     await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
     // Scrolled a little so the first role cards of Who does what sit under the tabs.
@@ -874,7 +874,7 @@ test.describe("@changelog-assets", () => {
         get_auth_state_map: {}, get_terminal_identity: null, get_api_credit_status: {}, get_provider_usage: providerUsage,
       },
     });
-    await page.locator(view === "settings-accounts" ? "#acc-list .acc-row" : ".view-settings-models .mp-card").first().waitFor();
+    await page.locator(view === "settings-accounts" ? "#acc-list .acc-row" : ".view-settings-models .mp-tr:not(.is-loading)").first().waitFor();
     await page.waitForTimeout(900);
     await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
   }

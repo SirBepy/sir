@@ -1,7 +1,7 @@
-/* Settings > Models & providers. Shared .kit-*, .acc-row and .btn-* rules live in
+/* Settings > Models & effort (and the Accounts page, which shares the mp-* pieces). Shared .kit-*, .acc-row and .btn-* rules live in
  * the kit and accounts.css; only this page's own pieces are here. Motion uses
- * the --motion-* tokens: tab switch and hover are the fast ones, the sheet and
- * the folds are the structural ones. */
+ * the --motion-* tokens: hover is the fast one, the sheet and the folds are the
+ * structural ones. */
 
 .view-settings-models-providers { position: relative; }
 
@@ -64,39 +64,14 @@
 :is(.view-settings-models-providers, .view-project-settings) .mp-li.is-leaving { pointer-events: none; transition-duration: var(--motion-base), var(--motion-fast); }
 .view-settings-models-providers .acc-list { gap: 0; }
 
-/* Tabs */
-.view-settings-models-providers .mp-tabs { position: relative; display: flex; gap: 4px; border-bottom: 1px solid var(--color-border); margin-bottom: 14px; }
-.view-settings-models-providers .mp-tab {
-  display: inline-flex; align-items: center; gap: 7px; font: inherit; font-size: var(--fs-title); font-weight: 600; padding: 9px 14px;
-  border: 0; background: none; color: var(--color-text-muted); cursor: pointer; border-radius: 8px 8px 0 0;
-  transition: color var(--motion-fast) ease, background var(--motion-fast) ease;
-}
-.view-settings-models-providers .mp-tab.on { color: var(--color-text); }
-.view-settings-models-providers .mp-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-.view-settings-models-providers .mp-tab:active { background: var(--color-surface-alt); }
-@media (hover: hover) {
-  .view-settings-models-providers .mp-tab:not(.on):hover { color: var(--color-text); background: color-mix(in srgb, var(--color-surface-alt) 60%, transparent); }
-}
-.view-settings-models-providers .mp-tab .cnt { font-size: .62rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--color-surface-alt); color: var(--sb-muted); font-variant-numeric: tabular-nums; }
-.view-settings-models-providers .mp-ind {
-  position: absolute; bottom: -1px; left: 0; height: 2px; width: 10px; background: var(--color-primary); border-radius: 2px;
-  transition: transform var(--motion-fast) var(--motion-ease), width var(--motion-fast) var(--motion-ease);
-}
-.view-settings-models-providers .mp-panels { display: grid; align-items: start; transition: height var(--motion-fast) var(--motion-ease); }
-.view-settings-models-providers .mp-panel {
-  grid-area: 1 / 1; min-width: 0; opacity: 0; visibility: hidden; transform: translateY(6px);
-  transition: opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease), visibility 0s var(--motion-fast);
-}
-.view-settings-models-providers .mp-panel.on {
-  opacity: 1; visibility: visible; transform: none;
-  transition: opacity var(--motion-fast) ease .02s, transform var(--motion-fast) var(--motion-ease) .02s;
-}
+/* The page's lede and its For dropdown (which payment group the table shows). */
+.view-settings-models-providers .mp-toprow { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.view-settings-models-providers .mp-toprow .acc-explainer { flex: 1; margin: 0; }
+.view-settings-models-providers .mp-for { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-micro); color: var(--sb-muted); }
+.view-settings-models-providers .mp-for cc-select { width: 180px; }
+.view-settings-models-providers .mp-ro-hint { display: flex; align-items: center; gap: 6px; margin: -6px 0 12px; }
 
-.view-settings-models-providers .mp-projects { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; font-size: var(--fs-micro); color: var(--sb-muted); }
-.view-settings-models-providers .mp-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; background: var(--color-surface-alt); border: 1px solid var(--color-border); color: var(--color-text); font-size: var(--fs-micro); }
-.view-settings-models-providers .mp-chip i { color: var(--sb-muted); }
-
-/* Every job strip: one model and effort for all eleven jobs of the group. Same box as a role card so it reads as part of the list. */
+/* Every job strip: one model and effort for all eleven jobs of the group, above the table. */
 .view-settings-models-providers .mp-bulk {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 6px; padding: 10px 12px;
   background: var(--color-surface-alt); border: 1px solid var(--color-border); border-radius: 10px;
@@ -112,43 +87,90 @@
 .view-settings-models-providers .mp-bulk-go:disabled { opacity: .45; cursor: not-allowed; }
 .view-settings-models-providers .mp-bulk-hint { flex: 1 1 100%; margin: 0; }
 
-/* Role cards */
-.view-settings-models-providers .mp-cards { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
-.view-settings-models-providers .mp-gt { font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--sb-muted); margin: 14px 2px 8px; }
-.view-settings-models-providers .mp-gt:first-child { margin-top: 2px; }
-/* One row per kind: what it is, what it runs on, then the caret. A row is as tall as its content, and no name is cut. */
-.view-settings-models-providers .mp-card {
-  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) auto; align-items: center; column-gap: 14px; row-gap: 6px;
-  text-align: left; font: inherit; color: inherit; padding: 10px 12px; cursor: pointer;
-  background: var(--color-surface-alt); border: 1px solid var(--color-border); border-radius: 10px;
-  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+/* The models table: a row per chat kind and job, its account, model and effort
+ * changed in place. The page body is a container so a narrow page (the phone, a
+ * slim window) puts each row on two lines instead of squeezing five columns. */
+.view-settings-models .mp-page .mp-inner { container: mp-page / inline-size; }
+.view-settings-models-providers .mp-tbl {
+  margin-top: 10px; border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden;
+  background: var(--color-surface);
 }
-.view-settings-models-providers .mp-card:active { background: color-mix(in srgb, var(--color-surface-alt) 70%, var(--color-background)); }
-.view-settings-models-providers .mp-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-@media (hover: hover) {
-  .view-settings-models-providers .mp-card:hover { border-color: color-mix(in srgb, var(--acc) 55%, var(--color-border)); box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
-  .view-settings-models-providers .mp-card:hover .mp-go { color: var(--color-text); transform: translateX(2px); }
+.view-settings-models-providers :is(.mp-th, .mp-tr) {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.35fr) minmax(0, 0.95fr) minmax(0, 1.1fr) var(--control-h);
+  align-items: center; gap: 12px; padding: 8px 12px;
 }
-@container (max-width: 560px) {
-  .view-settings-models-providers .mp-card { grid-template-columns: minmax(0, 1fr) auto; }
-  .view-settings-models-providers .mp-card-main { grid-column: 1 / -1; grid-row: 2; }
-  .view-settings-models-providers .mp-card .mp-go { grid-column: 2; grid-row: 1; }
+.view-settings-models-providers .mp-th {
+  font-size: .66rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--sb-muted);
+  border-bottom: 1px solid var(--color-border);
 }
-.view-settings-models-providers .mp-card .mp-rb { width: 30px; height: 30px; font-size: 16px; }
-.view-settings-models-providers .mp-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.view-settings-models-providers .mp-card-head .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.view-settings-models-providers .mp-card-head b { font-size: var(--fs-title); font-weight: 600; }
-.view-settings-models-providers .mp-card-head span.s { font-size: var(--fs-micro); color: var(--sb-muted); overflow-wrap: anywhere; }
-:is(.view-settings-models-providers, .view-project-settings) .mp-go { color: var(--sb-muted); font-size: 15px; transition: color var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease); }
-.view-settings-models-providers .mp-card-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
-.view-settings-models-providers .mp-card-main .mp-ab { width: 26px; height: 26px; font-size: 13px; }
-.view-settings-models-providers .mp-card-main .m,
+.view-settings-models-providers .mp-tgt {
+  padding: 10px 12px 5px; font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--sb-muted); background: var(--color-background); border-bottom: 1px solid var(--color-border);
+}
+.view-settings-models-providers .mp-tr { border-bottom: 1px solid var(--color-border); transition: background var(--motion-fast) ease; }
+.view-settings-models-providers .mp-tr:last-child { border-bottom: 0; }
+@media (hover: hover) { .view-settings-models-providers .mp-tr:not(.is-loading):hover { background: color-mix(in srgb, var(--color-surface-alt) 55%, transparent); } }
+.view-settings-models-providers .mp-k { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.view-settings-models-providers .mp-k .mp-rb { width: 28px; height: 28px; font-size: 15px; border-radius: 8px; }
+.view-settings-models-providers .mp-k .t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.view-settings-models-providers .mp-k b { font-size: var(--fs-body); font-weight: 600; }
+.view-settings-models-providers .mp-k small { font-size: var(--fs-micro); color: var(--sb-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.view-settings-models-providers .mp-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.view-settings-models-providers .mp-cell cc-select { flex: 1; min-width: 0; }
+/* The app's dropdown keeps a 150px floor; a table cell is narrower than that. */
+.view-settings-models-providers .mp-cell .ccs-trigger { min-width: 0; }
+.view-settings-models-providers .mp-cell .mp-ab { width: 22px; height: 22px; font-size: 12px; }
+.view-settings-models-providers .mp-cell .mp-pips { width: 40px; flex: none; }
+.view-settings-models-providers .mp-cell .mp-pips i { width: 5px; height: 12px; }
+/* A cell left on its default reads quieter than one Joe set. */
+.view-settings-models-providers .mp-cell.is-dflt .ccs-value { color: var(--sb-muted); }
+.view-settings-models-providers .mp-skel { display: block; flex: 1; height: var(--control-h); border-radius: 8px; }
+.view-settings-models-providers .mp-skel-bulk { height: 54px; flex: 1 1 100%; }
+.view-settings-models-providers .mp-row-go { width: var(--control-h); height: var(--control-h); font-size: 15px; color: var(--sb-muted); }
+.view-settings-models-providers .mp-row-go i { transition: transform var(--motion-fast) var(--motion-ease); }
+@media (hover: hover) { .view-settings-models-providers .mp-row-go:hover i { transform: translateX(2px); } }
+.view-settings-models-providers .mp-row-go:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.view-settings-models-providers .mp-chip-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 2px 38px; }
+@container mp-page (max-width: 560px) {
+  .view-settings-models-providers .mp-toprow { flex-direction: column; align-items: stretch; }
+  .view-settings-models-providers .mp-for cc-select { flex: 1; width: auto; }
+  .view-settings-models-providers .mp-bulk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .view-settings-models-providers :is(.mp-bulk-title, .mp-bulk-f, .mp-bulk-hint, .mp-skel-bulk) { grid-column: 1 / -1; }
+  .view-settings-models-providers .mp-bulk-f > span { width: 44px; flex: none; }
+  .view-settings-models-providers .mp-bulk-f .mp-kit-sel { flex: 1; min-width: 0; width: auto; }
+  .view-settings-models-providers .mp-bulk-f .ccs-trigger { min-width: 0; }
+  .view-settings-models-providers :is(.mp-bulk-go, .mp-bulk-reset) { min-width: 0; }
+  .view-settings-models-providers .mp-th { display: none; }
+  .view-settings-models-providers .mp-tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--control-h); row-gap: 8px; }
+  .view-settings-models-providers .mp-k { grid-column: 1 / 3; }
+  .view-settings-models-providers .mp-row-go { grid-column: 3; grid-row: 1; }
+  .view-settings-models-providers .mp-c-acc { grid-column: 1 / -1; }
+  .view-settings-models-providers .mp-c-mod { grid-column: 1; }
+  .view-settings-models-providers .mp-c-eff { grid-column: 2 / -1; }
+  .view-settings-models-providers .mp-chip-row { margin-left: 0; }
+}
+
+/* The offered-models fold under the table. */
+.view-settings-models-providers .mp-offer { margin-top: 14px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.view-settings-models-providers .mp-offer-head {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border: 0; border-radius: 10px;
+  background: none; color: var(--sb-muted); font: inherit; text-align: left; cursor: pointer;
+  transition: background var(--motion-fast) ease;
+}
+@media (hover: hover) { .view-settings-models-providers .mp-offer-head:hover { background: color-mix(in srgb, var(--color-surface-alt) 55%, transparent); } }
+.view-settings-models-providers .mp-offer-head:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.view-settings-models-providers .mp-offer-head > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.view-settings-models-providers .mp-offer-head b { font-size: var(--fs-body); font-weight: 600; color: var(--color-text); }
+.view-settings-models-providers .mp-offer-head small { font-size: var(--fs-micro); overflow-wrap: anywhere; }
+.view-settings-models-providers .mp-offer-caret { transition: transform var(--motion-base) var(--motion-ease); }
+.view-settings-models-providers .mp-offer.on .mp-offer-caret { transform: rotate(90deg); }
+.view-settings-models-providers .mp-offer-body { padding: 0 12px 12px 36px; }
+.view-settings-models-providers .mp-offer-input { width: 100%; box-sizing: border-box; }
+
+/* The role sheet's summary strip. */
 .view-settings-models-providers .mp-summary .m { flex: 1 1 8rem; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.view-settings-models-providers .mp-card-main .m b,
 .view-settings-models-providers .mp-summary .m b { font-size: var(--fs-title); font-weight: 600; overflow-wrap: anywhere; }
-.view-settings-models-providers .mp-card-main .m span,
 .view-settings-models-providers .mp-summary .m span { font-size: var(--fs-micro); color: var(--sb-muted); overflow-wrap: anywhere; }
-.view-settings-models-providers .mp-card.is-default .mp-card-main .m b { color: var(--sb-muted); font-weight: 500; }
 .view-settings-models-providers .mp-eff { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 .view-settings-models-providers .mp-eff small { font-size: var(--fs-micro); color: var(--sb-muted); }
 .view-settings-models-providers .mp-pips { display: inline-flex; gap: 3px; }
@@ -214,8 +236,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .view-settings-models-providers .mp-page,
-  .view-settings-models-providers .mp-panel,
-  .view-settings-models-providers .mp-sheet { transform: none !important; }
+  .view-settings-models-providers .mp-sheet,
+  .view-settings-models-providers .mp-row-go i,
+  .view-settings-models-providers .mp-offer-caret { transform: none !important; }
   :is(.view-settings-models-providers.sheet-open, .sheet-open > .view-settings-models-providers) .mp-page { transform: none; }
   :is(.view-settings-models-providers, .view-project-settings) .mp-go { transform: none !important; }
 }

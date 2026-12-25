@@ -44,8 +44,9 @@ describe("Settings index", () => {
     expect(labels).not.toContain("Data & storage");
     expect(labels).not.toContain("Shortcuts");
     expect(labels).not.toContain("API keys");
-    expect(labels).not.toContain("Models & effort");
     expect(labels).toContain("Accounts");
+    // Models & effort is on the phone too, read-only there.
+    expect(labels).toContain("Models & effort");
     expect(labels).toContain("Notifications");
   });
 });

@@ -81,13 +81,9 @@ const EXEMPT = [
   // A two-line list row (title over a caption) that happens to be a <button>; the picker's project rows are
   // <li>s of the same shape and never measured.
   "button.wt-picker-choice",
-  // The payment-group tabs of Settings > Models & effort stay 36px at phone width. The real phone never
-  // mounts that page (desktop only), so only a narrow desktop window shows them; they sit in a tab bar like
-  // the segmented switches above. Scoped to that page: a tab anywhere else is still measured.
-  ".view-settings-models-providers button.mp-tab",
-  // The role cards of Settings > Models & effort: a kind over what it runs on, a two-line card in a grid,
-  // not a control in a row. Scoped to that page.
-  ".view-settings-models button.mp-card",
+  // The offered-models fold's header on Settings > Models & effort: its title over a one-line summary of the
+  // list, a two-line row that happens to be a <button> (the fold's input below it is measured).
+  ".view-settings-models button.mp-offer-head",
   // The character picker's tile: a 52px portrait over a name in a grid of cards, an avatar tile and not a control in a row.
   "button.cc-char-card",
   // The Settings page's section list: nav rows in a sidebar (the agreed picture's 32px pitch,
