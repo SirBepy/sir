@@ -224,6 +224,21 @@ describe("Add account", () => {
     finish(null);
     dispose();
   });
+
+  it("drops a read that lands after the page closed: no rows painted, no watch restarted", async () => {
+    const { root, dispose } = await mount([PERSONAL, KIMI]);
+    addMock.openAddAccountModal.mockResolvedValue({ id: "p2" });
+    let land;
+    apiMock.listAccounts.mockResolvedValueOnce([PERSONAL, KIMI]).mockReturnValue(new Promise((r) => { land = r; }));
+    root.querySelector("#acc-add-btn").click();
+    await flush();
+    dispose();
+    const watchesBefore = apiMock.onProviderUsageChanged.mock.calls.length + apiMock.onApiCreditStatusChanged.mock.calls.length;
+    land([PERSONAL, KIMI, WORK]);
+    await flush();
+    expect(rowIds(root)).toEqual(["p1", "k1"]);
+    expect(apiMock.onProviderUsageChanged.mock.calls.length + apiMock.onApiCreditStatusChanged.mock.calls.length).toBe(watchesBefore);
+  });
 });
 
 describe("menus", () => {

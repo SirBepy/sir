@@ -176,6 +176,24 @@ describe("add-account wizard - CLI-login flow", () => {
     expect(api.addAccountFinalize).toHaveBeenCalledWith("sess-1", "Test", expect.any(String), expect.any(String));
     expect(document.querySelector(".aaw-overlay")).toBeNull();
   });
+
+  it("with the Add account modal's picks, two login checks that both read Ready save the account once", async () => {
+    const checks = [];
+    api.addAccountCheckLogin.mockImplementation(() => new Promise((r) => checks.push(r)));
+    api.addAccountCreate.mockResolvedValue(sessionResponse());
+    api.addAccountFinalize.mockResolvedValue({ id: "acc-1", label: "Work" });
+    const done = openAddAccountWizard([], { label: "Work", icon: "rocket", colour: "#3ecf8e" });
+    await flush();
+    // The automatic check is in flight; a click on Check now starts a second one.
+    document.querySelector("#aaw-checknow-btn").click();
+    await flush();
+    expect(checks).toHaveLength(2);
+    for (const r of checks) r({ status: "Ready", identity: IDENTITY });
+    await flush();
+    await expect(done).resolves.toEqual({ id: "acc-1", label: "Work" });
+    expect(api.addAccountFinalize).toHaveBeenCalledTimes(1);
+    expect(api.addAccountFinalize).toHaveBeenCalledWith("sess-1", "Work", "#3ecf8e", "rocket");
+  });
 });
 
 describe("add-account wizard - dismissal rules", () => {

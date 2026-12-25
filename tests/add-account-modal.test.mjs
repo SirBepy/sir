@@ -116,6 +116,16 @@ describe("the modal", () => {
     expect($(".aam-overlay")).toBeNull();
   });
 
+  it("settles with nothing added when the sign-in wizard fails to open, so the page's Add button unlocks", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    wizardMock.openAddAccountWizard.mockImplementation(() => { throw new Error("no overlay host"); });
+    const done = openAddAccountModal(PC);
+    type($("#aam-label"), "Work");
+    $(".aam-save").click();
+    await expect(done).resolves.toBeNull();
+    logged.mockRestore();
+  });
+
   it("adds ChatGPT by its own command, then writes the picked name, icon and colour", async () => {
     apiMock.harnessAddCodex.mockResolvedValue({ ...CODEX });
     apiMock.updateAccount.mockImplementation(async (id, u) => ({ ...CODEX, ...u }));

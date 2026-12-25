@@ -333,7 +333,8 @@ function seedFinalizeDefaults(ctx: WizardCtx): void {
 
 async function doFinalize(ctx: WizardCtx): Promise<void> {
   const { state } = ctx;
-  if (!state.sessionId) return;
+  // Two login checks in flight can both read "ready" and each auto-save a preset.
+  if (!state.sessionId || state.busy) return;
   state.busy = true;
   state.error = null;
   render(ctx);

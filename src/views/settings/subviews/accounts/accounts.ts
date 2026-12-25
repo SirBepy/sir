@@ -41,6 +41,10 @@ let hasLoadedOnce = false;
 let listHoldsRows = false;
 let lastAccounts: Account[] = [];
 let lastUsage: Record<string, UsageRecord> = {};
+/** Counts refreshes and page cleanups: a read that comes back
+ * behind a newer one, or after the page closed, is dropped, so it never paints
+ * old rows or restarts the watches cleanup stopped. */
+let refreshSeq = 0;
 // Reauth spawns a detached /login terminal and returns immediately - nothing
 // tells this view when the user finishes typing into it, so without a
 // poller the list stays stale until the next manual refresh (the exact "I
@@ -100,6 +104,7 @@ function paintPlanUsage(root: HTMLElement): void {
 async function refreshList(root: HTMLElement): Promise<void> {
   const list = root.querySelector<HTMLElement>("#acc-list");
   if (!list) return;
+  const seq = ++refreshSeq;
 
   let accounts: Account[] = [];
   let defaultAccountId: string | null = null;
@@ -121,10 +126,12 @@ async function refreshList(root: HTMLElement): Promise<void> {
       api.getAuthStateMap(),
       api.getUsageMap(),
     ]);
+    if (seq !== refreshSeq) return;
     identities = Object.fromEntries(accounts.map((a, i) => [a.id, fetched[i] ?? null]));
     authStates = authStateMap;
     lastUsage = usage;
   } catch (e) {
+    if (seq !== refreshSeq) return;
     console.error("[settings-accounts] refreshList failed", e);
     loadError = true;
     if (hasLoadedOnce) showToast("Couldn't refresh accounts - see the console.");
@@ -323,6 +330,7 @@ export async function renderAccountsSettingsView(root: HTMLElement): Promise<() 
   catch (e) { console.error("[settings-accounts] initial render failed", e); }
 
   return () => {
+    refreshSeq++;
     list.removeEventListener("click", onKebabClickCapture, true);
     unwireConnectLink();
     unlistenUsage();

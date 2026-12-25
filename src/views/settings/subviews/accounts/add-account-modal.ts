@@ -312,7 +312,14 @@ export function openAddAccountModal(ctx: AddContext): Promise<Account | null> {
         // The wizard draws its own overlay and owns the sign-in from here.
         const preset = { label: look.label.trim(), icon: look.icon, colour: look.colour };
         teardown();
-        resolve(await openAddAccountWizard([...ctx.accounts], preset));
+        // Settles even if the wizard throws, or the page's Add button stays locked.
+        let account: Account | null = null;
+        try { account = await openAddAccountWizard([...ctx.accounts], preset); }
+        catch (e) {
+          console.error("[add-account-modal] sign-in wizard failed", e);
+          showToast(`Couldn't start the sign-in: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        resolve(account);
         return;
       }
       errEl.hidden = true;
