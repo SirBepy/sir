@@ -141,6 +141,9 @@ pub struct ExitInfo {
     pub code: Option<i32>,
     /// Tail of the child's stderr, which is where a fatal API or login error lands.
     pub stderr_tail: String,
+    /// The chat ended because its agent was lost mid-turn (`drivers::EXIT_AGENT_LOST`): that
+    /// turn's error end already cleared `busy`, so the turn counts as open all the same.
+    pub in_turn: bool,
 }
 
 /// How long a sub may stay childless before the sweep calls it dead. Longer than
@@ -252,7 +255,7 @@ pub(crate) fn died_note_if_unnoticed(
     // `busy` is read before the exit handler clears it, and the turn gen covers
     // a watchdog that already cleared it.
     let gen = state.registry.current_turn_gen(sub_id);
-    let turn_open = was_busy || (gen > 0 && rt.last_ended_gen(sub_id) != Some(gen));
+    let turn_open = was_busy || exit.is_some_and(|e| e.in_turn) || (gen > 0 && rt.last_ended_gen(sub_id) != Some(gen));
     if !turn_open || rt.death_carded(sub_id) {
         return None;
     }
@@ -350,7 +353,7 @@ mod tests {
     }
 
     fn exit(code: i32, tail: &str) -> ExitInfo {
-        ExitInfo { code: Some(code), stderr_tail: tail.to_string() }
+        ExitInfo { code: Some(code), stderr_tail: tail.to_string(), in_turn: false }
     }
 
     #[test]

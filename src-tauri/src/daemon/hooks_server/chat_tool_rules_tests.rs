@@ -76,6 +76,25 @@ async fn a_chat_whose_rules_are_not_loaded_is_refused_not_let_through() {
     assert!(decide(&ctx(), call("ctr-ended", "send_message", json!({"text": "hi"}))).await.is_err());
 }
 
+/// pc-2024: a harness sub woken to answer a sibling may only read and answer, as a Claude sub's
+/// `*` matcher has it. agy asks no permission for most of our tools, so this route is the one
+/// place its `post_message` or `finish_subchat` can be refused; a running sub keeps its tools.
+#[tokio::test]
+async fn a_harness_sub_in_an_answer_round_may_only_answer_through_its_chat_tools() {
+    let _chat = chat("ctr-answering");
+    let _other = chat("ctr-running");
+    crate::daemon::subchats::asks::open_for_test("ctr-answering", "ctr-asker", true);
+    crate::daemon::subchats::asks::open_for_test("ctr-running", "ctr-asker2", false);
+    for tool in ["post_message", "finish_subchat", "send_message"] {
+        let why = decide(&ctx(), call("ctr-answering", tool, json!({"text": "hi"}))).await.expect_err(tool);
+        assert!(why.starts_with(&format!("mcp__cc_conductor__{tool} was refused")) && why.contains("only to answer"), "{why}");
+    }
+    for tool in ["siblings", "report_turn_status"] {
+        assert_eq!(decide(&ctx(), call("ctr-answering", tool, json!({}))).await, Ok(()), "{tool}");
+    }
+    assert_eq!(decide(&ctx(), call("ctr-running", "post_message", json!({"text": "hi"}))).await, Ok(()), "a sub merely asked keeps its tools");
+}
+
 #[tokio::test]
 async fn the_route_answers_ok_false_with_the_refusal_and_ok_true_otherwise() {
     let _chat = chat("ctr-route");

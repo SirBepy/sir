@@ -24,7 +24,7 @@ use super::decode::AcpDecoder;
 use super::env::AcpEnv;
 use super::open::{open, OpenError, OpenParams, Opened};
 use super::record::Recorder;
-use crate::chat_core::drivers::{Driver, DriverEvents, Incoming, Prompt};
+use crate::chat_core::drivers::{Driver, DriverEvents, Incoming, Prompt, EXIT_AGENT_LOST};
 use crate::chat_core::event::{CcpEvent, TokenUsage};
 use crate::chat_core::hooks::TurnHooks;
 use crate::chat_core::journal::JournalWriter;
@@ -184,7 +184,8 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
         CoreChat { driver: AcpDriver::new(cmd_tx), events: AcpEvents::new(events_rx), task }
     }
 
-    /// Runs until the commands end or the agent is gone. The exit code is 0 for a clean end.
+    /// Runs until the commands end or the agent is gone. The exit code is 0 for a clean end and
+    /// [`EXIT_AGENT_LOST`] for an agent lost mid-turn.
     pub async fn run(mut self, mut cmds: UnboundedReceiver<Cmd>) -> i32 {
         if let Some(commands) = self.opened.commands.take() {
             let u = SessionUpdate { session_id: self.opened.agy_session_id.clone(), update: Update::AvailableCommands { commands } };
@@ -216,7 +217,7 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
                 },
             };
             if !self.turn(next, &mut cmds, &mut closed).await {
-                break 1;
+                break EXIT_AGENT_LOST;
             }
         };
         // The chat's own SessionEnd, which `claude` fires as it exits.
@@ -236,11 +237,13 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
         let note = self.pending_note.take();
         // The riders go in front of the user's words and never into the journal (history would
         // show them as something Joe typed). A failed fetch is no riders.
-        let rider = self.policy.riders_for(&user.wire).await;
+        let (rider, interrupted) = reading_cmds(self.policy.riders_for(&user.wire), &mut self.out, &mut self.queued, cmds, closed).await;
         let prompt = TurnPolicy::<H>::prompt(note.as_deref(), rider.as_deref(), &user.wire);
         let mut blocks = vec![json!({"type": "text", "text": prompt})];
         blocks.extend(user.images.iter().map(|i| image_block(&i.data, &i.mime)));
-        let mut cancelled = false;
+        // An interrupt during the riders still sends the prompt, cancelled at once: agy keeps the
+        // user's words, as `claude` keeps a message interrupted right after it was sent.
+        let mut cancelled = interrupted;
         let mut reply = self.run_prompt(blocks, cmds, closed, &mut cancelled).await;
 
         // What an earlier round of this turn used: a Stop block makes a second prompt.
@@ -255,7 +258,10 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
         if let Some(first) = first_usage {
             if !cancelled && self.drift.is_none() {
                 let last = self.out.recorder.pending_text().to_string();
-                if let Some(follow_up) = self.policy.follow_up(&last, &refused).await {
+                let (follow_up, interrupted) = reading_cmds(self.policy.follow_up(&last, &refused), &mut self.out, &mut self.queued, cmds, closed).await;
+                // An interrupt during Joe's Stop hook ends the turn as it stands: no follow-up.
+                cancelled = interrupted;
+                if let Some(follow_up) = follow_up.filter(|_| !interrupted) {
                     earlier = first;
                     followed_up = true;
                     self.close_round();
@@ -263,7 +269,7 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
                     // The loop guard: the Stop after a block is told so, and its answer is not read.
                     if reply.is_ok() && !cancelled && self.drift.is_none() {
                         let last = self.out.recorder.pending_text().to_string();
-                        self.policy.close_stop(&last).await;
+                        reading_cmds(self.policy.close_stop(&last), &mut self.out, &mut self.queued, cmds, closed).await;
                     }
                 }
             }
@@ -347,12 +353,19 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
         tokio::pin!(fut);
         let mut killed = false;
         let mut gone = false;
+        // A turn interrupted before its prompt went out (during the riders) is cancelled as soon
+        // as the prompt is registered.
+        let mut cancel_now = *cancelled;
         let reply = loop {
             // Biased: the prompt is polled first, so it is registered before any cancel (a
             // cancel sent ahead of it starts no clock).
             tokio::select! {
                 biased;
                 r = &mut fut => break r,
+                _ = std::future::ready(()), if cancel_now => {
+                    cancel_now = false;
+                    client.cancel(&agy);
+                }
                 Some(u) = updates.recv() => {
                     take_update(decoder, out, policy, drift, u).await;
                     // Cancelling would leave agy 15 s to ignore us while its calls skip the relay:
@@ -363,30 +376,12 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
                     }
                 }
                 Some(n) = notes.recv() => log::info!("acp driver: {n}"),
-                cmd = cmds.recv(), if !gone => match cmd {
-                    Some(Cmd::Interrupt { request_id }) => {
-                        // The pump reads the ack ahead of the end the stop causes. Still read
-                        // after a close, so an interrupt sent behind it is answered.
-                        out.emit(CcpEvent::InterruptAck { request_id, ok: true });
-                        if !*cancelled {
-                            *cancelled = true;
-                            client.cancel(&agy);
-                        }
+                cmd = cmds.recv(), if !gone => {
+                    if take_cmd(cmd, out, queued, closed, &mut gone) && !*cancelled {
+                        *cancelled = true;
+                        client.cancel(&agy);
                     }
-                    // After a close nothing new starts.
-                    Some(Cmd::Prompt(t)) => {
-                        if !*closed {
-                            queued.push_back(t);
-                        }
-                    }
-                    // Asked to close: the turn still ends with its result.
-                    Some(Cmd::Close) => *closed = true,
-                    // The sender is gone: no command can follow, and polling it again would spin.
-                    None => {
-                        *closed = true;
-                        gone = true;
-                    }
-                },
+                }
             }
         };
         // Updates the agent sent before its reply are already queued.
@@ -405,6 +400,53 @@ impl<H: TurnHooks + Clone> AcpChat<H> {
 
     pub fn session_id(&self) -> &str {
         &self.session_id
+    }
+}
+
+/// A command that came in while a turn runs. True for an interrupt, whose ack is already out: the
+/// pump reads it ahead of the end the stop causes. Still read after a close, so an interrupt sent
+/// behind it is answered.
+pub(crate) fn take_cmd(cmd: Option<Cmd>, out: &mut Out, queued: &mut VecDeque<UserTurn>, closed: &mut bool, gone: &mut bool) -> bool {
+    match cmd {
+        Some(Cmd::Interrupt { request_id }) => {
+            out.emit(CcpEvent::InterruptAck { request_id, ok: true });
+            return true;
+        }
+        // After a close nothing new starts.
+        Some(Cmd::Prompt(t)) => {
+            if !*closed {
+                queued.push_back(t);
+            }
+        }
+        // Asked to close: the turn still ends with its result.
+        Some(Cmd::Close) => *closed = true,
+        // The sender is gone: no command can follow, and polling it again would spin.
+        None => {
+            *closed = true;
+            *gone = true;
+        }
+    }
+    false
+}
+
+/// Awaits one of Joe's hooks inside a turn (a prompt rider, a Stop check), which takes as long as
+/// his script does, while still reading the commands, so an interrupt is acked at once rather
+/// than once the hook is done. True when an interrupt came in. Shared with the Codex chat.
+pub(crate) async fn reading_cmds<T>(
+    hook: impl std::future::Future<Output = T>,
+    out: &mut Out,
+    queued: &mut VecDeque<UserTurn>,
+    cmds: &mut UnboundedReceiver<Cmd>,
+    closed: &mut bool,
+) -> (T, bool) {
+    tokio::pin!(hook);
+    let (mut interrupted, mut gone) = (false, false);
+    loop {
+        tokio::select! {
+            biased;
+            v = &mut hook => return (v, interrupted),
+            cmd = cmds.recv(), if !gone => interrupted |= take_cmd(cmd, out, queued, closed, &mut gone),
+        }
     }
 }
 

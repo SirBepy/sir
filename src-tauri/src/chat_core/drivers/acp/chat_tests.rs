@@ -36,6 +36,21 @@ struct Stub {
     permissions: Arc<Mutex<Vec<String>>>,
     deny: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
+    /// The hook ("riders" or "stop") that waits for `gate`, as one of Joe's slow scripts would;
+    /// `entered` says it has started.
+    hold: Arc<Mutex<Option<&'static str>>>,
+    entered: Arc<tokio::sync::Notify>,
+    gate: Arc<tokio::sync::Notify>,
+}
+
+impl Stub {
+    async fn held(&self, hook: &str) {
+        let holds = *self.hold.lock().unwrap() == Some(hook);
+        if holds {
+            self.entered.notify_one();
+            self.gate.notified().await;
+        }
+    }
 }
 
 impl TurnHooks for Stub {
@@ -56,10 +71,12 @@ impl TurnHooks for Stub {
         Ok(if self.deny.load(Ordering::SeqCst) { json!({"behavior": "deny", "message": "no"}) } else { json!({"behavior": "allow"}) })
     }
     async fn riders(&self, _prompt: &str) -> Option<String> {
+        self.held("riders").await;
         None
     }
     async fn stop(&self, active: bool) -> Option<String> {
         self.stop_asks.lock().unwrap().push(active);
+        self.held("stop").await;
         if active {
             return None;
         }
@@ -318,6 +335,57 @@ async fn an_interrupt_sent_behind_a_close_is_still_answered_and_stops_the_turn()
     let CcpEvent::TurnEnd(end) = seen.last().unwrap() else { panic!() };
     assert_eq!(end.stop_reason, StopReason::Cancelled);
     let code = tokio::time::timeout(TIMEOUT, chat.task).await.expect("the chat did not stop").unwrap();
+    assert_eq!(code, 0);
+}
+
+/// How long an interrupt may wait for its ack while a hook is still running: far below the hook.
+const ACK_WAIT: Duration = Duration::from_secs(5);
+
+/// pc-2024: Joe's prompt hooks run before the prompt goes out and can take as long as his script.
+/// An interrupt sent meanwhile is acked at once, and the prompt that follows is cancelled.
+#[tokio::test]
+async fn an_interrupt_while_the_prompt_hooks_run_is_acked_at_once_and_cancels_the_turn() {
+    let stub = Stub::default();
+    *stub.hold.lock().unwrap() = Some("riders");
+    let working = json!({"expect": "session/prompt", "ops": [{"op": "wait_for", "method": "session/cancel"}],
+        "reply": {"stopReason": "cancelled"}});
+    let (_h, mut chat) = start(session(vec![working]), &stub).await;
+    chat.driver.send_turn(turn("go")).unwrap();
+    tokio::time::timeout(ACK_WAIT, stub.entered.notified()).await.expect("the prompt hook ran");
+    chat.driver.interrupt().await.unwrap();
+    tokio::time::timeout(ACK_WAIT, until(&mut chat, |e| matches!(e, CcpEvent::InterruptAck { ok: true, .. })))
+        .await
+        .expect("the ack does not wait for the hook");
+    stub.gate.notify_one();
+    let seen = until(&mut chat, is_end).await;
+    let CcpEvent::TurnEnd(end) = seen.last().unwrap() else { panic!() };
+    assert_eq!(end.stop_reason, StopReason::Cancelled, "{seen:?}");
+    assert!(stub.stop_asks.lock().unwrap().is_empty(), "an interrupted turn asks no Stop");
+    let (_, code) = close(chat).await;
+    assert_eq!(code, 0);
+}
+
+/// pc-2024: an interrupt while Joe's Stop hook runs is acked at once, and the turn ends as it
+/// stands: the block the hook then gives makes no follow-up prompt.
+#[tokio::test]
+async fn an_interrupt_while_the_stop_hook_runs_is_acked_at_once_and_drops_its_follow_up() {
+    let stub = Stub::default();
+    *stub.hold.lock().unwrap() = Some("stop");
+    stub.stops.lock().unwrap().push_back("Not done yet".into());
+    let (_h, mut chat) = start(session(vec![prompt(vec![chunk("First.")])]), &stub).await;
+    chat.driver.send_turn(turn("go")).unwrap();
+    tokio::time::timeout(ACK_WAIT, stub.entered.notified()).await.expect("the Stop hook ran");
+    chat.driver.interrupt().await.unwrap();
+    tokio::time::timeout(ACK_WAIT, until(&mut chat, |e| matches!(e, CcpEvent::InterruptAck { ok: true, .. })))
+        .await
+        .expect("the ack does not wait for the hook");
+    stub.gate.notify_one();
+    let seen = until(&mut chat, is_end).await;
+    let CcpEvent::TurnEnd(end) = seen.last().unwrap() else { panic!() };
+    assert!(!end.is_error, "{end:?}");
+    assert_eq!(end.result_text, "First.");
+    assert_eq!(*stub.stop_asks.lock().unwrap(), vec![false], "no follow-up, so no loop-guard Stop");
+    let (_, code) = close(chat).await;
     assert_eq!(code, 0);
 }
 

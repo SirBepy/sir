@@ -65,7 +65,8 @@ impl Skip {
             Skip::BelowThreshold => "the chat is below its compaction threshold",
             Skip::ApiCreditAccount => "an API-credit chat is never compacted on idle (its prompt cache lasts 5 minutes)",
             Skip::NotIdle => "the chat has not been idle for 30 minutes",
-            Skip::HarnessAccount => "a Google chat is never compacted: its context is not ours to shrink",
+            // Shown after "Not compacted: ", so no colon of its own; Codex chats are harness chats too.
+            Skip::HarnessAccount => "a Google or Codex chat is never compacted, since its agent keeps its own context",
         }
     }
 }

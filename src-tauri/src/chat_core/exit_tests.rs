@@ -134,7 +134,7 @@ async fn an_interactive_death_runs_every_effect_in_the_recorded_order() {
         busy: true,
         expired: 2,
         close_requested: true,
-        exit: Some(ExitInfo { code: Some(1), stderr_tail: "boom".into() }),
+        exit: Some(ExitInfo { code: Some(1), stderr_tail: "boom".into(), in_turn: false }),
         ..Recorder::live()
     };
     run(&fx).await;

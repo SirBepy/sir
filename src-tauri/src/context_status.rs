@@ -404,6 +404,29 @@ pub(crate) fn resolve_transcript(
 mod tests {
     use super::*;
 
+    /// pc-2030: a finishing sub's review needs its transcript. A core (Google or Codex) chat's is
+    /// its journal in the data folder, found first whatever its account folder holds; a row's own
+    /// `transcript_path` outside `~/.claude/projects` is used before any scan of that folder.
+    #[test]
+    fn a_core_chats_journal_is_found_first_and_a_rows_own_transcript_path_next() {
+        let data = crate::daemon::subchats::TempDataDir::new();
+        let registry = crate::sessions::registry::Registry::new();
+        let account = tempfile::tempdir().unwrap();
+        let id = "ctx-resolve-core-sub";
+        registry.upsert_interactive(id, account.path(), "proj", "2026-12-25T00:00:00Z");
+        // An account folder whose `projects` is a real folder, not the junction the app makes.
+        let row_transcript = account.path().join("projects").join("enc").join(format!("{id}.jsonl"));
+        std::fs::create_dir_all(row_transcript.parent().unwrap()).unwrap();
+        std::fs::write(&row_transcript, "").unwrap();
+        assert!(registry.set_transcript_path(id, &row_transcript));
+        assert_eq!(resolve_transcript(&registry, id), Some(row_transcript), "the row's own path");
+        let journal = crate::chat_core::journal_fmt::journal_path(data.path(), id).unwrap();
+        std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
+        std::fs::write(&journal, "").unwrap();
+        let found = resolve_transcript(&registry, id).expect("resolved");
+        assert_eq!(found.parent().and_then(Path::file_name), Some(std::ffi::OsStr::new("journal")), "the journal wins: {found:?}");
+    }
+
     fn seed_cursor_files(dir: &Path, names: &[&str]) {
         for n in names {
             std::fs::write(dir.join(n), b"{}").unwrap();

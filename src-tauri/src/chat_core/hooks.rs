@@ -17,15 +17,12 @@ use serde_json::{json, Value};
 /// The wire's reason when no daemon port can be read; the permission relay words that case apart.
 pub const NO_PORT: &str = "no daemon port";
 
-/// The tools a sub's write guard is registered for (`daemon/claude_config/hook_settings.rs`: the
-/// `PreToolUse` matcher of a sub that is not in an answer round).
-const SUB_GUARD_TOOLS: [&str; 7] = ["Edit", "Write", "NotebookEdit", "MultiEdit", "Bash", "PowerShell", "Monitor"];
-
 /// The daemon's guards and card for one chat's tool calls. Tool names and inputs are Claude's
 /// (`harness::shim::tools::map_call`), the shape the handlers read.
 pub trait TurnHooks: Send + Sync + 'static {
-    /// The sub write guard (`PreToolUse`): the writer slot, the read-only refusal and the push
-    /// guard. `Err(why)` refuses the call, and so does a daemon that cannot answer.
+    /// The sub write guard (`PreToolUse`): the writer slot, the read-only refusal, the push guard
+    /// and the answer round's read-only list. `Err(why)` refuses the call, and so does a daemon
+    /// that cannot answer.
     fn guard(&self, tool: &str, input: &Value, call_id: &str) -> impl Future<Output = Result<(), String>> + Send;
     /// The commit lock for a `git` shell call. The daemon polls up to two minutes for the lock and
     /// then denies. A call that is let through holds its lock until [`Self::release`].
@@ -189,7 +186,10 @@ impl<W: HookWire> Hooks<W> {
 
 impl<W: HookWire> TurnHooks for Hooks<W> {
     async fn guard(&self, tool: &str, input: &Value, call_id: &str) -> Result<(), String> {
-        if !self.scope.is_sub || !SUB_GUARD_TOOLS.contains(&tool) {
+        // Every call of a sub is asked, as the `*` matcher of a sub woken to answer a sibling
+        // (`claude_config/hook_settings.rs`): whether it is in an answer round is the daemon's to
+        // know, and the handler answers nothing for a tool it does not guard.
+        if !self.scope.is_sub {
             return Ok(());
         }
         let body = self.scope.tool_body(tool, input, call_id);

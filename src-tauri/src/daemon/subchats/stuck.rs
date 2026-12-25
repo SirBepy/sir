@@ -551,6 +551,7 @@ mod tests {
         let exit = super::super::turn_end::ExitInfo {
             code: Some(1),
             stderr_tail: format!("No conversation found with session ID: {sub}"),
+            in_turn: false,
         };
         let note = super::super::turn_end::died_note_if_unnoticed(&st, &sub, false, true, Some(&exit));
         assert!(note.is_some(), "the first death is carded");

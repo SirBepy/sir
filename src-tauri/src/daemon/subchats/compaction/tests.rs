@@ -790,6 +790,9 @@
         assert_eq!(decide_put_away(&google), Err(Skip::HarnessAccount));
         assert_eq!(decide_after_save(&google, Trigger::PutAway), Err(Skip::HarnessAccount));
         assert_eq!(decide_after_save(&google, Trigger::Manual), Err(Skip::HarnessAccount));
+        // pc-2037: `/compact` shows it as "Not compacted: <reason>." for Codex chats too.
+        let why = Skip::HarnessAccount.reason();
+        assert!(why.contains("Google or Codex") && !why.contains(':'), "{why}");
         let mut pending = quiet();
         pending.idle_for = Some(Duration::from_secs(1));
         assert!(idle_compaction_pending(&pending, Duration::ZERO));

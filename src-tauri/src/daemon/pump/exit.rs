@@ -177,7 +177,12 @@ impl ExitEffects for DaemonExitEffects<'_> {
     }
 
     async fn reap_and_report(&self) -> Option<crate::daemon::subchats::turn_end::ExitInfo> {
-        let status = self.child.lock().await.reap().await;
+        let mut child = self.child.lock().await;
+        let status = child.reap().await;
+        if let ChatExit::Core { code, .. } = &*child {
+            return core_exit_info(self.session, *code);
+        }
+        drop(child);
         report_nonzero_exit(self.session, status).await
     }
 
@@ -185,6 +190,20 @@ impl ExitEffects for DaemonExitEffects<'_> {
         crate::daemon::subchats::turn_end::on_process_died(self.state, self.session, was_busy, exit);
     }
 }
+
+/// What a core chat's end tells a hidden sub's card. Its failure is already a turn end the chat
+/// showed, so nothing is replayed; but that end cleared `busy`, so an agent lost mid-turn is told
+/// to the death check here, or a Google or Codex sub that died working would get no card.
+fn core_exit_info(session: &Arc<Session>, code: Option<i32>) -> Option<crate::daemon::subchats::turn_end::ExitInfo> {
+    if code != Some(crate::chat_core::drivers::EXIT_AGENT_LOST) || session.expected_exit.load(std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    Some(crate::daemon::subchats::turn_end::ExitInfo { code, stderr_tail: CORE_AGENT_LOST.to_string(), in_turn: true })
+}
+
+/// The card's last-error line for a core chat whose agent was lost: the turn's own error, shown in
+/// the chat, has the detail.
+const CORE_AGENT_LOST: &str = "The chat's agent stopped in the middle of the turn; the turn's error in the chat says why.";
 
 /// The child's exit code if it has exited by now. Stdout's EOF is normally the
 /// process ending, so this returns at once; bounded so a child that closed
@@ -245,7 +264,7 @@ async fn report_nonzero_exit(
         session,
         crate::types::chat::ChatEvent::Notification { kind: "process_error".into(), body },
     );
-    Some(crate::daemon::subchats::turn_end::ExitInfo { code, stderr_tail: tail })
+    Some(crate::daemon::subchats::turn_end::ExitInfo { code, stderr_tail: tail, in_turn: false })
 }
 
 #[cfg(test)]
@@ -289,6 +308,47 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         let busy = crate::sessions::chat_state::get(&sub).is_some_and(|c| c.busy);
         (busy, st.list_prompts().await, st.registry.get(&sub).expect("the row stays"))
+    }
+
+    /// pc-2037: a Google or Codex sub whose agent was lost mid-turn ends its task with
+    /// `EXIT_AGENT_LOST` after that turn's error end cleared `busy` and closed its gen; it still
+    /// gets the death card a Claude sub gets. A clean end, or a stop the daemon asked for, gets none.
+    #[tokio::test]
+    async fn a_core_sub_whose_agent_was_lost_mid_turn_is_carded_and_a_clean_end_is_not() {
+        use crate::chat_core::drivers::EXIT_AGENT_LOST;
+        use crate::daemon::session::new_session_map;
+        use crate::daemon::settings_cache::SettingsCache;
+        use crate::types::Settings;
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let nowhere = std::env::temp_dir().join("cc-exit-core-no-such-folder");
+        for (tag, code, expected, carded) in [("exit-core-lost", EXIT_AGENT_LOST, false, true), ("exit-core-clean", 0, false, false), ("exit-core-asked", EXIT_AGENT_LOST, true, false)] {
+            let st = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+            let (main, sub) = (format!("{tag}-main"), format!("{tag}-sub"));
+            // A folder that does not exist: a wake of the main chat must start nothing.
+            st.registry.upsert_interactive(&main, &nowhere, "proj", "2026-12-25T00:00:00Z");
+            st.registry.upsert_interactive(&sub, std::path::Path::new("."), "proj", "2026-12-25T00:00:00Z");
+            st.registry.set_subchat_of(&sub, Some(main));
+            // The turn ran and its error end reached the pump: busy is clear and the gen ended.
+            st.registry.set_busy(&sub, true);
+            st.registry.set_busy(&sub, false);
+            let gen = st.registry.current_turn_gen(&sub);
+            crate::daemon::subchats::runtime::runtime().note_turn_end(&sub, gen);
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let task = tokio::spawn(async move { code });
+            let session = Session::new_core(sub.clone(), std::env::temp_dir(), "m".into(), "high".into(),
+                crate::chat_core::drivers::acp::AcpDriver::new(tx), task.abort_handle(), None, "acct".into());
+            session.expected_exit.store(expected, std::sync::atomic::Ordering::SeqCst);
+            run_pump_exit(ChatExit::Core { task: Some(task), code: None }, session, st.sessions.clone(), st.clone(), gen).await;
+            // The death card is raised on a detached task.
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let cards = st.list_prompts().await;
+            if carded {
+                assert_eq!(cards.len(), 1, "{tag}: {cards:?}");
+                assert_eq!(cards[0]["payload"]["card_kind"], "subchat_unfinished", "{tag}");
+            } else {
+                assert!(cards.is_empty(), "{tag}: {cards:?}");
+            }
+        }
     }
 
     /// A chat still on its way in ran this turn as a plain chat: dying in it

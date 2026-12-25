@@ -26,6 +26,11 @@ struct Stub {
     stop_block: Arc<Mutex<Option<String>>>,
     stops: Arc<Mutex<Vec<bool>>>,
     ended: Arc<AtomicBool>,
+    /// When set, the prompt hook waits for `gate`, as one of Joe's slow scripts would; `entered`
+    /// says it has started.
+    hold_riders: Arc<AtomicBool>,
+    entered: Arc<tokio::sync::Notify>,
+    gate: Arc<tokio::sync::Notify>,
 }
 
 impl Stub {
@@ -54,6 +59,10 @@ impl TurnHooks for Stub {
         self.card.lock().unwrap().clone().ok_or_else(|| NO_PORT.to_string())
     }
     async fn riders(&self, _prompt: &str) -> Option<String> {
+        if self.hold_riders.load(Ordering::SeqCst) {
+            self.entered.notify_one();
+            self.gate.notified().await;
+        }
         None
     }
     async fn stop(&self, active: bool) -> Option<String> {
@@ -246,6 +255,33 @@ async fn an_interrupt_is_acknowledged_and_ends_the_turn_cancelled() {
     let end = turn_end(&evs);
     assert_eq!(end.stop_reason, StopReason::Cancelled);
     assert!(!end.is_error, "{end:?}");
+    assert!(rig.failures().is_empty(), "{:?}", rig.failures());
+    chat.driver.close_input().await.unwrap();
+    chat.task.await.unwrap();
+}
+
+/// pc-2024: an interrupt while Joe's prompt hooks still run is acked at once, not once the hook
+/// is done, and the turn it starts is interrupted as soon as it has an id.
+#[tokio::test]
+async fn an_interrupt_while_the_prompt_hooks_run_is_acked_at_once_and_stops_the_turn() {
+    let rig = Rig::new();
+    let mut steps = open_steps("thr-1");
+    steps.push(turn_steps("t1", vec![]));
+    steps.push(json!({"expect": "turn/interrupt", "expect_params": {"threadId": "thr-1", "turnId": "t1"}, "reply": {},
+        "after": [turn_completed("t1", "interrupted")]}));
+    let stub = Stub::allowing();
+    stub.hold_riders.store(true, Ordering::SeqCst);
+    let mut chat = start(&rig, steps, &stub, None).await;
+    chat.driver.send_turn(say("long job")).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), stub.entered.notified()).await.expect("the prompt hook ran");
+    chat.driver.interrupt_with("i-3".to_string()).unwrap();
+    let wait = tokio::time::timeout(Duration::from_secs(5), until(&mut chat.events, |e| matches!(e, CcpEvent::InterruptAck { .. })));
+    let evs = wait.await.expect("the ack does not wait for the hook");
+    assert!(matches!(evs.last(), Some(CcpEvent::InterruptAck { request_id, ok: true }) if request_id == "i-3"), "{evs:?}");
+    stub.gate.notify_one();
+    let evs = until(&mut chat.events, is_end).await;
+    assert_eq!(turn_end(&evs).stop_reason, StopReason::Cancelled);
+    assert!(stub.stops.lock().unwrap().is_empty(), "an interrupted turn asks no Stop");
     assert!(rig.failures().is_empty(), "{:?}", rig.failures());
     chat.driver.close_input().await.unwrap();
     chat.task.await.unwrap();

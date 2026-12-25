@@ -116,7 +116,7 @@ async fn read_only_sub_is_refused<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, b
         assert!(why.contains("guard, not a sandbox") && why.contains("writes: true"), "{tool}: {why}");
         assert_eq!(live("wg-writer", true).guard(tool, &json!({"file_path": "x"}), "c1").await, Ok(()), "{tool}");
     }
-    assert_eq!(live("wg-reader", true).guard("Read", &json!({"file_path": "x"}), "c2").await, Ok(()), "a tool outside the matcher");
+    assert_eq!(live("wg-reader", true).guard("Read", &json!({"file_path": "x"}), "c2").await, Ok(()), "a tool the guard lets through");
     assert_eq!(live("wg-reader", false).guard("Edit", &json!({"file_path": "x"}), "c3").await, Ok(()), "a chat that is not a sub asks nothing");
 }
 on_both_impls!(a_read_only_sub_is_refused, read_only_sub_is_refused);
@@ -137,6 +137,54 @@ async fn sub_push_is_refused<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) 
 }
 on_both_impls!(a_subs_push_is_refused, sub_push_is_refused);
 
+/// pc-2024: a sub woken to answer a sibling may only read and answer, as a Claude sub's `*`
+/// matcher has it. The core asks the guard for every call of a sub, so a tool the old list never
+/// named (an MCP tool, `Agent`) meets the answer round's refusal too; a sub merely asked keeps it.
+async fn answering_sub_may_only_read_and_answer<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    // The answer rounds are process-wide and keyed by chat, so each impl's run needs its own ids.
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let (answering, asked) = (format!("ar-answering-{run}"), format!("ar-asked-{run}"));
+    rig.sub(&answering, true);
+    rig.sub(&asked, true);
+    crate::daemon::subchats::asks::open_for_test(&answering, &format!("ar-asker-{run}"), true);
+    crate::daemon::subchats::asks::open_for_test(&asked, &format!("ar-asker2-{run}"), false);
+    let hooks = live(&answering, true);
+    for tool in ["mcp__cc_conductor__post_message", "mcp__cc_conductor__finish_subchat", "Agent", "Edit"] {
+        let why = hooks.guard(tool, &json!({"file_path": "x"}), "c1").await.expect_err(tool);
+        assert!(why.contains("only to answer"), "{tool}: {why}");
+    }
+    for tool in ["Read", "Grep", "mcp__cc_conductor__siblings"] {
+        assert_eq!(hooks.guard(tool, &json!({}), "c2").await, Ok(()), "{tool}");
+    }
+    assert_eq!(live(&asked, true).guard("mcp__cc_conductor__post_message", &json!({}), "c3").await, Ok(()), "a sub merely asked keeps its tools");
+}
+on_both_impls!(an_answering_sub_may_only_read_and_answer, answering_sub_may_only_read_and_answer);
+
+/// pc-2024: an agy call whose kind deletes or moves a file is named by its title, which the guard
+/// does not know, so the relay asks the guard as `Write`: a read-only sub's delete is refused.
+async fn read_only_subs_delete_is_refused_through_the_relay<H: TurnHooks>(rig: &Rig, live: impl Fn(&str, bool) -> H, _dead: impl Fn(&str, bool) -> H) {
+    rig.sub("del-reader", false);
+    let dirs = RulesDirs::new();
+    dirs.install(&[]);
+    let policy = dirs.policy(rig, "del-reader", live("del-reader", true));
+    let (relay, mut notes) = RulesDirs::relay(&policy, live("del-reader", true));
+    for (i, kind) in ["delete", "move"].into_iter().enumerate() {
+        let call = PermissionRequest::from_params(
+            json!(9),
+            &json!({"sessionId": "agy-1",
+                    "toolCall": {"toolCallId": format!("d{i}"), "title": "Remove notes.md", "kind": kind, "status": "pending",
+                                 "rawInput": {"path": "notes.md"}},
+                    "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}),
+        );
+        let outcome = relay.decide(call).await;
+        assert!(selected_is(&outcome, "deny"), "{kind}: {outcome:?}");
+        let note = notes.try_recv().expect("noted");
+        assert!(note.contains("guard, not a sandbox"), "{kind}: {note}");
+    }
+}
+on_both_impls!(a_read_only_subs_delete_is_refused_through_the_relay, read_only_subs_delete_is_refused_through_the_relay);
+
 // ---- fail closed (S1c2 and S2a) ---------------------------------------------------------
 
 /// A daemon that cannot be asked ends every guard and the card as a refusal, never a pass.
@@ -148,8 +196,10 @@ async fn unreachable_daemon_refuses<H: TurnHooks>(rig: &Rig, _live: impl Fn(&str
     let why = hooks.commit_lock("Bash", &bash("git commit -m x"), "c2").await.expect_err("lock");
     assert!(why.contains("could not be asked") && why.contains("git call was refused"), "{why}");
     assert!(hooks.permission("Bash", &bash("echo hi")).await.is_err(), "no card answer may be invented");
-    // A call the matcher never sends to the daemon needs no answer.
-    assert_eq!(hooks.guard("Read", &json!({}), "c3").await, Ok(()));
+    // Every call of a sub is asked, so even a read is refused when nobody can answer; a chat
+    // that is not a sub asks nothing.
+    assert!(hooks.guard("Read", &json!({}), "c3").await.is_err(), "a sub's read needs an answer too");
+    assert_eq!(dead("fc-sub", false).guard("Edit", &json!({"file_path": "x"}), "c3").await, Ok(()));
     assert_eq!(dead("fc-sub", false).commit_lock("Bash", &bash("echo hi"), "c4").await, Ok(()));
     // Nothing was granted, so nothing is left to give back.
     hooks.release("c2").await;

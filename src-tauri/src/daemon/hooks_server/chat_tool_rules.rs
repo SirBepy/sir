@@ -8,6 +8,9 @@
 //! crosses: with `CC_CHAT_TOOL_RULES` set (`write_mcp_config`, harness chats only) it posts here
 //! first and runs the tool only on `ok: true`. A Claude chat's child never posts here.
 //!
+//! The sub guard (`subchat_write_guard::decide`) is asked first, so a Google or Codex sub woken
+//! to answer a sibling meets the same read-and-answer-only list here as in its permission relay.
+//!
 //! Fails closed: a chat whose rules are not registered (its chat task ended, or a daemon that
 //! never opened them) is refused, never let through unchecked. A rule that asks raises the
 //! ordinary permission card and only an `allow` lets the call run.
@@ -82,6 +85,13 @@ pub(super) async fn on_chat_tool_rules(AxState(ctx): AxState<Arc<HookCtx>>, Json
 /// `Ok` when the call may run; `Err` is the refusal the model is shown as the tool's result.
 pub(super) async fn decide(ctx: &Arc<HookCtx>, body: Body) -> Result<(), String> {
     let tool = format!("mcp__{OWN_SERVER}__{}", body.tool);
+    // The sub guard first, as a Claude sub's `PreToolUse` runs it on every tool while it answers
+    // a sibling (`*` matcher): such a sub may only read and answer. It answers nothing for a chat
+    // that is not a sub.
+    let guard_body = json!({"session_id": body.session_id, "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": body.tool_input});
+    if let Some(why) = crate::chat_core::hooks::denial(&super::subchat_write_guard::decide(ctx, &guard_body)) {
+        return Err(format!("{tool} was refused: {why}"));
+    }
     let Some(rules) = rules_of(&body.session_id) else {
         return Err(format!("{tool} was refused: Joe's hook rules for this chat are not loaded, so the call cannot be checked"));
     };

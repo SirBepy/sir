@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::tools::map_call;
+use super::tools::{guard_name, map_call};
 use crate::chat_core::hooks::{TurnHooks, NO_PORT};
 use crate::harness::rules::{Decision, Rules};
 use crate::harness::acp::wire::{PermissionKind, PermissionOutcome, PermissionRequest, ToolCall};
@@ -83,7 +83,7 @@ impl<H: TurnHooks> PermissionRelay<H> {
             }
             Decision::None => {}
         }
-        if let Err(why) = self.hooks.guard(&mapped.name, &mapped.input, call_id).await {
+        if let Err(why) = self.hooks.guard(guard_name(&req.tool_call, &mapped, &self.servers), &mapped.input, call_id).await {
             self.note(format!("{} was refused: {why}", mapped.name));
             self.rules.forget_call(call_id);
             return refuse();

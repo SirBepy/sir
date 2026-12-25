@@ -93,6 +93,25 @@ pub fn map_call(call: &ToolCall, servers: &[String]) -> Mapped {
     }
 }
 
+/// The ACP kinds of a call that changes files by itself. Only `edit` maps to a Claude write tool;
+/// `delete` and `move` are named by their free-text title.
+const FILE_CHANGE_KINDS: [&str; 3] = ["edit", "delete", "move"];
+/// Claude's tools the sub write guard treats as file writes (`subchat_write_guard::WRITE_TOOLS`).
+const CLAUDE_WRITE_TOOLS: [&str; 4] = ["Edit", "Write", "NotebookEdit", "MultiEdit"];
+
+/// The tool name the sub write guard is asked under. A built-in call whose kind changes files is
+/// a write whatever its mapped name, so a `delete` or a `move` (named by its title, which the guard
+/// does not know) is asked as `Write`; an MCP call keeps its own name, which the guard knows.
+pub fn guard_name<'a>(call: &ToolCall, mapped: &'a Mapped, servers: &[String]) -> &'a str {
+    let changes_files = call.kind.as_deref().is_some_and(|k| FILE_CHANGE_KINDS.contains(&k));
+    let is_mcp = tool_names::mcp_call(call.name.as_deref(), call.title.as_deref(), call.raw_input.as_ref(), servers).is_some();
+    if changes_files && !is_mcp && !CLAUDE_WRITE_TOOLS.contains(&mapped.name.as_str()) {
+        "Write"
+    } else {
+        &mapped.name
+    }
+}
+
 fn map_edit(call: &ToolCall, input: &Value) -> Mapped {
     let file_path = path_of(call, input);
     let diff = diff_of(call);

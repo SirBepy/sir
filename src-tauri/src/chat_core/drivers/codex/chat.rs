@@ -25,8 +25,9 @@ use super::error::CodexErrorKind;
 use super::inputs::mcp_config;
 use super::open::{open, OpenError, OpenParams, Opened};
 use super::wire::{text_input, ApprovalPolicy, TurnParams};
-use crate::chat_core::drivers::acp::chat::{AcpDriver, AcpEvents, Cmd, CoreChat, Out, UserTurn};
+use crate::chat_core::drivers::acp::chat::{reading_cmds, take_cmd, AcpDriver, AcpEvents, Cmd, CoreChat, Out, UserTurn};
 use crate::chat_core::drivers::acp::record::Recorder;
+use crate::chat_core::drivers::EXIT_AGENT_LOST;
 use crate::chat_core::event::CcpEvent;
 use crate::chat_core::ext::ErrorKind;
 use crate::chat_core::hooks::TurnHooks;
@@ -126,7 +127,8 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
         CoreChat { driver: AcpDriver::new(cmd_tx), events: AcpEvents::new(events_rx), task }
     }
 
-    /// Runs until the commands end or the server is gone. The exit code is 0 for a clean end.
+    /// Runs until the commands end or the server is gone. The exit code is 0 for a clean end and
+    /// [`EXIT_AGENT_LOST`] for a server lost mid-turn.
     pub async fn run(mut self, mut cmds: UnboundedReceiver<Cmd>) -> i32 {
         let mut closed = false;
         let code = loop {
@@ -152,7 +154,7 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
                 },
             };
             if !self.turn(next, &mut cmds, &mut closed).await {
-                break 1;
+                break EXIT_AGENT_LOST;
             }
         };
         // The chat's own SessionEnd, which `claude` fires as it exits.
@@ -172,12 +174,14 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
         let note = self.pending_note.take();
         // The riders go in front of the user's words and never into the journal (history would
         // show them as something Joe typed). A failed fetch is no riders.
-        let rider = self.policy.riders_for(&user.wire).await;
+        let (rider, interrupted) = reading_cmds(self.policy.riders_for(&user.wire), &mut self.out, &mut self.queued, cmds, closed).await;
         let prompt = TurnPolicy::<H>::prompt(note.as_deref(), rider.as_deref(), &user.wire);
         let mut input = vec![text_input(&prompt)];
         // UNVERIFIED shape until C4: the schema's `image` input takes a url, and a data url is one.
         input.extend(user.images.iter().map(|i| json!({"type": "image", "url": format!("data:{};base64,{}", i.mime, i.data)})));
-        let mut cancelled = false;
+        // An interrupt during the riders still starts the turn, interrupted at once: Codex keeps
+        // the user's words, as `claude` keeps a message interrupted right after it was sent.
+        let mut cancelled = interrupted;
         let mut round = self.run_round(input, cmds, closed, &mut cancelled).await;
 
         let mut followed_up = false;
@@ -188,14 +192,17 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
         // Stop is not asked of a turn that was interrupted or failed.
         if matches!(&round, Ok(c) if c.status == super::decode::Status::Completed) && !cancelled {
             let last = self.out.recorder.pending_text().to_string();
-            if let Some(follow_up) = self.policy.follow_up(&last, &refused).await {
+            let (follow_up, interrupted) = reading_cmds(self.policy.follow_up(&last, &refused), &mut self.out, &mut self.queued, cmds, closed).await;
+            // An interrupt during Joe's Stop hook ends the turn as it stands: no follow-up.
+            cancelled = interrupted;
+            if let Some(follow_up) = follow_up.filter(|_| !interrupted) {
                 followed_up = true;
                 self.close_round();
                 round = self.run_round(vec![text_input(&follow_up)], cmds, closed, &mut cancelled).await;
                 // The loop guard: the Stop after a block is told so, and its answer is not read.
                 if matches!(&round, Ok(c) if c.status == super::decode::Status::Completed) && !cancelled {
                     let last = self.out.recorder.pending_text().to_string();
-                    self.policy.close_stop(&last).await;
+                    reading_cmds(self.policy.close_stop(&last), &mut self.out, &mut self.queued, cmds, closed).await;
                 }
             }
         }
@@ -254,6 +261,12 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
             Err(e) => return Err(failure_of(&e)),
         };
         let client = &self.opened.client;
+        // A turn interrupted before it started (during the riders) is stopped as soon as it has an id.
+        if *cancelled {
+            if let Err(e) = client.turn_interrupt(&thread, &turn.turn_id).await {
+                log::warn!("codex driver: turn/interrupt failed: {}", e.message);
+            }
+        }
         let notifications = &mut self.opened.notifications;
         let (decoder, out, policy, notes, queued) = (&mut self.decoder, &mut self.out, &self.policy, &mut self.notes, &mut self.queued);
         let mut gone = false;
@@ -282,32 +295,14 @@ impl<H: TurnHooks + Clone> CodexChat<H> {
                         break Err(RoundFailed { text: "The Codex app-server stopped unexpectedly.".to_string(), kind: None, fatal: true });
                     }
                 }
-                cmd = cmds.recv(), if !gone => match cmd {
-                    Some(Cmd::Interrupt { request_id }) => {
-                        // The pump reads the ack ahead of the end the stop causes. Still read
-                        // after a close, so an interrupt sent behind it is answered.
-                        out.emit(CcpEvent::InterruptAck { request_id, ok: true });
-                        if !*cancelled {
-                            *cancelled = true;
-                            if let Err(e) = client.turn_interrupt(&thread, &turn.turn_id).await {
-                                log::warn!("codex driver: turn/interrupt failed: {}", e.message);
-                            }
+                cmd = cmds.recv(), if !gone => {
+                    if take_cmd(cmd, out, queued, closed, &mut gone) && !*cancelled {
+                        *cancelled = true;
+                        if let Err(e) = client.turn_interrupt(&thread, &turn.turn_id).await {
+                            log::warn!("codex driver: turn/interrupt failed: {}", e.message);
                         }
                     }
-                    // After a close nothing new starts.
-                    Some(Cmd::Prompt(t)) => {
-                        if !*closed {
-                            queued.push_back(t);
-                        }
-                    }
-                    // Asked to close: the turn still ends with its result.
-                    Some(Cmd::Close) => *closed = true,
-                    // The sender is gone: no command can follow, and polling it again would spin.
-                    None => {
-                        *closed = true;
-                        gone = true;
-                    }
-                },
+                }
             }
         };
         while let Ok(n) = notes.try_recv() {

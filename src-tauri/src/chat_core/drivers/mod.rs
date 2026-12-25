@@ -13,6 +13,12 @@ pub mod codex;
 use crate::chat_core::event::CcpEvent;
 use std::io;
 
+/// What a core chat's task returns when its agent was lost in the middle of a turn (it died,
+/// timed out, or was ended for switching its own mode). That turn's error end has already reached
+/// the pump and cleared `busy`, so the exit handler reads this code to know the chat did not end
+/// between turns (`daemon::pump::exit`). A clean end is 0.
+pub const EXIT_AGENT_LOST: i32 = 1;
+
 /// One user turn for a driver to write. The caller decides the text (sentinels, mention block,
 /// subchats note and every record a message updates are the daemon's policy, in
 /// `daemon::lifecycle`); the driver only puts it on the wire.

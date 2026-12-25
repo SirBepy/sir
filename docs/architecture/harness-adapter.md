@@ -418,6 +418,7 @@ A Google chat has no hook settings file, so the shim posts the daemon's own hook
   - A lock request still waiting (up to 130 s) when its round ends gets the lock and is refused and released at once (`HookBridge.round`); a Stop follow-up that fails does not re-queue the riders (round 1 already delivered them) and keeps round 1's usage in the error result.
   - The guard's matcher is the Claude one for a writing sub. An answer-only sub (the daemon uses `*` for it) would need the guard on every tool; unreachable today.
   - Joe's own global hook rules (em dash, testing floor, commit marker) were not run in S2a; Round H1 below runs them.
+  - **Closed in pc-2024 (2026-12-25), on the core that replaced the shim:** a Google sub is marked `HookScope.is_sub` and its MCP child gets `CC_SUBCHAT=1` (`spawn_core.rs`, pinned in `spawn_harness_tests.rs`); `Hooks::guard` asks the daemon for every call of a sub, so an answer round's read-only list holds (`turn_hooks_tests.rs`); the relay asks the guard under `shim::tools::guard_name`, so an agy `delete` or `move` call is asked as `Write`; a sub's own chat tools, which agy calls without asking, meet the same guard on `/hooks/chat-tool-rules` (`chat_tool_rules_tests.rs`); and an interrupt during a prompt or Stop hook is acked at once (`acp::chat::reading_cmds`, shared with Codex). Still owed live: one real Google sub run through these.
 
 ## Round S2b: harness role prompts and the MEMORY.md index (2026-12-21)
 
