@@ -1,5 +1,7 @@
 /* Settings > Accounts. Shared .kit-* / .btn-* rules live in the kit; only the
- * view-specific bits live here. */
+ * view-specific bits live here. Agreed picture: docs/design/settings-redesign/
+ * desktop-accounts.png and phone-accounts.png (its srd-toprow and srd-use are
+ * .acc-toprow and .acc-use here). */
 
 .acc-explainer {
   margin: 0 0 10px;
@@ -75,11 +77,6 @@
   white-space: nowrap;
 }
 
-.acc-sub-expiry {
-  font-size: var(--fs-micro);
-  opacity: 0.85;
-}
-
 .acc-drift-warning {
   display: flex;
   align-items: center;
@@ -88,20 +85,6 @@
   font-weight: 600;
   color: var(--color-danger, #f87171);
   white-space: normal;
-}
-
-/* API-credit rows lead with the balance dial (shared/usage-dial.ts) where the
- * plan rows have an icon badge; the dial is a fixed size, never squeezed. */
-.acc-credit-dial {
-  flex: none;
-  display: inline-flex;
-}
-.acc-credit-dial .oc-ic,
-.acc-credit-dial .oc-ic-unknown {
-  font-size: 12px;
-}
-.acc-credit-dial .oc-ic-unknown {
-  font-weight: 700;
 }
 
 /* API-credit rows: the status lines are repainted in place, so they sit in
@@ -147,96 +130,73 @@
   margin: 4px 2px;
 }
 
-/* Terminal row reuses .acc-row's card look (border tints to the matched
- * account's colour via --acc), just without the kebab actions - it's
- * read-only, never spawnable. */
-.acc-terminal-row {
-  --acc: var(--sb-muted);
-}
-
-.acc-terminal-row .acc-sub code {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: var(--fs-micro);
-}
-
-/* ── Accounts & models: the company sections of the Accounts tab ───────── */
-
-.acm-panel { animation: acm-in var(--motion-base) var(--motion-ease); }
-.acm-panel[hidden] { display: none; }
-@keyframes acm-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .acm-panel { animation: none; } }
-
-.acm-legend {
-  display: grid;
-  gap: 7px;
-  padding: 12px 14px;
+/* The lede and the one Add account button above the list. */
+.acc-toprow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   margin-bottom: 14px;
-  border-radius: 10px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
 }
-.acm-legend-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  color: var(--sb-muted);
-}
-.acm-legend-row {
-  display: grid;
-  grid-template-columns: 112px 1fr;
-  gap: 10px;
-  align-items: center;
-  font-size: var(--fs-micro);
-  line-height: 1.4;
-  color: var(--sb-muted);
-}
-.acm-legend-row .mp-badge { justify-self: start; }
-@media (max-width: 520px) { .acm-legend-row { grid-template-columns: 1fr; gap: 3px; } }
+.acc-toprow .acc-explainer { flex: 1; margin: 0; }
+.acc-add-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 
-.acm-prov { margin-bottom: 18px; }
-.acm-prov-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
-.acm-prov-name { font-size: var(--fs-title); font-weight: 700; }
-.acm-prov-sub { flex: 1; min-width: 160px; font-size: var(--fs-micro); color: var(--sb-muted); }
-.acm-add { height: var(--control-h-sm); padding: 0 10px; font-size: var(--fs-micro); display: inline-flex; align-items: center; gap: 5px; }
-/* The Codex row dims itself (.mp-later); the section only keeps it out of the list gap. */
-.acm-prov-later { margin-bottom: 0; }
+.acc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-/* A company with no account: the dashed row is its add flow. */
-.acm-add-row {
-  all: unset;
-  box-sizing: border-box;
-  width: 100%;
+/* The usage meters at a row's right: a label and a thin track per window. An
+ * unknown figure is an empty track, never a 0% fill. */
+.acc-use {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border: 1px dashed var(--color-border);
+  flex-direction: column;
+  gap: 5px;
+  width: 128px;
+  flex: none;
+}
+.acc-use > span { display: flex; align-items: center; gap: 8px; }
+.acc-use small {
+  width: 30px;
+  text-align: right;
+  font-size: var(--fs-micro);
+  color: var(--sb-muted);
+  font-variant-numeric: tabular-nums;
+}
+.acc-use b {
+  position: relative;
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.acc-use b::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--w, 0%);
+  border-radius: 3px;
+  background: var(--acc, var(--color-primary));
+  transition: width var(--motion-slow) var(--motion-ease);
+}
+.acc-use b.is-unknown::after { display: none; }
+.acc-use b.is-full::after { background: var(--color-danger, #f87171); }
+@media (prefers-reduced-motion: reduce) { .acc-use b::after { transition: none; } }
+
+/* Placeholder rows while the first read is in flight: the row's own height, so nothing jumps when they swap. */
+.acc-row-skeleton {
+  height: 52px;
   border-radius: 8px;
-  color: var(--sb-muted);
-  cursor: pointer;
-  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease, color var(--motion-fast) ease;
+  margin-bottom: 6px;
 }
-.acm-add-row > i { font-size: 15px; }
-.acm-add-row span { display: flex; flex-direction: column; gap: 1px; }
-.acm-add-row b { font-size: var(--fs-body); font-weight: 600; color: var(--color-text); }
-.acm-add-row small { font-size: var(--fs-micro); }
-.acm-add-row:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.acm-add-row:active { background: var(--color-surface-alt); }
-@media (hover: hover) {
-  .acm-add-row:hover { border-color: var(--acc, var(--color-primary)); background: var(--color-surface-alt); color: var(--color-text); }
-}
-.acc-terminal-row .acc-sub strong { color: var(--color-text); }
-.mp-exp {
-  margin-left: 6px;
-  padding: 1px 7px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  color: var(--sb-muted);
-  vertical-align: middle;
+
+/* Narrow (the phone): the lede sits above a full-width button, the meters shrink
+ * and a plan's line keeps its plan, dropping the email. */
+@media (max-width: 560px) {
+  .acc-toprow { flex-direction: column; align-items: stretch; }
+  .acc-email { display: none; }
+  .acc-add-btn { justify-content: flex-start; }
+  .acc-use { width: 76px; }
 }

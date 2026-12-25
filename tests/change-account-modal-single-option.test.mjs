@@ -16,7 +16,7 @@ const { renderAccountListBodyHtml, openChangeAccountModal } = await import(
 const personal = { id: "acct-personal", label: "personal", icon: "user", colour: "#9d7dfc" };
 const work = { id: "acct-work", label: "work", icon: "briefcase", colour: "#f5a623" };
 
-const credit = { id: "acct-credit", label: "API credit", icon: "user", colour: "#10b981", kind: "api_credit" };
+const credit = { id: "acct-credit", label: "API credit", icon: "key", colour: "#d97706", kind: "api_credit" };
 
 function mount(html) {
   const el = document.createElement("div");

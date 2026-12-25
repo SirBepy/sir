@@ -11,7 +11,9 @@ import { invoke } from "../../../../shared/ipc";
 import type { ProjectConfig } from "../../../../types/ipc.generated";
 import { pickProject } from "../../../sessions/project-picker";
 import { registerOverlayBack } from "../../../../shared/back-button";
-import { isApiCreditAccount } from "../../../../shared/account-chip";
+import { isPlanAccount } from "../../../../shared/account-chip";
+import { chosenLook, providerIdOf, providerMarkName } from "../../../../shared/provider-meta";
+import { ICON_POOL } from "./wizard-logic";
 import { renderAppearancePicker, type AppearanceState } from "./appearance-picker";
 import { lockInputToHost } from "../../../../shared/modal-input-lock";
 import "./edit-account-modal.css";
@@ -32,10 +34,15 @@ export function openEditAccountModal(account: Account): Promise<Account | null> 
     // Icon/colour live in one object (not separate `let`s) so it can be
     // handed to renderAppearancePicker() and mutated in place - see
     // appearance-picker.ts.
-    const appearance: AppearanceState = { icon: account.icon, colour: account.colour };
-    // An API-credit account is never a project binding nor fleet-eligible (update_project and
-    // update_account refuse them), so those controls are not drawn for it.
-    const apiCredit = isApiCreditAccount(account);
+    // An account stored before it had a look, or with the one the daemon stamped,
+    // starts on the look it is drawn with (its provider's), so the grid shows a pick.
+    const appearance: AppearanceState = chosenLook(account);
+    // Only a Claude plan is a project binding or fleet-eligible (update_project and
+    // update_account refuse an API-credit one), so those controls are drawn for it alone.
+    const notPlan = !isPlanAccount(account);
+    // Another company's account offers its own mark first, as the Add account modal does.
+    const mark = providerMarkName(providerIdOf(account));
+    const icons = notPlan ? [mark, ...ICON_POOL.filter((i) => i !== mark)] : ICON_POOL;
     let fleetEligible = account.fleet_eligible;
     let busy = false;
     let error: string | null = null;
@@ -122,7 +129,7 @@ export function openEditAccountModal(account: Account): Promise<Account | null> 
           <input class="fake-input" id="aem-label" type="text" value="${escapeHtml(label)}">
         </div>
         <div id="aem-appearance-picker"></div>
-        ${apiCredit ? "" : `<div class="kit-row">
+        ${notPlan ? "" : `<div class="kit-row">
           <span class="kit-row-label">Fleet eligible - automated background sessions may use this account</span>
           <label class="kit-toggle">
             <input type="checkbox" id="aem-fleet-eligible" ${fleetEligible ? "checked" : ""}>
@@ -171,7 +178,7 @@ export function openEditAccountModal(account: Account): Promise<Account | null> 
             <span class="t">Edit ${escapeHtml(account.label)}</span>
             <button class="icon-btn-sq aem-close" id="aem-close-btn" title="Close" aria-label="Close"><i class="ph ph-x"></i></button>
           </div>
-          ${apiCredit ? "" : `<div class="aem-tabs">
+          ${notPlan ? "" : `<div class="aem-tabs">
             <button class="aem-tab${tab === "details" ? " active" : ""}" data-tab="details">Details</button>
             <button class="aem-tab${tab === "projects" ? " active" : ""}" data-tab="projects">Projects${projectsLoaded ? ` (${projects.length})` : ""}</button>
           </div>`}
@@ -219,7 +226,7 @@ export function openEditAccountModal(account: Account): Promise<Account | null> 
             // colour reads --acc off .aem-modal (outside the picker), so it
             // needs its own update here on every pick, live drag included.
             overlay.querySelector<HTMLElement>(".aem-modal")?.style.setProperty("--acc", appearance.colour);
-          });
+          }, icons);
         }
       } else {
         overlay.querySelectorAll<HTMLElement>(".rev-item .x").forEach((x) => {

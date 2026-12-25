@@ -14,7 +14,7 @@ const kinds = await import("../src/shared/routing-kinds.ts");
 const rules = await import("../src/shared/routing-rules.ts");
 const sheet = await import("../src/views/settings/subviews/models-providers/role-sheet.ts");
 const cards = await import("../src/views/settings/subviews/models-providers/role-cards.ts");
-const rows = await import("../src/views/settings/subviews/models-providers/account-rows.ts");
+const rows = await import("../src/views/settings/subviews/accounts/account-list-rows.ts");
 const keyed = await import("../src/views/settings/subviews/models-providers/keyed-list.ts");
 const modals = await import("../src/views/settings/subviews/models-providers/provider-modals.ts");
 const chip = await import("../src/shared/account-chip.ts");
@@ -23,8 +23,9 @@ const picker = await import("../src/shared/change-account-modal.ts");
 
 const SUB = { id: "s", label: "Claude personal", icon: "user", colour: "#8b5cf6", kind: "subscription", email: "j@x.com" };
 const CREDIT = { id: "c", label: "API credit", icon: "user", colour: "#10b981", kind: "api_credit", email: "j@x.com" };
-const KIMI = { id: "k", label: "Kimi Code", icon: "key", colour: "#fff", kind: "endpoint", endpoint: { preset: "kimi_code", base_url: "https://api.kimi.ai/coding/", auth_style: "bearer", models: ["k3.1-pro", "kimi-for-coding"] } };
-const OR = { id: "o", label: "OpenRouter", icon: "key", colour: "#fff", kind: "endpoint", endpoint: { preset: "openrouter", base_url: "https://openrouter.ai/api", auth_style: "bearer", models: [] } };
+// Endpoint accounts carry the look the daemon stamps on a new one (accounts/endpoint.rs).
+const KIMI = { id: "k", label: "Kimi Code", icon: "plug", colour: "#0ea5e9", kind: "endpoint", endpoint: { preset: "kimi_code", base_url: "https://api.kimi.ai/coding/", auth_style: "bearer", models: ["k3.1-pro", "kimi-for-coding"] } };
+const OR = { id: "o", label: "OpenRouter", icon: "plug", colour: "#0ea5e9", kind: "endpoint", endpoint: { preset: "openrouter", base_url: "https://openrouter.ai/api", auth_style: "bearer", models: [] } };
 const ACCOUNTS = [SUB, CREDIT, KIMI, OR];
 const CTX = { accounts: ACCOUNTS, claudeModels: ["haiku", "sonnet", "opus", "fable"] };
 
@@ -427,7 +428,7 @@ describe("cards say Default honestly", () => {
   it("escapes a label so an account name never becomes markup", () => {
     const html = cards.cardHtml(kinds.routingKind("plan"), { account_id: "x" }, [{ ...SUB, id: "x", label: "<img src=x>" }], "personal");
     expect(html).not.toContain("<img");
-    expect(rows.accountRowHtml({ ...SUB, label: "<b>x</b>" })).not.toContain("<b>x</b>");
+    expect(rows.accountListRowHtml({ ...SUB, label: "<b>x</b>" }, { defaultAccountId: null })).not.toContain("<b>x</b>");
   });
 
   it("draws one card per kind, in two groups", () => {
@@ -439,16 +440,18 @@ describe("cards say Default honestly", () => {
 });
 
 describe("account rows", () => {
+  const row = (a) => rows.accountListRowHtml(a, { defaultAccountId: null });
+
   it("offers Replace API key on a key account and Reauth on a plan", () => {
-    expect(rows.accountRowHtml(KIMI)).toContain('data-act="key"');
-    expect(rows.accountRowHtml(KIMI)).not.toContain('data-act="reauth"');
-    expect(rows.accountRowHtml(SUB)).toContain('data-act="reauth"');
-    expect(rows.accountRowHtml(CREDIT)).toContain('data-act="key"');
+    expect(row(KIMI)).toContain('data-act="key"');
+    expect(row(KIMI)).not.toContain("acc-menu-reauth");
+    expect(row(SUB)).toContain("acc-menu-reauth");
+    expect(row(CREDIT)).toContain("acc-menu-replace-key");
   });
 
-  it("names the host and model count of an endpoint", () => {
-    expect(rows.accountRowHtml(KIMI)).toContain("api.kimi.ai · 2 models");
-    expect(rows.accountRowHtml(OR)).toContain("any model id");
+  it("names the company and host of an endpoint", () => {
+    expect(rows.companyLine(KIMI)).toBe("Kimi Code · api.kimi.ai");
+    expect(rows.companyLine(OR)).toBe("OpenRouter · openrouter.ai");
   });
 });
 

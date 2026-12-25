@@ -49,9 +49,11 @@
 @media (hover: hover) { .view-settings-models-providers .acc-row:not(.mp-static):hover { background: var(--color-surface-alt); } }
 .view-settings-models-providers .acc-row:not(.mp-static):active { background: color-mix(in srgb, var(--color-surface-alt) 70%, var(--color-background)); }
 
-/* Account rows enter and leave by folding their height, so neighbours slide. */
+/* Account rows enter and leave by folding their height, so neighbours slide.
+ * The one column is minmax(0, 1fr): an auto column grows to the row's unwrapped
+ * text, which pushed a phone row's menu past its edge. */
 :is(.view-settings-models-providers, .view-project-settings) .mp-li {
-  display: grid; grid-template-rows: 1fr; opacity: 1;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; opacity: 1;
   transition: grid-template-rows var(--motion-slow) var(--motion-ease), opacity var(--motion-base) ease;
 }
 .view-settings-models-providers .mp-li-in { min-height: 0; padding-bottom: 6px; }

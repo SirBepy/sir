@@ -1,13 +1,14 @@
+// Reviewed 2026-12-25 (Settings S2): Accounts is one flat list with one Add account modal (Account kind first), and Who does what moved to its own Settings > Models & effort page (route settings-models); the tests drive those.
 // Reviewed 2026-11-25: rewritten for the merged Accounts & models page (route settings-accounts, Accounts and Who does what tabs, one section per company with its own Add, the Endpoint rows' provider figures and counted tokens); the old Models & providers page it asserted is gone.
 import { test, expect, type Page } from "@playwright/test";
 import { pickCc, ccValue } from "./cc-select-pick";
 import { capture, fireEvent, invokeCalls, mountView } from "./harness";
 
-// asserts: src/views/settings/subviews/models-providers/models-providers.ts, src/views/settings/subviews/models-providers/provider-modals.ts, src/views/settings/subviews/models-providers/role-sheet.ts, src/views/settings/subviews/models-providers/role-cards.ts, src/views/settings/subviews/models-providers/account-rows.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts, src/views/settings/subviews/models-providers/who-does-what.ts, src/views/settings/subviews/models-providers/bulk-strip.ts, src/shared/routing-rules.ts,src/views/settings/subviews/models-providers/models-providers.css, src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/company-sections.ts, src/shared/provider-usage-format.ts, src/shared/provider-usage-watch.ts
+// asserts: src/views/settings/subviews/models-providers/models-providers.ts, src/views/settings/subviews/models-providers/provider-modals.ts, src/views/settings/subviews/models-providers/role-sheet.ts, src/views/settings/subviews/models-providers/role-cards.ts, src/views/settings/subviews/accounts/account-list-rows.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts, src/views/settings/subviews/models-providers/who-does-what.ts, src/views/settings/subviews/models-providers/bulk-strip.ts, src/shared/routing-rules.ts,src/views/settings/subviews/models-providers/models-providers.css, src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/add-account-modal.ts, src/views/settings/subviews/models-providers/models-page.ts, src/shared/provider-usage-format.ts, src/shared/provider-usage-watch.ts
 
-// Settings > Accounts & models in the browser harness: the Accounts tab (one
-// section per company, billing chips, Add, each Endpoint row's figures) and the
-// "Who does what" tab (role cards, the role sheet).
+// Settings > Accounts (one flat list, the Add account modal, each Endpoint row's
+// figures) and Settings > Models & effort (the Who does what role cards and the
+// role sheet) in the browser harness.
 
 const SUB = {
   id: "acct-sub", label: "Claude personal", colour: "#d97757", icon: "sparkle", config_dir: "", chrome_profile_dir: "",
@@ -61,10 +62,11 @@ async function mount(
   routing: unknown = ROUTING,
   accounts: unknown[] = [SUB, CREDIT, KIMI, DEEPSEEK],
   providerUsage: unknown = NO_FIGURES,
+  view = "settings-accounts",
 ): Promise<void> {
   await page.setViewportSize({ width: 1100, height: 900 });
   await mountView(page, {
-    view: "settings-accounts",
+    view,
     invoke: {
       list_accounts: accounts,
       list_projects: PROJECTS,
@@ -74,23 +76,27 @@ async function mount(
       remove_account: null,
       get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
       get_auth_state_map: {},
-      get_terminal_identity: null,
+      get_usage_map: {},
       get_api_credit_status: {},
       get_provider_usage: providerUsage,
     },
   });
-  await page.locator(".view-settings-models-providers .acm-prov").first().waitFor();
+  if (view === "settings-accounts") await page.locator("#acc-list .acc-row").first().waitFor();
 }
 
-/** Mounts the page and opens its Who does what tab. */
+/** Mounts the Models & effort page. */
 async function mountWho(page: Page, routing: unknown = ROUTING, accounts: unknown[] = [SUB, CREDIT, KIMI, DEEPSEEK]): Promise<void> {
-  await mount(page, routing, accounts);
-  await page.locator("#acm-tab-who").click();
-  await page.locator(".view-settings-models-providers .mp-card").first().waitFor();
+  await mount(page, routing, accounts, NO_FIGURES, "settings-models");
+  await page.locator(".view-settings-models .mp-card").first().waitFor();
+}
+
+/** Opens the Add account modal and picks a kind. */
+async function addKind(page: Page, kind: string): Promise<void> {
+  await page.locator("#acc-add-btn").click();
+  await pickCc(page.locator("#aam-kind"), kind);
 }
 
 const card = (page: Page, kind: string, group = "personal") => page.locator(`.mp-card[data-group="${group}"][data-kind="${kind}"]`);
-const company = (page: Page, id: string) => page.locator(`.acm-prov[data-company="${id}"]`);
 const usageSlot = (page: Page, id: string) => page.locator(`.mp-usage[data-usage-for="${id}"]`);
 
 async function savedRule(page: Page, kind: string, group = "personal"): Promise<Record<string, unknown> | undefined> {
@@ -100,41 +106,31 @@ async function savedRule(page: Page, kind: string, group = "personal"): Promise<
   return routing.groups[group]?.[kind];
 }
 
-test.describe("view-harness / Accounts & models", () => {
-  test("the Accounts tab groups every account under its company with its billing chip, and Codex stays a promise", async ({ page }) => {
+test.describe("view-harness / Accounts and Models & effort", () => {
+  test("Accounts is one flat list: each row names its company, with no sections, billing legend or Codex promise", async ({ page }) => {
     await mount(page);
-    await expect(page.locator("#acm-tab-accounts")).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator("#acm-cnt-accounts")).toHaveText("4");
     await expect(page.locator(".view-header .icon-btn[aria-label*='nfo']")).toHaveCount(0);
-
-    const anthropic = company(page, "anthropic").locator(".acc-row:not(.acc-terminal-row)");
-    await expect(anthropic).toHaveCount(2);
-    await expect(anthropic.nth(0).locator(".mp-badge")).toHaveText("Subscription");
-    await expect(anthropic.nth(1).locator(".mp-badge")).toHaveText("Included credit");
-    await expect(company(page, "kimi_code").locator(".acc-row .mp-badge")).toHaveText("Subscription");
-    await expect(company(page, "deepseek").locator(".acc-row .mp-badge")).toHaveText("Pay per token");
-    await expect(company(page, "deepseek").locator(".acc-row")).toContainText("api.deepseek.com");
-    // A company with no account draws the dashed Add row instead of a row.
-    await expect(company(page, "openrouter").locator(".acc-row")).toHaveCount(0);
-    await expect(company(page, "openrouter").locator('.acm-add-row[data-add="openrouter"]')).toBeVisible();
-    await expect(page.locator(".acm-legend-row .mp-badge")).toHaveText(["Subscription", "Included credit", "Pay per token"]);
-    await expect(page.locator(".mp-later")).toContainText("coming later");
+    const rows = page.locator("#acc-list .acc-row");
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(0)).toHaveAttribute("data-id", "acct-sub");
+    await expect(rows.nth(0).locator(".acc-sub").first()).toContainText("Claude");
+    await expect(page.locator('.acc-row[data-id="acct-credit"] .acc-sub').first()).toContainText("Claude API credit");
+    await expect(page.locator('.acc-row[data-id="acct-kimi"] .acc-sub').first()).toHaveText("Kimi Code · api.kimi.ai");
+    await expect(page.locator('.acc-row[data-id="acct-ds"]')).toContainText("api.deepseek.com");
+    await expect(page.locator(".acm-prov, .acm-legend-row, .acm-tabs, .mp-later, .acc-terminal-row, #acc-list .mp-badge")).toHaveCount(0);
+    await expect(page.locator("#acc-add-btn")).toBeVisible();
     await capture(page, "mp-page-accounts");
   });
 
-  test("the tabs switch between the account list and the routing rules, and Who does what loads on first open", async ({ page }) => {
+  test("Accounts draws no role cards", async ({ page }) => {
     await mount(page);
-    await expect(page.locator("#acm-panel-accounts")).toBeVisible();
-    await expect(page.locator("#acm-panel-who")).toBeHidden();
-    await expect(page.locator(".mp-card")).toHaveCount(0);
-    await page.locator("#acm-tab-who").click();
-    await expect(page.locator("#acm-tab-who")).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator("#acm-panel-who")).toBeVisible();
-    await expect(page.locator("#acm-panel-accounts")).toBeHidden();
-    await expect(page.locator(".mp-card").first()).toBeVisible();
-    await page.locator("#acm-tab-accounts").click();
-    await expect(page.locator("#acm-panel-accounts")).toBeVisible();
-    await expect(page.locator("#acm-panel-who")).toBeHidden();
+    await expect(page.locator(".mp-card, #mp-sheet")).toHaveCount(0);
+  });
+
+  test("Models & effort is its own page with no account list", async ({ page }) => {
+    await mountWho(page);
+    await expect(page.locator("#mp-page > .view-header h2").first()).toHaveText("Models & effort");
+    await expect(page.locator("#acc-list")).toHaveCount(0);
   });
 
   test("payment-group tabs switch the group, with the projects that use it", async ({ page }) => {
@@ -328,10 +324,11 @@ test.describe("view-harness / Accounts & models", () => {
     await capture(page, "mp-bulk-focus");
   });
 
-  test("hovering an account row, an Add button or a tab leaves every box where it was", async ({ page }) => {
+  test("hovering an account row or the Add button leaves every box where it was", async ({ page }) => {
     await mount(page);
     const boxes = async (): Promise<unknown[]> => page.evaluate(() => {
-      const sel = ".acc-row, .acm-prov-head, .acm-add, .acm-add-row, .acm-tab, .mp-ind";
+      // The Add button itself is left out: its own hover lift is a transform.
+      const sel = ".acc-row, .acc-use, .acc-toprow";
       // Hovering a row scrolls it into view; positions are measured in scroller space so only a reflow shows.
       const scrolled = document.querySelector(".mp-page .view-body")!.scrollTop;
       return Array.from(document.querySelectorAll(sel)).map((e) => {
@@ -345,8 +342,7 @@ test.describe("view-harness / Accounts & models", () => {
     await page.locator(".acc-row").first().hover();
     await page.waitForTimeout(250);
     const during = await boxes();
-    await page.locator(".acm-add").first().hover();
-    await page.locator("#acm-tab-who").hover();
+    await page.locator("#acc-add-btn").hover();
     await page.waitForTimeout(250);
     const after = await boxes();
     expect(during).toEqual(before);
@@ -377,33 +373,35 @@ test.describe("view-harness / Accounts & models", () => {
     expect(after).toEqual(before);
   });
 
-  test("the sheet, the tab panels, the account rows and the folds declare transitions", async ({ page }) => {
+  test("the account rows declare transitions", async ({ page }) => {
+    await mount(page);
+    expect(await page.locator(".acc-row").first().evaluate((e) => getComputedStyle(e).transitionProperty)).toContain("border-color");
+  });
+
+  test("the sheet, the tab panels and the folds declare transitions", async ({ page }) => {
     await mountWho(page);
     const props = async (sel: string): Promise<string> => page.locator(sel).first().evaluate((e) => getComputedStyle(e).transitionProperty);
     expect(await props("#mp-sheet")).toContain("transform");
     expect(await props(".mp-panel")).toContain("opacity");
     expect(await props(".mp-card")).toContain("border-color");
-    expect(await props(".acc-row")).toContain("border-color");
     await card(page, "review").click();
     expect(await props("#sh-fold")).toContain("grid-template-rows");
   });
 
-  test("Add Kimi Code in its own section posts the preset's URL, auth style and models with the typed key", async ({ page }) => {
+  test("Add account > Kimi Code posts the preset's URL, auth style and models with the typed key", async ({ page }) => {
     await mount(page, ROUTING, [SUB]);
-    await page.locator('.acm-add-row[data-add="kimi_code"]').click();
-    await expect(page.locator(".mp-modal")).toBeVisible();
-    await expect(page.locator(".mp-modal .modal-header")).toContainText("Add Kimi Code");
-    await expect(page.locator("#mpm-provider")).toHaveCount(0);
-    await expect(page.locator("#mpm-bill .mp-badge")).toHaveText("Subscription");
-    await expect(page.locator(".mpm-save")).toHaveText("Add account");
-    await expect(page.locator("#mpm-label")).toHaveValue("Kimi Code");
-    await expect(page.locator(".mpm-save")).toBeDisabled();
+    await addKind(page, "kimi_code");
+    await expect(page.locator(".aam-modal")).toBeVisible();
+    await expect(page.locator(".aam-bill .mp-badge")).toHaveText("Subscription");
+    await expect(page.locator(".aam-save")).toHaveText("Add account");
+    await expect(page.locator("#aam-label")).toHaveValue("Kimi Code");
+    await expect(page.locator(".aam-save")).toBeDisabled();
     await expect(page.locator("#mpm-key")).toHaveAttribute("type", "password");
     await page.locator("#mpm-key").fill("dummy-endpoint-key");
-    await expect(page.locator(".mpm-save")).toBeEnabled();
+    await expect(page.locator(".aam-save")).toBeEnabled();
     await page.waitForTimeout(450);
-    await capture(page.locator(".mp-modal"), "mp-modal-kimi");
-    await page.locator(".mpm-save").click();
+    await capture(page.locator(".aam-modal"), "mp-modal-kimi");
+    await page.locator(".aam-save").click();
     await expect.poll(async () => (await invokeCalls(page)).some((c) => c.cmd === "add_endpoint_account")).toBe(true);
     const call = (await invokeCalls(page)).find((c) => c.cmd === "add_endpoint_account");
     expect(call?.args).toEqual({
@@ -412,27 +410,25 @@ test.describe("view-harness / Accounts & models", () => {
     });
   });
 
-  test("a company that already has an account adds another from its header button", async ({ page }) => {
+  test("a company that already has an account adds another from the same modal", async ({ page }) => {
     await mount(page);
-    await expect(company(page, "deepseek").locator('.acm-add-row')).toHaveCount(0);
-    await company(page, "deepseek").locator('.acm-add[data-add="deepseek"]').click();
-    await expect(page.locator(".mp-modal .modal-header")).toContainText("Add DeepSeek");
-    await expect(page.locator("#mpm-bill .mp-badge")).toHaveText("Pay per token");
-    await expect(page.locator("#mpm-label")).toHaveValue("DeepSeek");
+    await addKind(page, "deepseek");
+    await expect(page.locator(".aam-bill .mp-badge")).toHaveText("Pay per token");
+    await expect(page.locator("#aam-label")).toHaveValue("DeepSeek");
   });
 
   test("Custom endpoint asks for the URL, auth style and model ids", async ({ page }) => {
     await mount(page, ROUTING, [SUB]);
-    await page.locator('.acm-add-row[data-add="custom"]').click();
+    await addKind(page, "custom");
     await expect(page.locator("#mpm-url")).toBeVisible();
-    await page.locator("#mpm-label").fill("Local proxy");
+    await page.locator("#aam-label").fill("Local proxy");
     await page.locator("#mpm-key").fill("k");
-    await expect(page.locator(".mpm-save")).toBeDisabled();
+    await expect(page.locator(".aam-save")).toBeDisabled();
     await page.locator("#mpm-url").fill("http://localhost:4000/anthropic");
     await pickCc(page.locator("#mpm-auth"), "x_api_key");
     await page.locator("#mpm-models").fill("big, small, big");
-    await expect(page.locator(".mpm-save")).toBeEnabled();
-    await page.locator(".mpm-save").click();
+    await expect(page.locator(".aam-save")).toBeEnabled();
+    await page.locator(".aam-save").click();
     await expect.poll(async () => (await invokeCalls(page)).some((c) => c.cmd === "add_endpoint_account")).toBe(true);
     const call = (await invokeCalls(page)).find((c) => c.cmd === "add_endpoint_account");
     expect(call?.args).toEqual({
@@ -441,19 +437,20 @@ test.describe("view-harness / Accounts & models", () => {
     });
   });
 
-  test("Add account in the Anthropic section asks which kind first and hands the plan to the sign-in wizard", async ({ page }) => {
+  test("Add account leads with the Account kind and hands a Claude plan to the sign-in wizard", async ({ page }) => {
     await mount(page, ROUTING, [SUB]);
-    await company(page, "anthropic").locator('.acm-add[data-add="anthropic"]').click();
-    await expect(page.locator(".aac-kind-card .aac-kind-choice")).toHaveCount(2);
-    await page.locator('.aac-kind-card [data-kind="subscription"]').click();
-    await expect(page.locator("#aaw-name")).toBeVisible();
+    await page.locator("#acc-add-btn").click();
+    await expect.poll(() => ccValue(page.locator("#aam-kind"))).toBe("subscription");
+    await page.locator("#aam-label").fill("Work");
+    await page.locator(".aam-save").click();
+    await expect(page.locator(".aaw-overlay .wizard")).toBeVisible();
   });
 
   test("an endpoint row's menu edits, replaces the key and removes", async ({ page }) => {
     await mount(page);
     const row = page.locator('.acc-row[data-id="acct-ds"]');
     await row.locator(".acc-btn-kebab").click();
-    await expect(row.locator(".menu-item")).toHaveText([/Edit/, /Replace API key/, /Remove/]);
+    await expect(row.locator(".menu-item")).toHaveText([/Edit/, /Connection/, /Replace API key/, /Remove/]);
     await row.locator('[data-act="remove"]').click();
     await page.locator(".app-confirm-ok").click();
     await expect.poll(async () => (await invokeCalls(page)).some((c) => c.cmd === "remove_account")).toBe(true);
@@ -483,7 +480,7 @@ test.describe("view-harness / Accounts & models: provider figures", () => {
     await expect(kimi.locator(".mp-usage-tok")).toHaveCount(0);
     await expect(usageSlot(page, "acct-sub")).toHaveCount(0);
     await expect(usageSlot(page, "acct-credit")).toHaveCount(0);
-    await capture(company(page, "deepseek"), "mp-usage-deepseek-row");
+    await capture(page.locator('.acc-row[data-id="acct-ds"]'), "mp-usage-deepseek-row");
   });
 
   test("an Endpoint account the daemon has no figures for reads Usage unknown, never a limit or 0", async ({ page }) => {
@@ -544,7 +541,7 @@ if (process.env["MP_CLIP"]) test.use({ video: { mode: "on", size: { width: 1100,
 test.describe("view-harness / Accounts & models clip", () => {
   test.skip(!process.env["MP_CLIP"], "set MP_CLIP=1 to record");
 
-  test("tab switch, open sheet, change model, close", async ({ page }) => {
+  test("group tab switch, open sheet, change model, close", async ({ page }) => {
     await mountWho(page);
     await page.waitForTimeout(800);
     await card(page, "build").scrollIntoViewIfNeeded();
@@ -559,12 +556,6 @@ test.describe("view-harness / Accounts & models clip", () => {
     await page.waitForTimeout(800);
     await page.locator("#mp-sh-done").click();
     await page.waitForTimeout(1000);
-    await page.locator("#acm-tab-accounts").click();
-    await page.waitForTimeout(900);
-    await page.locator('.acm-add[data-add="deepseek"]').click();
-    await page.waitForTimeout(900);
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(600);
   });
 });
 

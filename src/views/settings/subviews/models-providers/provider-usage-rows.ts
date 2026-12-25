@@ -1,6 +1,6 @@
-// The figures line under an Endpoint account's row on Settings > Accounts & models:
-// what its provider reports (balance, key cap, plan window) and the tokens
-// Conductor counted on it. The row is drawn once with a slot, and the slot is
+// The figures under an Endpoint account's row on Settings > Accounts: what its
+// provider reports (balance, key cap, plan window) and the tokens Conductor
+// counted on it; and a Google or ChatGPT row's 5h and weekly meters. The row is drawn once with a slot, and the slot is
 // repainted in place as figures arrive, so a poll never rebuilds the row's menu.
 
 import type { Account } from "../../../../types/ipc.generated";
@@ -9,6 +9,7 @@ import { escapeHtml } from "../../../../shared/escape-html";
 import { providerLine } from "../../../../shared/provider-usage-format";
 import { googleLine } from "../../../../shared/google-usage";
 import { ensureProviderUsageWatch, type ProviderUsageMap, type ProviderUsageWatch } from "../../../../shared/provider-usage-watch";
+import { harnessMeters, metersHtml } from "../accounts/account-meters";
 import "../../../../styles/toggle-switch.css";
 
 /** Latest figures per account id, fed by the watch. */
@@ -52,7 +53,16 @@ export function providerUsageSlotHtml(a: Pick<Account, "id" | "kind" | "endpoint
   return `<span class="acc-sub mp-usage" data-usage-for="${escapeHtml(a.id)}" data-usage-kind="${a.kind}" data-usage-provider="${provider}">${providerUsageInnerHtml(a.id, latest, a.kind, provider)}</span>${planUsageSwitchHtml(a)}`;
 }
 
+/** A Google or ChatGPT row's meters from the figures last read. */
+export function harnessMetersHtml(id: string, provider: "google" | "codex"): string {
+  return metersHtml(harnessMeters(provider, latest.usage[id]));
+}
+
 function paint(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>(".acc-use[data-harness-for]").forEach((el) => {
+    const id = el.dataset["harnessFor"];
+    if (id) el.innerHTML = harnessMetersHtml(id, el.dataset["provider"] === "codex" ? "codex" : "google");
+  });
   root.querySelectorAll<HTMLElement>(".mp-usage[data-usage-for]").forEach((el) => {
     const id = el.dataset["usageFor"];
     if (id) el.innerHTML = providerUsageInnerHtml(id, latest, el.dataset["usageKind"] ?? "endpoint", el.dataset["usageProvider"] === "codex" ? "codex" : "google");

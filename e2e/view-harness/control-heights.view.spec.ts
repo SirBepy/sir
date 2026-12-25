@@ -65,7 +65,7 @@ const INVOKE = {
 };
 
 const VIEWS = [
-  "settings", "settings-appearance", "settings-notifications", "settings-chat-defaults", "settings-accounts", "settings-api-keys",
+  "settings", "settings-appearance", "settings-notifications", "settings-chat-defaults", "settings-accounts", "settings-models", "settings-api-keys",
   "settings-shortcuts", "settings-permissions", "settings-remote-access", "settings-data", "settings-about",
   "settings-voice", "settings-browser", "settings-power", "settings-usage-meter", "settings-characters",
   "characters", "dashboard", "schedule",
@@ -81,14 +81,13 @@ const EXEMPT = [
   // A two-line list row (title over a caption) that happens to be a <button>; the picker's project rows are
   // <li>s of the same shape and never measured.
   "button.wt-picker-choice",
-  // The dashed Add row of a company with no account on Accounts & models: a name over a one-line hint, the same
-  // two-line row shape as the picker's choice above, drawn as an empty-state tile in the company's section.
-  ".view-settings-models-providers button.acm-add-row",
-  // The tab strips of Accounts & models (Accounts | Who does what) stay 36px at phone
-  // width. The real phone never mounts them (the page draws no tabs when the transport is remote, accounts.ts
-  // template), so only a narrow desktop window shows them; they sit in a tab bar like the segmented switches above.
-  // Scoped to that page: a tab or Add row anywhere else is still measured.
+  // The payment-group tabs of Settings > Models & effort stay 36px at phone width. The real phone never
+  // mounts that page (desktop only), so only a narrow desktop window shows them; they sit in a tab bar like
+  // the segmented switches above. Scoped to that page: a tab anywhere else is still measured.
   ".view-settings-models-providers button.mp-tab",
+  // The role cards of Settings > Models & effort: a kind over what it runs on, a two-line card in a grid,
+  // not a control in a row. Scoped to that page.
+  ".view-settings-models button.mp-card",
   // The character picker's tile: a 52px portrait over a name in a grid of cards, an avatar tile and not a control in a row.
   "button.cc-char-card",
   // The Settings page's section list: nav rows in a sidebar (the agreed picture's 32px pitch,

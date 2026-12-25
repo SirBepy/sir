@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings redesign S2: the edit modal's pickers are shared with the Add account modal and start from the account's stored look): what this spec asserts is unchanged, run after it and passing.
 import { expect, test } from "@playwright/test";
 import { mountView } from "./harness";
 

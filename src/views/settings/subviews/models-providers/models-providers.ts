@@ -1,9 +1,8 @@
-// "Who does what" on Settings > Accounts & models (pc-1833 phase 2a): the routing
+// "Who does what" on Settings > Models & effort (pc-1833 phase 2a): the routing
 // rules per payment group, and the role sheet that edits one. Rules live in
 // `Settings.routing.groups` (daemon side: src/routing/, docs/architecture/providers.md);
-// this tab only reads and writes that one field through updateSettings. The page
-// (accounts/accounts.ts) draws the markup (who-does-what.ts) and mounts this the
-// first time the tab opens.
+// this page only reads and writes that one field through updateSettings. The page
+// (models-page.ts) draws the markup (who-does-what.ts) and mounts this.
 
 import { afterPaint } from "../../../../shared/after-paint";
 import { api } from "../../../../shared/api";
@@ -57,16 +56,6 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
   let sheet: SheetState | null = null;
   let saveChain: Promise<unknown> = Promise.resolve();
   const sheetCtx = (): SheetCtx => ({ accounts, claudeModels, defaults });
-
-  // The Accounts tab owns the list; it tells this tab when it changed, so a role's
-  // account picker and the cards never name an account that was just removed.
-  const onAccounts = (e: Event): void => {
-    accounts = (e as CustomEvent<Account[]>).detail;
-    // The default account may be the one that was just removed.
-    defaults = defaultSpec(settingsRaw, accounts);
-    paintCards();
-  };
-  root.addEventListener("accounts-changed", onAccounts);
 
   // ── Who does what ───────────────────────────────────────────────────────
   function paintCards(): void {
@@ -284,7 +273,6 @@ export async function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): Pro
     fit: () => { moveInd(); fitPanels(); },
     dispose: () => {
       document.removeEventListener("keydown", onKey);
-      root.removeEventListener("accounts-changed", onAccounts);
       resizeObs.disconnect();
     },
   };

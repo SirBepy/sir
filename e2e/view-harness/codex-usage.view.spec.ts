@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings redesign S2): Settings > Accounts draws a Google or ChatGPT row's 5h and weekly windows as the row's two meters (docs/design/settings-redesign/desktop-accounts.png), not a line under it, and the mocks store the icon the daemon stamps (harness.rs), since a stored look now wins.
 // asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/dashboard.ts, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
@@ -5,17 +6,17 @@ import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, 
 // Round C3: a ChatGPT (Codex) account's plan limits beside Claude's and Gemini's, built to docs/design/codex-ui/
 // (grouped usage of docs/design/gemini-usage): one dial pair per window in the tray under a small grey "ChatGPT"
 // name, one card under its own "ChatGPT" heading on the dashboard with no group name inside it (Codex has one
-// group), the phone header's third dial group and the real card on a tap, and one quiet line in Settings. The
+// group), the phone header's third dial group and the real card on a tap, and the row's two meters in Settings. The
 // windows carry no `group` (Codex reports none) and are found by their "5h" / "Weekly" labels.
 
 const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
 const PERSONAL = { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription" };
 const GOOGLE = {
-  ...base, id: "acc-google", label: "Google", colour: "#4285f4", icon: "user", kind: "harness",
+  ...base, id: "acc-google", label: "Google", colour: "#4285f4", icon: "google-logo", kind: "harness",
   harness: { provider: "antigravity", models: [{ id: "m", label: "M", efforts: ["low"] }], default_model: "m", tier: "t" },
 };
 const CODEX = {
-  ...base, id: "acc-codex", label: "ChatGPT", colour: "#10a37f", icon: "user", kind: "harness",
+  ...base, id: "acc-codex", label: "ChatGPT", colour: "#10a37f", icon: "open-ai-logo", kind: "harness",
   harness: { provider: "codex", models: [{ id: "gpt-codex", label: "GPT Codex", efforts: ["low", "high"] }, { id: "gpt-mini", label: "GPT Mini", efforts: ["low"] }], default_model: "gpt-codex", tier: "Plus" },
 };
 
@@ -192,15 +193,20 @@ test.describe("view-harness / ChatGPT limits: Settings > Accounts", () => {
     get_provider_usage: PROVIDER_USAGE,
   };
 
-  test("one quiet line under the ChatGPT row reads its 5h and weekly windows", async ({ page }) => {
+  test("the ChatGPT row's two meters read its 5h and weekly windows", async ({ page }) => {
     await mountView(page, { view: "settings-accounts", invoke: SETTINGS });
     const row = page.locator('.acc-row[data-id="acc-codex"]');
-    await expect(row.locator(".mp-usage")).toHaveText(/^5h 32% · resets in .+ · week 11%$/);
-    await expect(row.locator(".mp-ok")).toContainText("Signed in with ChatGPT · 2 models · Plus");
+    await expect(row.locator(".acc-use b")).toHaveCount(2);
+    await expect(row.locator(".acc-use b").nth(0)).toHaveAttribute("title", "5h: 32% used");
+    await expect(row.locator(".acc-use b").nth(1)).toHaveAttribute("title", "week: 11% used");
+    await expect(row.locator(".acc-sub")).toHaveText("ChatGPT Plus, through Codex");
   });
 
-  test("with no read yet the line says Usage unknown, never a percent", async ({ page }) => {
+  test("with no read yet the row draws no meters, never a percent", async ({ page }) => {
     await mountView(page, { view: "settings-accounts", invoke: { ...SETTINGS, get_provider_usage: { usage: {}, tokens: {}, plan_usage: {} } } });
-    await expect(page.locator('.acc-row[data-id="acc-codex"] .mp-usage')).toHaveText("Usage unknown");
+    const row = page.locator('.acc-row[data-id="acc-codex"]');
+    await expect(row).toBeVisible();
+    await expect(row.locator(".acc-use b")).toHaveCount(0);
+    await expect(row).not.toContainText("%");
   });
 });

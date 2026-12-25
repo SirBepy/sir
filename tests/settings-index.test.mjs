@@ -30,7 +30,7 @@ describe("Settings index", () => {
     expect(labels).toEqual([
       "Appearance", "Usage meter", "Notifications", "Voice & dictation", "Spoken asks", "Characters",
       "Chat defaults", "Feed", "Modes", "Permissions", "Claude's browser",
-      "Accounts & models", "API keys", "Project groups", "Remote access",
+      "Accounts", "Models & effort", "API keys", "Project groups", "Remote access",
       "Power & startup", "Mail deep dives", "Shortcuts", "Data & storage", "About & updates",
     ]);
     expect(document.querySelector("#gamingModeToggle")).toBeNull();
@@ -44,7 +44,8 @@ describe("Settings index", () => {
     expect(labels).not.toContain("Data & storage");
     expect(labels).not.toContain("Shortcuts");
     expect(labels).not.toContain("API keys");
-    expect(labels).toContain("Accounts & models");
+    expect(labels).not.toContain("Models & effort");
+    expect(labels).toContain("Accounts");
     expect(labels).toContain("Notifications");
   });
 });

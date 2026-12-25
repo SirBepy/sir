@@ -5,6 +5,8 @@
 // See docs/multi-account/04-project-binding.md.
 
 import { escapeHtml } from "./escape-html";
+import { accountLook } from "./provider-meta";
+import type { EndpointPreset } from "../types/ipc.generated";
 
 export type AccountKindLite = "subscription" | "api_credit" | "endpoint" | "harness";
 
@@ -17,6 +19,8 @@ export interface AccountChipInfo {
   kind?: AccountKindLite;
   /** Which program a harness account drives; absent or anything but "codex" is Google's agy. */
   harness?: { provider?: string } | null;
+  /** An Endpoint account's provider, for its default look. */
+  endpoint?: { preset?: EndpointPreset } | null;
 }
 
 /** The 4-field "lite account" shape shared by the dashboard account-selector,
@@ -119,11 +123,9 @@ export function apiCreditLinkedName(
 /** Coloured circular icon badge for an account. Pair with `.account-chip-css`
  * (imported by the caller) for the `.account-icon-badge` rule. */
 export function accountIconBadgeHtml(a: AccountChipInfo): string {
-  // The key marks the billing kind everywhere an account is drawn, whatever
-  // icon the account row stores.
-  // A harness account always wears its provider's mark (its stored icon is the generic default).
-  const icon = isApiCreditAccount(a) ? "key" : isCodexAccount(a) ? "open-ai-logo" : isHarnessAccount(a) ? "google-logo" : a.icon;
-  return `<span class="account-icon-badge" style="--acc:${escapeHtml(a.colour)}"><i class="ph ph-${escapeHtml(icon)}"></i></span>`;
+  // The icon and colour the owner picked when adding it, else its provider's (provider-meta.ts).
+  const look = accountLook(a);
+  return `<span class="account-icon-badge" style="--acc:${escapeHtml(look.colour)}"><i class="${escapeHtml(look.icon)}"></i></span>`;
 }
 
 /** One flat picker row: icon badge, name, then `trailingHtml` (the status slot).

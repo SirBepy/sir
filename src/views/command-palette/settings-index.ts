@@ -39,7 +39,9 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { route: "settings-modes", group: "Chats", title: "Modes", icon: "moon", dir: "modes", desktopOnly: true, keywords: ["sleep", "gaming", "away", "focus", "stamps", "schedule"] },
   { route: "settings-permissions", group: "Chats", title: "Permissions", icon: "shield-check", dir: "permissions", keywords: ["allow", "auto-accept"] },
   { route: "settings-browser", group: "Chats", title: "Claude's browser", icon: "browser", dir: "browser", desktopOnly: true },
-  { route: "settings-accounts", group: "Accounts", title: "Accounts & models", icon: "user-circle", dir: "accounts", keywords: ["claude", "login", "payment", "billing", "subscription", "api credit", "routing", "kimi", "deepseek", "openrouter", "endpoint", "provider", "who does what", "payment group"] },
+  { route: "settings-accounts", group: "Accounts", title: "Accounts", icon: "user-circle", dir: "accounts", keywords: ["claude", "login", "subscription", "api credit", "kimi", "deepseek", "openrouter", "endpoint", "provider", "chatgpt", "codex", "google", "add account"] },
+  // Desktop only for now: its role cards were never on the phone; the one models table of the redesign brings it there.
+  { route: "settings-models", group: "Accounts", title: "Models & effort", icon: "sliders-horizontal", dir: "models-providers", desktopOnly: true, keywords: ["model", "effort", "routing", "who does what", "payment group", "personal", "client", "fallback"] },
   { route: "settings-api-keys", group: "Accounts", title: "API keys", icon: "key", dir: "api-keys", desktopOnly: true, keywords: ["token", "shortcut", "linear", "figma", "trackers"] },
   { route: "settings-project-groups", group: "Accounts", title: "Project groups", icon: "stack-simple", dir: "project-groups", desktopOnly: true, keywords: ["repos", "multi-repo", "defaults", "inherit", "home repo", "zirtue"] },
   { route: "settings-remote-access", group: "Accounts", title: "Remote access", icon: "device-mobile", dir: "remote-access", keywords: ["phone", "pairing", "machines"] },

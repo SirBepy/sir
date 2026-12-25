@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings redesign S2: the Settings page lists Accounts and Models & effort as two sections): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/views/settings/subviews/modes/modes.ts, src/views/settings/subviews/modes/modes.css, src/views/settings/subviews/modes/modes-logic.ts, src/views/settings/settings.ts, src/views/command-palette/settings-index.ts
 import { test, expect } from "@playwright/test";
 import { capture, invokeCalls, mountView } from "./harness";

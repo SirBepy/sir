@@ -220,7 +220,7 @@ export function seedOverride(routing: RoutingConfig | undefined, group: string, 
   return { ...rule, ...(rule.range ? { range: { ...rule.range } } : {}) };
 }
 
-// A link in a project's rail opens Settings > Accounts & models on one group's Who does what tab: the rail names the group here, the page takes it once when it mounts.
+// A link in a project's rail opens Settings > Models & effort on one group's tab: the rail names the group here, the page takes it once when it mounts.
 let requestedGroupTab: string | null = null;
 export function requestGroupTab(group: string): void { requestedGroupTab = group; }
 export function takeRequestedGroupTab(): string | null {

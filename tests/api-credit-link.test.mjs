@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 
 // An API-credit account belongs to a plan account, linked by email: the helper
-// that resolves the link, every place that names it, and the Add account flow's
-// "which kind?" step.
+// that resolves the link and every place that names it. The Add account modal's
+// kind step is tests/add-account-modal.test.mjs.
 
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("../src/shared/api.ts", () => ({ api: {} }));
 
 const { linkedPlanAccount, linkedToLabel, apiCreditLinkedName } = await import("../src/shared/account-chip.ts");
-const { runAddAccountFlow } = await import("../src/views/settings/subviews/accounts/add-account-flow.ts");
 const { apiCreditMeterHtml } = await import("../src/views/dashboard/api-credit-meter.ts");
 const { renderAccountListBodyHtml } = await import("../src/shared/change-account-modal.ts");
 
@@ -78,49 +77,5 @@ describe("where the link is named", () => {
     const html = renderAccountListBodyHtml([personal, credit], "p");
     expect(html).toContain('title="API credit · personal"');
     expect(renderAccountListBodyHtml([personal, work], "p")).not.toContain("title=");
-  });
-});
-
-describe("Add account flow", () => {
-  function deps(over = {}) {
-    return {
-      remote: false,
-      pickKind: vi.fn(async () => "subscription"),
-      closeKindCard: vi.fn(),
-      openWizard: vi.fn(async () => personal),
-      openApiCredit: vi.fn(async () => credit),
-      ...over,
-    };
-  }
-
-  it("Claude plan closes the kind card and continues into the subscription wizard", async () => {
-    const d = deps();
-    expect(await runAddAccountFlow([work], d)).toBe(personal);
-    expect(d.closeKindCard).toHaveBeenCalledOnce();
-    expect(d.openWizard).toHaveBeenCalledWith([work]);
-    expect(d.openApiCredit).not.toHaveBeenCalled();
-  });
-
-  it("API credit continues into the API-credit form on the same host card", async () => {
-    const d = deps({ pickKind: vi.fn(async () => "api_credit") });
-    expect(await runAddAccountFlow([work], d)).toBe(credit);
-    expect(d.openApiCredit).toHaveBeenCalledOnce();
-    expect(d.closeKindCard).not.toHaveBeenCalled();
-    expect(d.openWizard).not.toHaveBeenCalled();
-  });
-
-  it("cancelling the choice opens nothing and closes the card", async () => {
-    const d = deps({ pickKind: vi.fn(async () => null) });
-    expect(await runAddAccountFlow([], d)).toBeNull();
-    expect(d.closeKindCard).toHaveBeenCalledOnce();
-    expect(d.openWizard).not.toHaveBeenCalled();
-    expect(d.openApiCredit).not.toHaveBeenCalled();
-  });
-
-  it("on the phone the question is skipped and the wizard opens directly", async () => {
-    const d = deps({ remote: true });
-    expect(await runAddAccountFlow([work], d)).toBe(personal);
-    expect(d.pickKind).not.toHaveBeenCalled();
-    expect(d.openWizard).toHaveBeenCalledWith([work]);
   });
 });

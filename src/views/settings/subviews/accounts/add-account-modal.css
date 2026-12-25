@@ -1,0 +1,75 @@
+/* The one Add account modal (add-account-modal.ts). The shell, fields and the
+ * icon and colour picker are the edit modal's (edit-account-modal.css); these
+ * are only the pieces this modal adds: the kind field, the kind's own form and
+ * the name row with its live avatar. Agreed picture: docs/design/settings-redesign/
+ * add-account-*.png (srd-kind-field, srd-name-row, srd-sep there). */
+
+.aam-overlay .aam-modal {
+  width: 440px;
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+}
+.aam-overlay .aem-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.aam-overlay .aam-kind-field cc-select { width: 100%; }
+.aam-overlay .aam-kind-field .mp-bill-line { margin-top: 8px; }
+
+.aam-overlay .aam-form:not([hidden]) {
+  display: block;
+  animation: aam-in var(--motion-base) var(--motion-ease);
+}
+.aam-overlay .aam-form .field select { width: 100%; box-sizing: border-box; }
+.aam-overlay .aam-form .mp-modal-hint { margin: 0 0 10px; align-items: flex-start; }
+.aam-overlay .aam-form .field .mp-modal-hint { margin: 6px 0 0; }
+
+/* The kind's key and URL fields match the name field. */
+.aam-overlay .aam-form input.aikm-field {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text);
+  font: inherit;
+  transition: border-color var(--motion-fast) ease;
+}
+.aam-overlay .aam-form input.aikm-field:focus-visible,
+.aam-overlay .fake-input:focus-visible {
+  outline: none;
+  border-color: var(--acc, var(--color-primary));
+}
+
+.aam-overlay .aam-sep {
+  height: 1px;
+  background: var(--color-border);
+  margin: 2px 0 14px;
+}
+
+.aam-overlay .aam-name-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.aam-overlay .aam-name-row .field { flex: 1; margin: 0; }
+.aam-overlay .aam-avatar { display: inline-flex; flex: none; }
+.aam-overlay .aam-avatar .account-icon-badge {
+  width: 38px;
+  height: 38px;
+  font-size: 19px;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.aam-overlay .aem-error[hidden] { display: none; }
+
+.aam-overlay .aam-save:disabled { opacity: .5; cursor: default; }
+
+@keyframes aam-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .aam-overlay .aam-form:not([hidden]) { animation: none; }
+}

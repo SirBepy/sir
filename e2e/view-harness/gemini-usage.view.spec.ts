@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings redesign S2): Settings > Accounts draws a Google or ChatGPT row's 5h and weekly windows as the row's two meters (docs/design/settings-redesign/desktop-accounts.png), not a line under it, and the mocks store the icon the daemon stamps (harness.rs), since a stored look now wins.
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/views/overlay/overlay.css, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/dashboard.ts, src/views/dashboard/dashboard.css, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/sessions/sessions.css, src/views/settings/subviews/models-providers/provider-usage-rows.ts
 import { test, expect, type Page } from "@playwright/test";
@@ -7,13 +8,13 @@ import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, 
 // docs/design/gemini-usage (variant B): the tray has Claude's dials and Google's a hairline apart
 // under a small grey provider name each, the dashboard has one card per subscription under a
 // provider heading (the Gemini card holding both groups agy reports), the phone header keeps only
-// the hairline and a tap on the Google dial opens the real card, and Settings > Accounts gets one
-// quiet line under the Google row.
+// the hairline and a tap on the Google dial opens the real card, and Settings > Accounts draws the
+// Google row's two meters.
 
 const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
 const PERSONAL = { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription" };
 const GOOGLE = {
-  ...base, id: "acc-google", label: "Google", colour: "#4285f4", icon: "user", kind: "harness",
+  ...base, id: "acc-google", label: "Google", colour: "#4285f4", icon: "google-logo", kind: "harness",
   harness: { provider: "google", models: [{ id: "m", label: "M", efforts: ["low"] }], default_model: "m", tier: "t" },
 };
 
@@ -179,16 +180,21 @@ test.describe("view-harness / Gemini limits: Settings > Accounts", () => {
     get_provider_usage: PROVIDER_USAGE,
   };
 
-  test("one quiet line under the Google row reads the Gemini models' windows", async ({ page }) => {
+  test("the Google row's two meters read the Gemini models' windows", async ({ page }) => {
     await mountView(page, { view: "settings-accounts", invoke: SETTINGS });
     const row = page.locator('.acc-row[data-id="acc-google"]');
-    await expect(row.locator(".mp-usage")).toHaveText(/^5h 5% · resets in .+ · week 21%$/);
+    await expect(row.locator(".acc-use b")).toHaveCount(2);
+    await expect(row.locator(".acc-use b").nth(0)).toHaveAttribute("title", "5h: 5% used");
+    await expect(row.locator(".acc-use b").nth(1)).toHaveAttribute("title", "week: 21% used");
     await capture(row, "gemini-usage-settings-line");
   });
 
-  test("with no read yet the line says Usage unknown, never a percent", async ({ page }) => {
+  test("with no read yet the row draws no meters, never a percent", async ({ page }) => {
     await mountView(page, { view: "settings-accounts", invoke: { ...SETTINGS, get_provider_usage: { usage: {}, tokens: {}, plan_usage: {} } } });
-    await expect(page.locator('.acc-row[data-id="acc-google"] .mp-usage')).toHaveText("Usage unknown");
+    const row = page.locator('.acc-row[data-id="acc-google"]');
+    await expect(row).toBeVisible();
+    await expect(row.locator(".acc-use b")).toHaveCount(0);
+    await expect(row).not.toContainText("%");
   });
 });
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.

@@ -329,8 +329,9 @@ test("Tab inside an Add account wizard opened from the popup is left to the wiza
   await mountChats(page);
   await openFromRail(page);
   await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("settings-accounts"));
-  await popup(page).locator('[data-add="anthropic"]').click();
-  await page.locator('.aac-kind-choice[data-kind="subscription"]').click();
+  await popup(page).locator("#acc-add-btn").click();
+  await page.locator("#aam-label").fill("Work");
+  await page.locator(".aam-save").click();
   await expectOnTop(page, ".aaw-overlay .wizard");
   await page.locator(".aaw-overlay .wizard").evaluate((el) => {
     const first = el.querySelector<HTMLElement>("button, input, select, textarea");
@@ -501,8 +502,9 @@ test("the Add account wizard opened from the popup lands on top of it", async ({
   await mountChats(page);
   await openFromRail(page);
   await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("settings-accounts"));
-  await popup(page).locator('[data-add="anthropic"]').click();
-  await page.locator('.aac-kind-choice[data-kind="subscription"]').click();
+  await popup(page).locator("#acc-add-btn").click();
+  await page.locator("#aam-label").fill("Work");
+  await page.locator(".aam-save").click();
   await expectOnTop(page, ".aaw-overlay .wizard");
   await expect(popup(page)).toBeAttached();
 });
@@ -640,8 +642,7 @@ test("the role sheet is a side panel at the page's right; Escape and a click bes
     get_settings: { theme: "void", routing: { groups: {} }, default_account_id: "acct-sub" },
     get_provider_usage: { usage: {}, tokens: {} },
   });
-  await fireEvent(page, "navigate-to-settings-accounts", [null]);
-  await popup(page).locator("#acm-tab-who").click();
+  await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("settings-models"));
   await popup(page).locator(".mp-card").first().click();
   const sheet = popup(page).locator("#mp-sheet");
   await expect(sheet).toHaveClass(/\bopen\b/);

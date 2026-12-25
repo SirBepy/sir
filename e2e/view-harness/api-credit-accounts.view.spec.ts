@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25: Settings > Accounts is one flat list with one Add account modal (`#acc-add-btn`, Account kind first); the Settings tests drive that, the dashboard and picker tests are unchanged.
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-11-25: the Settings rows moved onto the merged Accounts & models page (Add lives on the Anthropic section's own button, `.acm-add[data-add="anthropic"]`, and the credit row carries an "Included credit" chip); the Endpoint provider-figures rows do not change what this spec asserts.
@@ -6,8 +7,9 @@
 // Reviewed 2026-11-09: the desktop header no longer renders the three-dots (#viewMoreBtn, phone only now); this spec waits on the header and opens things with the keyboard instead.
 import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE } from "./harness";
+import { pickCc } from "./cc-select-pick";
 
-// asserts: src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/company-sections.ts, src/views/settings/subviews/accounts/api-credit-rows.ts, src/views/dashboard/dashboard.ts, src/shared/change-account-modal.ts, src/views/sessions/account-picker-logic.ts
+// asserts: src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/account-list-rows.ts, src/views/settings/subviews/accounts/add-account-modal.ts, src/views/settings/subviews/accounts/api-credit-rows.ts, src/views/dashboard/dashboard.ts, src/shared/change-account-modal.ts, src/views/sessions/account-picker-logic.ts
 
 // The API-credit account kind in the browser harness: Settings row, dashboard
 // meter, and the draft chat's account picker (chip shown, never preselected).
@@ -65,27 +67,25 @@ test.describe("view-harness / API-credit accounts", () => {
         get_settings: { theme: "void", default_account_id: "acct-sub" },
         get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
         get_auth_state_map: {},
-        get_terminal_identity: null,
-        list_api_keys: [],
+        get_usage_map: {},
         get_api_credit_status: { "acct-credit": STATUS },
       },
     });
 
     const row = page.locator('.acc-row[data-id="acct-credit"]');
-    await expect(row.locator(".acc-credit")).toContainText("API credit $178.71 of $200 left, expires Nov 2 · $21.28 of $200 limit");
-    await expect(row.locator(".acc-credit-dial .oc-dial .ph-key")).toHaveCount(1);
+    await expect(row.locator(".acc-credit")).toContainText("Claude API credit · $178.71 of $200 left, expires Nov 2 · $21.28 of $200 limit");
+    // The grant's used share, drawn as the row's one meter.
+    await expect(row.locator(".acc-use b")).toHaveCount(1);
     await expect(row.locator(".acc-name")).toHaveText("API credit");
-    await expect(row.locator(".mp-badge")).toHaveText("Included credit");
-    await expect(row.locator(".mp-usage")).toHaveCount(0);
-    await capture(page.locator('.acm-prov[data-company="anthropic"] .acc-list'), "pc-1749-settings-credit-row");
+    await expect(row.locator(".mp-badge, .acc-credit-dial, .mp-usage")).toHaveCount(0);
+    await capture(page.locator("#acc-list"), "pc-1749-settings-credit-row");
+    await row.locator(".acc-btn-kebab").click();
     await expect(row.locator(".acc-menu-connect-console")).toHaveCount(1);
     await expect(row.locator(".acc-menu-reauth, .acc-menu-default, .acc-menu-add-cookie")).toHaveCount(0);
-    await expect(row.locator(".acc-linked")).toHaveText("Linked to Personal");
-    await expect(page.locator("#acc-add-credit-btn")).toHaveCount(0);
-    await expect(page.locator('.acm-add[data-add="anthropic"]')).toBeVisible();
+    await expect(page.locator("#acc-add-btn")).toBeVisible();
   });
 
-  test("Add account asks which kind first, then continues into the API-credit form", async ({ page }) => {
+  test("Add account asks which kind first, then shows the API-credit form", async ({ page }) => {
     await mountView(page, {
       view: "settings-accounts",
       invoke: {
@@ -93,21 +93,17 @@ test.describe("view-harness / API-credit accounts", () => {
         get_settings: { theme: "void" },
         get_auth_state_map: {},
         get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
-        get_terminal_identity: null,
-        list_api_keys: [],
+        get_usage_map: {},
         get_api_credit_status: {},
       },
     });
-    await expect(page.locator('.acm-add[data-add="anthropic"]')).toHaveCount(1);
-    await page.locator('.acm-add[data-add="anthropic"]').click();
-    const card = page.locator(".aac-kind-card");
-    await expect(card).toBeVisible();
-    await expect(card.locator(".aac-kind-choice")).toHaveCount(2);
-    await expect(card.locator('[data-kind="subscription"]')).toContainText("Claude plan");
-    await expect(card.locator('[data-kind="api_credit"]')).toContainText("API credit");
-    await card.locator('[data-kind="api_credit"]').click();
-    await expect(page.locator("#aacm-label")).toBeVisible();
-    await expect(page.locator("#aacm-key")).toBeVisible();
+    await page.locator("#acc-add-btn").click();
+    const modal = page.locator(".aam-modal");
+    await expect(modal).toBeVisible();
+    await expect(modal.locator(".aam-kind-field label")).toHaveText("Account kind");
+    await pickCc(modal.locator("#aam-kind"), "api_credit");
+    await expect(modal.locator("#aam-label")).toBeVisible();
+    await expect(modal.locator("#aam-key")).toBeVisible();
   });
 
   test("Add account > Claude plan continues into the existing wizard", async ({ page }) => {
@@ -118,15 +114,15 @@ test.describe("view-harness / API-credit accounts", () => {
         get_settings: { theme: "void" },
         get_auth_state_map: {},
         get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
-        get_terminal_identity: null,
-        list_api_keys: [],
+        get_usage_map: {},
         get_api_credit_status: {},
       },
     });
-    await page.locator('.acm-add[data-add="anthropic"]').click();
-    await page.locator('.aac-kind-card [data-kind="subscription"]').click();
-    await expect(page.locator("#aaw-name")).toBeVisible();
-    await expect(page.locator(".aac-kind-card")).toHaveCount(0);
+    await page.locator("#acc-add-btn").click();
+    await page.locator("#aam-label").fill("Work");
+    await page.locator(".aam-save").click();
+    await expect(page.locator(".aam-modal")).toHaveCount(0);
+    await expect(page.locator(".aaw-overlay .wizard")).toBeVisible();
   });
 
   test("Settings row names a missing Console login and offers the fix inline", async ({ page }) => {

@@ -1,7 +1,7 @@
-// The account modals of Settings > Accounts & models for Endpoint accounts: Add
-// (one provider's own fields, opened from that company's section), Edit and
-// Replace key. All three sit on the shared modal host like the API-credit
-// modals, and wipe the typed key from the DOM the moment they close.
+// The Endpoint account modals of Settings > Accounts: Edit and Replace key, on
+// the shared modal host like the API-credit modals, plus the fields an Endpoint
+// kind adds to the one Add account modal (add-account-modal.ts). Each wipes the
+// typed key from the DOM the moment it closes.
 
 import { html, render } from "lit-html";
 import { api } from "../../../../shared/api";
@@ -10,7 +10,7 @@ import type { EndpointAuth, EndpointPreset } from "../../../../types/ipc.generat
 import { escapeHtml } from "../../../../shared/escape-html";
 import { closeHostCard, modalCardSlot, presentHostCard } from "../../../../shared/modal";
 import { bindModalCancel } from "../../../../shared/modal-cancel";
-import { ENDPOINT_PRESETS, PROVIDER_META, billedAsHtml, type ProviderId } from "../../../../shared/provider-meta";
+import { ENDPOINT_PRESETS, type ProviderId } from "../../../../shared/provider-meta";
 import { isValidEndpointModelId } from "../../../../shared/routing-rules";
 import "../../../../shared/cc-select/cc-select";
 import "../../../../shared/modal.css";
@@ -39,7 +39,7 @@ interface FormSpec<T> {
 const field = <T extends HTMLElement>(card: HTMLElement, id: string): T => card.querySelector<T>(`#${id}`)!;
 const val = (card: HTMLElement, id: string): string => field<HTMLInputElement>(card, id).value.trim();
 
-/** Open, close, busy and error lifecycle for the three modals. While a save is in flight Escape, the backdrop and Cancel are ignored, so a request that still lands is never reported as cancelled. */
+/** Open, close, busy and error lifecycle for the two modals. While a save is in flight Escape, the backdrop and Cancel are ignored, so a request that still lands is never reported as cancelled. */
 function openFormModal<T>(spec: FormSpec<T>): Promise<T> {
   return new Promise<T>((resolve) => {
     let saving = false;
@@ -155,41 +155,41 @@ function presetLine(provider: ProviderId): string {
   return `Talks to ${p.baseUrl} with ${p.authStyle === "bearer" ? "a bearer token" : "an x-api-key header"}.${models} The preset comes from the vendor's docs and stays unconfirmed until a key is tried. Edit it afterwards if it is off.`;
 }
 
-/** Resolves with the new account, or `null` when the modal closes without one. The provider is the section's own, so there is no select. */
-export function openAddEndpointModal(preset: EndpointPreset): Promise<Account | null> {
-  const meta = PROVIDER_META[preset];
+/** An Endpoint kind's own fields in the Add account modal: the URL, key style and
+ * model ids of a custom endpoint, the preset's line, and the key. The name, icon
+ * and colour are the modal's, shared by every kind. */
+export function endpointFieldsHtml(preset: EndpointPreset): string {
   const spec = preset === "custom" ? null : ENDPOINT_PRESETS[preset];
-  return openFormModal<Account | null>({
-    ariaLabel: `Add ${meta.label}`,
-    icon: "ph-plus-circle",
-    title: `Add ${meta.label}`,
-    saveClass: "mpm-save",
-    idleLabel: "Add account",
-    busyLabel: "Adding",
-    focusSelector: "#mpm-key",
-    cancelled: null,
-    bodyHtml: `
-      <p class="mp-bill-line" id="mpm-bill">${billedAsHtml(meta.badge)}</p>
-      <div class="field"><label for="mpm-label">Name</label><input type="text" id="mpm-label" class="aikm-field" autocomplete="off" spellcheck="false" value="${escapeHtml(meta.label)}"></div>
-      ${spec ? "" : `
+  return `${spec ? "" : `
       <div class="field"><label for="mpm-url">Base URL</label><input type="text" id="mpm-url" class="aikm-field" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/anthropic"></div>
       <div class="field"><label for="mpm-auth">How the key is sent</label><cc-select id="mpm-auth">${AUTH_OPTIONS("bearer")}</cc-select></div>
       <div class="field"><label for="mpm-models">Model ids</label><input type="text" id="mpm-models" class="aikm-field" autocomplete="off" spellcheck="false" placeholder="comma separated, e.g. my-model-large, my-model-small"><div class="mp-modal-hint">Leave empty to type any id when you pick a model.</div></div>`}
-      <p class="mp-modal-hint mp-preset-line" id="mpm-preset">${escapeHtml(presetLine(preset))}</p>
-      ${KEY_FIELD}`,
-    filled: (card) => {
-      if (!val(card, "mpm-label") || !val(card, "mpm-key")) return false;
-      return preset !== "custom" || val(card, "mpm-url").length > 0;
-    },
-    save: (card) => api.addEndpointAccount({
-      label: val(card, "mpm-label"),
-      preset,
-      baseUrl: spec ? spec.baseUrl : val(card, "mpm-url"),
-      authStyle: spec ? spec.authStyle : (field<HTMLElement & { value: string }>(card, "mpm-auth").value as EndpointAuth),
-      models: spec ? [...spec.models] : checkedModels(card),
-      apiKey: val(card, "mpm-key"),
-    }),
+      ${spec ? `<p class="mp-modal-hint mp-preset-line" id="mpm-preset">${escapeHtml(presetLine(preset))}</p>` : ""}
+      ${KEY_FIELD}`;
+}
+
+/** True once an Endpoint kind's own fields hold what the add needs. */
+export function endpointFieldsFilled(card: HTMLElement, preset: EndpointPreset): boolean {
+  if (!val(card, "mpm-key")) return false;
+  return preset !== "custom" || val(card, "mpm-url").length > 0;
+}
+
+/** Adds the Endpoint account from its fields. Throws a plain message on a bad model id or a refusal. */
+export function addEndpointFromFields(card: HTMLElement, preset: EndpointPreset, label: string): Promise<Account> {
+  const spec = preset === "custom" ? null : ENDPOINT_PRESETS[preset];
+  return api.addEndpointAccount({
+    label,
+    preset,
+    baseUrl: spec ? spec.baseUrl : val(card, "mpm-url"),
+    authStyle: spec ? spec.authStyle : (field<HTMLElement & { value: string }>(card, "mpm-auth").value as EndpointAuth),
+    models: spec ? [...spec.models] : checkedModels(card),
+    apiKey: val(card, "mpm-key"),
   });
+}
+
+/** Empties the typed key, so it never lingers in the DOM once the modal closes. */
+export function wipeEndpointKey(card: HTMLElement): void {
+  card.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach((i) => { i.value = ""; });
 }
 
 /** Resolves with the saved account, or `null` when closed without saving. The preset stays as it was. */

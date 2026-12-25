@@ -14,7 +14,7 @@ const SUBPAGES = [
   "settings-appearance", "settings-notifications", "settings-chat-defaults", "settings-feed",
   "settings-characters", "settings-usage-meter", "settings-voice", "settings-browser",
   "settings-power", "settings-shortcuts", "settings-data", "settings-permissions",
-  "settings-about", "settings-remote-access", "settings-accounts", "settings-api-keys", "settings-project-groups",
+  "settings-about", "settings-remote-access", "settings-accounts", "settings-models", "settings-api-keys", "settings-project-groups",
 ];
 
 const ACCT = {

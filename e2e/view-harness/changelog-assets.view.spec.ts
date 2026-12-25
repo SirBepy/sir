@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings S2: Accounts is one flat list, Who does what is its own Settings > Models & effort page): the Accounts and Who does what captures now mount those pages; capture-only, the released pictures stay, not run.
 // Reviewed 2026-12-20 (entries.ts comment about the picture and no-picture sections): capture-only, nothing this spec asserts changed, not run.
 // Reviewed 2026-12-20 (0.2.176 entry gained the Feed draft tabs card): its capture test was added and run alone (-g 0.2.176).
 // Reviewed 2026-12-18 (0.2.174 entry): its capture tests were added and run alone (-g 0.2.174).
@@ -720,7 +721,7 @@ test.describe("@changelog-assets", () => {
     }, client: {} } };
     await page.setViewportSize({ width: 1100, height: 900 });
     await mountView(page, {
-      view: "settings-accounts",
+      view: "settings-models",
       invoke: {
         list_accounts: accounts,
         list_projects: [{ id: "p1", path: "C:/a", name: "cv-site", payment_group: "personal" }, { id: "p3", path: "C:/c", name: "shop-site", payment_group: "client" }],
@@ -729,9 +730,7 @@ test.describe("@changelog-assets", () => {
         get_auth_state_map: {}, get_terminal_identity: null, get_api_credit_status: {},
       },
     });
-    // The merged Accounts & models page opens on Accounts; the role cards are on its Who does what tab.
-    await page.locator("#acm-tab-who").click();
-    await page.locator(".view-settings-models-providers .mp-card").first().waitFor();
+    await page.locator(".view-settings-models .mp-card").first().waitFor();
     await page.waitForTimeout(900);
     await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
     // Scrolled a little so the first role cards of Who does what sit under the tabs.
@@ -863,10 +862,10 @@ test.describe("@changelog-assets", () => {
     build: { account_id: "acct-ds", model: "deepseek-v4-pro", effort: "high", fallback: { kind: "wait" } },
     plan: { account_id: "acct-sub", model: "opus", effort: "xhigh", range: { min_model: "sonnet", max_model: "opus" } },
   }, client: {} } };
-  async function mountAccounts161(page: Page, providerUsage: unknown): Promise<void> {
+  async function mountAccounts161(page: Page, providerUsage: unknown, view = "settings-accounts"): Promise<void> {
     await page.setViewportSize({ width: 1100, height: 900 });
     await mountView(page, {
-      view: "settings-accounts",
+      view,
       invoke: {
         list_accounts: accounts161,
         list_projects: [{ id: "p1", path: "C:/a", name: "cv-site", payment_group: "personal" }],
@@ -875,7 +874,7 @@ test.describe("@changelog-assets", () => {
         get_auth_state_map: {}, get_terminal_identity: null, get_api_credit_status: {}, get_provider_usage: providerUsage,
       },
     });
-    await page.locator(".view-settings-models-providers .acm-prov").first().waitFor();
+    await page.locator(view === "settings-accounts" ? "#acc-list .acc-row" : ".view-settings-models .mp-card").first().waitFor();
     await page.waitForTimeout(900);
     await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
   }
@@ -895,16 +894,14 @@ test.describe("@changelog-assets", () => {
       tokens: { "acct-ds": tok161("acct-ds", 1_800_000), "acct-kimi": tok161("acct-kimi", 600_000) },
       plan_usage: { "acct-kimi": true },
     });
-    const first = (await page.locator(".view-settings-models-providers .acm-prov").nth(2).boundingBox())!;
+    const first = (await page.locator("#acc-list .acc-row").nth(2).boundingBox())!;
     await page.locator(".mp-page .view-body").evaluate((el, top) => { el.scrollTop = top; }, Math.max(0, first.y - 140));
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(IMG, V161, "provider-usage.png"), clip: { x: 0, y: 0, width: 1100, height: 1100 / RATIO } });
   });
 
   test("0.2.161 Who does what shows the model ladder", async ({ page }) => {
-    await mountAccounts161(page, { usage: {}, tokens: {} });
-    await page.locator("#acm-tab-who").click();
-    await page.locator(".view-settings-models-providers .mp-card").first().waitFor();
+    await mountAccounts161(page, { usage: {}, tokens: {} }, "settings-models");
     await page.waitForTimeout(600);
     await page.locator(".mp-page .view-body").evaluate((el) => { el.scrollTop = 80; });
     await page.waitForTimeout(400);
@@ -2476,7 +2473,7 @@ const V171 = "0.2.171";
         harness_agy_installed: true,
       },
     });
-    const section = page.locator('.acm-prov[data-company="google"]');
+    const section = page.locator('.acc-row[data-id="acct-google"]');
     await section.waitFor();
     await section.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
@@ -2635,7 +2632,7 @@ test("0.2.182 the Every job strip sets one model and effort on all 11 jobs of a 
   const sub = { ...acc("acct-sub", "Claude personal", "#d97757", "sparkle", "subscription"), org_uuid: "org-1" };
   await page.setViewportSize({ width: 1100, height: 900 });
   await mountView(page, {
-    view: "settings-accounts",
+    view: "settings-models",
     invoke: {
       list_accounts: [sub],
       list_projects: [{ id: "p1", path: "C:/a", name: "sir", payment_group: "personal" }],
@@ -2646,7 +2643,6 @@ test("0.2.182 the Every job strip sets one model and effort on all 11 jobs of a 
       get_provider_usage: { usage: {}, tokens: {} },
     },
   });
-  await page.locator("#acm-tab-who").click();
   await page.locator("#mp-bulk-personal").waitFor();
   await pickCc(page.locator("#mp-bulk-model-personal"), "opus");
   await pickCc(page.locator("#mp-bulk-effort-personal"), "high");

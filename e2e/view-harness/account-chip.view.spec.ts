@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings redesign S2: every account wears the icon and colour stored on it): the mocks store what the daemon stamps on a new account of each kind (harness.rs, api_credit.rs), since a stored look now wins over the provider table; what this spec asserts is unchanged.
 // asserts: src/shared/account-chip.ts, src/shared/change-account-modal.ts, src/shared/provider-meta.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { capture, mountView, SESSIONS_BASE_INVOKE } from "./harness";
@@ -12,7 +13,7 @@ const PERSONAL = {
   fleet_eligible: false, kind: "subscription",
 };
 const GOOGLE = {
-  id: "acct-google", label: "Google", colour: "#4285f4", icon: "user", config_dir: "", chrome_profile_dir: "",
+  id: "acct-google", label: "Google", colour: "#4285f4", icon: "google-logo", config_dir: "", chrome_profile_dir: "",
   email: "", org_uuid: "", subscription_tier: "", created_at: "2026-12-19T00:00:00Z", fleet_eligible: false, kind: "harness",
   harness: {
     provider: "google",

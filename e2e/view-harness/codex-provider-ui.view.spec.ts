@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings redesign S2: every account wears the icon and colour stored on it): the mocks store what the daemon stamps on a new account of each kind (harness.rs, api_credit.rs), since a stored look now wins over the provider table; what this spec asserts is unchanged.
 // asserts: src/shared/chat/caret-popup/providers/slash.ts, src/shared/chat/provider-commands.ts, src/views/sessions/statusbar-chips.ts, src/views/sessions/session-header.ts, src/shared/service-mark.ts, src/shared/account-chip.ts, src/shared/provider-meta.ts, src/shared/change-account-modal.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
@@ -10,7 +11,7 @@ import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstan
 
 const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "2026-12-23T00:00:00Z", fleet_eligible: false };
 const CODEX = {
-  ...base, id: "acc-codex", label: "ChatGPT", colour: "#10a37f", icon: "user", kind: "harness",
+  ...base, id: "acc-codex", label: "ChatGPT", colour: "#10a37f", icon: "open-ai-logo", kind: "harness",
   harness: {
     provider: "codex",
     models: [
@@ -21,7 +22,7 @@ const CODEX = {
   },
 };
 const GOOGLE = {
-  ...base, id: "acc-google", label: "Google", colour: "#4285f4", icon: "user", kind: "harness",
+  ...base, id: "acc-google", label: "Google", colour: "#4285f4", icon: "google-logo", kind: "harness",
   harness: { provider: "antigravity", models: [{ id: "neon", label: "Neon", efforts: ["low", "high"] }], default_model: "neon", tier: "Ultra" },
 };
 const CLAUDE = { ...base, id: "acc-claude", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription", email: "joe@example.com", subscription_tier: "claude_max" };

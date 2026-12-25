@@ -1,26 +1,19 @@
-// Add an API-credit account: a label and the API key whose chats bill the Max
-// plan's monthly API credit. Same shared modal-host shell and field look as
-// api-key-modal.ts (its `aikm-*` rules are the one definition of a masked key
-// field here). The key lives only in this closure and is wiped the moment the
-// backend accepts it, so it never lingers in the DOM or reaches a caller.
+// Replace the key of an API-credit account (the account whose chats bill the Max
+// plan's monthly API credit; it is added in add-account-modal.ts). Same shared
+// modal-host shell and field look as api-key-modal.ts (its `aikm-*` rules are the
+// one definition of a masked key field here). The key lives only in this closure
+// and is wiped the moment the backend accepts it, so it never lingers in the DOM
+// or reaches a caller.
 
 import { html, render } from "lit-html";
 import type { TemplateResult } from "lit-html";
-import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
-import { PROVIDER_META, billedAsHtml } from "../../../../shared/provider-meta";
 import { api } from "../../../../shared/api";
-import type { Account } from "../../../../shared/api";
 import { closeHostCard, modalCardSlot, presentHostCard } from "../../../../shared/modal";
 import { bindModalCancel } from "../../../../shared/modal-cancel";
 import "../../../../shared/modal.css";
 import "../../../../shared/api-key-modal.css";
-import "../../../../shared/billing-chip.css";
 
-const EXPLAINER =
-  "Chats on this account bill the Max plan's monthly API credit instead of your plan's usage limits. " +
-  "Only chats you explicitly start on it use it.";
-
-/** The masked key field both modals share. */
+/** The masked key field of a key modal. */
 function keyFieldHtml(id: string, value: string, onInput: (value: string) => void) {
   return html`
     <div class="field">
@@ -52,7 +45,7 @@ export interface KeyModalSpec<T> {
   wipe: () => void;
 }
 
-/** The open, close, busy and error lifecycle both API-key modals share. While a
+/** The open, close, busy and error lifecycle the key modals share. While a
  * save is in flight Escape, the backdrop and Cancel are ignored: closing then
  * would report "cancelled" to the caller while the request still lands, leaving
  * a key replaced (or an account created) with no toast and no refresh. */
@@ -127,34 +120,6 @@ export function openKeyModal<T>(spec: KeyModalSpec<T>): Promise<T> {
       renderCard();
       card.querySelector<HTMLInputElement>(spec.focusSelector)?.focus();
     });
-  });
-}
-
-/** Resolves with the new account, or `null` when the modal closes without one. */
-export function openAddApiCreditModal(): Promise<Account | null> {
-  let label = "";
-  let key = "";
-  return openKeyModal<Account | null>({
-    ariaLabel: "Add API-credit account",
-    headerHtml: html`<i class="ph ph-key"></i><h3>Add API-credit account</h3>`,
-    saveClass: "aacm-save-btn",
-    idleLabel: "Add account",
-    busyLabel: "Adding",
-    focusSelector: "#aacm-label",
-    cancelled: null,
-    bodyHtml: (syncSave) => html`
-      <p>${EXPLAINER}</p>
-      <p class="mp-bill-line">${unsafeHTML(billedAsHtml(PROVIDER_META.api_credit.badge))}</p>
-      <div class="field">
-        <label for="aacm-label">Label</label>
-        <input type="text" id="aacm-label" class="aikm-field" autocomplete="off" spellcheck="false"
-          placeholder="API credit" .value=${label}
-          @input=${(e: Event) => { label = (e.target as HTMLInputElement).value; syncSave(); }}>
-      </div>
-      ${keyFieldHtml("aacm-key", key, (v) => { key = v; syncSave(); })}`,
-    filled: () => label.trim().length > 0 && key.trim().length > 0,
-    save: () => api.addApiCreditAccount(label.trim(), key.trim()),
-    wipe: () => { key = ""; },
   });
 }
 

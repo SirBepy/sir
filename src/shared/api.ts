@@ -642,6 +642,8 @@ export const api = {
       try { cb(await loadUsageHistory()); }
       catch (e) { console.error("onHistoryUpdated refetch failed", e); }
     }),
+  /** Fires after each usage poll lands; the caller re-reads what it shows. */
+  onUsageUpdated: (cb: () => void): Unlisten => listenEvent("usage-updated", () => cb()),
   onTokenHistoryUpdated: (cb: (th: TokenRecord[]) => void): Unlisten =>
     listenEvent<TokenRecord[]>("token-history-updated", (payload) => {
       try { cb(payload || []); }

@@ -147,6 +147,7 @@ registerView("settings-remote-access", lazyView(() => import("./views/settings/s
 registerView("settings-api-keys", lazyView(() => import("./views/settings/subviews/api-keys/api-keys"), "renderApiKeysView"));
 registerView("settings-project-groups", lazyView(() => import("./views/settings/subviews/project-groups/project-groups"), "renderProjectGroupsView"));
 registerView("settings-accounts", lazyView(() => import("./views/settings/subviews/accounts/accounts"), "renderAccountsSettingsView"));
+registerView("settings-models", lazyView(() => import("./views/settings/subviews/models-providers/models-page"), "renderModelsSettingsView"));
 
 const app = document.getElementById("app");
 if (!app) {

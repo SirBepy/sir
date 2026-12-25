@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings redesign S2: Models & effort moved to its own settings-models page and the role sheet's comments name it): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-01 (project groups, step 7: project settings rows gained from-group tags and a Broker services row): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-25 (a Who does what row shows its Claude model's level and its limit and flexible chips, and a rule left on Default names what it runs): the project rail's Payment group block and role sheet assert none of that, and this spec passes.

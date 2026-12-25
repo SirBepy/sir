@@ -1,3 +1,4 @@
+// Reviewed 2026-12-25 (Settings redesign S2: every account wears the icon and colour stored on it): the mocks store what the daemon stamps on a new account of each kind (harness.rs, api_credit.rs), since a stored look now wins over the provider table; what this spec asserts is unchanged.
 // Reviewed 2026-11-25 (an Endpoint account's provider balance and counted tokens now show in the Change account picker and the overlay): this spec has no Endpoint account, so nothing it asserts changed, and it passes.
 // Reviewed 2026-11-23: Endpoint accounts and the Models & providers page do not change what this spec asserts.
 // asserts: src/shared/change-account-modal.ts, src/shared/change-account-modal.css, src/shared/account-chip.ts, src/shared/account-limit-status.ts
@@ -16,8 +17,8 @@ const acc = (id: string, label: string, colour: string, icon: string, kind: "sub
 });
 const PERSONAL = acc("acct-personal", "Personal", "#8b5cf6", "user", "subscription");
 const WORK = acc("acct-work", "Work", "#f5a623", "briefcase", "subscription");
-const CREDIT = acc("acct-credit", "API credit", "#10b981", "user", "api_credit");
-const SPARE = acc("acct-spare", "Spare key", "#3b82f6", "user", "api_credit");
+const CREDIT = acc("acct-credit", "API credit", "#d97706", "key", "api_credit");
+const SPARE = acc("acct-spare", "Spare key", "#d97706", "key", "api_credit");
 
 const credit = (id: string, remaining: number) => ({
   account_id: id,

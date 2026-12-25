@@ -73,7 +73,7 @@ test("phone: every icon-only button has its glyph centred", async ({ page }) => 
 // this covers each view's chrome (headers, toolbars, empty states).
 const ROUTES = [
   "dashboard", "schedule", "characters", "skills",
-  "settings", "settings-accounts", "settings-api-keys", "settings-appearance", "settings-permissions",
+  "settings", "settings-accounts", "settings-models", "settings-api-keys", "settings-appearance", "settings-permissions",
   "settings-power", "settings-remote-access", "settings-shortcuts",
 ];
 const VIEWPORTS = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };

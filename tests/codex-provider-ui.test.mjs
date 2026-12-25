@@ -5,8 +5,6 @@
 // asserts: src/shared/chat/provider-commands.ts
 // asserts: src/shared/effort-presets.ts
 // asserts: src/views/overlay/overlay-logic.ts
-// asserts: src/views/settings/subviews/accounts/company-sections.ts
-// asserts: src/views/settings/subviews/models-providers/account-rows.ts
 
 // Round C3: a ChatGPT (Codex) account is a harness account whose provider is "codex". Everything that
 // told a harness account from a Claude one now also tells Codex from Google: the mark, the provider
@@ -24,10 +22,11 @@ import { modelsForAccount, effortsForAccount, openingModelForAccount } from "../
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const sub = { id: "acct-sub", label: "personal", icon: "user", colour: "#9d7dfc", kind: "subscription" };
-const google = { id: "acct-google", label: "Google", icon: "user", colour: "#4285f4", kind: "harness", harness: { provider: "antigravity" } };
-const oldGoogle = { id: "acct-old", label: "Old Google", icon: "user", colour: "#4285f4", kind: "harness" };
+// The marks the daemon stores on a new harness account (accounts/harness.rs).
+const google = { id: "acct-google", label: "Google", icon: "google-logo", colour: "#4285f4", kind: "harness", harness: { provider: "antigravity" } };
+const oldGoogle = { id: "acct-old", label: "Old Google", icon: "google-logo", colour: "#4285f4", kind: "harness" };
 const codex = {
-  id: "acct-codex", label: "ChatGPT", icon: "user", colour: "#10a37f", kind: "harness",
+  id: "acct-codex", label: "ChatGPT", icon: "open-ai-logo", colour: "#10a37f", kind: "harness",
   harness: { provider: "codex", models: [{ id: "gpt-codex", label: "GPT Codex", efforts: ["low", "high", "xhigh"] }, { id: "gpt-mini", label: "GPT Mini", efforts: ["low"] }], default_model: "gpt-codex", tier: "Plus" },
 };
 
@@ -64,9 +63,11 @@ describe("telling Codex from Google", () => {
     }
   });
 
-  it("the account badge wears OpenAI's mark for Codex, Google's for Google, whatever icon the row stores", () => {
+  it("the account badge wears OpenAI's mark for Codex and Google's for Google, until its owner picks another", () => {
     expect(accountIconBadgeHtml(codex)).toContain("ph-open-ai-logo");
     expect(accountIconBadgeHtml(google)).toContain("ph-google-logo");
+    expect(accountIconBadgeHtml({ ...codex, icon: "" })).toContain("ph-open-ai-logo");
+    expect(accountIconBadgeHtml({ ...google, icon: "rocket" })).toContain("ph-rocket");
     expect(accountIconBadgeHtml(sub)).toContain("ph-user");
   });
 });

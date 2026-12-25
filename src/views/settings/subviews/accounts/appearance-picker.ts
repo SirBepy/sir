@@ -1,8 +1,8 @@
-// Shared icon/colour appearance picker (T6 dedupe) - the icon-grid + colour
-// swatches + custom-colour input used identically by the add-account
-// wizard's finalize step (add-account-wizard-steps.ts) and the edit-account
-// modal's Details tab (edit-account-modal.ts). Those two used to carry near-
-// identical copies of this markup/wiring.
+// Shared icon/colour appearance picker - the icon-grid + colour swatches +
+// custom-colour input used identically by the Add account modal
+// (add-account-modal.ts), the add-account wizard's finalize step
+// (add-account-wizard-steps.ts) and the edit-account modal's Details tab
+// (edit-account-modal.ts).
 //
 // Raw-DOM (innerHTML + querySelectorAll wiring), matching how both call sites
 // already render - not lit-html. `renderAppearancePicker` owns just this
@@ -30,7 +30,8 @@ export interface AppearanceState {
  * (an "input" event, before the OS picker is confirmed) - callers use it for
  * any side effect that lives OUTSIDE this component's own subtree (e.g. the
  * edit-modal's tab-underline colour, which reads `--acc` off an ancestor
- * this component doesn't own). This component's own `--acc`-dependent styles
+ * this component doesn't own). `icons` is the grid's choices (the Add account
+ * modal puts a provider's own mark first). This component's own `--acc`-dependent styles
  * (the selected icon tile) are scoped to `container` itself, so it does not
  * need that hook for its own rendering.
  */
@@ -38,6 +39,7 @@ export function renderAppearancePicker(
   container: HTMLElement,
   state: AppearanceState,
   onChange: (next: AppearanceState) => void,
+  icons: readonly string[] = ICON_POOL,
 ): void {
   const customColour = !COLOUR_POOL.includes(state.colour);
   container.classList.add("appearance-picker");
@@ -46,7 +48,7 @@ export function renderAppearancePicker(
     <div class="field">
       <label>Icon</label>
       <div class="icon-grid">
-        ${ICON_POOL.map((i) => `<button type="button" class="icon-tile${i === state.icon ? " sel" : ""}" data-icon="${escapeHtml(i)}"><i class="ph ph-${escapeHtml(i)}"></i></button>`).join("")}
+        ${icons.map((i) => `<button type="button" class="icon-tile${i === state.icon ? " sel" : ""}" data-icon="${escapeHtml(i)}"><i class="ph ph-${escapeHtml(i)}"></i></button>`).join("")}
       </div>
     </div>
     <div class="field">
@@ -65,7 +67,7 @@ export function renderAppearancePicker(
     tile.addEventListener("click", () => {
       state.icon = tile.dataset.icon ?? state.icon;
       onChange(state);
-      renderAppearancePicker(container, state, onChange);
+      renderAppearancePicker(container, state, onChange, icons);
     });
   });
 
@@ -73,7 +75,7 @@ export function renderAppearancePicker(
     sw.addEventListener("click", () => {
       state.colour = sw.dataset.colour ?? state.colour;
       onChange(state);
-      renderAppearancePicker(container, state, onChange);
+      renderAppearancePicker(container, state, onChange, icons);
     });
   });
 
@@ -98,6 +100,6 @@ export function renderAppearancePicker(
   customEl?.addEventListener("change", () => {
     state.colour = customEl.value;
     onChange(state);
-    renderAppearancePicker(container, state, onChange);
+    renderAppearancePicker(container, state, onChange, icons);
   });
 }

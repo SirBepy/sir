@@ -4,7 +4,7 @@
 // api-key-modal.ts, which does the actual write. Desktop-only: set_api_key is
 // never called over the phone transport, so the page is not offered there.
 //
-// Its own page, not a tab of Accounts & models: these keys belong to no account.
+// Its own page, not part of Accounts: these keys belong to no account.
 
 import { html, render } from "lit-html";
 import { escapeHtml } from "../../../../shared/escape-html";

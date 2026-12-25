@@ -2,8 +2,8 @@
 // prefills: icon, colour and billing label per provider. Settings > Accounts &
 // models reads it for the account rows, the role cards and the Add account
 // modals; nothing else keeps its own copy of a provider's icon or colour.
-// A Claude plan account keeps the icon and colour its owner picked (they are
-// stored on the account); only the kinds without such a choice live here.
+// Every account keeps the icon and colour its owner picked when it was added
+// (stored on the account); this table is the look of one with no such choice.
 
 import type { EndpointAuth, EndpointPreset } from "../types/ipc.generated";
 
@@ -29,9 +29,9 @@ export function billChipHtml(badge: AccountBadge): string {
   return `<span class="mp-badge" style="--acc:${BILLING[badge].colour}">${BILLING[badge].label}</span>`;
 }
 
-/** The "Billed as <chip> <sentence>" line of an add form or a kind card. */
-export function billedAsHtml(badge: AccountBadge): string {
-  return `<i class="ph ph-receipt"></i><span>Billed as ${billChipHtml(badge)} ${BILLING[badge].text}</span>`;
+/** The "Billed as <chip> <sentence>" line of an add form or a kind card; `text` is the label's own sentence unless a kind says it more exactly. */
+export function billedAsHtml(badge: AccountBadge, text: string = BILLING[badge].text): string {
+  return `<i class="ph ph-receipt"></i><span>Billed as ${billChipHtml(badge)} ${text}</span>`;
 }
 
 export interface ProviderMeta {
@@ -84,12 +84,38 @@ export interface AccountLook {
   badge: AccountBadge;
 }
 
-/** How one account draws: its own stored icon and colour for a Claude plan, the table's for the rest. */
-export function accountLook(a: { kind?: string; icon?: string; colour?: string; endpoint?: { preset?: EndpointPreset } | null; harness?: { provider?: string } | null }): AccountLook {
+/** What the daemon stamps on a new account of these kinds before anyone picks
+ * (`accounts/endpoint.rs`, `accounts/api_credit.rs`). It reads as "not chosen",
+ * so an account added before the picker existed keeps its provider's look. */
+const STAMPED_LOOK: Readonly<Record<string, { icon: string; colour: string }>> = {
+  endpoint: { icon: "plug", colour: "#0ea5e9" },
+  api_credit: { icon: "key", colour: "#d97706" },
+};
+
+/** The bare Phosphor name of a provider's mark (`ph-fill ph-moon-stars` -> `moon-stars`), the form an account stores. */
+export function providerMarkName(id: ProviderId): string {
+  return PROVIDER_META[id].icon.split(" ").find((c) => c.startsWith("ph-") && c !== "ph-fill")!.slice(3);
+}
+
+type LookInput = { kind?: string; icon?: string; colour?: string; endpoint?: { preset?: EndpointPreset } | null; harness?: { provider?: string } | null };
+
+/** The icon (bare Phosphor name) and colour an account wears, in the form it stores:
+ * what its owner picked, else its provider's (a Claude plan with nothing stored wears
+ * the plain user icon). An empty field is an account stored before it had one, so it
+ * gets the default and keeps everything else. The pickers start from this. */
+export function chosenLook(a: LookInput): { icon: string; colour: string } {
+  const id = providerIdOf(a);
+  const stamped = STAMPED_LOOK[a.kind ?? ""];
+  return {
+    icon: a.icon && a.icon !== stamped?.icon ? a.icon : id === "claude" ? "user" : providerMarkName(id),
+    colour: a.colour && a.colour !== stamped?.colour ? a.colour : PROVIDER_META[id].colour,
+  };
+}
+
+/** How one account draws. A provider's own mark keeps its table weight (`ph-fill`). */
+export function accountLook(a: LookInput): AccountLook {
   const id = providerIdOf(a);
   const meta = PROVIDER_META[id];
-  if (id === "claude") {
-    return { icon: `ph ph-${a.icon || "user"}`, colour: a.colour || meta.colour, badge: meta.badge };
-  }
-  return { icon: meta.icon, colour: meta.colour, badge: meta.badge };
+  const { icon, colour } = chosenLook(a);
+  return { icon: icon === providerMarkName(id) ? meta.icon : `ph ph-${icon}`, colour, badge: meta.badge };
 }

@@ -1,22 +1,17 @@
-// Settings > Accounts rows for the account kind whose chats bill the Max plan's
-// monthly API credit. They have no OAuth login, so no identity/token lines, no
-// Reauth, no Connect usage and never "default"; the figures come from the
-// Console instead (api-credit-watch.ts), and Connect Console is their one login.
+// The live parts of a Settings > Accounts row for the account kind whose chats
+// bill the Max plan's monthly API credit (the row itself is account-list-rows.ts).
+// They have no OAuth login, so no Reauth and never "default"; the figures come
+// from the Console (api-credit-watch.ts), and Connect Console is their one login.
 
 import { escapeHtml } from "../../../../shared/escape-html";
 import { api } from "../../../../shared/api";
 import type { Account } from "../../../../shared/api";
-import { linkedToLabel } from "../../../../shared/account-chip";
-import { apiCreditLine, grantRemainingFraction } from "../../../../shared/api-credit-format";
-import { getSettings } from "../../../../shared/state";
-import { creditDialHtml } from "../../../../shared/usage-dial";
-import "../../../overlay/overlay.css";
+import { apiCreditLine } from "../../../../shared/api-credit-format";
+import { creditMeters, metersHtml } from "./account-meters";
 import { ensureApiCreditWatch, type ApiCreditStatusMap } from "../../../../shared/api-credit-watch";
 import { showToast } from "../../../../shared/toast";
 import type { ApiCreditStatus } from "../../../../types/ipc.generated";
-import { billChipHtml } from "../../../../shared/provider-meta";
 import { openReplaceApiKeyModal } from "./add-api-credit-modal";
-import "../../../../shared/billing-chip.css";
 
 /** Latest Console figures per account id, fed by the credit watch. */
 let creditStatuses: ApiCreditStatusMap = {};
@@ -26,52 +21,24 @@ let stopCreditWatch: (() => void) | null = null;
 /** Accounts with a Console login window open, so a second click can't open another. */
 const connectingConsole = new Set<string>();
 
-function creditStatusHtml(id: string, status: ApiCreditStatus | undefined): string {
+/** An API-credit row's lines under its name: which kind it is and its Console
+ * figures, the Connect Console fix beside an error, and a warning only when new
+ * turns are paused. Repainted in place as figures arrive. */
+export function creditStatusHtml(id: string, status: ApiCreditStatus | undefined): string {
   const line = apiCreditLine(status);
   const connect = line.needsConnect
     ? ` <button type="button" class="acc-link-btn acc-credit-connect" data-id="${escapeHtml(id)}">Connect Console</button>`
     : "";
   return [
-    line.summary
-      ? `<span class="acc-sub">${escapeHtml(line.summary)}</span>`
-      : line.error ? "" : `<span class="acc-sub">No figures yet</span>`,
+    `<span class="acc-sub">Claude API credit${line.figures ? ` &middot; ${escapeHtml(line.figures)}` : ""}</span>`,
     line.error ? `<span class="acc-sub">${escapeHtml(line.error)}${connect}</span>` : "",
     line.blockReason ? `<span class="acc-drift-warning"><i class="ph ph-warning"></i> ${escapeHtml(line.blockReason)}</span>` : "",
   ].join("");
 }
 
-/** The row's leading dial: the share of the monthly grant left, drawn like the
- * plan accounts' rings. Repainted in place with the status lines. */
-function creditDialSlotHtml(account: Pick<Account, "id" | "colour">, status: ApiCreditStatus | undefined): string {
-  return creditDialHtml(grantRemainingFraction(status), { icon: "key", colour: account.colour }, getSettings(), false, 0.8);
-}
-
-export function apiCreditRowHtml(account: Account, accounts: readonly Account[]): string {
-  const id = escapeHtml(account.id);
-  const linked = linkedToLabel(account, accounts);
-  return `
-    <div class="acc-row acc-row-credit" data-id="${id}" style="--acc:${escapeHtml(account.colour)}">
-      <span class="acc-credit-dial" data-id="${id}">${creditDialSlotHtml(account, creditStatuses[account.id])}</span>
-      <span class="acc-info">
-        <span class="acc-label"><span class="acc-name">${escapeHtml(account.label)}</span>${billChipHtml("Included credit")}</span>
-        ${linked ? `<span class="acc-sub acc-linked">${escapeHtml(linked)}</span>` : ""}
-        <span class="acc-credit" data-id="${id}">${creditStatusHtml(account.id, creditStatuses[account.id])}</span>
-      </span>
-      <span class="acc-actions">
-        <div class="menu-anchor">
-          <button class="icon-btn acc-btn-kebab" data-id="${id}" title="More options" aria-label="More options"><i class="ph ph-dots-three-vertical"></i></button>
-          <div class="menu-popover hidden" data-id="${id}">
-            <button class="menu-item acc-menu-edit" data-id="${id}"><i class="ph ph-pencil-simple"></i> Edit</button>
-            <button class="menu-item acc-menu-connect-console" data-id="${id}"><i class="ph ph-link"></i> Connect Console</button>
-            <button class="menu-item acc-menu-replace-key" data-id="${id}"><i class="ph ph-key"></i> Replace API key</button>
-            <button class="menu-item acc-menu-refresh-credit" data-id="${id}"><i class="ph ph-arrow-clockwise"></i> Refresh balance</button>
-            <div class="menu-sep"></div>
-            <button class="menu-item danger acc-menu-remove" data-id="${id}"><i class="ph ph-trash"></i> Remove</button>
-          </div>
-        </div>
-      </span>
-    </div>
-  `;
+/** The figures last read for an account, so a list rebuild draws them at once instead of waiting for the next read. */
+export function creditStatusNow(id: string): ApiCreditStatus | undefined {
+  return creditStatuses[id];
 }
 
 /** Repaints the status lines in place: figures arrive on a 5 minute cycle and
@@ -81,10 +48,9 @@ function paintCreditStatuses(root: HTMLElement): void {
     const id = el.dataset["id"];
     if (id) el.innerHTML = creditStatusHtml(id, creditStatuses[id]);
   });
-  root.querySelectorAll<HTMLElement>(".acc-credit-dial[data-id]").forEach((el) => {
-    const id = el.dataset["id"];
-    const colour = el.closest<HTMLElement>(".acc-row")?.style.getPropertyValue("--acc") ?? "";
-    if (id) el.innerHTML = creditDialSlotHtml({ id, colour }, creditStatuses[id]);
+  root.querySelectorAll<HTMLElement>(".acc-use[data-credit-for]").forEach((el) => {
+    const id = el.dataset["creditFor"];
+    if (id) el.innerHTML = metersHtml(creditMeters(creditStatuses[id]));
   });
 }
 

@@ -26,7 +26,8 @@ const { accountIconBadgeHtml, accountChipHtml } = await import("../src/shared/ac
 const rowsModule = await import("../src/views/settings/subviews/accounts/api-credit-rows.ts");
 
 const sub = { id: "acct-sub", label: "Personal", icon: "user", colour: "#9d7dfc", kind: "subscription" };
-const credit = { id: "acct-credit", label: "API credit", icon: "user", colour: "#10b981", kind: "api_credit" };
+// The look the daemon stamps on a new API-credit account (accounts/api_credit.rs).
+const credit = { id: "acct-credit", label: "API credit", icon: "key", colour: "#d97706", kind: "api_credit" };
 
 const status = (over = {}) => ({
   account_id: "acct-credit",
@@ -45,9 +46,10 @@ const status = (over = {}) => ({
 });
 
 describe("account badge", () => {
-  it("draws a key for an API-credit account whatever icon it stores", () => {
+  it("draws the key for an API-credit account until its owner picks another icon", () => {
     expect(accountIconBadgeHtml(credit)).toContain("ph-key");
-    expect(accountIconBadgeHtml(credit)).not.toContain("ph-user");
+    expect(accountIconBadgeHtml({ ...credit, icon: "", colour: "" })).toContain("ph-key");
+    expect(accountIconBadgeHtml({ ...credit, icon: "rocket" })).toContain("ph-rocket");
     expect(accountIconBadgeHtml(sub)).toContain("ph-user");
   });
 });
@@ -178,10 +180,11 @@ describe("ensureApiCreditWatch", () => {
 });
 
 describe("Replace API key row action", () => {
-  const { apiCreditRowHtml, wireCreditRowMenus } = rowsModule;
+  const { wireCreditRowMenus } = rowsModule;
 
-  function mountRow() {
-    document.body.innerHTML = `<div id="root"><div id="list">${apiCreditRowHtml(credit, [sub, credit])}</div></div>`;
+  async function mountRow() {
+    const { accountListRowHtml } = await import("../src/views/settings/subviews/accounts/account-list-rows.ts");
+    document.body.innerHTML = `<div id="root"><div id="list">${accountListRowHtml(credit, { defaultAccountId: null })}</div></div>`;
     const list = document.getElementById("list");
     wireCreditRowMenus(list, document.getElementById("root"));
     return list;
@@ -192,22 +195,22 @@ describe("Replace API key row action", () => {
     apiMock.refreshApiCreditStatus = vi.fn().mockResolvedValue(status());
   });
 
-  it("is in the API-credit row's menu", () => {
-    const item = mountRow().querySelector(".acc-menu-replace-key");
+  it("is in the API-credit row's menu", async () => {
+    const item = (await mountRow()).querySelector(".acc-menu-replace-key");
     expect(item?.textContent).toContain("Replace API key");
     expect(item?.getAttribute("data-id")).toBe("acct-credit");
   });
 
   it("opens the masked-key modal for that account and refreshes the balance once the key was replaced", async () => {
     openReplaceMock.mockResolvedValue(true);
-    mountRow().querySelector(".acc-menu-replace-key").click();
+    (await mountRow()).querySelector(".acc-menu-replace-key").click();
     await vi.waitFor(() => expect(apiMock.refreshApiCreditStatus).toHaveBeenCalledWith("acct-credit"));
     expect(openReplaceMock).toHaveBeenCalledWith({ id: "acct-credit", label: "API credit" });
   });
 
   it("leaves the balance alone when the modal closes without a new key", async () => {
     openReplaceMock.mockResolvedValue(false);
-    mountRow().querySelector(".acc-menu-replace-key").click();
+    (await mountRow()).querySelector(".acc-menu-replace-key").click();
     await vi.waitFor(() => expect(openReplaceMock).toHaveBeenCalledTimes(1));
     await Promise.resolve();
     expect(apiMock.refreshApiCreditStatus).not.toHaveBeenCalled();
@@ -227,7 +230,7 @@ describe("API-key modals while a save is in flight", () => {
   let modals;
 
   // The file mocks the modal module for the row tests above; these tests drive
-  // the real one.
+  // the real one. The add itself is the one Add account modal (add-account-modal.test.mjs).
   beforeEach(async () => {
     modals ??= await vi.importActual("../src/views/settings/subviews/accounts/add-api-credit-modal.ts");
     apiMock.addApiCreditAccount.mockReset();
@@ -263,15 +266,6 @@ describe("API-key modals while a save is in flight", () => {
   const cancelButton = () => card().querySelector(".btn-secondary");
 
   const cases = [
-    {
-      name: "Add API-credit",
-      open: () => modals.openAddApiCreditModal(),
-      fill: () => { type("#aacm-label", "Credit"); type("#aacm-key", "sk-ant-x"); },
-      save: ".aacm-save-btn",
-      mock: () => apiMock.addApiCreditAccount,
-      okValue: credit,
-      cancelled: null,
-    },
     {
       name: "Replace API key",
       open: () => modals.openReplaceApiKeyModal({ id: "acct-credit", label: "API credit" }),

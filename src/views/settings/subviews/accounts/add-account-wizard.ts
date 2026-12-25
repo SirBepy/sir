@@ -42,6 +42,15 @@ import {
 } from "./add-account-wizard-steps";
 import { visibleInterval } from "../../../../shared/visible-interval";
 
+/** The name, icon and colour the Add account modal already took. With one the
+ * wizard skips its own name step and pickers: it creates the profile at once
+ * and saves the account the moment the login is verified. */
+export interface WizardPreset {
+  label: string;
+  icon: string;
+  colour: string;
+}
+
 /** Everything one wizard run needs, in place of the pile of closure locals
  * the pre-split version carried. `onKey` is filled in right after
  * construction (it needs to close over `ctx` itself to call `requestClose`). */
@@ -49,6 +58,7 @@ interface WizardCtx {
   state: WizardState;
   overlay: HTMLDivElement;
   usedIcons: string[];
+  preset: WizardPreset | null;
   resolve: (result: Account | null) => void;
   onKey: (e: KeyboardEvent) => void;
   /** Disposer for the back-button.ts overlay-stack registration (phone
@@ -296,7 +306,10 @@ async function pollLogin(ctx: WizardCtx): Promise<void> {
       state.verifiedIdentity = view.identity;
       state.step = "finalize";
       seedFinalizeDefaults(ctx);
-      render(ctx);
+      // Picked in the Add account modal already: save straight away. A failed save
+      // stays on the finalize step, whose pickers show the preset and the error.
+      if (ctx.preset) void doFinalize(ctx);
+      else render(ctx);
     } else {
       state.loginFailure = { kind: view.kind, message: view.message };
       render(ctx);
@@ -336,10 +349,11 @@ async function doFinalize(ctx: WizardCtx): Promise<void> {
 
 /**
  * Opens the add-account wizard. `existingAccounts` is used only to steer the
- * icon auto-pick away from icons already in use; resolves with the newly
- * created `Account` on success, or `null` if the user cancels/closes.
+ * icon auto-pick away from icons already in use; `preset` is what the Add
+ * account modal already took. Resolves with the newly created `Account` on
+ * success, or `null` if the user cancels/closes.
  */
-export function openAddAccountWizard(existingAccounts: Account[]): Promise<Account | null> {
+export function openAddAccountWizard(existingAccounts: Account[], preset: WizardPreset | null = null): Promise<Account | null> {
   const usedIcons = existingAccounts.map((a) => a.icon);
 
   return new Promise<Account | null>((resolve) => {
@@ -350,6 +364,7 @@ export function openAddAccountWizard(existingAccounts: Account[]): Promise<Accou
       state: createInitialState(),
       overlay,
       usedIcons,
+      preset,
       resolve,
       onKey: () => {},
       disposeBack: () => {},
@@ -372,7 +387,15 @@ export function openAddAccountWizard(existingAccounts: Account[]): Promise<Accou
       return true;
     });
 
+    if (preset) {
+      ctx.state.nameInput = preset.label;
+      ctx.state.icon = preset.icon;
+      ctx.state.colour = preset.colour;
+    }
     document.body.appendChild(overlay);
     render(ctx);
+    // The name was given in the modal, so the create step runs on its own; a refusal
+    // (a name already taken) leaves it on screen with the error and the name to fix.
+    if (preset) void doCreate(ctx);
   });
 }

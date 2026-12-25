@@ -1,6 +1,5 @@
-// The markup of the "Who does what" tab and its role sheet, kept apart from the
-// mount in models-providers.ts so the Accounts page can draw both without
-// loading the tab's logic until it opens.
+// The markup of the "Who does what" cards and their role sheet on Settings >
+// Models & effort (models-page.ts), kept apart from the mount in models-providers.ts.
 
 import { html } from "lit-html";
 import { PAYMENT_GROUPS } from "../../../../shared/routing-rules";

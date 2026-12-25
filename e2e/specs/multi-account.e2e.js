@@ -117,17 +117,20 @@ describe("Add-account wizard (CLI-login flow)", () => {
   // (add_account_cancel removes dirs the wizard created fresh).
   const SLUG = "wdio-wizard-e2e";
 
-  // Add account first asks Claude plan or API credit; the wizard is the plan path.
+  // The one Add account modal leads with the Account kind (a Claude plan by
+  // default) and sets the name, icon and colour; Sign in hands them to the
+  // wizard, which creates the folder at once and opens on the CLI login step.
   async function openPlanWizard() {
-    const addBtn = await $('[data-add="anthropic"]');
+    const addBtn = await $("#acc-add-btn");
     await addBtn.waitForClickable({ timeout: 15000 });
     await addBtn.click();
-    const plan = await $('.aac-kind-choice[data-kind="subscription"]');
-    await plan.waitForClickable({ timeout: 5000 });
-    await plan.click();
+    const name = await $("#aam-label");
+    await name.waitForExist({ timeout: 5000 });
+    await name.setValue(SLUG);
+    await (await $(".aam-save")).click();
   }
 
-  it("opens from Settings > Accounts and shows the 3-step header on the first step", async () => {
+  it("opens from Settings > Accounts, shows the 3-step header and goes straight to the CLI login step", async () => {
     await browser.execute(() => window.showView("settings-accounts"));
     await openPlanWizard();
 
@@ -142,6 +145,15 @@ describe("Add-account wizard (CLI-login flow)", () => {
     expect(labels.join(" | ")).toContain("Finalize");
     expect(labels.join(" | ")).not.toContain("Browser login");
     expect(labels).toHaveLength(3);
+
+    // Plan limits are read through Claude Code's own login (the CLI usage
+    // read), so Create goes straight to the CLI login step (it opens the
+    // /login terminal for a fresh folder).
+    await browser.waitUntil(
+      async () => (await (await $(".aaw-overlay .wz-steps .st.cur")).getText()).includes("CLI login"),
+      { timeout: 15000 },
+    );
+    await expect($("#aaw-open-terminal-btn")).toExist();
   });
 
   it("does not dismiss on overlay (backdrop) click", async () => {
@@ -150,33 +162,6 @@ describe("Add-account wizard (CLI-login flow)", () => {
     const overlay = await $(".aaw-overlay");
     await overlay.click({ x: -600, y: -300 });
     await expect($(".aaw-overlay .wizard")).toExist();
-  });
-
-  it("closes without confirmation from step 1 via the X", async () => {
-    const closeBtn = await $("#aaw-close-btn");
-    await closeBtn.click();
-    // No progress yet -> no confirm dialog, closes immediately.
-    await expect($(".app-confirm-overlay")).not.toExist();
-    await browser.waitUntil(async () => !(await $(".aaw-overlay").isExisting()), { timeout: 5000 });
-  });
-
-  it("advances to the CLI login step on Create", async () => {
-    await openPlanWizard();
-
-    const nameEl = await $("#aaw-name");
-    await nameEl.waitForExist({ timeout: 5000 });
-    await nameEl.setValue(SLUG);
-    await (await $("#aaw-create-btn")).click();
-
-    // Plan limits are read through Claude Code's own login (the CLI usage
-    // read), so Create goes straight to the CLI login step (it opens the
-    // /login terminal for a fresh folder).
-    await (await $(".aaw-overlay .wz-steps .st.cur")).waitForExist({ timeout: 15000 });
-    await browser.waitUntil(
-      async () => (await (await $(".aaw-overlay .wz-steps .st.cur")).getText()).includes("CLI login"),
-      { timeout: 15000 },
-    );
-    await expect($("#aaw-open-terminal-btn")).toExist();
   });
 
   it("X past step 1 asks for confirmation; 'Keep going' stays open", async () => {

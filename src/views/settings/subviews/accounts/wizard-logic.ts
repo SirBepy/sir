@@ -176,6 +176,26 @@ export function formatRefreshExpiry(
   return `Re-login needed in ${hours}h`;
 }
 
+/** How close to its end a sign-in must be before the row warns about it. The
+ * access token refreshes itself every few hours, so only the refresh token's end
+ * (when Claude Code can no longer renew it) is a real break. */
+export const SIGN_IN_WARN_MS = 3 * 86_400_000;
+
+/** The row's warning when the sign-in is about to break, or null while it is fine or unknown. */
+export function signInEndsWarning(
+  refreshExpiresAt: bigint | number | null | undefined,
+  now: number = Date.now(),
+): string | null {
+  if (refreshExpiresAt == null) return null;
+  const diffMs = Number(refreshExpiresAt) - now;
+  if (diffMs <= 0) return "Its sign-in has ended. Reauth from the menu.";
+  if (diffMs > SIGN_IN_WARN_MS) return null;
+  const days = Math.floor(diffMs / 86_400_000);
+  if (days >= 1) return `Its sign-in ends in ${days} day${days === 1 ? "" : "s"}. Reauth from the menu.`;
+  const hours = Math.max(1, Math.floor(diffMs / 3_600_000));
+  return `Its sign-in ends in ${hours} hour${hours === 1 ? "" : "s"}. Reauth from the menu.`;
+}
+
 export interface IdentitySurfaceView {
   /** Live `oauthAccount.emailAddress` from the profile dir, or `null` when
    * the account has never completed a `/login` there. */
@@ -188,7 +208,7 @@ export interface IdentitySurfaceView {
    * this account, so its plan limits cannot be read (the limits come from the
    * CLI's own login, not the claude.ai cookie). Drives the row's warning text. */
   usageNeedsLogin: boolean;
-  /** Non-null (drift, or no Claude Code login) = show the red warning row. */
+  /** Non-null (drift, no Claude Code login, or a sign-in about to end) = show the red warning row. */
   warningMessage: string | null;
 }
 
@@ -216,6 +236,8 @@ export function buildIdentitySurface(
     usageNeedsLogin,
     warningMessage: identity?.drift
       ? (identity.driftMessage ?? "Identity mismatch - re-verify this account.")
-      : (usageNeedsLogin ? "Claude Code is not signed in for this account, so its limits cannot be read - use Reauth." : null),
+      : usageNeedsLogin
+        ? "Claude Code is not signed in for this account, so its limits cannot be read - use Reauth."
+        : signInEndsWarning(identity?.refreshTokenExpiresAt ?? null, now),
   };
 }
