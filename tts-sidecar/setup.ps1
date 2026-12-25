@@ -21,7 +21,9 @@ function Invoke-Pip {
     & $py -m pip @args
     if ($LASTEXITCODE -ne 0) { throw "pip $($args -join ' ') failed with exit code $LASTEXITCODE" }
 }
-Invoke-Pip install --upgrade pip
+# A new venv's bundled setuptools can be old enough to carry advisories (78.1.0 had five on
+# 2026-12-25); torch keeps it installed, so it is brought up to date with pip.
+Invoke-Pip install --upgrade pip setuptools
 
 if ($Engine -eq 'pocket') {
     Invoke-Pip install torch --index-url https://download.pytorch.org/whl/cpu
