@@ -11,46 +11,66 @@ process list.
 
 import argparse
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
+# Pocket's model and voices come from the Hugging Face cache first. Online, the hub asks the server
+# whether every cached file changed before using it, which cost about 30 s of a 50 s line on Joe's
+# PC (2026-12-25: 50.6 s online, 19.6 s offline, same voice). Only a file never downloaded (a
+# voice's first render) sends a step online, in this same process: a second process would outlive
+# a Stop, which kills only the process the app started.
+
+
+def wants_cache_first() -> bool:
+    """False when whoever started us set HF_HUB_OFFLINE; an empty value is unset to the hub too."""
+    return not os.environ.get("HF_HUB_OFFLINE")
+
 
 def missing_from_cache(e: BaseException) -> bool:
-    """Whether an offline render failed only because a file was never downloaded."""
+    """Whether an offline step failed only because a file was never downloaded.
+
+    The whole cause chain is checked, so a library that wraps the hub's error still falls back.
+    """
     try:
-        from huggingface_hub.errors import LocalEntryNotFoundError
+        from huggingface_hub.errors import LocalEntryNotFoundError, OfflineModeIsEnabled
     except ImportError:
         return False
-    return isinstance(e, LocalEntryNotFoundError)
+    seen = set()
+    cur: BaseException | None = e
+    while cur is not None and id(cur) not in seen:
+        if isinstance(cur, (LocalEntryNotFoundError, OfflineModeIsEnabled)):
+            return True
+        seen.add(id(cur))
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
-def render_pocket_cached_first(voice: str, text: str, out: str) -> int:
-    """Renders offline from the Hugging Face cache, and goes online only for a file not cached yet.
+def go_online() -> None:
+    """Lets the hub reach the server for the rest of this process (it reads this flag per request)."""
+    from huggingface_hub import constants
 
-    Online, the hub asks the server whether every cached file changed before using it, which cost
-    about 30 s of a 50 s line on Joe's PC (2026-12-25: 50.6 s online, 19.6 s offline, same voice).
-    The offline flag is read when huggingface_hub is imported, so the online try is a fresh process.
-    """
-    if os.environ.get("HF_HUB_OFFLINE") is not None:
-        # Whoever started us already chose; respect it either way.
-        render_pocket(voice, text, out)
-        return 0
-    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ.pop("HF_HUB_OFFLINE", None)
+    constants.HF_HUB_OFFLINE = False
+
+
+def from_cache_first(step, cache_first: bool):
+    """Runs a step from the cache, and once more online when only a missing file stopped it."""
     try:
-        render_pocket(voice, text, out)
-        return 0
+        return step()
     except Exception as e:
-        if not missing_from_cache(e):
+        if not cache_first or not missing_from_cache(e):
             raise
-    env = {k: v for k, v in os.environ.items() if k != "HF_HUB_OFFLINE"}
-    cmd = [sys.executable, str(Path(__file__).resolve()), "--engine", "pocket", "--voice", voice, "--out", out, "--online"]
-    return subprocess.run(cmd, input=text, text=True, env=env).returncode
+    go_online()
+    return step()
 
 
 def render_pocket(voice: str, text: str, out: str) -> None:
+    cache_first = wants_cache_first()
+    if cache_first:
+        # Set before the imports below, which read it when huggingface_hub loads.
+        os.environ["HF_HUB_OFFLINE"] = "1"
     # Imported late so --help and an empty-text error stay instant.
     import torch
     import scipy.io.wavfile
@@ -59,8 +79,8 @@ def render_pocket(voice: str, text: str, out: str) -> None:
     torch.set_num_threads(1)
     from pocket_tts import TTSModel
 
-    model = TTSModel.load_model()
-    state = model.get_state_for_audio_prompt(voice)
+    model = from_cache_first(TTSModel.load_model, cache_first)
+    state = from_cache_first(lambda: model.get_state_for_audio_prompt(voice), cache_first)
     audio = model.generate_audio(state, text)
     scipy.io.wavfile.write(out, model.sample_rate, audio.numpy())
 
@@ -89,7 +109,6 @@ def main() -> int:
     parser.add_argument("--engine", choices=["pocket", "kokoro"], default="pocket")
     parser.add_argument("--voice", required=True, help="the engine's voice name, e.g. alba or am_adam")
     parser.add_argument("--out", required=True, help="wav file to write")
-    parser.add_argument("--online", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     text = sys.stdin.read().strip()
@@ -99,11 +118,9 @@ def main() -> int:
 
     if args.engine == "kokoro":
         render_kokoro(args.voice, text, args.out)
-        return 0
-    if args.online:
+    else:
         render_pocket(args.voice, text, args.out)
-        return 0
-    return render_pocket_cached_first(args.voice, text, args.out)
+    return 0
 
 
 if __name__ == "__main__":
