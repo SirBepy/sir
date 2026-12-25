@@ -543,14 +543,15 @@ pub async fn restart_session(
     // Before the kill: a restart the respawn would refuse must not tear down a live chat.
     refuse_if_put_away(state, session_id)?;
     super::teardown::kill_and_wait_for_teardown(state, session_id).await;
-    // A killed child sends no Stop hook, so the background task it took with it
-    // would stay on the row as running (sleep-when-done and the sub views read it).
-    state.registry.set_turn_activity(session_id, crate::sessions::registry_turn::TurnActivity::Unknown);
     // The kill wait gives up after a few seconds; a child still in the map would be
-    // handed back by the respawn as if it were new, so say so instead.
+    // handed back by the respawn as if it were new, so say so instead. Its row keeps
+    // whatever activity it had: that child may still be running its background task.
     if state.sessions.get(session_id).is_some() {
         return Err(LifecycleError::AlreadyExists(session_id.to_string()));
     }
+    // A killed child sends no Stop hook, so the background task it took with it
+    // would stay on the row as running (sleep-when-done and the sub views read it).
+    state.registry.set_turn_activity(session_id, crate::sessions::registry_turn::TurnActivity::Unknown);
     let session = respawn_interactive(state, session_id).await?;
     Ok(session.session_id.clone())
 }
@@ -1010,16 +1011,20 @@ mod tests {
     }
 
     /// `kill_and_wait_for_teardown` gives up after its wait; a restart must then fail
-    /// rather than report the dying child as the new one.
+    /// rather than report the dying child as the new one, and leave the row saying
+    /// that child is still busy: it may still be running its background task.
     #[cfg(windows)]
     #[tokio::test]
     async fn a_restart_whose_old_child_never_leaves_the_map_fails() {
+        use crate::sessions::registry_turn::TurnActivity;
         let state = test_state();
         let (_child, _live) =
             crate::daemon::lifecycle::probe::live_session(&state, "stuck", ("opus", "high"), ("opus", "high"));
+        state.registry.set_turn_activity("stuck", TurnActivity::Working);
         // No pump removes the session, as with a teardown that outlasts the kill wait.
         let r = restart_session(&state, "stuck").await;
         assert!(matches!(r, Err(LifecycleError::AlreadyExists(_))), "{r:?}");
+        assert_eq!(state.registry.turn_activity("stuck"), TurnActivity::Working, "the old child still runs its task");
     }
 
     #[tokio::test]
