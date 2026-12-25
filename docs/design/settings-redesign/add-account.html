@@ -1,0 +1,146 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Settings redesign: the one Add account modal (Account kind first, then name, icon and colour)</title>
+<link rel="stylesheet" href="settings-redesign.css">
+</head><body>
+<p>Agreed pictures: add-account-claude.png, add-account-kinds.png, add-account-chatgpt.png. shoot.design.ts mounts desktop-accounts.html, then one template below on top of it, inside the real app (view harness). The modal is the edit-account modal's own shell (aem-modal) and icon and colour picker (appearance-picker).</p>
+
+<template id="state">
+<div class="aem-overlay">
+  <div class="aem-modal" style="--acc:#f5a623" role="dialog" aria-modal="true" aria-label="Add account">
+    <div class="aem-head">
+      <span class="t">Add account</span>
+      <button class="icon-btn-sq aem-close" title="Close" aria-label="Close"><i class="ph ph-x"></i></button>
+    </div>
+    <div class="aem-body">
+      <div class="field srd-kind-field">
+        <label>Account kind</label>
+        <cc-select class="srd-kind">
+          <optgroup label="Claude">
+            <option value="plan" selected>Claude plan (Pro or Max sign-in)</option>
+            <option value="api_credit">Claude API credit (your Max plan's monthly credit)</option>
+          </optgroup>
+          <optgroup label="Other companies">
+            <option value="codex">ChatGPT (signs in through Codex)</option>
+            <option value="google">Google (signs in through Antigravity)</option>
+            <option value="kimi_code">Kimi Code</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="custom">Custom endpoint</option>
+          </optgroup>
+        </cc-select>
+        <span class="mp-bill-line"><i class="ph ph-receipt"></i><span>Billed as <span class="mp-badge" style="--acc:#e0a64e">Subscription</span> A browser opens to sign in to Claude. Chats use your plan's usage limits.</span></span>
+      </div>
+      <div class="srd-sep"></div>
+      <div class="srd-name-row">
+        <span class="account-icon-badge" style="--acc:#f5a623"><i class="ph ph-briefcase"></i></span>
+        <div class="field"><label>Name</label><input class="fake-input" type="text" value="Work"></div>
+      </div>
+      <div class="appearance-picker" style="--acc:#f5a623">
+        <div class="field">
+          <label>Icon</label>
+          <div class="icon-grid">
+            <button type="button" class="icon-tile"><i class="ph ph-user"></i></button>
+            <button type="button" class="icon-tile sel"><i class="ph ph-briefcase"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-palette"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-rocket"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-buildings"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-lightning"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-crown"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-flask"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-terminal-window"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-cube"></i></button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Colour</label>
+          <div class="swatches">
+            <button type="button" class="swatch v-focusable" style="background:#9d7dfc" aria-label="#9d7dfc colour"></button>
+            <button type="button" class="swatch v-focusable sel" style="background:#f5a623" aria-label="#f5a623 colour"></button>
+            <button type="button" class="swatch v-focusable" style="background:#3ecf8e" aria-label="#3ecf8e colour"></button>
+            <button type="button" class="swatch v-focusable" style="background:#38bdf8" aria-label="#38bdf8 colour"></button>
+            <button type="button" class="swatch v-focusable" style="background:#f472b6" aria-label="#f472b6 colour"></button>
+            <button type="button" class="swatch v-focusable" style="background:#fb7185" aria-label="#fb7185 colour"></button>
+            <label class="swatch custom" title="Custom colour"><i class="ph ph-eyedropper"></i><input type="color" class="ap-custom-colour" value="#8888ff"></label>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="aem-actions">
+      <button class="btn-secondary">Cancel</button>
+      <button class="btn-primary"><i class="ph ph-sign-in"></i> Sign in</button>
+    </div>
+  </div>
+</div>
+</template>
+
+<template id="state-chatgpt">
+<div class="aem-overlay">
+  <div class="aem-modal" style="--acc:#3ecf8e" role="dialog" aria-modal="true" aria-label="Add account">
+    <div class="aem-head">
+      <span class="t">Add account</span>
+      <button class="icon-btn-sq aem-close" title="Close" aria-label="Close"><i class="ph ph-x"></i></button>
+    </div>
+    <div class="aem-body">
+      <div class="field srd-kind-field">
+        <label>Account kind</label>
+        <cc-select class="srd-kind">
+          <optgroup label="Claude">
+            <option value="plan">Claude plan (Pro or Max sign-in)</option>
+            <option value="api_credit">Claude API credit (your Max plan's monthly credit)</option>
+          </optgroup>
+          <optgroup label="Other companies">
+            <option value="codex" selected>ChatGPT (signs in through Codex)</option>
+            <option value="google">Google (signs in through Antigravity)</option>
+            <option value="kimi_code">Kimi Code</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="custom">Custom endpoint</option>
+          </optgroup>
+        </cc-select>
+        <span class="mp-bill-line"><i class="ph ph-receipt"></i><span>Billed as <span class="mp-badge" style="--acc:#e0a64e">Subscription</span> Uses your ChatGPT plan through the Codex program on this PC. One ChatGPT account at a time.</span></span>
+      </div>
+      <div class="srd-sep"></div>
+      <div class="srd-name-row">
+        <span class="account-icon-badge" style="--acc:#3ecf8e"><i class="ph ph-open-ai-logo"></i></span>
+        <div class="field"><label>Name</label><input class="fake-input" type="text" value="ChatGPT"></div>
+      </div>
+      <div class="appearance-picker" style="--acc:#3ecf8e">
+        <div class="field">
+          <label>Icon</label>
+          <div class="icon-grid">
+            <button type="button" class="icon-tile sel"><i class="ph ph-open-ai-logo"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-user"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-briefcase"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-palette"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-rocket"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-buildings"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-lightning"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-crown"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-flask"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-terminal-window"></i></button>
+            <button type="button" class="icon-tile"><i class="ph ph-cube"></i></button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Colour</label>
+          <div class="swatches">
+            <button type="button" class="swatch v-focusable" style="background:#9d7dfc" aria-label="#9d7dfc colour"></button>
+            <button type="button" class="swatch v-focusable" style="background:#f5a623" aria-label="#f5a623 colour"></button>
+            <button type="button" class="swatch v-focusable sel" style="background:#3ecf8e" aria-label="#3ecf8e colour"></button>
+            <button type="button" class="swatch v-focusable" style="background:#38bdf8" aria-label="#38bdf8 colour"></button>
+            <button type="button" class="swatch v-focusable" style="background:#f472b6" aria-label="#f472b6 colour"></button>
+            <button type="button" class="swatch v-focusable" style="background:#fb7185" aria-label="#fb7185 colour"></button>
+            <label class="swatch custom" title="Custom colour"><i class="ph ph-eyedropper"></i><input type="color" class="ap-custom-colour" value="#8888ff"></label>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="aem-actions">
+      <button class="btn-secondary">Cancel</button>
+      <button class="btn-primary"><i class="ph ph-sign-in"></i> Sign in with ChatGPT</button>
+    </div>
+  </div>
+</div>
+</template>
+</body></html>

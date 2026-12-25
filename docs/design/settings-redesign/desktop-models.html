@@ -1,0 +1,162 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Settings redesign: desktop, full-screen page, Models and effort (one table, Every job strip on top)</title>
+<link rel="stylesheet" href="settings-redesign.css">
+</head><body>
+<p>Agreed picture: desktop-models.png. shoot.design.ts mounts the template below inside the real app (view harness). The Every job strip is bulk-strip.ts's own markup; the dropdowns are the app's cc-select.</p>
+<template id="state">
+<div class="srd-host">
+<div class="srd-page">
+  <aside class="srd-nav" aria-label="Settings sections">
+    <label class="srd-search"><i class="ph ph-magnifying-glass"></i><input type="text" placeholder="Search settings"></label>
+    <div class="srd-ng">Look &amp; sound</div>
+    <div class="srd-ni"><i class="ph ph-paint-brush"></i>Appearance</div>
+    <div class="srd-ni"><i class="ph ph-gauge"></i>Usage meter</div>
+    <div class="srd-ni"><i class="ph ph-bell"></i>Notifications</div>
+    <div class="srd-ni"><i class="ph ph-microphone"></i>Voice &amp; dictation</div>
+    <div class="srd-ni"><i class="ph ph-speaker-high"></i>Spoken asks</div>
+    <div class="srd-ni"><i class="ph ph-smiley"></i>Characters</div>
+    <div class="srd-ng">Chats</div>
+    <div class="srd-ni"><i class="ph ph-chats-circle"></i>Chat defaults</div>
+    <div class="srd-ni"><i class="ph ph-stack"></i>Feed</div>
+    <div class="srd-ni"><i class="ph ph-moon"></i>Modes</div>
+    <div class="srd-ni"><i class="ph ph-shield-check"></i>Permissions</div>
+    <div class="srd-ni"><i class="ph ph-browser"></i>Claude's browser</div>
+    <div class="srd-ng">Accounts</div>
+    <div class="srd-ni"><i class="ph ph-user-circle"></i>Accounts</div>
+    <div class="srd-ni on"><i class="ph ph-sliders-horizontal"></i>Models &amp; effort</div>
+    <div class="srd-ni"><i class="ph ph-key"></i>API keys</div>
+    <div class="srd-ni"><i class="ph ph-stack-simple"></i>Project groups</div>
+    <div class="srd-ni"><i class="ph ph-device-mobile"></i>Remote access</div>
+    <div class="srd-ng">System</div>
+    <div class="srd-ni"><i class="ph ph-power"></i>Power &amp; startup</div>
+    <div class="srd-ni"><i class="ph ph-envelope-open"></i>Mail deep dives</div>
+    <div class="srd-ni"><i class="ph ph-keyboard"></i>Shortcuts</div>
+    <div class="srd-ni"><i class="ph ph-database"></i>Data &amp; storage</div>
+    <div class="srd-ni"><i class="ph ph-info"></i>About &amp; updates</div>
+  </aside>
+  <main class="srd-main view view-settings-models-providers">
+    <div class="view-header">
+      <h2>Models &amp; effort</h2>
+      <button class="icon-btn" title="Close settings" aria-label="Close settings"><i class="ph ph-x"></i></button>
+    </div>
+    <div class="view-body">
+      <div class="view-body-inner">
+        <div class="srd-toprow">
+          <p class="acc-explainer">What every chat and job runs on, one row each, changed in place. The caret opens the rarer parts: what happens at its limit, and how far the main chat may move it.</p>
+          <label class="srd-scope">For <cc-select><option selected>Personal projects</option><option>Client projects</option></cc-select></label>
+        </div>
+        <div class="mp-bulk">
+          <span class="mp-bulk-title"><i class="ph ph-stack"></i><b>Every job</b></span>
+          <div class="mp-bulk-f"><span>Model</span><cc-select class="mp-kit-sel"><option value="" selected>Keep each</option><option>Sonnet</option><option>Opus</option></cc-select></div>
+          <div class="mp-bulk-f"><span>Effort</span><cc-select class="mp-kit-sel"><option value="" selected>Keep each</option><option>Low</option><option>Medium</option><option>High</option><option>Xhigh</option><option>Max</option></cc-select></div>
+          <button type="button" class="btn-secondary mp-bulk-reset">Reset all</button>
+          <button type="button" class="btn-primary mp-bulk-go" disabled>Set all 11</button>
+        </div>
+        <div class="srd-tbl">
+          <div class="srd-th"><span>Chat or job</span><span>Account</span><span>Model</span><span>Effort</span><span></span></div>
+
+          <div class="srd-gt">Chats you talk to</div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-chat-circle-dots"></i></span><span class="t"><b>Main chat</b><small>The chat you talk to</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab" style="--acc:#9d7dfc"><i class="ph ph-user"></i></span><cc-select><option>Personal</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Opus</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span><cc-select><option>High</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-chat-circle-text"></i></span><span class="t"><b>New chat</b><small>A chat you start yourself</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab" style="--acc:#9d7dfc"><i class="ph ph-user"></i></span><cc-select><option>Personal</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Opus</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span><cc-select><option>Medium</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+
+          <div class="srd-gt">Jobs subs do</div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-chats-circle"></i></span><span class="t"><b>Talk</b><small>Answers, changes nothing</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Opus</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span><cc-select><option>Medium</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-lightbulb"></i></span><span class="t"><b>Plan</b><small>Reads the code, drafts the steps</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Opus</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span><cc-select><option>High</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-code"></i></span><span class="t"><b>Build</b><small>Test first, then code, commit</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Sonnet</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span><cc-select><option>High</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-magnifying-glass"></i></span><span class="t"><b>Review</b><small>Reads the diff, writes findings</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab" style="--acc:#3ecf8e"><i class="ph ph-open-ai-logo"></i></span><cc-select><option>ChatGPT</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>GPT-5 Codex</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span><cc-select><option>High</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+            <span class="srd-chip-row"><span class="mp-then" title="At its limit: Personal"><i class="ph ph-arrow-bend-down-right"></i>Then Personal</span></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-rocket"></i></span><span class="t"><b>Release</b><small>Bump, gate, tag, publish</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Sonnet</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span><cc-select><option>Medium</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-bandaids"></i></span><span class="t"><b>Fix</b><small>Reproduce, find the cause, fix</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Sonnet</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span><cc-select><option>High</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-git-merge"></i></span><span class="t"><b>Gate</b><small>Rebase, run the pipeline, merge</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Sonnet</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span><cc-select><option>High</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-flask"></i></span><span class="t"><b>Test</b><small>Writes the cases, runs them</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Sonnet</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span><cc-select><option>Medium</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-broom"></i></span><span class="t"><b>Triage</b><small>Sorts what is open by cost</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Sonnet</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i></i><i></i><i></i><i></i></span><cc-select><option>Low</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-books"></i></span><span class="t"><b>Research</b><small>Collects and cross-checks sources</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Sonnet</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span><cc-select><option>Medium</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+          <div class="srd-tr">
+            <span class="srd-k"><span class="mp-rb"><i class="ph ph-briefcase"></i></span><span class="t"><b>Errand</b><small>Does one thing, reports</small></span></span>
+            <span class="srd-cell srd-acc"><span class="mp-ab is-none"><i class="ph ph-circle-dashed"></i></span><cc-select><option>Main chat's</option></cc-select></span>
+            <span class="srd-cell srd-mod"><cc-select><option>Sonnet</option></cc-select></span>
+            <span class="srd-cell srd-eff"><span class="mp-pips"><i class="f"></i><i></i><i></i><i></i><i></i></span><cc-select><option>Low</option></cc-select></span>
+            <span class="srd-go"><i class="ph ph-caret-right"></i></span>
+          </div>
+        </div>
+        <div class="srd-fold"><i class="ph ph-caret-right"></i><span><b>Models offered in the New chat picker</b><small>haiku, sonnet, opus. Moved here from Chat defaults.</small></span></div>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+</template>
+</body></html>

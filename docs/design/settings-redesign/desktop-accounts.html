@@ -1,0 +1,97 @@
+<!doctype html>
+<html data-theme="void" data-mode="dark"><head><meta charset="utf-8">
+<title>Settings redesign: desktop, full-screen page, Accounts (one flat list)</title>
+<link rel="stylesheet" href="settings-redesign.css">
+</head><body>
+<p>Agreed picture: desktop-accounts.png. shoot.design.ts mounts the template below inside the real app (view harness), which supplies the app's CSS, Void theme, fonts and Phosphor icons.</p>
+<template id="state">
+<div class="srd-host">
+<div class="srd-page">
+  <aside class="srd-nav" aria-label="Settings sections">
+    <label class="srd-search"><i class="ph ph-magnifying-glass"></i><input type="text" placeholder="Search settings"></label>
+    <div class="srd-ng">Look &amp; sound</div>
+    <div class="srd-ni"><i class="ph ph-paint-brush"></i>Appearance</div>
+    <div class="srd-ni"><i class="ph ph-gauge"></i>Usage meter</div>
+    <div class="srd-ni"><i class="ph ph-bell"></i>Notifications</div>
+    <div class="srd-ni"><i class="ph ph-microphone"></i>Voice &amp; dictation</div>
+    <div class="srd-ni"><i class="ph ph-speaker-high"></i>Spoken asks</div>
+    <div class="srd-ni"><i class="ph ph-smiley"></i>Characters</div>
+    <div class="srd-ng">Chats</div>
+    <div class="srd-ni"><i class="ph ph-chats-circle"></i>Chat defaults</div>
+    <div class="srd-ni"><i class="ph ph-stack"></i>Feed</div>
+    <div class="srd-ni"><i class="ph ph-moon"></i>Modes</div>
+    <div class="srd-ni"><i class="ph ph-shield-check"></i>Permissions</div>
+    <div class="srd-ni"><i class="ph ph-browser"></i>Claude's browser</div>
+    <div class="srd-ng">Accounts</div>
+    <div class="srd-ni on"><i class="ph ph-user-circle"></i>Accounts</div>
+    <div class="srd-ni"><i class="ph ph-sliders-horizontal"></i>Models &amp; effort</div>
+    <div class="srd-ni"><i class="ph ph-key"></i>API keys</div>
+    <div class="srd-ni"><i class="ph ph-stack-simple"></i>Project groups</div>
+    <div class="srd-ni"><i class="ph ph-device-mobile"></i>Remote access</div>
+    <div class="srd-ng">System</div>
+    <div class="srd-ni"><i class="ph ph-power"></i>Power &amp; startup</div>
+    <div class="srd-ni"><i class="ph ph-envelope-open"></i>Mail deep dives</div>
+    <div class="srd-ni"><i class="ph ph-keyboard"></i>Shortcuts</div>
+    <div class="srd-ni"><i class="ph ph-database"></i>Data &amp; storage</div>
+    <div class="srd-ni"><i class="ph ph-info"></i>About &amp; updates</div>
+  </aside>
+  <main class="srd-main view view-settings-accounts view-settings-models-providers">
+    <div class="view-header">
+      <h2>Accounts</h2>
+      <button class="icon-btn" title="Close settings" aria-label="Close settings"><i class="ph ph-x"></i></button>
+    </div>
+    <div class="view-body">
+      <div class="view-body-inner">
+        <div class="srd-toprow">
+          <p class="acc-explainer">Every account a chat can run on, the default on top. Its picture is yours to set; the line under its name says which company it is.</p>
+          <button class="btn-primary"><i class="ph ph-plus"></i> Add account</button>
+        </div>
+        <div class="acc-list">
+          <div class="mp-li"><div class="mp-li-in">
+            <div class="acc-row" style="--acc:#9d7dfc">
+              <span class="account-icon-badge" style="--acc:#9d7dfc"><i class="ph ph-user"></i></span>
+              <span class="acc-info"><span class="acc-label">Personal<span class="acc-default-badge">default</span></span><span class="acc-sub">Claude Max 20x &middot; joe@example.com</span></span>
+              <span class="srd-use"><span><small>5h</small><b style="--w:34%"></b></span><span><small>week</small><b style="--w:61%"></b></span></span>
+              <span class="acc-actions"><div class="menu-anchor"><button class="icon-btn acc-btn-kebab" title="More options"><i class="ph ph-dots-three-vertical"></i></button></div></span>
+            </div>
+          </div></div>
+          <div class="mp-li"><div class="mp-li-in">
+            <div class="acc-row" style="--acc:#f5a623">
+              <span class="account-icon-badge" style="--acc:#f5a623"><i class="ph ph-briefcase"></i></span>
+              <span class="acc-info"><span class="acc-label">Work</span><span class="acc-sub">Claude Max 5x &middot; joe@work.example</span><span class="acc-drift-warning"><i class="ph ph-warning"></i> Its sign-in ends in 2 days. Reauth from the menu.</span></span>
+              <span class="srd-use"><span><small>5h</small><b style="--w:12%"></b></span><span><small>week</small><b style="--w:40%"></b></span></span>
+              <span class="acc-actions"><div class="menu-anchor"><button class="icon-btn acc-btn-kebab" title="More options"><i class="ph ph-dots-three-vertical"></i></button></div></span>
+            </div>
+          </div></div>
+          <div class="mp-li"><div class="mp-li-in">
+            <div class="acc-row" style="--acc:#3ecf8e">
+              <span class="account-icon-badge" style="--acc:#3ecf8e"><i class="ph ph-open-ai-logo"></i></span>
+              <span class="acc-info"><span class="acc-label">ChatGPT</span><span class="acc-sub">ChatGPT Plus, through Codex</span></span>
+              <span class="srd-use"><span><small>5h</small><b style="--w:8%"></b></span><span><small>week</small><b style="--w:22%"></b></span></span>
+              <span class="acc-actions"><div class="menu-anchor"><button class="icon-btn acc-btn-kebab" title="More options"><i class="ph ph-dots-three-vertical"></i></button></div></span>
+            </div>
+          </div></div>
+          <div class="mp-li"><div class="mp-li-in">
+            <div class="acc-row" style="--acc:#38bdf8">
+              <span class="account-icon-badge" style="--acc:#38bdf8"><i class="ph ph-google-logo"></i></span>
+              <span class="acc-info"><span class="acc-label">Gemini</span><span class="acc-sub">Google, through Antigravity</span></span>
+              <span class="srd-use"><span><small>5h</small><b style="--w:15%"></b></span><span><small>week</small><b style="--w:30%"></b></span></span>
+              <span class="acc-actions"><div class="menu-anchor"><button class="icon-btn acc-btn-kebab" title="More options"><i class="ph ph-dots-three-vertical"></i></button></div></span>
+            </div>
+          </div></div>
+          <div class="mp-li"><div class="mp-li-in">
+            <div class="acc-row" style="--acc:#10b981">
+              <span class="account-icon-badge" style="--acc:#10b981"><i class="ph ph-key"></i></span>
+              <span class="acc-info"><span class="acc-label">Max API credit</span><span class="acc-sub">Claude API credit &middot; $31 of $50 left this month</span></span>
+              <span class="srd-use"><span><small>used</small><b style="--w:38%"></b></span></span>
+              <span class="acc-actions"><div class="menu-anchor"><button class="icon-btn acc-btn-kebab" title="More options"><i class="ph ph-dots-three-vertical"></i></button></div></span>
+            </div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+</template>
+</body></html>

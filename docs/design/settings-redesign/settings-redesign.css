@@ -1,0 +1,254 @@
+/* Settings redesign: only the pieces the app does not have yet.
+ * Everything else in the pictures is the app's own markup and CSS (view-header,
+ * acc-row, account-icon-badge, aem-modal, appearance-picker, mp-bulk, mp-ab,
+ * mp-pips, cc-select, kit-section), loaded by the real app the shoot script boots.
+ * Values come from the app's tokens; the build moves these rules into the app. */
+
+/* Full-screen page: section list on the left, the open page on the right. */
+.srd-host {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  background: var(--color-background);
+  color: var(--color-text);
+}
+.srd-page {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+
+.srd-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 14px 10px 16px;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  overflow-y: auto;
+}
+.srd-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-h);
+  padding: 0 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-background);
+  color: var(--sb-muted);
+  font-size: var(--fs-body);
+}
+.srd-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  outline: none;
+}
+.srd-search input::placeholder { color: var(--sb-muted); }
+.srd-ng {
+  margin: 14px 10px 5px;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--sb-muted);
+}
+.srd-ni {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-body);
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+.srd-ni i { font-size: 16px; }
+.srd-ni.on {
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  color: var(--color-text);
+}
+.srd-ni.on i { color: var(--color-primary); }
+@media (hover: hover) { .srd-ni:not(.on):hover { background: var(--color-surface-alt); color: var(--color-text); } }
+
+.srd-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+.srd-main .view-header { padding-left: 28px; }
+.srd-main .view-header h2 { text-align: left; }
+.srd-main .view-body { padding: 20px 28px 32px; }
+.srd-main .view-body-inner { margin: 0; max-width: 860px; }
+
+/* Lede line plus the page's one action. */
+.srd-toprow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.srd-toprow .acc-explainer { flex: 1; margin: 0; }
+.srd-toprow .btn-primary,
+.srd-toprow .btn-secondary { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+
+/* An account row's own usage: two thin meters in the account's colour. */
+.srd-use {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 128px;
+  flex: none;
+}
+.srd-use > span { display: flex; align-items: center; gap: 7px; }
+.srd-use small {
+  width: 30px;
+  text-align: right;
+  font-size: .66rem;
+  color: var(--sb-muted);
+  font-variant-numeric: tabular-nums;
+}
+.srd-use b {
+  position: relative;
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.srd-use b::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--w);
+  border-radius: 3px;
+  background: var(--acc, var(--color-primary));
+}
+
+/* Models and effort: one table, a row per chat and job. */
+.srd-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-micro);
+  color: var(--sb-muted);
+}
+.srd-scope cc-select { width: 180px; }
+.srd-tbl {
+  margin-top: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--color-surface);
+}
+.srd-th,
+.srd-tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.15fr) 28px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+.srd-th {
+  font-size: .66rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--sb-muted);
+  border-bottom: 1px solid var(--color-border);
+}
+.srd-gt {
+  padding: 10px 12px 5px;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--sb-muted);
+  background: var(--color-background);
+  border-bottom: 1px solid var(--color-border);
+}
+.srd-tr { border-bottom: 1px solid var(--color-border); transition: background var(--motion-fast) ease; }
+.srd-tr:last-child { border-bottom: 0; }
+@media (hover: hover) { .srd-tr:hover { background: color-mix(in srgb, var(--color-surface-alt) 55%, transparent); } }
+.srd-k { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.srd-k .mp-rb { width: 28px; height: 28px; font-size: 15px; border-radius: 8px; }
+.srd-k .t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.srd-k b { font-size: var(--fs-body); font-weight: 600; }
+.srd-k small { font-size: var(--fs-micro); color: var(--sb-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srd-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.srd-cell cc-select { flex: 1; min-width: 0; }
+.srd-cell .mp-ab { width: 22px; height: 22px; font-size: 12px; }
+.srd-cell .mp-pips { width: 40px; flex: none; }
+.srd-cell .mp-pips i { width: 5px; height: 12px; }
+.srd-tr.is-default .srd-acc cc-select { color: var(--sb-muted); }
+.srd-chip-row { grid-column: 1 / -1; display: flex; gap: 6px; margin: -2px 0 2px 38px; }
+.srd-go {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--sb-muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+@media (hover: hover) { .srd-go:hover { background: var(--color-surface-alt); color: var(--color-text); } }
+
+/* A folded extra at the foot of a page (Models offered in the New chat picker). */
+.srd-fold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+.srd-fold span { display: flex; flex-direction: column; gap: 1px; }
+.srd-fold b { font-size: var(--fs-body); font-weight: 600; color: var(--color-text); }
+.srd-fold small { font-size: var(--fs-micro); }
+
+/* Add account: the Account kind field leads, with the app's own "Billed as" line
+   under it; name, icon and colour follow for every kind. */
+.aem-overlay .srd-kind-field cc-select { width: 100%; }
+.aem-overlay .srd-kind-field .mp-bill-line { margin-top: 8px; }
+.aem-overlay .aem-body .srd-name-row { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 14px; }
+.aem-overlay .aem-body .srd-name-row .field { flex: 1; margin: 0; }
+.srd-name-row .account-icon-badge { width: 38px; height: 38px; font-size: 19px; flex: none; }
+.srd-sep { height: 1px; background: var(--color-border); margin: 2px 0 14px; }
+
+/* Phone: the same table, each row on two lines. */
+.srd-phone .srd-th { display: none; }
+.srd-phone .srd-tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px; row-gap: 8px; }
+.srd-phone .srd-k { grid-column: 1 / 3; }
+.srd-phone .srd-go { grid-column: 3; grid-row: 1; }
+.srd-phone .srd-acc { grid-column: 1 / -1; }
+.srd-phone .srd-mod { grid-column: 1; }
+.srd-phone .srd-eff { grid-column: 2 / -1; }
+.srd-phone .srd-chip-row { margin-left: 0; }
+.srd-phone .srd-toprow { flex-direction: column; align-items: stretch; }
+.srd-phone .srd-scope cc-select { flex: 1; width: auto; }
+.srd-phone .srd-use { width: 76px; }
+.srd-phone .mp-li { grid-template-columns: minmax(0, 1fr); }
+/* The app's dropdown keeps a 150px floor; two of them share a phone row here. */
+.srd-phone .ccs-trigger { min-width: 0; }
+.srd-phone .mp-bulk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.srd-phone .mp-bulk-title,
+.srd-phone .mp-bulk-f { grid-column: 1 / -1; }
+.srd-phone .mp-bulk-f > span { width: 44px; flex: none; }
+.srd-phone .mp-bulk-f .mp-kit-sel { flex: 1; min-width: 0; width: auto; }
+.srd-phone .mp-bulk-go,
+.srd-phone .mp-bulk-reset { min-width: 0; }
