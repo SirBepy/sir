@@ -167,7 +167,9 @@ jobs:
         # "error: unexpected argument 'tauri' found / Usage: rustup-init".
         # Calling cargo-tauri (the actual binary installed by tauri-cli) skips
         # that lookup entirely.
-        run: cargo-tauri build --target ${{ inputs.target }}
+        # --no-default-features drops only the daemon-bin feature, so the bundle
+        # skips the cc-conductor-daemon test bin (dry run 43232355938, pc-1714).
+        run: cargo-tauri build --target ${{ inputs.target }} -- --no-default-features
 
       - name: Stage Windows artifacts
         if: runner.os == 'Windows'
