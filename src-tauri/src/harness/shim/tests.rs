@@ -20,6 +20,25 @@ fn servers() -> Vec<String> {
     tools::server_names(None)
 }
 
+/// pc-2051: a built-in call that changes files is asked under a name the sub write guard
+/// treats as a write, whatever it maps to, so a read-only Google sub cannot slip one past it.
+#[test]
+fn every_file_changing_call_is_asked_under_one_of_the_guards_write_tools() {
+    use crate::daemon::hooks_server::subchat_write_guard::WRITE_TOOLS;
+    let calls = [
+        json!({"toolCallId": "c", "kind": "edit", "rawInput": {"Path": "C:\\p\\a.rs", "Target": "a", "Replacement": "b"}}),
+        json!({"toolCallId": "c", "kind": "edit", "rawInput": {"Path": "C:\\p\\a.rs", "Content": "x"}}),
+        json!({"toolCallId": "c", "kind": "delete", "title": "Delete a.rs"}),
+        json!({"toolCallId": "c", "kind": "move", "title": "Move a.rs"}),
+    ];
+    for v in calls {
+        let c = call(v);
+        let m = tools::map_call(&c, &servers());
+        let asked = tools::guard_name(&c, &m, &servers());
+        assert!(WRITE_TOOLS.contains(&asked), "{:?} is asked as {asked}", c.kind);
+    }
+}
+
 /// An edit's strings come from `rawInput` (present on the first line), and the
 /// diff of a later update is the fallback.
 #[test]

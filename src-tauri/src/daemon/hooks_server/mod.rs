@@ -89,7 +89,7 @@ mod subchat_finish;
 mod subchat_run_plan;
 mod subchat_siblings;
 mod subchat_tool;
-mod subchat_write_guard;
+pub(crate) mod subchat_write_guard;
 mod test_progress;
 mod publish_matcher;
 mod turn_status;

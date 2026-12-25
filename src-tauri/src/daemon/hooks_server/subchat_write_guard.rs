@@ -23,8 +23,8 @@ use std::sync::Arc;
 
 /// The tools that write a file by themselves. Bash is not here: a guard on shell
 /// commands would be guessing, which is why the refusal calls this a guard and
-/// not a sandbox.
-const WRITE_TOOLS: [&str; 4] = ["Edit", "Write", "NotebookEdit", "MultiEdit"];
+/// not a sandbox. The Google chat shim asks this guard under these names (`harness::shim::tools`).
+pub(crate) const WRITE_TOOLS: [&str; 4] = ["Edit", "Write", "NotebookEdit", "MultiEdit"];
 /// The shell tools the push guard reads (`push_refusal`). Each takes its shell line in a
 /// `command` input; a `Monitor` call with a `ws` source instead runs no shell. The PreToolUse
 /// matcher in `claude_config/hook_settings.rs` has to name each of them.
