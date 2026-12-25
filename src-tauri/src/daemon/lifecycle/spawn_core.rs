@@ -97,6 +97,8 @@ async fn open_chat(
     let cwd = params.cwd.to_string_lossy().into_owned();
     let transcript = journal.to_string_lossy().into_owned();
     let rules = open_rules(&home, &account.config_dir, &hub_dir(&home), session_id, &cwd, &transcript, args.is_plain_resume());
+    // Before the chat starts: its MCP child refuses every tool call until these are registered.
+    crate::daemon::hooks_server::chat_tool_rules::register(session_id, &rules);
     let append = system_prompt(&home, &account.config_dir, &params.cwd, args.append_system_prompt.as_deref(), &rules.rules_in_force());
     let mcp = mcp_setup(Some(mcp_config_path), &own_env(|k| std::env::var(k).ok()));
     let (hooks, keep_alive) = core_hooks(state, HookScope { session_id: session_id.to_string(), cwd, transcript, is_sub: role.is_sub() });

@@ -28,6 +28,7 @@ mod broker_rig;
 mod broker_scope_regression_tests;
 mod browser;
 mod channel;
+pub(crate) mod chat_tool_rules;
 pub(crate) mod commit_lock;
 mod context;
 pub(crate) mod context_cap;
@@ -306,6 +307,7 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route("/subchats/siblings", post(subchat_siblings::on_siblings))
         .route("/subchats/run-plan", post(subchat_run_plan::on_run_plan))
         .route("/hooks/sub-write-guard", post(subchat_write_guard::on_sub_write_guard))
+        .route("/hooks/chat-tool-rules", post(chat_tool_rules::on_chat_tool_rules))
         .route("/hooks/subagent-start", post(subagents::on_subagent_start))
         .route("/hooks/subagent-stop", post(subagents::on_subagent_stop))
         .layer(axum::middleware::from_fn(origin_guard::guard))

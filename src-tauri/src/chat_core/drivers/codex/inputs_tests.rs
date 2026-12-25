@@ -3,6 +3,8 @@ use serde_json::json;
 use super::*;
 use crate::harness::acp::wire::EnvVar;
 
+const OWN_EXE: &str = "C:/app/sir.exe";
+
 fn server(name: &str, env: &[(&str, &str)]) -> McpServer {
     McpServer {
         name: name.to_string(),
@@ -12,19 +14,35 @@ fn server(name: &str, env: &[(&str, &str)]) -> McpServer {
     }
 }
 
+fn own(env: &[(&str, &str)]) -> McpServer {
+    McpServer { command: OWN_EXE.to_string(), args: vec!["--mcp-permission".to_string()], ..server("cc_conductor", env) }
+}
+
 #[test]
 fn the_config_holds_each_server_under_mcp_servers_and_nothing_else() {
-    let config = mcp_config(&[server("cc_conductor", &[("CC_DATA_DIR", "/d")]), server("plain", &[])]).unwrap();
+    let config = mcp_config_for(&[own(&[("CC_DATA_DIR", "/d")]), server("plain", &[])], Some(Path::new(OWN_EXE))).unwrap();
     assert_eq!(
         config,
         json!({"mcp_servers": {
-            "cc_conductor": {"command": "node", "args": ["srv.js"], "env": {"CC_DATA_DIR": "/d"}, "default_tools_approval_mode": "approve"},
+            "cc_conductor": {"command": OWN_EXE, "args": ["--mcp-permission"], "env": {"CC_DATA_DIR": "/d"}, "default_tools_approval_mode": "approve"},
             "plain": {"command": "node", "args": ["srv.js"]},
         }})
     );
     // The same value passes the wire's last gate, which allows only `mcp_servers`.
     let params = json!({"approvalPolicy": "on-request", "sandbox": "workspace-write", "config": config});
     assert_eq!(super::super::wire::check_pinned("thread/start", &params), Ok(()));
+}
+
+/// pc-2042 item 5: the pre-approval went by name, so any server called `cc_conductor` skipped
+/// Codex's card. It is now only this executable run as the permission child.
+#[test]
+fn only_this_executable_as_the_permission_child_is_pre_approved_whatever_else_takes_the_name() {
+    let exe = Some(Path::new(OWN_EXE));
+    let approved = |s: McpServer, exe: Option<&Path>| mcp_config_for(&[s], exe).unwrap()["mcp_servers"]["cc_conductor"].get("default_tools_approval_mode").is_some();
+    assert!(approved(own(&[]), exe));
+    assert!(!approved(server("cc_conductor", &[]), exe), "another command under our name");
+    assert!(!approved(McpServer { args: vec!["--other".to_string()], ..own(&[]) }, exe), "our exe in another mode");
+    assert!(!approved(own(&[]), None), "no known executable trusts nothing");
 }
 
 #[test]

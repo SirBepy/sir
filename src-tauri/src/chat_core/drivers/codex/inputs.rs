@@ -22,6 +22,17 @@ const OWN_SERVER: &str = "cc_conductor";
 /// arguments and env. `None` when there is no server to hand over (an empty object would still be
 /// a config the server has to read).
 pub fn mcp_config(servers: &[McpServer]) -> Option<Value> {
+    let own_exe = std::env::current_exe().ok();
+    mcp_config_for(servers, own_exe.as_deref())
+}
+
+/// The daemon's own server is this executable run as `--mcp-permission` (`write_mcp_config`), not
+/// whatever carries its name: a server is pre-approved only when it is that very child.
+fn is_own_server(s: &McpServer, own_exe: Option<&Path>) -> bool {
+    s.name == OWN_SERVER && own_exe.is_some_and(|exe| Path::new(&s.command) == exe) && s.args == ["--mcp-permission"]
+}
+
+fn mcp_config_for(servers: &[McpServer], own_exe: Option<&Path>) -> Option<Value> {
     let mut map = Map::new();
     for s in servers {
         let env: Map<String, Value> = s.env.iter().map(|e| (e.name.clone(), Value::String(e.value.clone()))).collect();
@@ -29,8 +40,9 @@ pub fn mcp_config(servers: &[McpServer]) -> Option<Value> {
         // Codex asks an elicitation card for every MCP tool call, which this client refuses (the
         // live proof saw "user rejected MCP tool call" on every send_message), so the daemon's own
         // tools could never run. Only our own server is pre-approved; a project's MCP server keeps
-        // asking (and is refused).
-        if s.name == OWN_SERVER {
+        // asking (and is refused). Each of our tools still passes Joe's hook rules in the child
+        // (`mcp::server`, `CC_CHAT_TOOL_RULES`), so the pre-approval skips only the card.
+        if is_own_server(s, own_exe) {
             entry["default_tools_approval_mode"] = json!("approve");
         }
         if !env.is_empty() {

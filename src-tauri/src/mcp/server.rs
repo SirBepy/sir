@@ -150,6 +150,8 @@ pub fn run_stdio() {
     let browser_script = std::env::var("CC_BROWSER_SCRIPT").is_ok();
     let subchat_sub = std::env::var(crate::daemon::subchats::SUB_ENV).is_ok();
     let no_approval_tool = std::env::var(NO_APPROVAL_ENV).is_ok_and(|v| v == "1");
+    // A harness chat's calls pass Joe's hook rules here, since no CLI runs them first.
+    let rules_gate = std::env::var(super::chat_tool_rules::RULES_ENV).is_ok_and(|v| v == "1");
     // A voice-notes sub's child serves one tool and refuses every other name.
     let voice = std::env::var(crate::daemon::claude_config::voice_lock::VOICE_ENV).is_ok_and(|v| v == "1");
 
@@ -198,6 +200,14 @@ pub fn run_stdio() {
                     mcp_error(&id, -32601, "unknown tool")
                 } else if port == 0 {
                     tool_error_result(&id, "hooks server port unavailable")
+                } else if let Some(refused) = rules_gate
+                    .then(|| {
+                        let call = super::chat_tool_rules::Call { id: &id, tool: name, args: &arguments, tool_use_id, session_id: &session_id };
+                        super::chat_tool_rules::refusal(&rt, super::relay::http_post, port, &call)
+                    })
+                    .flatten()
+                {
+                    refused
                 } else {
                     dispatch_tool(&rt, &id, name, &arguments, tool_use_id, &session_id, port)
                 }

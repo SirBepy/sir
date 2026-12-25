@@ -1,3 +1,4 @@
+pub(crate) mod chat_tool_rules;
 mod dispatch;
 mod dispatch_broker;
 mod dispatch_browser;

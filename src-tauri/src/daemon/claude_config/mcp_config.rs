@@ -24,7 +24,9 @@ use std::path::PathBuf;
 ///
 /// `no_approval_tool` adds `CC_NO_APPROVAL_TOOL=1`: the child then unlists
 /// `approval_prompt`, for a chat whose permission cards the daemon's in-process
-/// permission relay raises, so its model cannot raise a fake one.
+/// permission relay raises, so its model cannot raise a fake one. It also adds
+/// `CC_CHAT_TOOL_RULES=1`: those chats run no CLI hooks, so the child puts every
+/// tool call to Joe's hook rules first (`mcp::chat_tool_rules`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_mcp_config(
     turn_id: &str,
@@ -77,6 +79,9 @@ fn write_mcp_config_inner(
     }
     if no_approval_tool {
         env[crate::mcp::server::NO_APPROVAL_ENV] = serde_json::json!("1");
+        // The same chats run no CLI hooks of their own, so the child puts each call to Joe's
+        // rules (`hooks_server::chat_tool_rules`).
+        env[crate::mcp::chat_tool_rules::RULES_ENV] = serde_json::json!("1");
     }
     // Read off the stored brief like every role flag, so a relaunched voice sub keeps its lock.
     if crate::daemon::subchats::is_voice(tracking_id) {
@@ -191,6 +196,9 @@ mod tests {
         let env = |p: &std::path::Path| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(p).unwrap()).unwrap()["mcpServers"]["cc_conductor"]["env"].clone();
         assert_eq!(env(&on)["CC_NO_APPROVAL_TOOL"], serde_json::json!("1"));
         assert!(env(&off).get("CC_NO_APPROVAL_TOOL").is_none());
+        // pc-2029: a harness chat's child gates every tool on Joe's rules; a Claude chat's never does.
+        assert_eq!(env(&on)["CC_CHAT_TOOL_RULES"], serde_json::json!("1"));
+        assert!(env(&off).get("CC_CHAT_TOOL_RULES").is_none());
     }
 
     #[test]
