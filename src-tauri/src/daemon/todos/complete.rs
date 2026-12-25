@@ -22,10 +22,10 @@ pub fn complete(store: &FileStore, id: &str, note: Option<&str>, owner: &Owner, 
         Ok(p) => p,
         // A second complete of a todo that is already done (a retry after a lost answer)
         // is a no-op, not a "no todo" error.
-        // Only "no such todo" can mean done; an ambiguous id or unreadable folder stays an error.
-        Err(e) if !e.starts_with("no todo") => return Err(e),
-        Err(e) => {
-            let done = already_done(store, id, device).ok_or(e)?;
+        // Only a missing todo can mean done; an ambiguous id or a text that is no id stays an error.
+        Err(e @ (todo_ids::TodoLookupError::NotAnId { .. } | todo_ids::TodoLookupError::Ambiguous { .. })) => return Err(e.into()),
+        Err(e @ todo_ids::TodoLookupError::NotFound { .. }) => {
+            let done = already_done(store, id, device).ok_or_else(|| e.to_string())?;
             // A claim left on a todo that is already done has nothing to guard.
             if let Some(key) = todo_ids::parse_wanted(&done.id).and_then(|w| match w {
                 todo_ids::Wanted::Key(k) => Some(k),

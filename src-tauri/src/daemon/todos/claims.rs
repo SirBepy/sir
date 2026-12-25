@@ -6,7 +6,7 @@
 
 use super::proc_id::{parse_recorded, Env, Owner};
 use super::{age_secs, publish_new, FileStore, STALE_AFTER_SECS};
-use crate::project_dashboard::todo_ids::{find_todo_file, parse_claim_name, parse_file_name, TodoKey};
+use crate::project_dashboard::todo_ids::{find_todo_file, parse_claim_name, parse_file_name, TodoKey, TodoLookupError};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -82,7 +82,7 @@ fn claim_one(store: &FileStore, raw: &str, owner: &Owner, device: &str, env: &En
     let err = |id: &str, message: String| ClaimResult { id: id.to_string(), kind: ClaimKind::Error, message };
     let path = match find_todo_file(store.dir(), raw, device) {
         Ok(p) => p,
-        Err(e) => return err(raw, e),
+        Err(e) => return err(raw, e.to_string()),
     };
     let Some(key) = key_of_file(&path) else { return err(raw, format!("{} is not a todo file", path.display())) };
     let id = key.canonical();
@@ -218,10 +218,10 @@ pub fn release(store: &FileStore, ids: &[String], owner: &Owner, device: &str, e
             let refused = |message: String| ReleaseResult { id: raw.to_string(), released: false, message };
             let found = match find_todo_file(store.dir(), raw, device) {
                 Ok(p) => key_of_file(&p),
-                // Only "no such todo" can be a todo already in done/; an id that matches several
-                // todos, or a folder that cannot be read, is said as it is.
-                Err(e) if !e.starts_with("no todo") && !e.ends_with("is not a todo id") => return refused(e),
-                Err(_) => None,
+                // Only a missing todo can be one already in done/ (a text that is not an id is
+                // refused just below); an id that matches several todos is said as it is.
+                Err(TodoLookupError::NotFound { .. } | TodoLookupError::NotAnId { .. }) => None,
+                Err(e @ TodoLookupError::Ambiguous { .. }) => return refused(e.to_string()),
             };
             let key = match found {
                 Some(k) => k,

@@ -199,11 +199,43 @@ pub fn list_todo_files(todos_dir: &Path) -> Vec<(TodoKey, PathBuf)> {
     out
 }
 
+/// Why [`find_todo_file`] found no single file. Callers that act on the reason (release and
+/// complete fall back to `done/` only for a missing todo) match the variant, so the wording of
+/// [`Display`](std::fmt::Display) is free to change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TodoLookupError {
+    /// The input does not parse as a todo id.
+    NotAnId { input: String },
+    /// A well-formed id that no backlog file in `dir` has.
+    NotFound { input: String, dir: PathBuf },
+    /// A bare number that several labels' todos share; `names` are their file names.
+    Ambiguous { input: String, names: Vec<String> },
+}
+
+impl std::fmt::Display for TodoLookupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotAnId { input } => write!(f, "'{input}' is not a todo id"),
+            Self::NotFound { input, dir } => write!(f, "no todo {input} in {}", dir.display()),
+            Self::Ambiguous { input, names } => write!(f, "several todos match {input}: {}", names.join(", ")),
+        }
+    }
+}
+
+impl std::error::Error for TodoLookupError {}
+
+/// Every other todo route reports the reason as text, so `?` keeps working there.
+impl From<TodoLookupError> for String {
+    fn from(e: TodoLookupError) -> Self {
+        e.to_string()
+    }
+}
+
 /// The backlog file for `input`. A full id (`pc-1407`) is exact. A bare number
 /// resolves to `device`'s todo first, else to the one todo any other label
 /// has, and is an error naming every candidate when several labels match.
-pub fn find_todo_file(todos_dir: &Path, input: &str, device: &str) -> Result<PathBuf, String> {
-    let wanted = parse_wanted(input).ok_or_else(|| format!("'{input}' is not a todo id"))?;
+pub fn find_todo_file(todos_dir: &Path, input: &str, device: &str) -> Result<PathBuf, TodoLookupError> {
+    let wanted = parse_wanted(input).ok_or_else(|| TodoLookupError::NotAnId { input: input.to_string() })?;
     let files = list_todo_files(todos_dir);
     let mut hits: Vec<&(TodoKey, PathBuf)> = files
         .iter()
@@ -219,14 +251,14 @@ pub fn find_todo_file(todos_dir: &Path, input: &str, device: &str) -> Result<Pat
         }
     }
     match hits.as_slice() {
-        [] => Err(format!("no todo {input} in {}", todos_dir.display())),
+        [] => Err(TodoLookupError::NotFound { input: input.to_string(), dir: todos_dir.to_path_buf() }),
         [one] => Ok(one.1.clone()),
         many => {
             let names: Vec<String> = many
                 .iter()
                 .map(|(_, p)| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
                 .collect();
-            Err(format!("several todos match {input}: {}", names.join(", ")))
+            Err(TodoLookupError::Ambiguous { input: input.to_string(), names })
         }
     }
 }
@@ -381,7 +413,16 @@ mod tests {
     #[test]
     fn a_bare_number_matching_several_other_labels_names_them_all() {
         let dir = todos(&["mac-0005-a.md", "pc2-0005-b.md"]);
-        let err = find_todo_file(dir.path(), "5", "pc").unwrap_err();
+        let err = find_todo_file(dir.path(), "5", "pc").unwrap_err().to_string();
         assert!(err.contains("mac-0005-a.md") && err.contains("pc2-0005-b.md"), "{err}");
+    }
+
+    /// pc-2048: release and complete decide "no such todo" by the variant, never by the text.
+    #[test]
+    fn each_lookup_failure_has_its_own_variant() {
+        let dir = todos(&["mac-0005-a.md", "pc2-0005-b.md"]);
+        assert!(matches!(find_todo_file(dir.path(), "notes", "pc"), Err(TodoLookupError::NotAnId { .. })));
+        assert!(matches!(find_todo_file(dir.path(), "pc-9", "pc"), Err(TodoLookupError::NotFound { .. })));
+        assert!(matches!(find_todo_file(dir.path(), "5", "pc"), Err(TodoLookupError::Ambiguous { ref names, .. }) if names.len() == 2));
     }
 }
