@@ -207,9 +207,10 @@ pub fn register_drafts(router: &mut Router, state: Arc<DaemonState>) {
             // The caller sends exactly `removed_ids` itself: anything the
             // mid-turn inject already took is not in the list, so it is not
             // delivered a second time.
-            // `injected_ids`: items the nudge served earlier. The store is
-            // in-memory, so without this a client cannot tell "already
-            // delivered mid-turn" from "the daemon never held it".
+            // `injected_ids`: items the nudge served earlier. Without this a
+            // client that sees an id missing cannot tell "already delivered
+            // mid-turn" from "the daemon never held it" (an unreadable held
+            // file, or a removal by another page).
             let injected_ids = state.draft_store.injected_ids(&p.session_id);
             Ok(json!({"updated_at": updated_at, "removed_ids": removed_ids, "injected_ids": injected_ids, "taken_ids": taken_ids}))
         }
