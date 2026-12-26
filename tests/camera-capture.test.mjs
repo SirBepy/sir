@@ -6,7 +6,16 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { openCameraCapture, cameraErrorText, prefersNativeCamera } = await import("../src/shared/chat/camera-capture.ts");
+const { openCameraCapture: openReal, cameraErrorText, prefersNativeCamera } = await import("../src/shared/chat/camera-capture.ts");
+
+// Every dialog a test opens is closed after it, or its document key listener would take the next
+// test's Escape.
+let opened = [];
+const openCameraCapture = (cb) => {
+  const handle = openReal(cb);
+  opened.push(handle);
+  return handle;
+};
 
 function fakeStream() {
   const listeners = {};
@@ -39,6 +48,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  opened.forEach((h) => h.close());
+  opened = [];
   document.body.innerHTML = "";
   delete navigator.mediaDevices;
   delete HTMLMediaElement.prototype.play;
@@ -177,27 +188,68 @@ describe("the capture dialog", () => {
     expect(dialog().querySelector(".cam-capture__error-text").textContent).toBe(cameraErrorText({ name: "Unsupported" }));
   });
 
-  it("keeps Tab inside the dialog and keeps focus in it while the camera restarts", async () => {
-    const first = fakeStream();
+  it("keeps Tab inside the dialog: past the last button it wraps to the first, and back", async () => {
+    useCamera(vi.fn(async () => fakeStream().stream));
+    openCameraCapture(() => {});
+    await vi.waitFor(() => expect(state()).toBe("live"));
+    const tab = (shiftKey = false) => {
+      const ev = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(ev);
+      return ev;
+    };
+    const buttons = [...dialog().querySelectorAll(".cam-capture__card button")].filter((b) => !b.disabled);
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    last.focus();
+    expect(tab().defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+    expect(tab(true).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(last);
+  });
+
+  it("keeps focus in the dialog while the camera restarts after Retake", async () => {
     let resolveSecond;
     useCamera(vi.fn()
-      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(fakeStream().stream)
       .mockReturnValueOnce(new Promise((r) => { resolveSecond = r; })));
     openCameraCapture(() => {});
     await vi.waitFor(() => expect(state()).toBe("live"));
-    const tab = (shiftKey = false) =>
-      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
-    const card = dialog().querySelector(".cam-capture__card");
-    for (let i = 0; i < 6; i++) {
-      tab(i % 2 === 1);
-      expect(card.contains(document.activeElement)).toBe(true);
-    }
     press("take");
     press("retake");
     expect(state()).toBe("starting");
-    expect(document.activeElement).toBe(card);
+    expect(document.activeElement).toBe(dialog().querySelector(".cam-capture__card"));
     resolveSecond(fakeStream().stream);
     await vi.waitFor(() => expect(state()).toBe("live"));
+    expect(document.activeElement).toBe(dialog().querySelector(".cam-capture__take"));
+  });
+
+  it("makes one photo from a double press on Take", async () => {
+    let pending = [];
+    HTMLCanvasElement.prototype.toBlob.mockImplementation((cb, type) => { pending.push(() => cb(new Blob([1], { type }))); });
+    useCamera(vi.fn(async () => fakeStream().stream));
+    openCameraCapture(() => {});
+    await vi.waitFor(() => expect(state()).toBe("live"));
+    press("take");
+    press("take");
+    expect(pending).toHaveLength(1);
+    pending[0]();
+    expect(state()).toBe("captured");
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives focus back to what opened it once it closes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const opener = document.createElement("textarea");
+    document.body.appendChild(opener);
+    opener.focus();
+    useCamera(vi.fn(async () => fakeStream().stream));
+    const { close } = openCameraCapture(() => {});
+    expect(document.activeElement).not.toBe(opener);
+    close();
+    vi.advanceTimersByTime(500);
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    vi.useRealTimers();
   });
 
   it("shows the no-camera message when the camera is unplugged mid-preview", async () => {

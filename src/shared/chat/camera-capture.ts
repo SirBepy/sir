@@ -47,6 +47,7 @@ const EXIT_FALLBACK_MS = 400;
 /** Opens the capture dialog. `onPhoto` gets the shot once Use photo is pressed; closing any other
  *  way sends nothing. Returns a close function (which also stops the camera). */
 export function openCameraCapture(onPhoto: (file: File) => void): { close(): void } {
+  const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   const root = document.createElement("div");
   root.className = "cam-capture";
   root.dataset.state = "starting";
@@ -89,7 +90,9 @@ export function openCameraCapture(onPhoto: (file: File) => void): { close(): voi
   const setState = (s: State): void => {
     root.dataset.state = s;
     takeBtn.disabled = s !== "live";
-    // Starting hides the button just pressed (Retake, Try again), so focus waits on the card.
+    // Starting hides the button just pressed (Retake, Try again), so focus waits on the card. The
+    // camera coming up moves focus to Take only from the card, never off a button tabbed to meanwhile.
+    if (s === "live" && document.activeElement !== card) return;
     const focus = s === "live" ? takeBtn : s === "captured" ? $(".cam-capture__use") : s === "error" ? $(".cam-capture__retry") : card;
     focus.focus({ preventScroll: true });
   };
@@ -148,12 +151,16 @@ export function openCameraCapture(onPhoto: (file: File) => void): { close(): voi
     } catch {
       // autoplay + muted plays on its own; a refused play() still shows frames once they arrive.
     }
+    // Take stays off until a first frame has a size, or it would be pressable and do nothing.
+    if (!video.videoWidth) await new Promise((r) => video.addEventListener("loadedmetadata", r, { once: true }));
     if (gen !== startGen || closed) return;
     setState("live");
   }
 
   function take(): void {
-    if (root.dataset.state !== "live" || !video.videoWidth) return;
+    if (root.dataset.state !== "live" || takeBtn.disabled || !video.videoWidth) return;
+    // Off until the shot lands, so a double press makes one photo, not two.
+    takeBtn.disabled = true;
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -200,6 +207,8 @@ export function openCameraCapture(onPhoto: (file: File) => void): { close(): voi
       gone = true;
       dropShot();
       root.remove();
+      // Back where the person was (the box), not on the page body.
+      if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true });
     };
     card.addEventListener("transitionend", (e) => { if (e.target === card) remove(); });
     setTimeout(remove, EXIT_FALLBACK_MS);
@@ -219,7 +228,7 @@ export function openCameraCapture(onPhoto: (file: File) => void): { close(): voi
     }
     if (e.key !== "Escape") return;
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();
     close();
   };
   document.addEventListener("keydown", onKey, true);
