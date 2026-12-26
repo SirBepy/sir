@@ -195,7 +195,10 @@ export class FeedFolds {
     const row = this.h.row(key);
     const inner = this.h.item(key)?.querySelector<HTMLElement>(".fd-ctx-in");
     if (!row || !inner) return;
+    // A hand-over Joe opened stays open when Show earlier redraws the fold around it.
+    const opened = new Set([...inner.querySelectorAll<HTMLElement>("details.fd-ctx-ev[open]")].map((d) => d.dataset.ev));
     inner.innerHTML = ctxBodyHtml(row, this.h.ctx.get(key), this.h.hctx());
+    for (const d of inner.querySelectorAll<HTMLDetailsElement>("details.fd-ctx-ev")) if (opened.has(d.dataset.ev)) d.open = true;
     // A quote is markdown: the transcript's passes (links, code) apply to it.
     this.h.decorate(inner);
   }

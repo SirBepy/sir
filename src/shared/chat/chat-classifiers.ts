@@ -381,6 +381,24 @@ export function normalizeUserMessageText(text: string): string {
   return body ? `${name} ${body}` : name;
 }
 
+/** What one message of Joe's side reads as where it is quoted outside the transcript (the Feed's Context fold):
+ *  the `/compact` command is the compaction with its hand-over (the command's args), a line that cleans to
+ *  nothing (a command's stdout, the caveat the CLI writes before a local command) is not something he said, and
+ *  anything else is the words he typed. */
+export type ContextLine =
+  | { kind: "said"; text: string }
+  | { kind: "compacted"; handover: string }
+  | { kind: "none" };
+
+const COMMAND_ARGS_RE = /<command-args(?:\s[^>]*)?>([\s\S]*?)<\/command-args>/i;
+
+export function contextLineOf(text: string): ContextLine {
+  if (COMPACT_COMMAND_RE.test(text)) return { kind: "compacted", handover: COMMAND_ARGS_RE.exec(text)?.[1]?.trim() ?? "" };
+  if (COMPACT_ECHO_RE.test(text)) return { kind: "compacted", handover: text.trim().replace(/^\/compact/i, "").trim() };
+  const said = normalizeUserMessageText(text);
+  return said ? { kind: "said", text: said } : { kind: "none" };
+}
+
 /** Only the first text block decides: a held message is rebuilt one block per
  *  paragraph, and a later paragraph that starts with "/compact" must not hide
  *  the whole message. */

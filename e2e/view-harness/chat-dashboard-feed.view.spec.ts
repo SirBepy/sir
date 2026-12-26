@@ -10,7 +10,7 @@
 // Reviewed 2026-12-04 (phone reads for the dashboard: background re-reads and new phone transport rows): nothing asserted here changed, run after it and passing.
 // asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-api.ts, src/shared/chat/dashboard/feed-model.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // The Feed (docs/chat-dashboard-feed-spec.md) in the real app shell: Claude's messages to
 // Joe as rows with a kind-coloured edge. Every row starts closed on one line, a click opens
@@ -63,6 +63,17 @@ async function openChat(page: Page, history: unknown[] = HISTORY, context: unkno
 
 const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
 const row = (page: Page, verdict: string) => feed(page).locator(".fd-row", { has: page.locator(".fd-verdict", { hasText: verdict }) });
+
+// Joe's screenshot (2026-12-26): the fold quoted a /compact's raw command tags, its whole hand-over and the
+// hook output line as his own bubbles. The three shapes as the transcript holds them.
+const COMPACTED = {
+  started_by: { role: "user", text: "Okay, I need you to open up my Gmail and just mass download all of these files, all of these RFA files, and then try to use them.", at_ms: 0, brief: false },
+  earlier: [
+    { role: "user", text: "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args>This is a long-running main chat that hands jobs to sub chats. Keep everything listed below in the summary.\n\nOpen jobs (subs of this chat that are running or queued):\n\n- \"push-gate-2\" (running): Gate and push\n\nNewest decisions, newest first:\n\n- D216 (2026-12-23): Joe answered: Run code-check first\n- D214 (2026-12-23): Joe answered: Yes, write access</command-args>", at_ms: 0, brief: false },
+    { role: "user", text: "<local-command-stdout>Compacted PreCompact [python \"C:\\Users\\tecno\\.claude\\hooks\\precompact-backup.py\"] completed successfully PostCompact [python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/brain.py\" post-compact] completed successfully</local-command-stdout>", at_ms: 0, brief: false },
+  ],
+  has_more: true,
+};
 
 test.describe("chat dashboard Feed", () => {
   test("each kind is a row with its own edge colour, closed on one line, newest first", async ({ page }) => {
@@ -157,6 +168,69 @@ test.describe("chat dashboard Feed", () => {
     // The fold opens over --motion-slow: shoot it settled.
     await page.waitForTimeout(600);
     await capture(page.locator("#session-pane"), "chat-dashboard-feed-context-list");
+  });
+
+  test("a /compact in the Context fold is one quiet line with its hand-over behind a click, never Joe's bubble", async ({ page }) => {
+    await openChat(page, HISTORY, COMPACTED);
+    const r = row(page, "Yes, per project");
+    await r.click();
+    await r.locator(".fd-ctx-t").click();
+    await page.waitForTimeout(600);
+    await capture(page.locator("#session-pane"), "chat-dashboard-feed-context-compact");
+    const inner = r.locator(".fd-ctx-in");
+    await expect(inner).not.toContainText("command-name");
+    await expect(inner).not.toContainText("local-command-stdout");
+    await expect(inner.locator(".fd-q")).toHaveCount(1);
+    await expect(inner.locator(".fd-q")).toContainText("mass download");
+    const ev = inner.locator("details.fd-ctx-ev");
+    await expect(ev.locator("summary")).toHaveText("Compacted the chat");
+    await expect(ev.locator(".fd-ctx-ev-b")).toBeHidden();
+    await ev.locator("summary").click();
+    await expect(ev.locator(".fd-ctx-ev-b")).toContainText("Gate and push");
+    // The click opened the hand-over, not the row's fold or the row itself.
+    await expect(r).toHaveClass(/is-open/);
+    await expect(r.locator(".fd-ctx")).toHaveClass(/is-open/);
+    await page.waitForTimeout(400);
+    await capture(page.locator("#session-pane"), "chat-dashboard-feed-context-compact-open");
+    // Show earlier redraws the fold: the hand-over Joe opened stays open.
+    await inner.locator(".fd-more").click();
+    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "feed_context").length).toBe(2);
+    await expect(inner.locator("details.fd-ctx-ev").last()).toHaveAttribute("open", "");
+  });
+});
+
+test.describe("chat dashboard Feed, phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("the same fold reads the /compact as one quiet line", async ({ page }) => {
+    const main = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+    const marks = { read: {}, threads: {}, questions: [], dismissed: {}, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: {}, recaps: [] };
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: [main],
+        get_active_sessions: [main],
+        list_subchats_on: ["main"],
+        list_session_characters: {},
+        get_project_icon: null,
+        get_project_tech: null,
+        load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+        answers_state: marks,
+        feed_mark: { dismissed: {}, restored: {} },
+        feed_context: COMPACTED,
+      },
+    });
+    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    const r = page.locator("#session-pane .cdash-left .fd-row", { has: page.locator(".fd-verdict", { hasText: "Yes, per project" }) });
+    await r.tap();
+    await r.locator(".fd-ctx-t").tap();
+    await page.waitForTimeout(600);
+    await r.locator(".fd-ctx").scrollIntoViewIfNeeded();
+    await capture(page, "chat-dashboard-feed-context-compact-phone");
+    await expect(r.locator(".fd-ctx-in")).not.toContainText("command-name");
+    await expect(r.locator(".fd-ctx-in .fd-q")).toHaveCount(1);
+    await expect(r.locator(".fd-ctx-in summary")).toHaveText("Compacted the chat");
   });
 });
 

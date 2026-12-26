@@ -11,6 +11,7 @@ import { escapeHtml } from "../../../shared/escape-html";
 import { localTime } from "../../../shared/formatters";
 import { chatMenuAttr } from "../../../shared/chat/chat-menu-target";
 import { renderMarkdown, renderTextBlock } from "../../../shared/chat/chat-transforms";
+import { contextLineOf } from "../../../shared/chat/chat-classifiers";
 import type { ChatDetail } from "../../../shared/chat/chat-details";
 import { releaseLinesMd } from "./feed-release-lines";
 import { bodyOf, headlineOf } from "../../../shared/chat/chat-message-kinds";
@@ -138,6 +139,27 @@ export function ctxQuoteHtml(m: FeedContextMessage, who: string): string {
   return `<div class="${cls}">${renderMarkdown(`> **${who}:**\n${quoted}`)}</div>`;
 }
 
+/** The transcript's compaction mark (chat-transforms.ts `compact-marker`), in the fold's quiet type. */
+const COMPACTED_LINE = `<i class="ph ph-stack" aria-hidden="true"></i><span>Compacted the chat</span>`;
+
+/** A `/compact` is an event, not something Joe said: one quiet line, and the hand-over it was given (often a whole
+ *  page of open jobs and decisions) waits behind a click on it. */
+function compactedHtml(handover: string, atMs: number): string {
+  if (!handover) return `<p class="fd-ctx-note fd-ctx-ev">${COMPACTED_LINE}</p>`;
+  // data-ev names this compaction so a redraw of the fold (Show earlier) can keep an opened hand-over open.
+  return `<details class="fd-ctx-ev" data-ev="${atMs}-${handover.length}"><summary class="fd-ctx-note" title="Show what the chat kept">${COMPACTED_LINE}<i class="ph ph-caret-down fd-ctx-ev-c" aria-hidden="true"></i></summary>`
+    + `<div class="fd-ctx-ev-b">${renderMarkdown(handover)}</div></details>`;
+}
+
+/** One message of the fold, read as the transcript reads it: the CLI's command lines never show as raw tags, and a
+ *  line that is only bookkeeping (a command's stdout, the caveat before a local command) draws nothing. */
+function ctxMessageHtml(m: FeedContextMessage): string {
+  const line = contextLineOf(m.text);
+  if (line.kind === "none") return "";
+  if (line.kind === "compacted") return compactedHtml(line.handover, m.at_ms);
+  return ctxQuoteHtml({ ...m, text: line.text }, m.brief ? "Brief" : "Joe");
+}
+
 /** Joe's words as the answers model read them stand in where no transcript key finds the message (a sub's
  *  answer with no hand-off call in this chat's transcript). */
 function joeFallback(row: FeedRow): FeedContextMessage | null {
@@ -161,8 +183,8 @@ export function ctxBodyHtml(row: FeedRow, c: FeedCtx | undefined, h: FeedHtmlCtx
   else if (c?.failed) parts.push(`<p class="fd-ctx-note">Could not read the chat's earlier messages.</p>`);
   else if (c?.loaded && !started && c.earlier.length === 0) parts.push(`<p class="fd-ctx-note">Nothing earlier to show.</p>`);
   if (c?.hasMore) parts.push(`<button type="button" class="fd-more" data-act="fd-earlier">Show earlier</button>`);
-  for (const m of c?.earlier ?? []) parts.push(ctxQuoteHtml(m, m.brief ? "Brief" : "Joe"));
-  if (started) parts.push(ctxQuoteHtml(started, started.brief ? "Brief" : "Joe"));
+  for (const m of c?.earlier ?? []) parts.push(ctxMessageHtml(m));
+  if (started) parts.push(ctxMessageHtml(started));
   // No message of Joe's reached this sub: say what the main chat started it for rather than show an empty fold.
   else if (row.startedFor) parts.push(`<p class="fd-ctx-note fd-ctx-started">Started for: ${escapeHtml(row.startedFor)}</p>`);
   parts.push(fromHtml(row.writer, h));

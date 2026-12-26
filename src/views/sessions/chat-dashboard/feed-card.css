@@ -672,6 +672,87 @@
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
+/* A /compact in the fold: an event line in the note's quiet type, never a quote bubble of Joe's. */
+p.fd-ctx-ev,
+.fd-ctx-ev > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fd-ctx-ev > summary {
+  list-style: none;
+  padding: 2px 0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+.fd-ctx-ev > summary::-webkit-details-marker {
+  display: none;
+}
+.fd-ctx-ev > summary:hover {
+  color: var(--color-text);
+}
+.fd-ctx-ev > summary:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.fd-ctx-ev-c {
+  font-size: 10px;
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+.fd-ctx-ev[open] .fd-ctx-ev-c {
+  transform: rotate(180deg);
+}
+/* The hand-over reads as the chat's own notes: muted, under a thin edge, not a bubble with Joe's name. */
+.fd-ctx-ev-b {
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.fd-ctx-ev-b > :first-child {
+  margin-top: 0;
+}
+.fd-ctx-ev-b > :last-child {
+  margin-bottom: 0;
+}
+.fd-ctx-ev-b :is(ul, ol) {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.fd-ctx-ev-b ul {
+  list-style: disc;
+}
+.fd-ctx-ev-b ol {
+  list-style: decimal;
+}
+.fd-ctx-ev-b p {
+  margin: 4px 0;
+}
+/* Where the webview can animate a <details>, the hand-over grows open instead of jumping. */
+@supports selector(::details-content) {
+  .fd-ctx-ev {
+    interpolate-size: allow-keywords;
+  }
+  .fd-ctx-ev::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size var(--motion-slow) var(--motion-ease), content-visibility var(--motion-slow) allow-discrete;
+  }
+  .fd-ctx-ev[open]::details-content {
+    block-size: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fd-ctx-ev::details-content,
+  .fd-ctx-ev-c {
+    transition: none;
+  }
+}
 .fd-more {
   align-self: flex-start;
   padding: 1px 0;
