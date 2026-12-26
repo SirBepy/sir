@@ -15,7 +15,7 @@ export interface ImageRef {
 
 const NOT_A_PICTURE = [
   ".char-avatar", ".cc-char-icon", ".cc-modal-pick-icon", ".wle-char-icon", ".proj-face img",
-  "[data-no-image-menu]", "#sessions-list li img",
+  "[data-no-image-menu]",
 ].join(", ");
 
 /** A chat's own mark keeps the chat menu over the pictures inside it. A Feed row is marked as

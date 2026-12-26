@@ -27,7 +27,7 @@ import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } f
 import { expectIconButtonsCentred } from "./icon-centering";
 
 // Code mode in a real browser at Joe's maximized Chats window size: the mode
-// covers the chat list and the chat, the back pill names the chat, the explorer
+// covers the chat, the back pill names the chat, the explorer
 // shows each scope's states, and typing never reaches the hidden composer.
 
 const SIZE = { width: 1359, height: 860 };
@@ -106,13 +106,12 @@ async function shot(target: Parameters<typeof capture>[0], label: string): Promi
 }
 
 test.describe("view-harness / Code mode", () => {
-  test("the header button covers the chat list and the chat; Esc returns", async ({ page }) => {
+  test("the header button covers the chat; Esc returns", async ({ page }) => {
     await mount(page);
     await openCodeMode(page);
 
     const code = page.locator(".code-mode");
     await expect(code).toBeVisible();
-    await expect(page.locator(".chat-heads")).toBeHidden();
     await expect(page.locator("#session-pane")).toBeHidden();
 
     // The back pill: which chat, and that Claude is writing.

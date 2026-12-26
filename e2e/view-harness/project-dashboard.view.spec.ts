@@ -1,6 +1,5 @@
 // Reviewed 2026-12-26 (Jarvis home R2: session-controls.ts gains hasQueuedOpen, read only by the boot landing): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-26 (an unnamed sub's header keeps its "Subchat of" line: the unnamed rule skips .is-sub-view): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (one account tag on a group main chat, no GROUP word pill): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-06 (a switch to main chat that waits for the chat's work to end, and the open header following it in place): what this spec asserts is unchanged, run after it and passing.
@@ -22,7 +21,6 @@
 // Reviewed 2026-11-13 (a draft's rail holds only This chat and a Project settings... line; the project's settings open in their popup): the draft rail tests now read the model, effort and tickets controls in that popup.
 // Reviewed 2026-11-13 (suggestion rows hide while the box holds text or an attachment: composer-typing.ts, draft chip row `data-typing`): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-11 (phone keyboard): pending-pane.ts no longer focuses the composer on open at phone width; nothing this spec asserts changed, and it passes.
-// Reviewed 2026-11-10 (dash lane 3): the Subchats card, Pin to sidemenu and the effort battery colours change nothing this spec asserts; its failing test also fails on HEAD without these changes.
 // Reviewed 2026-11-08: session-controls.ts gained startNewChatInProject (the palette's New chat in <project>); the dashboard opener this spec drives is unchanged and it passed.
 // Reviewed 2026-11-05: a main chat waiting for its subs to close stays in Main chats with an hourglass, the sub list orders Finished by finish time, a sub header wears its list initials and the all-finished card names unmerged subs; this spec asserts none of those and it passes.
 // Reviewed 2026-11-05: quiet daemon cards (a checkup yields, no dot), the mode-set nudge, the draft header dressing, the statusbar model sync and the sub-aware /close chip touch permission-modal and the sessions chrome; this spec's contract is unchanged and it passes.
@@ -222,7 +220,7 @@ test.describe("view-harness / project dashboard", () => {
 
     await root.locator("[data-pd-back]").click();
     await expect(page.locator(".pd-root")).toHaveCount(0);
-    await expect(page.locator('#sessions-list li[data-session-id="s-q"]')).toHaveClass(/\bactive\b/);
+    await expect(page.locator("#session-pane .session-header .title")).toHaveAttribute("data-chat-menu-id", "s-q");
     await expect(page.locator("#session-pane .session-header")).toBeVisible();
   });
 
@@ -555,7 +553,7 @@ test.describe("view-harness / project dashboard", () => {
     await openPageFrom(page, "s-q");
     await card(page, "chats").locator(".pd-row", { hasText: "Loop todos: cycle 3" }).click();
 
-    await expect(page.locator('#sessions-list li[data-session-id="s-w"]')).toHaveClass(/\bactive\b/);
+    await expect(page.locator("#session-pane .session-header .title")).toHaveAttribute("data-chat-menu-id", "s-w");
     await expect(page.locator("#session-pane .session-header")).toBeVisible();
     await expect(page.locator(".pd-root")).toHaveCount(0);
   });

@@ -1043,15 +1043,6 @@ const NARROW: Scene = {
   name: "narrow",
   description: "The desktop app in a 640 px window (mouse, under the 768 px breakpoint): controls, tags and chips must keep their desktop size, not the phone's touch size",
   states: {
-    sessions: {
-      description: "The chat heads rail opened into the list of chats, over the transcript",
-      viewports: ["narrow"],
-      async run(page) {
-        await openNarrow(page, "messages", true);
-        const fan = page.locator("#sessions-list li[data-heads-fan]");
-        if (await fan.count()) { await fan.first().click(); await page.mouse.move(630, 400); await page.waitForTimeout(500); }
-      },
-    },
     chat: {
       description: "A chat's transcript with the composer holding a typed message",
       viewports: ["narrow"],

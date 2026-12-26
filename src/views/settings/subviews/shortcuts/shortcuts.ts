@@ -6,7 +6,7 @@ import { modelShortcutLabel, modelShortcutSlot } from "../../../../shared/model-
 import { settingsHeader } from "../../ui";
 import "./shortcuts.css";
 
-// A row is either one shortcut or a whole numbered family (Open chat 1-9).
+// A row is either one shortcut or a whole numbered family (New chat: favorite 1-9).
 // Rebind/capture state is keyed by `key`: the def id, or the range prefix.
 interface Row {
   key: string;

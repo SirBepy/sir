@@ -1,4 +1,5 @@
 .view-sessions .view-body.sessions-layout {
+  position: relative;
   display: flex;
   min-height: 0;
   padding: 0;

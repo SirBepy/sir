@@ -15,7 +15,7 @@ import { fireEvent, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstanc
 
 // Subchats step 8: closing a main chat that still has a sub running. The daemon
 // holds the close and asks Joe on a card (wait for them, close them too, keep it
-// open), so the menu's Close must leave the row where it is and must not report
+// open), so the menu's Close must leave the chat in the list and must not report
 // the chat closed until that card is answered. A main chat whose subs have all
 // finished closes as any chat does. Driven through the real sessions view, the
 // real context menu and the real question card, at desktop and phone width.
@@ -74,8 +74,18 @@ async function mount(page: Page, size: { width: number; height: number }, sessio
   });
 }
 
+/** Opens the main chat's menu the way any right-click on a `data-chat-menu-id` mark does (a document-level handler),
+ *  from a stand-in mark, then clicks its Close. */
 async function clickCloseInMenu(page: Page): Promise<void> {
-  await page.locator('#sessions-list li[data-session-id="main"]').click({ button: "right" });
+  await page.evaluate(() => {
+    const mark = document.createElement("button");
+    mark.id = "ctx-mark";
+    mark.setAttribute("data-chat-menu-id", "main");
+    mark.textContent = "CV redesign";
+    mark.style.cssText = "position:fixed;left:40px;top:40px;z-index:1";
+    document.body.append(mark);
+  });
+  await page.locator("#ctx-mark").click({ button: "right" });
   await page.locator(".session-ctx-menu .smore-item.smore-danger").click();
 }
 
@@ -83,7 +93,7 @@ const closedEvents = (page: Page) => page.evaluate(() => (window as unknown as {
 
 for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test.describe(`view-harness / closing a main chat with subs (${label})`, () => {
-    test("the menu's Close keeps the row and raises no closed event while the daemon holds it, and the card offers the three answers", async ({ page }) => {
+    test("the menu's Close keeps the chat in the list and raises no closed event while the daemon holds it, and the card offers the three answers", async ({ page }) => {
       await mount(page, size, [MAIN, RUNNING, FINISHED], true);
       await clickCloseInMenu(page);
       await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "clear_session").length).toBe(1);
@@ -102,9 +112,9 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect(card.locator('.prompt-opt input[data-label="Close them too"]')).toHaveCount(1);
       await expect(card.locator('.prompt-opt input[data-label="Keep it open"]')).toHaveCount(1);
 
-      // Nothing closed it: the row is still there, no exit ran, no closed event fired.
+      // Nothing closed it: the chat is still in the list, no exit ran, no closed event fired.
       await page.waitForTimeout(500);
-      await expect(page.locator('#sessions-list li[data-session-id="main"]')).toHaveCount(1);
+      await chatsLoaded(page, ["main"]);
       expect(await closedEvents(page)).toEqual([]);
     });
 
@@ -117,3 +127,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   });
 }
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the menu opens from a data-chat-menu-id mark and the list check reads the view's own chat list; what this spec asserts is unchanged.

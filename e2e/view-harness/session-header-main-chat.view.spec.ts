@@ -1,5 +1,4 @@
 // Reviewed 2026-12-26 (an unnamed sub's header keeps its "Subchat of" line: the unnamed rule skips .is-sub-view): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (one account tag on a group main chat, no GROUP word pill): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-06 (a switch to main chat that waits for the chat's work to end, and the open header following it in place): what this spec asserts is unchanged, run after it and passing.
@@ -8,12 +7,11 @@
 // Reviewed 2026-12-04 (the phone draws a main chat as three swipe pages under a name-and-menu header): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-01 (project groups, step 6: a group main chat's header gained an account chip, the Drafts list a repo chip): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-25 (model and effort are words, not battery glyphs; the desktop chat header is one line with one text chip): nothing this spec asserts changed, and it passes in the full view-suite run.
-// Reviewed 2026-11-20 (V2 priority badge): the head's ring and per-head count became one top-right badge by priority and the daemon keeps a viewed mark; nothing this spec asserts changed. It passes.
-// asserts: src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/chat-heads-model.ts
+// asserts: src/views/sessions/session-header.ts, src/views/sessions/session-header.css
 import { test, expect, type Page } from "@playwright/test";
 import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
-// Joe 2026-11-17: the chat heads draw a project's main chat as the project, with no character, so
+// Joe 2026-11-17: a project's main chat is drawn as the project, with no character, so
 // its header drops the character and the chat name ("main chat of <project>") and shows the
 // project's face and name. Every other chat keeps today's header.
 
@@ -55,14 +53,13 @@ test.describe("view-harness / header of a project's main chat", () => {
     await expect(header(page).locator(".title")).toBeHidden();
     const text = await header(page).innerText();
     expect(text).not.toContain("Main of the project");
-    // The project face hydrates like the stack head's: with no icon it is the same monogram.
+    // The project face hydrates from the project's icon: with none it is the monogram.
     await expect(header(page).locator(".proj-face")).toHaveClass(/is-monogram/);
     await capture(page, "session-header-main-chat");
   });
 
-  // Joe 2026-12-18 ("we didnt show any icon here"): the head showed the project's own icon while the header's
-  // face beside the name was the bare folder, because a pointer re-read repaints the header's face and
-  // nothing filled the new placeholder.
+  // Joe 2026-12-18 ("we didnt show any icon here"): a pointer re-read repaints the header's face, and the
+  // new placeholder must be filled with the project's own icon, never left as the bare folder.
   test("the face keeps the project's own icon after the pointers are re-read", async ({ page }) => {
     // A visible stand-in for the project's own icon (an orange burst), so the picture shows it.
     const spokes = Array.from({ length: 12 }, (_, i) => `<rect x="14.5" y="2" width="3" height="11" rx="1.5" transform="rotate(${i * 30} 16 16)"/>`).join("");

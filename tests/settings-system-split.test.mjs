@@ -91,12 +91,11 @@ describe("Data & storage", () => {
 });
 
 describe("Shortcuts", () => {
-  it("shows Open chat 1-9 and New chat favorite 1-9 as single rows, with no Coming Soon", async () => {
+  it("shows New chat favorite 1-9 as a single row, no Open chat row, and no Coming Soon", async () => {
     const { root, dispose } = await mount(renderShortcutsView);
-    expect(root.querySelectorAll('[data-id="open-chat-"]').length).toBe(1);
     expect(root.querySelectorAll('[data-id="new-chat-favorite-"]').length).toBe(1);
-    expect(root.querySelector('[data-id="open-chat-2"]')).toBeNull();
-    expect(root.querySelector('[data-id="open-chat-"] .shortcut-kbd').textContent).toBe("Ctrl+1...9");
+    expect(root.querySelector('[data-id="new-chat-favorite-2"]')).toBeNull();
+    expect(root.querySelector('[data-id^="open-chat-"]')).toBeNull();
     expect(root.querySelector('[data-id="new-chat-favorite-"] .shortcut-kbd').textContent).toBe("Ctrl+Shift+1...9");
     expect(root.textContent).not.toContain("Coming Soon");
     dispose();
@@ -104,12 +103,12 @@ describe("Shortcuts", () => {
 
   it("rebinding a range row takes only the captured modifiers", async () => {
     const { root, dispose } = await mount(renderShortcutsView);
-    root.querySelector('[data-rebind="open-chat-"]').click();
+    root.querySelector('[data-rebind="new-chat-favorite-"]').click();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, altKey: true, bubbles: true, cancelable: true }));
-    expect(root.querySelector('[data-id="open-chat-"] .shortcut-kbd').textContent).toBe("Ctrl+Alt+1...9");
-    root.querySelector('[data-reset="open-chat-"]').click();
-    expect(root.querySelector('[data-id="open-chat-"] .shortcut-kbd').textContent).toBe("Ctrl+1...9");
-    expect(root.querySelector('[data-reset="open-chat-"]')).toBeNull();
+    expect(root.querySelector('[data-id="new-chat-favorite-"] .shortcut-kbd').textContent).toBe("Ctrl+Alt+1...9");
+    root.querySelector('[data-reset="new-chat-favorite-"]').click();
+    expect(root.querySelector('[data-id="new-chat-favorite-"] .shortcut-kbd').textContent).toBe("Ctrl+Shift+1...9");
+    expect(root.querySelector('[data-reset="new-chat-favorite-"]')).toBeNull();
     dispose();
   });
 });

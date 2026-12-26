@@ -26,16 +26,15 @@
 // Reviewed 2026-11-10 (dash lane 3): the Subchats card, Pin to sidemenu (replacing Move to sidebar in the chat menu) and the effort battery colours change nothing this spec asserts; it passes.
 // Reviewed 2026-11-05: a main chat waiting for its subs to close stays in Main chats with an hourglass, the sub list orders Finished by finish time, a sub header wears its list initials and the all-finished card names unmerged subs; this spec asserts none of those and it passes.
 // Reviewed 2026-11-05: main-chat.ts gained a tier and a closing flag per sub, and sidebar-entries.ts builds the summary from "has subs"; a quiet card still draws no dot and this spec passes.
-// asserts: src/views/sessions/permission-modal/index.ts, src/views/sessions/permission-modal/gating.ts, src/views/sessions/permission-modal/prompt-queue.ts, src/views/sessions/permission-modal/resurface.ts, src/views/sessions/main-chat.ts, src/views/sessions/chat-heads.ts
+// asserts: src/views/sessions/permission-modal/index.ts, src/views/sessions/permission-modal/gating.ts, src/views/sessions/permission-modal/prompt-queue.ts, src/views/sessions/permission-modal/resurface.ts, src/views/sessions/main-chat.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, chatsLoaded, openChat as selectChat } from "./harness";
 
-// First real run: a decisions checkup with nit-level findings raised a red dot on
-// the main chat, and sat in front of a "stopped before it finished" card raised the
-// same second, so the card that mattered only showed after the checkup was dismissed.
-// A checkup is a quiet card now: no dot, no ring, and behind every other card of its
-// chat whatever arrived first. Drives the real sidebar, gate and card at desktop and
-// phone width.
+// A decisions checkup with nit-level findings must not sit in front of a "stopped
+// before it finished" card raised the same second, or the card that mattered only
+// shows after the checkup is dismissed. A checkup is a quiet card: behind every other
+// card of its chat whatever arrived first. Drives the real sessions view, gate and
+// card at desktop and phone width.
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 393, height: 852 };
@@ -95,14 +94,6 @@ async function daemonLists(page: Page, cards: unknown[]): Promise<void> {
     cards.map((p) => ({ id: (p as { id: string }).id, event: "question-requested", durable: true, payload: p })));
 }
 
-/** A phone user puts the stack away to answer a card; at that width it would sit over the options.
- *  A paged question sheet hides the stack itself (sessions-mobile.css), so only a visible toggle is clicked. */
-async function putStackAway(page: Page): Promise<void> {
-  const toggle = page.locator("#sessions-list li[data-heads-toggle]");
-  if (!(await toggle.isVisible())) return;
-  if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
-}
-
 async function openChat(page: Page, id: string): Promise<void> {
   await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
   await selectChat(page, id);
@@ -110,36 +101,20 @@ async function openChat(page: Page, id: string): Promise<void> {
   await waitForPaneSettled(page);
 }
 
-const row = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`);
-// The red number on the main head: one per real card waiting behind it.
-const dots = (page: Page) => row(page, "main").locator(".chat-head-tag .ht-n.is-red");
 const card = (page: Page) => page.locator(".prompt-card");
 const askText = (page: Page) => card(page).locator(".prompt-q__text");
 
 for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test.describe(`view-harness / a quiet card yields (${label})`, () => {
-    test("a checkup alone puts no dot, ring or attention on the main chat, and is there when he opens the chat", async ({ page }) => {
+    test("a checkup parked for another chat is there when he opens the chat", async ({ page }) => {
       await mount(page, size, [checkup()]);
       await openChat(page, "plain");
       await fireEvent(page, "question-requested", [checkup()]);
-      await expect(dots(page)).toHaveCount(0);
-      await expect(row(page, "main")).not.toHaveAttribute("data-st", "st-attention");
-      await expect(row(page, "main")).not.toHaveAttribute("data-st", "st-question");
       // Findable: opening the chat brings the card up, behind nothing.
       await openChat(page, "main");
       await expect(card(page)).toHaveCount(1);
       await expect(askText(page)).toContainText("missing decision");
       await capture(page, `quiet-checkup-alone-${label}`);
-    });
-
-    test("a real daemon card beside it gets the dot, and the checkup does not add one", async ({ page }) => {
-      await mount(page, size, [checkup(), stall()]);
-      await openChat(page, "plain");
-      await fireEvent(page, "question-requested", [checkup()]);
-      await expect(dots(page)).toHaveCount(0);
-      await fireEvent(page, "question-requested", [stall()]);
-      await expect(dots(page)).toHaveCount(1);
-      await expect(row(page, "main")).toHaveAttribute("data-st", "st-attention");
     });
 
     test("a card raised after a parked checkup comes first, and the checkup is next", async ({ page }) => {
@@ -152,7 +127,6 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect(askText(page)).toContainText("stopped before it finished");
       await capture(page, `quiet-real-card-first-${label}`);
       // Answering the real one brings the checkup up on its own.
-      await putStackAway(page);
       await card(page).locator('.prompt-opt input[data-label="Open it"]').click();
       await daemonLists(page, [checkup()]);
       await fireEvent(page, "prompt-resolved", [{ id: "stall-1", durable: true }]);
@@ -183,3 +157,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the red-count test is removed with the chat heads; the card order asserted here is unchanged.

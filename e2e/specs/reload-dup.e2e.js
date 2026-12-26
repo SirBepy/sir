@@ -57,7 +57,7 @@ describe("Chat reload de-duplication (ai_todo 65)", () => {
     expect(before.assistant).toBeGreaterThanOrEqual(1);
 
     const aId = await browser.execute(
-      () => document.querySelector("#sessions-list li.active")?.getAttribute("data-session-id")
+      () => document.querySelector("#session-pane .session-header .title")?.getAttribute("data-chat-menu-id")
     );
     expect(aId).toBeTruthy();
 

@@ -89,7 +89,7 @@
 }
 .session-header .header-account-chip .account-icon-badge { width: 18px; height: 18px; font-size: 10px; }
 .session-header .header-account-name { white-space: nowrap; }
-/* The face is the stack head's face at header size: a project icon, or the monogram two
+/* The project's face at header size: a project icon, or the monogram two
    letters on a colour from the path (shared/monogram.ts) when the project has none. */
 .session-header-project-face {
   display: block;
@@ -103,7 +103,7 @@
 }
 .session-header-project-face .proj-face { font-size: 1.15rem; color: var(--color-text); }
 .session-header-project-face .proj-face img { border-radius: 0; }
-/* A group's main chat: the same purple stack face as its head (chat-heads.css). */
+/* A group's main chat: the purple stack face groups wear everywhere. */
 .session-header-project-face .proj-face.is-group {
   width: 100%;
   height: 100%;

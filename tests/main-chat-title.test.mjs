@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// asserts: src/views/sessions/project-main-chats.ts, src/views/sessions/sessions-helpers.ts, src/views/sessions/sidebar-hover-card.ts, src/views/sessions/chat-heads.ts, src/views/sessions/chat-menu-items.ts
+// asserts: src/views/sessions/project-main-chats.ts, src/views/sessions/sessions-helpers.ts, src/views/sessions/sidebar-hover-card.ts, src/views/sessions/chat-menu-items.ts
 //
 // A main chat is called by its project, never by a chat name. A sub has no sounds of its
 // own: its menu offers no Change sounds (the silent close is in sub-card-menu-close).
@@ -20,7 +20,6 @@ if (!globalThis.CSS) globalThis.CSS = window.CSS ?? { escape: (s) => s };
 const { loadProjectMainChats } = await import("../src/views/sessions/project-main-chats.ts");
 const { sessionSubtitle } = await import("../src/views/sessions/sessions-helpers.ts");
 const { rowCardHtml } = await import("../src/views/sessions/sidebar-hover-card.ts");
-const { buildHeadEntries } = await import("../src/views/sessions/chat-heads.ts");
 const { buildConfigureItems } = await import("../src/views/sessions/chat-menu-items.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 const { adoptSubchatsOn } = await import("../src/views/sessions/permission-modal/gating.ts");
@@ -57,15 +56,11 @@ describe("a main chat's name", () => {
   });
 
   it("titles its hover card, which does not name the project a second time", () => {
-    const { entries } = buildHeadEntries(new Map(), new Set(), () => {});
-    const list = box(`<ul>${entries.map((e) => e.html).join("")}</ul>`);
-    const head = list.querySelector('[data-session-id="main"]');
-    const card = box(rowCardHtml(head, "main"));
+    const card = box(rowCardHtml(null, "main"));
     expect(card.querySelector(".hc-title").textContent).toBe("rodge");
     expect(card.querySelector(".hc-sub").textContent).toBe("Sonnet medium");
-    expect(head.outerHTML).toContain("rodge, main chat");
-    expect(head.outerHTML).not.toContain("CV redesign");
-    const plain = box(rowCardHtml(list.querySelector('[data-session-id="plain"]'), "plain"));
+    expect(card.innerHTML).not.toContain("CV redesign");
+    const plain = box(rowCardHtml(null, "plain"));
     expect(plain.querySelector(".hc-sub").textContent).toBe("Sonnet medium · rodge");
   });
 });

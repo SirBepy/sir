@@ -56,8 +56,12 @@ describe("findConflict", () => {
   });
 
   it("finds chats-view shortcut by default binding", () => {
-    const conflict = findConflict("ctrl+1");
-    expect(conflict?.id).toBe("open-chat-1");
+    const conflict = findConflict("ctrl+w");
+    expect(conflict?.id).toBe("close-chat");
+  });
+
+  it("leaves Ctrl+1..9 unbound: no chat is opened by number", () => {
+    for (let n = 1; n <= 9; n++) expect(findConflict(`ctrl+${n}`)).toBeNull();
   });
 });
 

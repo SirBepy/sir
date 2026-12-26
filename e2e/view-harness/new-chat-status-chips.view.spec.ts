@@ -129,3 +129,5 @@ test.describe("view-harness / new-chat status chips", () => {
     await capture(page.locator("#session-pane .sb-row").first(), "new-chat-chips-post-turn");
   });
 });
+
+// Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.

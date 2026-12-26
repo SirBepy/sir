@@ -145,3 +145,5 @@ test("the field's height animates when typed text wraps to a second line", async
 });
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // Reviewed 2026-12-26 (the "+" menu gained Take a photo between Attach image and Attach file, opening a webcam dialog on a desktop and the camera app on a phone): nothing this spec asserts changed, and it passes.
+
+// Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.

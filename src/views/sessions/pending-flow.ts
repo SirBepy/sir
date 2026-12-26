@@ -4,7 +4,7 @@ import { showToast } from "../../shared/toast";
 import { lockBackgroundInput, unlockBackgroundInputIfClosed } from "../../shared/modal";
 import { state, setActiveSession, type ParkedDraft } from "./state";
 import { pickProject, type PickedProject } from "./project-picker";
-import { renderSidebar } from "./sidebar";
+import { syncChats } from "./sidebar";
 import type { SessionConfig } from "../../shared/effort-presets";
 import { resolveNewChatConfig } from "./new-chat-config";
 import { pathForKey, readFavorites, isGroupSlotKey } from "./project-favorites";
@@ -119,8 +119,7 @@ export function discardDraft(pane: HTMLElement): void {
 
   const root = document.querySelector<HTMLElement>(".view-sessions");
   if (root) {
-    const listEl = root.querySelector<HTMLElement>("#sessions-list");
-    if (listEl) renderSidebar(listEl);
+    syncChats();
   }
 }
 
@@ -167,8 +166,7 @@ export async function resumeDraft(pane: HTMLElement): Promise<void> {
   );
 
   if (root) {
-    const listEl = root.querySelector<HTMLElement>("#sessions-list");
-    if (listEl) renderSidebar(listEl);
+    syncChats();
   }
 }
 
@@ -284,8 +282,7 @@ export async function launchNewSession(
 
   // Re-render sidebar to show the pending row.
   if (root) {
-    const listEl = root.querySelector<HTMLElement>("#sessions-list");
-    if (listEl) renderSidebar(listEl);
+    syncChats();
   }
 }
 

@@ -43,7 +43,7 @@ async function boot(page: Page, view: "sessions" | "dashboard" = "sessions", rec
   if (recorder) await withRecorder(page);
   await mountViewPhone(page, { view, invoke: INVOKE });
   await expect(page.locator("#phone-nav")).toBeVisible();
-  if (view === "sessions") await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+  if (view === "sessions") await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
   return page.context().newCDPSession(page);
 }
 
@@ -132,7 +132,7 @@ test.describe("view-harness / swiping between the phone's bar screens", () => {
     await atRest(page, "voice");
     await swipe(cdp, page, 60, 130, SLOW);
     await atRest(page, "sessions");
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
   });
 
   test("a fling commits a short drag, and a drag that stops before it lifts does not", async ({ page }) => {
@@ -286,16 +286,6 @@ test.describe("view-harness / the screen swipe gives way", () => {
     });
     await swipe(cdp, page, 330, -150, SLOW);
     await atRest(page, "dashboard");
-  });
-
-  test("to a chat head that is lifted and being dragged", async ({ page }) => {
-    const cdp = await boot(page);
-    await page.evaluate(() => {
-      const li = document.querySelector('#sessions-list li[data-session-id="plain"]')!;
-      li.classList.add("is-dragging");
-    });
-    await swipe(cdp, page, 330, -150, SLOW);
-    await atRest(page, "sessions");
   });
 
   test("to a sheet or dialog standing over the page", async ({ page }) => {

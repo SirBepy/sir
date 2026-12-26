@@ -52,10 +52,6 @@ export function teardownState(): void {
     try { state.unlistenInstances(); } catch { /* ignore */ }
     state.unlistenInstances = null;
   }
-  if (state.unlistenScheduled) {
-    try { state.unlistenScheduled(); } catch { /* ignore */ }
-    state.unlistenScheduled = null;
-  }
   if (state.unlistenHeldDelivered) {
     try { state.unlistenHeldDelivered(); } catch { /* ignore */ }
     state.unlistenHeldDelivered = null;

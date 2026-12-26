@@ -50,3 +50,8 @@
 /* The tier is context, not state: quieter than the name it follows. */
 .cc-row-card .hc-subrow .hc-tier { margin-left: 6px; font-size: 0.92em; color: var(--color-text-muted); }
 .cc-row-card .hc-subrow .hc-aside { color: var(--color-text-muted); max-width: none; flex: 0 0 auto; white-space: nowrap; }
+
+/* The card's quiet facts (put away, scheduled, held, machine, autopilot). */
+.cc-row-card .hc-facts { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--color-border); display: grid; gap: 2px; }
+.cc-row-card .hc-fact { display: flex; align-items: baseline; gap: 6px; color: var(--color-text-muted); font-size: 0.72rem; }
+.cc-row-card .hc-fact i { font-size: 0.8rem; flex: 0 0 auto; }

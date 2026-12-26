@@ -2,8 +2,7 @@
    Imported from sessions.ts right after it, so bundle order is unchanged. */
 
 /* ── Mobile (remote cockpit) ──
-   The chat pane fills the screen and the chat heads (chat-heads.css) float over its
-   top-left corner, the same as on the desktop: there is no second pane to slide between.
+   The chat pane fills the screen: there is no second pane to slide between.
    `data-mobile-pane="chat"` now only says "a chat is open" (the header merge and the
    keyboard rules below key off it). Desktop never matches this query. */
 
@@ -89,13 +88,6 @@
   .view-sessions[data-mobile-pane="chat"]:has(#prompt-card-host .prompt-card__header .prompt-pager) .session-header,
   .view-sessions[data-mobile-pane="chat"]:has(#prompt-card-host .prompt-card__header .prompt-pager) .session-statusbar {
     display: none;
-  }
-
-  /* A paged question sheet covers the whole screen, so the floating heads would sit on top of
-     its first column (and block its radios). The sheet is the only thing to answer, as it was
-     when the chat list was a pane behind it. */
-  .view-sessions[data-mobile-pane="chat"]:has(#prompt-card-host .prompt-card__header .prompt-pager) .chat-heads {
-    visibility: hidden;
   }
 
   /* ── Soft keyboard open: header + chip row stay up, swipeable ──

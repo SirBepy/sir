@@ -6,8 +6,7 @@
 
 import { state } from "./state";
 import { selectSession } from "./active-session";
-import { startNewSession, startNewSessionWithFavorite, resumeDraft, resumeParkedDraft } from "./pending-flow";
-import { saveParkedDrafts } from "./pending-draft-storage";
+import { startNewSession, startNewSessionWithFavorite } from "./pending-flow";
 import { updateThinkingBar } from "./session-thinking-bar";
 import { getActiveView, showView } from "../../shared/navigation";
 import { closeSettingsPopup } from "../../shared/settings-popup";
@@ -198,48 +197,6 @@ export function triggerNewSessionFavoriteGlobal(slot: number): void {
 }
 
 // ── Keyboard shortcut handlers ────────────────────────────────────────────────
-
-/**
- * Ctrl+Num in auto-slot mode. `state.sortedSessionIds` (built by
- * buildSidebarEntries) interleaves draft-row placeholder ids ahead of real
- * session ids, in the same order they're visually numbered - so an index can
- * resolve to either kind. Draft/parked resume mirrors the sidebar's own
- * click handlers (sessions-dom-wiring.ts) rather than re-deriving the logic.
- */
-export function selectSessionByIndex(index: number): void {
-  const pane = _pane;
-  if (!pane) return;
-  const id = state.sortedSessionIds[index];
-  if (!id) return;
-
-  const pending = state.pendingNewSession;
-  if (pending?.placeholderId === id) {
-    if (pending.firstMessageSent) {
-      const realId = pending.realId;
-      if (!realId) return;
-      void (async () => {
-        await selectSession(realId, pane);
-        updateThinkingBar();
-      })();
-      return;
-    }
-    void resumeDraft(pane).then(updateThinkingBar);
-    return;
-  }
-
-  const parked = state.parkedDrafts.find(d => d.placeholderId === id);
-  if (parked) {
-    state.parkedDrafts = state.parkedDrafts.filter(d => d.placeholderId !== parked.placeholderId);
-    saveParkedDrafts(state.parkedDrafts);
-    void (async () => {
-      await resumeParkedDraft(pane, parked);
-      updateThinkingBar();
-    })();
-    return;
-  }
-
-  void selectSession(id, pane);
-}
 
 /** Ctrl+W on a not-yet-sent draft: closeChatWithConfirm's clear_session call
  *  is a no-op here (no real session exists yet for the placeholder id), so it

@@ -21,7 +21,7 @@ import { isSubchat, sessionSubtitle } from "./sessions-helpers";
 import { inPutAwayFamily } from "./put-away";
 import type { SessionHeader } from "./session-header";
 import { SubListButton } from "./sub-list";
-import { refreshSessions, renderSidebar } from "./sidebar";
+import { refreshSessions, syncChats } from "./sidebar";
 
 /** What the chrome needs from the pane that owns it, so this file never imports
  *  `selectSession` (it imports this file). */
@@ -115,8 +115,7 @@ export async function setSubPinned(subId: string, pinned: boolean): Promise<void
     return;
   }
   await refreshSessions();
-  const listEl = document.querySelector<HTMLElement>("#sessions-list");
-  if (listEl) renderSidebar(listEl);
+  syncChats();
   list?.update(state.sessions);
 }
 

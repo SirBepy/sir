@@ -72,9 +72,6 @@ export interface SessionsState {
    * preserving); destroyed on unmount. In-memory only. */
   scheduledChip: ScheduledChip | null;
   unlistenInstances: (() => void) | null;
-  /** Unsubscribe for the "scheduled-items-changed" event (sidebar's scheduled
-   *  marker/count recount - see sidebar.ts's forceRefreshScheduledCounts). */
-  unlistenScheduled: (() => void) | null;
   /** Unsubscribe for "held_messages_delivered" - a held message the daemon
    *  injected into a still-running turn (hooks_server::nudge). The CLI never
    *  echoes an injected message back on its stream, so this is the only thing
@@ -139,7 +136,6 @@ export function createInitialState(mountId: number): SessionsState {
     heldMessages: null,
     scheduledChip: null,
     unlistenInstances: null,
-    unlistenScheduled: null,
     unlistenHeldDelivered: null,
     unlistenSubchat: null,
     pendingNewSession: null,

@@ -472,3 +472,5 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
 // Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.
 // Checked against boot.ts when the mode popup's command opened on a phone: nothing asserted here changed.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
+
+// Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.

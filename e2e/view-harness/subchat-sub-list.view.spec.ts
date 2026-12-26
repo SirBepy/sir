@@ -33,7 +33,7 @@
 // Reviewed 2026-11-05: the in-place header and the list rows name the sub's tier ("Opus high": the harness default) and a mirrored chat has no Move buttons; the header texts below carry the tier, everything else holds and it passes.
 // Reviewed 2026-11-08: the header three-dots button opens the command palette on desktop, so the Move to sidebar checks read the palette row instead of the Chat submenu; the actions they drive are the same.
 // Reviewed 2026-11-10 (dash lane 3): Move to sidebar is gone from the chat menu; Pin to sidemenu replaced it. The tests that drove it now pin, and a pinned sub gets a sidebar row while it stays a sub (back arrow, list entry); the phone test still calls the daemon's move_sub_to_sidebar RPC directly.
-// asserts: src/views/sessions/sub-list.ts, src/views/sessions/subchat-view.ts, src/views/sessions/active-session.ts, src/views/sessions/session-header.ts, src/views/sessions/state.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/chat-heads.ts, src/views/sessions/main-chat.ts
+// asserts: src/views/sessions/sub-list.ts, src/views/sessions/subchat-view.ts, src/views/sessions/active-session.ts, src/views/sessions/session-header.ts, src/views/sessions/state.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/main-chat.ts
 import { test, expect, type Page } from "@playwright/test";
 import {
   assistantMsg, capture, fireEvent, invokeCalls, mountView, mountViewPhone, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg,
@@ -145,7 +145,6 @@ async function mount(
   await page.waitForTimeout(250);
 }
 
-const row = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`);
 const title = (page: Page) => page.locator("#session-pane .session-header .title");
 const countBtn = (page: Page) => page.locator("#session-pane .session-header .sub-count-btn");
 const backBtn = (page: Page) => page.locator("#session-pane .session-header .sub-back-btn");
@@ -255,7 +254,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect(page.locator("#session-pane .session-header .meta-proj")).toHaveText("Subchat of cv-site, Opus high, waiting for Header");
     });
 
-    test("a row opens the sub in place with a back arrow, and the sidebar keeps the main chat selected", async ({ page }) => {
+    test("a row opens the sub in place with a back arrow", async ({ page }) => {
       await mount(page, size, [MAIN, FOOTER, HEADER, PLAIN]);
       await openChat(page, "main");
       await openSubFromList(page, "sub-footer");
@@ -268,10 +267,6 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       // The pane is the sub's own chat view: its transcript, its composer.
       await expect(page.locator("#session-pane .session-messages")).toContainText("sub-footer says hello");
       await expect(page.locator(".session-composer > .composer-row .cc-typing-input")).toBeVisible();
-      // "Everything stays in the main chat": the main row is the selected one, and the sub has none.
-      await expect(page.locator("#sessions-list li.active")).toHaveCount(1);
-      await expect(row(page, "main")).toHaveClass(/active/);
-      await expect(row(page, "sub-footer")).toHaveCount(0);
       await capture(page, `sub-open-in-place-${label}`);
     });
 
@@ -391,21 +386,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
         .toBeLessThanOrEqual(64);
     });
 
-    test("Ctrl+1 from a sub lands on the main chat, not a stranded sub", async ({ page }) => {
-      await mount(page, size, [MAIN, FOOTER, PLAIN]);
-      await openChat(page, "main");
-      await openSubFromList(page, "sub-footer");
-      await page.locator("body").click({ position: { x: 2, y: 2 } });
-      await page.keyboard.press("Control+2");
-      await expect(title(page)).toHaveText("Plain chat");
-      await expect(backBtn(page)).toHaveCount(0);
-      await expect(countBtn(page)).toHaveCount(0);
-      await page.keyboard.press("Control+1");
-      await expect(title(page)).toHaveText("cv-site");
-      await expect(countBtn(page)).toHaveText("1");
-    });
-
-    test("Pin to sidemenu gives the sub a sidebar row and leaves it a sub of its main chat", async ({ page }) => {
+    test("Pin to sidemenu pins the sub and leaves it a sub of its main chat", async ({ page }) => {
       await mount(page, size, [MAIN, FOOTER, HEADER]);
       await openChat(page, "main");
       await openSubFromList(page, "sub-header");
@@ -414,8 +395,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "set_sub_pinned").length).toBe(1);
       expect((await invokeCalls(page)).find((c) => c.cmd === "set_sub_pinned")!.args).toMatchObject({ sessionId: "sub-header", pinned: true });
       expect((await invokeCalls(page)).filter((c) => c.cmd === "move_sub_to_sidebar")).toHaveLength(0);
-      // A shortcut row appeared; the pane is still the sub's, with its back arrow.
-      await expect(row(page, "sub-header")).toHaveCount(1);
+      // The pane is still the sub's, with its back arrow.
       await expect(backBtn(page)).toBeVisible();
       await expect(title(page)).toHaveText("Header");
       // And it is still on the main chat's list: both subs remain.
@@ -434,22 +414,24 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "detach_window").length).toBe(1);
       expect((await invokeCalls(page)).find((c) => c.cmd === "detach_window")!.args).toMatchObject({ sessionId: "sub-footer" });
       expect((await invokeCalls(page)).filter((c) => c.cmd === "move_sub_to_sidebar")).toHaveLength(0);
-      await expect(row(page, "sub-footer")).toHaveCount(0);
       await expect(title(page)).toHaveText("cv-site");
       await expect(countBtn(page)).toHaveText("2");
     });
 
-    test("a pinned sub offers Unpin, and unpinning takes its sidebar row away again", async ({ page }) => {
+    test("a pinned sub offers Unpin", async ({ page }) => {
       await mount(page, size, [MAIN, FOOTER]);
       await openChat(page, "main");
       await openSubFromList(page, "sub-footer");
       await openChatSubmenu(page);
       await moveItem(page).click();
-      await expect(row(page, "sub-footer")).toHaveCount(1);
+      // The listings now report the sub as pinned: the view's own chat list, before the palette is asked for Unpin.
+      await expect.poll(() => page.evaluate(async () => {
+        const { state } = await import("/views/sessions/state.ts");
+        return state.sessions.find((s) => s.session_id === "sub-footer")?.pinned_to_sidebar === true;
+      })).toBe(true);
       await openPaletteFor(page, "Unpin from sidemenu");
       await paletteRow(page, "Unpin from sidemenu").click();
-      await expect(row(page, "sub-footer")).toHaveCount(0);
-      expect((await invokeCalls(page)).filter((c) => c.cmd === "set_sub_pinned").map((c) => (c.args as { pinned: boolean }).pinned)).toEqual([true, false]);
+      await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "set_sub_pinned").map((c) => (c.args as { pinned: boolean }).pinned)).toEqual([true, false]);
     });
 
     test("a question the sub raises shows as a normal card while it is read in place", async ({ page }) => {
@@ -578,3 +560,4 @@ test.describe("view-harness / sub list (phone transport)", () => {
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Reviewed 2026-12-26 (pc-1986: mountStatusbar moved, unchanged, into active-session-statusbar.ts; this spec's contract is unchanged and it passes).
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the Ctrl+number test and the pinned-row assertions are removed with the chat heads; the list, header and pin calls asserted here are unchanged.

@@ -126,7 +126,7 @@ describe("AskUserQuestion full real-path (BILLED)", () => {
     // A no-op past its first call (module-global window.__qHook) - drain so
     // the OTHER test's leftover logs don't corrupt this test's absence check.
     await drainLogs();
-    const activeBefore = await browser.execute(() => document.querySelector("#sessions-list li.active")?.getAttribute("data-session-id"));
+    const activeBefore = await browser.execute(() => document.querySelector("#session-pane .session-header .title")?.getAttribute("data-chat-menu-id"));
     await sendMessage("Call the mcp__cc_conductor__ask_user_question tool (not the built-in AskUserQuestion) to ask me whether I prefer tabs or spaces. Do nothing else but call that tool.");
 
     const card = await $(".prompt-card");
@@ -136,7 +136,7 @@ describe("AskUserQuestion full real-path (BILLED)", () => {
     } catch (e) {
       logs = await drainLogs();
       const diag = await browser.execute(() => ({
-        active: document.querySelector("#sessions-list li.active")?.getAttribute("data-session-id"),
+        active: document.querySelector("#session-pane .session-header .title")?.getAttribute("data-chat-menu-id"),
         cards: document.querySelectorAll(".prompt-card").length,
       }));
       const relevant = logs.filter((l) => /perm-relay|perm-gate/.test(l));

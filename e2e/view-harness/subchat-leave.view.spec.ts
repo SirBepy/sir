@@ -75,7 +75,6 @@ async function mount(page: Page, size: { width: number; height: number }, sessio
   await page.waitForTimeout(250);
 }
 
-const row = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`);
 const title = (page: Page) => page.locator("#session-pane .session-header .title");
 const backBtn = (page: Page) => page.locator("#session-pane .session-header .sub-back-btn");
 const input = (page: Page) => page.locator(".session-composer .cc-typing-input");
@@ -143,7 +142,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await page.waitForTimeout(500);
       expect(await calls(page, "start_session")).toEqual([]);
       await expect(title(page)).toHaveText("cv-site");
-      await expect(row(page, "main")).toHaveCount(1);
+      await chatsLoaded(page, ["main"]);
     });
 
     test("the header menu's Close still ends a sub on purpose", async ({ page }) => {
@@ -156,3 +155,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
     });
   });
 }
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the main chat's presence is read from the view's own chat list; what this spec asserts is unchanged.

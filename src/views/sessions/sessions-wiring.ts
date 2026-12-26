@@ -4,7 +4,7 @@ import { state, setActiveSession, loadLastSelectedSession } from "./state";
 import { updateThinkingBar } from "./session-thinking-bar";
 import { paneEmptyStateHtml, isSubchat } from "./sessions-helpers";
 import { syncHeaderName } from "./session-header";
-import { renderSidebar, refreshSessions, forceRefreshScheduledCounts } from "./sidebar";
+import { syncChats, refreshSessions } from "./sidebar";
 import { loadSessionCharacters } from "./session-characters";
 import { resetCharacterCaches } from "../../shared/characters";
 import { api } from "../../shared/api";
@@ -67,7 +67,6 @@ export function refreshPaneEmptyState(pane: HTMLElement): void {
  * purely a reflection of state.sessions. Returns the usage chip's teardown. */
 export function wireRateLimitBanner(
   root: HTMLElement,
-  listEl: HTMLElement,
   myMount: number,
 ): (() => void) | null {
   const rlHost = root.querySelector<HTMLElement>("#rate-limit-banner-host");
@@ -89,7 +88,7 @@ export function wireRateLimitBanner(
     void (async () => {
       await refreshSessions();
       if (state.mountId !== myMount) return;
-      renderSidebar(listEl);
+      syncChats();
       rateLimitBanner.update(state.sessions);
     })();
   });
@@ -105,10 +104,9 @@ export function wireRateLimitBanner(
  * are threaded in from sessions.ts rather than duplicated here. */
 export async function wireDaemonStatusListeners(
   ev: TauriEventApi,
-  listEl: HTMLElement,
   pane: HTMLElement,
   myMount: number,
-  armSetupStallTimer: (listEl: HTMLElement, pane: HTMLElement, myMount: number) => void,
+  armSetupStallTimer: (pane: HTMLElement, myMount: number) => void,
   disarmSetupStallTimer: () => void,
 ): Promise<() => void> {
   let unlistenDaemonStatus: (() => void) | null = null;
@@ -121,7 +119,7 @@ export async function wireDaemonStatusListeners(
       // A project's main-chat pointer is part of the settings the daemon just saved.
       await Promise.all([loadSessionCharacters(), loadProjectMainChats()]);
       if (state.mountId !== myMount) return;
-      renderSidebar(listEl);
+      syncChats();
     });
 
     unlistenDaemonStatus = await ev.listen<{ connected: boolean }>("daemon-status-changed", (e) => {
@@ -137,7 +135,7 @@ export async function wireDaemonStatusListeners(
         void (async () => {
           await refreshSessions();
           if (state.mountId !== myMount) return;
-          renderSidebar(listEl);
+          syncChats();
           updateThinkingBar();
           rateLimitBanner.update(state.sessions);
           // If the initial mount's session restore failed (cached_instances was empty
@@ -153,9 +151,9 @@ export async function wireDaemonStatusListeners(
           }
         })();
       } else {
-        armSetupStallTimer(listEl, pane, myMount);
+        armSetupStallTimer(pane, myMount);
       }
-      renderSidebar(listEl);
+      syncChats();
       refreshPaneEmptyState(pane);
     });
   }
@@ -178,7 +176,7 @@ export async function wireDaemonStatusListeners(
     if (artworkChanged) resetCharacterCaches();
     await loadSessionCharacters();
     if (state.mountId !== myMount) return;
-    renderSidebar(listEl);
+    syncChats();
   };
   const unlistenSessionChars = await getTransport().listen(
     "session-characters-changed",
@@ -198,7 +196,7 @@ export async function wireDaemonStatusListeners(
   );
   const stopMainChatsRepaint = onProjectMainChatsChange(() => {
     if (state.mountId !== myMount) return;
-    renderSidebar(listEl);
+    syncChats();
     resyncOpenDraft();
   });
 
@@ -218,7 +216,6 @@ export async function wireDaemonStatusListeners(
  * clear. `ensuredSessionIds` is sessions.ts's set, threaded in not imported. */
 export async function wireInstancesChangedListener(
   ev: TauriEventApi,
-  listEl: HTMLElement,
   pane: HTMLElement,
   myMount: number,
   ensuredSessionIds: Set<string>,
@@ -269,7 +266,7 @@ export async function wireInstancesChangedListener(
       if (state.mountId !== myMount) return;
     }
 
-    renderSidebar(listEl);
+    syncChats();
     // A rename or close of the project's main chat changes the open draft's "Goes to" line.
     resyncOpenDraft();
     updateThinkingBar();
@@ -355,17 +352,10 @@ export async function wireInstancesChangedListener(
   // TauriTransport wraps the same desktop Tauri event used before.
   state.unlistenInstances = await getTransport().listen("instances-changed", () => { void syncInstances(); });
   startHiddenSessionsSync(() => {
-    if (state.mountId === myMount) renderSidebar(listEl);
+    if (state.mountId === myMount) syncChats();
   });
   startMachineProfileSync(() => {
-    if (state.mountId === myMount) renderSidebar(listEl);
-  });
-  // Recount the sidebar's scheduled-message marker/badge the moment a
-  // schedule/cancel action lands, instead of waiting for an unrelated
-  // instances-changed event. Routed through the transport seam so this also
-  // reaches the remote client (schedule_list itself stays desktop-only, ai_todo 257).
-  state.unlistenScheduled = await getTransport().listen("scheduled-items-changed", () => {
-    forceRefreshScheduledCounts();
+    if (state.mountId === myMount) syncChats();
   });
   // A held message the daemon injected into a running turn (hooks_server::nudge)
   // reaches claude as hook context, which the CLI never echoes back on its

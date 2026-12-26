@@ -9,7 +9,7 @@ const dismountActivePane = vi.fn();
 vi.mock("../src/views/sessions/active-session.ts", () => ({ dismountActivePane, selectSession: vi.fn(async () => {}) }));
 vi.mock("../src/views/sessions/pending-flow.ts", () => ({ resumeDraft: vi.fn(async () => {}) }));
 vi.mock("../src/views/sessions/sessions-helpers.ts", () => ({ paneEmptyStateHtml: () => "" }));
-vi.mock("../src/views/sessions/sidebar.ts", () => ({ renderSidebar: vi.fn() }));
+vi.mock("../src/views/sessions/sidebar.ts", () => ({ syncChats: vi.fn() }));
 vi.mock("../src/views/sessions/session-thinking-bar.ts", () => ({ updateThinkingBar: vi.fn() }));
 vi.mock("../src/shared/transport.ts", () => ({ isRemote: () => false }));
 

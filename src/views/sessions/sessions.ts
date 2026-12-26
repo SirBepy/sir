@@ -16,7 +16,6 @@ import "./sessions-mobile.css";
 import "./session-list.css";
 import "./session-row-portrait.css";
 import "./sidebar-ring.css";
-import "./chat-heads.css";
 import "./sidebar-hover-card.css";
 import "./rate-limit-banner.css";
 import "./session-ctx-menu.css";
@@ -33,7 +32,8 @@ import { refreshFrozenLimitStrip } from "./active-session-account";
 import { state, resetState } from "./state";
 import { initThinkingBar, updateThinkingBar } from "./session-thinking-bar";
 import { syncHeaderName } from "./session-header";
-import { refreshSessions, closeCtxMenu } from "./sidebar";
+import { refreshSessions } from "./sidebar";
+import { closeCtxMenu } from "./sidebar-ctx-menu";
 import { loadProjectMainChats } from "./project-main-chats";
 import { isBlocked } from "../../shared/chat/rate-limit-banner";
 import { getTransport } from "../../shared/transport";
@@ -79,7 +79,6 @@ export {
   openFocusedChatDashboard,
   triggerNewSessionGlobal,
   triggerNewSessionFavoriteGlobal,
-  selectSessionByIndex,
   closeFocusedChat,
 } from "./session-controls";
 
@@ -107,20 +106,18 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
 
   // Chats can be mounted while it is already the open view (a notification, the rail, the back
   // stack). lit would then keep the same nodes and this mount's listeners would pile onto the
-  // last mount's (the wire* functions bind to #sessions-list, the pane and the view without
-  // removing anything from them), so two click handlers flip the chats stack twice per tap and
-  // it never changes. Clearing first gives every mount fresh nodes; both renders run in one
+  // last mount's (the wire* functions bind to the pane and the view without removing anything
+  // from them), so every handler would run once per mount. Clearing first gives every mount fresh nodes; both renders run in one
   // task, so nothing paints in between.
   render(nothing, root);
   render(template(), root);
   noteListMounted();
 
   const view = root.querySelector<HTMLElement>(".view-sessions");
-  const listEl = root.querySelector<HTMLElement>("#sessions-list");
   const pane = root.querySelector<HTMLElement>("#session-pane");
   const newBtn = root.querySelector<HTMLButtonElement>("#newSessionBtn");
 
-  if (!view || !listEl || !pane) {
+  if (!view || !pane) {
     console.error("[sessions] view template missing expected nodes");
     return () => { /* no-op */ };
   }
@@ -215,7 +212,7 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   // A todo id in any chat text; one listener rather than one per renderer.
   document.addEventListener("click", handleTodoRefClick);
 
-  const teardownUsageDials = wireRateLimitBanner(root, listEl, myMount);
+  const teardownUsageDials = wireRateLimitBanner(root, myMount);
 
   if (consumePendingOpenPicker()) {
     void startNewSession(pane);
@@ -226,13 +223,13 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   }
 
   const teardownOverflowMenu = await wireOverflowMenu(root);
-  const teardownKeyboardShortcuts = wireKeyboardShortcuts(listEl);
+  const teardownKeyboardShortcuts = wireKeyboardShortcuts();
   // Wired before initialLoadAndRestore paints the rows. The listener
   // registrations after it are several IPC round trips, and a row painted
   // before its click handler silently drops a click on a slow boot (todo 926).
-  wireStaticListeners(pane, listEl, newBtn);
+  wireStaticListeners(pane, newBtn);
 
-  await initialLoadAndRestore(pane, listEl, myMount);
+  await initialLoadAndRestore(pane, myMount);
   // The queue is drained and the list loaded: a select from here on can go in place. One
   // queued while the first load's restore was still running is opened now.
   setPaneReady(pane);
@@ -241,9 +238,9 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   // Subscribe to live registry updates
   const ev = window.__TAURI__?.event;
   const teardownDaemonStatusListeners = await wireDaemonStatusListeners(
-    ev, listEl, pane, myMount, armSetupStallTimer, disarmSetupStallTimer,
+    ev, pane, myMount, armSetupStallTimer, disarmSetupStallTimer,
   );
-  setInstancesPollTimer(await wireInstancesChangedListener(ev, listEl, pane, myMount, _ensuredSessionIds));
+  setInstancesPollTimer(await wireInstancesChangedListener(ev, pane, myMount, _ensuredSessionIds));
   setChatHeartbeatDispose(wireChatRecoveryHeartbeat(myMount));
 
   let unlistenDragEnter: (() => void) | null = null;
@@ -264,7 +261,7 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
     ]);
   })();
 
-  const teardownDocumentListeners = wireDocumentListeners(pane, listEl, myMount);
+  const teardownDocumentListeners = wireDocumentListeners(pane, myMount);
   const teardownChromeWatchdog = startChromeWatchdog(view, pane);
   mountDone = true;
 

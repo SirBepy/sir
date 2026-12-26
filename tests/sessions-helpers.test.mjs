@@ -74,8 +74,8 @@ describe("deriveQuestionSet", () => {
   });
 });
 
-// Jarvis (todo 272) + its worker sub-sessions are hidden from the Chats
-// sidebar list (sidebar.ts's renderSidebar) via this one predicate.
+// Jarvis + its worker sub-sessions are left out of the chat list
+// (sidebar.ts's listedChatIds) via this one predicate.
 describe("isJarvisOrWorker", () => {
   it("is false for an ordinary session", () => {
     expect(isJarvisOrWorker(makeInstance())).toBe(false);

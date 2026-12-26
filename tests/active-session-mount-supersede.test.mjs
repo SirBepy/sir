@@ -59,7 +59,7 @@ vi.mock("../src/views/sessions/chat-pane-cache.ts", () => ({
   retainChat: () => {},
   isRetainedRenderer: () => false,
 }));
-vi.mock("../src/views/sessions/sidebar.ts", () => ({ renderSidebar: () => {} }));
+vi.mock("../src/views/sessions/sidebar.ts", () => ({ syncChats: () => {} }));
 vi.mock("../src/views/sessions/code-mode/entry.ts", () => ({
   setCodeModeChatProvider: () => {},
   enterCodeMode: async () => {},

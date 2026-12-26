@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-// asserts: src/views/sessions/session-header.ts, src/views/sessions/chat-heads-model.ts
+// asserts: src/views/sessions/session-header.ts, src/views/sessions/project-main-chats.ts
 
-// A project's main chat shows only the project (its face and name) in the chat header, because the
-// chat heads draw it as the project's face and its chat name would only say
-// "main chat of <project>". Every other chat, and every sub, shows its chat type icon in a status ring, and its title.
+// A project's main chat shows only the project (its face and name) in the chat header, because its
+// chat name would only say "main chat of <project>". Every other chat, and every sub, shows its chat type icon in a status ring, and its title.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
@@ -12,7 +11,7 @@ vi.mock("../src/shared/ipc.ts", () => ({ invoke: vi.fn(async () => ({})) }));
 const { SessionHeader } = await import("../src/views/sessions/session-header.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 const { adoptSubchatsOn } = await import("../src/views/sessions/permission-modal/gating.ts");
-const { isProjectMainChat } = await import("../src/views/sessions/chat-heads-model.ts");
+const { isProjectMainChat } = await import("../src/views/sessions/project-main-chats.ts");
 
 const CWD = "C:/Projects/rodge";
 const chat = (id, over = {}) => ({ session_id: id, cwd: CWD, project_id: "p-rodge", kind: "interactive", ...over });

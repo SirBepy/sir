@@ -181,9 +181,8 @@ body.jh-all [data-zone="plan"], body.jh-all [data-zone="jarvisNeeds"], body.jh-a
 .jh-has-face-in > .fd-body { flex: 1; min-width: 0; }
 /* The dev server's TEST BUILD strip covers the header's top line; an installed app has none. */
 #test-build-banner { display: none !important; }
-.chat-heads { display: none !important; }
 .session-header-lead:not(:empty) { display: inline-flex; align-items: center; gap: 2px; flex: none; }
-/* With no heads there is no first column to keep clear (chat-heads.css's 68px): the desktop header and chips line up
+/* With no heads there is no first column to keep clear: the desktop header and chips line up
    with the dashboard's centred grid, the phone's start at the edge. */
 .view-sessions .session-header { padding-left: max(16px, calc((100% - 1100px) / 2)); }
 .view-sessions .session-statusbar, .view-sessions .session-statusbar-host { padding-left: max(12px, calc((100% - 1100px) / 2)); }

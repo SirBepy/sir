@@ -1,47 +1,37 @@
 // Reviewed 2026-12-26 (Jarvis home R2: openQueued refreshes the list once when the queued chat is not in it yet, for a Jarvis spawned a moment ago): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-22 (the draft's Use subchats switch keeps a Google account's own model and effort): these specs use Claude accounts, so what this spec asserts is unchanged.
 // Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-08 (a group's chat head has no corner badge): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-07 (the phone's Hidden chats and New chat stand under the stack behind a divider, and the bottom bar is navigation): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-06 (a chat waiting to become a main chat reads as one at once): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-06 (the phone chat's controls: one bottom sheet, no FAB, the chat heads' buttons in a bottom bar, the desktop model chip in the statusline): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-05 (every put-away asks first, and the phone can reopen a put-away main chat): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-04 (the unused Subchats card was deleted): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.
-// Reviewed 2026-12-04 (the phone latest-message card and its folded head stack, review fixes included): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-04 (the phone draws a main chat as three swipe pages under a name-and-menu header): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-04: a failed draft or held send keeps one copy of its text; what this spec asserts is unchanged.
 // Reviewed 2026-12-03 (one unanswered send per chat on the phone, src/shared/send-lane.ts): only the phone transport's sends enter that lane; nothing asserted here changed, run after it and passing.
-// Reviewed 2026-12-01 (project groups: a group's main chat draws the stack face and badge in the heads rail and a combined git chip in the statusbar, group-main-chat-face.view.spec.ts): nothing this spec asserts changed, and it passes in the run of every spec that depends on those files.
 // Reviewed 2026-11-25 (model and effort are words, not battery glyphs; the desktop chat header is one line with one text chip): nothing this spec asserts changed, and it passes in the full view-suite run.
 // Reviewed 2026-11-23 (the No project dashboard door lists every main chat there, put-away ones too, and the Open main chat button passes its element on): a project's single door is unchanged and passes.
 // Reviewed 2026-11-23 (No project main chats each stand alone): only a draft in the No project (vault) folder and its own main chats changed (covered in scratch-main-chat.view.spec.ts); nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-21 (scratch main chat, pc-1806 step 7): only a draft in the No project (vault) folder changed (plain by default, its own switch, covered in scratch-main-chat.view.spec.ts); these drafts are in a project folder, so nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-21 (put away, pc-1806 step 5): a project's main chat that the daemon put away (hidden_at) joins the Hidden view with a Paused badge, opens read-only, and its Close reads Put away; nothing this spec asserts changed (its chats carry no hidden_at), and it passes in the run of every spec that depends on those files.
-// Reviewed 2026-11-20 (V2 priority badge): the head's ring and per-head count became one top-right badge by priority and the daemon keeps a viewed mark; nothing this spec asserts changed. It passes.
-// Reviewed 2026-11-16 (chat heads, pc-1769): the Main chats group is the head kind "main"; the pointer logic these tests assert is unchanged.
 // Reviewed 2026-11-14 (pc-1740, the sidebar project filter rail and the phone Filter by project submenu are removed): nothing this spec asserts changed; run after the change and it passes.
 // Reviewed 2026-11-13 (project settings lost the Check a sub's work row, Connectors became 'claude.ai connectors' with a hint, a group's divider skips hidden groups, a draft's rail holds only This chat): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-13: sessions-wiring now wires the rate-limit banner to changeAccountForSession (setOnSwitchAccount) instead of setOnMoved; nothing this spec drives changed.
 // Reviewed 2026-11-13 (suggestion rows hide while the box holds text or an attachment: composer-typing.ts, draft chip row `data-typing`): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-12 (the /close quick-reply chip and the close-failed state are removed from the sessions list, hover card and chat chrome; a sub card's Close calls closeChat): nothing this spec asserts changed. It passes.
-// asserts: src/views/sessions/draft-subchats.ts, src/views/sessions/project-main-chats.ts, src/views/sessions/pending-pane-composer.ts, src/views/sessions/chat-heads.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/sessions-initial-load.ts
+// asserts: src/views/sessions/draft-subchats.ts, src/views/sessions/project-main-chats.ts, src/views/sessions/pending-pane-composer.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/sessions-initial-load.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, chatsLoaded } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // A project knows its main chat (D1): a new chat in a project that has a live main
 // chat shows "Goes to <title>, <project>'s main chat" where Use subchats sits, with a
-// Plain chat instead switch; sending goes to that main chat. The sidebar's Main chats
-// group lists one row per project.
+// Plain chat instead switch; sending goes to that main chat.
 
 const CWD = "C:/Projects/alpha";
 const OTHER_CWD = "C:/Projects/beta";
 
 const MAIN = sessionInstance({ session_id: "main-1", name: "CV redesign", pid: 101, cwd: CWD, project_id: "p-alpha", busy: false, awaiting: "done" });
-const OLDER_MAIN = sessionInstance({ session_id: "main-0", name: "Older main", pid: 100, cwd: CWD, project_id: "p-alpha", busy: false, awaiting: "done" });
-const BETA_MAIN = sessionInstance({ session_id: "beta-main", name: "Beta work", pid: 102, cwd: OTHER_CWD, project_id: "p-beta", busy: false, awaiting: "done" });
 const PLAIN = sessionInstance({ session_id: "plain", name: "Plain chat", pid: 103, cwd: CWD, project_id: "p-alpha", busy: false, awaiting: "done" });
 
 const PROJECTS = [
@@ -113,7 +103,7 @@ test.describe("view-harness / a new chat goes to the project's main chat", () =>
     expect(sent.sessionId).toBe("main-1");
     // The draft is gone and the main chat is the open pane.
     await expect(page.locator("#session-pane .draft-main-route")).toHaveCount(0);
-    await expect(page.locator('#sessions-list li[data-session-id="main-1"]')).toHaveClass(/active/);
+    await expect(page.locator("#session-pane .session-header .title")).toHaveAttribute("data-chat-menu-id", "main-1");
   });
 
   test("a frozen main chat is woken before the message goes to it", async ({ page }) => {
@@ -174,33 +164,6 @@ test.describe("view-harness / a new chat goes to the project's main chat", () =>
     await openDraft(page, [closed, PLAIN], ["main-1"]);
     await expect(useRow(page)).toBeVisible();
     await expect(route(page)).toBeHidden();
-  });
-});
-
-test.describe("view-harness / the stack lists one main head per project", () => {
-  // The Main chats group is a head kind now: data-head-kind="main" on the head.
-  const kindOf = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`).getAttribute("data-head-kind");
-
-  test("only the chat a project points at is a main head; a second mode-on chat in it is a plain head", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await mountView(page, { view: "sessions", invoke: invoke([MAIN, OLDER_MAIN, BETA_MAIN, PLAIN], ["main-1", "main-0", "beta-main"]) });
-    await chatsLoaded(page);
-    // The pointers hydrate after boot and redraw the list.
-    await expect.poll(() => kindOf(page, "main-0")).not.toBe("main");
-    expect(await kindOf(page, "main-1")).toBe("main");
-    expect(await kindOf(page, "beta-main")).toBe("main");
-    const mains = await page.locator('#sessions-list li[data-head-kind="main"]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.sessionId!));
-    expect(mains.sort()).toEqual(["beta-main", "main-1"]);
-    await capture(page.locator("#sessions-list"), "main-chats-one-row-per-project");
-  });
-
-  test("with no pointers loaded, every mode-on chat is still a main head", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await mountView(page, { view: "sessions", invoke: invoke([MAIN, OLDER_MAIN, PLAIN], ["main-1", "main-0"], []) });
-    await chatsLoaded(page);
-    await page.waitForTimeout(300);
-    expect(await kindOf(page, "main-1")).toBe("main");
-    expect(await kindOf(page, "main-0")).toBe("main");
   });
 });
 

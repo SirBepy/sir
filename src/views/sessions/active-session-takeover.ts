@@ -8,7 +8,7 @@ import { askConfirm } from "../../shared/confirm";
 import { openChangeAccountModal } from "../../shared/change-account-modal";
 import type { Instance } from "../../types/ipc.generated";
 import { state, setActiveSession } from "./state";
-import { renderSidebar, refreshSessions } from "./sidebar";
+import { syncChats, refreshSessions } from "./sidebar";
 import { rekeyRetainedChat } from "./chat-pane-cache";
 import { mountComposer } from "./active-session-composer";
 import { PANE_OWNER, holdTranscript, releaseTranscript } from "./transcript-watch";
@@ -51,7 +51,7 @@ export async function handleTakeoverClick(
     await refreshSessions();
     const updatedSess = state.sessions.find((s) => s.session_id === newId);
     // Bail without forcing a jump if the user navigated away mid-takeover,
-    // or the promoted entry is missing - refreshSessions/renderSidebar
+    // or the promoted entry is missing - refreshSessions/syncChats
     // below already reflect the promotion either way.
     if (!updatedSess || state.selectedId !== originalId) return;
 
@@ -75,9 +75,7 @@ export async function handleTakeoverClick(
     mountComposer(pane, updatedSess, newId, false);
     state.statusbar?.setReadOnlyEffort(false);
     callbacks.updateHeaderAvatarStatus(pane, updatedSess);
-    const root = document.querySelector<HTMLElement>(".view-sessions");
-    const listEl = root?.querySelector<HTMLElement>("#sessions-list");
-    if (listEl) renderSidebar(listEl);
+    syncChats();
   } catch (err) {
     console.error("[sessions] takeover_manual failed", err);
     // takeover_manual is desktop-only (kills an external process by pid on

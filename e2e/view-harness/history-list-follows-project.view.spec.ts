@@ -77,7 +77,7 @@ test("opening History with nothing queued goes back to Chats and reads no list",
     nav.showView("history");
   });
 
-  await expect(page.locator("#sessions-list")).toBeVisible();
+  await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
   await expect(page.locator("#history-list")).toHaveCount(0);
   expect((await invokeCalls(page)).filter((c) => c.cmd === "list_history")).toHaveLength(0);
 });

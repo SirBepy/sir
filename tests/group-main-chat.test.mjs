@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 // asserts: src/views/sessions/project-main-chats.ts
-// asserts: src/views/sessions/chat-heads.ts
 // asserts: src/views/sessions/session-header.ts
 // asserts: src/shared/repo-groups.ts
 //
 // A group's main chat is the main chat of its home repo (docs/architecture/project-groups.md): the
-// sidemenu draws that one head with the group's face and the header names the group. Every other
-// head, the repo's plain chats and the other members' main chats included, stays as it was.
+// header draws that one chat with the group's face and names the group. Every other chat, the
+// repo's plain chats and the other members' main chats included, stays as it was.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
@@ -23,7 +22,6 @@ const { adoptSubchatsOn } = await import("../src/views/sessions/permission-modal
 const { groupOfMainChat, loadProjectMainChats, setProjectMainChatsForTest, onProjectMainChatsChange } =
   await import("../src/views/sessions/project-main-chats.ts");
 const { setCachedRepoGroups } = await import("../src/shared/repo-groups.ts");
-const { buildHeadEntries } = await import("../src/views/sessions/chat-heads.ts");
 const { SessionHeader } = await import("../src/views/sessions/session-header.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
@@ -89,47 +87,9 @@ describe("loading", () => {
     const off = onProjectMainChatsChange(repaint);
     await loadProjectMainChats();
     await vi.waitFor(() => expect(groupOfMainChat(inst({ session_id: "zirtue-main" }), [inst({ session_id: "zirtue-main" })])?.name).toBe("Zirtue"));
-    // Once for the pointers, once more when the groups landed: the heads redraw with the group face.
+    // Once for the pointers, once more when the groups landed: the header redraws with the group face.
     expect(repaint.mock.calls.length).toBeGreaterThanOrEqual(2);
     off();
-  });
-});
-
-describe("the sidemenu head", () => {
-  const heads = () => {
-    state.sessions = [
-      inst({ session_id: "zirtue-main", name: "Zirtue main" }),
-      inst({ session_id: "plain", name: "paging bug" }),
-      inst({ session_id: "api-main", project_id: "api", cwd: "C:/Projects/zng-api", name: "api main" }),
-    ];
-    state.filter = "";
-    state.pendingNewSession = null;
-    state.parkedDrafts = [];
-    const html = Object.fromEntries(buildHeadEntries(new Map(), new Set(), () => {}).entries.map((e) => [e.key, e.html]));
-    return Object.values(html).join("\n");
-  };
-  const headOf = (all, id) => all.split("</li>").find((h) => h.includes(`data-session-id="${id}"`)) ?? "";
-
-  it("gives only the group's main chat the group face and name, with no corner badge", () => {
-    const all = heads();
-    const group = headOf(all, "zirtue-main");
-    expect(group).toContain("is-group");
-    expect(group).not.toContain("chat-head-group-badge");
-    expect(group).toContain('data-group="Zirtue"');
-    expect(group).not.toContain("chat-head-badge");
-    expect(group).toContain("Zirtue group");
-    const api = headOf(all, "api-main");
-    expect(api).not.toContain("is-group");
-    const plain = headOf(all, "plain");
-    expect(plain).not.toContain("is-group");
-    // No head wears a project badge on its corner (Joe, 2026-12-26), a plain chat's included.
-    expect(plain).not.toContain("chat-head-badge");
-  });
-
-  it("draws no per-repo head or bracket for the group's other repos", () => {
-    const all = heads();
-    expect((all.match(/is-group/g) ?? []).length).toBe(1);
-    expect(all).not.toContain("gx-");
   });
 });
 

@@ -24,15 +24,6 @@ const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: "open-mode-popup", defaultKeys: "", label: "Mode", description: "Switch between Normal, Gaming and Sleep", suppressInInput: false },
 
   // Chats view
-  { id: "open-chat-1", defaultKeys: "ctrl+1", label: "Open chat 1", description: "Open the most recent chat",    context: "sessions", suppressInInput: false },
-  { id: "open-chat-2", defaultKeys: "ctrl+2", label: "Open chat 2", description: "Open the 2nd most recent chat", context: "sessions", suppressInInput: false },
-  { id: "open-chat-3", defaultKeys: "ctrl+3", label: "Open chat 3", description: "Open the 3rd most recent chat", context: "sessions", suppressInInput: false },
-  { id: "open-chat-4", defaultKeys: "ctrl+4", label: "Open chat 4", description: "Open the 4th most recent chat", context: "sessions", suppressInInput: false },
-  { id: "open-chat-5", defaultKeys: "ctrl+5", label: "Open chat 5", description: "Open the 5th most recent chat", context: "sessions", suppressInInput: false },
-  { id: "open-chat-6", defaultKeys: "ctrl+6", label: "Open chat 6", description: "Open the 6th most recent chat", context: "sessions", suppressInInput: false },
-  { id: "open-chat-7", defaultKeys: "ctrl+7", label: "Open chat 7", description: "Open the 7th most recent chat", context: "sessions", suppressInInput: false },
-  { id: "open-chat-8", defaultKeys: "ctrl+8", label: "Open chat 8", description: "Open the 8th most recent chat", context: "sessions", suppressInInput: false },
-  { id: "open-chat-9", defaultKeys: "ctrl+9", label: "Open chat 9", description: "Open the 9th most recent chat", context: "sessions", suppressInInput: false },
   { id: "close-chat",  defaultKeys: "ctrl+w", label: "Close chat",  description: "Close the focused chat (always asks to confirm)", context: "sessions", suppressInInput: false },
   { id: "project-dashboard", defaultKeys: "ctrl+shift+d", label: "Project dashboard", description: "Show the focused chat's project dashboard", context: "sessions", suppressInInput: false },
   { id: "set-model-1", defaultKeys: "alt+1", label: "Model: Haiku",  description: "Switch the open chat or draft to the 1st model", context: "sessions", suppressInInput: false },
@@ -169,8 +160,8 @@ export function fire(id: string): void | Promise<void> {
   return handlers.get(id)?.();
 }
 
-/** Fires when the held modifiers change what should be revealed: Ctrl alone
- *  shows chat numbers, Ctrl+Shift shows the favourite slots. */
+/** Fires when the held modifiers change what should be revealed: Ctrl+Shift
+ *  shows the favourite slots. */
 export function onModifierHint(cb: (hint: ModifierHint) => void): () => void {
   modifierHintCallbacks.add(cb);
   return () => modifierHintCallbacks.delete(cb);
@@ -204,7 +195,7 @@ export function hasOverride(id: string): boolean {
   return Object.prototype.hasOwnProperty.call(overrides, id);
 }
 
-// ── Numbered ranges (Open chat 1-9, New chat: favorite 1-9) ────────────────
+// ── Numbered ranges (New chat: favorite 1-9) ───────────────────────────────
 // The Settings list shows each family as one row. Slot N is always the shared
 // modifiers plus the digit N, so a range is edited as "which modifiers".
 
@@ -215,7 +206,6 @@ export interface ShortcutRange {
 }
 
 export const SHORTCUT_RANGES: readonly ShortcutRange[] = [
-  { prefix: "open-chat-", label: "Open chat 1-9", description: "Open the Nth most recent chat" },
   { prefix: "new-chat-favorite-", label: "New chat: favorite 1-9", description: "Start a new chat with the project pinned to favorite slot N" },
 ];
 

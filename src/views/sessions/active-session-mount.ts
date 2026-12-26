@@ -11,7 +11,7 @@ import { setChatImageDataProvider } from "../../shared/chat/chat-renderer-bridge
 import type { Instance } from "../../types/ipc.generated";
 import { state } from "./state";
 import { holdPrefetch } from "../../shared/chat/history-prefetch";
-import { renderSidebar } from "./sidebar";
+import { syncChats } from "./sidebar";
 import { setCodeModeChatProvider, enterCodeMode } from "./code-mode/entry";
 import { closeCodeMode, currentCodeModeKey } from "./code-mode/code-mode";
 import { sessionCodeModeChat } from "./code-mode/session-chat";
@@ -300,9 +300,7 @@ export async function mountRenderer(
   // Built and painted: hand this transcript to the pane cache so the next
   // switch back is an element swap instead of another full rebuild.
   retainChat(sessionId, renderer, messagesEl);
-  // Sync sidebar once after replay (no per-event re-renders fired during it).
-  const rootEl = document.querySelector<HTMLElement>(".view-sessions");
-  const listAfterLoad = rootEl?.querySelector<HTMLElement>("#sessions-list");
-  if (listAfterLoad) renderSidebar(listAfterLoad);
+  // Once after replay: no per-event sync fired during it.
+  syncChats();
   return true;
 }

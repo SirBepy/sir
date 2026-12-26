@@ -1,15 +1,15 @@
 // Closing the active chat (Ctrl+W, or the chat-menu "Close session") must
-// remove its row from the sidebar the moment the backend confirms the close -
-// not just deselect it. Pins two things: a stale "cc:session-closed" listener
-// left over from an unmounted view (state.mountId has since advanced) must not
-// touch the CURRENT view's pane/list, and a refreshSessions() backstop re-pulls
-// the daemon's cached_instances so the row can't survive the optimistic filter
-// if something else raced it.
+// drop it from the chat list the moment the backend confirms the close - not
+// just deselect it. Pins two things: a stale "cc:session-closed" listener left
+// over from an unmounted view (state.mountId has since advanced) must not touch
+// the CURRENT view's pane/list, and a refreshSessions() backstop re-pulls the
+// daemon's cached_instances so the chat can't survive the optimistic filter if
+// something else raced it.
 
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { stateMock, renderSidebarMock, refreshSessionsMock } = vi.hoisted(() => ({
+const { stateMock, syncChatsMock, refreshSessionsMock } = vi.hoisted(() => ({
   stateMock: {
     sessions: [],
     selectedId: null,
@@ -20,7 +20,7 @@ const { stateMock, renderSidebarMock, refreshSessionsMock } = vi.hoisted(() => (
     daemonConnected: true,
     daemonSetupStalled: false,
   },
-  renderSidebarMock: vi.fn(),
+  syncChatsMock: vi.fn(),
   refreshSessionsMock: vi.fn(async () => true),
 }));
 
@@ -37,12 +37,7 @@ vi.mock("../src/views/sessions/pending-flow.ts", () => ({
   startNewSession: vi.fn(),
   launchNewSession: vi.fn(),
   discardDraft: vi.fn(),
-  resumeDraft: vi.fn(),
-  resumeParkedDraft: vi.fn(),
 }));
-vi.mock("../src/shared/chat/composer.ts", () => ({ discardComposerDraft: vi.fn() }));
-vi.mock("../src/views/sessions/pending-draft-storage.ts", () => ({ saveParkedDrafts: vi.fn() }));
-vi.mock("../src/views/sessions/active-session.ts", () => ({ selectSession: vi.fn() }));
 vi.mock("../src/views/sessions/state.ts", () => ({
   state: stateMock,
   setActiveSession: vi.fn((id) => { stateMock.selectedId = id; }),
@@ -53,10 +48,8 @@ vi.mock("../src/views/sessions/sessions-helpers.ts", () => ({
   paneEmptyStateHtml: () => '<div class="session-empty"></div>',
 }));
 vi.mock("../src/views/sessions/sidebar.ts", () => ({
-  renderSidebar: renderSidebarMock,
+  syncChats: syncChatsMock,
   refreshSessions: refreshSessionsMock,
-  openCtxMenu: vi.fn(),
-  openDraftCtxMenu: vi.fn(),
 }));
 vi.mock("../src/views/sessions/when-done.ts", () => ({
   initWhenDone: vi.fn(async () => () => {}),
@@ -68,7 +61,6 @@ vi.mock("../src/views/sessions/more-sheet/more-sheet.ts", () => ({
 }));
 vi.mock("../src/views/sessions/more-sheet/composer-pull.ts", () => ({ wireComposerPull: vi.fn() }));
 vi.mock("../src/views/sessions/session-controls.ts", () => ({
-  selectSessionByIndex: vi.fn(),
   closeFocusedChat: vi.fn(),
   triggerNewSessionFavoriteGlobal: vi.fn(),
 }));
@@ -86,34 +78,32 @@ beforeEach(() => {
   stateMock.mountId = 1;
   stateMock.renderer = null;
   stateMock.composer = null;
-  renderSidebarMock.mockClear();
+  syncChatsMock.mockClear();
   refreshSessionsMock.mockClear();
 });
 
 describe("cc:session-closed", () => {
-  it("drops the closed session from state and re-renders, then re-pulls the authoritative list", async () => {
+  it("drops the closed session from state and syncs the chat list, then re-pulls the authoritative list", async () => {
     const pane = document.createElement("div");
-    const listEl = document.createElement("ul");
-    wireDocumentListeners(pane, listEl, 1);
+    wireDocumentListeners(pane, 1);
 
     document.dispatchEvent(new CustomEvent("cc:session-closed", { detail: { sessionId: "s-1" } }));
 
     expect(stateMock.selectedId).toBeNull();
     expect(stateMock.sessions.map((s) => s.session_id)).toEqual(["s-2"]);
-    expect(renderSidebarMock).toHaveBeenCalledWith(listEl);
+    expect(syncChatsMock).toHaveBeenCalled();
     expect(pane.querySelector(".session-empty")).not.toBeNull();
 
     await flush();
     expect(refreshSessionsMock).toHaveBeenCalled();
-    // Re-rendered a second time off the backstop refresh, not just the
+    // Synced a second time off the backstop refresh, not just the
     // optimistic filter.
-    expect(renderSidebarMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(syncChatsMock.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it("ignores the event once the view has remounted (state.mountId moved on)", async () => {
     const pane = document.createElement("div");
-    const listEl = document.createElement("ul");
-    wireDocumentListeners(pane, listEl, 1);
+    wireDocumentListeners(pane, 1);
 
     stateMock.mountId = 2; // a newer mount took over; this listener is stale
 
@@ -122,19 +112,18 @@ describe("cc:session-closed", () => {
 
     expect(stateMock.selectedId).toBe("s-1");
     expect(stateMock.sessions.map((s) => s.session_id)).toEqual(["s-1", "s-2"]);
-    expect(renderSidebarMock).not.toHaveBeenCalled();
+    expect(syncChatsMock).not.toHaveBeenCalled();
     expect(refreshSessionsMock).not.toHaveBeenCalled();
   });
 
   it("ignores the event when the closed session isn't the selected one", async () => {
     const pane = document.createElement("div");
-    const listEl = document.createElement("ul");
-    wireDocumentListeners(pane, listEl, 1);
+    wireDocumentListeners(pane, 1);
 
     document.dispatchEvent(new CustomEvent("cc:session-closed", { detail: { sessionId: "s-2" } }));
     await flush();
 
     expect(stateMock.selectedId).toBe("s-1");
-    expect(renderSidebarMock).not.toHaveBeenCalled();
+    expect(syncChatsMock).not.toHaveBeenCalled();
   });
 });

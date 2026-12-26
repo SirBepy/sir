@@ -163,3 +163,5 @@ test.describe("phone 360px: no rail, Send is visible and takes a real tap", () =
 });
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
+
+// Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.

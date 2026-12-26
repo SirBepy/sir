@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// asserts: src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/chat-heads.ts, src/views/sessions/sub-list.ts, src/views/sessions/sessions-helpers.ts
+// asserts: src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/sub-list.ts, src/views/sessions/sessions-helpers.ts
 
 // No avatar wears a small icon stuck on its corner (Joe, 2026-12-26: "We shouldn't have that
 // anywhere"), and a chat with no name yet is titled by its project alone, with no grey
@@ -15,7 +15,6 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 16);
 if (!globalThis.CSS) globalThis.CSS = window.CSS ?? { escape: (s) => s };
 
 const { SessionHeader, syncHeaderName } = await import("../src/views/sessions/session-header.ts");
-const { buildHeadEntries } = await import("../src/views/sessions/chat-heads.ts");
 const { subListHtml } = await import("../src/views/sessions/sub-list.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
@@ -70,27 +69,7 @@ describe("the chat header", () => {
   });
 });
 
-describe("chat heads and sub rows", () => {
-  it("a plain chat's head and a draft's head carry only the picture and no bottom-corner badge", () => {
-    state.sessions = [chat("plain", "Fix the footer")];
-    state.pendingNewSession = {
-      placeholderId: "draft-1", projectPath: "C:/Projects/windows_taskbar_widgets", projectName: "windows_taskbar_widgets",
-      config: {}, firstMessageSent: false, preExistingSessionIds: new Set(),
-    };
-    try {
-      const list = box(`<ul>${buildHeadEntries(new Map(), new Set(), () => {}).entries.map((e) => e.html).join("")}</ul>`);
-      for (const sel of ['[data-session-id="plain"]', '[data-placeholder-id="draft-1"]']) {
-        const face = list.querySelector(`${sel} .chat-head-face`);
-        expect(face, sel).not.toBeNull();
-        expect([...face.children].map((c) => c.className)).toEqual([expect.stringContaining("chat-head-portrait")]);
-      }
-      // A draft head has no hover card, so its tooltip names the project the badge used to show.
-      expect(list.querySelector('[data-placeholder-id="draft-1"]').getAttribute("title")).toBe("Draft, windows_taskbar_widgets");
-    } finally {
-      state.pendingNewSession = null;
-    }
-  });
-
+describe("sub rows", () => {
   it("an idle sub's avatar is its type icon and ring only; the state is the row's words", () => {
     const sub = { id: "q", name: "Header", kind: "stopped", progress: "stopped without finishing", tier: "", closing: false, hover: {}, startedAt: null, machine: null };
     const host = box(subListHtml([sub], [], false));

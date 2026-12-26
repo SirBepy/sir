@@ -77,7 +77,7 @@ async function setBusy(sessionId, busy) {
 describe("Held messages while busy (ai_todo 90, client-side only, no billed send)", () => {
   before(async () => {
     await browser.execute(() => window.showView("sessions"));
-    await (await $("#sessions-list")).waitForExist({ timeout: 15000 });
+    await (await $("#session-pane")).waitForExist({ timeout: 15000 });
     await seedAndSelect(SESS);
     await installInvokeIntercept();
     const setBusyType = await browser.execute(() => typeof window.__setBusy);

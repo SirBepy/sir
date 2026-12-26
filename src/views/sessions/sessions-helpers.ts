@@ -171,8 +171,7 @@ export function ownedScheduledNewChatIds(items: ScheduledItem[], placeholderId: 
  *  the idle sweep and kept in step with its stored marks): the flags and the reset stamp cannot,
  *  because both freezes read `frozen && auto_frozen` and the stamp is wiped when any chat on the
  *  account finishes a turn. Anything without the marker is a usage-limit or manual freeze:
- *  opening one must show its choice card, not silently send "continue".
- *  chat-heads-model.ts re-exports it for the heads and their tests. */
+ *  opening one must show its choice card, not silently send "continue". */
 export function isIdleFrozen(s: { frozen?: boolean; auto_frozen?: boolean; idle_frozen?: boolean | null }): boolean {
   // `auto_frozen` too: a manual freeze laid over a row whose marker was not cleared yet is not idle.
   return s.frozen === true && s.auto_frozen === true && s.idle_frozen === true;

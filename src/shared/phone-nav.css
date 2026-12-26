@@ -1,5 +1,5 @@
 /* The phone's navigation bar (shared/phone-nav.ts). One bar on <body>; body[data-phone-nav]
-   says whether it stands, so the pages and the heads stack make room for it. */
+   says whether it stands, so the pages make room for it. */
 .heads-bar {
   --phone-nav-h: calc(84px + env(safe-area-inset-bottom, 0px));
   position: fixed;
@@ -74,10 +74,8 @@
 .heads-bar-btn:active { transform: scale(0.97); }
 .heads-bar-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
-/* The open stack wraps above the bar. */
-body[data-phone-nav="on"] .view-sessions .chat-heads { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
-/* With no chat open the stack is the page's own list, so the page ends above the bar. */
-body[data-phone-nav="on"] .sessions-layout:has(> .chat-heads > .chat-heads-list:not([data-fan])) > .session-pane {
+/* With no chat open the bar stands over Chats, so the page ends above it. */
+body[data-phone-nav="on"] .view-sessions:not([data-mobile-pane="chat"]) .sessions-layout > .session-pane {
   padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 /* Dashboard and Settings scroll above the bar instead of under it. */

@@ -56,7 +56,7 @@ const slide = (seen: Seen[], pseudo: string) => seen.find((s) => s.pseudo === ps
 test.describe("view-harness / the phone's bar screens slide by bar order", () => {
   test("Chats to Dashboard slides left, Dashboard to Chats slides right, 220 ms on the nav easing, the bar still", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
 
     // The first visit mounts Dashboard; the slide covers that swap too.
     const fwd = await tapAndWatch(page, "dash");
@@ -80,7 +80,7 @@ test.describe("view-harness / the phone's bar screens slide by bar order", () =>
   test("with reduced motion the screens swap at once and nothing slides", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
     const r = await tapAndWatch(page, "dash");
     expect(r.seen.filter((s) => s.name.startsWith("phone-slide"))).toHaveLength(0);
     await expect(page.locator('#app > .view-slot[data-slot="dashboard"]:not([data-hidden])')).toHaveCount(1);

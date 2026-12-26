@@ -10,13 +10,12 @@
 // Reviewed 2026-12-05 (the phone's lone head in the header wears no ring at rest, and Back closes the chat's menu): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-05 (a hidden sub's background flush now asks the PC what it already sent before sending): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-05 (every put-away asks first, and the phone can reopen a put-away main chat): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/views/sessions/chat-dashboard/phone-pages.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-heads.ts, src/views/sessions/chat-heads.css, src/views/sessions/chat-heads-drag.ts, src/views/sessions/sessions-dom-wiring.ts, src/views/sessions/sidebar.ts
+// asserts: src/views/sessions/chat-dashboard/phone-pages.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/sessions-dom-wiring.ts, src/views/sessions/sidebar.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The phone's main chat (two pages now), steps 4 and 5 (docs/design/phone-dashboard/): the
-// absence of a latest-message strip on the two column pages, and a head stack
-// folded down to the open chat's head.
+// absence of a latest-message strip on the two column pages.
 
 const chat = (id: string, name: string, pid: number, extra: Record<string, unknown> = {}) =>
   sessionInstance({ session_id: id, name, pid, cwd: "C:/Projects/conductor", project_id: "p-cc", awaiting: "done", ...extra });
@@ -43,22 +42,11 @@ const INVOKE = {
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
 const pane = (page: Page) => page.locator("#session-pane");
-const head = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]:not(.row-exiting)`);
-const heads = (page: Page) => page.locator("#sessions-list li.chat-head:not(.row-exiting)");
-const fanHead = (page: Page) => page.locator("#sessions-list li[data-heads-fan]:not(.row-exiting)");
-const settled = (page: Page) => expect(page.locator("#sessions-list li:is(.row-entering, .row-exiting)")).toHaveCount(0);
-const back = (page: Page) => page.evaluate(() => {
-  const ev = new CustomEvent("chat-heads-back", { detail: { handled: false } });
-  document.dispatchEvent(ev);
-  return ev.detail.handled;
-});
-
 async function open(page: Page, extra: Record<string, unknown> = {}): Promise<void> {
   await mountViewPhone(page, { view: "sessions", invoke: { ...INVOKE, ...extra } });
-  await head(page, "main").first().tap();
+  await openChat(page, "main");
   await pane(page).locator(".cdp-tabs").waitFor();
   await pane(page).locator(".cdash-left > *").first().waitFor();
-  await settled(page);
 }
 
 test.describe("view-harness / the phone has no latest-message strip", () => {
@@ -78,143 +66,6 @@ test.describe("view-harness / the phone has no latest-message strip", () => {
     const first = (await pane(page).locator(".cdash-left > *").first().boundingBox())!;
     expect(first.y - dash.y).toBeLessThanOrEqual(24);
     await capture(page, "phone-no-strip");
-  });
-});
-
-test.describe("view-harness / the phone's folded head stack", () => {
-  const cardWidth = (page: Page) => pane(page).locator(".cdash-left > *").first().evaluate((el) => Math.round(el.getBoundingClientRect().width));
-
-  test("only the open chat's head shows; a tap fans the others over the page without moving it", async ({ page }) => {
-    await open(page);
-    await expect(heads(page)).toHaveCount(1);
-    await expect(fanHead(page)).toHaveAttribute("aria-expanded", "false");
-    await expect(fanHead(page)).toHaveAttribute("data-session-id", "main");
-    const closed = await cardWidth(page);
-    await capture(page, "phone-heads-closed");
-
-    await fanHead(page).tap();
-    await expect(fanHead(page)).toHaveAttribute("aria-expanded", "true");
-    await expect(head(page, "b")).toBeVisible();
-    await expect(head(page, "c")).toBeVisible();
-    await settled(page);
-    expect(await cardWidth(page)).toBe(closed);
-    console.log(`[phone-heads] card width ${closed}px closed and open`);
-    await page.waitForTimeout(350);
-    await capture(page, "phone-heads-fanned");
-
-    // A tap beside the heads closes the fan.
-    await page.touchscreen.tap(20, 700);
-    await expect(heads(page)).toHaveCount(1);
-
-    await fanHead(page).tap();
-    await expect(head(page, "b")).toBeVisible();
-    await fanHead(page).tap();
-    await expect(heads(page)).toHaveCount(1);
-  });
-
-  test("tapping a fanned head opens that chat, with the fan folded onto its head", async ({ page }) => {
-    await open(page);
-    await fanHead(page).tap();
-    await settled(page);
-    await head(page, "b").tap();
-    await expect(fanHead(page)).toHaveAttribute("data-session-id", "b");
-    await expect(fanHead(page)).toHaveAttribute("aria-expanded", "false");
-    await expect(heads(page)).toHaveCount(1);
-    // The head that was folding the stack is an ordinary one again.
-    await fanHead(page).tap();
-    await settled(page);
-    await expect(head(page, "main")).not.toHaveAttribute("data-heads-fan", "1");
-    await expect(head(page, "main")).not.toHaveAttribute("aria-expanded", /.*/);
-  });
-
-  test("back closes an open fan; from a folded one it opens the list, and the next back leaves", async ({ page }) => {
-    await open(page);
-    await fanHead(page).tap();
-    await expect(head(page, "b")).toBeVisible();
-    expect(await back(page)).toBe(true);
-    await expect(heads(page)).toHaveCount(1);
-    expect(await back(page)).toBe(true);
-    await expect(head(page, "b")).toBeVisible();
-    expect(await back(page)).toBe(false);
-  });
-
-  test("a head tap that picks nothing new still folds the fan", async ({ page }) => {
-    await open(page);
-    await fanHead(page).tap();
-    await settled(page);
-    // A tap that no handler turns into a chat switch: the row has lost its id.
-    await head(page, "b").evaluate((li) => li.removeAttribute("data-session-id"));
-    await page.locator('#sessions-list li[data-row-key="s:b"]').tap();
-    await expect(fanHead(page)).toHaveAttribute("aria-expanded", "false");
-    await expect(heads(page)).toHaveCount(1);
-  });
-
-  test("a long press on a fanned head still shows its card, and one on the folding head does too", async ({ page }) => {
-    await open(page);
-    for (const id of ["main", "b"]) {
-      if (id === "b") { await fanHead(page).tap(); await settled(page); }
-      const at = (await head(page, id).boundingBox())!;
-      const cdp = await page.context().newCDPSession(page);
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x + at.width / 2, y: at.y + at.height / 2 }] });
-      await page.waitForTimeout(700);
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await expect(page.locator(".cc-row-card")).toBeVisible();
-      // The long press opened the card, not the chat or the fan.
-      await expect(fanHead(page)).toHaveAttribute("aria-expanded", id === "b" ? "true" : "false");
-      await page.touchscreen.tap(300, 700);
-      await expect(page.locator(".cc-row-card")).toBeHidden();
-    }
-  });
-
-  test("a long press that wanders off the folding head shows no card and opens no fan", async ({ page }) => {
-    await open(page);
-    const at = (await fanHead(page).boundingBox())!;
-    const x = at.x + at.width / 2;
-    const y = at.y + at.height / 2;
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-    await page.waitForTimeout(700);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + 14 }] });
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitForTimeout(300);
-    await expect(page.locator(".cc-row-card")).toBeHidden();
-    await expect(fanHead(page)).toHaveAttribute("aria-expanded", "false");
-    // The next tap is an ordinary one again.
-    await fanHead(page).tap();
-    await expect(fanHead(page)).toHaveAttribute("aria-expanded", "true");
-  });
-
-  test("a drag among the fanned heads saves an order that keeps the folding head in its place", async ({ page }) => {
-    const saved: unknown[] = [];
-    await open(page, { set_chat_heads_order: null });
-    page.on("request", (r) => {
-      const body = r.postData();
-      if (body?.includes("set_chat_heads_order")) saved.push(JSON.parse(body).params);
-    });
-    // Open the second chat, so the folding head's place is not the front of the stack.
-    await fanHead(page).tap();
-    await settled(page);
-    await head(page, "b").tap();
-    await expect(fanHead(page)).toHaveAttribute("data-session-id", "b");
-    await fanHead(page).tap();
-    await settled(page);
-    await expect(fanHead(page)).toHaveAttribute("data-heads-home", "1");
-    const keys = await heads(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.sessionId));
-    const others = keys.filter((k): k is string => !!k && k !== "b");
-    expect(others).toEqual(["main", "c"]);
-    const want = ["c", "b", "main"];
-    const from = (await head(page, others[1]!).boundingBox())!;
-    const to = (await head(page, others[0]!).boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
-    const touch = (type: string, y?: number) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: y === undefined ? [] : [{ x: from.x + from.width / 2, y }] });
-    await touch("touchStart", from.y + from.height / 2);
-    await page.waitForTimeout(550);
-    for (let i = 1; i <= 8; i++) await touch("touchMove", from.y + from.height / 2 - ((from.y - to.y + 14) * i) / 8);
-    await page.waitForTimeout(200);
-    await touch("touchEnd");
-    await expect.poll(() => saved.length).toBeGreaterThan(0);
-    expect((saved.at(-1) as { order: string[] }).order).toEqual(want.map((id) => `s:${id}`));
-    expect(await heads(page).first().getAttribute("data-session-id")).toBe("b");
   });
 });
 

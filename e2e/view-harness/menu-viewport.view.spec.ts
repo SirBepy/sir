@@ -1,14 +1,13 @@
 // Reviewed 2026-12-07 (the model and effort picker is a row of buttons, a popup on a phone): nothing this spec asserts changed, and it passes.
-// Reviewed 2026-12-06 (the phone chat's controls: one bottom sheet, no FAB, the chat heads' buttons in a bottom bar, the desktop model chip in the statusline): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 // Reviewed 2026-11-21 (put away, pc-1806 step 5): a project's main chat that the daemon put away (hidden_at) joins the Hidden view with a Paused badge, opens read-only, and its Close reads Put away; nothing this spec asserts changed (its chats carry no hidden_at), and it passes in the run of every spec that depends on those files.
 // asserts: src/views/sessions/position-dropdown.ts, src/views/sessions/sidebar-ctx-menu.ts, src/views/sessions/statusbar-popover-shell.ts, src/shared/chat/anchored-popover.ts, src/shared/kebab-menu.ts
-import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { test, expect, type Page } from "@playwright/test";
+import { chatsLoaded, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // UI polish rule 16 (2026-11-17): a menu, popover or hover card stays inside the viewport from every
-// anchor, a control at the screen's edge included. Seen: the chat heads' right-click menu ran off the
-// left edge, because positionDropdown's right-align branch only had a right edge to hug.
+// anchor, a control at the screen's edge included. positionDropdown's right-align branch once had only
+// a right edge to hug, which pushed a menu anchored at the left edge off screen.
 
 const MIN = 60_000;
 const since = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
@@ -24,20 +23,13 @@ const INVOKE = {
   get_project_tech: null,
 };
 
-const head = (page: Page, id: string): Locator => page.locator(`#sessions-list li[data-session-id="${id}"]`);
-
 async function mount(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   await mountView(page, { view: "sessions", invoke: INVOKE });
-  await head(page, "a").waitFor();
+  await chatsLoaded(page, ["a"]);
 }
 
 interface Rect { left: number; top: number; right: number; bottom: number; width: number; height: number }
-const rectOf = (loc: Locator): Promise<Rect> =>
-  loc.evaluate((e) => {
-    const r = e.getBoundingClientRect();
-    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
-  });
 
 /** Pixel slack for sub-pixel rounding only; a menu 1px past an edge still fails the spec. */
 function expectInside(r: Rect, vw: number, vh: number, what: string): void {
@@ -49,32 +41,6 @@ function expectInside(r: Rect, vw: number, vh: number, what: string): void {
 }
 
 test.describe("view-harness / menus stay inside the viewport", () => {
-  test("a chat head's right-click menu opens fully on screen, wide and narrow", async ({ page }) => {
-    for (const [vw, vh] of [[1280, 800], [700, 600]] as const) {
-      await mount(page, vw, vh);
-      for (const id of ["a", "b", "c"]) {
-        await head(page, id).click({ button: "right" });
-        const menu = page.locator(".session-ctx-menu");
-        await menu.waitFor();
-        // The head hugs the left edge, narrower than the menu: this is what pushed it off screen.
-        expect((await rectOf(head(page, id))).right, `head ${id} is a narrow stack at the left edge`).toBeLessThan((await rectOf(menu)).width);
-        // Shot before the assertion so a failing run still leaves the picture of the overflow.
-        if (id === "a" && vw === 1280) await capture(page, "menu-viewport-chat-head");
-        expectInside(await rectOf(menu), vw, vh, `chat head ${id} menu at ${vw}x${vh}`);
-        await page.keyboard.press("Escape");
-        await menu.waitFor({ state: "detached" });
-      }
-    }
-  });
-
-  test("a chat head's menu stays on screen when the window is shorter than the menu", async ({ page }) => {
-    await mount(page, 1280, 300);
-    await head(page, "c").click({ button: "right" });
-    const menu = page.locator(".session-ctx-menu");
-    await menu.waitFor();
-    expectInside(await rectOf(menu), 1280, 300, "chat head menu in a 300px window");
-  });
-
   // positionDropdown has no UI of its own at an arbitrary edge, so drive it with real anchors parked
   // at every edge and corner, in both alignments.
   test("positionDropdown clamps every edge and corner, both alignments", async ({ page }) => {

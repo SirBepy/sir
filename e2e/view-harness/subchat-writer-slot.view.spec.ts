@@ -25,8 +25,7 @@ import {
 
 // The project settings carry no Check a sub's work row (removed 2026-11-13, no
 // project used Facts only) and the connectors switch says what it
-// is, and a sub held for its project's writer slot reads as queued in the sub list
-// and the sidebar hover.
+// is, and a sub held for its project's writer slot reads as queued in the sub list.
 // Drives the real project settings renderer and the real sessions view at
 // desktop and phone width.
 
@@ -169,26 +168,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   });
 }
 
-test.describe("view-harness / queued sub (desktop hover)", () => {
-  test("the main chat's hover card lists the queued sub with the waiting words and a dim dot, not the working yellow", async ({ page }) => {
-    await page.setViewportSize(DESKTOP);
-    await mountView(page, { view: "sessions", invoke: invokeFor([MAIN, HEADER, FOOTER]) });
-    await chatsLoaded(page);
-    await page.waitForTimeout(250);
-    const row = page.locator('#sessions-list li[data-session-id="main"]');
-    const box = (await row.boundingBox())!;
-    await page.mouse.move(box.x + 6, box.y + box.height / 2);
-    const card = page.locator(".cc-row-card");
-    await expect(card).toBeVisible();
-    const rows = card.locator(".hc-subrow");
-    await expect(rows).toHaveCount(2);
-    await expect(rows.nth(1)).toContainText("Footer");
-    await expect(rows.nth(1)).toContainText("waiting for the writer before it");
-    const colours = await rows.evaluateAll((els) => els.map((el) => getComputedStyle(el.querySelector(".hc-dot")!).backgroundColor));
-    // The working sub's dot is yellow; a sub that has not started is dim.
-    expect(colours[1]).not.toBe(colours[0]);
-  });
-});
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the main chat's hover card test is removed with the chat heads; the project settings and sub list tests are unchanged.
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
 // Re-run green 2026-12-15 after the project rail's account, tracker, browser and payment group selects became cc-select; contract unchanged.

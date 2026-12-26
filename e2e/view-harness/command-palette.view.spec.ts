@@ -159,3 +159,5 @@ test("dragging the grip moves the palette, and it reopens where it was left", as
 });
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
 // Checked against boot.ts when the mode popup's command opened on a phone: nothing asserted here changed.
+
+// Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.

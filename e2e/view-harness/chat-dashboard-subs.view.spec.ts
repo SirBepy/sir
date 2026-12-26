@@ -12,7 +12,7 @@
 // Reviewed 2026-12-04 (the chat card's Chat view holds its chat's live feed with the pane, pages its own pictures, and is skipped by the dashboard's row passes): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-04 (the chat card's Chat view reads as a plain chat, rules scoped to .pf-chatview): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-04 (the Plan card's chat card has a Chat view, selected while a chat has no steps; the pane's card handlers skip its rows): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/chat-card.ts, src/views/sessions/chat-dashboard/features-card.css, src/views/sessions/chat-dashboard/sub-composer.ts, src/views/sessions/chat-dashboard/sub-card-menu.ts, src/views/sessions/chat-menu-items.ts, src/views/sessions/close-chat.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/views/sessions/chat-heads.ts, src/shared/chat/composer.ts, src/views/sessions/sessions.css
+// asserts: src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/chat-card.ts, src/views/sessions/chat-dashboard/features-card.css, src/views/sessions/chat-dashboard/sub-composer.ts, src/views/sessions/chat-dashboard/sub-card-menu.ts, src/views/sessions/chat-menu-items.ts, src/views/sessions/close-chat.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/shared/chat/composer.ts, src/views/sessions/sessions.css
 // Reviewed 2026-12-04 (a main chat is titled by its project, and Change character is now Change sounds, which a sub does not have): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-04 (the phone latest-message card and its folded head stack, review fixes included): what this spec asserts is unchanged, and it passes.
@@ -41,8 +41,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // What a main chat's dashboard lets Joe do with one sub: its message box in the Plan card's chat
-// card (the chat's own Composer), the right-click menu on its trail icon, and a pinned sub's
-// sidebar row.
+// card (the chat's own Composer) and the right-click menu on its trail icon.
 
 const CWD = "C:/Projects/cv-site";
 const MIN = 60_000;
@@ -245,11 +244,8 @@ test.describe("chat dashboard / a sub's message box and menu", () => {
     expect((await invokeCalls(page)).filter((c) => c.cmd === "send_message")).toEqual([]);
   });
 
-  test("a pinned sub gets a sidebar row; an unpinned one has none", async ({ page }) => {
+  test("a pinned sub's menu reads Unpin", async ({ page }) => {
     await openMain(page, [MAIN, { ...WORK, pinned_to_sidebar: true }, ASK]);
-    await expect(page.locator(`#sessions-list li[data-session-id="sub-work"]`)).toHaveCount(1);
-    await expect(page.locator(`#sessions-list li[data-session-id="sub-ask"]`)).toHaveCount(0);
-    // The pinned one reads Unpin in its menu.
     await icon(page, "sub-work").click({ button: "right" });
     await expect(page.locator(".sx-menu .smore-item", { hasText: "Unpin from sidemenu" })).toBeVisible();
   });
@@ -258,14 +254,6 @@ test.describe("chat dashboard / a sub's message box and menu", () => {
     await openMain(page, [MAIN, WORK]);
     await icon(page, "sub-work").click();
     await expect(box(page)).not.toBeFocused();
-  });
-
-  test("a chat's head draws no model battery", async ({ page }) => {
-    const plain = chat("plain", "Plain chat", 110, { effort: "xhigh" });
-    await openMain(page, [MAIN, WORK, plain]);
-    const row = page.locator(`#sessions-list li[data-session-id="plain"]`);
-    await expect(row).toBeVisible();
-    await expect(row.locator(".session-model-battery, .chat-head-battery")).toHaveCount(0);
   });
 
   test("Open on a sub's menu reads it in place", async ({ page }) => {
@@ -293,3 +281,4 @@ test.describe("chat dashboard / a sub's message box and menu", () => {
 // Reviewed 2026-12-25 (an open sub's own held auto-flush asks the PC what it already sent before sending; held queues are saved across a daemon restart): nothing this spec asserts changed.
 // Reviewed 2026-12-26 (pc-1988: the held list keeps the page's order over a re-push, and its busy check reads the chat the pane was mounted for, not the selection): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-26 (pc-1986: features-card.css split into @import parts and a shared chatIn lookup, both pure moves; this spec's contract is unchanged and it passes).
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the pinned sidebar row and head battery assertions are removed with the chat heads; the message box and menu tests are unchanged.

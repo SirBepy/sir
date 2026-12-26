@@ -245,3 +245,5 @@ test.describe("view-harness / shared mockup", () => {
     await expect(page.locator(`${PANEL} .pv-back`)).toBeHidden();
   });
 });
+
+// Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.

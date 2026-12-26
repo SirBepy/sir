@@ -26,3 +26,5 @@ test("a chat queued for the window opens instead of Jarvis", async ({ page }) =>
   await expect(pane.locator(".session-header .title").first()).toHaveAttribute("data-chat-menu-id", "cc");
   await expect(pane.locator(".jv-projects")).toHaveCount(0);
 });
+
+// Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.

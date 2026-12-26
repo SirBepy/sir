@@ -1,5 +1,5 @@
 // The chat card behind a card header's chat name: a sub gets the sub hover card
-// (chat-dashboard/sub-hover.ts), any other chat (the main chat) its sidebar row card.
+// (chat-dashboard/sub-hover.ts), any other chat (the main chat) its row card (sidebar-hover-card.ts).
 // Desktop only, like both of those (attachSubHover decides).
 
 import { attachSubHover, type SubHoverResolver } from "../chat-dashboard/sub-hover";
@@ -18,9 +18,7 @@ const chatNameHover: SubHoverResolver = (id) => {
       machine: sub.machine ? `on ${sub.machine.label}` : null,
     };
   }
-  const li = [...document.querySelectorAll<HTMLElement>("#sessions-list li[data-session-id]")]
-    .find((el) => el.dataset.sessionId === id) ?? null;
-  const html = rowCardHtml(li, id);
+  const html = rowCardHtml(null, id);
   return html === null ? null : { html };
 };
 

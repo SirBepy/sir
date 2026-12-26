@@ -39,7 +39,7 @@ describe("shortcut rows", () => {
   });
 
   it("leaves out the palette itself, the composer escape and the numbered families", () => {
-    for (const id of ["command-palette", "blur-composer", "open-chat-1", "new-chat-favorite-3", "new-chat"]) {
+    for (const id of ["command-palette", "blur-composer", "new-chat-favorite-3", "new-chat"]) {
       shortcuts.register(id, () => {});
     }
     expect(shortcutCommands().map((r) => r.id)).toEqual(["shortcut:new-chat"]);

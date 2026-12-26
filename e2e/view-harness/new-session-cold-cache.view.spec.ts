@@ -58,19 +58,19 @@ async function mountColdSessions(page: Page): Promise<void> {
     },
   });
   await delayInvokes(page, DELAYED_COMMANDS, DELAY_MS);
-  await page.locator("#sessionsFab").waitFor();
+  await page.locator("#newSessionBtn").waitFor({ state: "attached" });
 }
 
-// .sessions-fab is display:none above 640px (session-list.css) - it's the
-// phone session list's entry point to startNewSession(), the same call the
-// phone menu's New chat item makes, so a mobile viewport is required.
+/** The hidden #newSessionBtn is the entry point to startNewSession(), the same call the menus' New chat item makes. */
+const clickNew = (page: Page) => page.evaluate(() => (document.getElementById("newSessionBtn") as HTMLButtonElement).click());
+
 test.describe("view-harness / new-session cold cache", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("cold project-picker shows its skeleton shell, then the draft pane opens with no second dialog", async ({ page }) => {
     await mountColdSessions(page);
 
-    await page.locator("#sessionsFab").click();
+    await clickNew(page);
 
     // project-picker's cold shell shares .project-picker-modal's size/position
     // and shows skeleton rows instead of a spinner (project-picker.ts).
@@ -90,11 +90,10 @@ test.describe("view-harness / new-session cold cache", () => {
     expect(existsSync(path.join(SCREENSHOT_DIR, "project-picker-cold.png"))).toBe(true);
   });
 
-  test("rapid double-clicks on the FAB open exactly one modal instance", async ({ page }) => {
+  test("rapid double-clicks on New chat open exactly one modal instance", async ({ page }) => {
     await mountColdSessions(page);
 
-    const fab = page.locator("#sessionsFab");
-    await Promise.all([fab.click(), fab.click()]);
+    await Promise.all([clickNew(page), clickNew(page)]);
 
     await expect(page.locator(".modal-card")).toHaveCount(1);
   });

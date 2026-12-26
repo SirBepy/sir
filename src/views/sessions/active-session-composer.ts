@@ -17,10 +17,10 @@ import { saveScheduledEdit } from "./scheduled-edit-save";
 import { api } from "../../shared/api";
 import { isCurrentSessionBusy, isSessionBusyFor, updateThinkingBar } from "./session-thinking-bar";
 import { isBlocked, formatClockLabel, capitalize, getCachedAccount } from "../../shared/chat/rate-limit-banner";
-import { isIdleFrozen } from "./chat-heads-model";
+import { isIdleFrozen } from "./sessions-helpers";
 import { isSubchat, loadHiddenSessions, saveHiddenSessions } from "./sessions-helpers";
 import { inPutAwayFamily } from "./put-away";
-import { renderSidebar } from "./sidebar";
+import { syncChats } from "./sidebar";
 import { sendWithFailureRecovery } from "./send-with-failure-recovery";
 import { refreshNextChips } from "./next-chip-strip";
 import { isTouchPhone } from "../../shared/mobile-viewport";
@@ -56,8 +56,7 @@ export function mountComposer(
     const hidden = loadHiddenSessions();
     if (hidden.delete(sessionId)) {
       saveHiddenSessions(hidden);
-      const listEl = document.querySelector<HTMLElement>(".view-sessions #sessions-list");
-      if (listEl) renderSidebar(listEl);
+      syncChats();
     }
 
     // Optimistically push the user's message via the store; claude -p

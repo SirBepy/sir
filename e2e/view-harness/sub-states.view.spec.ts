@@ -39,7 +39,7 @@ import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance,
 // a sub that is not making progress draws a dim ring and a corner glyph (clock
 // queued, pause paused, hourglass usage limit, moon stopped without finishing)
 // with no model battery in the header's sub list; its Plan card icon has a real
-// hover card; the main chat's head wears one red or green number and no ring; a queued sub's menu has Start now and Drop.
+// hover card; a queued sub's menu has Start now and Drop.
 
 const CWD = "C:/Projects/cv-site";
 const MIN = 60_000;
@@ -195,61 +195,6 @@ test.describe("honest sub states", () => {
     await expect(hover(page)).toBeHidden();
   });
 
-  // A head draws no ring (V2 priority badge): a main chat says one thing in its corner. Red when a sub
-  // or the chat asks, green for the finished subs Joe has not seen, nothing while subs only work.
-  async function mountClosedMain(page: Page, sessions: unknown[]): Promise<void> {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invokeFor(sessions) });
-    await page.locator(`#sessions-list li[data-session-id="main"]`).waitFor();
-  }
-  const mainHead = (page: Page) => page.locator(`#sessions-list li[data-session-id="main"]`);
-  const mainNumber = (page: Page) => mainHead(page).locator(".chat-head-tag .ht-n");
-  const D2 = { ...DONE, session_id: "d2", name: "More copy", pid: 110 };
-
-  test("the main chat's head draws no ring and no number while a sub works or waits", async ({ page }) => {
-    await mountClosedMain(page, [MAIN, WORK, QUEUED, PAUSED, STOPPED]);
-    await expect(page.locator("#sessions-list .avatar-ring")).toHaveCount(0);
-    await expect(mainNumber(page)).toHaveCount(0);
-    await capture(page.locator("#sessions-list"), "sub-states-main-head-no-ring");
-  });
-
-  test("a main chat whose subs finished wears one green number counting them", async ({ page }) => {
-    await mountClosedMain(page, [MAIN, DONE, D2]);
-    await expect(mainNumber(page)).toHaveText("2");
-    await expect(mainNumber(page)).toHaveClass(/is-green/);
-    await expect(page.locator("#sessions-list .avatar-ring")).toHaveCount(0);
-    await capture(page.locator("#sessions-list"), "sub-states-main-badge-green");
-  });
-
-  test("viewing the main chat clears the green number", async ({ page }) => {
-    await mountClosedMain(page, [MAIN, DONE, D2]);
-    await expect(mainNumber(page)).toHaveText("2");
-    await openChat(page, "main");
-    await page.locator("#session-pane .cdash").waitFor();
-    await expect(mainNumber(page)).toHaveCount(0);
-  });
-
-  for (const [label, unfinished] of [["queued", QUEUED], ["stopped", STOPPED], ["paused", PAUSED], ["at its usage limit", LIMITED]] as const) {
-    test(`one ${label} sub does not count as finished: the green number counts only the finished ones`, async ({ page }) => {
-      await mountClosedMain(page, [MAIN, DONE, D2, unfinished]);
-      await expect(mainNumber(page)).toHaveText("2");
-      await expect(mainNumber(page)).toHaveClass(/is-green/);
-    });
-  }
-
-  test("a working sub among finished ones does not stop the green number", async ({ page }) => {
-    await mountClosedMain(page, [MAIN, DONE, WORK]);
-    await expect(mainNumber(page)).toHaveText("1");
-    await expect(mainNumber(page)).toHaveClass(/is-green/);
-  });
-
-  test("a sub that asks gives the main chat one red number, which outranks the green one", async ({ page }) => {
-    await mountClosedMain(page, [MAIN, DONE, ASK]);
-    await expect(mainNumber(page)).toHaveText("1");
-    await expect(mainNumber(page)).toHaveClass(/is-red/);
-    await expect(mainHead(page).locator(".ht-n")).toHaveCount(1);
-  });
-
   test("a queued sub's menu leads with Start now and Drop and nests what needs a running sub", async ({ page }) => {
     await openMain(page, ALL);
     await unfoldQueued(page);
@@ -306,5 +251,6 @@ test.describe("honest sub states", () => {
 // Reviewed 2026-12-18 (a Plan card line opens its sub as a float window or one box under the line, Settings > Chat defaults > Open a sub as; the list is 324px): what this spec asserts is unchanged; run alone after the change, passing.
 // Reviewed against the queued sub's box (plan under Steps, first message under Chat, Starts after foot): this spec's contract is unchanged.
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the tests on a main chat's head ring and number are removed with the chat heads; the sub list, hover card and menu tests are unchanged.
 // Reviewed 2026-12-23 (a missed question lapses after a week and a day-old line has a Dismiss): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-26 (pc-1986: features-card.css split into @import parts and a shared chatIn lookup, both pure moves; this spec's contract is unchanged and it passes).

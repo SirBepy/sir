@@ -33,8 +33,20 @@ function scheduledNewChat(over: Record<string, unknown> = {}): Record<string, un
   };
 }
 
+/** The open draft's placeholder id, read from the view's own pending-chat state. */
+async function draftPlaceholderId(page: Page): Promise<string | null> {
+  await page.waitForFunction(async () => {
+    const { state } = await import("/views/sessions/state.ts");
+    return !!state.pendingNewSession;
+  });
+  return page.evaluate(async () => {
+    const { state } = await import("/views/sessions/state.ts");
+    return state.pendingNewSession?.placeholderId ?? null;
+  });
+}
+
 /** Creates a draft via the test seam and returns its real (randomly
- *  generated) placeholderId, read back off the rendered sidebar row. */
+ *  generated) placeholderId, read back off the view's pending-chat state. */
 async function createDraft(page: Page): Promise<string> {
   await mountView(page, { view: "sessions", invoke: BASE_INVOKE });
   // wirePreviewPanel installs this seam asynchronously after mountView's
@@ -45,9 +57,8 @@ async function createDraft(page: Page): Promise<string> {
     (window as unknown as { __launchDraftForTest: (p: { path: string; name: string }, c: { model: string; effort: string }) => void })
       .__launchDraftForTest({ path: "C:/Projects/alpha", name: "alpha" }, { model: "sonnet", effort: "high" });
   });
-  await page.locator("#sessions-list li[data-placeholder-id]").waitFor();
-  const id = await page.locator("#sessions-list li[data-placeholder-id]").getAttribute("data-placeholder-id");
-  if (!id) throw new Error("draft row never rendered a placeholder id");
+  const id = await draftPlaceholderId(page);
+  if (!id) throw new Error("the draft never got a placeholder id");
   return id;
 }
 

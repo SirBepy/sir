@@ -10,10 +10,8 @@ import {
   isMirrored,
   isSubchat,
 } from "./sessions-helpers";
-import { loadAnimEnabled, markSessionExiting } from "./sidebar-anim";
 import { isAutoAccept, isSubchatsOn } from "./permission-modal";
 import { subchatsBlockedReason } from "./subchats-gate";
-import { closeNeedsApproval, closeNeedsConfirm } from "./close-chat";
 import { inPutAwayFamily } from "./put-away";
 import {
   buildRowMenuBlock,
@@ -125,20 +123,6 @@ export function openCtxMenu(
 
   const block = buildRowMenuBlock(ctx, closeCtxMenu);
 
-  // Wire exit animation for Close (capture so it runs before chat-menu's close).
-  // A busy chat asks "discard the turn?" first, and a sticky exit can't be
-  // undone, so a Cancel would hide the still-open chat from the sidebar for
-  // good. That case leaves the exit to the reconcile once clear_session lands.
-  const closeBtn = block.querySelector<HTMLButtonElement>(".smore-item.smore-danger");
-  if (closeBtn) {
-    closeBtn.addEventListener("click", () => {
-      // A main chat with a running sub is held for Joe's card, so it stays.
-      if (closeNeedsConfirm(sessionId) || closeNeedsApproval(sessionId)) return;
-      const listEl = anchor.closest<HTMLElement>("#sessions-list");
-      if (listEl && loadAnimEnabled()) markSessionExiting(listEl, sessionId);
-    }, true);
-  }
-
   menu.appendChild(block);
   positionDropdown(menu, anchor);
 }
@@ -154,14 +138,3 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && activeCtxMenu) closeCtxMenu();
 });
 
-// Right-click anywhere on a session row opens its menu. The portrait row style
-// has no button of its own, so this is the only way in; it works in the classic
-// style too rather than being gated on the setting.
-document.addEventListener("contextmenu", (e) => {
-  const row = (e.target as HTMLElement).closest<HTMLElement>("#sessions-list li[data-session-id]");
-  if (!row) return;
-  const sessionId = row.dataset.sessionId;
-  if (!sessionId) return;
-  e.preventDefault();
-  openCtxMenu(sessionId, row);
-});

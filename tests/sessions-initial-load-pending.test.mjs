@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: vi.fn(async () => true) }));
 vi.mock("../src/shared/transport.ts", () => ({ isRemote: () => false }));
-vi.mock("../src/views/sessions/sidebar.ts", () => ({ renderSidebar: vi.fn(), refreshSessions: vi.fn(async () => {}) }));
+vi.mock("../src/views/sessions/sidebar.ts", () => ({ syncChats: vi.fn(), refreshSessions: vi.fn(async () => {}) }));
 vi.mock("../src/views/sessions/sessions-wiring.ts", () => ({ refreshPaneEmptyState: vi.fn() }));
 vi.mock("../src/views/sessions/session-characters.ts", () => ({ loadSessionCharacters: vi.fn(async () => {}) }));
 vi.mock("../src/views/sessions/session-thinking-bar.ts", () => ({ updateThinkingBar: vi.fn() }));

@@ -12,7 +12,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { capture, fireEvent, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat as selectChat, chatsLoaded } from "./harness";
 
 // Subchats step 3: a hidden sub asks, Joe answers in the main chat's window.
-// Drives the real sessions view, sidebar, gate and card at desktop and phone
+// Drives the real sessions view, gate and card at desktop and phone
 // width. The daemon stamps each prompt with `display_session_id` (the main
 // chat) while `session_id` stays the asker, the answer target.
 
@@ -108,8 +108,7 @@ test.describe("view-harness / sub question routing (phone transport)", () => {
       },
     });
     await chatsLoaded(page);
-    // Parked from the poll while Joe is on the list: the main chat's row is marked, the sub's card waits there.
-    await expect(page.locator('#sessions-list li[data-session-id="main"]')).toHaveAttribute("data-st", "st-attention");
+    // Parked from the poll while Joe is on the list: the sub's card waits on the main chat.
     await openChat(page, "main");
     await expect(card(page)).toHaveCount(1);
     await expect(chips(page)).toHaveCount(2);
@@ -248,14 +247,12 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       expect((await calls(page, "respond_permission")).length).toBe(1);
     });
 
-    test("a sub's question parked while Joe is elsewhere marks the main chat's row, and opening it shows the card", async ({ page }) => {
+    test("a sub's question parked while Joe is elsewhere shows no card there, and opening the main chat shows it", async ({ page }) => {
       const pending = subPrompt("sub-a", 2);
       await mount(page, size, [pending]);
       await openChat(page, "solo");
       await fireEvent(page, "question-requested", [pending]);
       await expect(card(page)).toHaveCount(0);
-      await expect(page.locator('#sessions-list li[data-session-id="main"]')).toHaveAttribute("data-st", "st-attention");
-      await expect(page.locator('#sessions-list li[data-session-id="solo"]')).not.toHaveAttribute("data-st", "st-attention");
 
       // The sub had no daemon-side delivery problem: the park was acknowledged.
       expect((await calls(page, "confirm_question_rendered"))[0]).toMatchObject({ id: "prompt-sub-a", sessionId: "sub-a" });
@@ -274,7 +271,6 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await openChat(page, "solo");
       await fireEvent(page, "question-requested", [a, b]);
       await expect(card(page)).toHaveCount(0);
-      await expect(page.locator('#sessions-list li[data-session-id="main"]')).toHaveAttribute("data-st", "st-attention");
       await openChat(page, "main");
       await expect(card(page)).toHaveCount(1);
       await expect(card(page).locator(".prompt-from")).toContainText("Fix login test");
@@ -322,8 +318,6 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await fireEvent(page, "question-requested", [ownPrompt("solo", 2), workerPrompt]);
       // Neither asked on the chat on screen, so neither shows here and neither is a sub.
       await expect(card(page)).toHaveCount(0);
-      await expect(page.locator('#sessions-list li[data-session-id="solo"]')).toHaveAttribute("data-st", "st-attention");
-      await expect(page.locator('#sessions-list li[data-session-id="main"]')).not.toHaveAttribute("data-st", "st-attention");
 
       await openChat(page, "solo");
       await expect(card(page)).toHaveCount(1);
@@ -335,3 +329,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 }
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the assertions on a chat's row state are removed with the chat heads; the card routing asserted here is unchanged.

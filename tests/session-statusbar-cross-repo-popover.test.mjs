@@ -58,7 +58,7 @@ vi.mock("../src/views/sessions/sessions-helpers.ts", () => ({
   sessionSubtitle: vi.fn(() => ""),
 }));
 vi.mock("../src/views/sessions/sidebar.ts", () => ({
-  renderSidebar: vi.fn(),
+  syncChats: vi.fn(),
   refreshSessions: vi.fn(async () => {}),
 }));
 vi.mock("../src/views/sessions/session-characters.ts", () => ({

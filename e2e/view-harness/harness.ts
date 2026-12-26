@@ -407,12 +407,11 @@ export async function chatsLoaded(page: Page, ids: string[] = [], opts: { timeou
   // Its own timeout, under the test's, so a stuck wait still has a live page to report from.
   }, ids, { timeout: opts.timeout ?? 20_000 }).catch(async (err) => {
     // Say what the view had, so a timeout names the missing chat instead of only the wait. A list that is empty
-    // here while rows are drawn means the import reached a second copy of the module (see vite.config.ts here).
+    // here while the mock serves chats means the import reached a second copy of the module (see vite.config.ts here).
     const seen = await page.evaluate(() => {
       const w = window as unknown as { __ccSessionsState?: { state: { sessions: Array<{ session_id: string }> } } };
       return {
         sessions: w.__ccSessionsState ? w.__ccSessionsState.state.sessions.map((s) => s.session_id) : null,
-        rows: [...document.querySelectorAll("#sessions-list [data-session-id]")].map((el) => el.getAttribute("data-session-id")),
         pane: !!document.querySelector(".view-sessions #session-pane"),
       };
     }).catch((e) => String(e));

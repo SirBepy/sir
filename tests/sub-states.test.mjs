@@ -15,7 +15,6 @@ const { buildSubHoverCardHtml, buildHoverCardHtml } = await import("../src/views
 const { formatActionAge } = await import("../src/shared/chat/dashboard/subs-model.ts");
 const { buildSubCardItems } = await import("../src/views/sessions/chat-menu-items.ts");
 const { buildItemsBlock } = await import("../src/views/sessions/chat-menu.ts");
-const { liveHeadStatus } = await import("../src/views/sessions/chat-heads.ts");
 
 const NOW = Date.parse("2026-11-12T12:00:00Z");
 const inst = (over = {}) => ({
@@ -239,28 +238,9 @@ describe("hover card", () => {
   });
 });
 
-describe("main chat head", () => {
-  // V2 priority badge: a chat head draws no status ring, whatever its subs do. The corner badge
-  // (red / purple / green, chat-heads-model.ts headMark) is all a circle says; the ring stays in the
-  // sub rows (subRingSpec above).
-  const headStatus = (subs, { unread = false } = {}) => liveHeadStatus(main, {
-    unread: new Set(unread ? ["main"] : []), attention: new Set(), question: new Set(), rateLimited: new Set(), closing: new Set(),
-    main: mainChatInfo(main, [main, ...subs]),
-  });
-  const fin = (id) => sub(id, { subchat_finished: true, busy: false });
-
-  it("draws no ring for any state of its subs", () => {
-    for (const subs of [[fin("a")], [fin("a"), sub("w")], [fin("a"), sub("k", { awaiting: "question" })], []]) {
-      const out = headStatus(subs, { unread: true });
-      expect(out).not.toHaveProperty("ring");
-      expect(Object.keys(out)).toEqual(["dotClass"]);
-    }
-  });
-
-  it("still reports the status class the head's data-st carries", () => {
-    expect(headStatus([], { unread: true }).dotClass).toBe("st-done");
-    expect(headStatus([]).dotClass).toBe("st-your-turn");
-    expect(mainChatInfo(main, [main, fin("a")]).allFinished).toBe(true);
+describe("main chat info", () => {
+  it("calls a main chat whose every sub finished all finished", () => {
+    expect(mainChatInfo(main, [main, sub("a", { subchat_finished: true, busy: false })]).allFinished).toBe(true);
   });
 });
 

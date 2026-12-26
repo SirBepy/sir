@@ -35,3 +35,5 @@ test("Take Over with a single account goes straight to takeover_manual, no accou
   await expect(page.locator(".cam-modal-card")).toHaveCount(0);
 });
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
+
+// Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.

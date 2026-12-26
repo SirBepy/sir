@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-// asserts: src/views/sessions/chat-heads.ts, src/shared/phone-nav.ts
-// The phone's places stand in one bar along the foot of the screen, on top-level screens only;
-// Hidden chats and New chat stand under the chat heads' stack.
+// asserts: src/shared/phone-nav.ts
+// The phone's places stand in one bar along the foot of the screen, on top-level screens only.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,79 +11,11 @@ const phone = { on: true, wide: false };
 vi.mock("../src/shared/transport", async (original) => ({ ...(await original()), isRemote: () => phone.on || phone.wide }));
 vi.mock("../src/shared/mobile-viewport", async (original) => ({ ...(await original()), isMobileViewport: () => phone.on }));
 
-const { buildHeadEntries, headsUi } = await import("../src/views/sessions/chat-heads.ts");
 const { mountPhoneNav, phoneNavShown, phoneNavOn, resetPhoneNavForTests, setPhoneNavHeads, syncPhoneNav } = await import("../src/shared/phone-nav.ts");
-const { state } = await import("../src/views/sessions/state.ts");
-
-const inst = (session_id) => ({
-  session_id, pid: 1, cwd: "C:/Projects/app", project_id: "app", kind: "interactive", is_remote: false,
-  started_at: "2026-11-12T10:00:00Z", transcript_path: null, name: session_id, ended_at: null, end_reason: null,
-  busy: false, awaiting: null, closing: false, subchat_of: null, subchat_finished: false, progress: { plan: null, state_since: null },
-});
-
-function draw() {
-  state.sessions = [inst("a"), inst("b")];
-  state.selectedId = null;
-  state.filter = "";
-  state.pendingNewSession = null;
-  state.parkedDrafts = [];
-  headsUi.open = true;
-  headsUi.showHidden = false;
-  return buildHeadEntries(new Map(), new Set(), () => {});
-}
 
 beforeEach(() => {
   resetPhoneNavForTests();
   document.body.innerHTML = `<div id="app"></div>`;
-});
-
-describe("the phone's head buttons", () => {
-  it("Hidden and New chat stand under the stack behind a divider", () => {
-    phone.on = true;
-    const { entries, bar } = draw();
-    const keys = entries.map((e) => e.key);
-    // Under the chats, in this order: the divider, the eye, the +.
-    expect(keys.slice(-3)).toEqual(["__divider", "__hidden", "__new"]);
-    const html = (key) => entries.find((e) => e.key === key).html;
-    // The eye is always there so the + never moves: dimmed and not pressable with nothing hidden.
-    expect(html("__hidden")).toContain("is-dim");
-    expect(html("__hidden")).not.toContain("data-heads-hidden");
-    expect(html("__new")).toContain('id="sessionsFab"');
-    expect(html("__new")).not.toContain("chat-head-ghost");
-    // The stack tells the bar only whether it is fanned out.
-    expect(bar).toEqual({ open: true });
-  });
-
-  it("the eye is the way back while the hidden chats are shown", () => {
-    phone.on = true;
-    draw();
-    headsUi.showHidden = true;
-    const { entries } = buildHeadEntries(new Map(), new Set(), () => {});
-    const keys = entries.map((e) => e.key);
-    expect(keys).not.toContain("__back");
-    const eye = entries.find((e) => e.key === "__hidden").html;
-    expect(eye).toContain("data-heads-back");
-    expect(eye).toContain("is-on");
-    expect(keys.at(-1)).toBe("__new");
-    headsUi.showHidden = false;
-  });
-
-  it("a remote browser on a wide screen has no fold, so it reports no stack to the bar", () => {
-    // Else a closed stack there would hide the bar on Chats, with no burger left either.
-    phone.on = false;
-    phone.wide = true;
-    const { bar } = draw();
-    phone.wide = false;
-    expect(bar).toBeNull();
-    expect(phoneNavShown({ view: "sessions", heads: bar, chatOpen: false })).toBe(true);
-  });
-
-  it("stay under the stack on the desktop, which has no bar", () => {
-    phone.on = false;
-    const { entries, bar } = draw();
-    expect(bar).toBeNull();
-    expect(entries.map((e) => e.key)).toContain("__new");
-  });
 });
 
 describe("which screens carry the bar", () => {

@@ -319,7 +319,7 @@ export const config = {
     });
   },
   // daemon-lifecycle's reloadSession() drops back to the chats window; it only
-  // asserts `#sessions-list`, which exists in both, so it is left alone.
+  // asserts `#session-pane`, which exists in both, so it is left alone.
   before: async () => {
     await switchToMainWindow();
   },

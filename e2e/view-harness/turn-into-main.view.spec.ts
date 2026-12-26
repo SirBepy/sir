@@ -7,7 +7,7 @@
 // Reviewed 2026-12-05 (pc-1929, plain-chat look and the Detailed / Normal view): run in the full view-harness after the change and passes.
 // Reviewed 2026-12-05 (every put-away asks first, and the phone can reopen a put-away main chat): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-04 (phone reads for the dashboard: background re-reads and new phone transport rows): nothing asserted here changed, run after it and passing.
-// asserts: src/views/sessions/turn-into-main.ts, src/views/sessions/turn-into-main-model.ts, src/views/sessions/turn-into-main.css, src/views/sessions/chat-menu-items.ts, src/views/command-palette/sources.ts, src/views/sessions/move-into-main.ts, src/views/sessions/project-main-chats.ts, src/views/sessions/session-header.ts, src/views/sessions/chat-heads.ts, src/views/sessions/subchat-view.ts
+// asserts: src/views/sessions/turn-into-main.ts, src/views/sessions/turn-into-main-model.ts, src/views/sessions/turn-into-main.css, src/views/sessions/chat-menu-items.ts, src/views/command-palette/sources.ts, src/views/sessions/move-into-main.ts, src/views/sessions/project-main-chats.ts, src/views/sessions/session-header.ts, src/views/sessions/subchat-view.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, fireEvent, invokeCalls, mountView, mountViewPhone, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg, openChat } from "./harness";
 
@@ -261,7 +261,6 @@ test("confirming on a working chat reads like a finished switch", async ({ page 
   await push(page, { ...SCRATCH, busy: true, turning_main: WAITING_MOVE }, ["main2", "scratch"]);
   await expect(page.locator(".session-header.is-project-main .meta-proj")).toHaveText("shop-site");
   await expect(page.locator(".session-header [data-proj-face]")).toHaveAttribute("data-proj-face", "C:/Projects/shop-site");
-  await expect(page.locator('#sessions-list li[data-session-id="scratch"] [data-proj-face]')).toHaveAttribute("data-proj-face", "C:/Projects/shop-site");
   await expect(page.locator("body")).not.toContainText(/once its work ends|still working|switching/i);
   await expect(page.locator(".toast")).toHaveCount(0, { timeout: 8000 });
   await capture(page, "turn-into-main-looks-switched");
@@ -316,3 +315,4 @@ test("on the phone a chat with a waiting switch reads as the project's main chat
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the project-face assertion on a chat's head is removed with the chat heads; the open pane's header face is still asserted.

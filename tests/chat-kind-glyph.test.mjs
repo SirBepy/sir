@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// asserts: src/views/sessions/chat-kind-glyph.ts, src/views/sessions/chat-heads.ts, src/views/sessions/sidebar-hover-card.ts, src/views/sessions/sidebar-hover-card-html.ts, src/views/history/history-render.ts
+// asserts: src/views/sessions/chat-kind-glyph.ts, src/views/sessions/sidebar-hover-card.ts, src/views/sessions/sidebar-hover-card-html.ts, src/views/history/history-render.ts
 
 // The chat type icon stands wherever a character portrait or initials stood, and the chat's
 // hover card names the model and effort under its title, with no battery and no sub count.
@@ -15,7 +15,6 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 16);
 if (!globalThis.CSS) globalThis.CSS = window.CSS ?? { escape: (s) => s };
 
 const { chatKindGlyphHtml, chatKindIcon, rememberSubKind } = await import("../src/views/sessions/chat-kind-glyph.ts");
-const { buildHeadEntries } = await import("../src/views/sessions/chat-heads.ts");
 const { rowCardHtml } = await import("../src/views/sessions/sidebar-hover-card.ts");
 const { renderList } = await import("../src/views/history/history-render.ts");
 const { updateHeaderAvatarStatus } = await import("../src/views/sessions/active-session.ts");
@@ -101,7 +100,7 @@ describe("a glyph that outlives its first draw", () => {
   });
 });
 
-describe("chat heads and their card", () => {
+describe("a chat's card", () => {
   beforeEach(() => {
     state.sessions = [
       chat("main", "CV redesign"),
@@ -110,21 +109,9 @@ describe("chat heads and their card", () => {
     ];
     adoptSubchatsOn("main");
   });
-  const heads = () => box(`<ul>${buildHeadEntries(new Map(), new Set(), () => {}).entries.map((e) => e.html).join("")}</ul>`);
-
-  it("draws a plain chat and a pinned sub as their type icon: no portrait, no initials", () => {
-    const list = heads();
-    expect(list.querySelector('[data-session-id="plain"] .chat-head-portrait .ph-bandaids')).not.toBeNull();
-    const pinned = list.querySelector('[data-session-id="sub-a"] .chat-head-portrait.is-sub');
-    expect(pinned.querySelector(".chat-kind-glyph")).not.toBeNull();
-    expect(pinned.textContent.trim()).toBe("");
-    expect(list.querySelector("img.char-avatar")).toBeNull();
-  });
 
   it("names model and effort under the title, with no battery and no sub count", () => {
-    const main = heads().querySelector('[data-session-id="main"]');
-    expect(main.getAttribute("data-facts")).toBe("");
-    const card = box(rowCardHtml(main, "main"));
+    const card = box(rowCardHtml(null, "main"));
     expect(card.querySelector(".hc-title + .hc-sub").textContent).toBe("Sonnet medium");
     expect(card.querySelector("[class*='ph-battery']")).toBeNull();
     expect(card.querySelector(".hc-facts")).toBeNull();

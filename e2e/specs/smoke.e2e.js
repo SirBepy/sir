@@ -37,9 +37,9 @@ describe("Claude Companion UI smoke", () => {
     const view = await $(".view-sessions");
     await view.waitForExist({ timeout: 15000 });
 
-    // The sidebar list container (template.ts: <ul id="sessions-list">) is the
-    // stable marker that the Sessions view mounted.
-    const list = await $("#sessions-list");
+    // The chat pane (template.ts: #session-pane) is the stable marker that the
+    // Sessions view mounted.
+    const list = await $("#session-pane");
     await list.waitForExist({ timeout: 15000 });
     await expect(list).toExist();
   });

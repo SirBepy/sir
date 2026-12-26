@@ -15,8 +15,7 @@ import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance
 
 // A main chat with a lot of finished subs: the header list shows what is running
 // plus the finished ones inside the last hour, folds the rest behind
-// "+N earlier" (expands in place), and the sidebar hover lists only what is not
-// finished. Display only: no sub is closed.
+// "+N earlier" (expands in place). Display only: no sub is closed.
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 393, height: 852 };
@@ -93,19 +92,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   });
 }
 
-test.describe("view-harness / sub list fold (desktop hover)", () => {
-  test("the sidebar hover card lists the running subs and none of the finished ones", async ({ page }) => {
-    await mount(page, DESKTOP);
-    const box = (await page.locator('#sessions-list li[data-session-id="main"]').boundingBox())!;
-    await page.mouse.move(box.x + 6, box.y + box.height / 2);
-    const card = page.locator(".cc-row-card");
-    await expect(card).toBeVisible();
-    await expect(card).toContainText("Running job 1");
-    await expect(card).toContainText("Running job 2");
-    await expect(card).not.toContainText("Finished job");
-    await capture(card, "sub-hover-running-only");
-  });
-});
 // Reviewed 2026-12-16 (a stopped sub gets an idle-since stamp, a finish that lists not_done rows and a closed topic that needs Joe stay in the Feed): the contract this spec asserts still holds, run green.
 // Reviewed 2026-12-18 (a sub's Plan card line now comes from its row's plan_line): what this spec asserts is unchanged; run after the change, passing except the cases that already fail on HEAD (queued-section cases of sub-states and chat-dashboard-subs).
 // Reviewed against the queued sub's box (plan under Steps, first message under Chat, Starts after foot): this spec's contract is unchanged.
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the sidebar hover test is removed with the chat heads' hover card; the fold test is unchanged.

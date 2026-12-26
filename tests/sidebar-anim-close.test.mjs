@@ -225,10 +225,10 @@ describe("new chat opened during a close", () => {
   });
 });
 
-// Regression for "clicking a chat row does nothing": renderSidebar re-runs on
-// every background refresh tick (recovery heartbeat, drain-map debounce,
-// scheduled-count poll, ...) and rebuilds every row's html string from
-// current state, even for rows whose data hasn't changed. If a reconcile with
+// Regression for "clicking a chat row does nothing": a list drawn through
+// reconcileList re-runs on every background refresh tick and rebuilds every
+// row's html string from current state, even for rows whose data hasn't
+// changed. If a reconcile with
 // an UNCHANGED row's html landed between a click's mousedown and mouseup, the
 // old updateNode unconditionally replaced that row's children, detaching the
 // mousedown target - and a browser never fires `click` for a detached target,

@@ -35,9 +35,9 @@ import { applyPendingNav } from "./boot/pending-nav";
 import { showView } from "./shared/navigation";
 import { openSchedule } from "./shared/open-schedule";
 import { closeSidemenu } from "./shared/sidemenu";
-import { initBackButton, registerOverlayBack } from "./shared/back-button";
+import { initBackButton } from "./shared/back-button";
 import { installPermissionModalListener, setSidebarRerenderHook } from "./views/sessions/permission-modal";
-import { renderSidebar } from "./views/sessions/sidebar";
+import { syncChats } from "./views/sessions/sidebar";
 import { installExternalLinkInterceptor } from "./shared/external-links";
 import { installPageHiddenPause } from "./shared/page-hidden";
 import { invoke } from "./shared/ipc";
@@ -268,10 +268,7 @@ void import("./views/sessions/session-statusbar-helpers").then((m) => m.migrateS
 // Let the permission relay re-render the sidebar when it parks/clears a
 // backgrounded chat's prompt (injected to avoid a static import cycle).
 setSidebarRerenderHook(() => {
-  const listEl = document
-    .querySelector<HTMLElement>(".view-sessions")
-    ?.querySelector<HTMLElement>("#sessions-list");
-  if (listEl) renderSidebar(listEl);
+  syncChats();
 });
 // Same injection reason as above: chat-transforms renders the AI-authored tag
 // but must not static-import view state. Runs per window realm, so the chats
@@ -340,14 +337,6 @@ if (detachedSessionId) {
     installScreenPrefetch(SIBLING_CHUNKS);
     // After the token gate above: registering the push handle is an authed RPC.
     void import("./shared/native-push").then((m) => m.installNativePush());
-    registerOverlayBack(() => {
-      const el = document.querySelector(".view-sessions");
-      if (el?.getAttribute("data-mobile-pane") !== "chat") return false;
-      // The chat heads own the list now: back from a chat opens the stack (sessions-dom-wiring).
-      const ev = new CustomEvent<{ handled: boolean }>("chat-heads-back", { detail: { handled: false } });
-      document.dispatchEvent(ev);
-      return ev.detail.handled;
-    });
   }
 
   // The Chats window is the app's one desktop window, so the cross-window

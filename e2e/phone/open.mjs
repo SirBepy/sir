@@ -32,9 +32,8 @@ export async function openPhonePage() {
   const context = await browser.newContext({ ...devices["Pixel 5"] });
   const page = await context.newPage();
   await page.goto(state.Url);
-  // #sessionsFab is the sessions-list FAB, present once the SPA has finished
-  // its first daemon round-trip - waiting for it is the same "loaded" signal
-  // earlier phone-verify drivers (todo 1037/1061) used.
-  await page.locator("#sessionsFab").waitFor({ timeout: 20000 });
+  // #session-pane is the Chats view's pane, present once the SPA has finished
+  // its first daemon round-trip - the "loaded" signal the phone-verify drivers wait on.
+  await page.locator("#session-pane").waitFor({ timeout: 20000 });
   return { browser, context, page, state };
 }

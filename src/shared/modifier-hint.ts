@@ -1,5 +1,5 @@
-// What the held modifiers should reveal. Ctrl alone shows the sidebar's chat
-// numbers; Ctrl+Shift hides them and shows the favourite project slots at
+// What the held modifiers should reveal. Ctrl alone sets `numbers`, which no
+// screen draws at present; Ctrl+Shift shows the favourite project slots at
 // once. Kept free of DOM listeners so the rules are unit-testable;
 // shortcuts.ts feeds it real key events.
 

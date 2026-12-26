@@ -34,14 +34,6 @@ export function template() {
       </div>
       <div id="rate-limit-banner-host" class="rate-limit-banner-host" hidden></div>
       <div class="view-body sessions-layout">
-        <!--
-          The chat heads (docs/chat-heads-design.md): floating over the pane's top-left
-          corner, under the header. The list keeps its old id so every li[data-session-id]
-          consumer still finds it.
-        -->
-        <nav class="chat-heads" id="chat-heads" aria-label="Chats">
-          <ul id="sessions-list" class="chat-heads-list"></ul>
-        </nav>
         <main class="session-pane" id="session-pane">
           <div class="session-empty session-empty--setup"><i class="ph ph-spinner"></i><span>Setting up...</span></div>
         </main>

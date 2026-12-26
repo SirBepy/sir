@@ -3,7 +3,7 @@ import { setSelectedSessionId } from "../views/sessions/permission-modal";
 import { startNewSession } from "../views/sessions/pending-flow";
 import { state as sessionsState } from "../views/sessions/state";
 import { updateThinkingBar } from "../views/sessions/session-thinking-bar";
-import { renderSidebar } from "../views/sessions/sidebar";
+import { syncChats } from "../views/sessions/sidebar";
 import type { ChatEvent } from "../types/ipc.generated";
 
 /** Call once at boot (main.ts). Installs window-global e2e test seams; see the
@@ -61,10 +61,7 @@ export function installE2eSeams(): void {
       if (!inst) return;
       inst.busy = busy;
       updateThinkingBar();
-      const listEl = document
-        .querySelector<HTMLElement>(".view-sessions")
-        ?.querySelector<HTMLElement>("#sessions-list");
-      if (listEl) renderSidebar(listEl);
+      syncChats();
       if (!busy && sessionsState.selectedId === sessionId && sessionsState.heldMessages?.hasItemsForActive()) {
         sessionsState.heldMessages.onCompletion(sessionId, inst.awaiting === "question");
       }

@@ -3,11 +3,8 @@
 // Reviewed 2026-12-08: boot.ts only added the when-done cards wiring; nothing asserted here changes.
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-07 (the phone's Hidden chats and New chat stand under the stack behind a divider, and the bottom bar is navigation): nothing this spec asserts changed, run after it and passing.
-// Reviewed 2026-12-06 (the phone chat's controls: one bottom sheet, no FAB, the chat heads' buttons in a bottom bar, the desktop model chip in the statusline): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-05 (every put-away asks first, and the phone can reopen a put-away main chat): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-04 (the phone latest-message card and its folded head stack, review fixes included): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-01 (repo groups in the Ctrl+N picker): this spec has no repo group, so rows, slots and the shortcut path are unchanged; re-ran, still passes.
-// Reviewed 2026-11-16 (chat heads, pc-1769): the numbers over the heads animate in with chat-head-number-in; everything else this spec asserts is unchanged.
 // Reviewed 2026-11-13 (chat view toggle): shortcuts.ts gains an unbound toggle-chat-view def (palette row "Toggle Dashboard / Messages", desktop-only, registered in sessions-dom-wiring.ts) and chat-defaults saves the Chat view through chat-view-pref's saveChatView; nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-10 (question-card-ask): the Ask panel and its strip/dial entries are gone, a question card's Ask (shown only in Dashboard view) minimizes the card and opens a thread in the Answers card, and the thread classes moved from ask-* to ax-*; nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-09: sessions-dom-wiring.ts only wires the three-dots button when it exists (phone only now); this spec drives the Ctrl-held hints and passed.
@@ -20,8 +17,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, capture, openChat } from "./harness";
 
-// Holding Ctrl+Shift in a chat swaps the sidebar's chat numbers for the
-// favourite project slots (Joe, 2026-10-05), floating just above the composer
+// Holding Ctrl+Shift in a chat shows the favourite project slots (Joe, 2026-10-05), floating just above the composer
 // box with no hold delay (Joe, 2026-10-07), and on screens with no composer.
 // The hold timing and strip markup are unit-tested in
 // tests/modifier-hint.test.mjs and tests/favorites-strip.test.mjs; this covers
@@ -33,10 +29,6 @@ import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, capture, openChat } f
 // Reviewed 2026-10-25: shortcuts.ts gained range helpers (setRangeFromCombo etc.) for the Settings > Shortcuts page; the default ctrl+shift+1-9 bindings this spec covers are unchanged.
 // (new-chat's suppressInInput flipped to false so Ctrl+N fires from inside an
 // input/textarea too; unrelated to the Ctrl+Shift favourites strip this spec covers)
-// (sessions-dom-wiring.ts split kbd-hint-active into an always-on display
-// class plus a one-shot kbd-hint-entering class for the stagger-in keyframe,
-// so a Ctrl+N jump mid-hold doesn't replay the entrance - this spec's
-// Control-down check still sees the animation on the rising edge, unaffected)
 // (close-chat row-removal fix touched wireDocumentListeners's cc:session-closed
 // handler only - unrelated to the Ctrl+Shift favourites strip this spec covers)
 
@@ -73,22 +65,13 @@ async function mountChat(page: Page, favorites: (string | null)[]): Promise<void
 
 const SEEDED = ["C:/Projects/zng-app", null, "C:/Projects/countoff", "C:/Projects/fibo", null, null, null, null, null];
 
-test("a still Ctrl+Shift hold hides the chat numbers and shows the favourites in the composer", async ({ page }) => {
+test("a still Ctrl+Shift hold shows the favourites in the composer", async ({ page }) => {
   await page.setViewportSize({ width: 1359, height: 900 });
   await mountChat(page, SEEDED);
-  const list = page.locator("#sessions-list");
   const shellHeight = (await page.locator("#session-pane .composer-shell").boundingBox())!.height;
 
   await page.keyboard.down("Control");
-  // The chat numbers ease in as keycaps beside the heads rather than popping (Joe, 2026-10-07,
-  // 2026-11-17): the keycap is a ::after that transitions its opacity, and it ends up shown.
-  await expect(list).toHaveClass(/kbd-hint-active/);
-  const keycap = list.locator("li[data-kbd-hint]").first();
-  await expect.poll(() => keycap.evaluate((li) => getComputedStyle(li, "::after").transitionProperty)).toContain("opacity");
-  await expect.poll(() => keycap.evaluate((li) => getComputedStyle(li, "::after").opacity)).toBe("1");
-
   await page.keyboard.down("Shift");
-  await expect(list).not.toHaveClass(/kbd-hint-active/);
 
   const strip = page.locator(STRIP);
   await expect(strip).toBeVisible();
@@ -110,9 +93,7 @@ test("a still Ctrl+Shift hold hides the chat numbers and shows the favourites in
 
   await page.keyboard.up("Shift");
   await expect(page.locator(STRIP)).toHaveCount(0);
-  await expect(list).toHaveClass(/kbd-hint-active/);
   await page.keyboard.up("Control");
-  await expect(list).not.toHaveClass(/kbd-hint-active/);
 });
 
 test("Ctrl+Shift+Arrow word selection never shows the strip", async ({ page }) => {

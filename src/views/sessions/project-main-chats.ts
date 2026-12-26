@@ -199,6 +199,11 @@ export function listedAsProjectMain(s: Instance, sessions: readonly Instance[]):
   return !pointed || pointed.session_id === s.session_id;
 }
 
+/** A project's main chat: the chat header shows only the project name for it. */
+export function isProjectMainChat(s: Instance, sessions: readonly Instance[]): boolean {
+  return !s.subchat_of && isSubchatsOn(s.session_id) && listedAsProjectMain(s, sessions);
+}
+
 /** Whether `s` is the chat its project's pointer names, still open and in main-chat mode: the
  *  one chat whose close is a put-away (daemon `put_away::is_project_main_chat`). Unlike
  *  `listedAsProjectMain` this is false while the pointers are not loaded, because offering

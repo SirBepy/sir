@@ -99,7 +99,7 @@ async function selectRow(sessionId) {
 }
 
 async function activeSessionId() {
-  return browser.execute(() => document.querySelector("#sessions-list li.active")?.getAttribute("data-session-id"));
+  return browser.execute(() => document.querySelector("#session-pane .session-header .title")?.getAttribute("data-chat-menu-id"));
 }
 
 async function cardState() {
@@ -142,15 +142,6 @@ async function daemonAwaiting(sessionId) {
   return res;
 }
 
-/** The sidebar's own view: the row's status class, carried as `data-st` on its `<li>` (the status ring
- * has no element of its own to query). `st-question` is the "input needed" state. */
-async function rowDot(sessionId) {
-  return browser.execute((id) => {
-    const li = document.querySelector(`#sessions-list li[data-session-id="${id}"]`);
-    return li ? li.dataset.st || null : null;
-  }, sessionId);
-}
-
 async function daemonPromptIds() {
   return browser.executeAsync((done) => {
     window.__TAURI__.core
@@ -162,16 +153,16 @@ async function daemonPromptIds() {
 
 async function waitForInputNeeded(sessionId, msg) {
   await waitWithDiag(
-    async () => (await daemonAwaiting(sessionId)) === "question" && /st-question/.test((await rowDot(sessionId)) || ""),
-    async () => ({ awaiting: await daemonAwaiting(sessionId), dot: await rowDot(sessionId) }),
+    async () => (await daemonAwaiting(sessionId)) === "question",
+    async () => ({ awaiting: await daemonAwaiting(sessionId) }),
     msg
   );
 }
 
 async function waitForNotInputNeeded(sessionId, msg) {
   await waitWithDiag(
-    async () => (await daemonAwaiting(sessionId)) !== "question" && !/st-question/.test((await rowDot(sessionId)) || ""),
-    async () => ({ awaiting: await daemonAwaiting(sessionId), dot: await rowDot(sessionId) }),
+    async () => (await daemonAwaiting(sessionId)) !== "question",
+    async () => ({ awaiting: await daemonAwaiting(sessionId) }),
     msg
   );
 }
@@ -183,7 +174,7 @@ async function reloadWebview() {
     { timeout: 30000, interval: 500, timeoutMsg: "app never finished loading after reload" }
   );
   await browser.execute(() => window.showView("sessions"));
-  await (await $("#sessions-list")).waitForExist({ timeout: 15000 });
+  await (await $("#session-pane")).waitForExist({ timeout: 15000 });
 }
 
 /** Kills the test daemon by PID and waits for the app's reconnect loop to bring up a fresh
@@ -217,7 +208,7 @@ describe("Question card across reload, daemon restart and answer", () => {
       { timeout: 30000, interval: 500, timeoutMsg: "app never finished loading (window.showView)" }
     );
     await browser.execute(() => window.showView("sessions"));
-    await (await $("#sessions-list")).waitForExist({ timeout: 15000 });
+    await (await $("#session-pane")).waitForExist({ timeout: 15000 });
   });
 
   it("an open question renders expanded and the chat reads input needed", async () => {

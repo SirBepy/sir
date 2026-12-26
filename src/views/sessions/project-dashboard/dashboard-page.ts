@@ -11,7 +11,7 @@ import { savePendingPromptDraft } from "../permission-modal/gating";
 import { dismissQuestionCard } from "../permission-modal";
 import { resumeDraft } from "../pending-flow";
 import { paneEmptyStateHtml } from "../sessions-helpers";
-import { renderSidebar } from "../sidebar";
+import { syncChats } from "../sidebar";
 import { updateThinkingBar } from "../session-thinking-bar";
 import { state } from "../state";
 import { mountDashboard, type DashboardHandle } from "./dashboard";
@@ -22,11 +22,11 @@ let handle: DashboardHandle | null = null;
 let resumeId: string | null = null;
 let openSeq = 0;
 
-function panes(): { view: HTMLElement, pane: HTMLElement, listEl: HTMLElement | null } | null {
+function panes(): { view: HTMLElement, pane: HTMLElement } | null {
   const view = document.querySelector<HTMLElement>(".view-sessions");
   const pane = view?.querySelector<HTMLElement>("#session-pane");
   if (!view || !pane) return null;
-  return { view, pane, listEl: view.querySelector<HTMLElement>("#sessions-list") };
+  return { view, pane };
 }
 
 /** `restore` false means a chat is already taking the pane, so select nothing here. */
@@ -45,14 +45,14 @@ export function leaveDashboardPage(restore: boolean): void {
   // The handle owns the root, rail and chips, not the body the page wrapped them in.
   p?.pane.querySelector(".pd-page-body")?.remove();
   if (!restore || !p) return;
-  const { view, pane, listEl } = p;
+  const { view, pane } = p;
   if (id && state.pendingNewSession?.placeholderId === id && isPendingSessionId(id)) {
     void resumeDraft(pane).then(updateThinkingBar);
   } else if (id && state.sessions.some((s) => s.session_id === id)) {
     void selectSession(id, pane).then(updateThinkingBar);
   } else {
     pane.innerHTML = paneEmptyStateHtml(state.daemonConnected, state.daemonSetupStalled);
-    if (listEl) renderSidebar(listEl);
+    syncChats();
     // The phone goes back to the list it came from rather than an empty pane.
     if (isRemote()) view.setAttribute("data-mobile-pane", "list");
   }

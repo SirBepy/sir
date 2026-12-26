@@ -61,7 +61,7 @@ describe("AskUserQuestion card relay (frontend hop)", () => {
       { timeout: 30000, interval: 500, timeoutMsg: "app never finished loading (window.showView)" }
     );
     await browser.execute(() => window.showView("sessions"));
-    await (await $("#sessions-list")).waitForExist({ timeout: 15000 });
+    await (await $("#session-pane")).waitForExist({ timeout: 15000 });
     await seedAndSelect(SESS);
     await installConsoleHook();
   });

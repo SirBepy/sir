@@ -4,12 +4,12 @@
 // Reviewed 2026-12-08 (a group's chat head has no corner badge): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (wide previews fit a phone, and the message box's "+" is a bottom sheet there): nothing this spec asserts changed, and it passes.
-// asserts: src/views/sessions/more-sheet/more-sheet.ts, src/views/sessions/more-sheet/more-sheet.css, src/views/sessions/more-sheet/sheet-shell.ts, src/views/sessions/more-sheet/sheet-drag.ts, src/views/sessions/more-sheet/sheet-chips.ts, src/views/sessions/more-sheet/sheet-rows.ts, src/views/sessions/more-sheet/composer-pull.ts, src/shared/phone-nav.ts, src/shared/phone-nav.css, src/views/sessions/chat-heads.ts, src/views/sessions/sessions-dom-wiring.ts
-import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
+// asserts: src/views/sessions/more-sheet/more-sheet.ts, src/views/sessions/more-sheet/more-sheet.css, src/views/sessions/more-sheet/sheet-shell.ts, src/views/sessions/more-sheet/sheet-drag.ts, src/views/sessions/more-sheet/sheet-chips.ts, src/views/sessions/more-sheet/sheet-rows.ts, src/views/sessions/more-sheet/composer-pull.ts, src/shared/phone-nav.ts, src/shared/phone-nav.css, src/views/sessions/sessions-dom-wiring.ts
+import { test, expect, type Page } from "@playwright/test";
+import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat, chatsLoaded } from "./harness";
 
 // The phone's chat controls: the ⋮ in the header and a swipe up from the message
-// box open one bottom sheet, and the chat heads' buttons stand in a bottom bar.
+// box open one bottom sheet, and the places stand in a bottom bar while no chat is open.
 
 const LONG_MODEL = "some-vendor/extremely-long-model-name-preview-2026-12";
 
@@ -162,7 +162,7 @@ test.describe("view-harness / the phone's chat sheet", () => {
     await openSheet(page);
     await expect(page.locator(".msheet-chip")).toHaveCount(4);
     const short = await boxes(page);
-    // A page of its own: the first one's chat heads would still stand over this header.
+    // A page of its own, so the first one's open sheet does not stand over this header.
     const other = await page.context().newPage();
     await open(other, LONG_MODEL);
     await openSheet(other);
@@ -188,9 +188,9 @@ test.describe("view-harness / the phone's chat sheet", () => {
     await rested(page);
   });
 
-  test("the open chat heads put the places in a bar at the bottom and Hidden and New chat under the stack", async ({ page }) => {
-    await open(page);
-    await page.locator("#sessions-list li[data-heads-fan]").tap();
+  test("with no chat open the places stand in a bar at the bottom", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: invoke() });
+    await chatsLoaded(page);
     const bar = page.locator(".heads-bar.is-open");
     await expect(bar).toBeVisible();
     // Chats, Dashboard, Jarvis, Settings (and the recorder only in the Android app).
@@ -199,26 +199,8 @@ test.describe("view-harness / the phone's chat sheet", () => {
     await expect(bar.locator('[data-bar="menu"]')).toHaveCount(0);
     const heights = await bar.locator(".heads-bar-btn:visible").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(56);
-    // Hidden and New chat stand under the chats, behind a divider, as big as a chat head.
-    const list = page.locator("#sessions-list");
-    const eye = list.locator("li.chat-head-hidden");
-    const plus = list.locator("#sessionsFab");
-    // The stack's fan has settled: no head is still leaving.
-    await expect(list.locator("li.row-exiting, li.row-entering")).toHaveCount(0);
-    await expect(eye).toHaveClass(/is-dim/);
-    await expect(list.locator("li.chat-head-divider")).toHaveCount(1);
-    const at = async (loc: Locator) => (await loc.boundingBox())!;
-    const last = await at(list.locator("li[data-session-id]").last());
-    const rule = await at(list.locator("li.chat-head-divider"));
-    const eyeBox = await at(eye);
-    const plusBox = await at(plus);
-    expect(rule.y).toBeGreaterThan(last.y + last.height - 1);
-    expect(eyeBox.y).toBeGreaterThan(rule.y);
-    expect(plusBox.y).toBeGreaterThan(eyeBox.y);
-    expect(Math.round(eyeBox.width)).toBe(44);
-    expect(Math.round(plusBox.width)).toBe(44);
     await capture(page, "phone-heads-bar");
-    // A place opens through the side menu's own item.
+    // A place opens through the bar's own button.
     await bar.locator('[data-bar="settings"]').tap();
     await expect(page.locator(".view-settings, #view-settings").first()).toBeVisible();
   });

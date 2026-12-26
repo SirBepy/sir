@@ -1,5 +1,5 @@
 import { state } from "./state";
-import { isIdleFrozen } from "./chat-heads-model";
+import { isIdleFrozen } from "./sessions-helpers";
 import { visibleInterval } from "../../shared/visible-interval";
 import { escapeHtml } from "../../shared/escape-html";
 import { capActivityText, type ActivityDetail } from "../../shared/chat/tool-meta";

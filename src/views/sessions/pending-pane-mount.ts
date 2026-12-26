@@ -10,7 +10,7 @@ import { setCodeModeChatProvider } from "./code-mode/entry";
 import { sessionCodeModeChat } from "./code-mode/session-chat";
 import { state } from "./state";
 import { syncThinkingBar, thinkingBarHtml, wireThinkingBar } from "./session-thinking-bar";
-import { renderSidebar, refreshSessions } from "./sidebar";
+import { syncChats, refreshSessions } from "./sidebar";
 import { hydrateProjectTechIcons } from "../../shared/projects";
 import type { SessionConfig } from "../../shared/effort-presets";
 import { setAutoAccept } from "./permission-modal";
@@ -26,8 +26,7 @@ import { draftSpawnInFlight, moveSpawnedChat } from "./pending-pane-spawn";
 import { syncDraftSubchats } from "./draft-subchats";
 
 export function rebuildSidebar(): void {
-  const listEl = document.querySelector<HTMLElement>("#sessions-list");
-  if (listEl) renderSidebar(listEl);
+  syncChats();
 }
 
 /** Build the pane's markup, mount the SessionHeader, and wire the pieces that

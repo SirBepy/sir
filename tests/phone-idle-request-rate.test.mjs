@@ -56,7 +56,7 @@ const snap = await import("../src/views/sessions/permission-modal/pending-snapsh
 const { TinySource } = await import("../src/views/sessions/chat-dashboard/tiny-source.ts");
 const { ReminderSource } = await import("../src/views/sessions/chat-dashboard/reminder-source.ts");
 const seen = await import("../src/views/sessions/chat-seen.ts");
-const { renderSidebar } = await import("../src/views/sessions/sidebar.ts");
+const { syncChats } = await import("../src/views/sessions/sidebar.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 const { startRemotePromptPoll } = await import("../src/views/sessions/permission-modal/index.ts");
 
@@ -224,12 +224,8 @@ function chat(id, project) {
 }
 
 describe("a phone with a chat open", { timeout: 60_000 }, () => {
-  let list;
   beforeEach(() => {
     document.body.innerHTML = "";
-    list = document.createElement("ul");
-    list.id = "sessions-list";
-    document.body.appendChild(list);
     state.parkedDrafts = [];
     state.filter = "";
     state.pendingNewSession = null;
@@ -239,14 +235,14 @@ describe("a phone with a chat open", { timeout: 60_000 }, () => {
   afterEach(async () => {
     state.sessions = [];
     state.selectedId = null;
-    renderSidebar(list);
+    syncChats();
     await vi.advanceTimersByTimeAsync(1000);
   });
 
-  /** One minute of a busy open chat: the sidebar draws every 2 s, the dashboard derives every 250 ms, the feed ticks. */
+  /** One minute of a busy open chat: the chat list syncs every 2 s, the dashboard derives every 250 ms, the feed ticks. */
   async function openMinute(tiny, rem) {
     for (let t = 0; t < MINUTE; t += 250) {
-      if (t % 2000 === 0) renderSidebar(list);
+      if (t % 2000 === 0) syncChats();
       tiny.ensure();
       rem.ensure();
       await vi.advanceTimersByTimeAsync(250);
@@ -263,15 +259,15 @@ describe("a phone with a chat open", { timeout: 60_000 }, () => {
     await openMinute(tiny, rem);
     calls.length = 0;
     await openMinute(tiny, rem);
-    // Measured: 6 pending-prompt reads, 6 reminders, 2 drafts (one per shown project), 1 read-mark list, 1 mark, 1 schedule.
+    // The steady minute reads pending prompts, reminders, the read-mark list, a mark and the schedule.
     expect(calls.length).toBeLessThanOrEqual(25);
     expect(calls.filter((c) => c === "list_pending_prompts").length).toBeLessThanOrEqual(6);
 
     calls.length = 0;
     setVisibility("hidden");
-    // Hidden, nothing draws or derives on its own except through timers; a stray render must read nothing either.
+    // Hidden, nothing syncs or derives on its own except through timers; a stray sync must read nothing either.
     for (let t = 0; t < 5 * MINUTE; t += 5000) {
-      renderSidebar(list);
+      syncChats();
       await vi.advanceTimersByTimeAsync(5000);
     }
     expect(calls).toEqual([]);

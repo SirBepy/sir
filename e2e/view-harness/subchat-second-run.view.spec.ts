@@ -20,16 +20,15 @@
 // Reviewed 2026-11-12 (the /close quick-reply chip and the close-failed state are removed from the sessions list, hover card and chat chrome): nothing this spec asserts changed. It passes.
 // Reviewed 2026-11-10 (dash lane 3, code-check fixes): comment rewording, a transport case split and a deleted unused getter; nothing this spec asserts changed.
 // Reviewed 2026-11-10 (dash lane 3): the Subchats card, Pin to sidemenu (replacing Move to sidebar in the chat menu) and the effort battery colours change nothing this spec asserts; it passes.
-// asserts: src/views/sessions/sub-list.ts, src/views/sessions/main-chat.ts, src/views/sessions/chat-heads.ts, src/views/sessions/sidebar-row-visuals.ts, src/views/sessions/session-header.ts, src/views/sessions/subchat-view.ts
+// asserts: src/views/sessions/sub-list.ts, src/views/sessions/main-chat.ts, src/views/sessions/sidebar-row-visuals.ts, src/views/sessions/session-header.ts, src/views/sessions/subchat-view.ts
 // Reviewed 2026-11-05: sub-list.ts's row button now opens a new window instead of moving the sub; the lists and initials this spec asserts are unchanged and it passes.
 // Reviewed 2026-11-05: subchat-view.ts lost the header "Move to sidebar" button (it is a chat-menu item now); the header initials and lists this spec asserts are unchanged and it passes.
 import { test, expect, type Page } from "@playwright/test";
 import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, chatsLoaded, openChat as selectChat } from "./harness";
 
-// Fixes from the second real subchats run: a main chat that picked "Wait for them"
-// stays in Main chats with a quiet hourglass (it used to vanish into the collapsed
-// Closing group, most visibly on the phone), the sub list orders Finished by finish
-// time and scrolls when long, and a sub read in place wears its list type icon.
+// A main chat that picked "Wait for them" carries a quiet hourglass on its header
+// count, the sub list orders Finished by finish time and scrolls when long, and a sub
+// read in place wears its list type icon.
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 393, height: 852 };
@@ -72,7 +71,6 @@ async function mount(page: Page, size: { width: number; height: number }, sessio
   await page.waitForTimeout(250);
 }
 
-const row = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`);
 const countBtn = (page: Page) => page.locator("#session-pane .session-header .sub-count-btn");
 const listRows = (page: Page) => page.locator(".sub-list-popover .sub-row");
 
@@ -85,29 +83,6 @@ async function openMain(page: Page): Promise<void> {
 
 for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test.describe(`view-harness / second subchats run (${label})`, () => {
-    test("a main chat waiting for its subs to close stays a main head, not a closing one, and its hover card says why", async ({ page }) => {
-      const waiting = chat("main", "CV redesign", 101, { closing: true });
-      await mount(page, size, [waiting, sub("sub-a", "Footer", 102, { busy: true })]);
-      await expect(row(page, "main")).toHaveCount(1);
-      await expect(row(page, "main")).toHaveAttribute("data-head-kind", "main");
-      // Quiet: it is not styled as a closing head.
-      await expect(row(page, "main")).not.toHaveClass(/closing/);
-      await expect(row(page, "main")).not.toHaveAttribute("data-st", "st-closing");
-      if (label === "desktop") {
-        const box = (await row(page, "main").boundingBox())!;
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        await expect(page.locator(".cc-row-card")).toContainText("Closing when its subs finish");
-      }
-      await capture(page.locator("#sessions-list"), `main-chat-close-wait-${label}`);
-    });
-
-    test("with every sub finished a closing chat is on its way out and carries the closing state", async ({ page }) => {
-      await mount(page, size, [chat("main", "CV redesign", 101, { closing: true }), finished("sub-a", "Footer", 102)]);
-      await expect(row(page, "main")).toHaveClass(/closing/);
-      await expect(row(page, "main")).toHaveAttribute("data-st", "st-closing");
-      await expect(page.locator("#sessions-list .avatar-ring")).toHaveCount(0);
-    });
-
     test("the header count carries the hourglass and the list says how to change your mind", async ({ page }) => {
       await mount(page, size, [chat("main", "CV redesign", 101, { closing: true }), sub("sub-a", "Footer", 102, { busy: true })]);
       await openMain(page);
@@ -175,20 +150,10 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   });
 }
 
-test.describe("view-harness / second subchats run (desktop hover)", () => {
-  test("the hover card says the chat closes when its subs finish", async ({ page }) => {
-    await mount(page, DESKTOP, [chat("main", "CV redesign", 101, { closing: true }), sub("sub-a", "Footer", 102, { busy: true })]);
-    const box = (await row(page, "main").boundingBox())!;
-    await page.mouse.move(box.x + 6, box.y + box.height / 2);
-    const card = page.locator(".cc-row-card");
-    await expect(card).toBeVisible();
-    await expect(card).toContainText("closing when subs finish");
-  });
-});
-
 // Reviewed 2026-12-14 (a question for the open chat folds the phone's fanned stack): nothing this spec asserts changed, run after it and passing.
 
 // Reviewed 2026-12-15 (sub hover card gains job type and model words, Feed sub icons hover too): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the closing-head and hover-card tests are removed with the chat heads; the header count and sub list tests are unchanged.

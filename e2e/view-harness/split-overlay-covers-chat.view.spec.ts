@@ -1,12 +1,11 @@
 // Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/views/sessions/split-panels/split.ts, src/views/sessions/split-panels/split.css, src/views/sessions/preview-panel-selection.ts, src/views/sessions/rail-panel.ts, src/views/sessions/chat-dashboard/status-icon.css, src/views/sessions/chat-heads.css
+// asserts: src/views/sessions/split-panels/split.ts, src/views/sessions/split-panels/split.css, src/views/sessions/preview-panel-selection.ts, src/views/sessions/rail-panel.ts, src/views/sessions/chat-dashboard/status-icon.css
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // A narrow desktop window (769px up; below that the app is in phone layout) cannot hold the chat and a panel side by side, so the Preview panel opens OVER the
-// chat. The chat's own floating parts (the status icon at the composer's corner, the chat heads'
-// toggle) sit above the panel in z-order, so they used to show through it: the chat icon floated in
-// the middle of an empty Preview. They are hidden while the panel covers the chat. And the Preview
+// chat. The chat's own floating part (the status icon at the composer's corner) sits above the panel
+// in z-order, so it is hidden while the panel covers the chat. And the Preview
 // tab is never a dead end: with no preview in the chat the tab is dim and opens nothing, and a stored
 // "Preview" choice lands on the chat instead of an empty page. Pictures carry SHOT_TAG so a before
 // and an after of the same state sit side by side.
@@ -61,7 +60,7 @@ const onTop = (page: Page, sel: string) =>
   }, sel);
 
 test.describe("split overlay / narrow window (780)", () => {
-  test("Preview over the chat hides the chat's floating icon and heads; closing it brings them back", async ({ page }) => {
+  test("Preview over the chat hides the chat's floating icon; closing it brings it back", async ({ page }) => {
     await open(page, 780, { list_previews: [SNAP], get_preview: SNAP_FULL });
     await expect(previewTab(page)).not.toHaveAttribute("aria-disabled", "true");
     await expect(pane(page).locator(".cs-ib")).toBeVisible();
@@ -71,10 +70,9 @@ test.describe("split overlay / narrow window (780)", () => {
     await expect(panel(page)).toBeVisible();
     await page.waitForTimeout(300);
     await capture(page, `overlay-${TAG}-780-preview-open`);
-    // Nothing of the chat's own floating parts draws over the panel.
+    // Nothing of the chat's own floating icon draws over the panel.
     expect(await onTop(page, "#session-pane .cs-ib")).not.toBe(true);
     await expect(pane(page).locator(".cs-ib")).toBeHidden();
-    await expect(page.locator(".chat-head-toggle")).toBeHidden();
 
     await panel(page).locator('[data-sp-act="close"]').click();
     await expect(panel(page)).toBeHidden();
@@ -104,7 +102,7 @@ test.describe("split overlay / narrow window (780)", () => {
 });
 
 test.describe("split overlay / wide window", () => {
-  test("beside the chat (not over it) the chat icon and heads stay", async ({ page }) => {
+  test("beside the chat (not over it) the chat icon stays", async ({ page }) => {
     await open(page, 1280, { list_previews: [SNAP], get_preview: SNAP_FULL });
     await previewTab(page).click();
     await expect(panel(page)).toBeVisible();

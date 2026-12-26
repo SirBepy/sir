@@ -46,7 +46,7 @@ const press = (page: Page, key: "chats" | "dash") => bar(page).locator(`[data-ba
 
 /** What each frame shows, recorded from the first one after a tap: which screen stands, whether it
  *  draws its content or a skeleton, and whether any head is in its entrance animation. */
-interface Frame { shown: string[]; skeleton: boolean; accountCards: number; heads: number; entering: number; v: number }
+interface Frame { shown: string[]; skeleton: boolean; accountCards: number; panes: number; entering: number; v: number }
 async function startRecording(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as { __frames: Frame[]; __rec: boolean };
@@ -59,7 +59,7 @@ async function startRecording(page: Page): Promise<void> {
         shown,
         skeleton: !!document.querySelector("#app > .view-slot:not([data-hidden]) .dash-skeleton"),
         accountCards: document.querySelectorAll("#app > .view-slot:not([data-hidden]) .dash-acard").length,
-        heads: document.querySelectorAll("#app > .view-slot:not([data-hidden]) .chat-head").length,
+        panes: document.querySelectorAll("#app > .view-slot:not([data-hidden]) #session-pane").length,
         entering: document.querySelectorAll("#app > .view-slot:not([data-hidden]) .row-entering").length,
         v: [...document.querySelectorAll("#app > .view-slot:not([data-hidden]) .v-enter")].flatMap((el) => el.getAnimations()).filter((a) => (a as CSSAnimation).animationName === "v-enter" && a.playState === "running").length,
       });
@@ -77,12 +77,12 @@ const stopRecording = (page: Page): Promise<Frame[]> => page.evaluate(() => {
 test.describe("view-harness / the phone's bar screens stay mounted", () => {
   test("Chats to Dashboard and back repaints at once: no skeleton, no entrance, same nodes, never an empty frame", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
     // Visit the Dashboard once so both screens are mounted, then come back.
     await press(page, "dash");
     await expect(page.locator(".view-dashboard .dash-acard")).toHaveCount(1);
     await press(page, "chats");
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
     await page.waitForTimeout(500);
 
     // The same DOM nodes come back, not new ones that look alike.
@@ -112,9 +112,9 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
       for (const f of arrived) {
         expect(f.skeleton, `skeleton in a frame of ${shownSlot}`).toBe(false);
         expect(f.v, "no fade-in on a kept screen").toBe(0);
-        expect(f.entering, "no head entrance on return").toBe(0);
+        expect(f.entering, "no row entrance on return").toBe(0);
         if (shownSlot === "dashboard") expect(f.accountCards).toBe(1);
-        else expect(f.heads).toBeGreaterThan(0);
+        else expect(f.panes).toBeGreaterThan(0);
       }
       // The first frame that shows the target already has its content.
       const first = frames.find((f) => f.shown[0] === shownSlot)!;
@@ -136,17 +136,17 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
 
   test("the screen behind is hidden for real: out of sight, out of the tab order, its animations paused", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
     await press(page, "dash");
     await expect(page.locator(".view-dashboard .dash-acard")).toHaveCount(1);
     const behind = page.locator('#app > .view-slot[data-slot="sessions"]');
     await expect(behind).toHaveAttribute("data-hidden", "");
     const state = await behind.evaluate((el) => {
       const cs = getComputedStyle(el);
-      const head = el.querySelector(".chat-head") as HTMLElement | null;
+      const pane = el.querySelector("#session-pane") as HTMLElement | null;
       return {
         visibility: cs.visibility, pointer: cs.pointerEvents, inert: (el as HTMLElement).inert,
-        play: head ? getComputedStyle(head).animationPlayState : "none-found",
+        play: pane ? getComputedStyle(pane).animationPlayState : "none-found",
         // Still laid out at full size, so the list keeps its place and scroll position.
         width: Math.round(el.getBoundingClientRect().width), height: Math.round(el.getBoundingClientRect().height),
       };
@@ -189,7 +189,7 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
       window.clearInterval = ((id?: number) => { w.__net.intervals.delete(id as number); ci(id); }) as typeof window.clearInterval;
     });
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
     const count = () => page.evaluate(() => {
       const n = (window as unknown as { __net: { entries: Map<string, { ref: WeakRef<EventTarget>; type: string }>; intervals: Set<number> } }).__net;
       const byType: Record<string, number> = {};
@@ -205,7 +205,7 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
     await press(page, "dash");
     await expect(page.locator(".view-dashboard .dash-acard")).toHaveCount(1);
     await press(page, "chats");
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
     await page.waitForTimeout(800);
     const settled = await count();
     expect(settled.intervals).toBeGreaterThan(0);
@@ -221,12 +221,12 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
     // One of each, however often they were shown.
     await expect(page.locator(".view-sessions")).toHaveCount(1);
     await expect(page.locator(".view-dashboard")).toHaveCount(1);
-    await expect(page.locator("#sessions-list")).toHaveCount(1);
+    await expect(page.locator("#session-pane")).toHaveCount(1);
   });
 
   test("a chat queued for Chats opens when Chats is shown again, though nothing mounts", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await expect(page.locator('#sessions-list li[data-session-id="plain"]')).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
     await press(page, "dash");
     await expect(page.locator(".view-dashboard .dash-acard")).toHaveCount(1);
     await page.evaluate(async () => {
@@ -280,14 +280,13 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
     await expect(page.locator(".view-dashboard .dash-acard")).toHaveCount(1);
     await page.waitForTimeout(400);
     const before = marks.length;
-    // The reply reaches the open chat's transcript, then the chat list redraws (its tag is counted again).
+    // The reply reaches the open chat's transcript, then the chat list redraws (its unread count is counted again).
     await page.evaluate(async (reply) => {
       const store = await import(/* @vite-ignore */ "/shared/chat/event-store.ts");
       const sb = await import(/* @vite-ignore */ "/views/sessions/sidebar.ts");
       store.sessionEvents.pushSynthetic("plain", reply as never);
       await new Promise((r) => setTimeout(r, 400));
-      const list = document.querySelector<HTMLElement>(".view-sessions #sessions-list");
-      if (list) sb.renderSidebar(list);
+      await sb.refreshSessions();
     }, assistantMsg("a reply nobody has seen"));
     // Past the mark gap, so a mark that was merely held back would have gone out by now.
     await page.waitForTimeout(2800);
@@ -301,5 +300,5 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.
 // Reviewed 2026-12-25 (Settings S1: the Chats window's Settings is a full-screen page with a sidebar and search, the router hands it a view lookup so "settings" opens a section, settingsHeader marks its back target, the role sheet is a side panel there): what this spec asserts is unchanged, run after it and passing.
-// Contract re-checked 2026-12-26 after F1: background reads queue 4 at a time and the heads read drafts per shown project.
+// Contract re-checked 2026-12-26 after F1: background reads queue 4 at a time and the chat list reads drafts per shown project.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

@@ -2,7 +2,7 @@ import { escapeHtml } from "../../shared/escape-html";
 import { invoke } from "../../shared/ipc";
 import { sessionEvents } from "../../shared/chat/event-store";
 import type { Instance } from "../../types/ipc.generated";
-import { isIdleFrozen } from "./chat-heads-model";
+import { isIdleFrozen } from "./sessions-helpers";
 import { state, setActiveSession, windowIdOf } from "./state";
 import { getSettings } from "../../shared/state";
 import {
@@ -16,7 +16,7 @@ import {
   isMirrored,
 } from "./sessions-helpers";
 import { PANE_OWNER, holdTranscript, releaseTranscript } from "./transcript-watch";
-import { renderSidebar } from "./sidebar";
+import { syncChats } from "./sidebar";
 import { characterForSession } from "./session-characters";
 import { hydrateCharacterAvatars, hydrateProjectTechIcons } from "../../shared/projects";
 import { api } from "../../shared/api";
@@ -80,7 +80,7 @@ export function headerStatusClass(sess: Instance): string {
   // Registry-backed only (see deriveQuestionSet): the same single source the
   // sidebar rows read, so header ring and row can never disagree.
   const question = deriveQuestionSet(state.sessions);
-  // Mirrors chat-heads.ts's merge: a permission-shaped prompt has no
+  // A permission-shaped prompt has no
   // `awaiting==="question"` fallback, so the open chat's own header ring must
   // still see it as "needs input" once `attention` excludes it above.
   for (const id of pendingPromptSessionIds()) question.add(id);
@@ -132,8 +132,7 @@ export function dismountActivePane(opts?: { rerenderSidebar?: boolean }): void {
   if (opts?.rerenderSidebar !== false) {
     const root = document.querySelector<HTMLElement>(".view-sessions");
     if (root) {
-      const listEl = root.querySelector<HTMLElement>("#sessions-list");
-      if (listEl) renderSidebar(listEl);
+      syncChats();
     }
   }
 }
@@ -218,12 +217,8 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
     saveUnreadSet(unread);
   }
 
-  // Move the sidebar highlight now: the statusbar and transcript loads below
-  // can take seconds on a cold chat, and until they finish the list would
-  // keep marking the previous chat as the open one.
-  const sidebarRoot = document.querySelector<HTMLElement>(".view-sessions");
-  const sidebarList = sidebarRoot?.querySelector<HTMLElement>("#sessions-list");
-  if (sidebarList) renderSidebar(sidebarList);
+  // Mark the chat viewed now: the statusbar and transcript loads below can take seconds on a cold chat.
+  syncChats();
 
   // Clean up prior statusbar timer before wiping the pane.
   if (state.statusbar) {
@@ -400,8 +395,7 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
   // Re-render sidebar to mark active row.
   const root = document.querySelector<HTMLElement>(".view-sessions");
   if (root) {
-    const listEl = root.querySelector<HTMLElement>("#sessions-list");
-    if (listEl) renderSidebar(listEl);
+    syncChats();
   }
 
   if (!isRemote()) surfacePendingPrompt();

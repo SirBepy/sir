@@ -8,7 +8,7 @@
 import { invoke } from "../../shared/ipc";
 import { isRemote } from "../../shared/transport";
 import { state, loadLastSelectedSession } from "./state";
-import { renderSidebar, refreshSessions } from "./sidebar";
+import { syncChats, refreshSessions } from "./sidebar";
 import { refreshPaneEmptyState } from "./sessions-wiring";
 import { loadSessionCharacters } from "./session-characters";
 import { loadProjectMainChats } from "./project-main-chats";
@@ -27,14 +27,14 @@ import { loadCachedInstances } from "./instances-cache";
 const SETUP_STALL_MS = 15_000;
 let _setupStallTimer: ReturnType<typeof setTimeout> | null = null;
 
-export function armSetupStallTimer(listEl: HTMLElement, pane: HTMLElement, myMount: number): void {
+export function armSetupStallTimer(pane: HTMLElement, myMount: number): void {
   if (_setupStallTimer !== null) clearTimeout(_setupStallTimer);
   _setupStallTimer = setTimeout(() => {
     _setupStallTimer = null;
     if (state.mountId !== myMount) return;
     if (state.daemonConnected === true) return;
     state.daemonSetupStalled = true;
-    renderSidebar(listEl);
+    syncChats();
     refreshPaneEmptyState(pane);
   }, SETUP_STALL_MS);
 }
@@ -51,7 +51,7 @@ export function disarmSetupStallTimer(): void {
  * last-selected session. Must not throw past its own try/catch: the event
  * listeners wired after this in renderSessionsView must still be registered
  * even if restore fails. */
-export async function initialLoadAndRestore(pane: HTMLElement, listEl: HTMLElement, myMount: number): Promise<void> {
+export async function initialLoadAndRestore(pane: HTMLElement, myMount: number): Promise<void> {
   // Show setup indicator immediately (daemonConnected = null → centered
   // "Setting up..." in the pane; the sidebar stays blank until connected).
   // The phone paints its last-known list first; the remote client IS the
@@ -61,9 +61,9 @@ export async function initialLoadAndRestore(pane: HTMLElement, listEl: HTMLEleme
     state.sessions = cached;
     state.daemonConnected = true;
   }
-  renderSidebar(listEl);
+  syncChats();
   refreshPaneEmptyState(pane);
-  armSetupStallTimer(listEl, pane, myMount);
+  armSetupStallTimer(pane, myMount);
 
   // Initial load - fetch sessions and daemon status in parallel. On remote,
   // is_daemon_connected has no HttpTransport mapping (always throws) - the
@@ -80,7 +80,7 @@ export async function initialLoadAndRestore(pane: HTMLElement, listEl: HTMLEleme
       state.daemonSetupStalled = false;
       disarmSetupStallTimer();
     }
-    renderSidebar(listEl);
+    syncChats();
     refreshPaneEmptyState(pane);
     updateThinkingBar();
     rateLimitBanner.update(state.sessions);

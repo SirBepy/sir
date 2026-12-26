@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
-// asserts: src/views/sessions/chat-dashboard/feed-card-marks.ts, src/views/sessions/chat-dashboard/feed-card-clearing.ts, src/views/sessions/sidebar.ts
+// asserts: src/views/sessions/chat-dashboard/feed-card-marks.ts, src/views/sessions/chat-dashboard/feed-card-clearing.ts
 
-// pc-1860 #8: the local mark moves put a key back exactly where it was, a read begun before a chat reset is dropped,
-// and a head's unread signature moves with the Feed's dismissed and restored marks.
+// pc-1860 #8: the local mark moves put a key back exactly where it was, and a read begun before a chat reset is
+// dropped.
 
 import { describe, it, expect, beforeEach } from "vitest";
 
 const { FeedMarks } = await import("../src/views/sessions/chat-dashboard/feed-card-marks.ts");
 const { setFeedApi } = await import("../src/views/sessions/chat-dashboard/feed-api.ts");
-const { rememberSide, emptySide } = await import("../src/views/sessions/chat-dashboard/answers-api.ts");
-const { readSigForTests } = await import("../src/views/sessions/sidebar.ts");
 
 function host(sid) {
   const h = {
@@ -78,18 +76,5 @@ describe("FeedMarks.ensureLoaded", () => {
     expect(h.marks.dismissed.has("fresh")).toBe(true);
     expect(h.marks.ready()).toBe(true);
     h.marks.dispose();
-  });
-});
-
-describe("readSig", () => {
-  it("changes when a Feed row is dismissed or restored", () => {
-    const side = emptySide();
-    rememberSide("sig-chat", side);
-    const before = readSigForTests("sig-chat");
-    side.store.dismissed = { k: 1 };
-    expect(readSigForTests("sig-chat")).not.toBe(before);
-    const dismissed = readSigForTests("sig-chat");
-    side.store.restored = { k: 2 };
-    expect(readSigForTests("sig-chat")).not.toBe(dismissed);
   });
 });

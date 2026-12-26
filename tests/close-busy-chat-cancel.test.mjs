@@ -1,15 +1,12 @@
-// Closing a busy chat from the sidebar menu asks "discard the turn?" first.
-// The row's exit animation used to start on the Close click, before that
-// answer, and a click-close exit is sticky: a Cancel then left the still-open
-// chat hidden from the sidebar for good (todo 926, found by the billed
-// chat-flow run, whose closed chat was still mid-turn).
+// Closing a busy chat from a chat's menu asks "discard the turn?" first, and a
+// Cancel keeps the chat (found by the billed chat-flow run, whose
+// closed chat was still mid-turn).
 
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const { invokeMock, markExitingMock, stateMock } = vi.hoisted(() => ({
+const { invokeMock, stateMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(async () => undefined),
-  markExitingMock: vi.fn(),
   stateMock: { sessions: [], putAway: [], selectedId: null, activeChatActions: null, renderer: null },
 }));
 
@@ -45,16 +42,12 @@ vi.mock("../src/views/sessions/send-with-failure-recovery.ts", () => ({ sendWith
 vi.mock("../src/shared/chat/event-store.ts", () => ({
   sessionEvents: { pushSynthetic: vi.fn(), removeSynthetic: vi.fn() },
 }));
-vi.mock("../src/views/sessions/sidebar-anim.ts", () => ({
-  loadAnimEnabled: () => true,
-  markSessionExiting: markExitingMock,
-}));
 
 const { openCtxMenu } = await import("../src/views/sessions/sidebar-ctx-menu.ts");
 
 function mountRow(id) {
-  document.body.innerHTML = `<ul id="sessions-list"><li data-session-id="${id}"><span>${id}</span></li></ul>`;
-  return document.querySelector(`li[data-session-id="${id}"]`);
+  document.body.innerHTML = `<button data-session-id="${id}">${id}</button>`;
+  return document.querySelector(`[data-session-id="${id}"]`);
 }
 
 function clickClose() {
@@ -63,13 +56,12 @@ function clickClose() {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-describe("closing a chat from the sidebar menu", () => {
+describe("closing a chat from its menu", () => {
   beforeEach(() => {
     invokeMock.mockClear();
-    markExitingMock.mockClear();
   });
 
-  it("does not start the row's exit while the discard confirm is open, and a Cancel keeps the chat", async () => {
+  it("asks before discarding the turn, and a Cancel keeps the chat", async () => {
     stateMock.sessions = [{ session_id: "busy-1", busy: true, cwd: "/repo", kind: "interactive" }];
     openCtxMenu("busy-1", mountRow("busy-1"));
 
@@ -77,12 +69,10 @@ describe("closing a chat from the sidebar menu", () => {
     await flush();
 
     expect(document.querySelector(".app-confirm-title")?.textContent).toContain("A turn is in progress");
-    expect(markExitingMock).not.toHaveBeenCalled();
 
     document.querySelector(".app-confirm-cancel").click();
     await flush();
 
-    expect(markExitingMock).not.toHaveBeenCalled();
     expect(invokeMock).not.toHaveBeenCalledWith("clear_session", expect.anything());
   });
 
@@ -99,14 +89,13 @@ describe("closing a chat from the sidebar menu", () => {
     expect(invokeMock).toHaveBeenCalledWith("clear_session", { sessionId: "busy-2", via: "row menu" });
   });
 
-  it("starts the exit animation immediately for an idle chat, which closes with no confirm", async () => {
+  it("closes an idle chat with no confirm", async () => {
     stateMock.sessions = [{ session_id: "idle-1", busy: false, cwd: "/repo", kind: "interactive" }];
     openCtxMenu("idle-1", mountRow("idle-1"));
 
     clickClose();
     await flush();
 
-    expect(markExitingMock).toHaveBeenCalledWith(document.querySelector("#sessions-list"), "idle-1");
     expect(document.querySelector(".app-confirm-overlay")).toBeNull();
     expect(invokeMock).toHaveBeenCalledWith("clear_session", { sessionId: "idle-1", via: "row menu" });
   });

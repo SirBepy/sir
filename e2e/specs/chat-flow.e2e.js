@@ -87,16 +87,18 @@ async function msgCounts() {
   }));
 }
 
+// The live chats the daemon lists: a closed chat leaves the list (ended_at set).
 async function sidebarSessionIds() {
-  return browser.execute(() =>
-    Array.from(document.querySelectorAll("#sessions-list li[data-session-id]"))
-      .map((li) => li.getAttribute("data-session-id"))
-  );
+  return browser.execute(async () => {
+    const all = await window.__TAURI__.core.invoke("list_instances");
+    return all.filter((i) => !i.ended_at).map((i) => i.session_id);
+  });
 }
 
+// The open chat's header title carries its id (data-chat-menu-id).
 async function activeSessionId() {
   return browser.execute(() =>
-    document.querySelector("#sessions-list li.active")?.getAttribute("data-session-id") ?? null
+    document.querySelector("#session-pane .session-header .title")?.getAttribute("data-chat-menu-id") ?? null
   );
 }
 
@@ -144,7 +146,7 @@ async function startHaikuChat() {
 
 // Read back the session's real cwd instead of trusting the picker click (todo
 // 865). Only callable after the first message spawns the session: before that
-// the pane is pending and its sidebar row carries no id at all.
+// the pane is pending and carries no chat id at all.
 async function assertSessionCwd(sessionId) {
   const instances = await browser.execute(() => window.__TAURI__.core.invoke("list_instances"));
   const started = instances.find((i) => i.session_id === sessionId);
@@ -269,8 +271,9 @@ describe("Full chat flow exercise (multi-message, switch, close, reopen)", () =>
     const before = await sidebarSessionIds();
     if (!before.includes(bId)) note("bug", "B not in sidebar before close", { before, bId });
 
-    // Right-click the row to open its context menu, then click Close.
-    const row = await $(`#sessions-list li[data-session-id="${bId}"]`);
+    // Right-click the open chat's header title (it carries data-chat-menu-id) to open its context menu, then click Close.
+    await openChat(bId);
+    const row = await $(`#session-pane .session-header .title[data-chat-menu-id="${bId}"]`);
     await row.waitForExist({ timeout: 10000 });
     await row.click({ button: "right" });
     // Items are `.smore-item`, built by chat-menu.ts's buildChatMenuBlock. The

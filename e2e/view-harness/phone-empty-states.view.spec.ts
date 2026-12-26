@@ -29,7 +29,7 @@
 // Reviewed 2026-10-25 (in-place statusline editing): pending-pane-mount.ts now passes layoutEditable: true to the statusbar; this spec asserts empty-state copy only, so its contract is unaffected.
 // Reviewed 2026-10-23 (peer account picker): pending-flow.ts now passes the picker's machine id on to the model/effort modal; this spec asserts empty-state copy only and starts no chat on a peer, so its contract is unaffected.
 // Reviewed 2026-10-22: pending-pane-mount.ts no longer wires a header Code button (it moved to the FAB menu); this spec asserts empty-state copy only, so its contract is unaffected.
-// asserts: src/views/sessions/chat-heads.ts, src/views/sessions/pending-pane-mount.ts, src/views/sessions/project-dashboard/draft-dashboard.ts
+// asserts: src/views/sessions/pending-pane-mount.ts, src/views/sessions/project-dashboard/draft-dashboard.ts
 //
 // Reviewed against pending-pane-mount.ts's new skeleton placeholders
 // (statusbar + .session-messages, seeded to kill the blank-flash gap before
@@ -43,29 +43,13 @@
 // transport) - this file's empty-state block runs before and independent of
 // that gate. Ran this file after that change - still passes.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, mountSessionsList, SESSIONS_BASE_INVOKE, capture } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, capture } from "./harness";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
 
-// Todo 1078: the phone's two empty states ("No active sessions" in the
-// sidebar list, and the new-chat draft's "Type a message below..." hint)
-// should read as deliberate, reusing the app's own .v-empty idiom (icon +
-// title line), not a one-off italic row or a void pane.
+// The new-chat draft's phone empty state (its project's dashboard
+// above the message box) should read as deliberate, not a void pane.
 
 const PHONE = { width: 390, height: 780 };
-
-test("the empty chats list on phone is the + head alone, never a wall of nothing", async ({ page }) => {
-  await page.setViewportSize(PHONE);
-  await mountSessionsList(page, [], { is_daemon_connected: true });
-
-  // With no chats the stack is the one `+` head (the empty state: nothing to open, one way forward).
-  const plus = page.locator("#sessions-list li#sessionsFab");
-  await expect(plus).toBeVisible();
-  await expect(plus).toHaveAttribute("aria-label", /^New chat/);
-  await expect(page.locator("#sessions-list li")).toHaveCount(1);
-  await expect(page.locator("li.sessions-empty-row")).toHaveCount(0);
-
-  await capture(page.locator(".chat-heads"), "phone-empty-states-heads");
-});
 
 async function mountNewChatDraft(page: Page): Promise<void> {
   await mountView(page, {

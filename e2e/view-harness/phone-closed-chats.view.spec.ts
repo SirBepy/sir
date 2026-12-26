@@ -70,7 +70,7 @@ test.describe("view-harness / phone closed chats (pc-1583)", () => {
     const listCalls: string[] = [];
     page.on("request", (r) => { if (r.url().endsWith("/api/rpc") && (r.postData() ?? "").includes('"list_history"')) listCalls.push(r.postData()!); });
     await mount(page, "history");
-    await expect(page.locator("#sessions-list")).toBeVisible();
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
     await expect(page.locator("#history-list")).toHaveCount(0);
     expect(listCalls).toHaveLength(0);
   });

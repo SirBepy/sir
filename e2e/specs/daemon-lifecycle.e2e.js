@@ -49,10 +49,10 @@ describe("Daemon-backed Sessions (Phase 7: daemon is sole chat path)", () => {
     const view = await $(".view-sessions");
     await view.waitForExist({ timeout: 15000 });
 
-    // #sessions-list is populated from the daemon's instance snapshot on
-    // connect (list_instances RPC). With no daemon connection there would be
-    // no snapshot path to render it - so its existence proves the daemon link.
-    const list = await $("#sessions-list");
+    // The Chats view mounts #session-pane once it has read the daemon's instance snapshot
+    // (list_instances RPC). With no daemon connection there would be no snapshot path to
+    // render it - so its existence proves the daemon link.
+    const list = await $("#session-pane");
     await list.waitForExist({ timeout: 15000 });
     await expect(list).toExist();
   });
@@ -71,7 +71,7 @@ describe("Daemon lifecycle: close/reopen and kill/respawn (ai_todo 74)", () => {
 
     // New app instance should reconnect via the existing daemon and render.
     await browser.execute(() => window.showView("sessions"));
-    const list = await $("#sessions-list");
+    const list = await $("#session-pane");
     await list.waitForExist({ timeout: 20000 });
     await expect(list).toExist();
   });
@@ -98,7 +98,7 @@ describe("Daemon lifecycle: close/reopen and kill/respawn (ai_todo 74)", () => {
 
     // Sessions view must re-render after the reconnect loop reattaches.
     await browser.execute(() => window.showView("sessions"));
-    const list = await $("#sessions-list");
+    const list = await $("#session-pane");
     await list.waitForExist({ timeout: 20000 });
     await expect(list).toExist();
   });

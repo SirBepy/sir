@@ -38,7 +38,7 @@ vi.mock("../src/shared/chat/event-store.ts", () => ({ sessionEvents: { subscribe
 vi.mock("../src/views/sessions/code-mode/entry.ts", () => ({ setCodeModeChatProvider: vi.fn() }));
 vi.mock("../src/views/sessions/code-mode/session-chat.ts", () => ({ sessionCodeModeChat: vi.fn() }));
 vi.mock("../src/views/sessions/session-thinking-bar.ts", () => ({ syncThinkingBar: vi.fn() }));
-vi.mock("../src/views/sessions/sidebar.ts", () => ({ renderSidebar: vi.fn(), refreshSessions: vi.fn(async () => {}) }));
+vi.mock("../src/views/sessions/sidebar.ts", () => ({ syncChats: vi.fn(), refreshSessions: vi.fn(async () => {}) }));
 vi.mock("../src/shared/projects.ts", () => ({
   hydrateCharacterAvatars: vi.fn(async () => {}),
   hydrateProjectTechIcons: vi.fn(async () => {}),

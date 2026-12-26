@@ -17,10 +17,10 @@
 // Reviewed 2026-11-05 (hidden subs): sidebar.ts now keeps a sub out of the unread marking and the favicon count; this spec's cached rows carry no subchat_of and it asserts the cache-first paint only, so its contract is unaffected and it passed after the change.
 // Reviewed 2026-10-25 (project dashboard moved into new-chat drafts and a page opened from the chat header's project name; the Projects tab, Projects page and project page are gone): this spec drives none of those surfaces and passed after the change, so its contract is unaffected.
 // asserts: src/views/sessions/sessions-initial-load.ts, src/views/sessions/sidebar.ts
-import { test, expect } from "@playwright/test";
-import { SESSIONS_BASE_INVOKE, sessionInstance, mountViewPhone } from "./harness";
+import { test } from "@playwright/test";
+import { SESSIONS_BASE_INVOKE, sessionInstance, mountViewPhone, chatsLoaded } from "./harness";
 
-// The phone's tunnel drops often. A reopened app paints the chats list it saw
+// The phone's tunnel drops often. A reopened app loads the chats list it saw
 // last before list_instances answers, instead of a blank list behind it.
 
 const ROW = sessionInstance({ session_id: "s-cached", name: "Cached chat row" });
@@ -31,7 +31,7 @@ test("a reloaded phone paints the last-known chats list while list_instances nev
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [ROW], get_active_sessions: [ROW] },
   });
-  await page.locator('#sessions-list li[data-session-id="s-cached"]').waitFor();
+  await chatsLoaded(page, ["s-cached"]);
 
   // Registered after the harness's own route, so it runs first.
   await page.route("**/api/rpc", async (route) => {
@@ -40,7 +40,7 @@ test("a reloaded phone paints the last-known chats list while list_instances nev
     await route.fallback();
   });
   await page.reload();
-  await expect(page.locator('#sessions-list li[data-session-id="s-cached"]')).toBeVisible({ timeout: 5000 });
+  await chatsLoaded(page, ["s-cached"], { timeout: 5000 });
 });
 
 test("a failed list_instances on the phone keeps the cached list instead of blanking it", async ({ page }) => {
@@ -49,7 +49,7 @@ test("a failed list_instances on the phone keeps the cached list instead of blan
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [ROW], get_active_sessions: [ROW] },
   });
-  await page.locator('#sessions-list li[data-session-id="s-cached"]').waitFor();
+  await chatsLoaded(page, ["s-cached"]);
 
   await page.route("**/api/rpc", async (route) => {
     const body = route.request().postDataJSON() as { method: string };
@@ -58,9 +58,9 @@ test("a failed list_instances on the phone keeps the cached list instead of blan
   });
   await page.reload();
   await page.waitForTimeout(1500);
-  await expect(page.locator('#sessions-list li[data-session-id="s-cached"]')).toBeVisible();
+  await chatsLoaded(page, ["s-cached"]);
 });
 // Re-run 2026-12-15 after the pc-1987 Feed fixes (rail close, marks revert, head signature, picks clamp): passes.
 // pc-2007 round 2: reviewed and rerun after the router's render-failure and late-teardown fixes; this spec's contract holds.
-// Contract re-checked 2026-12-26 after F1: background reads queue 4 at a time and the heads read drafts per shown project.
+// Contract re-checked 2026-12-26 after F1: background reads queue 4 at a time and the chat list reads drafts per shown project.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

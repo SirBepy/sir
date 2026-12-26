@@ -65,6 +65,12 @@ async function mountSessionsEntry(page: Page): Promise<void> {
   });
 }
 
+/** Starts a new chat the way the app's own button does: the hidden #newSessionBtn the shortcut and menus click. */
+async function startNewChat(page: Page): Promise<void> {
+  await page.locator("#newSessionBtn").waitFor({ state: "attached" });
+  await page.evaluate(() => (document.getElementById("newSessionBtn") as HTMLButtonElement).click());
+}
+
 async function pickProjectIntoDraft(page: Page): Promise<void> {
   await page.locator(".project-picker-row").click();
 }
@@ -116,11 +122,10 @@ test.describe("view-harness / new-chat composer focus after the picker closes", 
     test("mobile: composer is not focused on open, and a tap focuses it", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await mountSessionsEntry(page);
-      // .sessions-fab is the phone entry point to startNewSession(), the same
-      // call the phone menu's New chat item makes (see new-session-cold-
+      // #newSessionBtn is the entry point to startNewSession(), the same
+      // call the menus' New chat item makes (see new-session-cold-
       // cache.view.spec.ts) - no bypass of pickProject().
-      await page.locator("#sessionsFab").waitFor();
-      await page.locator("#sessionsFab").click();
+      await startNewChat(page);
       await pickProjectIntoDraft(page);
       const ta = page.locator("#session-pane .session-composer .composer-textarea");
       await ta.waitFor();
@@ -136,8 +141,7 @@ test.describe("view-harness / new-chat composer focus after the picker closes", 
   test("narrow desktop window: composer is focused on open", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mountSessionsEntry(page);
-    await page.locator("#sessionsFab").waitFor();
-    await page.locator("#sessionsFab").click();
+    await startNewChat(page);
     await pickProjectIntoDraft(page);
     await assertComposerHoldsFocus(page);
   });

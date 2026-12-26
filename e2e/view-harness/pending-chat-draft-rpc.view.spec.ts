@@ -18,6 +18,18 @@ const BASE_INVOKE = {
   get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
 };
 
+/** The open draft's placeholder id, read from the view's own pending-chat state. */
+async function draftPlaceholderId(page: Page): Promise<string | null> {
+  await page.waitForFunction(async () => {
+    const { state } = await import("/views/sessions/state.ts");
+    return !!state.pendingNewSession;
+  });
+  return page.evaluate(async () => {
+    const { state } = await import("/views/sessions/state.ts");
+    return state.pendingNewSession?.placeholderId ?? null;
+  });
+}
+
 /** Creates a draft via the test seam, same as draft-discard-cancels-schedule's
  *  createDraft, and returns its real (randomly generated) placeholderId. The
  *  seam takes the config as given, so it carries the account the first send
@@ -30,8 +42,8 @@ async function createDraft(page: Page): Promise<string> {
       .__launchDraftForTest({ path: "C:/Projects/alpha", name: "alpha" }, { model: "sonnet", effort: "high", accountId: "acc1" });
   });
   await page.locator(".session-composer .composer-textarea").waitFor();
-  const id = await page.locator("#sessions-list li[data-placeholder-id]").getAttribute("data-placeholder-id");
-  if (!id) throw new Error("draft row never rendered a placeholder id");
+  const id = await draftPlaceholderId(page);
+  if (!id) throw new Error("the draft never got a placeholder id");
   return id;
 }
 

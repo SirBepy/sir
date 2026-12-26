@@ -163,12 +163,10 @@
 }
 
 /* A panel that covers the chat also covers the parts that float above the chat's own layer: the
-   message box's status icon (z 42), the chat sheet's dock (z 40-41) and the chat heads (z 40) sit
-   above the FAB host that carries this panel (z 30), so they would show through it, the icon over
-   Preview's own reply box and the heads over its title. Hidden, they also leave the tab order, so
+   message box's status icon (z 42) and the chat sheet's dock (z 40-41) sit above the FAB host that
+   carries this panel (z 30), so they would show through it, the icon over Preview's own reply box. Hidden, they also leave the tab order, so
    a key never reaches a box nobody can see. The question card keeps its own host. */
-.session-pane[data-split-overlay] > :not(.fab-dial-host, #prompt-card-host),
-.sessions-layout:has(> .session-pane[data-split-overlay]) .chat-heads {
+.session-pane[data-split-overlay] > :not(.fab-dial-host, #prompt-card-host) {
   visibility: hidden;
 }
 

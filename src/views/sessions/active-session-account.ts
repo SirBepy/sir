@@ -4,7 +4,7 @@
 // (the usage-limit strip's way onto another account).
 
 import { state } from "./state";
-import { renderSidebar, refreshSessions } from "./sidebar";
+import { syncChats, refreshSessions } from "./sidebar";
 import {
   characterForSession,
   characterForSessionId,
@@ -65,8 +65,7 @@ export async function applyAccountMove(
 ): Promise<void> {
   await refreshSessions();
   const root = document.querySelector<HTMLElement>(".view-sessions");
-  const listEl = root?.querySelector<HTMLElement>("#sessions-list");
-  if (listEl) renderSidebar(listEl);
+  syncChats();
   if (oldId === newId) {
     const moved = state.sessions.find((s) => s.session_id === newId);
     if (state.selectedId === newId) state.statusbar?.setAccountId(moved?.account_id ?? null);
