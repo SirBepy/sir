@@ -1,0 +1,9 @@
+{
+  "_why": "Read by ~/.claude/hooks/_testing_floor_lib.py (load_override). The built-in rows ran a full cargo test --lib (20 to 50 min here, always timed out) and a full pnpm test (tsc plus 777 vitest files) at every edit-ending turn. Rust runs only the edited modules' tests; node runs the typecheck only, because vitest related had to walk all 777 test files and took 179 s even for a file with no tests (2026-12-26).",
+  "rust": [
+    ["cargo", "test", "--lib", "--manifest-path", "src-tauri/Cargo.toml", "--", "{rust_filters}"]
+  ],
+  "node": [
+    ["pnpm", "run", "typecheck"]
+  ]
+}
