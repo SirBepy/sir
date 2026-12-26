@@ -38,6 +38,7 @@ pub mod lifecycle;
 // Bridge v2's PC end (docs/architecture/bridge-v2-design.md). Reach the shared crate
 // as `::link_session`: this module's own name would otherwise shadow it.
 pub mod link_session;
+pub mod link_watch;
 pub mod lockfile;
 pub mod machines;
 pub mod meeting_monitor;

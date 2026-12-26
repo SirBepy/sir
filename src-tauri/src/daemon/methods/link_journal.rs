@@ -95,6 +95,10 @@ static INTAKE: LazyLock<Intake> = LazyLock::new(Intake::default);
 pub fn register_link_journal(router: &mut Router) {
     router.register("report_link_journal", move |params, ctx| async move {
         let (result, lines) = INTAKE.take(ctx.device_id.as_deref(), params.as_ref(), Instant::now())?;
+        if let Some(device) = ctx.device_id.as_deref() {
+            // `take` prefixed each line with `[phone-link] dev=<device> `.
+            crate::daemon::link_watch::phone_lines(device, lines.iter().filter_map(|l| l.splitn(3, ' ').nth(2)));
+        }
         for line in lines {
             log::info!("{line}");
         }

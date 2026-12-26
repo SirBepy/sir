@@ -269,6 +269,7 @@ pub fn spawn(app_data: PathBuf, settings: crate::daemon::settings_cache::Setting
     // pairing link (`endpoint_id_from_disk`) the moment the user flips the
     // switch on instead of waiting for the bind. A local file, nothing published.
     let Some(secret) = load_or_create_secret(&app_data) else { return tunnel };
+    crate::daemon::link_watch::start(&app_data);
     let handle = tunnel.clone();
     tokio::spawn(async move {
         let target_port = resolve_port();
@@ -298,6 +299,7 @@ pub fn spawn(app_data: PathBuf, settings: crate::daemon::settings_cache::Setting
                                 *slot = Some(endpoint.clone());
                             }
                             log::info!("iroh tunnel: listening as {} -> 127.0.0.1:{target_port}", endpoint.id());
+                            crate::daemon::link_watch::set_endpoint(Some(endpoint.clone()));
                             tokio::spawn(accept_loop_gated(endpoint, target_port, Limits::default(), gate.clone()));
                         }
                         Err(e) => {
@@ -310,6 +312,7 @@ pub fn spawn(app_data: PathBuf, settings: crate::daemon::settings_cache::Setting
                     if let Ok(mut slot) = handle.endpoint.write() {
                         *slot = None;
                     }
+                    crate::daemon::link_watch::set_endpoint(None);
                     // Ends `accept_loop` (accept() yields None) and drops every
                     // live phone/peer connection with it.
                     endpoint.close().await;
@@ -453,6 +456,7 @@ async fn serve_session_connection(conn: iroh::endpoint::Connection, gate: &Sessi
     host.serve(conn.clone()).await;
     let reason = conn.closed().await;
     log::info!("iroh tunnel: /1 connection from {remote} closed: {reason}");
+    crate::daemon::link_watch::connection_closed(&reason.to_string());
 }
 
 /// The log line for a connection QUIC closed. `age` is how long it lived: a phone

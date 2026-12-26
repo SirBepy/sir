@@ -391,6 +391,9 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     // A remote sub's finish the daemon recorded but went down before acting on.
     crate::daemon::subchats::remote::recover_finish_steps(&state);
 
+    // Written into the `pc_off` mark of the phone-vanished tracker (`daemon::link_watch`).
+    let exit_reason: &str;
+
     #[cfg(windows)]
     {
         let pipe_name = transport_windows::pipe_name_for_user();
@@ -402,11 +405,14 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {
                 log::info!("daemon: ctrl-c received, shutting down");
+                exit_reason = "ctrl_c";
             }
             _ = shutdown.notified() => {
                 log::info!("daemon: shutdown_daemon RPC received, exiting");
+                exit_reason = "shutdown";
             }
             r = accept => {
+                exit_reason = "accept_ended";
                 match r {
                     Ok(Ok(())) => log::error!("daemon: accept loop exited unexpectedly (no error)"),
                     Ok(Err(e)) => log::error!("daemon: accept loop failed: {e}"),
@@ -427,11 +433,14 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {
                 log::info!("daemon: ctrl-c received, shutting down");
+                exit_reason = "ctrl_c";
             }
             _ = shutdown.notified() => {
                 log::info!("daemon: shutdown_daemon RPC received, exiting");
+                exit_reason = "shutdown";
             }
             r = accept => {
+                exit_reason = "accept_ended";
                 match r {
                     Ok(Ok(())) => log::error!("daemon: accept loop exited unexpectedly (no error)"),
                     Ok(Err(e)) => log::error!("daemon: accept loop failed: {e}"),
@@ -447,6 +456,7 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     // child (and its subprocess tree) running with no pump task left to
     // reap it. Kill every live session's tree before exiting.
     kill_all_sessions(&state);
+    crate::daemon::link_watch::stop(exit_reason);
     // Connected phones and peers get a close frame now instead of finding a dead
     // link by their own idle timeout.
     iroh.close().await;

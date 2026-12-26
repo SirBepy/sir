@@ -194,6 +194,14 @@ impl<C: Carrier, U: Upstream, E: Entropy> Server<C, U, E> {
         self.sessions.get(session).and_then(|s| s.conn)
     }
 
+    /// How long the connection a session is attached to has sent no control byte, or
+    /// `None` while the session is detached. The phone pings every `PING_EVERY_MS`, so a
+    /// silence well past that means its phone is gone before `dead_peer_ms` says so.
+    pub fn attached_quiet_ms(&self, session: &str, now: Millis) -> Option<Millis> {
+        let conn = self.sessions.get(session)?.conn?;
+        self.conns.get(&conn).map(|c| now.saturating_sub(c.last_rx))
+    }
+
     pub fn stream_ids(&self, session: &str) -> Vec<u32> {
         self.sessions
             .get(session)

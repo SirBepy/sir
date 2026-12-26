@@ -23,6 +23,8 @@ const TICK: Duration = Duration::from_millis(25);
 const POLLS_PER_TURN: usize = 64;
 /// How often the driver re-reads the kill switch while it holds a connection or session.
 const ENABLED_CHECK_MS: u64 = 250;
+/// How often the sessions are reported to the phone-vanished tracker.
+const OBSERVE_MS: u64 = 250;
 
 /// The Settings kill switch (`phone_link_session`), read live.
 type Enabled = Box<dyn Fn() -> bool + Send>;
@@ -81,6 +83,7 @@ async fn drive(mut server: Engine, mut rx: mpsc::UnboundedReceiver<IrohCarrier>,
     let t0 = Instant::now();
     let now = || t0.elapsed().as_millis() as u64;
     let mut checked_at = 0;
+    let mut observed_at = 0;
     loop {
         let busy = server.connection_count() > 0 || server.session_count() > 0;
         tokio::select! {
@@ -119,6 +122,25 @@ async fn drive(mut server: Engine, mut rx: mpsc::UnboundedReceiver<IrohCarrier>,
                 break;
             }
         }
+        let t = now();
+        if t.saturating_sub(observed_at) >= OBSERVE_MS {
+            observed_at = t;
+            crate::daemon::link_watch::observe_sessions(&session_views(&server, t));
+        }
         tokio::task::yield_now().await;
     }
+}
+
+/// What the phone-vanished tracker (`daemon::link_watch`) needs of each session.
+fn session_views(server: &Engine, now: u64) -> Vec<crate::daemon::link_watch::SessionView> {
+    server
+        .session_ids()
+        .into_iter()
+        .map(|id| crate::daemon::link_watch::SessionView {
+            attached: server.attached_conn(&id).is_some(),
+            quiet_ms: server.attached_quiet_ms(&id, now),
+            streams: server.stream_ids(&id).len(),
+            id,
+        })
+        .collect()
 }
