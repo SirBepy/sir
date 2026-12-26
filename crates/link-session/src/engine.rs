@@ -168,6 +168,11 @@ impl AckPacer {
         }
     }
 
+    /// When a held-back `Ack` falls due by time, if one waits.
+    pub fn deadline(&self) -> Option<Millis> {
+        self.since.map(|since| since + ACK_DELAY_MS)
+    }
+
     /// An `Ack` for `pos` went out for another reason (an attach).
     pub fn sent(&mut self, pos: u64) {
         self.last = self.last.max(pos);

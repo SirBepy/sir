@@ -357,6 +357,8 @@ pub(crate) struct Tunnel {
     pub(crate) no_session: Arc<session::NoSessionMemo>,
     /// How long the `/1` connection outlives its last stream; a field so a test need not wait.
     pub(crate) session_idle: Duration,
+    /// How often the `/1` link task ran.
+    pub(crate) session_wakes: session::WakeCount,
 }
 
 pub(crate) type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
@@ -498,6 +500,7 @@ impl Tunnel {
             session: Mutex::new(session::SessionSlot::default()),
             no_session: session::global_memo(),
             session_idle: session::SESSION_IDLE,
+            session_wakes: session::WakeCount::default(),
         }
     }
 

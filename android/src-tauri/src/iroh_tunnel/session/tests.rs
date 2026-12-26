@@ -1580,3 +1580,33 @@ async fn the_first_session_dial_after_a_slow_relay_dial_waits_its_longer_bound()
     eventually("the first dial fails", || dial_fails(&phone) == 1).await;
     assert!(started.elapsed() >= Duration::from_millis(1_400), "{:?}", started.elapsed());
 }
+
+/// Phone heat (.for_bepy/phone-heat/diagnosis.md): the chat-list stream is open the
+/// whole time the app runs, and with a stream open the link task woke every 25 ms,
+/// 480 times in this window. It now sleeps until the engine's next deadline (the
+/// session ping, every 10 s, `idle.rs` in the link-session crate counts a fake
+/// minute of them), so a stretch with no traffic wakes it for the watchdog and,
+/// once, for the ping the window spans.
+#[tokio::test]
+async fn an_idle_stream_lets_the_link_task_sleep() {
+    // Past the first ping, 10 s after the `Welcome`, so the deadline is proven to fire.
+    const WINDOW: Duration = Duration::from_secs(12);
+    let pc = Pc::both().await;
+    let phone = phone(pc.addr.clone(), |_| {}).await;
+    pc.http.gate.send_replace(false);
+    let mut sock = page(&phone, &request_head("GET", "/held", 0)).await;
+    eventually("the request reaches the PC over the session", || pc.session_dials() == 1 && pc.http.accepted.load(Ordering::SeqCst) == 1).await;
+    // The PC's held-back ack of the request head lands first.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let wakes = &phone.tunnel.session_wakes;
+    let before = (wakes.turns.load(Ordering::SeqCst), wakes.timer.load(Ordering::SeqCst));
+    tokio::time::sleep(WINDOW).await;
+    let turns = wakes.turns.load(Ordering::SeqCst) - before.0;
+    let timer = wakes.timer.load(Ordering::SeqCst) - before.1;
+
+    assert!((1..=2).contains(&timer), "{timer} deadline wakes in {WINDOW:?} with one idle stream: the ping's, and no spin");
+    // The 2 s watchdog's 6, the ping and its pong, and room for a stray socket wake.
+    assert!(turns <= 14, "{turns} turns in {WINDOW:?} with one idle stream");
+    pc.http.gate.send_replace(true);
+    assert!(rest(&mut sock).await.ends_with(b"{\"status\":\"complete\"}"), "the stream still answers: {}", phone.journal.snapshot_json(0));
+}

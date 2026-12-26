@@ -246,6 +246,34 @@ impl<C: Carrier, S: Socket> Client<C, S> {
         bind(car, st, now);
     }
 
+    /// The earliest `now` at which [`Client::poll`] acts on the clock alone: the next
+    /// `Ping`, a held-back `Ack`, a stream's re-attach. Everything else it does follows a
+    /// carrier or socket event, so a driver that polls on those wakes and at this moment
+    /// may sleep in between; `None` means nothing is due by time. Each moment named here
+    /// is cleared or moved by a poll at it, so a driver never finds it already past.
+    pub fn next_deadline(&self) -> Option<Millis> {
+        let attached = self.state == ClientState::Attached;
+        let mut at = attached.then_some(self.last_ping + PING_EVERY_MS);
+        if self.carrier.is_none() || !self.can_attach() {
+            return at;
+        }
+        for st in self.streams.values() {
+            // The same gates `poll_streams` passes before each of these runs.
+            let due = if st.pipe.data.is_none() {
+                st.retry_at
+            } else if attached && st.awaiting_ok.is_none() {
+                st.pipe.pacer.deadline()
+            } else {
+                None
+            };
+            at = match (at, due) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        at
+    }
+
     /// Runs the state machine once; returns whether anything moved.
     pub fn poll(&mut self, now: Millis) -> bool {
         let mut progress = false;

@@ -16,6 +16,7 @@
 mod tests;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -42,10 +43,14 @@ pub(crate) const NO_SESSION_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// Bytes in flight between a caller and the session socket, each way.
 const PIPE_BYTES: usize = 64 * 1024;
-/// How often the engine runs with no wake while somebody waits on it.
-const BUSY_TICK: Duration = Duration::from_millis(25);
-/// The same while the link only waits to be closed.
-const QUIET_TICK: Duration = Duration::from_millis(250);
+/// How soon the loop runs again when one turn's polls left work over, or when a
+/// deadline it computed is already past. Only a fallback: the loop otherwise sleeps
+/// until its next deadline (`Link::wake_at`), because a fixed tick of this length
+/// woke the phone's CPU 2,400 times a minute while any stream was open.
+const RETRY_WAIT: Duration = Duration::from_millis(25);
+/// While calls wait for the session, how often the loop looks whether a caller gave
+/// up: a dropped reply wakes nobody.
+const WAITER_RECHECK: Duration = Duration::from_secs(1);
 /// Pause before dialing again after a dial failed.
 const REDIAL_PAUSE: Duration = Duration::from_millis(500);
 /// Failed dials a waiting call sits through before it is told so; the link takes
@@ -169,6 +174,16 @@ enum Reply {
     /// The PC does not serve `/1`.
     Plain,
     Failed(String),
+}
+
+/// How often the link task's loop ran, read by the test that keeps an idle stream
+/// from waking the phone's CPU (`an_idle_stream_lets_the_link_task_sleep`).
+#[derive(Default)]
+pub(crate) struct WakeCount {
+    /// Every turn of the loop, whatever woke it.
+    pub(crate) turns: AtomicU64,
+    /// Turns woken by the loop's own deadline (`Link::wake_at`).
+    pub(crate) timer: AtomicU64,
 }
 
 /// What the tunnel holds of its link task.
@@ -397,6 +412,8 @@ struct Link {
     quiet: QuietWatch,
     idle_since: Option<Instant>,
     started: Instant,
+    /// The last turn stopped at `POLLS_PER_TURN` with the engine still moving.
+    left_work: bool,
 }
 
 impl Link {
@@ -428,6 +445,7 @@ impl Link {
             quiet: QuietWatch::default(),
             idle_since: None,
             started: now,
+            left_work: false,
         }
     }
 
@@ -464,7 +482,8 @@ impl Link {
             if wanted && dial.is_none() && self.client.state() == ClientState::Idle && Instant::now() >= self.dial_after {
                 dial = Some(self.start_dial());
             }
-            let tick = if wanted { BUSY_TICK } else { QUIET_TICK };
+            let wake_at = self.wake_at(wanted, dial.is_some());
+            self.tunnel.session_wakes.turns.fetch_add(1, Ordering::Relaxed);
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(Cmd::Open { kind, reply }) => {
@@ -512,7 +531,9 @@ impl Link {
                     }
                 }
                 _ = wake.notified() => {}
-                _ = tokio::time::sleep(tick) => {}
+                _ = tokio::time::sleep_until(wake_at.map_or(watch_at, tokio::time::Instant::from_std)), if wake_at.is_some() => {
+                    self.tunnel.session_wakes.timer.fetch_add(1, Ordering::Relaxed);
+                }
                 _ = tokio::time::sleep_until(watch_at) => {
                     watch_at = tokio::time::Instant::now() + WATCHDOG_TICK;
                     self.watch(&mut wall).await;
@@ -557,6 +578,25 @@ impl Link {
             let closing = tokio::spawn(async move { endpoint.close().await });
             let _ = tokio::time::timeout(REBIND_TIMEOUT, closing).await;
         }
+    }
+
+    /// When the loop has to run again if no command, dial result or socket wakes it:
+    /// the engine's next deadline and the link's own timers, each the moment the loop
+    /// acts on it. `None` leaves the loop to those events and the watchdog.
+    fn wake_at(&self, wanted: bool, dialing: bool) -> Option<Instant> {
+        let now = Instant::now();
+        let state = self.client.state();
+        let engine = self.client.next_deadline().map(|ms| self.started + Duration::from_millis(ms));
+        // `idle_since` is only set while nobody wants the link.
+        let idle_close = self.idle_since.map(|since| since + self.tunnel.session_idle);
+        let redial = (wanted && !dialing && state == ClientState::Idle).then_some(self.dial_after);
+        // A connection already dropped leaves the engine to report the detach.
+        let no_welcome = (state == ClientState::Handshaking && self.conn.is_some()).then_some(self.welcome_by);
+        let vanished = self.down_since.filter(|_| !self.page_gone.is_empty()).map(|since| since + HALF_CLOSE_GRACE);
+        let recheck = (!self.pending.is_empty()).then(|| now + WAITER_RECHECK);
+        let more = self.left_work.then(|| now + RETRY_WAIT);
+        let at = [engine, idle_close, redial, no_welcome, vanished, recheck, more].into_iter().flatten().min()?;
+        Some(if at > now { at } else { now + RETRY_WAIT })
     }
 
     /// The engine's clock.
@@ -752,8 +792,10 @@ impl Link {
     /// Runs the engine and acts on what it reports; `false` ends the link.
     fn drive(&mut self) -> bool {
         let now = self.now();
+        self.left_work = true;
         for _ in 0..POLLS_PER_TURN {
             if !self.client.poll(now) {
+                self.left_work = false;
                 break;
             }
         }
