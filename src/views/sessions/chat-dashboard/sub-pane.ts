@@ -21,7 +21,7 @@ import { mountSubComposer } from "./sub-composer";
 import { STATE_WORD } from "./sub-rows";
 import { lastPlan } from "./chat-card";
 import { SubStepLine, type StepIn } from "./sub-step-line";
-import { glyphOf } from "./status-icon";
+import { glyphOf, setLight } from "./status-icon";
 import "./sub-pane.css";
 
 export interface SubPaneDeps {
@@ -250,12 +250,12 @@ export class SubPane {
     if (!ic.classList.contains(want)) {
       ic.classList.remove(WORKING_ICON, RESTING_ICON);
       ic.classList.add(want);
-      delete ic.dataset.g;
+      setLight(ic, "");
     }
     // The light is a second copy of the glyph, read from the font once the class is final.
-    if (working && !ic.dataset.g) {
+    if (working) {
       const g = glyphOf(ic);
-      if (g) ic.dataset.g = g;
+      if (g) setLight(ic, g);
     }
     this.nowEl.querySelector<HTMLElement>(".sbp-stop")!.hidden = !working;
   }

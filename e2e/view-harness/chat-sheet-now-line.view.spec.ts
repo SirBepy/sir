@@ -68,8 +68,10 @@ test.describe("chat sheet / status line", () => {
     const icon = now(page).locator(".thinking-icon");
     await expect(icon).toBeVisible();
     expect((await icon.boundingBox())!.width).toBe(24);
-    expect(await icon.getAttribute("data-g")).toBeTruthy();
-    expect(await icon.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("cs-turn");
+    const light = icon.locator(":scope > .cs-light");
+    expect(await light.getAttribute("data-g")).toBeTruthy();
+    expect(await light.evaluate((el) => getComputedStyle(el).animationName)).toBe("cs-turn");
+    expect(await light.locator(".cs-light-g").evaluate((el) => getComputedStyle(el).animationName)).toBe("cs-turn");
     // Stop: a 24px target, red, titled Stop, with no hover needed.
     await expect(stop(page)).toHaveAttribute("title", "Stop");
     await expect(stop(page)).toHaveCSS("opacity", "1");

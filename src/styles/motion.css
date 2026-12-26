@@ -122,6 +122,13 @@
   color: var(--sb-muted);
 }
 
+/* A hidden page pauses every animation (src/shared/page-hidden.ts sets the class on visibilitychange). */
+html.page-hidden *,
+html.page-hidden *::before,
+html.page-hidden *::after {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .v-enter,
   .v-card,

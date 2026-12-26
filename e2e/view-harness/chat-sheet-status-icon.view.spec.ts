@@ -83,8 +83,15 @@ test.describe("chat sheet / status icon", () => {
     const work = icon(page).locator(".cs-face-work");
     await expect(work).toHaveCSS("opacity", "1");
     await expect(icon(page).locator(".cs-face-idle")).toHaveCSS("opacity", "0");
-    expect(await work.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("cs-turn");
-    expect(await work.getAttribute("data-g")).toBeTruthy();
+    const light = work.locator(":scope > .cs-light");
+    expect(await light.evaluate((el) => getComputedStyle(el).animationName)).toBe("cs-turn");
+    const copy = light.locator(":scope > .cs-light-g");
+    expect(await copy.evaluate((el) => getComputedStyle(el).animationName)).toBe("cs-turn");
+    expect(await light.getAttribute("data-g")).toBeTruthy();
+    await expect(copy).toHaveText(/./);
+    // Only transform turns (the compositor runs it): the spot is a static mask, the glyph copy turns back.
+    expect(await light.evaluate((el) => getComputedStyle(el).maskImage)).toContain("radial-gradient");
+    expect(await copy.evaluate((el) => getComputedStyle(el).animationDirection)).toBe("reverse");
 
     const rest = (await field(page).boundingBox())!;
     await ib.hover();
@@ -100,10 +107,11 @@ test.describe("chat sheet / status icon", () => {
   test("a new call patches the icon class without restarting the light", async ({ page }) => {
     await open(page, { busy: true, sheet: true });
     const work = icon(page).locator(".cs-face-work");
-    await work.evaluate((el) => { (el as HTMLElement & { __keep?: boolean }).__keep = true; });
+    const light = work.locator(":scope > .cs-light");
+    await light.evaluate((el) => { (el as HTMLElement & { __keep?: boolean }).__keep = true; });
     await page.evaluate(() => (window as unknown as { __setBusy: (i: string, b: boolean) => void }).__setBusy("", true));
-    expect(await work.evaluate((el) => (el as HTMLElement & { __keep?: boolean }).__keep === true)).toBe(true);
-    expect(await work.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("cs-turn");
+    expect(await light.evaluate((el) => (el as HTMLElement & { __keep?: boolean }).__keep === true)).toBe(true);
+    expect(await light.evaluate((el) => getComputedStyle(el).animationName)).toBe("cs-turn");
   });
 
   test("Messages view keeps today's status line and draws no icon", async ({ page }) => {

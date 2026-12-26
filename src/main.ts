@@ -39,6 +39,7 @@ import { initBackButton, registerOverlayBack } from "./shared/back-button";
 import { installPermissionModalListener, setSidebarRerenderHook } from "./views/sessions/permission-modal";
 import { renderSidebar } from "./views/sessions/sidebar";
 import { installExternalLinkInterceptor } from "./shared/external-links";
+import { installPageHiddenPause } from "./shared/page-hidden";
 import { invoke } from "./shared/ipc";
 import { setAuthorTagResolver } from "./shared/chat/author-tag-source";
 import { state as sessionsState } from "./views/sessions/state";
@@ -193,6 +194,7 @@ if (runsRendererHeartbeat(currentWindowLabel)) {
 }
 
 installExternalLinkInterceptor();
+installPageHiddenPause();
 initWindowTitlebar();
 initCursorAutohide();
 

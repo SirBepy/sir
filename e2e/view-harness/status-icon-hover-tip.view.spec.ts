@@ -303,3 +303,4 @@ test.describe("status icon hover and tip / phone", () => {
     await capture(page, `icon-${TAG}-phone-open`);
   });
 });
+// Reviewed 2026-12-26 (the working light turns with transform only in a .cs-light child, and a hidden page pauses every animation): what this spec asserts is unchanged, run after it and passing except "thinking only", whose clock counts from NOW (read when the file loads), so a slow run reads 2:xx.

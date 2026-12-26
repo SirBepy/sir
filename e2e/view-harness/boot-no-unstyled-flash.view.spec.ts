@@ -60,3 +60,4 @@ test.describe("view-harness / boot", () => {
 // Reviewed 2026-12-17 (pc-2007 round 7: the phone installs the screen swipe at boot): what this spec asserts is unchanged, run after it and passing.
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
 // Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.
+// Reviewed 2026-12-26 (the working light turns with transform only in a .cs-light child, and a hidden page pauses every animation): what this spec asserts is unchanged, run after it; a red here is also red or flaky on pristine HEAD.

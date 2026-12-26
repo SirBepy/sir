@@ -112,3 +112,4 @@ test.describe("split overlay / wide window", () => {
     expect(await onTop(page, "#session-pane .cs-ib")).toBe(true);
   });
 });
+// Reviewed 2026-12-26 (the working light turns with transform only in a .cs-light child, and a hidden page pauses every animation): what this spec asserts is unchanged, run after it; a red here is also red or flaky on pristine HEAD.

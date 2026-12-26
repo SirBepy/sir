@@ -15,7 +15,7 @@ import "./status-icon.css";
 export const IDLE_ICON = "ph-chats-teardrop";
 
 /** The glyph a Phosphor class draws, read once per class: the light is a second
- *  copy of the glyph (`data-g`) masked to a moving spot, so it must be the same character. */
+ *  copy of the glyph (setLight) seen through a moving spot, so it must be the same character. */
 const glyphs = new Map<string, string>();
 export function glyphOf(i: HTMLElement): string {
   const cls = [...i.classList].find((c) => c.startsWith("ph-")) ?? "";
@@ -27,6 +27,24 @@ export function glyphOf(i: HTMLElement): string {
   const g = raw.replace(/^["']|["']$/g, "");
   glyphs.set(cls, g);
   return g;
+}
+
+/** Lights `icon` with glyph `g` ("" puts the light out): a `.cs-light` child holding the glyph's copy in a
+ *  `.cs-light-g`, whose turns status-icon.css runs. Both are kept and only the glyph swapped, so a new call's
+ *  icon never restarts the turn. */
+export function setLight(icon: HTMLElement, g: string): void {
+  let light = icon.querySelector<HTMLElement>(":scope > .cs-light");
+  if (!light) {
+    if (!g) return;
+    light = document.createElement("span");
+    light.className = "cs-light";
+    light.setAttribute("aria-hidden", "true");
+    light.innerHTML = `<span class="cs-light-g"></span>`;
+    icon.appendChild(light);
+  }
+  if (light.dataset.g === g) return;
+  light.dataset.g = g;
+  light.firstElementChild!.textContent = g;
 }
 
 export class StatusIcon {
@@ -85,11 +103,11 @@ export class StatusIcon {
     if (this.button.dataset.state !== state) this.button.dataset.state = state;
     if (snap.busy) {
       const cls = `ph ${snap.icon} cs-face cs-face-work`;
-      if (this.workFace.className !== cls) {
-        this.workFace.className = cls;
-        this.workFace.dataset.g = "";
-      }
-      if (!this.workFace.dataset.g) this.workFace.dataset.g = glyphOf(this.workFace);
+      const changed = this.workFace.className !== cls;
+      if (changed) this.workFace.className = cls;
+      // A miss (the font not applied yet) keeps the old glyph only while the class is unchanged.
+      const g = glyphOf(this.workFace);
+      if (g || changed) setLight(this.workFace, g);
       if (this.tick === null) this.tick = visibleInterval(() => this.paintTip(), 1000);
     } else if (this.tick !== null) {
       this.tick();

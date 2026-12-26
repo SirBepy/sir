@@ -1,12 +1,6 @@
 /* The chat sheet's status icon: the left end of the message box. Only drawn on a
    pane the dashboard marks with data-chat-sheet (chat-sheet-gate.ts's gate). */
 
-@property --cs-a {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
 .session-pane[data-chat-sheet] .composer-shell {
   position: relative;
 }
@@ -160,22 +154,53 @@
   rotate: 90deg;
 }
 
-/* The light: a second copy of the glyph in the accent colour, masked to a spot that circles it. */
 .cs-face-work {
   color: color-mix(in srgb, var(--color-primary) 35%, var(--color-surface));
 }
-.cs-face-work::after {
-  content: attr(data-g);
+
+/* The light, on every working icon (this one, the sheet's status line, the sub pane's): a `.cs-light` child
+   (setLight in status-icon.ts) holding a second copy of the glyph in the accent colour, seen through a spot
+   that circles it. The spot is a static mask on the child, which turns; its copy of the glyph turns back by
+   the same angle, so the glyph stays put and only the spot moves. Only transform animates, which the
+   compositor runs on its own: animating the mask's position instead redid style and paint on the main thread
+   every frame (60 style recalcs a second with a busy chat open, measured on the phone layout, 2026-12-26).
+   The copy is a real element, never a ::after: Chromium runs a pseudo-element's animation on the main thread
+   when its parent animates too (measured, 60 recalcs a second again). */
+.cs-light {
   position: absolute;
   inset: 0;
+  display: grid;
+  place-items: center;
   color: var(--color-primary);
-  -webkit-mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
-  mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(circle at 92% 50%, #000 0, #000 18%, transparent 42%);
+  mask-image: radial-gradient(circle at 92% 50%, #000 0, #000 18%, transparent 42%);
   animation: cs-turn 1.1s linear infinite;
+}
+.cs-light-g {
+  /* The same box as the turning parent, so both turn about one centre and cancel out exactly. */
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  animation: cs-turn 1.1s linear infinite reverse;
+}
+/* No glyph, or a resting status icon once its working face has faded (or turned away for the open sheet):
+   no light, so a resting chat runs no animation at all. */
+.cs-light[data-g=""] {
+  display: none;
+}
+.cs-ib[data-state="idle"] .cs-light {
+  display: none;
+  transition: display 0s var(--motion-fast) allow-discrete;
+}
+.cs-lead[data-open] .cs-light {
+  display: none;
+  transition: display 0s var(--motion-base) allow-discrete;
 }
 @keyframes cs-turn {
   to {
-    --cs-a: 360deg;
+    transform: rotate(360deg);
   }
 }
 
@@ -273,7 +298,8 @@
   .cs-lead[data-open] :is(.cs-face-idle, .cs-face-work) {
     rotate: 0deg;
   }
-  .cs-face-work::after {
+  .cs-light,
+  .cs-light-g {
     animation: none;
   }
   .cs-tip {

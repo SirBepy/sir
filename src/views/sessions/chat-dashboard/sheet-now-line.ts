@@ -9,7 +9,7 @@
 
 import { localTime } from "../../../shared/formatters";
 import { onThinkingChange } from "../session-thinking-bar";
-import { glyphOf, IDLE_ICON } from "./status-icon";
+import { glyphOf, IDLE_ICON, setLight } from "./status-icon";
 
 export interface SheetNowLineDeps {
   /** `.cs-now`, the sheet's foot. */
@@ -89,7 +89,7 @@ export class SheetNowLine {
     const icon = this.deps.bar.querySelector<HTMLElement>(".thinking-icon");
     if (!icon || icon.hidden) return;
     const g = glyphOf(icon);
-    if (g && icon.dataset.g !== g) icon.dataset.g = g;
+    if (g) setLight(icon, g);
   }
 
   private paintIdle(): void {

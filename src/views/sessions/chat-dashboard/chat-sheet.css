@@ -178,18 +178,6 @@
 .cs-now .thinking-icon[hidden] {
   display: none;
 }
-/* The light, as on the status icon: a second copy of the glyph masked to a circling spot. */
-.cs-now .thinking-icon[data-g]::after {
-  content: attr(data-g);
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--color-primary);
-  -webkit-mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
-  mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
-  animation: cs-turn 1.1s linear infinite;
-}
 .cs-now .thinking-slot {
   min-width: 0;
   gap: 4px;
@@ -265,10 +253,4 @@
 }
 .cs-now:has(.session-thinking:not([hidden])) .cs-idle {
   display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cs-now .thinking-icon[data-g]::after {
-    animation: none;
-  }
 }

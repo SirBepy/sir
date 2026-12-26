@@ -188,17 +188,6 @@
 .sbp-now[data-st="working"] .sbp-ic {
   color: color-mix(in srgb, var(--color-primary) 35%, var(--color-surface));
 }
-.sbp-ic[data-g]::after {
-  content: attr(data-g);
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--color-primary);
-  -webkit-mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
-  mask-image: radial-gradient(circle at calc(50% + 42% * cos(var(--cs-a))) calc(50% + 42% * sin(var(--cs-a))), #000 0, #000 18%, transparent 42%);
-  animation: cs-turn 1.1s linear infinite;
-}
 .sbp-now-text {
   flex: 1;
   min-width: 0;
@@ -254,8 +243,5 @@
   }
   .cs-dock[data-open][data-split] .cs-sub {
     transition: opacity var(--motion-base) ease 80ms, visibility 0s;
-  }
-  .sbp-ic[data-g]::after {
-    animation: none;
   }
 }
