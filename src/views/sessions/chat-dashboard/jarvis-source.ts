@@ -1,20 +1,21 @@
-// What the Jarvis screen draws from: the attention queue (every ask across projects, in the daemon's order) and
-// the instance list (every project's chats). The queue is a desktop-pipe read, so a phone window reads none and
-// says so; the projects come from the same instance list on both. The pure shaping is in jarvis-model.ts.
+// What the Jarvis screen draws from: the attention queue (every ask across projects, in the daemon's order, which
+// become Feed cards: jarvis-feed.ts) and the instance list (every project's chats). The queue is a desktop-pipe read,
+// so a phone window reads none; the projects come from the same instance list on both. The pure shaping is in
+// jarvis-model.ts.
 
 import { invoke } from "../../../shared/ipc";
 import { isRemote } from "../../../shared/transport";
 import { getSettings } from "../../../shared/state";
 import type { Instance } from "../../../types/ipc.generated";
 import {
-  FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisProject, type JarvisSide, type JarvisSlot,
+  FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
 } from "../../../shared/chat/dashboard/jarvis-model";
 import { chatsByProject, openMains, type ChatState } from "../chats-by-project-model";
 import { mainChatInfo } from "../main-chat";
 import { mainChatTitle } from "../project-main-chats";
 import { loadHiddenSessions, projectName, sessionSubtitle } from "../sessions-helpers";
 import { viewedAtOf } from "../chat-seen";
-import { readJarvisLook, readJarvisView } from "./jarvis-pref";
+import { readJarvisLook } from "./jarvis-pref";
 
 /** The wire shape of one queue item (`AttentionItem`, daemon/attention/mod.rs): the fields this screen reads. */
 interface QueueItemWire {
@@ -25,6 +26,10 @@ interface QueueItemWire {
   title: string;
   text: string;
   age_ms: number;
+  /** When it was raised (ms). */
+  at_ms?: number;
+  /** What it stands for: a tiny yes/no's `{ source: "prompt", id: <prompt id> }`. */
+  source?: { source?: string; id?: string } | null;
   rank: number;
 }
 interface QueueWire {
@@ -74,14 +79,38 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
   return out;
 }
 
+/** Every chat's project face, by chat id: the project the card lists it under, else its main chat's (or its own) folder. */
+export function jarvisFaces(sessions: readonly Instance[], projects: readonly JarvisProject[]): Record<string, JarvisFace> {
+  const byChat = new Map<string, JarvisProject>();
+  for (const p of projects) {
+    byChat.set(p.openId, p);
+    for (const c of p.chats) byChat.set(c.id, p);
+  }
+  const out: Record<string, JarvisFace> = {};
+  for (const s of sessions) {
+    const p = byChat.get(s.session_id);
+    if (p) {
+      out[s.session_id] = { cwd: p.cwd, name: p.name, machineId: p.machineId, openId: p.openId };
+      continue;
+    }
+    const home = (s.subchat_of ? sessions.find((m) => m.session_id === s.subchat_of) : undefined) ?? s;
+    out[s.session_id] = { cwd: String(home.cwd ?? ""), name: projectName(home), machineId: home.machine?.id ?? null, openId: home.session_id };
+  }
+  return out;
+}
+
 /** An ask's project icon: the chat that shows the card, else any chat of that project. */
-function askFace(item: QueueItemWire, sessions: readonly Instance[], projects: readonly JarvisProject[]): Pick<JarvisAsk, "cwd" | "projectName" | "machineId"> {
+function askFace(
+  item: QueueItemWire, sessions: readonly Instance[], projects: readonly JarvisProject[], faces: Readonly<Record<string, JarvisFace>>,
+): Pick<JarvisAsk, "cwd" | "projectName" | "machineId" | "openId"> {
   const own = projects.find((p) => p.projectId === item.project_id) ?? projects.find((p) => p.chats.some((c) => c.id === item.chat_id));
-  if (own) return { cwd: own.cwd, projectName: own.name, machineId: own.machineId };
-  const inst = sessions.find((s) => s.session_id === item.chat_id) ?? sessions.find((s) => s.project_id === item.project_id);
+  if (own) return { cwd: own.cwd, projectName: own.name, machineId: own.machineId, openId: own.openId };
+  const face = faces[item.chat_id];
+  if (face) return { cwd: face.cwd, projectName: face.name, machineId: face.machineId, openId: face.openId };
+  const inst = sessions.find((s) => s.project_id === item.project_id);
   return inst
-    ? { cwd: String(inst.cwd ?? ""), projectName: projectName(inst), machineId: inst.machine?.id ?? null }
-    : { cwd: "", projectName: item.project_id, machineId: null };
+    ? { cwd: String(inst.cwd ?? ""), projectName: projectName(inst), machineId: inst.machine?.id ?? null, openId: item.chat_id }
+    : { cwd: "", projectName: item.project_id, machineId: null, openId: item.chat_id };
 }
 
 export class JarvisSource {
@@ -120,15 +149,19 @@ export class JarvisSource {
 
   side(sessions: readonly Instance[]): JarvisSide {
     const projects = jarvisProjects(sessions);
-    const settings = getSettings();
+    const faces = jarvisFaces(sessions, projects);
+    const now = Date.now();
     // A phone window cannot read the queue (null); a desktop one that has not heard back yet draws none.
     const asks: JarvisAsk[] | null = isRemote()
       ? null
       : (this.items ?? []).map((i) => ({
         id: i.id, chatId: i.chat_id, projectId: i.project_id, kind: i.kind, title: i.title, text: i.text, ageMs: i.age_ms, rank: i.rank,
-        ...askFace(i, sessions, projects),
+        // An older daemon sent no raise time: the age it computed at the read says the same.
+        at: typeof i.at_ms === "number" ? i.at_ms : now - (i.age_ms ?? 0),
+        sourceId: typeof i.source?.id === "string" ? i.source.id : "",
+        ...askFace(i, sessions, projects, faces),
       }));
-    return { asks, loading: asks !== null && this.items === null, projects, view: readJarvisView(settings), look: readJarvisLook(settings) };
+    return { asks, loading: asks !== null && this.items === null, projects, faces, look: readJarvisLook(getSettings()) };
   }
 
   dispose(): void {

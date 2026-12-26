@@ -84,6 +84,21 @@ export interface FeedCandidate {
   feedKind?: FeedContractKind;
   /** Only a shipped release (feed-release.ts): the version it published. The opened card reads that version's What's new lines. */
   releaseVersion?: string;
+  /** Only a card on the Jarvis Feed that waits in another project's chat (jarvis-feed.ts): where it waits and whose it is. */
+  ask?: FeedAskRef;
+}
+
+/** An ask another project's chat holds, as its Jarvis Feed card knows it. */
+export interface FeedAskRef {
+  /** The chat whose window holds the ask: Reply writes to it, and a question, permission or secret card opens it. */
+  chatId: string;
+  /** The queue's kind of ask (`AttentionKind`, jarvis-model.ts `JarvisAskKind`). */
+  kind: string;
+  /** The project's face: its folder, name and machine, and the chat the face opens. */
+  cwd: string;
+  projectName: string;
+  machineId: string | null;
+  openId: string;
 }
 
 /** The daemon's reminder a card stands for (`remind_me`, daemon/reminders/). */

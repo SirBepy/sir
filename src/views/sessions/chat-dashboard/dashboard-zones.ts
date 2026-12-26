@@ -16,7 +16,7 @@ import { basename } from "../../../shared/path-utils";
 import type { LinkItem } from "../../../shared/chat/dashboard/links-model";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import { trackerOfUrl, trackerSvg } from "../../../shared/tracker-icons";
-import { renderJarvisNeeds, renderJarvisProjects, renderJarvisTiles } from "./jarvis-zones";
+import { renderJarvisProjects } from "./jarvis-zones";
 
 /** The quick-view buttons in the Attachments card. */
 export const QUICK_VIEWS = [
@@ -288,8 +288,6 @@ function renderTests(): string {
 }
 
 export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) => string } = {
-  jarvisNeeds: (s) => renderJarvisNeeds(s),
-  jarvisTiles: (s) => renderJarvisTiles(s),
   jarvisProjects: (s, ctx) => renderJarvisProjects(s, ctx.ui.jvOpen),
   feed: renderFeed,
   picks: renderPicks,

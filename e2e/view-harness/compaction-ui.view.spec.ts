@@ -147,3 +147,4 @@ test("Settings > Chat defaults shows the compaction switch and size", async ({ p
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 // reviewed for the Jarvis screen zones (S4): the contract asserted here is unchanged
 // Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.
+// Reviewed 2026-12-26 (Jarvis home R5a: every project's asks are Feed cards on the Jarvis chat only, sorted above the news; its Needs you, tiles and Plan card are gone): nothing this spec asserts changed for a chat that is not Jarvis.

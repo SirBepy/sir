@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (Jarvis home R5a: the Needs you card is gone, so its 0.2.181 capture test was removed, the released picture stays): capture-only, not run.
 // Reviewed 2026-12-25 (Settings S2: Accounts is one flat list, Who does what is its own Settings > Models & effort page): the Accounts and Who does what captures now mount those pages; capture-only, the released pictures stay, not run.
 // Reviewed 2026-12-20 (entries.ts comment about the picture and no-picture sections): capture-only, nothing this spec asserts changed, not run.
 // Reviewed 2026-12-20 (0.2.176 entry gained the Feed draft tabs card): its capture test was added and run alone (-g 0.2.176).
@@ -25,7 +26,6 @@ import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
 import { pickCc } from "./cc-select-pick";
-import { openJarvis } from "./visual-review-scenes";
 import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
 
 // Regenerates the pictures the in-app "What's new" panel shows
@@ -2595,11 +2595,6 @@ test("0.2.180 Spoken asks lists dozens of voices with a sample to hear", async (
 
 const V181 = "0.2.181";
 
-test("0.2.181 the Jarvis screen lists what needs you over a row per project", async ({ page }) => {
-  await openJarvis(page, "desktop", {});
-  const boxes = [await page.locator("#session-pane .jv-needs").boundingBox(), await page.locator("#session-pane .jv-projects").boundingBox()];
-  await shootUnion(page, boxes.filter((b): b is NonNullable<typeof b> => !!b), V181, "jarvis-screen", 16);
-});
 test("0.2.181 a missed question a few days old has a Dismiss on its line", async ({ page }) => {
   const session = sessionInstance();
   const ask = "mcp__cc_conductor__ask_user_question";

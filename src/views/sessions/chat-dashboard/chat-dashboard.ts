@@ -44,7 +44,8 @@ import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { FeedCard } from "./feed-card";
 import { TinySource } from "./tiny-source";
 import { ReminderSource } from "./reminder-source";
-import { mergedSubs, planReply, replyTargetFor, subReachable } from "./feed-reply";
+import { mergedSubs, planReply, replyLead, replyTargetFor, subReachable } from "./feed-reply";
+import { WAITS_IN_ITS_CHAT } from "../../../shared/chat/dashboard/jarvis-feed";
 import { sendToSub } from "./sub-composer";
 import { buildRevisionPrompt, sendRevision } from "../drafts-revise";
 import { askInstruction, askRoute, buildCheckPrompt } from "../../../shared/chat/dashboard/draft-ask-model";
@@ -102,9 +103,23 @@ function isDashboardMainChat(sid: string | null | undefined): boolean {
   return !inst?.subchat_of && showsSubs(sid, state.sessions);
 }
 
-/** The chat is the Jarvis chat: it draws the Jarvis screen's three cards (jarvis-model.ts) beside its own. */
+/** The chat is the Jarvis chat: it draws the Projects card (jarvis-model.ts) and every project's asks in its Feed (jarvis-feed.ts). */
 function isJarvisChat(sid: string | null | undefined): boolean {
   return !!sid && !!state.sessions.find((x) => x.session_id === sid)?.jarvis;
+}
+
+/** `chatId` is a listed chat that is neither `rootId` nor one of its subs at any depth. */
+function outsideTree(chatId: string, rootId: string | null | undefined): boolean {
+  let inst = state.sessions.find((s) => s.session_id === chatId);
+  if (!inst) return false;
+  // The seen set stops a sub cycle a broken list could hold.
+  for (const seen = new Set<string>(); inst && !seen.has(inst.session_id); ) {
+    if (inst.session_id === rootId) return false;
+    seen.add(inst.session_id);
+    const parent: string | null | undefined = inst.subchat_of;
+    inst = parent ? state.sessions.find((s) => s.session_id === parent) : undefined;
+  }
+  return true;
 }
 
 export class ChatDashboard {
@@ -250,7 +265,13 @@ export class ChatDashboard {
     this.rightEl = this.el.querySelector(".cdash-right")!;
     this.bar = pane.querySelector<HTMLElement>(".session-thinking");
     this.answers = new AnswersSource({ sessionId: () => renderer.sessionId, onChange: () => this.schedule() });
-    this.tiny = new TinySource({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule(), unsent: (id) => this.feed.restoreTiny(id) });
+    this.tiny = new TinySource({
+      sessionId: () => renderer.sessionId ?? null,
+      // The Jarvis chat's Feed holds every project's asks, so it reads every chat's yes/no questions too.
+      everyChat: () => isJarvisChat(renderer.sessionId),
+      schedule: () => this.schedule(),
+      unsent: (id) => this.feed.restoreTiny(id),
+    });
     this.reminders = new ReminderSource({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule(), unsent: (key) => this.feed.restoreReminder(key) });
     this.feed = new FeedCard({
       tiny: this.tiny,
@@ -260,6 +281,13 @@ export class ChatDashboard {
       task: (id) => this.subKinds.tasks.get(id) ?? "",
       previews: () => this.previews.list,
       openSub: async (subId) => {
+        // On the Jarvis chat a card can come from another project's chat (a tiny yes/no it asked): that opens as a chat.
+        // Jarvis's own subs, at any depth, and a sub not listed yet still open as subs.
+        if (isJarvisChat(renderer.sessionId) && outsideTree(subId, renderer.sessionId)) {
+          const { openChatById } = await import("../session-controls");
+          openChatById(subId);
+          return;
+        }
         const { subchatNavFor } = await import("../active-session");
         await subchatNavFor(pane).open(subId);
       },
@@ -553,7 +581,8 @@ export class ChatDashboard {
       projectFeedKinds: projectFeedKindsOf(getSettings(), state.sessions.find((s) => s.session_id === this.renderer.sessionId)?.project_id),
       openCard: this.renderer.sessionId ? activeCardFor(this.renderer.sessionId) : null,
       feed: this.feed.marks(),
-      feedLoading: !!this.renderer.sessionId && (this.renderer.historyPending || !this.feed.marksKnown()),
+      // On the Jarvis chat the queue's first read is part of the Feed: before it, no asks is not "nothing needs Joe".
+      feedLoading: !!this.renderer.sessionId && (this.renderer.historyPending || !this.feed.marksKnown() || !!jarvis?.loading),
       subCards: this.renderer.subCardPool,
       mainChat,
       jarvis,
@@ -870,6 +899,27 @@ export class ChatDashboard {
           const text = blocks.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
           if (!text) throw new Error("Type an answer first");
           answer(text);
+        },
+      });
+      return;
+    }
+    const ask = row.ask;
+    if (ask && !row.tiny) {
+      // Another project's ask (the Jarvis chat's Feed): a question, permission or secret card waits in that chat's own
+      // window, so Reply opens it. Anything else is a message to that chat, quoted the way a reply to this chat is.
+      if (WAITS_IN_ITS_CHAT.has(ask.kind)) {
+        void import("../session-controls").then((m) => m.openChatById(ask.chatId));
+        return;
+      }
+      const lead = replyLead(row.verdict || row.text);
+      const base = replyTargetFor(row, { to: "sub", subId: ask.chatId, name: ask.projectName }, { sendToSub: async () => {}, onSent: sent });
+      composer.setReply({
+        ...base, note: `to ${ask.projectName}`,
+        sendTo: (blocks) => {
+          const [first, ...rest] = blocks;
+          const quoted = first?.type === "text" ? [{ ...first, text: `${lead}\n\n${first.text}` }, ...rest] : [{ type: "text" as const, text: lead }, ...blocks];
+          const cwd = String(state.sessions.find((s) => s.session_id === ask.chatId)?.cwd ?? (ask.cwd || "."));
+          return sendToSub(ask.chatId, cwd, quoted, () => `${ask.projectName} is mid-turn. Your message goes out when it finishes.`);
         },
       });
       return;

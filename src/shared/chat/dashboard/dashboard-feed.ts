@@ -18,6 +18,7 @@ import { waitTarget, type SubCardItem } from "./subs-model";
 import { rodgeCandidates } from "./rodge-drafts-model";
 import { tinyCandidates } from "./tiny-model";
 import { reminderCandidates } from "./reminder-model";
+import { withJarvisAsks } from "./jarvis-feed";
 import { buildDraftsState, type DraftsState } from "./drafts-model";
 import type { SubCardEntry } from "../subchat-cards";
 import { cardContextKey, joeStampOf } from "./sub-joe-stamp";
@@ -364,7 +365,8 @@ export function deriveFeed(ctx: DeriveCtx): FeedState | null {
   // The day's start rides the marks so a seen quiet card leaves for History at the day change (topic-model.ts `seenDayAgo`),
   // and the age line so a quiet card older than two days leaves too (`olderThanCutoff`). Only the view filters: nothing stored goes.
   const now = ctx.input.now ?? Date.now();
-  const marks = { ...(ctx.input.feed ?? NO_MARKS), dayStart: startOfDay(now), oldBefore: now - FEED_MAX_AGE_MS };
+  // On the Jarvis chat every project's asks are cards here (jarvis-feed.ts), and they sort above the news.
+  const marks = { ...(ctx.input.feed ?? NO_MARKS), dayStart: startOfDay(now), oldBefore: now - FEED_MAX_AGE_MS, asksFirst: !!ctx.input.jarvis };
   const state = feedStateOf(cands, marks);
   return state.live.length === 0 && state.hidden.length === 0 ? none : state;
 }
@@ -513,7 +515,9 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   cands.push(...rodgeCandidates(input.rodgeDrafts));
   cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
   cands.push(...reminderCandidates(input.reminders, input.sessionId ?? null));
-  return applyPlacement((input.joinDraftNotes ?? JOIN_DRAFT_NOTES) ? joinSameTurnNotes(cands, input) : cands, input.feedKinds, input.projectFeedKinds);
+  const joined = (input.joinDraftNotes ?? JOIN_DRAFT_NOTES) ? joinSameTurnNotes(cands, input) : cands;
+  const all = input.jarvis ? withJarvisAsks(joined, input.jarvis, input.sessionId) : joined;
+  return applyPlacement(all, input.feedKinds, input.projectFeedKinds);
 }
 
 /** On: a note and its draft are ONE Feed card with a Draft tab and a Note tab (variant T, Joe 2026-12-20, docs/design/

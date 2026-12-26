@@ -21,6 +21,8 @@ const MIN_GAP_MS = 2500;
 
 export interface TinyDeps {
   sessionId(): string | null;
+  /** The shown chat's Feed holds every chat's yes/no questions, not only its own window's (the Jarvis chat). */
+  everyChat?(): boolean;
   /** The dashboard derives again. */
   schedule(): void;
   /** An answer never reached the daemon (the link failed): the card comes back as the question it was. */
@@ -101,7 +103,7 @@ export class TinySource {
     try {
       const list = await invoke<unknown>("list_pending_prompts", undefined, { background: true });
       if (this.disposed || this.chat !== sid) return;
-      const next = tinyPromptsOf(list, sid, this.firstSeen, Date.now());
+      const next = tinyPromptsOf(list, sid, this.firstSeen, Date.now(), this.deps.everyChat?.() ?? false);
       for (const p of next) this.firstSeen.set(p.id, p.at);
       const sig = (l: readonly TinyPrompt[]): string => l.map((p) => `${p.id}@${p.at}`).join("|");
       if (sig(next) === sig(this.open)) return;

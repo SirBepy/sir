@@ -50,7 +50,8 @@ function choicesOf(raw: unknown): string[] | undefined {
 
 /** The tiny prompts of one `list_pending_prompts` snapshot that show in `chatId`'s Feed: the chat's own, and each hidden
  *  sub's (`display_session_id`). `seen` gives the time a prompt was first read, so a poll does not move its card. */
-export function tinyPromptsOf(prompts: unknown, chatId: string, seen: ReadonlyMap<string, number>, now: number): TinyPrompt[] {
+/** `every`: every chat's questions, not only the ones shown in `chatId`'s window (the Jarvis chat's Feed holds every project's asks). */
+export function tinyPromptsOf(prompts: unknown, chatId: string, seen: ReadonlyMap<string, number>, now: number, every = false): TinyPrompt[] {
   if (!Array.isArray(prompts) || !chatId) return [];
   const out: TinyPrompt[] = [];
   for (const raw of prompts) {
@@ -59,7 +60,7 @@ export function tinyPromptsOf(prompts: unknown, chatId: string, seen: ReadonlyMa
     if (!payload || typeof p?.id !== "string" || !p.id || p.event !== "question-requested" || payload.tiny !== true) continue;
     const asker = typeof payload.session_id === "string" ? payload.session_id : "";
     const display = typeof payload.display_session_id === "string" && payload.display_session_id ? payload.display_session_id : asker;
-    if (!asker || display !== chatId) continue;
+    if (!asker || (!every && display !== chatId)) continue;
     const questions = payload.questions;
     const first = Array.isArray(questions) ? (questions[0] as { question?: unknown } | undefined) : undefined;
     const question = typeof first?.question === "string" ? first.question.trim() : "";

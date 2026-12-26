@@ -100,3 +100,4 @@ test("turning the brain switch on saves brainEnabled", async ({ page }) => {
 
 // Reviewed 2026-12-18 (a Plan card line opens its sub as a float window or one box under the line, Settings > Chat defaults > Open a sub as; the list is 324px): what this spec asserts is unchanged; run alone after the change, passing.
 // reviewed for the Jarvis screen zones (S4): the contract asserted here is unchanged
+// Reviewed 2026-12-26 (Jarvis home R5a: every project's asks are Feed cards on the Jarvis chat only, sorted above the news; its Needs you, tiles and Plan card are gone): nothing this spec asserts changed for a chat that is not Jarvis.

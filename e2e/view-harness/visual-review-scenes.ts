@@ -1249,10 +1249,10 @@ const PLAN_CARD: Scene = {
 };
 
 // ---- the Jarvis screen -----------------------------------------------------------------------------------------------
-// The Jarvis chat's dashboard (docs/design/jarvis-dashboard/plan.md slice S4): Needs you (N1), the Projects card in its
-// three looks and view B's tiles, drawn through the app's own derive from an instance list and a mocked attention queue.
-// The agreed pictures are layout-v6-projects-variants.png (P1, P3), layout-v10-projects-p2-status.png,
-// layout-v7-needs-you-n1-line.png and layout-b2-tiles-three-projects.png in docs/design/jarvis-dashboard/.
+// The Jarvis chat's dashboard (docs/design/jarvis-dashboard/plan.md slice S4, .for_bepy/jarvis-home-build/plan.md round
+// R5a): every project's asks as Feed cards above the news, and the Projects card in its three looks, drawn through the
+// app's own derive from an instance list and a mocked attention queue. The agreed pictures of the Projects card are
+// layout-v6-projects-variants.png (P1, P3) and layout-v10-projects-p2-status.png in docs/design/jarvis-dashboard/.
 
 const JV_ID = "jarvis";
 const jvChat = (id: string, name: string, pid: number, cwd: string, project_id: string, over: Record<string, unknown> = {}) =>
@@ -1293,23 +1293,31 @@ const JARVIS_ROWS = [
   jvChat("rec", "Recorder", 916, REC, "p-rec", { ...jvWorking }),
 ];
 const jvAsk = (id: string, chat_id: string, project_id: string, kind: string, title: string, text: string, rank: number, age_ms: number) =>
-  ({ id: `${chat_id}/${id}`, chat_id, project_id, kind, title, text, age_ms, rank, topic: id, at_ms: NOW - age_ms, writer: chat_id, source: "ask", rank_reason: "ask", focus: null });
+  ({ id: `${chat_id}/${id}`, chat_id, project_id, kind, title, text, age_ms, rank, topic: id, at_ms: NOW - age_ms, writer: chat_id, source: { source: "card", id }, rank_reason: "ask", focus: null });
 const JARVIS_QUEUE = {
   items: [
     jvAsk("q1", "cc3", "p-cc", "question", "Which look for the Projects card?", "P1 seven slots, P2 status circles or P3 work bars", 1, 4 * MIN),
     jvAsk("q2", "rg1", "p-rodge", "permission", "Run the triage import?", "It writes 14 mail ids to the vault", 2, 9 * MIN),
     jvAsk("q3", "cc", "p-cc", "draft", "Reply to Airion", "Draft is ready, one line about the release", 3, 35 * MIN),
     jvAsk("q4", "st1", "p-site", "stuck", "Build stopped", "The landing page build hit a missing font", 4, 2 * 60 * MIN),
+    // Jarvis's own ask is already a card of its own Feed: the queue's copy is not drawn twice.
+    jvAsk("q5", JV_ID, "p-jv", "question", "Jarvis asks itself", "Never a second card", 5, 3 * MIN),
   ],
 };
+/** Jarvis's own news, newer than every ask: the asks still sort above it. */
+const JARVIS_HISTORY = [
+  user("run the nightly todos", NOW - 2 * MIN),
+  ...tool(SEND, { kind: "report", verdict: "Nightly todos ran", tone: "good", text: "Six todos closed, two left for the morning." }, NOW - MIN, "jv-r1"),
+  ...tool(STATUS, { status: "done" }, NOW - MIN + 1000, "jv-r1s"),
+];
 
 /** Also the opener of jarvis-screen.view.spec.ts, so the spec and the scene read one fixture. */
-export async function openJarvis(page: Page, viewport: Viewport, o: { view?: "a" | "b"; look?: "p1" | "p2" | "p3" }): Promise<void> {
+export async function openJarvis(page: Page, viewport: Viewport, o: { look?: "p1" | "p2" | "p3"; settings?: Record<string, unknown> }): Promise<void> {
   const invoke: InvokeMap = {
-    ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard", jarvisView: o.view ?? "a", jarvisProjectsLook: o.look ?? "p1" },
+    ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard", jarvisProjectsLook: o.look ?? "p1", ...o.settings },
     list_instances: JARVIS_ROWS, get_active_sessions: JARVIS_ROWS, list_subchats_on: ["cc", "site", "rodge", "rec"], list_session_characters: {},
     get_project_icon: null, get_project_tech: null, list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
-    load_history_page: pageOf([]), attention_queue: JARVIS_QUEUE, ensure_jarvis_session: { session_id: JV_ID },
+    load_history_page: pageOf(JARVIS_HISTORY), attention_queue: JARVIS_QUEUE, ensure_jarvis_session: { session_id: JV_ID },
   };
   await page.setViewportSize(VIEWPORTS[viewport]);
   if (viewport === "phone") {
@@ -1321,14 +1329,14 @@ export async function openJarvis(page: Page, viewport: Viewport, o: { view?: "a"
     await mountView(page, { view: `detached?session=${JV_ID}`, chatView: "dashboard", invoke });
     await installFeedMarks(page, { dismissed: {} });
   }
-  // The phone's cards sit on two swipe pages: Needs you (left) holds view B's tiles, Progress (right) the Projects card.
-  if (viewport === "phone" && o.view !== "b") await page.locator('.cdp-tab[data-page="1"]').tap();
-  await page.locator("#session-pane .jv-projects, #session-pane .jv-tiles-card").first().waitFor();
+  // The phone's cards sit on two swipe pages: the Feed (left) and Progress (right), which holds the Projects card.
+  if (viewport === "phone") await page.locator('.cdp-tab[data-page="1"]').tap();
+  await page.locator("#session-pane .jv-projects").first().waitFor();
   // The project icons load their logos after the draw.
   await page.waitForTimeout(700);
 }
 
-const jvState = (description: string, o: { view?: "a" | "b"; look?: "p1" | "p2" | "p3" }, after?: (page: Page, viewport: Viewport) => Promise<void>): SceneState => ({
+const jvState = (description: string, o: { look?: "p1" | "p2" | "p3" }, after?: (page: Page, viewport: Viewport) => Promise<void>): SceneState => ({
   description,
   viewports: ["phone", "desktop"],
   async run(page, viewport) {
@@ -1340,11 +1348,11 @@ const jvState = (description: string, o: { view?: "a" | "b"; look?: "p1" | "p2" 
 
 const JARVIS: Scene = {
   name: "jarvis",
-  description: "The Jarvis chat's screen: Needs you, the Projects card in its three looks and the project tiles of view B",
+  description: "The Jarvis chat's screen: every project's asks in its Feed above the news, and the Projects card in its three looks",
   states: {
-    "a-p1": jvState("View A with the Projects card as P1: a row per project, seven chat slots, a +N for the rest", {}),
-    "a-p2": jvState("View A, P2: one icon per project with a status circle and the totals line", { look: "p2" }),
-    "a-p3": jvState("View A, P3: one icon per project with a work bar and the totals line", { look: "p3" }),
+    "a-p1": jvState("The Projects card as P1: a row per project, seven chat slots, a +N for the rest", {}),
+    "a-p2": jvState("P2: one icon per project with a status circle and the totals line", { look: "p2" }),
+    "a-p3": jvState("P3: one icon per project with a work bar and the totals line", { look: "p3" }),
     "a-p1-open": jvState("P1 with Conductor's line opened by a click: every chat listed underneath", {}, async (page, viewport) => {
       await press(viewport, page.locator('#session-pane .jv-ic[data-act="jv-open"]').first());
       await page.waitForTimeout(400);
@@ -1363,17 +1371,15 @@ const JARVIS: Scene = {
       await press(viewport, page.locator("#session-pane .jv-strip .jv-ic").first());
       await page.waitForTimeout(400);
     }),
-    needs: {
-      description: "The phone's Needs you page: the queue is a desktop read, so it says so instead of drawing an empty list",
-      viewports: ["phone"],
+    feed: {
+      description: "The Feed: another project's question, permission, draft and stuck chat as cards, above Jarvis's own newer report",
+      viewports: ["desktop"],
       async run(page, viewport) {
         await openJarvis(page, viewport, {});
-        await page.locator('.cdp-tab[data-page="0"]').tap();
-        await page.waitForTimeout(400);
-        return { crop: page.locator("#session-pane .cdash").first() };
+        await page.locator('#session-pane [data-fd-item="ask:cc3/q1"]').waitFor();
+        return { crop: page.locator('#session-pane [data-zone="feed"]').first() };
       },
     },
-    b: jvState("View B: project tiles, each with its own asks and a running count", { view: "b" }),
   },
 };
 

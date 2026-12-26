@@ -54,6 +54,9 @@ export interface TopicMarks extends FeedMarks {
   /** Cards whose newest change is before this (ms) and that hold nothing of a locked kind are History's (`olderThanCutoff`,
    *  `FEED_MAX_AGE_MS`). Absent means no age rule. */
   oldBefore?: number;
+  /** Cards that need Joe sort above the news, pinned ones still first (the Jarvis chat's Feed, where every project's asks
+   *  land: jarvis-feed.ts). Absent means newest first. */
+  asksFirst?: boolean;
 }
 
 export interface TopicCard {
@@ -244,6 +247,9 @@ function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: 
 const byPinThenNewest = (a: TopicCard, b: TopicCard): number =>
   (Number(b.pinned) - Number(a.pinned)) || newest(a.head, b.head);
 
+const byPinThenAsksThenNewest = (a: TopicCard, b: TopicCard): number =>
+  (Number(b.pinned) - Number(a.pinned)) || (Number(b.needsJoe) - Number(a.needsJoe)) || newest(a.head, b.head);
+
 /** The topic cards of a chat: its candidates, grouped by topic and judged against Joe's marks. */
 export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks = NO_TOPIC_MARKS): TopicState {
   const topicOfCand = new Map<string, string>(cands.map((c) => [c.key, topicKeyOf(c)]));
@@ -304,7 +310,7 @@ export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks 
     if (members.length > 0) feed.push(cardOf(key, members, rows, marks, null, null));
     else history.push(cardOf(key, [], rows, marks, historyReason(rows, gone, muted && (standing.get(key)?.length ?? 0) > 0, tickedAway, aged, old), gone));
   }
-  feed.sort(byPinThenNewest);
+  feed.sort(marks.asksFirst ? byPinThenAsksThenNewest : byPinThenNewest);
   history.sort(byPinThenNewest);
   return { feed, history, byRowKey };
 }

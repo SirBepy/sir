@@ -167,3 +167,4 @@ test("the Settings switch hides the card", async ({ page }) => {
   await expect(card(page)).toHaveCount(0);
 });
 // reviewed for the Jarvis screen zones (S4): the contract asserted here is unchanged
+// Reviewed 2026-12-26 (Jarvis home R5a: every project's asks are Feed cards on the Jarvis chat only, sorted above the news; its Needs you, tiles and Plan card are gone): nothing this spec asserts changed for a chat that is not Jarvis.

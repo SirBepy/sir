@@ -1,7 +1,6 @@
-// The Jarvis screen's three cards as pure derives (docs/design/jarvis-dashboard/plan.md, slice S4): Needs you
-// (view A, one line per ask with its project's big icon leading), the Projects card (what each project has
-// queued, running and asking, in the look Joe picked) and the project tiles (view B). Every figure comes
-// from the daemon's attention queue (asks) and the instance list (chats), read by the view's source
+// The Jarvis screen's Projects card as a pure derive (docs/design/jarvis-dashboard/plan.md, slice S4): what each
+// project has queued, running and asking, in the look Joe picked. The asks themselves are Feed cards (jarvis-feed.ts).
+// Every figure comes from the daemon's attention queue (asks) and the instance list (chats), read by the view's source
 // (jarvis-source.ts); this file only shapes them, so no card regroups anything on the client.
 
 /** What a queue item asks of Joe (the daemon's `AttentionKind`, snake_case on the wire). */
@@ -19,10 +18,24 @@ export interface JarvisAsk {
   ageMs: number;
   /** 1-based place in the daemon's queue. */
   rank: number;
+  /** When the ask was raised (ms): its Feed card's time. */
+  at: number;
+  /** The id of what the item stands for (`SourceRef.id`): a tiny yes/no's prompt id, which the Feed's own tiny card carries too. */
+  sourceId: string;
   /** The project's own folder and name, for its icon. */
   cwd: string;
   projectName: string;
   machineId: string | null;
+  /** The project's main chat (the chat itself when it belongs to none): what the card's face opens. */
+  openId: string;
+}
+
+/** A chat's project as a Feed card's face draws it (R5b): its folder, name, machine and the chat its face opens. */
+export interface JarvisFace {
+  cwd: string;
+  name: string;
+  machineId: string | null;
+  openId: string;
 }
 
 /** Red asks, yellow runs, grey waits its turn, green finished and not yet seen. */
@@ -53,7 +66,6 @@ export interface JarvisProject {
   chats: JarvisChat[];
 }
 
-export type JarvisView = "a" | "b";
 export type JarvisLook = "p1" | "p2" | "p3";
 
 export interface JarvisSide {
@@ -63,7 +75,8 @@ export interface JarvisSide {
   loading?: boolean;
   /** Every project with something open or finished-unseen, in the order the source gave. */
   projects: readonly JarvisProject[];
-  view: JarvisView;
+  /** Every chat's project face, by chat id: a tiny yes/no from another project's chat names the project it came from. */
+  faces?: Readonly<Record<string, JarvisFace>>;
   look: JarvisLook;
 }
 
@@ -71,23 +84,6 @@ export interface JarvisSide {
 export const SLOTS = 7;
 /** A finished chat Joe never opened leaves the card after a day. */
 export const FINISHED_KEEP_MS = 24 * 60 * 60 * 1000;
-
-// ---- Needs you (view A, N1) --------------------------------------------------------------------------
-
-export interface NeedsState {
-  asks: JarvisAsk[];
-  /** This window cannot read the queue, so an empty card is not "nothing needs you". */
-  unavailable: boolean;
-  /** The queue's first read is still out: the card draws its shimmer rows, and leaves only if the read finds nothing. */
-  loading?: boolean;
-}
-
-export function deriveJarvisNeeds(side: JarvisSide | undefined): NeedsState | null {
-  if (!side || side.view !== "a") return null;
-  if (side.asks === null) return { asks: [], unavailable: true };
-  if (side.asks.length > 0) return { asks: [...side.asks], unavailable: false };
-  return side.loading ? { asks: [], unavailable: false, loading: true } : null;
-}
 
 // ---- Projects card (P1, P2, P3) -----------------------------------------------------------------------
 
@@ -170,54 +166,11 @@ function rowOf(project: JarvisProject): ProjectRow {
 }
 
 export function deriveJarvisProjects(side: JarvisSide | undefined): ProjectsState | null {
-  if (!side || side.view !== "a") return null;
+  if (!side) return null;
   const rows = side.projects.filter((p) => p.chats.length > 0).map(rowOf);
   if (rows.length === 0) return null;
   const totals = countsOf(rows.flatMap((r) => r.project.chats));
   return { look: side.look, rows, totals };
-}
-
-// ---- Project tiles (view B) --------------------------------------------------------------------------
-
-export interface Tile {
-  project: JarvisProject;
-  asks: JarvisAsk[];
-  counts: Counts;
-  /** The icons of the chats that run, in their own state colour. */
-  running: JarvisChat[];
-}
-
-export interface TilesState {
-  tiles: Tile[];
-  unavailable: boolean;
-}
-
-export function deriveJarvisTiles(side: JarvisSide | undefined): TilesState | null {
-  if (!side || side.view !== "b") return null;
-  const asks = side.asks ?? [];
-  const byProject = new Map<string, JarvisAsk[]>();
-  for (const a of asks) byProject.set(a.projectId, [...(byProject.get(a.projectId) ?? []), a]);
-  const tiles: Tile[] = [];
-  const seen = new Set<string>();
-  for (const p of side.projects) {
-    // The first project of a project id takes its asks; a second one with the same id (or none: "") must not repeat them.
-    const mine = byProject.get(p.projectId) ?? [];
-    byProject.delete(p.projectId);
-    seen.add(p.projectId);
-    const chats = sortedChats(p.chats);
-    if (mine.length === 0 && chats.length === 0) continue;
-    tiles.push({ project: { ...p, chats }, asks: mine, counts: countsOf(chats), running: chats.filter((c) => c.state === "working") });
-  }
-  // An ask whose project holds no open chat (a draft, a reminder) still gets its tile.
-  for (const [projectId, mine] of byProject) {
-    if (seen.has(projectId)) continue;
-    const a = mine[0]!;
-    const project: JarvisProject = { key: `ask:${projectId}`, projectId, name: a.projectName, cwd: a.cwd, machineId: a.machineId, openId: a.chatId, chats: [] };
-    tiles.push({ project, asks: mine, counts: countsOf([]), running: [] });
-  }
-  tiles.sort((a, b) => (a.asks[0]?.rank ?? Infinity) - (b.asks[0]?.rank ?? Infinity));
-  if (tiles.length === 0 && side.asks !== null) return null;
-  return { tiles, unavailable: side.asks === null };
 }
 
 /** Whether two reads of the queue show the same asks. The daemon recomputes each item's age at read time, so the

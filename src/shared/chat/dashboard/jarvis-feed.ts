@@ -1,0 +1,68 @@
+// The Jarvis Feed's asks (docs/design/jarvis-home/README.md, .for_bepy/jarvis-home-build/plan.md round R5a): on the
+// Jarvis chat every project's asks are Feed cards, with no Needs you card beside them. The attention queue's items
+// (jarvis-source.ts) become Feed candidates here, and a tiny yes/no another project's chat asked names its project.
+// The Feed's own rules then place them (feed-contract.ts) and its topic model sorts them above the news. Pure: no DOM,
+// no daemon.
+
+import type { FeedAskRef, FeedCandidate, FeedKind, FeedTone } from "./feed-model";
+import type { TopicCandidate } from "./topic-keys";
+import type { TopicKind } from "./topic-kind";
+import type { JarvisAsk, JarvisAskKind, JarvisSide } from "./jarvis-model";
+
+/** How each kind of ask draws as a Feed card. A draft and a reminder of another chat carry none of their own buttons here
+ *  (the drafts store and the reminder's source are that chat's), so they are plain cards of their kind, not draft rows. */
+const SHAPE: Readonly<Record<JarvisAskKind, { kind: FeedKind; tone: FeedTone; topicKind: TopicKind; title: string }>> = {
+  question: { kind: "other", tone: "primary", topicKind: "question", title: "A question for you" },
+  permission: { kind: "other", tone: "primary", topicKind: "question", title: "A permission for you" },
+  secret: { kind: "other", tone: "primary", topicKind: "question", title: "A secret to enter" },
+  yes_no: { kind: "other", tone: "warning", topicKind: "yes_no", title: "Yes or no?" },
+  stuck: { kind: "blocker", tone: "danger", topicKind: "stuck", title: "Stuck on you" },
+  only_you: { kind: "do_this", tone: "warning", topicKind: "only_you", title: "Only you can do this" },
+  draft: { kind: "other", tone: "primary", topicKind: "draft", title: "A draft to send" },
+  reminder: { kind: "other", tone: "primary", topicKind: "reminder", title: "A reminder" },
+};
+
+/** The asks whose card waits in its own chat's window (a question, permission or secret card, or a yes/no the Feed has no
+ *  buttons for): Jarvis cannot answer them in place, so opening or replying to one opens that chat. */
+export const WAITS_IN_ITS_CHAT: ReadonlySet<string> = new Set<JarvisAskKind>(["question", "permission", "secret", "yes_no"]);
+
+/** One queue item as its Feed card. Its topic is its own key (`ask:<item id>`, topic-keys.ts: no writer id), so two asks of
+ *  one chat stay two cards; `ask` says which chat it waits in. */
+export function askCandidate(a: JarvisAsk): TopicCandidate {
+  // A kind the daemon added after this build reads as a question: something waits on Joe, whatever it is.
+  const s = SHAPE[a.kind] ?? SHAPE.question;
+  const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId };
+  return {
+    key: `ask:${a.id}`, kind: s.kind, tone: s.tone, topicKind: s.topicKind,
+    verdict: a.title.trim() || s.title, text: a.text, at: a.at, order: a.rank,
+    writer: { id: null, name: a.projectName, own: false },
+    turn: null, live: false, cleared: null, contextKey: null,
+    // Every queue item waits on Joe: it breaks a mute, brings a closed topic back and never ages out of the Feed.
+    asks: true, ask,
+  };
+}
+
+/** The queue's asks as Feed candidates for the Jarvis chat `jarvisId`. An ask Jarvis itself holds is already a row of its own
+ *  Feed. A yes/no is always a tiny prompt (daemon/attention/sources.rs), which the Feed's tiny source reads for every chat on
+ *  Jarvis and draws with its buttons, so the queue's copy is skipped even before that source's first read lands: drawing it
+ *  then would flash a second card that turns into the tiny one. */
+export function jarvisAskCandidates(side: JarvisSide | undefined, jarvisId: string | null | undefined): TopicCandidate[] {
+  if (!side?.asks) return [];
+  return side.asks.filter((a) => a.chatId !== jarvisId && a.kind !== "yes_no").map(askCandidate);
+}
+
+/** A tiny yes/no another project's chat asked: its card names that project, and its face opens it. Jarvis's own (and its
+ *  subs') stay as they are. */
+function withProject<C extends FeedCandidate>(c: C, side: JarvisSide, jarvisId: string | null | undefined): C {
+  const asker = c.tiny?.asker;
+  if (!asker || asker === jarvisId) return c;
+  const face = side.faces?.[asker];
+  if (!face || face.openId === jarvisId) return c;
+  const ask: FeedAskRef = { chatId: asker, kind: "yes_no", cwd: face.cwd, projectName: face.name, machineId: face.machineId, openId: face.openId };
+  return { ...c, writer: { ...c.writer, name: face.name }, ask };
+}
+
+/** The Jarvis chat's Feed candidates: its own, with every tiny yes/no from another project named, plus every project's asks. */
+export function withJarvisAsks(cands: readonly FeedCandidate[], side: JarvisSide, jarvisId: string | null | undefined): FeedCandidate[] {
+  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId)];
+}
