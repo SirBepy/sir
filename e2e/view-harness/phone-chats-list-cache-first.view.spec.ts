@@ -62,3 +62,4 @@ test("a failed list_instances on the phone keeps the cached list instead of blan
 // Re-run 2026-12-15 after the pc-1987 Feed fixes (rail close, marks revert, head signature, picks clamp): passes.
 // pc-2007 round 2: reviewed and rerun after the router's render-failure and late-teardown fixes; this spec's contract holds.
 // Contract re-checked 2026-12-26 after F1: background reads queue 4 at a time and the heads read drafts per shown project.
+// Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

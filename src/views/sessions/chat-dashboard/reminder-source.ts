@@ -1,18 +1,20 @@
 // The reminder cards' source (PLAN-topic-cards.md round 13): reads the daemon's reminders for the shown chat and sends Joe's
 // Done, Snooze and undo. The daemon's own clock writes a reminder when it is due (daemon/reminders/timer.rs) and starts no
-// chat, so a read is how the Feed learns of one: on every derive (spaced out), on a timer while the dashboard is open, and when
-// the window gets its focus back.
+// chat, so a read is how the Feed learns of one: when a chat is first shown, on a timer while the dashboard is open and visible,
+// and when the window gets its focus back. Never per derive: a streaming chat derives several times a second, and those reads
+// doubled the timer's rate on the phone's link (.for_bepy/phone-heat/diagnosis.md).
 //
 // A Done or a Snooze shows at once and is sent in the same breath; Ctrl+Z (or the toast) sends `reminder_undo` after it, which
 // the daemon keeps as one step. The undo waits for the first send to land, so it never races the call it takes back.
 
 import { invoke } from "../../../shared/ipc";
+import { visibleInterval } from "../../../shared/visible-interval";
 import { showToast } from "../../../shared/toast";
 import { remindersOf, type ReminderItem, type ReminderSide } from "../../../shared/chat/dashboard/reminder-model";
 
 /** The timer's read, while the dashboard is open. A reminder is at most this late on screen. */
 const POLL_MS = 10_000;
-/** Derives can come in bursts (a streaming chat): reads are never closer than this. */
+/** A focus and a chat switch can come together: reads are never closer than this. */
 const MIN_GAP_MS = 2500;
 
 export interface ReminderDeps {
@@ -37,7 +39,8 @@ export class ReminderSource {
   private readAt = 0;
   private reading = false;
   private rerun = false;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  /** Stops the timer; it pauses while the page is hidden and reads once on return when a tick was missed. */
+  private stopTimer: (() => void) | null = null;
   private disposed = false;
   /** Counts every local change, so a read that started before one never writes over it. */
   private edits = 0;
@@ -53,23 +56,22 @@ export class ReminderSource {
     return { items: this.items };
   }
 
-  /** Called before each derive: follows the shown chat and reads again when the last read is old enough. */
+  /** Called before each derive: follows the shown chat, reading it when it changed. The timer does the rest. */
   ensure(): void {
     if (this.disposed) return;
     const sid = this.deps.sessionId();
     // A rebuild can leave the id unset for a moment: that is not another chat.
     if (!sid) return;
-    if (sid !== this.chat) {
-      this.chat = sid;
-      this.items = [];
-      this.readAt = 0;
-      // The old chat's read may still be in flight and is dropped on arrival: the new chat is read again when it ends.
-      if (this.reading) this.rerun = true;
-    }
-    if (this.timer === null && typeof window !== "undefined") {
-      this.timer = setInterval(() => void this.read(false), POLL_MS);
+    if (this.stopTimer === null && typeof window !== "undefined") {
+      this.stopTimer = visibleInterval(() => void this.read(false), POLL_MS);
       window.addEventListener("focus", this.onFocus);
     }
+    if (sid === this.chat) return;
+    this.chat = sid;
+    this.items = [];
+    this.readAt = 0;
+    // The old chat's read may still be in flight and is dropped on arrival: the new chat is read again when it ends.
+    if (this.reading) this.rerun = true;
     void this.read(false);
   }
 
@@ -172,8 +174,8 @@ export class ReminderSource {
 
   dispose(): void {
     this.disposed = true;
-    if (this.timer !== null) clearInterval(this.timer);
-    this.timer = null;
+    this.stopTimer?.();
+    this.stopTimer = null;
     if (typeof window !== "undefined") window.removeEventListener("focus", this.onFocus);
   }
 }

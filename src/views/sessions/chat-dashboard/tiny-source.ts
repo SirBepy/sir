@@ -1,13 +1,17 @@
 // The tiny yes/no cards' source (PLAN-topic-cards.md round 12): reads the daemon's pending prompts for the shown chat,
 // keeps the ones Joe answered, and sends an answer once its undo window has passed. The daemon publishes no frame for a
-// tiny question (nothing may draw a floating card), so a read is the only way the Feed learns of one: on every derive
-// (spaced out), on a timer while the dashboard is open, and when the window gets its focus back.
+// tiny question (nothing may draw a floating card), so a read is the only way the Feed learns of one. On the phone the
+// prompt feed already reads the pending set every few seconds for the floating cards, and this source takes those
+// snapshots (pending-snapshot.ts) instead of reading on its own, which doubled the requests. The desktop has no such
+// feed and reads over the local pipe: on every derive (spaced out), on a timer while the dashboard is open, and when the
+// window gets its focus back.
 //
 // An answer is not sent at the tap. The card leaves at once and Ctrl+Z (or the toast) brings it back, which is only
 // honest if nothing has reached Claude yet; the send follows `TINY_UNDO_MS` later, or sooner when the dashboard goes
 // (another chat, a hidden window, a reload), so an answer is never lost to the wait.
 
 import { invoke } from "../../../shared/ipc";
+import { lastPendingSnapshot, onPendingSnapshot, pendingFeedActive, requestPendingSnapshot } from "../permission-modal/pending-snapshot";
 import { showToast } from "../../../shared/toast";
 import type { TinyRef } from "../../../shared/chat/dashboard/feed-model";
 import { tinyAnswerWords, tinyPromptsOf, type TinyAnswered, type TinyPrompt, type TinySide } from "../../../shared/chat/dashboard/tiny-model";
@@ -54,6 +58,8 @@ export class TinySource {
   private readAt = 0;
   private reading = false;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** The phone's subscription to the prompt feed's snapshots, in place of the timer. */
+  private unsubscribe: (() => void) | null = null;
   private disposed = false;
   private readonly onFocus = (): void => void this.read(true);
   private readonly onHide = (): void => {
@@ -74,14 +80,30 @@ export class TinySource {
     const sid = this.deps.sessionId();
     // A rebuild can leave the id unset for a moment: that is not another chat, and it must not cut an undo window short.
     if (!sid) return;
-    if (sid !== this.chat) this.reset(sid);
+    const changed = sid !== this.chat;
+    if (changed) this.reset(sid);
+    if (pendingFeedActive()) {
+      if (this.unsubscribe === null) {
+        this.unsubscribe = onPendingSnapshot((list) => this.apply(list));
+        this.listen();
+      }
+      // The feed's last snapshot is at most a few seconds old: a newly shown chat draws from it at once.
+      const last = lastPendingSnapshot();
+      if (changed && last !== undefined) this.apply(last);
+      return;
+    }
     if (this.timer === null && typeof window !== "undefined") {
       this.timer = setInterval(() => void this.read(false), POLL_MS);
-      window.addEventListener("focus", this.onFocus);
-      window.addEventListener("pagehide", this.onPageHide);
-      document.addEventListener("visibilitychange", this.onHide);
+      this.listen();
     }
     void this.read(false);
+  }
+
+  private listen(): void {
+    if (typeof window === "undefined") return;
+    window.addEventListener("focus", this.onFocus);
+    window.addEventListener("pagehide", this.onPageHide);
+    document.addEventListener("visibilitychange", this.onHide);
   }
 
   /** Another chat is shown: what waited to be sent goes first, and nothing of the last chat's cards carries over. */
@@ -96,24 +118,37 @@ export class TinySource {
 
   private async read(force: boolean): Promise<void> {
     const sid = this.chat;
-    if (this.disposed || !sid || this.reading) return;
+    if (this.disposed || !sid) return;
+    if (pendingFeedActive()) {
+      // The feed reads for both; only an explicit need (focus, an answer sent) asks it to read now.
+      if (force) requestPendingSnapshot();
+      return;
+    }
+    if (this.reading) return;
     if (!force && (Date.now() - this.readAt < MIN_GAP_MS || (typeof document !== "undefined" && document.visibilityState === "hidden"))) return;
     this.reading = true;
     this.readAt = Date.now();
     try {
       const list = await invoke<unknown>("list_pending_prompts", undefined, { background: true });
       if (this.disposed || this.chat !== sid) return;
-      const next = tinyPromptsOf(list, sid, this.firstSeen, Date.now(), this.deps.everyChat?.() ?? false);
-      for (const p of next) this.firstSeen.set(p.id, p.at);
-      const sig = (l: readonly TinyPrompt[]): string => l.map((p) => `${p.id}@${p.at}`).join("|");
-      if (sig(next) === sig(this.open)) return;
-      this.open = next;
-      this.deps.schedule();
+      this.apply(list);
     } catch (err) {
       console.warn("[feed] reading the tiny yes/no questions failed; the cards stay as they were", err);
     } finally {
       this.reading = false;
     }
+  }
+
+  /** One pending-set snapshot, from this source's own read or the phone's prompt feed. */
+  private apply(list: unknown): void {
+    const sid = this.chat;
+    if (this.disposed || !sid) return;
+    const next = tinyPromptsOf(list, sid, this.firstSeen, Date.now(), this.deps.everyChat?.() ?? false);
+    for (const p of next) this.firstSeen.set(p.id, p.at);
+    const sig = (l: readonly TinyPrompt[]): string => l.map((p) => `${p.id}@${p.at}`).join("|");
+    if (sig(next) === sig(this.open)) return;
+    this.open = next;
+    this.deps.schedule();
   }
 
   /** Joe answered: the card is answered now, and the answer is sent after the undo window. Returns what undoes it. */
@@ -198,6 +233,8 @@ export class TinySource {
     this.disposed = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", this.onFocus);
       window.removeEventListener("pagehide", this.onPageHide);

@@ -20,9 +20,10 @@ import { getTransport } from "../../../shared/transport";
 import { visibleInterval } from "../../../shared/visible-interval";
 import { isAndroidShell } from "../../../shared/mobile/android-shell";
 import { startPromptFeed } from "./remote-prompt-poll";
+import { readSharedPending, registerPendingFeed } from "./pending-snapshot";
 import { forgetQuestion, preloadQuestion, pumpQuestionPictures, restoreKeptQuestions } from "./question-preload";
 import { confirmKeptQuestions } from "./question-store";
-import { onGlobalStreamOpen } from "../../../shared/global-stream";
+import { globalStreamLive, onGlobalStreamOpen, onGlobalStreamResync } from "../../../shared/global-stream";
 import { confirmQuestionRendered, dismissQuestionCard, extractQuestions } from "./question-ui";
 import { dismissPermissionCardById, expandActiveCard, expandActiveSecretCard, getActiveCardAsker, getActiveCardId, getActiveSecretId, isActiveCardId, isCorrectionOnScreen, refreshActiveCardAskers } from "./question-state";
 import { state } from "../state";
@@ -546,11 +547,12 @@ export async function reconcileKnownPrompts(): Promise<void> {
  */
 export function startRemotePromptPoll(): void {
   const feed = startPromptFeed({
-    list: async () => {
+    // Shared with the Feed's tiny yes/no cards, so the phone reads the pending set once for both (pending-snapshot.ts).
+    list: () => readSharedPending(async () => {
       const prompts = await getTransport().call("list_pending_prompts");
       confirmKeptQuestions(prompts);
       return prompts;
-    },
+    }),
     listen: (event, cb) => getTransport().listen(event, cb),
     known: knownPromptIds,
     restored: restoreKeptQuestions(),
@@ -565,31 +567,50 @@ export function startRemotePromptPoll(): void {
     },
   });
   // Pumping after each read retries a picture the link dropped, or one left while hidden.
-  const tick = (): void => void feed.tick().then(pumpQuestionPictures);
+  let readAt = 0;
+  const tick = (): void => {
+    readAt = Date.now();
+    void feed.tick().then(pumpQuestionPictures);
+  };
+  registerPendingFeed(tick);
   tick();
   onGlobalStreamOpen(tick);
+  // A whole chat list after the first can follow frames the socket lagged on; a prompt frame may be among them.
+  onGlobalStreamResync(() => { if (Date.now() - readAt >= PROMPT_FALLBACK_POLL_MS) tick(); });
   // The daemon waits 8s for a client to confirm a question card rendered
   // (question.rs RENDER_CONFIRM_TIMEOUT) and the phone may be the only client.
   // Frames meet that on their own; this timer only has to stay well inside it
-  // for the case where a frame was lost.
+  // for the case where a frame was lost. While the stream is live a frame is
+  // lost only to a lag, which the resync above reads for, so the timer is left
+  // with a prompt answered on another surface (no frame says so) and the tiny
+  // yes/no cards (no frame at all), and reads every PROMPT_LIVE_POLL_MS. At
+  // 3.5 s it was 17 requests a minute on its own, enough to keep the phone's
+  // radio awake (.for_bepy/phone-heat/diagnosis.md).
+  const timed = (): void => {
+    if (globalStreamLive() && Date.now() - readAt < PROMPT_LIVE_POLL_MS - PROMPT_FALLBACK_POLL_MS / 2) return;
+    tick();
+  };
   if (isAndroidShell()) {
     // The shell keeps the process alive in the background, where a poll dials
     // the PC for nothing (FCM covers a blocked prompt once the PC has been
     // idle, daemon/push.rs), and the resume path below reads at once.
-    visibleInterval(tick, PROMPT_FALLBACK_POLL_MS);
+    visibleInterval(timed, PROMPT_FALLBACK_POLL_MS);
     return;
   }
   // KEEP-RUNNING: a prompt answered elsewhere must leave a browser
   // tab that is hidden but still receiving frames, and a lost frame must still
   // surface while the user looks elsewhere.
-  visibleInterval(tick, PROMPT_FALLBACK_POLL_MS, {
+  visibleInterval(timed, PROMPT_FALLBACK_POLL_MS, {
     whileHidden: true,
     reason: "AskUserQuestion + permission prompts raised during a phone-driven turn must reach the user while they look elsewhere",
   });
 }
 
-/** The fallback read's cadence. Well under the daemon's 8s render-confirm window. */
+/** The fallback read's cadence while the stream is down or silent. Well under the daemon's 8s render-confirm window. */
 const PROMPT_FALLBACK_POLL_MS = 3_500;
+/** The read's cadence while the stream is live: how late a card answered on another surface leaves, and how late a
+ *  tiny yes/no card appears in the Feed. */
+export const PROMPT_LIVE_POLL_MS = 10_500;
 
 let installed = false;
 

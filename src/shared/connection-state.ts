@@ -22,7 +22,8 @@ export const SLOW_REQUEST_MS = 4_000;
  *  is not listed: its pollers pass `{ background: true }` per call instead
  *  (CallOptions in transport.ts), so a user-waited load of it still reads as slow. */
 export const BACKGROUND_READS: ReadonlySet<string> = new Set([
-  // fallback prompt poll (views/sessions/permission-modal/index.ts)
+  // fallback prompt poll (views/sessions/permission-modal/index.ts), shared with the Feed's tiny
+  // yes/no cards on the phone (permission-modal/pending-snapshot.ts)
   "list_pending_prompts",
   // refetch on every visibilitychange to visible (views/sessions/hidden-sessions-sync.ts)
   "get_hidden_chats",
@@ -38,9 +39,9 @@ export const BACKGROUND_READS: ReadonlySet<string> = new Set([
   // machine first, so one that is asleep answers seconds late.
   "get_project_icon",
   "get_project_tech",
-  // the viewed marks of the chats on screen, re-read every few seconds (views/sessions/chat-seen.ts)
+  // the viewed marks of the chats on screen, re-read once a minute while visible (views/sessions/chat-seen.ts)
   "chat_seen_list",
-  // the shown chat's reminder cards, re-read every few seconds while the dashboard is open (views/sessions/chat-dashboard/reminder-source.ts)
+  // the shown chat's reminder cards, re-read every 10 s while the dashboard is open and visible (views/sessions/chat-dashboard/reminder-source.ts)
   "reminders_list",
 ]);
 

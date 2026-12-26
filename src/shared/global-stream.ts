@@ -130,6 +130,17 @@ export function onGlobalStreamOpen(fn: () => void): () => void {
   globalOpenListeners.add(fn);
   return () => { globalOpenListeners.delete(fn); };
 }
+
+const globalResyncListeners = new Set<() => void>();
+
+/** Runs `fn` when the open stream sends a whole chat list after its first one. The daemon does that when this socket
+ *  lagged and frames were dropped (`global_step` in remote_ws_pump.rs resends the snapshot on `Lagged`), and also when
+ *  rows were added, removed or reordered, so a consumer that relies on frames re-reads its state then. Returns the
+ *  unsubscribe. */
+export function onGlobalStreamResync(fn: () => void): () => void {
+  globalResyncListeners.add(fn);
+  return () => { globalResyncListeners.delete(fn); };
+}
 let globalWatchdogTimer: (() => void) | undefined;
 let globalDegradePollTimer: (() => void) | undefined;
 let globalDegradePollInFlight = false;
@@ -185,6 +196,12 @@ export function applyInstancesDelta(list: readonly unknown[], changed: readonly 
 
 /** The chat list from the open global stream, for `list_instances` to answer
  *  from instead of asking the PC again; null when there is none to trust. */
+/** True while the global stream is open and has spoken inside the watchdog's limit, so the frames it carries can be
+ *  trusted to arrive; a half-dead socket that stays OPEN but silent is not live. */
+export function globalStreamLive(): boolean {
+  return !!globalWs && globalWs.readyState === WebSocket.OPEN && Date.now() - globalLastFrameAt <= GLOBAL_WATCHDOG_STALE_MS;
+}
+
 export function streamedInstances(): unknown[] | null {
   if (!globalWs || globalWs.readyState !== WebSocket.OPEN) return null;
   // A half-dead socket stays OPEN and keeps its last list, so a silent one is not
@@ -315,8 +332,11 @@ function connectGlobalStream(): void {
     if (!frame.method || frame.method === "heartbeat") return; // heartbeat: freshness signal only
     if (frame.method === "instances_changed") {
       const list = (frame.params as { instances?: unknown } | undefined)?.instances;
+      // Not the socket's first list: it may follow dropped frames (see onGlobalStreamResync).
+      const resync = streamedList !== null;
       streamedList = Array.isArray(list) ? list : null;
       listBehind = false;
+      if (resync) for (const fn of [...globalResyncListeners]) fn();
     } else if (frame.method === "instances_delta") {
       const changed = (frame.params as { changed?: unknown } | undefined)?.changed;
       const next = streamedList && Array.isArray(changed) ? applyInstancesDelta(streamedList, changed) : null;

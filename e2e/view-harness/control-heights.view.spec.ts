@@ -471,3 +471,4 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
 // Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.
 // Checked against boot.ts when the mode popup's command opened on a phone: nothing asserted here changed.
+// Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

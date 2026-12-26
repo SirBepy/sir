@@ -6,12 +6,18 @@
 // `refreshViewed`, which reads the list again now and then.
 
 import { invoke } from "../../shared/ipc";
+import { isRemote } from "../../shared/transport";
 
 /** A chat just marked is not marked again inside this window: leaving and re-entering it, or a
  *  chat answering while it is open, would otherwise send a call per render. */
 const MARK_GAP_MS = 2000;
-/** How often the other devices' marks are read again. */
-const LIST_GAP_MS = 4000;
+/** How often the desktop reads the other devices' marks again: a local pipe call, so a view on the phone clears the
+ *  badge here within seconds. */
+const LIST_GAP_DESKTOP_MS = 4000;
+/** The phone's gap. A mark from another device is at most this late there; the desktop's 4 s kept the phone's radio
+ *  awake (15 reads a minute, diagnosis 2026-12-26). The page coming back into view reads at once. */
+export const LIST_GAP_PHONE_MS = 60_000;
+const listGap = (): number => (isRemote() ? LIST_GAP_PHONE_MS : LIST_GAP_DESKTOP_MS);
 const MAX_IDS = 400;
 
 export interface SeenApi {
@@ -36,6 +42,9 @@ const markedAt = new Map<string, number>();
 const trailing = new Map<string, ReturnType<typeof setTimeout>>();
 let listedAt = 0;
 let listing = false;
+/** The ids of the last list asked for, read again when the page shows. */
+let lastIds: readonly string[] = [];
+let showListening = false;
 let onChange: (() => void) | null = null;
 let isOpen: ((sessionId: string) => boolean) | null = null;
 let changePending = false;
@@ -99,10 +108,24 @@ export function markViewed(sessionId: string, now = Date.now(), force = false): 
   });
 }
 
-/** Reads the daemon's marks for `ids` (no faster than every few seconds), so a view on another
- *  device, or one made while this one was offline, clears the badge here. Marks only move forward. */
+function pageHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+/** Reads the daemon's marks for `ids` (at most once a `listGap()`, never while the page is hidden), so a view on
+ *  another device, or one made while this one was offline, clears the badge here. Marks only move forward. */
 export function refreshViewed(ids: readonly string[], now = Date.now()): void {
-  if (listing || ids.length === 0 || now - listedAt < LIST_GAP_MS) return;
+  if (ids.length > 0) lastIds = ids;
+  if (!showListening && typeof document !== "undefined") {
+    showListening = true;
+    // Hidden, nothing is read; the page showing again reads once at once, whatever the gap.
+    document.addEventListener("visibilitychange", () => {
+      if (pageHidden() || lastIds.length === 0) return;
+      listedAt = 0;
+      refreshViewed(lastIds);
+    });
+  }
+  if (listing || ids.length === 0 || pageHidden() || now - listedAt < listGap()) return;
   listedAt = now;
   listing = true;
   void api.list(ids.slice(0, MAX_IDS)).then((got) => {
@@ -144,5 +167,6 @@ export function setSeenApi(next: SeenApi | null): void {
   trailing.clear();
   listedAt = 0;
   listing = false;
+  lastIds = [];
   changePending = false;
 }

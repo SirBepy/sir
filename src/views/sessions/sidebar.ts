@@ -53,13 +53,17 @@ let sidebarListEl: HTMLElement | null = null;
 function createDebouncedRefresher(
   label: string,
   fetchAndApply: () => Promise<boolean>,
-  debounceMs: number,
+  debounceMs: number | (() => number),
 ): (force?: boolean) => void {
   let inFlight = false;
   let lastFetchMs = 0;
   return (force = false): void => {
     if (inFlight) return;
-    if (!force && Date.now() - lastFetchMs < debounceMs) return;
+    const gap = typeof debounceMs === "function" ? debounceMs() : debounceMs;
+    if (!force && Date.now() - lastFetchMs < gap) return;
+    // The phone's page hidden: a render-driven read wakes the radio for a list nobody sees. The event that forces one
+    // still reads, and the next render after the page shows again reads the moment its gap allows.
+    if (!force && isRemote() && document.visibilityState === "hidden") return;
     inFlight = true;
     void (async () => {
       try {
@@ -91,6 +95,10 @@ const scheduledCountMap = new Map<string, number>();
 // hides those draft rows until the schedule fires (ai_todo 322 item 6).
 const scheduledPendingPlaceholders = new Set<string>();
 const SCHEDULED_REFRESH_DEBOUNCE_MS = 3000;
+/** The phone's render-driven re-read. The `scheduled-items-changed` frame reaches it on the global stream and forces a
+ *  read, so this is only the safety net for a lost frame; at the desktop's 3 s a busy chat list re-read the whole
+ *  schedule about 15 times a minute over the link (phone heat round 3). */
+export const SCHEDULED_REFRESH_PHONE_MS = 60_000;
 
 function scheduledCountMapsEqual(a: Map<string, number>, b: Map<string, number>): boolean {
   if (a.size !== b.size) return false;
@@ -130,7 +138,7 @@ const runScheduledRefresh = createDebouncedRefresher("schedule_list", async () =
   scheduledPendingPlaceholders.clear();
   for (const pid of nextPlaceholders) scheduledPendingPlaceholders.add(pid);
   return true;
-}, SCHEDULED_REFRESH_DEBOUNCE_MS);
+}, () => (isRemote() ? SCHEDULED_REFRESH_PHONE_MS : SCHEDULED_REFRESH_DEBOUNCE_MS));
 
 function refreshScheduledCounts(force = false): void {
   runScheduledRefresh(force);
@@ -555,13 +563,25 @@ function syncHeadTags(render: boolean): void {
   if (changed && render && sidebarListEl) renderSidebar(sidebarListEl);
 }
 
+let tagShowListening = false;
+
 /** Reading an answer happens inside the open chat and sends the sidebar nothing, so the count is
- *  looked at again twice a second, but only while some chat has a number to look at. */
+ *  looked at again twice a second, but only while some chat has a number to look at and the page
+ *  shows. Hidden, nobody reads a count, and each pass also drives the read marks and drafts reads
+ *  (`noteViewedChat`, `ensureDraftOwners`), which kept the phone's radio awake in the background. */
 function startHeadTagPoll(): void {
-  if (tagTimer !== undefined || tracked === 0) return;
+  if (!tagShowListening) {
+    tagShowListening = true;
+    // The page showing again looks at once, which also restarts the poll.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "hidden" && sidebarListEl?.isConnected) syncHeadTags(true);
+    });
+  }
+  if (tagTimer !== undefined || tracked === 0 || document.visibilityState === "hidden") return;
   tagTimer = setInterval(() => {
-    // The view went away, or nothing is counted any more: stop; renderSidebar starts it again.
-    if (!sidebarListEl?.isConnected) tracked = 0;
+    // The view went away, nothing is counted any more, or the page is hidden: stop; renderSidebar
+    // or the page showing again starts it again.
+    if (!sidebarListEl?.isConnected || document.visibilityState === "hidden") tracked = 0;
     else syncHeadTags(true);
     if (tracked === 0) { clearInterval(tagTimer); tagTimer = undefined; }
   }, HEAD_TAG_POLL_MS);

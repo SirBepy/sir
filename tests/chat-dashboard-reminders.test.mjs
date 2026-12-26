@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // asserts: src/shared/chat/dashboard/reminder-model.ts
 // asserts: src/views/sessions/chat-dashboard/reminder-source.ts
 // asserts: src/views/sessions/chat-dashboard/feed-reminder.ts
@@ -208,8 +209,10 @@ describe("ReminderSource", () => {
     await settle();
     let release;
     invokeMock.mockImplementation((m) => (m === "reminders_list" ? new Promise((r) => { release = () => r(listing([item()])); }) : Promise.resolve({ ok: true })));
-    await vi.advanceTimersByTimeAsync(3000);
+    // The timer's next read: a derive alone reads nothing.
     src.ensure();
+    expect(release).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(release).toBeTypeOf("function");
     src.act("snooze", "rem-1", "k");
     release();

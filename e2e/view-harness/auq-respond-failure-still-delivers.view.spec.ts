@@ -75,3 +75,4 @@ test.describe("view-harness / AUQ falls through to delivery after a failed settl
     expect(result).toBe(1);
   });
 });
+// Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

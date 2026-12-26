@@ -87,3 +87,4 @@ test.describe("view-harness / AUQ answer delivery failure surfaces and stays rec
     expect(result.draftSurvived).toBe(true);
   });
 });
+// Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

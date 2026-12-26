@@ -2831,3 +2831,4 @@ test("0.2.184 Needs you shows quiet rows while it loads", async ({ page }) => {
   await shoot(page, page.locator("#session-pane .cdash-feed"), V184, "needs-you-loading", 24);
 });
 // 0.2.184 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
+// Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

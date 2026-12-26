@@ -86,3 +86,4 @@ test.describe("view-harness / reopening the already-active question card is a no
     await expect(card).toHaveCount(1);
   });
 });
+// Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

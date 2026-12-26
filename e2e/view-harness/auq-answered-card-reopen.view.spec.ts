@@ -71,3 +71,4 @@ test.describe("view-harness / reopening a transcript card fetches pending prompt
     expect(calls).toHaveLength(1);
   });
 });
+// Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

@@ -127,3 +127,4 @@ test.describe("@shot", () => {
     await capture(card, "auq-extra-message-card");
   });
 });
+// Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.

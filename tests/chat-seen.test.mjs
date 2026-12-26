@@ -153,14 +153,29 @@ describe("viewed marks", () => {
     expect(seen.viewedAtOf("b")).toBe(T + 700);
   });
 
-  it("reads the list no faster than every few seconds, and not at all with no chats", async () => {
+  it("on the desktop reads the list again after a few seconds, so a view on the phone clears the badge quickly", async () => {
+    globalThis.window = { __TAURI__: {} };
+    try {
+      const api = fakeApi();
+      seen.refreshViewed(["a"], T + 10_000);
+      await flush();
+      seen.refreshViewed(["a"], T + 11_000);
+      expect(api.list).toHaveBeenCalledTimes(1);
+      seen.refreshViewed(["a"], T + 15_000);
+      expect(api.list).toHaveBeenCalledTimes(2);
+    } finally {
+      delete globalThis.window;
+    }
+  });
+
+  it("on the phone reads the list at most once a minute, and not at all with no chats", async () => {
     const api = fakeApi();
     seen.refreshViewed([], T + 10_000);
     seen.refreshViewed(["a"], T + 10_000);
     await flush();
-    seen.refreshViewed(["a"], T + 11_000);
+    seen.refreshViewed(["a"], T + 69_000);
     expect(api.list).toHaveBeenCalledTimes(1);
-    seen.refreshViewed(["a"], T + 15_000);
+    seen.refreshViewed(["a"], T + 70_000);
     expect(api.list).toHaveBeenCalledTimes(2);
   });
 
@@ -173,7 +188,7 @@ describe("viewed marks", () => {
     up = true;
     seen.refreshViewed(["a"], T + 10_500);
     expect(api.list).toHaveBeenCalledTimes(1);
-    seen.refreshViewed(["a"], T + 14_500);
+    seen.refreshViewed(["a"], T + 70_500);
     await flush();
     expect(api.list).toHaveBeenCalledTimes(2);
     expect(seen.viewedAtOf("a")).toBe(T + 7000);
