@@ -1,0 +1,10 @@
+[2026-12-26T10:58:00Z INFO  claude_conductor_lib::daemon::boot] daemon started
+[2026-12-26T11:01:10Z INFO  claude_conductor_lib::daemon::methods::link_journal] [phone-link] dev=5119c3c70f364a12 2026-12-26T10:55:00.000Z p visible
+[2026-12-26T11:01:10Z INFO  claude_conductor_lib::daemon::methods::link_journal] [phone-link] dev=5119c3c70f364a12 2026-12-26T10:59:58.000Z p req_fail list_message_drafts silence
+[2026-12-26T11:01:10Z INFO  claude_conductor_lib::daemon::methods::link_journal] [phone-link] dev=5119c3c70f364a12 2026-12-26T11:00:36.500Z t dial_ok ms=1800 attempt=2 resumed=true streams=3 path=relay relay_only=false net=wifi
+[2026-12-26T11:01:10Z INFO  claude_conductor_lib::daemon::methods::link_journal] [phone-link] dev=5119c3c70f364a12 2026-12-26T11:00:36.500Z t dial_ok ms=1800 attempt=2 resumed=true streams=3 path=relay relay_only=false net=wifi
+[2026-12-26T11:01:10Z INFO  claude_conductor_lib::daemon::link_watch] [link-watch] session=a1b2c3d4 dev=5119c3c7 gone 11:00:00 back 11:00:37 (37s) resumed verdict=pc_network gw_rtt_p50=640ms relay=https://use1-1.relay.n0.iroh.link./ connected=true
+[2026-12-26T12:05:10Z INFO  claude_conductor_lib::daemon::methods::link_journal] [phone-link] dev=5119c3c70f364a12 2026-12-26T11:59:50.000Z p hidden
+[2026-12-26T12:05:10Z INFO  claude_conductor_lib::daemon::methods::link_journal] [phone-link] dev=5119c3c70f364a12 2026-12-26T12:01:00.000Z t doze on
+[2026-12-26T12:05:10Z INFO  claude_conductor_lib::daemon::methods::link_journal] [phone-link] dev=5119c3c70f364a12 2026-12-26T12:04:58.000Z t net changed transport=cell validated=true metered=true
+[2026-12-26T12:05:10Z INFO  claude_conductor_lib::daemon::methods::link_journal] [phone-link] dev=5119c3c70f364a12 2026-12-26T12:04:59.000Z p visible

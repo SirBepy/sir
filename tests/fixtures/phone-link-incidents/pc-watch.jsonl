@@ -1,0 +1,17 @@
+{"t":"pc_on","at":1798282740000,"clean":false,"last_at":1798279200000,"after_ms":3540000}
+{"t":"incident_open","at":1798282800000,"id":"1798282800-1","session":"a1b2c3d4","cause":"detached","close_reason":"timed out","relay_down_before_ms":null}
+{"t":"context","at":1798282800000,"gateway":"192.168.178.1","adapters":[{"name":"Ethernet","up":true,"mbps":100}],"backup":["rclone"]}
+{"t":"sample","at":1798282800000,"ids":["1798282800-1"],"gw_ms":640,"gw_lost":false,"relay":"https://use1-1.relay.n0.iroh.link./","relay_connected":true,"relay_ms":1600,"rx_bps":214000,"tx_bps":123000}
+{"t":"sample","at":1798282805000,"ids":["1798282800-1"],"gw_ms":null,"gw_lost":true,"relay":"https://use1-1.relay.n0.iroh.link./","relay_connected":true,"relay_ms":7000,"rx_bps":200000,"tx_bps":160000}
+{"t":"sample","at":1798282805000,"ids":["1798282800-1"],"gw_ms":null,"gw_lost":true,"relay":"https://use1-1.relay.n0.iroh.link./","relay_connected":true,"relay_ms":7000,"rx_bps":200000,"tx_bps":160000}
+{"t":"incident_close","at":1798282837000,"id":"1798282800-1","session":"a1b2c3d4","dev":"5119c3c70f364a12","cause":"detached","opened_at":1798282800000,"detached_at":1798282800000,"gone_ms":37000,"back":true,"resumed":true,"ended":"resumed","close_reason":"timed out","verdict":"pc_network","why":"gw_rtt_p50=640ms loss=7%","samples":8,"gw_rtt_p50_ms":640,"gw_rtt_max_ms":1102,"gw_loss_pct":6.6666,"relay_down_samples":0,"relay_samples":8,"relay_down_before_ms":null,"relays":["https://use1-1.relay.n0.iroh.link./"],"max_rx_bps":214000,"max_tx_bps":160000,"backup":["rclone"],"phone":["visible"]}
+{"t":"incident_open","at":1798286400000,"id":"1798286400-2","session":"e5f6a7b8","cause":"quiet","close_reason":null,"relay_down_before_ms":null}
+{"t":"incident_close","at":1798286700000,"id":"1798286400-2","session":"e5f6a7b8","dev":null,"cause":"quiet","opened_at":1798286400000,"detached_at":null,"gone_ms":300000,"back":true,"resumed":false,"ended":"fresh","close_reason":null,"verdict":"phone_hidden","why":"page hidden","samples":24,"gw_rtt_p50_ms":1,"gw_rtt_max_ms":3,"gw_loss_pct":0,"relay_down_samples":0,"relay_samples":24,"relay_down_before_ms":null,"relays":["https://euc1-1.relay.n0.iroh.link./"],"max_rx_bps":3000,"max_tx_bps":2000,"backup":[],"phone":["hidden","visible"]}
+{"t":"pc_off","at":1798315200000,"reason":"ctrl_c"}
+{"t":"pc_on","at":1798315500000,"clean":true,"last_at":1798315200000,"after_ms":300000}
+{"t":"incident_open","at":1798329000000,"id":"1798329000-1","session":"c9d0e1f2","cause":"detached","close_reason":"connection lost","relay_down_before_ms":42000}
+{"t":"sample","at":1798329000000,"ids":["1798329000-1"],"gw_ms":2,"gw_lost":false,"relay":"https://euc1-1.relay.n0.iroh.link./","relay_connected":false,"relay_ms":null,"rx_bps":0,"tx_bps":0}
+{"t":"pc_sleep","at":1798354800000,"from":1798351200000,"gap_ms":3600000}
+{"t":"pc_on","at":1798358400000,"clean":false,"last_at":1798354800000,"after_ms":3600000}
+{"t":"incident_open","at":1798362000000,"id":"1798362000-1","session":"f3a4b5c6","cause":"quiet","close_reason":null,"relay_down_before_ms":null}
+{"t":"incident_cl
