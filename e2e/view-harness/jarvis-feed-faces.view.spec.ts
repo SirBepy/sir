@@ -1,0 +1,197 @@
+// asserts: src/views/sessions/chat-dashboard/feed-face.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-card-nodes.ts
+// asserts: src/views/sessions/chat-dashboard/feed-card-deps.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/active-session-composer.ts, src/shared/chat/composer.ts
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { delayInvokes, openChat } from "./harness";
+import { openJarvis } from "./visual-review-scenes";
+
+// Jarvis's Feed holds every project's cards, each led by its project's face (docs/design/jarvis-home/ pictures 1, 3
+// and 6; .for_bepy/jarvis-home-build/plan.md round R5b): the Projects card's squircle in a column beside the card on a
+// desktop, at the start of the card's second line on a phone. The face is a button named by its project and opens that
+// project's chat. One project's chat and a sub draw none. Before the first draw the Feed shows shimmer cards at a card's
+// own height, with the faces' column on a desktop, never a blank list (pictures 5 and 10). Jarvis's box says it takes
+// work for any project.
+
+/** The project names the Projects card gives each folder: a face says the same name. */
+async function projectNames(page: Page): Promise<Record<string, string>> {
+  return page.locator("#session-pane .jv-projects .jv-ic").evaluateAll((els) => Object.fromEntries(els.map((e) => [
+    e.querySelector<HTMLElement>(".proj-face")?.dataset.projFace ?? "", e.getAttribute("aria-label") ?? "",
+  ])));
+}
+
+const selectedId = (page: Page) => page.evaluate(async () => (await import("/views/sessions/state.ts")).state.selectedId);
+const box = async (l: Locator) => {
+  const b = await l.boundingBox();
+  if (!b) throw new Error("no box");
+  return b;
+};
+
+test.describe("desktop", () => {
+  test("each card another project holds is led by that project's face, named as the Projects card names it", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true });
+    const feed = page.locator('#session-pane [data-zone="feed"]');
+    await feed.locator('[data-fd-item="ask:rg1/q2"]').waitFor();
+    const names = await projectNames(page);
+    const asks = feed.locator('.fd-item[data-fd-item^="ask:"]');
+    await expect(asks).toHaveCount(4);
+    for (const item of await asks.all()) {
+      const face = item.locator(":scope > button.fd-face");
+      await expect(face).toHaveCount(1);
+      const cwd = await face.locator(".proj-face").getAttribute("data-proj-face");
+      expect(names[cwd ?? ""], `the Projects card lists ${cwd}`).toBeTruthy();
+      await expect(face).toHaveAccessibleName(names[cwd ?? ""]!);
+      // One centred icon, never a second mark on its corner.
+      await expect(face.locator(".proj-face")).toHaveCount(1);
+      const [f, i] = [await box(face), await box(face.locator(".proj-face"))];
+      expect(Math.abs(f.x + f.width / 2 - (i.x + i.width / 2))).toBeLessThan(1.5);
+      expect(Math.abs(f.y + f.height / 2 - (i.y + i.height / 2))).toBeLessThan(1.5);
+    }
+    await expect(feed.locator('[data-fd-item="ask:rg1/q2"] > .fd-face')).toHaveAccessibleName("rodge");
+    // Jarvis's own report has no project behind it: an empty place keeps its card at the same edge as the others.
+    const own = feed.locator('.fd-item[data-fd-item="own:report"]');
+    await expect(own.locator("button.fd-face")).toHaveCount(0);
+    await expect(own.locator(":scope > .fd-face.is-slot")).toHaveCount(1);
+    expect((await box(own.locator(".fd-row"))).x).toBeCloseTo((await box(asks.first().locator(".fd-row"))).x, 0);
+  });
+
+  test("hovering a card or its face moves nothing in the card", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true });
+    const item = page.locator('#session-pane [data-zone="feed"] [data-fd-item="ask:rg1/q2"]');
+    await item.waitFor();
+    const parts = [item.locator(".fd-row"), item.locator(":scope > .fd-face"), item.locator(".fd-verdict"), item.locator(".fd-at"), item.locator(".fd-text")];
+    await page.mouse.move(2, 2);
+    const rest = await Promise.all(parts.map(box));
+    for (const target of [item.locator(".fd-row"), item.locator(":scope > .fd-face")]) {
+      await target.hover();
+      await page.waitForTimeout(250);
+      expect(await Promise.all(parts.map(box))).toEqual(rest);
+    }
+  });
+
+  test("a click on a face opens that project's chat", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true });
+    const face = page.locator('#session-pane [data-zone="feed"] [data-fd-item="ask:rg1/q2"] > .fd-face');
+    await face.waitFor();
+    expect(await selectedId(page)).toBe("jarvis");
+    await face.click();
+    await expect.poll(() => selectedId(page)).toBe("rodge");
+  });
+
+  test("a face takes focus from the keyboard, with a ring", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true });
+    const face = page.locator('#session-pane [data-zone="feed"] [data-fd-item="ask:rg1/q2"] > .fd-face');
+    await face.waitFor();
+    await face.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(face).toBeFocused();
+    expect(await face.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+  });
+
+  test("before the first draw the Feed shows cards' places at a card's height, with the faces' column", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, beforeOpen: (p) => delayInvokes(p, ["attention_queue", "load_history_page"], 5000) });
+    const feed = page.locator('#session-pane [data-zone="feed"]');
+    await expect(page.locator("#session-pane .cdash-feed")).toHaveClass(/is-loading/);
+    const skel = feed.locator(".fd-skel");
+    await expect(skel).toBeVisible();
+    await expect(skel.locator(".fd-skel-item")).toHaveCount(4);
+    await expect(skel.locator(".fd-skel-face").first()).toBeVisible();
+    const sk = await box(skel.locator(".fd-skel-row").first());
+    const skFace = await box(skel.locator(".fd-skel-face").first());
+    // The cards land where their places were.
+    const card = feed.locator('[data-fd-item="ask:rg1/q2"]');
+    await card.waitFor({ timeout: 15_000 });
+    await expect(skel).toBeHidden();
+    // Measured once the cards' entrance has played.
+    await card.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    const row = await box(card.locator(".fd-row"));
+    const face = await box(card.locator(":scope > .fd-face"));
+    expect(Math.abs(sk.height - row.height)).toBeLessThanOrEqual(1);
+    expect(sk.x).toBeCloseTo(row.x, 0);
+    expect(skFace.width).toBeCloseTo(face.width, 0);
+    expect(skFace.y - sk.y).toBeCloseTo(face.y - row.y, 0);
+  });
+
+  test("Jarvis's message box says it takes work for any project; a project's says the usual", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true });
+    const box = page.locator("#session-pane .composer-textarea").first();
+    await expect(box).toHaveAttribute("placeholder", "Tell Jarvis what to do, any project");
+    await openChat(page, "cc");
+    await expect.poll(() => selectedId(page)).toBe("cc");
+    await expect(page.locator("#session-pane .composer-textarea").first()).toHaveAttribute("placeholder", "Type a message");
+  });
+
+  test("one project's chat and a sub draw no faces and no faces' column", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true });
+    await page.locator('#session-pane [data-zone="feed"] .fd-face').first().waitFor();
+    for (const id of ["cc", "cc3"]) {
+      await openChat(page, id);
+      await expect.poll(() => selectedId(page)).toBe(id);
+      await expect(page.locator("#session-pane .jv-projects")).toHaveCount(0);
+      await expect(page.locator("#session-pane .fd-face, #session-pane .fd-card.has-faces, #session-pane .fd-item.has-face")).toHaveCount(0);
+    }
+  });
+});
+
+test.describe("phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  const TINY = { id: "tiny-rg", event: "question-requested", ts: 0, payload: { session_id: "rg1", tiny: true, kind: "yes_no", questions: [{ question: "Import the 14 mail ids?" }] } };
+  const openFeed = async (page: Page, o: Parameters<typeof openJarvis>[2] = {}) => {
+    await openJarvis(page, "phone", { invoke: { list_pending_prompts: [TINY] }, ...o });
+    await page.locator('.cdp-tab[data-page="0"]').tap();
+  };
+
+  test("another project's yes/no is led on its second line by the project's face, and the title keeps its width", async ({ page }) => {
+    await openFeed(page);
+    const row = page.locator("#session-pane .fd-row.has-face").filter({ hasText: "Import the 14 mail ids?" });
+    await row.waitFor();
+    const face = row.locator(":scope > button.fd-face.is-inline");
+    await expect(face).toHaveAccessibleName("rodge");
+    await expect(face.locator(".proj-face")).toHaveCount(1);
+    const [r, f, top] = [await box(row), await box(face), await box(row.locator(".fd-top"))];
+    // Under the title line, at the card's text edge, and the title line spans the card.
+    expect(f.y).toBeGreaterThanOrEqual(top.y + top.height - 0.5);
+    expect(f.width).toBeCloseTo(22, 0);
+    expect(top.width).toBeGreaterThan(r.width - 30);
+    // Jarvis's own cards draw none and keep no column.
+    await expect(page.locator("#session-pane .fd-item.has-face, #session-pane .fd-face.is-slot")).toHaveCount(0);
+  });
+
+  test("a tap on the face opens that project's chat", async ({ page }) => {
+    await openFeed(page);
+    const face = page.locator("#session-pane .fd-row.has-face > .fd-face").first();
+    await face.waitFor();
+    await face.tap();
+    await expect.poll(() => selectedId(page)).toBe("rodge");
+  });
+
+  test("before the first draw the Feed shows cards' places at a card's height, with no faces' column", async ({ page }) => {
+    await openJarvis(page, "phone", {
+      invoke: { list_pending_prompts: [TINY] },
+      // A route added later runs first: the reads wait, then go on to the harness's own answers. The phone's boot
+      // already opened Jarvis, so it boots again behind the route.
+      beforeOpen: async (p) => {
+        await p.route("**/api/rpc", async (route) => {
+          const method = (route.request().postDataJSON() as { method?: string } | null)?.method;
+          if (method === "load_history_page" || method === "list_pending_prompts") await new Promise((r) => setTimeout(r, 5000));
+          await route.fallback();
+        });
+        await p.reload();
+      },
+    });
+    await page.locator('.cdp-tab[data-page="0"]').tap();
+    const skel = page.locator("#session-pane .fd-skel");
+    await expect(skel).toBeVisible();
+    await expect(skel.locator(".fd-skel-row")).toHaveCount(4);
+    await expect(skel.locator(".fd-skel-face").first()).toBeHidden();
+    // Measured from the Feed card's own edge: the phone's pages slide, so a page-level x moves with them.
+    const feed = page.locator("#session-pane .cdash-feed");
+    const sk = await box(skel.locator(".fd-skel-row").first());
+    const skLeft = sk.x - (await box(feed)).x;
+    const own = page.locator("#session-pane .fd-item[data-fd-item='own:report'] .fd-row");
+    await own.waitFor({ timeout: 15_000 });
+    const row = await box(own);
+    expect(Math.abs(sk.height - row.height)).toBeLessThanOrEqual(1);
+    expect(skLeft).toBeCloseTo(row.x - (await box(feed)).x, 0);
+  });
+});

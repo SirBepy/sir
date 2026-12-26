@@ -281,6 +281,7 @@ export class ChatDashboard {
       reminders: this.reminders,
       sessionId: () => renderer.sessionId ?? null,
       projectId: () => state.sessions.find((s) => s.session_id === renderer.sessionId)?.project_id ?? null,
+      jarvis: () => isJarvisChat(renderer.sessionId),
       task: (id) => this.subKinds.tasks.get(id) ?? "",
       previews: () => this.previews.list,
       openSub: async (subId) => {

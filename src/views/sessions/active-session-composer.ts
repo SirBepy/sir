@@ -25,6 +25,9 @@ import { sendWithFailureRecovery } from "./send-with-failure-recovery";
 import { refreshNextChips } from "./next-chip-strip";
 import { isTouchPhone } from "../../shared/mobile-viewport";
 
+/** The Jarvis chat's idle message box text. */
+export const JARVIS_PLACEHOLDER = "Tell Jarvis what to do, any project";
+
 /** Attach the composer + held-messages controller, including the `sendBundle`
  * closure both use to actually send to the daemon. */
 export function mountComposer(
@@ -84,6 +87,8 @@ export function mountComposer(
     getRenderer: () => state.renderer,
     onSend: sendBundle,
     readOnlyReason: () => (inPutAwayFamily(sess, state.sessions) ? "Put away - read-only until it is reopened" : null),
+    // Jarvis takes work for every project, so its box says so (docs/design/jarvis-home/ picture 1).
+    idlePlaceholder: () => ((state.sessions.find((s) => s.session_id === sessionId) ?? sess).jarvis ? JARVIS_PLACEHOLDER : null),
     // While busy, Enter stages instead of sends; when not busy but a held set
     // exists, a normal send bundles it with the draft as one message.
     isBusy: () => isCurrentSessionBusy(),

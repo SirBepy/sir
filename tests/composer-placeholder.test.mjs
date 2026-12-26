@@ -26,4 +26,18 @@ describe("the idle placeholder", () => {
       expect(textarea.placeholder).toBe("Type a message");
     });
   }
+
+  it("reads the chat's own text when it names one (the Jarvis chat)", async () => {
+    const { textarea } = await mountComposer({ idlePlaceholder: () => "Tell Jarvis what to do, any project" });
+    expect(textarea.placeholder).toBe("Tell Jarvis what to do, any project");
+  });
+
+  it("still says the chat is read-only over its own text", async () => {
+    const { composer, root } = await mountComposer({
+      idlePlaceholder: () => "Tell Jarvis what to do, any project",
+      readOnlyReason: () => "Put away - read-only until it is reopened",
+    });
+    composer.setSessionId("sess-1", { readOnly: true });
+    expect(root.querySelector(".composer-textarea").placeholder).toBe("Put away - read-only until it is reopened");
+  });
 });

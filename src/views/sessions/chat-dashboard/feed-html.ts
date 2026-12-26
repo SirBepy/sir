@@ -32,6 +32,7 @@ import { trayHtml } from "./feed-swipe";
 import { tabsHtml, type FeedTab } from "./feed-tabs";
 import { yesNoHtml } from "./feed-yesno";
 import { reminderHtml } from "./feed-reminder";
+import { FACE_SLOT_HTML, faceHtml, type FaceMode } from "./feed-face";
 
 /** What the Context fold has for one row, in memory only (one fetch per opened fold). */
 export interface FeedCtx {
@@ -85,6 +86,8 @@ export interface FeedHtmlCtx {
   inline: boolean;
   /** The drafts store's draft behind a draft card (draft-card-model.ts); null, or absent, while it is not read or holds no such draft. */
   draft?(row: FeedRow): DraftCard | null;
+  /** Where a card another project holds draws that project's face (feed-face.ts); absent or null: no faces. */
+  faces?: FaceMode;
 }
 
 /** One line of text for the closed state: markdown marks and link targets dropped. */
@@ -368,9 +371,14 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
     : "";
   const tone = row.tone;
   const topicKind = row.topicKind ?? topicKindOf(row);
+  // On the Jarvis chat a card another project holds is led by that project's face: in a column beside the card (every
+  // card keeps the column, so they all start at one edge), or on a phone at the start of the card's second line.
+  const face = h.faces && row.ask ? faceHtml(row.ask, h.faces) : "";
+  const side = h.faces === "side";
+  const inline = h.faces === "inline" ? face : "";
   // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
-  return `<div class="fd-item" data-fd-item="${escapeHtml(row.key)}"><div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${noteOn ? ` data-ctab="note"` : ""}${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
-    + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}${draftSentMetaHtml(dcard)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>`
+  return `<div class="fd-item${side ? " has-face" : ""}" data-fd-item="${escapeHtml(row.key)}">${side ? face || FACE_SLOT_HTML : ""}<div class="${cls}${inline ? " has-face" : ""}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${noteOn ? ` data-ctab="note"` : ""}${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
+    + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}${draftSentMetaHtml(dcard)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>${inline}`
     + (notes.length ? cardTabsHtml(notes.length, noteOn, !h.noteRead?.has(row.key)) : "")
     + `${isDraft ? draftBodyHtml(row, dcard, open, plainOf) : midHtml(textHtml, visualSlotHtml(row.visuals, !!h.visOpen?.has(row.key)))}${isDraft ? "" : visualFoldHtml(row.visuals, !!h.visOpen?.has(row.key))}${isDraft ? "" : checklistHtml(row.checklist)}${notes.length ? notePaneHtml(notes, h) : ""}${updatesHtml(rest, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(rest, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}${yesNoHtml(row)}${reminderHtml(row)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`
@@ -416,9 +424,10 @@ export function headHtml(tab: FeedTab, canClear: boolean): string {
     + `<button type="button" class="fd-all${tab === "feed" ? "" : " is-away"}" data-act="fd-all" title="Clear every card that is not pinned (Ctrl+Z brings them back)"${canClear ? "" : " disabled"}${tab === "feed" ? "" : " tabindex=\"-1\""}><i class="ph ph-broom"></i>Clear all</button>`;
 }
 
-/** The rows that stand in while the Feed is loading (feed-card.css shows them only under `.is-loading`): row-sized
- *  shimmer blocks, outside the list, so no reconcile ever meets them. */
-const SKELETON_HTML = `<div class="fd-skel" aria-hidden="true">${[0, 1, 2].map((i) => `<div class="fd-skel-row v-skeleton" style="--fd-i:${i}"></div>`).join("")}</div>`;
+/** The rows that stand in while the Feed is loading (feed-card.css shows them only under `.is-loading`): shimmer blocks
+ *  at a card's own height, outside the list, so no reconcile ever meets them. Each has a face's place, which shows only
+ *  where the cards draw faces in a column (the Jarvis chat on a desktop, `.fd-card.has-faces`). */
+const SKELETON_HTML = `<div class="fd-skel" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<div class="fd-skel-item" style="--fd-i:${i}"><span class="fd-skel-face v-skeleton"></span><div class="fd-skel-row v-skeleton"></div></div>`).join("")}</div>`;
 
 /** The card's fixed frame: the header strip, the Feed's list with its loading rows and the History tab's, which waits `hidden`. */
 export function frameHtml(): string {

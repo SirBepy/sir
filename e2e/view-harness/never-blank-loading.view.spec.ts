@@ -74,7 +74,7 @@ test.describe("the phone never boots to a blank screen", () => {
     await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(skeleton(page).first()).toBeVisible();
-    await expect(skeleton(page)).toHaveCount(3);
+    await expect(skeleton(page)).toHaveCount(4);
     await expect(page.locator("#session-pane .cdp-empty").first()).toBeHidden();
     await expect(verdicts(page)).toHaveCount(0);
     await page.waitForTimeout(500);

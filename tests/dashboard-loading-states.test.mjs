@@ -94,7 +94,8 @@ describe("the Feed card while it loads", () => {
     play(r, [userEvent("hi")]);
     await vi.waitFor(() => expect(feedZone(pane)).not.toBeNull(), { timeout: 3000 });
     expect(feedZone(pane).classList.contains("is-loading")).toBe(true);
-    expect(feedZone(pane).querySelectorAll(".fd-skel .fd-skel-row")).toHaveLength(3);
+    // Four cards' worth, as the agreed loading pictures draw (docs/design/jarvis-home/ 5 and 10).
+    expect(feedZone(pane).querySelectorAll(".fd-skel .fd-skel-row")).toHaveLength(4);
     expect(pane.querySelector(".fd-empty")).toBeNull();
     expect(rowsIn(pane)).toHaveLength(0);
     // The read finds nothing for a chat with no rows: the zone goes, as an empty Feed always has.

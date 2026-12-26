@@ -152,14 +152,34 @@
   flex-direction: column;
   gap: 8px;
 }
+/* Each stands in for one card at a card's own height (a title and one line of text), with its face's place where the
+   cards draw faces in a column, so nothing shifts when the cards land. */
+.fd-skel-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fd-face-gap);
+}
 .fd-skel .fd-skel-row {
-  height: 52px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--fd-card-h);
+  border-radius: 10px;
+}
+.fd-skel .fd-skel-face {
+  display: none;
+  flex: none;
+  width: var(--fd-face);
+  height: var(--fd-face);
+  margin-top: var(--fd-face-top);
+  border-radius: 9px;
+}
+.fd-card.has-faces .fd-skel .fd-skel-face {
+  display: block;
+}
+.fd-skel :is(.fd-skel-row, .fd-skel-face) {
   animation:
     fd-skel-in var(--motion-slow) var(--motion-ease) calc(150ms + var(--fd-i, 0) * 45ms) both,
     v-shimmer 1.6s ease-in-out infinite;
-}
-.fd-skel .fd-skel-row:nth-child(3) {
-  height: 40px;
 }
 @keyframes fd-skel-in {
   from {
@@ -168,9 +188,121 @@
 }
 @media (prefers-reduced-motion: reduce) {
   /* motion.css drops the shimmer; the rows still fade in. */
-  .fd-skel .fd-skel-row {
+  .fd-skel :is(.fd-skel-row, .fd-skel-face) {
     animation: fd-skel-in var(--motion-slow) ease calc(150ms + var(--fd-i, 0) * 45ms) both !important;
   }
+}
+
+/* ---- Project faces (the Jarvis chat, feed-face.ts) ---- */
+/* The Projects card's own squircle (jarvis-card.css `.jv-face`), restated here so the Feed's faces keep their size
+   wherever that card is drawn or restyled. A desktop draws it in a column left of the card, level with the title. */
+.cdash-feed {
+  --fd-face: 34px;
+  --fd-face-gap: 10px;
+  --fd-face-top: 8px;
+  --fd-face-sm: 22px;
+  /* A card with a title and one line of text (feed-faces view spec measures the two against each other). */
+  --fd-card-h: 62px;
+}
+.fd-face {
+  --jv-face: var(--fd-face);
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--fd-face);
+  height: var(--fd-face);
+  margin-top: var(--fd-face-top);
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--color-surface-alt, var(--color-border));
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+.fd-face:not(.is-slot):active {
+  transform: scale(0.97);
+}
+.fd-face .proj-face img {
+  border-radius: 0;
+}
+.fd-face .proj-face.is-monogram {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+}
+/* A card no other project holds keeps the column empty, so every card starts at one edge. */
+.fd-face.is-slot {
+  background: none;
+  cursor: default;
+  pointer-events: none;
+}
+/* The hover and press tint fades on a layer of its own over the icon; the face never changes size. */
+.fd-face:not(.is-slot)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-text);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+@media (hover: hover) {
+  .fd-face:not(.is-slot):hover::after {
+    opacity: 0.1;
+  }
+}
+.fd-face:not(.is-slot):active::after {
+  opacity: 0.18;
+}
+.fd-face:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  outline-offset: 2px;
+}
+.fd-item.has-face {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fd-face-gap);
+}
+.fd-item.has-face > .fd-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* A day header, the Pinned header and the empty note line up with the cards, not with the faces. */
+.fd-card.has-faces .fd-list > .fd-item:not(.has-face) {
+  padding-left: calc(var(--fd-face) + var(--fd-face-gap));
+}
+/* A phone has no width for a column: the face leads the card's second line (its text or its Yes and No), and the
+   title keeps the card's whole width. */
+.fd-row.has-face {
+  display: grid;
+  grid-template-columns: var(--fd-face-sm) minmax(0, 1fr);
+  column-gap: 8px;
+}
+.fd-row.has-face > * {
+  grid-column: 2;
+}
+.fd-row.has-face > .fd-top {
+  grid-column: 1 / -1;
+}
+.fd-row.has-face > .fd-face {
+  grid-column: 1;
+  grid-row: 2;
+  /* Level with the middle of the line it leads (its text, or its Yes and No). */
+  align-self: center;
+  width: var(--fd-face-sm);
+  height: var(--fd-face-sm);
+  margin-top: 0;
+  border-radius: 6px;
+}
+.fd-row.has-face > .fd-face .proj-face.is-monogram {
+  font-size: 0.72rem;
 }
 /* Opening or closing (feed-motion.ts animates the height): the content is clipped to it. */
 .fd-item.is-entering,

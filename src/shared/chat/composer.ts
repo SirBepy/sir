@@ -80,6 +80,9 @@ export interface ComposerOptions {
    * federation). Disables the composer like a read-only session, but with its
    * own placeholder text instead of the "Take over" copy. */
   isOffline?: () => string | null;
+  /** The chat's own idle placeholder in place of "Type a message" (the Jarvis chat takes asks for any project), or
+   *  null for the default. Offline, read-only and blocked still beat it. */
+  idlePlaceholder?: () => string | null;
   /** Stage the built blocks as a held message (while busy, or frozen-hold). */
   onStage?: (blocks: ContentBlock[]) => boolean | void;
   /** True when a held set exists for the active session. When not busy but
@@ -409,7 +412,7 @@ export class Composer {
     if (this.baseReadOnly) return this.opts.readOnlyReason?.() ?? "Read-only - click Take over to interact";
     const blocked = this.opts.isBlocked?.();
     if (blocked?.placeholder) return blocked.placeholder;
-    return "Type a message";
+    return this.opts.idlePlaceholder?.() ?? "Type a message";
   }
 
   /** Re-check isBlocked() and refresh the idle placeholder without a full

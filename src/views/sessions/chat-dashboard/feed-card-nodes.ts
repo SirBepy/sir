@@ -2,6 +2,7 @@
 // stands before it leaves the DOM (how it moves is feed-motion.ts). FeedCard decides which items exist; this only touches nodes.
 
 import { syncSteps } from "./feed-checklist";
+import { keepFaces, syncSideFace } from "./feed-face";
 import { exitItem, reviveItem } from "./feed-motion";
 
 /** What the nodes need from the card that owns the list. */
@@ -42,6 +43,9 @@ export class FeedNodes {
     const fresh = buildNode(html);
     const next = fresh.querySelector<HTMLElement>(":scope > .fd-row");
     if (!row || !next) return;
+    // A project's face keeps its node (and its loaded icon) while it stands for the same project.
+    const faces = Array.from(row.querySelectorAll<HTMLElement>(":scope > .fd-face[data-face]"));
+    syncSideFace(el, fresh);
     // The swipe tray behind the row follows the card (a card still being checked has no Dismiss).
     const tray = el.querySelector<HTMLElement>(":scope > .fd-tray");
     const nextTray = fresh.querySelector<HTMLElement>(":scope > .fd-tray");
@@ -71,6 +75,7 @@ export class FeedNodes {
       row.prepend(...around.slice(0, at));
       row.append(...around.slice(at + 1));
     } else row.replaceChildren(...Array.from(next.childNodes));
+    keepFaces(row, faces);
   }
 
   /** The drawn item for a key, not one already on its way out. A key is an id, so it is compared, never put in a selector. */

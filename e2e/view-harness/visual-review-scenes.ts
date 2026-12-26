@@ -1369,9 +1369,13 @@ async function installJarvisFacts(page: Page, snapshots: Record<string, unknown>
   }, snapshots);
 }
 
-/** Also the opener of jarvis-screen.view.spec.ts, so the spec and the scene read one fixture. `more` adds five projects
- *  (nine in all); `facts: false` leaves every snapshot unanswered, so the rows' chips keep shimmering. */
-export async function openJarvis(page: Page, viewport: Viewport, o: { settings?: Record<string, unknown>; more?: boolean; facts?: boolean }): Promise<void> {
+/** Also the opener of jarvis-screen.view.spec.ts and jarvis-feed-faces.view.spec.ts, so the specs and the scene read
+ *  one fixture. `more` adds five projects (nine in all); `facts: false` leaves every snapshot unanswered, so the rows'
+ *  chips keep shimmering. `invoke` adds to it; `inChats` opens the desktop's Jarvis in the Chats view (where a click can
+ *  open another chat) instead of its own window; `beforeOpen` runs after the mount and before Jarvis opens (a delayed read). */
+export async function openJarvis(page: Page, viewport: Viewport, o: {
+  settings?: Record<string, unknown>; more?: boolean; facts?: boolean; invoke?: InvokeMap; inChats?: boolean; beforeOpen?: (page: Page) => Promise<void>;
+}): Promise<void> {
   const rows = o.more ? [...JARVIS_ROWS, ...JARVIS_MORE_ROWS] : JARVIS_ROWS;
   const invoke: InvokeMap = {
     ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard", ...o.settings },
@@ -1379,6 +1383,7 @@ export async function openJarvis(page: Page, viewport: Viewport, o: { settings?:
     get_project_icon: null, get_project_tech: null, list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
     load_history_page: pageOf(JARVIS_HISTORY), attention_queue: JARVIS_QUEUE, ensure_jarvis_session: { session_id: JV_ID },
     list_ai_backlog: JARVIS_BACKLOG, get_commit_history: JARVIS_COMMITS,
+    ...o.invoke,
   };
   // The phone mounts with no `__TAURI__` at all (and reads no snapshot), so the trap is the desktop's alone.
   if (viewport !== "phone" && o.facts !== false) await installJarvisFacts(page, JARVIS_SNAPSHOTS);
@@ -1398,11 +1403,18 @@ export async function openJarvis(page: Page, viewport: Viewport, o: { settings?:
   await page.setViewportSize(VIEWPORTS[viewport]);
   if (viewport === "phone") {
     await mountViewPhone(page, { view: "sessions", invoke: { ...invoke, answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: {}, recaps: [] }, feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false } } });
+    await o.beforeOpen?.(page);
     // Jarvis has no row in the chat list: the sidemenu's entry opens it (open-jarvis.ts), which the phone does by id.
     await page.evaluate(async () => { await (await import("/views/sessions/open-jarvis.ts")).openJarvis(); });
+  } else if (o.inChats) {
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
+    await o.beforeOpen?.(page);
+    await installFeedMarks(page, { dismissed: {} });
+    await openChat(page, JV_ID);
   } else {
     // The desktop reaches it in its own window.
     await mountView(page, { view: `detached?session=${JV_ID}`, chatView: "dashboard", invoke });
+    await o.beforeOpen?.(page);
     await installFeedMarks(page, { dismissed: {} });
   }
   // The phone's cards sit on two swipe pages: the Feed (left) and Progress (right), which holds the Projects card.

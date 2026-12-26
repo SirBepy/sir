@@ -44,6 +44,7 @@ import { attachTooltips } from "../../../shared/row-tooltip";
 import { closeFeedMenu, contextMenuFromKey, feedMenuOpen, feedMenuItems, openFeedMenu, type FeedMenuId } from "./feed-menu";
 import { captureTops, daysShown, pinSignature, playFlip } from "./feed-pins";
 import { FeedSwipe } from "./feed-swipe";
+import { hydrateFaces, openFace, type FaceMode } from "./feed-face";
 import "./feed-card.css";
 import "./feed-visual-slot.css";
 import "./feed-menu.css";
@@ -392,7 +393,15 @@ export class FeedCard {
       task: (id) => this.deps.task(id), previews: this.deps.previews(), now: Date.now(),
       details: this.rail.keys(), inline: this.rail.inline(),
       draft: (row) => draftCardOf(row, drafts),
+      faces: this.faceMode(),
     };
+  }
+
+  /** The Jarvis chat leads each card another project holds with that project's face: in a column on a desktop, in
+   *  the card's second line on a phone's paged dashboard, which has no width for a column. Any other chat draws none. */
+  private faceMode(): FaceMode {
+    if (!this.deps.jarvis?.()) return null;
+    return this.host?.closest('[data-chat-view="pages"]') ? "inline" : "side";
   }
 
   /** Opens or closes a card. A draft card swaps its closed look (words and buttons) for the editor, so its markup is drawn again. */
@@ -445,6 +454,8 @@ export class FeedCard {
     // No row and no empty text while the dismissed state or the chat's history is unknown: the card shows its
     // shimmer rows (feed-card.css), and the rows animate in once both are known.
     host.closest(".cdash-feed")?.classList.toggle("is-loading", gated);
+    // Set before the gate, so the shimmer rows already keep the faces' column.
+    host.querySelector(".fd-card")?.classList.toggle("has-faces", this.faceMode() === "side");
     if (gated) {
       this.waited = true;
       return;
@@ -560,6 +571,7 @@ export class FeedCard {
     // A row rebuilt with a detail unfolded inside it gets the card's body the same passes.
     for (const el of built) el.querySelectorAll<HTMLElement>(".fd-row.is-open .fd-text, .fd-ctx.is-open .fd-ctx-in, .fd-dcard-b").forEach((n) => this.deps.decorate(n));
     this.deps.mountPreviews();
+    hydrateFaces(list);
     // Last, so each height is measured with its content in place.
     for (const el of reviving) this.nodes.revive(el as HTMLElement);
     for (const [el, from] of entering) enterItem(el, from, el.dataset.fdItem === "empty" ? this.nodes.delayUnder(null) : 0);
@@ -688,7 +700,8 @@ export class FeedCard {
     }
     if (t.closest(".fd-dcard") && !act) return;
     // A tap anywhere on a card but its x counts as seen: the x clears the card. The tray's Pin is a place to act, not to read (it sits outside the row).
-    if (row && act?.dataset.act !== "fd-x") this.store.markSeen(key);
+    // A face opens its project, which is not reading the card.
+    if (row && act?.dataset.act !== "fd-x" && act?.dataset.act !== "fd-face") this.store.markSeen(key);
     if (act) {
       e.stopPropagation();
       this.act(act.dataset.act!, act, key);
@@ -739,6 +752,7 @@ export class FeedCard {
       case "fd-rem-done": this.clearing.actReminder(key, "done"); break;
       case "fd-rem-snooze": this.clearing.actReminder(key, "snooze"); break;
       case "fd-yn": this.clearing.answerTiny(key, tinyButtonAnswer(el)); break;
+      case "fd-face": openFace(el.dataset.open ?? ""); break;
       default: break;
     }
   }
