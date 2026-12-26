@@ -21,7 +21,7 @@ use super::records::{self, RemoteState, RemoteSub};
 use crate::daemon::rpc::{ConnectionContext, Router, RpcError};
 use crate::daemon::state::DaemonState;
 use crate::daemon::subchats::worktree::Landing;
-use crate::daemon::subchats::{back, card_log, card_watch, ceiling, closing, decisions, finish, held, plumbing, wake};
+use crate::daemon::subchats::{back, card_log, card_watch, closing, decisions, finish, held, plumbing, wake};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -450,7 +450,8 @@ fn notice_main(state: &Arc<DaemonState>, rec: &RemoteSub, seq: u64, notice: Noti
     let name = decisions::sub_name(state, &rec.sub_id);
     let text = match notice {
         Notice::CardUnanswered { cause, minutes } => card_watch::notice(&name, &rec.sub_id, cause, minutes.clamp(0, MAX_MINUTES)),
-        Notice::ContextBand { pct } => ceiling::context_notice(&name, &rec.sub_id, pct.min(100)),
+        // An older host's size note: the main chat reads the size from `subchat list`.
+        Notice::ContextBand { .. } => return Ok(Outcome::Ignored),
     };
     crate::daemon::subchats::wake::wake_main_chat(state, &rec.main_id, text);
     Ok(Outcome::Applied)

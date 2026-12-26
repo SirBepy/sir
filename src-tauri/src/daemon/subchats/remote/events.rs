@@ -140,14 +140,16 @@ pub struct CardEvent {
 }
 
 /// What a host's watchers say. Each is a kind and numbers; the words are the home's
-/// (`card_watch::notice`, `ceiling::context_notice`), so no byte the host or the sub
-/// wrote reaches a main chat as app-written text.
+/// (`card_watch::notice`), so no byte the host or the sub wrote reaches a main chat as
+/// app-written text.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "what", rename_all = "snake_case")]
 pub enum Notice {
     /// The sub's stall card has gone unanswered (`card_watch`).
     CardUnanswered { cause: crate::daemon::subchats::card_watch::Cause, minutes: i64 },
-    /// The sub passed a context band (`ceiling`).
+    /// The sub passed a context band. Only an older host sends it: a sub's size no
+    /// longer wakes its main chat (`ceiling`), so the home takes it and wakes nobody.
+    /// Kept so such an event still parses and is not resent forever.
     ContextBand { pct: u8 },
 }
 

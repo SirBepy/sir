@@ -229,9 +229,9 @@ Each step is one sub. Steps run in order; a step names what it depends on.
      `subchats::parent_live` is what the host's watchers ask in place of `held::chat_live`: a visiting sub's
      home is taken as alive (the home ends the sub itself when its chat closes).
    - `Event` gained `Notice` (`CardUnanswered {cause, minutes}`, `ContextBand {pct}`) and `OpenRequested`.
-     The home words a notice itself from the kind and clamped numbers (`card_watch::notice`,
-     `ceiling::context_notice`); an unanswered stall card and a context band no longer enqueue a wake on the
-     host. `queue_watch` stays inert for a visiting sub: its hold has no `after` on the host, so there is no
+     The home words a notice itself from the kind and clamped numbers (`card_watch::notice`); an unanswered
+     stall card no longer enqueues a wake on the host. `ContextBand` is only sent by an older host: a sub's
+     size wakes no main chat any more (`ceiling`), so the home notes its number and drops it. `queue_watch` stays inert for a visiting sub: its hold has no `after` on the host, so there is no
      stall to tell until step 6's `after` lands on the home.
    - `machines::mirrored_prompts` judges a mirrored prompt by who vouched for it
      (`MirrorState::prompts_by_machine`): a `display_session_id` naming a chat of this machine is honoured only

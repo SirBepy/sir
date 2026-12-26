@@ -212,17 +212,18 @@ fn a_hosts_watcher_notice_is_worded_by_the_home_from_a_kind_and_numbers() {
     let (main, sub) = world(&st, "nt");
     let notice = |seq, notice| event(&sub, seq, Event::Notice { notice });
     assert_eq!(apply(&st, "mac", notice(10, Notice::CardUnanswered { cause: Cause::Dead, minutes: -5 })).unwrap(), Outcome::Applied);
-    assert_eq!(apply(&st, "mac", notice(11, Notice::ContextBand { pct: 250 })).unwrap(), Outcome::Applied);
+    // An older host's context band is taken (not resent) and wakes nobody.
+    assert_eq!(apply(&st, "mac", notice(11, Notice::ContextBand { pct: 250 })).unwrap(), Outcome::Ignored);
+    assert_eq!(records::get(&sub).unwrap().last_seq, 11, "its number was noted, so the host stops resending it");
     let lines = queued_notices(&st, &main);
-    assert_eq!(lines.len(), 2);
+    assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("\"port\"") && lines[0].contains("has no running process") && lines[0].contains("open for 0 min"), "a negative wait reads as none: {}", lines[0]);
-    assert!(lines[1].contains("has used 100% of its compact window"), "a percentage is at most 100: {}", lines[1]);
     assert!(st.repo_channel_wakes.lock().unwrap().get(&sub).is_none(), "nothing is queued for the sub");
     // Another machine cannot send one for this sub, and an ended sub is not told about.
-    assert!(apply(&st, "evil", notice(12, Notice::ContextBand { pct: 90 })).is_err());
+    assert!(apply(&st, "evil", notice(12, Notice::CardUnanswered { cause: Cause::Dead, minutes: 5 })).is_err());
     assert_eq!(apply(&st, "mac", event(&sub, 13, Event::Ended)).unwrap(), Outcome::Applied);
-    assert_eq!(apply(&st, "mac", notice(14, Notice::ContextBand { pct: 90 })).unwrap(), Outcome::Ignored);
-    assert_eq!(queued_notices(&st, &main).len(), 2);
+    assert_eq!(apply(&st, "mac", notice(14, Notice::CardUnanswered { cause: Cause::Dead, minutes: 5 })).unwrap(), Outcome::Ignored);
+    assert_eq!(queued_notices(&st, &main).len(), 1);
 }
 
 /// pc-1944: an event for a main chat whose row was not read back is neither applied nor
