@@ -526,6 +526,119 @@ fn clearing_a_stale_claim_never_takes_a_claim_published_in_its_place() {
     assert_eq!(leftovers, 0);
 }
 
+// ---- claims: a file that changes between this call's read and its removal ----
+
+/// An alive probe that, on its `nth` call for `pid`, overwrites `path` with `text` (backdated
+/// `hours` when given): a peer writing the claim right after this call read it, since
+/// `read_held` asks the probe only after it has read the file. `live` answers every call.
+fn race(path: std::path::PathBuf, pid: u32, nth: usize, text: &str, hours: Option<u64>, live: fn(u32) -> bool) -> impl Fn(u32, Option<i64>) -> bool {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let text = text.to_string();
+    move |p, _| {
+        if p == pid && calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 == nth {
+            std::fs::write(&path, &text).unwrap();
+            if let Some(h) = hours {
+                backdate(&path, h);
+            }
+        }
+        live(p)
+    }
+}
+
+const PEER_TEXT: &str = "session: peer\r\npid: 77\r\nstarted: y\r\n";
+
+fn only_peer_alive(p: u32) -> bool {
+    p == 77
+}
+
+fn racing_env<'a>(probe: &'a dyn Fn(u32, Option<i64>) -> bool) -> Env<'a> {
+    Env { now: SystemTime::now(), alive: probe, session_live: &no_session }
+}
+
+#[test]
+fn an_own_older_claim_that_changed_after_the_read_is_never_deleted() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    let older = s.claims_dir().join("pc-0007-thing.claim");
+    std::fs::write(&older, "session: me\r\npid: 555\r\nstarted: x\r\n").unwrap();
+    let probe = race(older.clone(), 555, 1, PEER_TEXT, None, only_peer_alive);
+    let r = claim(&s, &["pc-0007".into()], &owner("me"), "pc", &racing_env(&probe));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Conflict], "{r:?}");
+    assert!(std::fs::read_to_string(&older).unwrap().contains("session: peer"), "the peer's claim must survive");
+    assert!(!s.claims_dir().join("pc-0007.claim").exists(), "the claim just published is withdrawn");
+}
+
+#[test]
+fn a_same_chat_rewrite_never_deletes_a_claim_written_after_the_read() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    let path = s.claims_dir().join("pc-0007.claim");
+    std::fs::write(&path, "session: me\r\npid: 555\r\nprocStartTicks: 1\r\nstarted: x\r\n").unwrap();
+    let probe = race(path.clone(), 555, 1, PEER_TEXT, None, only_peer_alive);
+    let r = claim(&s, &["pc-0007".into()], &owner("me"), "pc", &racing_env(&probe));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Conflict], "{r:?}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("session: peer"));
+}
+
+#[test]
+fn a_reused_pid_with_another_start_time_is_not_already_yours() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    let path = s.claims_dir().join("pc-0007.claim");
+    std::fs::write(&path, "session: me\r\npid: 4000000\r\nprocStartTicks: 99999999999\r\nstarted: x\r\n").unwrap();
+    let r = claim(&s, &["pc-0007".into()], &owner("me"), "pc", &env_with(&alive));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Claimed], "{r:?}");
+    assert!(!r[0].message.contains("already yours"), "{r:?}");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("procStartTicks: 1\r\n"), "the claim is rewritten for this process: {text}");
+}
+
+#[test]
+fn a_stale_claim_that_changes_while_being_cleared_is_not_called_not_stale() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    let path = s.claims_dir().join("pc-0007.claim");
+    std::fs::write(&path, "session: gone\r\npid: 555\r\nstarted: x\r\n").unwrap();
+    backdate(&path, 6);
+    // The clear's own re-read is the second look at pid 555: another dead chat's claim lands then.
+    let probe = race(path.clone(), 555, 2, "session: gone2\r\npid: 556\r\nstarted: y\r\n", Some(6), |_| false);
+    let r = claim(&s, &["pc-0007".into()], &owner("me"), "pc", &racing_env(&probe));
+    assert_eq!(ids_of(&r), vec![ClaimKind::Conflict], "{r:?}");
+    assert!(r[0].message.contains("stale") && !r[0].message.contains("not stale"), "{r:?}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("session: gone2"));
+}
+
+#[test]
+fn release_never_deletes_a_claim_written_after_the_read() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    let path = s.claims_dir().join("pc-0007.claim");
+    std::fs::write(&path, "session: me\r\npid: 555\r\nstarted: x\r\n").unwrap();
+    let probe = race(path.clone(), 555, 1, PEER_TEXT, None, only_peer_alive);
+    let r = release(&s, &["pc-0007".into()], &owner("me"), "pc", &racing_env(&probe));
+    assert!(!r[0].released && r[0].message.contains("changed"), "{r:?}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("session: peer"));
+}
+
+#[test]
+fn completing_never_deletes_a_claim_written_after_the_read() {
+    let (_d, s) = store();
+    todo_with_plan(&s);
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    let path = s.claims_dir().join("pc-0007.claim");
+    std::fs::write(&path, "session: me\r\npid: 555\r\nstarted: x\r\n").unwrap();
+    // The completion check reads the claim first; the clear after the move reads it second.
+    let probe = race(path.clone(), 555, 2, PEER_TEXT, None, only_peer_alive);
+    complete(&s, "pc-0007", None, &owner("me"), "pc", &racing_env(&probe)).unwrap();
+    assert!(s.done_dir().join("pc-0007-thing.md").exists());
+    assert!(std::fs::read_to_string(&path).unwrap().contains("session: peer"));
+}
+
 #[test]
 fn a_filed_todo_carries_the_claim_line_and_a_one_line_heading() {
     let (_d, s) = store();

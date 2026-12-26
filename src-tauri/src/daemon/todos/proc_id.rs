@@ -72,6 +72,17 @@ pub(crate) fn parse_recorded(text: &str) -> Recorded {
     r
 }
 
+/// Whether two recorded start times name the same process start. Two missing ones match (a pid-0
+/// in-process chat records none); one missing and one present does not, so a pid that was reused
+/// by a new process is never taken for the old one.
+pub(crate) fn same_start(a: Option<i64>, b: Option<i64>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => (x - y).abs() <= START_TOLERANCE_SECS * TICKS_PER_SEC,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 /// .NET ticks of the local wall-clock time of a Unix time.
 fn ticks_of(unix_secs: i64) -> i64 {
     use chrono::{Local, TimeZone};
