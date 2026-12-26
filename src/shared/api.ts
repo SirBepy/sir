@@ -765,6 +765,10 @@ export const api = {
   }): Promise<Account> => invoke("update_endpoint_account", a),
   replaceEndpointKey: (accountId: string, apiKey: string): Promise<void> =>
     invoke("replace_endpoint_key", { accountId, apiKey }),
+  /** Test connection: checks the URL and the key's shape on this PC and sends
+   * nothing to the provider, so it never spends. `message` never holds the key. */
+  checkEndpointConnection: (a: { preset: EndpointPreset; baseUrl: string; apiKey: string }): Promise<{ ok: boolean; message: string }> =>
+    invoke("check_endpoint_connection", a),
   // --- Accounts (Harness kind: Google through `agy`, signed in by agy itself) ---
   // Desktop-pipe only: no credential crosses here, and a phone or peer never adds one.
   /** True when the `agy` program is on this machine; the Add Google row shows only then. */

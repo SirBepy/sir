@@ -205,6 +205,7 @@ pub fn run() {
             ipc::add_endpoint_account,
             ipc::update_endpoint_account,
             ipc::replace_endpoint_key,
+            ipc::models::endpoint_check::check_endpoint_connection,
             ipc::harness_agy_installed,
             ipc::harness_add_google,
             ipc::harness_remove_google,

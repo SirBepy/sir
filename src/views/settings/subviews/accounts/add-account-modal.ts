@@ -21,7 +21,7 @@ import { showToast } from "../../../../shared/toast";
 import { renderAppearancePicker, type AppearanceState } from "./appearance-picker";
 import { COLOUR_POOL, ICON_POOL, pickAvailableIcon } from "./wizard-logic";
 import { openAddAccountWizard } from "./add-account-wizard";
-import { addEndpointFromFields, endpointFieldsFilled, endpointFieldsHtml, wipeEndpointKey } from "../models-providers/provider-modals";
+import { addEndpointFromFields, bindEndpointTest, endpointFieldsFilled, endpointFieldsHtml, wipeEndpointKey } from "../models-providers/provider-modals";
 import "../../../../shared/cc-select/cc-select";
 import "../../../../shared/account-chip.css";
 import "../../../../shared/billing-chip.css";
@@ -206,6 +206,8 @@ export function openAddAccountModal(ctx: AddContext): Promise<Account | null> {
     const picker = overlay.querySelector<HTMLElement>(".aam-picker")!;
     const errEl = overlay.querySelector<HTMLElement>(".aam-error")!;
     const saveBtn = overlay.querySelector<HTMLButtonElement>(".aam-save")!;
+
+    bindEndpointTest(form, () => (isEndpointKind(kind) ? kind : null));
 
     const unlock = lockInputToHost(overlay);
     const disposeBack = registerOverlayBack(() => { cancel(); return true; });

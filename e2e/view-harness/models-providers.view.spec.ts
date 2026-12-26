@@ -75,6 +75,7 @@ async function mount(
       get_settings: { theme: "void", routing, default_account_id: "acct-sub", ...settings },
       save_settings: null,
       add_endpoint_account: {},
+      check_endpoint_connection: { ok: true, message: "The address and the key look right. Nothing was sent to the provider, so a key it does not accept still shows at the first chat." },
       remove_account: null,
       get_account_identity: { oauthAccount: null, tokenExpiresAt: null, refreshTokenExpiresAt: null, hasCookie: false, drift: false, driftMessage: null },
       get_auth_state_map: {},
@@ -515,6 +516,20 @@ test.describe("view-harness / Accounts and Models & effort", () => {
       label: "Kimi Code", preset: "kimi_code", baseUrl: "https://api.kimi.ai/coding/", authStyle: "bearer",
       models: ["k3.1-pro", "kimi-for-coding"], apiKey: "dummy-endpoint-key",
     });
+  });
+
+  test("Test connection on DeepSeek shows the check's answer under the key and adds nothing", async ({ page }) => {
+    await mount(page, ROUTING, [SUB]);
+    await addKind(page, "deepseek");
+    await page.locator("#mpm-key").fill("dummy-endpoint-key");
+    await page.locator(".mpm-test").click();
+    await expect(page.locator(".mpm-test-fold")).toHaveClass(/\bon\b/);
+    await expect(page.locator(".mp-test-line.is-ok")).toContainText("Nothing was sent");
+    const call = (await invokeCalls(page)).find((c) => c.cmd === "check_endpoint_connection");
+    expect(call?.args).toEqual({ preset: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "dummy-endpoint-key" });
+    expect((await invokeCalls(page)).some((c) => c.cmd === "add_endpoint_account")).toBe(false);
+    await page.waitForTimeout(450);
+    await capture(page.locator(".aam-modal"), "mp-modal-test-connection");
   });
 
   test("a company that already has an account adds another from the same modal", async ({ page }) => {

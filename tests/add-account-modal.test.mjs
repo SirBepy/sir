@@ -14,6 +14,7 @@ const { apiMock, wizardMock } = vi.hoisted(() => ({
     harnessAddCodex: vi.fn(),
     harnessAddGoogle: vi.fn(),
     addEndpointAccount: vi.fn(),
+    checkEndpointConnection: vi.fn(),
     updateAccount: vi.fn(),
   },
   wizardMock: { openAddAccountWizard: vi.fn() },
@@ -171,6 +172,55 @@ describe("the modal", () => {
     await done;
     expect(apiMock.addEndpointAccount).toHaveBeenCalledWith(expect.objectContaining({ label: "DeepSeek", preset: "deepseek", apiKey: "sk-ds" }));
     expect(apiMock.updateAccount).toHaveBeenCalledWith("d1", { colour: "#6f86ff" });
+  });
+
+  it("Test connection checks the preset's URL and the typed key, shows the answer, and adds nothing", async () => {
+    apiMock.checkEndpointConnection.mockResolvedValue({ ok: false, message: "DeepSeek keys start with sk-. Check this is the DeepSeek key." });
+    void openAddAccountModal(PC);
+    pickKind("deepseek");
+    type($("#mpm-key"), "dummy-key");
+    expect($(".mpm-test-fold").classList.contains("on")).toBe(false);
+    $(".mpm-test").click();
+    await flush();
+    expect(apiMock.checkEndpointConnection).toHaveBeenCalledWith({ preset: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "dummy-key" });
+    expect($(".mpm-test-fold").classList.contains("on")).toBe(true);
+    expect($(".mp-test-line").classList.contains("is-bad")).toBe(true);
+    expect($(".mp-test-line").textContent).toContain("DeepSeek keys start with sk-");
+    expect(apiMock.addEndpointAccount).not.toHaveBeenCalled();
+    // Editing the key folds the old answer away.
+    type($("#mpm-key"), "dummy-key-2");
+    expect($(".mpm-test-fold").classList.contains("on")).toBe(false);
+    $(".aam-cancel").click();
+  });
+
+  it("Test connection on a custom endpoint sends the typed URL, and a result for an edited key is dropped", async () => {
+    let answer;
+    apiMock.checkEndpointConnection.mockImplementation(() => new Promise((r) => { answer = r; }));
+    void openAddAccountModal(PC);
+    pickKind("custom");
+    type($("#mpm-url"), "http://localhost:4000/anthropic");
+    type($("#mpm-key"), "k");
+    $(".mpm-test").click();
+    expect(apiMock.checkEndpointConnection).toHaveBeenCalledWith({ preset: "custom", baseUrl: "http://localhost:4000/anthropic", apiKey: "k" });
+    type($("#mpm-key"), "k2");
+    answer({ ok: true, message: "looks right" });
+    await flush();
+    expect($(".mpm-test-fold").classList.contains("on")).toBe(false);
+    $(".aam-cancel").click();
+  });
+
+  it("a Test connection answer that lands after the kind changed is dropped", async () => {
+    let answer;
+    apiMock.checkEndpointConnection.mockImplementation(() => new Promise((r) => { answer = r; }));
+    void openAddAccountModal(PC);
+    pickKind("deepseek");
+    type($("#mpm-key"), "dummy-key");
+    $(".mpm-test").click();
+    pickKind("openrouter");
+    answer({ ok: true, message: "looks right" });
+    await flush();
+    expect($(".mpm-test-fold").classList.contains("on")).toBe(false);
+    $(".aam-cancel").click();
   });
 
   it("keeps a name the user typed when the kind changes, and swaps one still at its default", () => {

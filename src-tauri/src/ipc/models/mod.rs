@@ -20,6 +20,8 @@
 //! the macro, which needs its `__cmd__*` siblings in the same module.
 
 mod config_dir;
+// Its command is registered by full path in lib.rs, so this module needs no re-export.
+pub mod endpoint_check;
 mod list;
 mod probe;
 

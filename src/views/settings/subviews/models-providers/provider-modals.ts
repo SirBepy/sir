@@ -165,7 +165,55 @@ export function endpointFieldsHtml(preset: EndpointPreset): string {
       <div class="field"><label for="mpm-auth">How the key is sent</label><cc-select id="mpm-auth">${AUTH_OPTIONS("bearer")}</cc-select></div>
       <div class="field"><label for="mpm-models">Model ids</label><input type="text" id="mpm-models" class="aikm-field" autocomplete="off" spellcheck="false" placeholder="comma separated, e.g. my-model-large, my-model-small"><div class="mp-modal-hint">Leave empty to type any id when you pick a model.</div></div>`}
       ${spec ? `<p class="mp-modal-hint mp-preset-line" id="mpm-preset">${escapeHtml(presetLine(preset))}</p>` : ""}
-      ${KEY_FIELD}`;
+      ${KEY_FIELD}
+      <div class="mp-test" role="status" aria-live="polite">
+        <button type="button" class="btn-secondary mpm-test"><i class="ph ph-plugs-connected"></i> Test connection</button>
+        <div class="mp-fold mpm-test-fold"><div><p class="mp-test-line"></p></div></div>
+      </div>`;
+}
+
+type EndpointCheck = { ok: boolean; message: string };
+
+function paintEndpointTest(card: HTMLElement, res: EndpointCheck | null): void {
+  const fold = card.querySelector<HTMLElement>(".mpm-test-fold");
+  const line = card.querySelector<HTMLElement>(".mp-test-line");
+  if (!fold || !line) return;
+  // Clearing only folds the line away; its old text stays while it fades out.
+  if (!res) { fold.classList.remove("on"); return; }
+  line.classList.toggle("is-ok", res.ok);
+  line.classList.toggle("is-bad", !res.ok);
+  line.innerHTML = `<i class="ph ${res.ok ? "ph-check-circle" : "ph-warning-circle"}"></i><span>${escapeHtml(res.message)}</span>`;
+  fold.classList.add("on");
+}
+
+/** Wires the Test connection button of an Endpoint kind's fields inside `host`,
+ * which keeps its listeners while its fields are redrawn per kind. `presetOf`
+ * names the kind on screen, or null when it is not an Endpoint one. The check runs
+ * on this PC and sends nothing to the provider. */
+export function bindEndpointTest(host: HTMLElement, presetOf: () => EndpointPreset | null): void {
+  // Every edit of the key or URL moves this on, so a result for older values is dropped.
+  let seq = 0;
+  host.addEventListener("input", (e) => {
+    if (!(e.target as HTMLElement).closest("#mpm-key, #mpm-url")) return;
+    seq++;
+    paintEndpointTest(host, null);
+  });
+  host.addEventListener("click", (e) => {
+    if (!(e.target as HTMLElement).closest(".mpm-test")) return;
+    const preset = presetOf();
+    if (!preset) return;
+    const spec = preset === "custom" ? null : ENDPOINT_PRESETS[preset];
+    const mine = ++seq;
+    const keyEl = field<HTMLInputElement>(host, "mpm-key");
+    void api.checkEndpointConnection({
+      preset,
+      baseUrl: spec ? spec.baseUrl : val(host, "mpm-url"),
+      apiKey: keyEl.value,
+    }).catch((err: unknown): EndpointCheck => ({ ok: false, message: err instanceof Error ? err.message : String(err) }))
+      // A kind switch redraws the fields without an input event: a detached key
+      // field means the answer belongs to a form that is gone.
+      .then((res) => { if (mine === seq && keyEl.isConnected) paintEndpointTest(host, res); });
+  });
 }
 
 /** True once an Endpoint kind's own fields hold what the add needs. */

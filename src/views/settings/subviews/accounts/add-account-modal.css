@@ -65,6 +65,34 @@
   transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
 }
 
+/* Test connection under an Endpoint kind's key (provider-modals.ts). */
+.aam-overlay .mp-test { margin: 0 0 14px; }
+.aam-overlay .mpm-test {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) ease, color var(--motion-fast) ease, transform .12s ease;
+}
+@media (hover: hover) {
+  .aam-overlay .mpm-test:hover { border-color: var(--acc, var(--color-primary)); color: var(--acc, var(--color-primary)); }
+}
+.aam-overlay .mpm-test:active { transform: scale(.97); }
+.aam-overlay .mpm-test:focus-visible { outline: 2px solid var(--acc, var(--color-primary)); outline-offset: 2px; }
+.aam-overlay .mpm-test:disabled { opacity: .5; cursor: default; transform: none; }
+.aam-overlay .mp-test-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  transition: color var(--motion-base) ease;
+}
+.aam-overlay .mp-test-line i { flex: none; margin-top: 2px; }
+.aam-overlay .mp-test-line.is-ok { color: var(--color-success); }
+.aam-overlay .mp-test-line.is-bad { color: var(--color-danger); }
+
 .aam-overlay .aem-error[hidden] { display: none; }
 
 .aam-overlay .aam-save:disabled { opacity: .5; cursor: default; }
