@@ -155,6 +155,8 @@ struct Incident {
     gw_probes: u32,
     relay_probes: u32,
     relay_down: u32,
+    /// Samples whose TCP connect to the home relay failed.
+    relay_unreachable: u32,
     relays: Vec<String>,
     max_rx_bps: u64,
     max_tx_bps: u64,
@@ -212,6 +214,10 @@ impl Tracker {
             let open_ix = self.open.iter().position(|i| i.session == v.id);
             if v.attached {
                 let quiet = v.quiet_ms.unwrap_or(0) >= QUIET_OPEN_MS;
+                if !quiet {
+                    // It speaks again (a resume of the same session): a live session.
+                    self.superseded.remove(&v.id);
+                }
                 match (open_ix, quiet) {
                     (Some(ix), false) => {
                         self.close(ix, now, Ended::Resumed);
@@ -370,13 +376,17 @@ impl Tracker {
                 }
             }
             if let Some(r) = &s.relay {
+                if s.relay_ms.is_none() {
+                    i.relay_unreachable += 1;
+                }
                 if !i.relays.contains(r) {
                     i.relays.push(r.clone());
                 }
             }
             i.max_rx_bps = i.max_rx_bps.max(s.rx_bps.unwrap_or(0));
             i.max_tx_bps = i.max_tx_bps.max(s.tx_bps.unwrap_or(0));
-            if i.ctx.is_none() {
+            // A context first read without a gateway is replaced once a re-read finds one.
+            if i.ctx.as_ref().is_none_or(|c| c.gateway.is_none()) {
                 i.ctx = ctx.clone();
             }
         }
@@ -486,6 +496,7 @@ impl Tracker {
             gw_probes: 0,
             relay_probes: 0,
             relay_down: 0,
+            relay_unreachable: 0,
             relays: Vec::new(),
             max_rx_bps: 0,
             max_tx_bps: 0,
@@ -581,8 +592,11 @@ impl Tracker {
             return (Verdict::PhoneHidden, "phone slept".into());
         }
         let p50 = median(&inc.gw_rtts);
+        // Lost gateway probes count when that gateway answered before, or when the relay
+        // was out of reach too (the PC's way out was down, not just a mute router).
         let answers = inc.ctx.as_ref().and_then(|c| c.gateway).is_some_and(|g| self.answered_gw.contains(&g));
-        let loss = loss_pct(inc).filter(|_| answers);
+        let cut_off = inc.samples > 0 && inc.relay_unreachable * 2 >= inc.samples;
+        let loss = loss_pct(inc).filter(|_| answers || cut_off);
         if p50.is_some_and(|m| m > GW_SLOW_MS) || loss.is_some_and(|l| l > GW_LOSS_PCT) {
             return (
                 Verdict::PcNetwork,

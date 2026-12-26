@@ -448,6 +448,20 @@ async fn a_gateway_that_never_answered_counts_no_loss() {
     assert_eq!(close[0]["verdict"], "unknown");
 }
 
+/// A gateway never seen answering, lost in every probe while the relay is out of reach
+/// too: the PC's own way out was down.
+#[tokio::test]
+async fn a_dead_gateway_with_the_relay_out_of_reach_is_pc_network() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), Sample { relay_ms: None, ..sample(None, true) });
+    r.observe(0, &[view("s1", true, Some(0), 2)]);
+    r.observe(1_000, &[view("s1", false, None, 2)]);
+    r.run_until(20_000).await;
+    r.observe(20_000, &[view("s1", true, Some(0), 2)]);
+    r.run_until(20_000 + PHONE_WAIT_MS).await;
+    assert_eq!(of(&records(dir.path()), "incident_close")[0]["verdict"], "pc_network");
+}
+
 /// A pass whose probes take 40 s is not a PC that slept, even when the session driver's
 /// 250 ms reports tick the clock while it runs.
 #[test]
@@ -481,6 +495,20 @@ async fn a_new_session_ends_a_quiet_incident() {
     assert_eq!(close.len(), 1);
     assert_eq!(close[0]["ended"], "fresh");
     assert_eq!(close[0]["gone_ms"], 14_000);
+}
+
+/// A superseded session that speaks again is live: its next vanish is an incident.
+#[tokio::test]
+async fn a_superseded_session_that_resumes_is_watched_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), sample(Some(2), true));
+    r.observe(0, &[view("old", true, Some(0), 2)]);
+    r.observe(26_000, &[view("old", true, Some(26_000), 2)]);
+    r.observe(30_000, &[view("old", true, Some(30_000), 2), view("new", true, Some(0), 1)]);
+    r.observe(31_000, &[view("old", true, Some(100), 2), view("new", true, Some(0), 1)]);
+    r.observe(32_000, &[view("old", false, None, 2), view("new", true, Some(0), 1)]);
+    r.run_until(40_000).await;
+    assert_eq!(of(&records(dir.path()), "incident_open").len(), 2);
 }
 
 #[test]
