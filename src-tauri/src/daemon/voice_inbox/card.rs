@@ -96,7 +96,8 @@ fn defang(s: &str) -> String {
         .map(|(i, &c)| {
             let between = word(i.checked_sub(1)) && word(Some(i + 1));
             match c {
-                '.' if between => '\u{2024}',
+                // A domain label after a dot starts with a letter, so `v1.2` and `3.5` keep theirs.
+                '.' if between && chars.get(i + 1).is_some_and(|n| n.is_alphabetic()) => '\u{2024}',
                 '@' if between => '\u{FF20}',
                 ':' if chars.get(i + 1) == Some(&'/') => '\u{2236}',
                 c => c,

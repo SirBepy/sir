@@ -626,6 +626,39 @@ fn release_never_deletes_a_claim_written_after_the_read() {
 }
 
 #[test]
+fn a_moved_aside_claim_that_cannot_be_put_back_is_kept_beside_the_new_one() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    let path = s.claims_dir().join("pc-0007.claim");
+    std::fs::write(&path, "session: me\r\npid: 555\r\nstarted: x\r\n").unwrap();
+    // The removal's own re-read (second look at pid 555) sees the old text while a peer rewrites
+    // the file, so the peer's claim is what gets moved aside; while that tombstone is read, a
+    // third chat publishes under the canonical name, so the put-back cannot land.
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let probe = |p: u32, _: Option<i64>| {
+        if p == 555 && calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 == 2 {
+            std::fs::write(&path, PEER_TEXT).unwrap();
+        }
+        if p == 77 && !path.exists() {
+            std::fs::write(&path, "session: third\r\npid: 88\r\nstarted: z\r\n").unwrap();
+        }
+        p == 77 || p == 88
+    };
+    let r = release(&s, &["pc-0007".into()], &owner("me"), "pc", &racing_env(&probe));
+    assert!(!r[0].released, "{r:?}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("session: third"));
+    let kept: Vec<String> = std::fs::read_dir(s.claims_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains(".dead-"))
+        .map(|e| std::fs::read_to_string(e.path()).unwrap())
+        .collect();
+    assert_eq!(kept.len(), 1, "the peer's claim must not be destroyed: {kept:?}");
+    assert!(kept[0].contains("session: peer"), "{kept:?}");
+}
+
+#[test]
 fn completing_never_deletes_a_claim_written_after_the_read() {
     let (_d, s) = store();
     todo_with_plan(&s);

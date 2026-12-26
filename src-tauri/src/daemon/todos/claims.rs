@@ -233,7 +233,9 @@ fn remove_if(path: &Path, env: &Env, still_it: impl Fn(&Held) -> bool) -> bool {
     if !was_it {
         // hard_link, not rename: it fails rather than replacing a claim published meanwhile.
         if let Err(e) = std::fs::hard_link(&tomb, path) {
-            log::warn!("todo claim {name}: a live claim was moved aside and could not be put back: {e}");
+            // Another claim took the name meanwhile: the moved one stays on disk for its owner.
+            log::warn!("todo claim {name}: a live claim was moved aside and could not be put back, so it is kept as {}: {e}", file_label(&tomb));
+            return false;
         }
     }
     let _ = std::fs::remove_file(&tomb);
