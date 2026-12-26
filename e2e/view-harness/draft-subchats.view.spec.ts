@@ -359,3 +359,4 @@ for (const [label, size] of [["desktop", { width: 1280, height: 800 }], ["phone"
 // Reviewed 2026-12-18 (the header's project face fills its own icon after a repaint): what this spec asserts is unchanged.
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
+// Reviewed 2026-12-26 (pc-1988: the held list keeps the page's order over a re-push, and its busy check reads the chat the pane was mounted for, not the selection): nothing this spec asserts changed, run after it and passing.

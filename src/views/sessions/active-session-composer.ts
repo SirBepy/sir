@@ -15,7 +15,7 @@ import type { ChatEvent, ContentBlock, Instance, ScheduledItem, ScheduledKind } 
 import { state } from "./state";
 import { saveScheduledEdit } from "./scheduled-edit-save";
 import { api } from "../../shared/api";
-import { isCurrentSessionBusy, updateThinkingBar } from "./session-thinking-bar";
+import { isCurrentSessionBusy, isSessionBusyFor, updateThinkingBar } from "./session-thinking-bar";
 import { isBlocked, formatClockLabel, capitalize, getCachedAccount } from "../../shared/chat/rate-limit-banner";
 import { isIdleFrozen } from "./chat-heads-model";
 import { isSubchat, loadHiddenSessions, saveHiddenSessions } from "./sessions-helpers";
@@ -184,7 +184,8 @@ export function mountComposer(
       isComposing: () => composer.isComposing(),
       clearComposer: (refreshStrip, parked) => composer.clearComposer(refreshStrip, parked),
       focusComposer: () => composer.focus(),
-      getIsBusy: () => isCurrentSessionBusy(),
+      // This chat's own turn: the selection moves to the next chat before its pane mounts.
+      getIsBusy: () => isSessionBusyFor(sessionId),
       pcSendsToo: () => state.sessions.some((s) => s.session_id === sessionId && isSubchat(s)),
       onChange: () => updateThinkingBar(),
     });

@@ -7,7 +7,7 @@ import type { ChatEvent, ContentBlock, ScheduledItem, ScheduledKind } from "../.
 import { blocksToText } from "../../shared/chat/content-blocks";
 import { formatFireAt } from "../../shared/chat/schedule-picker";
 import { state, setActiveSession } from "./state";
-import { isCurrentSessionBusy, updateThinkingBar } from "./session-thinking-bar";
+import { isCurrentSessionBusy, isSessionBusyFor, updateThinkingBar } from "./session-thinking-bar";
 import type { SessionConfig } from "../../shared/effort-presets";
 import { accountPickNeeded, noAccountsRegistered, persistNewChatChoice } from "./new-chat-config";
 import { showView } from "../../shared/navigation";
@@ -17,7 +17,7 @@ import { showToast } from "../../shared/toast";
 import { sendWithFailureRecovery } from "./send-with-failure-recovery";
 import { hasSendInFlight } from "../../shared/send-lane";
 import { Composer } from "../../shared/chat/composer";
-import { HeldMessages } from "../../shared/chat/held-messages";
+import { HeldMessages, type HeldAttach } from "../../shared/chat/held-messages";
 import { sessionEvents } from "../../shared/chat/event-store";
 import { refreshSessions } from "./sidebar";
 import { rebuildSidebar } from "./pending-pane-mount";
@@ -391,7 +391,7 @@ export function wirePendingComposer(
   const thinkingBar = pane.querySelector<HTMLElement>(".session-thinking");
   const chipSlot = pane.querySelector<HTMLElement>(".composer-send-wrap .held-chip-slot");
   if (thinkingBar && chipSlot) {
-    state.heldMessages.attach({
+    const heldAttach: HeldAttach = {
       sessionId: placeholderId,
       chipSlot,
       anchor: thinkingBar,
@@ -402,9 +402,12 @@ export function wirePendingComposer(
       isComposing: () => composer.isComposing(),
       clearComposer: (refreshStrip, parked) => composer.clearComposer(refreshStrip, parked),
       focusComposer: () => composer.focus(),
-      getIsBusy: () => isCurrentSessionBusy(),
+      // This chat's own turn, by the id the held list keeps (renamed to the real id
+      // once the chat starts): the selection moves to the next chat before its pane mounts.
+      getIsBusy: () => isSessionBusyFor(heldAttach.sessionId),
       onChange: () => updateThinkingBar(),
-    });
+    };
+    state.heldMessages.attach(heldAttach);
   }
   updateThinkingBar();
 }

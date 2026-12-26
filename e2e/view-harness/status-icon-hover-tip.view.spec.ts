@@ -304,3 +304,4 @@ test.describe("status icon hover and tip / phone", () => {
   });
 });
 // Reviewed 2026-12-26 (the working light turns with transform only in a .cs-light child, and a hidden page pauses every animation): what this spec asserts is unchanged, run after it and passing except "thinking only", whose clock counts from NOW (read when the file loads), so a slow run reads 2:xx.
+// Reviewed 2026-12-26 (pc-1988: the held list keeps the page's order over a re-push, and its busy check reads the chat the pane was mounted for, not the selection): nothing this spec asserts changed, run after it and passing.

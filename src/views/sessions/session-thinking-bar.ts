@@ -189,13 +189,19 @@ function isIdleOnBackgroundWork(): boolean {
 }
 
 export function isCurrentSessionBusy(): boolean {
+  return isSessionBusyFor(state.selectedId);
+}
+
+/** isCurrentSessionBusy for a named chat, not the selection: a pane's held list stays
+ *  attached to its own chat until the next pane mounts, while the selection has
+ *  already moved to that next chat. */
+export function isSessionBusyFor(sessionId: string | null | undefined): boolean {
   const pending = state.pendingNewSession;
   if (pending) {
     // selectedId stays as placeholderId for the whole turn; only applies to
     // the pane that's actually showing the pending session.
-    if (state.selectedId !== pending.placeholderId) {
-      // User switched to a different session — check that session instead.
-      return isSessionActive(state.selectedId);
+    if (sessionId !== pending.placeholderId) {
+      return isSessionActive(sessionId);
     }
     if (pending.realId) {
       return isSessionActive(pending.realId);
@@ -213,7 +219,7 @@ export function isCurrentSessionBusy(): boolean {
     }
     return true;
   }
-  return isSessionActive(state.selectedId);
+  return isSessionActive(sessionId);
 }
 
 function currentStatusLine(busy: boolean, frozen: boolean, dash: boolean): string {
