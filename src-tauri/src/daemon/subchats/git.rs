@@ -252,11 +252,24 @@ pub fn any_dirty(repo: &Path, files: &[String]) -> bool {
 /// A call whose result says it failed or was refused (a read-only sub's guard,
 /// a stale `old_string`) changed nothing and is not counted; a call with no
 /// result yet is, since it may still land.
+///
+/// A Google or Codex sub's transcript is its driver journal, whose edits are CCP `tool_call`
+/// events with no Claude `tool_use` block, so it is read through the facts scan's journal reader.
 pub fn edited_files(transcript: &Path, cwd: &Path) -> Vec<String> {
-    let Ok(raw) = std::fs::read_to_string(transcript) else { return Vec::new() };
-    let failed = failed_tool_ids(&raw);
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
+    let mut push = |p: &str| {
+        let abs = if Path::new(p).is_absolute() { p.to_string() } else { cwd.join(p).to_string_lossy().into_owned() };
+        if seen.insert(path_key(&abs)) {
+            out.push(abs);
+        }
+    };
+    if crate::chat_core::journal_fmt::is_journal_path(transcript) {
+        super::facts::journal_edited_paths(transcript).unwrap_or_default().iter().for_each(|p| push(p));
+        return out;
+    }
+    let Ok(raw) = std::fs::read_to_string(transcript) else { return Vec::new() };
+    let failed = failed_tool_ids(&raw);
     for line in raw.lines() {
         // Cheap reject before a JSON parse: most lines name none of the tools.
         if !EDIT_TOOLS.iter().any(|t| line.contains(t)) {
@@ -272,16 +285,8 @@ pub fn edited_files(transcript: &Path, cwd: &Path) -> Vec<String> {
                 continue;
             }
             let input = &b["input"];
-            let Some(p) = input["file_path"].as_str().or_else(|| input["notebook_path"].as_str()) else {
-                continue;
-            };
-            let abs = if Path::new(p).is_absolute() {
-                p.to_string()
-            } else {
-                cwd.join(p).to_string_lossy().into_owned()
-            };
-            if seen.insert(path_key(&abs)) {
-                out.push(abs);
+            if let Some(p) = input["file_path"].as_str().or_else(|| input["notebook_path"].as_str()) {
+                push(p);
             }
         }
     }
@@ -447,6 +452,38 @@ pub(crate) mod test_repo {
         path
     }
 
+    /// A Google or Codex sub's transcript: a driver journal (`<dir>/journal/sub.jsonl`) in which
+    /// each `(tool, path)` is a CCP `tool_call` followed by its `tool_call_update`, the shape the
+    /// 2026-12-26 live run recorded (`_meta.conductor.toolName` Write, `rawInput.file_path`).
+    /// `failed` are the 0-based indexes whose update says the call failed.
+    pub fn journal(dir: &Path, edits: &[(&str, &Path)], failed: &[usize]) -> PathBuf {
+        use crate::chat_core::event::{CcpEvent, ToolCall, ToolCallUpdate, ToolConductorMeta, ToolKind, ToolMeta, ToolStatus};
+        use crate::chat_core::journal_fmt::{encode, JournalLine};
+        let folder = dir.join("journal");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut lines = Vec::new();
+        for (n, (tool, file)) in edits.iter().enumerate() {
+            let id = format!("call_{n}");
+            let call = CcpEvent::ToolCall(ToolCall {
+                tool_call_id: id.clone(),
+                title: format!("{tool} {}", file.display()),
+                kind: ToolKind::Edit,
+                status: ToolStatus::Pending,
+                raw_input: serde_json::json!({"file_path": file.to_string_lossy(), "content": "x"}),
+                meta: ToolMeta { conductor: ToolConductorMeta { tool_name: tool.to_string(), parent_tool_use_id: None } },
+                timestamp: 1,
+            });
+            let status = if failed.contains(&n) { ToolStatus::Failed } else { ToolStatus::Completed };
+            let update = CcpEvent::ToolCallUpdate(ToolCallUpdate { tool_call_id: id, status, content: Vec::new(), timestamp: 2 });
+            for event in [call, update] {
+                lines.push(encode(&JournalLine { seq: lines.len() as u64, ts: 1, event }));
+            }
+        }
+        let path = folder.join("sub.jsonl");
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        path
+    }
+
     /// A transcript whose assistant turn called each `(tool, path)` once.
     pub fn transcript(dir: &Path, edits: &[(&str, &Path)]) -> PathBuf {
         let path = dir.join("sub-transcript.jsonl");
@@ -469,8 +506,28 @@ pub(crate) mod test_repo {
 
 #[cfg(test)]
 mod tests {
-    use super::test_repo::{git, init, transcript, transcript_with_results};
+    use super::test_repo::{git, init, journal, transcript, transcript_with_results};
     use super::*;
+
+    /// A Google or Codex sub's edits live in its driver journal. Reading only Claude-format lines
+    /// found none, so its uncommitted work never blocked a finish (pc-2067).
+    #[test]
+    fn a_core_subs_journal_edits_are_its_edits_and_a_failed_one_is_not() {
+        let (dir, root) = init();
+        let (mine, refused, committed) = (root.join("migration-notes.txt"), root.join("refused.txt"), root.join("done.txt"));
+        for f in [&mine, &refused, &committed] {
+            std::fs::write(f, "x").unwrap();
+        }
+        git(&root, &["add", "done.txt"]);
+        git(&root, &["commit", "-q", "-m", "done"]);
+        let jp = journal(dir.path(), &[("Write", &mine), ("Edit", &refused), ("Write", &committed), ("Edit", &mine)], &[1]);
+        let got = edited_files(&jp, &root);
+        let keys: Vec<String> = got.iter().map(|p| path_key(p)).collect();
+        let key = |p: &Path| path_key(&p.to_string_lossy());
+        assert_eq!(keys, vec![key(&mine), key(&committed)], "each landed edit once, in order, the failed one left out");
+        let dirty = own_uncommitted(&jp, &root);
+        assert_eq!(dirty.iter().map(|p| path_key(p)).collect::<Vec<_>>(), vec![key(&mine)], "only the uncommitted landed edit");
+    }
 
     #[test]
     fn a_file_dirty_only_by_line_endings_is_not_dirty_and_a_real_edit_or_staged_change_is() {

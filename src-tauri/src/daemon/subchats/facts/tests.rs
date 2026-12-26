@@ -594,6 +594,17 @@ fn review_scope_sorts_edited_files_into_risky_and_plain() {
     assert_eq!(review_scope(&none, &root), ReviewScope::default());
 }
 
+/// A Google sub's risky Write sits in its driver journal; read as a Claude transcript it named no
+/// file, so no review was owed and the risky work landed unreviewed (pc-2067, sub 50ad433e).
+#[test]
+fn review_scope_names_a_risky_file_a_core_sub_wrote_in_its_journal() {
+    let (dir, root) = init();
+    let notes = root.join("docs/migration-notes.txt");
+    let jp = super::git::test_repo::journal(dir.path(), &[("Write", &notes), ("Write", &root.join("src/views/header.ts"))], &[]);
+    let scope = review_scope(&jp, &root);
+    assert_eq!(scope, ReviewScope { edited: true, risky: vec!["docs/migration-notes.txt".to_string()] });
+}
+
 fn tool_use(id: &str, name: &str, input: Value) -> Value {
     assistant(json!([{"type": "tool_use", "id": id, "name": name, "input": input}]))
 }

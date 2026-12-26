@@ -226,6 +226,15 @@ pub(super) fn scan_transcript(path: &Path) -> Option<Scan> {
     Some(scan_lines(read))
 }
 
+/// The files a driver journal's edit calls named (a Google or Codex sub's `Write`/`Edit` is a CCP
+/// `tool_call` there, never a Claude `tool_use` block), in transcript order and as the calls named
+/// them. A call whose result failed or was a hook refusal is left out, one with no result yet is
+/// kept, the same rule `git::edited_files` applies to a Claude transcript. `None` when unreadable.
+pub(in crate::daemon::subchats) fn journal_edited_paths(journal: &Path) -> Option<Vec<String>> {
+    let scan = scan_transcript(journal)?;
+    Some(scan.landed.into_iter().map(|e| e.file).filter(|f| !f.is_empty()).collect())
+}
+
 /// [`scan_transcript`] over lines already read: a transcript's, or a driver journal's (CCP events
 /// no Claude line decodes to, such as `_conductor/review_run`, ride in the same `LogLine`).
 pub(super) fn scan_lines(lines: impl IntoIterator<Item = LogLine>) -> Scan {
@@ -535,7 +544,10 @@ pub const TRIVIAL_EDIT_LINES: usize = 24;
 /// its text changes (`None` when the input does not show it).
 struct LandedEdit {
     at: usize,
+    /// [`git::path_key`] of the named file, for comparing.
     path: String,
+    /// The file as the call named it, for [`journal_edited_paths`].
+    file: String,
     lines: Option<usize>,
 }
 
@@ -562,7 +574,7 @@ impl LandedEdit {
                 .map(|a| a.iter().map(|e| count(&e["old_string"]) + count(&e["new_string"])).sum()),
             _ => None,
         };
-        LandedEdit { at, path: git::path_key(path), lines }
+        LandedEdit { at, path: git::path_key(path), file: path.to_string(), lines }
     }
 
     fn is_doc(&self) -> bool {
