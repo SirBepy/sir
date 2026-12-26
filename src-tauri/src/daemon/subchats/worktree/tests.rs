@@ -2454,6 +2454,31 @@ node_modules/
         assert_eq!(remove_orphan(&wts, &holder), Orphan::Removed, "once nothing of its own is left it goes");
     }
 
+    /// The bootstrap leaves ignored files nobody wrote (driver links, a generated types file in a
+    /// folder of its own) and records them; the orphan sweep kept 48 closed trees for them
+    /// (daemon.log, 2026-12-26) because it never read that record. A file the setup did not
+    /// make still keeps the tree.
+    #[test]
+    fn a_closed_folder_no_row_names_holding_only_its_setups_ignored_files_is_removed() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        commit_file(&root, ".gitignore", &format!("{IGNORES}e2e/drivers/\nsrc/types/ipc.generated.ts\ndocs/\n"));
+        let info = closed_orphan(&root);
+        let (wt, wts) = (PathBuf::from(&info.path), root.join(".claude").join("worktrees"));
+        let holder = holder_of(&info).unwrap();
+        put(&wt.join("e2e").join("drivers").join("msedgedriver.exe"), "exe");
+        put(&wt.join("src").join("types").join("ipc.generated.ts"), "export {}\n");
+        super::super::worktree_safety::record_setup(&wt);
+        put(&wt.join("docs").join("x.md"), "mine\n");
+        assert!(matches!(remove_orphan(&wts, &holder), Orphan::Kept(why) if why.contains("docs")), "the sub's own ignored file keeps it");
+        assert!(!holder.join("cc-orphan-index").exists(), "a kept holder is left without the scratch index");
+        std::fs::remove_dir_all(wt.join("docs")).unwrap();
+        let st = state();
+        sweep_orphans(&st, &[wts.clone()], later());
+        assert!(!holder.exists(), "only the setup's own files were holding it");
+        assert!(branch_exists(&root, &info.branch), "the branch is never deleted");
+    }
+
     // ---- closed folders whose repo has a submodule (R1 of docs/design/worktree-storage/plan.md) ----
 
     /// A closed, unnamed holder whose tree has the module `mod` set up and clean, at the commit

@@ -7,7 +7,8 @@
 //! Such a tree is judged against its own branch `sub/<id>`, never through `git -C <tree>`:
 //! with a broken link that silently reads the main repo instead. A throwaway index loaded
 //! from the branch says whether the tree differs from it, so a tracked edit, a file git
-//! does not ignore or a git-ignored file that is not regenerable keeps the tree. So does a
+//! does not ignore or a git-ignored file that is neither regenerable nor made by the tree's
+//! setup (`worktree_safety::setup_ignored`) keeps the tree. So does a
 //! submodule that is dirty, off the commit the branch records, holds a commit no remote has
 //! or cannot be read (R1 of docs/design/worktree-storage/plan.md: a clean one at its recorded
 //! commit no longer keeps the tree, which left about 32 GB of finished trees on disk).
@@ -84,6 +85,8 @@ pub(in crate::daemon::subchats) fn remove_orphan(root: &Path, holder: &Path) -> 
     }
     if std::fs::symlink_metadata(&tree).is_ok() {
         if let Err(why) = tree_loses_nothing(repo, holder, &tree, &format!("sub/{id}")) {
+            // The hourly retry builds it again; left behind it is a stray file in every kept holder.
+            let _ = std::fs::remove_file(holder.join(SCRATCH_INDEX));
             return Orphan::Kept(why);
         }
     }
@@ -104,8 +107,9 @@ fn tree_loses_nothing(repo: &Path, holder: &Path, tree: &Path, branch: &str) -> 
         return Err(format!("branch {branch} is gone, so there is nothing to compare its tree with"));
     }
     let branch_ref = branch_ref(branch);
+    let registered = is_registered(repo, &tree.to_string_lossy());
     // A tree git still lists has a HEAD of its own: commits made on a detached HEAD are on no branch.
-    if is_registered(repo, &tree.to_string_lossy()) {
+    if registered {
         let head = run(tree, &["rev-parse", "HEAD"]);
         if !head.ok || !is_ancestor(repo, head.out.trim(), &branch_ref) {
             return Err(format!("its HEAD holds commits branch {branch} does not"));
@@ -137,7 +141,7 @@ fn tree_loses_nothing(repo: &Path, holder: &Path, tree: &Path, branch: &str) -> 
     // The modules' git dirs live inside the tree's own and are read through its link, which
     // only a tree git still lists has intact. Pruning the tree's git dir deletes all of them,
     // also one of a module the branch no longer records.
-    if is_registered(repo, &tree.to_string_lossy()) {
+    if registered {
         if !modules.is_empty() {
             removal::module_keep::orphan_modules_lose_nothing(tree, &modules)?;
         }
@@ -156,11 +160,17 @@ fn tree_loses_nothing(repo: &Path, holder: &Path, tree: &Path, branch: &str) -> 
     if !loose.ok || !loose.out.trim().is_empty() {
         return Err(format!("it has files git does not ignore: {}", if loose.ok { listed(&loose.out) } else { short(&loose.err, 200) }));
     }
-    let ignored = git(&["-c", "core.quotepath=false", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory"]);
+    // Listed the way the setup record lists them, so the bootstrap's own ignored files
+    // (`e2e/drivers/`, `android/.cargo/`, `src/types/ipc.generated.ts`) match it: they kept 48
+    // closed claude_conductor trees on disk (daemon.log, 2026-12-26). The submodules' work was
+    // judged above.
+    let ignored = git(&[&worktree_safety::IGNORED_STATUS[..], &["--ignore-submodules=all"]].concat());
     if !ignored.ok {
         return Err(format!("its ignored files could not be listed: {}", short(&ignored.err, 200)));
     }
-    let own = worktree_safety::own_ignored(tree, ignored.out.lines().map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect());
+    // Only a tree git still lists has its git dir, where the record lives.
+    let setup = if registered { worktree_safety::setup_ignored(tree) } else { Default::default() };
+    let own: Vec<String> = worktree_safety::own_ignored(tree, worktree_safety::ignored_in_status(&ignored.out)).into_iter().filter(|p| !setup.contains(p)).collect();
     if !own.is_empty() {
         return Err(format!("it has git-ignored files of its own: {}", own.iter().take(6).cloned().collect::<Vec<_>>().join(", ")));
     }

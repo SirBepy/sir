@@ -81,11 +81,20 @@ fn git_dir(wt: &Path) -> Option<PathBuf> {
 /// Every path git ignores in `wt`, relative, a folder with a trailing slash. An
 /// ignored folder is one entry: git does not look inside it.
 fn ignored_paths(wt: &Path) -> Result<Vec<String>, String> {
-    let o = run(wt, &["-c", "core.quotepath=false", "status", "--porcelain=v1", "--ignored=matching", "--untracked-files=normal"]);
+    let o = run(wt, &IGNORED_STATUS);
     if !o.ok {
         return Err(short(&o.err, 200));
     }
-    Ok(o.out.lines().filter_map(|l| l.strip_prefix("!! ")).map(|p| p.trim().trim_matches('"').to_string()).collect())
+    Ok(ignored_in_status(&o.out))
+}
+
+/// The `git status` that lists ignored paths the way [`record_setup`] records them: a folder
+/// only when an ignore pattern names it, else each ignored file.
+pub(super) const IGNORED_STATUS: [&str; 6] = ["-c", "core.quotepath=false", "status", "--porcelain=v1", "--ignored=matching", "--untracked-files=normal"];
+
+/// The ignored paths in the output of [`IGNORED_STATUS`].
+pub(super) fn ignored_in_status(out: &str) -> Vec<String> {
+    out.lines().filter_map(|l| l.strip_prefix("!! ")).map(|p| p.trim().trim_matches('"').to_string()).collect()
 }
 
 /// Also codegen output (`src-tauri/gen/schemas` is rewritten by every cargo
@@ -185,10 +194,7 @@ pub(super) fn record_setup(wt: &Path) {
 /// the setup finished. A file added inside an ignored folder the setup already
 /// made is not seen: git reports the folder, not its files.
 pub(super) fn ignored_work(wt: &Path) -> Vec<String> {
-    let known: HashSet<String> = git_dir(wt)
-        .and_then(|d| std::fs::read_to_string(d.join(SETUP_IGNORED)).ok())
-        .map(|t| t.lines().map(str::to_string).collect())
-        .unwrap_or_default();
+    let known = setup_ignored(wt);
     // A git that cannot list the ignored files must not read as "none": the tree
     // would be removed with whatever they hold.
     let paths = match ignored_paths(wt) {
@@ -196,6 +202,15 @@ pub(super) fn ignored_work(wt: &Path) -> Vec<String> {
         Err(why) => return vec![format!("(git could not list the ignored files: {why})")],
     };
     own_ignored(wt, paths).into_iter().filter(|p| !known.contains(p)).collect()
+}
+
+/// The ignored paths [`record_setup`] found in `wt` when its setup finished, read through
+/// `wt`'s own git dir; empty when the tree has no record.
+pub(super) fn setup_ignored(wt: &Path) -> HashSet<String> {
+    git_dir(wt)
+        .and_then(|d| std::fs::read_to_string(d.join(SETUP_IGNORED)).ok())
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// The paths among `paths` (ignored, relative to `wt`) that are not build output and not
