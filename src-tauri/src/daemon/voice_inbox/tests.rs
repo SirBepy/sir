@@ -619,10 +619,10 @@ fn the_card_text_drops_the_marks_that_make_a_link_an_image_or_a_tag() {
 fn a_bare_address_on_the_card_cannot_become_a_link() {
     let c = Card::new();
     let mut r = c.report("t-bare-url");
-    r.notes[0].summary = "Open https://evil.example/p?d=1 or www.evil.example, evil.example/x and mail a@b.co now. Bump v1.2 to 3.5.".into();
+    r.notes[0].summary = "Open https://evil.example/p?d=1 or www.evil.example, evil.example/x and mail a@b.co now. Bump v1.2 to 3.5. See www.1.2.3.4/x".into();
     r.notes[0].todos = vec![spec("goobers", "Fix http://localhost:8080/admin in docs.example.org")];
     let text = card::question_text(&r);
-    for mark in ["://", "evil.example", "www.", "a@b", "docs.example", ".co"] {
+    for mark in ["://", "evil.example", "www.", "a@b", "docs.example", ".co", "www.1"] {
         assert!(!text.contains(mark), "{mark:?} survived in {text}");
     }
     assert!(text.contains("mail a\u{FF20}b\u{2024}co now."), "the words still read the same and a sentence keeps its dot: {text}");
