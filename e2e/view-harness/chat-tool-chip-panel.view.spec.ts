@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Quiet mode hides every tool_use/tool_result element via .chat-narration, and
 // folding one into a chip bucket does not strip that class - so a chip holding
@@ -34,7 +34,7 @@ async function mountBashChat(page: Page): Promise<void> {
       load_history_page: bashTranscript(),
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator('#session-pane .session-messages .tool-chip[data-tool="Bash"]').waitFor();
 }
 
@@ -62,7 +62,7 @@ test("a Subagent chip opens its nested strip, and File Changes its file rows", a
       load_history_page: agentTranscript(),
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   const messages = page.locator("#session-pane .session-messages");
 
   // Raw rows: the subagent's own tool row must be readable once drilled into.

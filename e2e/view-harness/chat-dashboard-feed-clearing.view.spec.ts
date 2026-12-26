@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-checklist.ts, src/views/sessions/chat-dashboard/feed-checklist.css, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-api.ts, src/shared/chat/dashboard/topic-clearing.ts
 import { test, expect, type Page } from "@playwright/test";
-import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Round 8 of the living topic cards (PLAN-topic-cards.md; frames q-clear.png, default-lifecycle.png): a multi-step
 // card draws a checklist, a tick is quiet and instant, the last tick clears the card with its reason and Ctrl+Z
@@ -48,7 +48,7 @@ test.describe("Feed round 8 on a desktop", () => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
     await installFeedMarks(page, {});
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await waitStream(page);
   });
 
@@ -178,7 +178,7 @@ test.describe("Feed round 8 on a phone", () => {
       invoke: { ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null },
     });
     const phone = await phoneMarks(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const steps = page.locator("#session-pane .cdash-left .fd-step");
     await expect(steps).toHaveCount(3);

@@ -8,7 +8,7 @@
 // Reviewed 2026-12-04 (phone reads for the dashboard: background re-reads and new phone transport rows): nothing asserted here changed, run after it and passing.
 // asserts: src/views/sessions/chat-dashboard/feed-rail.ts, src/views/sessions/chat-dashboard/feed-rail.css, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-html.ts, src/shared/chat/dashboard/feed-rail-model.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // The Feed's curved left edge and its detail rail (docs/chat-dashboard-feed-spec.md, section 12) in the real
 // app shell: an underlined detail link opens a 300px card left of the Feed and the dashboard slides right,
@@ -59,7 +59,7 @@ async function openChat(page: Page, width: number): Promise<void> {
     },
   });
   await installFeedMarks(page, { context: { started_by: null, earlier: [], has_more: false } });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

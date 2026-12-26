@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/sub-step-line.ts, src/views/sessions/chat-dashboard/sub-step-line.css, src/views/sessions/chat-dashboard/sub-pane.ts, src/views/sessions/chat-dashboard/chat-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Round 6 of the desktop chat sheet: under the sub pane's header, the sub's plan is ONE line, "Step N of M"
 // plus the step's name, with a thin segmented bar; a click opens the whole list centred on the step in
@@ -50,7 +50,7 @@ async function open(page: Page): Promise<void> {
       cancel_turn: null,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
   await page.locator("#session-pane .cs-ib").click();

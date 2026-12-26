@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Todo 682/follow-up: session-relayed ("authored") messages fold into one
 // .tool-chip on their turn's shared chip line, never their own bubbles. A peer
@@ -45,7 +45,7 @@ async function mountChat(page: Page): Promise<void> {
       load_history_page: historyPage(),
     },
   });
-  await page.locator('#sessions-list li[data-session-id="s1"]').click();
+  await openChat(page, "s1");
   await page.locator(PEER_CHIP).first().waitFor();
 }
 

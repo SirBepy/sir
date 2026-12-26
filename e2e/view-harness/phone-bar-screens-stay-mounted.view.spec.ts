@@ -3,7 +3,7 @@
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/router.ts, src/shared/view-slots.css, src/shared/view-visibility.ts, src/shared/view-cache.ts, src/views/dashboard/dashboard.ts, src/views/sessions/sessions.ts, src/views/sessions/sessions-initial-load.ts, src/views/sessions/sidebar.ts, src/views/sessions/sidebar-anim.ts, src/shared/phone-nav.css
 import { test, expect, type Page } from "@playwright/test";
-import { assistantMsg, capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { assistantMsg, capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // pc-2007 round 2: the phone keeps its bar screens (Chats, Dashboard) mounted but hidden, so a
 // switch between them is an unhide: no loading skeleton, no remount, no entrance animation, and
@@ -247,7 +247,7 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
       if (method === "chat_seen_mark") marks.push(String(Date.now()));
       await route.fallback();
     });
-    await page.locator('#sessions-list li[data-session-id="plain"]').first().tap();
+    await openChat(page, "plain");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect.poll(() => marks.length).toBeGreaterThan(0);
     await page.evaluate(() => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("dashboard"));
@@ -273,7 +273,7 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
       if (method === "chat_seen_mark") marks.push(String(Date.now()));
       await route.fallback();
     });
-    await page.locator('#sessions-list li[data-session-id="plain"]').first().tap();
+    await openChat(page, "plain");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect.poll(() => marks.length).toBeGreaterThan(0);
     await page.evaluate(() => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("dashboard"));

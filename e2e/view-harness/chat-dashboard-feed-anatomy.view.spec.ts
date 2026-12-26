@@ -1,7 +1,7 @@
 // asserts: src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-card.ts, src/shared/chat/dashboard/topic-feed.ts
 // Reviewed 2026-12-11 (FeedRow gains an optional `muted`; the card's anatomy is unchanged).
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, fireEvent, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The card anatomy every Feed row shares (PLAN-topic-cards.md round 3, frame q-anat.png), in a real
 // engine on desktop and on a phone: the kind mark, the title, one line of body, the empty visual slot
@@ -52,7 +52,7 @@ test.describe("Feed card anatomy, desktop", () => {
       },
     });
     await installFeedMarks(page, {});
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await expect(feed(page).locator(".fd-row")).toHaveCount(4);
     await expect(feed(page).locator(".fd-item.is-new")).toHaveCount(0);
   }
@@ -153,7 +153,7 @@ test.describe("Feed card anatomy, phone", () => {
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const rows = page.locator("#session-pane .cdash-left .fd-row");
     await expect(rows).toHaveCount(4);

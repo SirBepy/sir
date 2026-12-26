@@ -8,7 +8,7 @@
 // Reviewed 2026-12-02: a question card that arrives while Joe is typing mounts as its bar (startMinimized) and opens on send, after 10 s of quiet or on a click, and the desktop card covers the composer again; nothing this spec asserts changed, and it passes (run of every dependent spec).
 // asserts: src/views/sessions/permission-modal/secret-card.ts, src/views/sessions/permission-modal/askers.ts, src/views/sessions/permission-modal/askers-strip.ts, src/views/sessions/permission-modal/index.ts, src/views/sessions/permission-modal/question-submit.ts, src/views/sessions/permission-modal/resurface.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, fireEvent, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat, chatsLoaded } from "./harness";
 
 // pc-1786: a secret request (request_secret / capture_secret_from_page / broker
 // token card) is one pending card among the others. It used to take the only slot
@@ -61,9 +61,9 @@ async function mount(page: Page, size: { width: number; height: number }, light:
       set_auto_accept: null,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-  await page.locator('#sessions-list li[data-session-id="main"]').click();
+  await openChat(page, "main");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
   if (light) await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
@@ -176,7 +176,7 @@ for (const [sizeName, size] of Object.entries(SIZES)) {
         await expect(title(page)).toContainText("Secret requested");
         // The other chat asks in its own window: opening it shows its card, secret still pending.
         await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-        await page.locator('#sessions-list li[data-session-id="other"]').click();
+        await openChat(page, "other");
         await expect(card(page)).toContainText("Other chat asks?");
         await answerQuestionYes(page);
         await expect.poll(async () => (await calls(page, "respond_question")).length).toBe(1);
@@ -184,7 +184,7 @@ for (const [sizeName, size] of Object.entries(SIZES)) {
         expect(await calls(page, "respond_secret")).toHaveLength(0);
         // Back on the asking chat the secret card is still waiting.
         await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-        await page.locator('#sessions-list li[data-session-id="main"]').click();
+        await openChat(page, "main");
         await expect(title(page)).toContainText("Secret requested");
       });
     });

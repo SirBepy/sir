@@ -7,7 +7,7 @@
 // Reviewed 2026-12-08 (Recap & dismiss puts merged cards into the Feed, no pop-up): what this spec asserts is unchanged, and it passes.
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat as selectChat } from "./harness";
 import { shotDir } from "./shot-dir";
 
 // asserts: src/views/sessions/permission-modal/question-ui-render.ts, src/views/sessions/permission-modal/question-ui-templates.ts, src/views/sessions/permission-modal/question-ui-layout.ts, src/views/sessions/permission-modal-track.css, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css
@@ -66,7 +66,7 @@ async function openChat(page: Page, size: { width: number; height: number }, cha
     },
   });
   await installFeedMarks(page);
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;
@@ -215,7 +215,7 @@ test.describe("view-harness / AUQ short reply is inline on the phone", () => {
         load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await selectChat(page, SESSION.session_id);
     await waitForPaneSettled(page);
     await openShortCard(page);
     await expectInlineReply(page);
@@ -272,7 +272,7 @@ test.describe("view-harness / AUQ finding slide on the phone page", () => {
         load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await selectChat(page, SESSION.session_id);
     await waitForPaneSettled(page);
     await openCard(page);
     await expectReplyThenQuestion(page, PHONE);

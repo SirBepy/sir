@@ -19,7 +19,7 @@
 // Reviewed 2026-11-05: quiet daemon cards (a checkup yields, no dot), the mode-set nudge, the draft header dressing, the statusbar model sync and the sub-aware /close chip touch permission-modal and the sessions chrome; this spec's contract is unchanged and it passes.
 // asserts: src/views/sessions/active-session.ts, src/views/sessions/active-session-mount.ts
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat, chatsLoaded } from "./harness";
 
 // Regression: the statusbar's settings read is the first await of a chat open,
 // before the transcript renderer is armed. Clicking another chat while it is
@@ -77,7 +77,7 @@ async function mountSessions(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   // Each chat's transcript carries a marker only that chat may ever show.
   await page.evaluate(([a, b]) => {
     const w = window as unknown as {
@@ -115,7 +115,7 @@ async function armSettingsGate(page: Page): Promise<void> {
 }
 
 async function openChat(page: Page, sessionId: string): Promise<void> {
-  await page.locator(`#sessions-list li[data-session-id="${sessionId}"]`).click();
+  await selectChat(page, sessionId);
   await page.locator("#session-pane .session-composer").waitFor();
 }
 
@@ -144,7 +144,7 @@ test.describe("view-harness / switching chats while the first chat's statusbar s
       }
 
       await armSettingsGate(page);
-      await page.locator('#sessions-list li[data-session-id="s1"]').click();
+      await selectChat(page, "s1");
       await expect.poll(() => page.evaluate(() => (window as unknown as { __held: number }).__held)).toBe(2);
       await openChat(page, "s2");
       await page.evaluate(() => (window as unknown as { __releaseSettings: () => void }).__releaseSettings());

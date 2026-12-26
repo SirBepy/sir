@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/permission-modal/question-ui-layout.ts, src/views/sessions/permission-modal-shell.css, src/views/sessions/permission-modal-track.css
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-12-16: "we STILL have this weird unnecessary cutoff on the bottom": the last option
 // sliced by a hard edge with its bottom border missing, a dead band under it, and no sign the
@@ -82,7 +82,7 @@ for (const n of [3, 6]) {
           view: "sessions",
           invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [SESSION], get_active_sessions: [SESSION] },
         });
-        await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+        await openChat(page, SESSION.session_id);
         await waitForPaneSettled(page);
         await open(page, n, withPicture);
         await minimizeAndRestore(page);

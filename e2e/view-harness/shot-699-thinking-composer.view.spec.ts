@@ -10,7 +10,7 @@
 // Reviewed 2026-10-08: index.ts's confirmQuestionRendered calls now also thread the prompt's sessionId (multi-machine prompt routing, docs/multi-machine.md) - additive, no UI-behavior change for this spec's contract.
 // Reviewed 2026-10-08: index.ts gained a `secret-requested` prompt route and queue (the request_secret MCP tool's masked-value card) alongside the existing permission/question routes - additive, no change to this spec's AUQ contract.
 import { expect, test, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Todo 699: the thinking-bar/composer fusion (b167f0e7) and the AUQ
 // extra-message padding (236274b6) shipped on mockup review alone. These shots
@@ -44,7 +44,7 @@ async function mountChat(page: Page, busy: boolean): Promise<void> {
       load_history_page: openTurnTranscript(),
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
 }
 

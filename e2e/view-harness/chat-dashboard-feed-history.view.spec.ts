@@ -1,6 +1,6 @@
 // asserts: src/shared/chat/dashboard/history-lines.ts, src/views/sessions/chat-dashboard/feed-history.ts, src/views/sessions/chat-dashboard/feed-history.css, src/views/sessions/chat-dashboard/feed-tabs.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The Feed | History tabs and the one-line History (PLAN-topic-cards.md round 5, frames feed-tabs.png,
 // h1-tabs.png, q5-hist.png and phone-tabs.png) in a real engine: a topic Joe dismissed is one quiet line
@@ -65,7 +65,7 @@ test.describe("Feed History tab, desktop", () => {
       },
     });
     await installFeedMarks(page, { dismissed: DISMISSED });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     const f = feed(page);
     await expect(f.locator(".fd-row")).toHaveCount(1);
 
@@ -124,7 +124,7 @@ test.describe("Feed History tab, desktop", () => {
       },
     });
     await installFeedMarks(page, { dismissed: DISMISSED });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     const f = feed(page);
     const card = f.locator(".fd-row");
     await expect(card).toHaveCount(1);
@@ -153,7 +153,7 @@ test.describe("Feed History tab, desktop", () => {
       },
     });
     await installFeedMarks(page, { dismissed: DISMISSED });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     const f = feed(page);
     await tab(page, "history").click();
     await expect(lines(page)).toHaveCount(2);
@@ -213,7 +213,7 @@ test.describe("Feed History tab, phone", () => {
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(feed(page).locator(".fd-row")).toHaveCount(1);
     await tab(page, "history").tap();
@@ -260,7 +260,7 @@ test.describe("Feed History tab, phone", () => {
           load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
         },
       });
-      await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+      await openChat(page, "main");
       await page.locator("#session-pane .session-composer").waitFor();
       await tab(page, "history").tap();
       await expect(lines(page)).toHaveCount(2);
@@ -299,7 +299,7 @@ test.describe("Feed History tab, phone", () => {
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await tab(page, "history").tap();
     await expect(lines(page)).toHaveCount(2);

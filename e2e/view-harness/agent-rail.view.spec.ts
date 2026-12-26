@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent, openChat } from "./harness";
 
 // Todo 899: the agent rail shows live Task/Agent subagents as avatars in the
 // turn footer, without a click, so Joe can see "N guys working" and watch a
@@ -44,7 +44,7 @@ async function mountOpenDelegation(page: Page): Promise<void> {
       load_history_page: openDelegationTranscript(),
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator(RAIL).waitFor();
 }
 
@@ -118,7 +118,7 @@ async function mountLiveChat(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${LIVE_SESSION.session_id}"]`).click();
+  await openChat(page, LIVE_SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

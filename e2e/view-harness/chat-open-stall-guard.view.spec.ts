@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, chatsLoaded, openChat } from "./harness";
 
 // Todo 825: live-verifies active-session-mount.ts's 8s stall guard
 // (mountRenderer, ~226-245). ai_todo 228 established the guard times a purely
@@ -19,7 +19,7 @@ async function mountChat(page: Page): Promise<void> {
       get_skipped_question_marks: [],
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 /** Overrides `load_history_page`: the first call never resolves (reproducing
@@ -46,7 +46,7 @@ test.describe("view-harness / chat-open stall guard", () => {
     await mountChat(page);
     await stallFirstHistoryLoad(page);
 
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "s1");
 
     const stalled = page.locator(".chat-load-stalled");
     await expect(stalled).toBeVisible({ timeout: 600000 });
@@ -79,7 +79,7 @@ test.describe("view-harness / chat-open stall guard", () => {
           : passthrough(cmd, args);
     });
 
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "s1");
     await expect(page.locator(".chat-load-stalled")).toBeVisible({ timeout: 600000 });
     // Outside the transcript: inside it, the bulk render's opacity hold hid it
     // and its appends stacked the chat under it.
@@ -100,7 +100,7 @@ test.describe("view-harness / chat-open stall guard", () => {
         cmd === "load_history_page" ? Promise.resolve(transcript) : passthrough(cmd, args);
     }, TRANSCRIPT);
 
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "s1");
     await page.locator("#session-pane .session-messages").waitFor();
 
     await expect(page.locator(".chat-load-stalled")).toHaveCount(0);

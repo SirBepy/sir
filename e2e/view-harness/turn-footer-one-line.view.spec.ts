@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Everything a turn produced belongs on ONE wrapping chip line: tokens, time,
 // every tool chip, and the peer-message chip. Screenshots hang below it, not
@@ -57,7 +57,7 @@ async function mountChat(page: Page): Promise<void> {
       load_history_page: historyPage(),
     },
   });
-  await page.locator('#sessions-list li[data-session-id="s1"]').click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-messages .turn-footer .tool-strip").first().waitFor();
 }
 

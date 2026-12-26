@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/sheet-now-line.ts, src/views/sessions/chat-dashboard/chat-sheet.ts, src/views/sessions/chat-dashboard/chat-sheet.css, src/views/sessions/session-thinking-bar.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Round 3 of the desktop chat sheet: the open sheet's foot holds the thinking bar's own node as
 // the status line (lit call icon, text, elapsed time, red Stop square); the detail block is gone
@@ -38,7 +38,7 @@ async function open(page: Page, opts: { busy: boolean; sheet?: boolean }): Promi
       clear_held_messages: { updated_at: STAMP },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
   if (opts.sheet !== false) await expect(page.locator("#session-pane .cdash")).toBeVisible();

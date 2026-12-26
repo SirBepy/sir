@@ -16,7 +16,7 @@
 // Reviewed 2026-11-16 (chat heads, pc-1769): the machine glyph after the project name is the remote ring, the project-icon request and a hover-card line; the 390px test measures the head instead of a project line.
 // asserts: src/views/sessions/chat-heads.ts, src/views/sessions/sidebar-ring.ts, src/views/sessions/sidebar-hover-card.ts
 import { test, expect } from "@playwright/test";
-import { SESSIONS_BASE_INVOKE, sessionInstance, mountView, mountViewPhone, capture } from "./harness";
+import { SESSIONS_BASE_INVOKE, sessionInstance, mountView, mountViewPhone, capture, chatsLoaded } from "./harness";
 
 // Multi-machine federation on the chat heads: a session mirrored in from a paired
 // peer machine takes the neutral remote ring and asks for the peer's own project
@@ -57,7 +57,7 @@ async function mountSessions(page: import("@playwright/test").Page): Promise<voi
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: SESSIONS, get_active_sessions: SESSIONS, list_machines: MACHINES },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 async function mountSessionsPhone(page: import("@playwright/test").Page, sessions = SESSIONS): Promise<void> {
@@ -65,7 +65,7 @@ async function mountSessionsPhone(page: import("@playwright/test").Page, session
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: sessions, get_active_sessions: sessions, list_machines: MACHINES },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 test.describe("view-harness / sidebar machine mark", () => {

@@ -33,7 +33,7 @@
 // Reviewed 2026-11-16 (chat heads, pc-1769): the sidebar's Main chats group, red dots and the 3x count are now the chat heads' kind, red count and an N subs hover fact; the group, closing and hidden tests assert the stack instead of group headers.
 // asserts: src/views/sessions/chat-heads.ts, src/views/sessions/sidebar.ts, src/views/sessions/sidebar-ring.ts, src/views/sessions/main-chat.ts, src/views/sessions/sidebar-hover-card.ts, src/views/sessions/sidebar-hover-card-html.ts, src/views/sessions/permission-modal/gating.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, fireEvent, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, fireEvent, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, chatsLoaded } from "./harness";
 
 // Subchats step 13, on the chat heads: a chat with Use subchats on is a "main" head, never
 // leaves the stack, and reports its hidden subs by a red count, an "N subs" hover fact, a
@@ -93,7 +93,7 @@ function invokeFor(sessions: unknown[], on: string[]) {
 }
 
 async function settle(page: Page): Promise<void> {
-  await page.locator("#sessions-list li.chat-head[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   // The mode flags hydrate after boot and redraw the list; a mode-on chat's
   // ring/count/group is only right after that, and neither transport exposes a
   // "hydrated" signal to wait on, so give it a beat.

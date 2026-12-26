@@ -10,7 +10,7 @@
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 // asserts: src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/header-account-chip.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Project groups, step 6: a group main chat's header names the account the chat bills. A plain
 // chat's header carries none. (The drafts of a group were listed with a repo chip in the Drafts
@@ -47,7 +47,7 @@ const INVOKE = {
 async function open(page: Page, id: string): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mountView(page, { view: "sessions", invoke: INVOKE });
-  await page.locator(`#sessions-list li[data-session-id="${id}"]`).click();
+  await openChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }
@@ -72,7 +72,7 @@ test.describe("view-harness / header of a group main chat", () => {
       test(`at ${width}px with ${accounts.length} account(s) the account shows once`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
         await mountView(page, { view: "sessions", invoke: { ...INVOKE, list_accounts: [...accounts] } });
-        await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+        await openChat(page, "main");
         await page.locator("#session-pane .session-composer").waitFor();
         await waitForPaneSettled(page);
         // The phone-width main chat draws swipe pages with no header tag or statusline; pin the plain pane.

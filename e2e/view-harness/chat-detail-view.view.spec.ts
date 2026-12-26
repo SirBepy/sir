@@ -1,6 +1,6 @@
 // asserts: src/shared/chat/chat-detail-pref.ts, src/shared/chat/chat-card-echo.ts, src/shared/chat/chat-messages.css, src/shared/chat/chat-message-cards.css, src/shared/chat/chat-message-card.ts, src/shared/state.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The plain-chat look and the Detailed / Normal switch, through the real renderer
 // and CSS: Detailed shows what Claude typed and hides only the cards that text
@@ -46,7 +46,7 @@ async function mount(page: Page, settings: Record<string, unknown>): Promise<voi
   });
   // The harness skips boot's theme paint; the screenshots are for judging, so paint the default dark.
   await page.evaluate(() => Object.assign(document.documentElement.dataset, { theme: "void", mode: "dark" }));
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   await expect(page.locator("#session-pane .session-messages .mc-root")).toHaveCount(3);
 }
 

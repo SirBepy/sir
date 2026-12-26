@@ -27,6 +27,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import { selectProjectRow } from "../helpers/select-project.js";
 import { openNewChatPicker, pickAccountIfAsked, turnSubchatsOff } from "../helpers/new-chat.js";
+import { openChat } from "../helpers/open-chat.js";
 
 const PROJECT_NAME = path.basename(process.cwd());
 const DATA_DIR = path.join(os.homedir(), "AppData", "Roaming", "claude-conductor");
@@ -93,21 +94,8 @@ async function startNewChat() {
   await turnSubchatsOff();
 }
 
-/** The sidebar re-renders on every daemon tick, so re-query on each attempt. */
 async function selectRow(sessionId) {
-  await browser.waitUntil(
-    async () => {
-      try {
-        const row = await $(`#sessions-list li[data-session-id="${sessionId}"]`);
-        if (!(await row.isClickable())) return false;
-        await row.click();
-        return browser.execute(() => !!document.querySelector(".session-composer"));
-      } catch {
-        return false;
-      }
-    },
-    { timeout: 20000, interval: 500, timeoutMsg: `row for ${sessionId} never became selectable` }
-  );
+  await openChat(sessionId);
 }
 
 async function activeSessionId() {

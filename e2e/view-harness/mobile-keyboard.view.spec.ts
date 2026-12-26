@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Soft-keyboard header behavior: visualViewport
 // shrinking simulates the keyboard opening - no real IME in headless Chrome,
@@ -22,8 +22,7 @@ async function mountPhoneSession(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
 }
 
@@ -119,7 +118,7 @@ test.describe("view-harness / mobile keyboard header", () => {
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "s1");
     await page.locator("#session-pane .session-composer").waitFor();
 
     await page.setViewportSize({ width: 1280, height: 400 });

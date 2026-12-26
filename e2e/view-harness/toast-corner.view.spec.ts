@@ -1,7 +1,7 @@
 // asserts: src/shared/toast.css
 // asserts: src/shared/toast.ts
 import { test, expect } from "@playwright/test";
-import { mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-12-07: a toast never sits in the centre of the screen and can always be dismissed.
 for (const [name, size] of [["desktop", { width: 1280, height: 780 }], ["phone", { width: 393, height: 820 }]] as const) {
@@ -18,7 +18,7 @@ for (const [name, size] of [["desktop", { width: 1280, height: 780 }], ["phone",
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
     });
-    await page.locator("#sessions-list li[data-session-id='s1']").click();
+    await openChat(page, "s1");
     const composer = page.locator("#session-pane .session-composer");
     await composer.waitFor();
     await waitForPaneSettled(page);

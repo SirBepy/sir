@@ -21,7 +21,7 @@
 // Reviewed 2026-11-03: selectSession now returns when the chat was switched away during the statusbar settings read; this spec's contract is unchanged and it passes.
 // Reviewed 2026-10-30: active-session.ts gained an empty .next-chip-slot above the composer (quick reply chips) - additive, no change to this spec's contract; the full view suite passed.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat, chatsLoaded } from "./harness";
 
 // Regression (Joe, after an app update): a question the daemon still holds for
 // the chat on screen came back as a collapsed "1/1 Skip" band instead of an
@@ -75,7 +75,7 @@ async function mountSessions(
       load_history_page: over.history ?? { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 async function skipCalls(page: Page): Promise<Array<{ id?: string; sessionId?: string; skipped?: boolean }>> {
@@ -87,7 +87,7 @@ async function skipCalls(page: Page): Promise<Array<{ id?: string; sessionId?: s
 }
 
 async function openChat(page: Page, sessionId: string): Promise<void> {
-  await page.locator(`#sessions-list li[data-session-id="${sessionId}"]`).click();
+  await selectChat(page, sessionId);
   await page.locator("#session-pane .session-composer").waitFor();
 }
 
@@ -108,7 +108,6 @@ test.describe("view-harness / a daemon-pending question opens expanded", () => {
     // A hard reload lands on the empty pane (loadLastSelectedSession only
     // serves in-run recovery), so the chat is opened by hand.
     await page.reload();
-    await page.locator("#sessions-list li[data-session-id]").first().waitFor();
     await openChat(page, "s1");
 
     await expect(page.locator(".prompt-card")).toHaveCount(1);
@@ -207,7 +206,7 @@ test.describe("view-harness / a daemon-pending question opens expanded", () => {
           : orig(cmd, args);
     });
 
-    await page.locator('#sessions-list li[data-session-id="s1"]').click();
+    await selectChat(page, "s1");
     await openChat(page, "s2");
     await page.evaluate(() => (window as unknown as { __releaseS1: () => void }).__releaseS1());
     // Let every continuation of s1's abandoned mount run.
@@ -234,9 +233,9 @@ test.describe("view-harness / a daemon-pending question opens expanded", () => {
         cmd === "list_pending_prompts" ? gate.then(() => orig(cmd, args)) : orig(cmd, args);
     });
 
-    await page.locator('#sessions-list li[data-session-id="s1"]').click();
+    await selectChat(page, "s1");
     await page.locator("#session-pane .session-composer").waitFor();
-    await page.locator('#sessions-list li[data-session-id="s2"]').click();
+    await selectChat(page, "s2");
     await page.locator("#session-pane .session-composer").waitFor();
     await page.evaluate(() => (window as unknown as { __releaseList: () => void }).__releaseList());
     await page.waitForTimeout(800);
@@ -260,7 +259,7 @@ test.describe("view-harness / a daemon-pending question opens expanded", () => {
           : orig(cmd, args);
     });
 
-    await page.locator('#sessions-list li[data-session-id="s1"]').click();
+    await selectChat(page, "s1");
     await page.locator("#session-pane .session-composer").waitFor();
     await page.evaluate(async (id) => {
       const qm = await import("/views/sessions/permission-modal/index.ts");

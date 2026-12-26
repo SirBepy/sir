@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // asserts: src/shared/chat/failed-sends.ts, src/views/sessions/send-with-failure-recovery.ts
 // The failed-send strip with real CSS - jsdom coverage
@@ -18,7 +18,7 @@ async function mountChatRejectingOnce(page: Page): Promise<void> {
       send_message: null,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator(".session-composer .composer-textarea").waitFor();
 
   // First send_message call rejects, every call after succeeds - Retry must

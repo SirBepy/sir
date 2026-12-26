@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/permission-modal/question-state.ts, src/views/sessions/permission-modal/question-ui-templates.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat as selectChat } from "./harness";
 
 // Joe, 2026-12-21 (sc-52132): "Post the approved draft as the description of sc-52132 (no comment)?" drew only a
 // "Type your own answer..." box. The asker sent the question with no `options` and no `kind`, which is the shape
@@ -31,8 +31,8 @@ async function ask(page: Page, questions: unknown): Promise<void> {
 }
 
 async function openChat(page: Page, phone: boolean): Promise<void> {
-  if (phone) await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
-  else await page.locator("#sessions-list li[data-session-id='s1']").first().click();
+  if (phone) await selectChat(page, SESSION.session_id);
+  else await selectChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }

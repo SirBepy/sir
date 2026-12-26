@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/statusbar-edit.ts
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, invokeCalls } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, invokeCalls, openChat } from "./harness";
 
 // jsdom has no layout, so tests/statusbar-edit-mode.test.mjs cannot cover the
 // drag hit-test (elementFromPoint + chip midpoints). This drives it with the
@@ -22,8 +22,7 @@ async function enterEditMode(page: Page): Promise<void> {
       save_settings: null,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-  await page.locator(`#sessions-list li[data-session-id="s1"]`).click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .sb-row").first().waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.locator("#session-pane .sb-row").first().click({ button: "right", position: { x: 4, y: 4 } });

@@ -3,7 +3,7 @@
 // Reviewed 2026-10-29: .icon-btn-sq now sets place-content: center beside place-items, and the question card's Ask button uses display: grid instead of inline-flex, so its glyph is centred - no change to this spec's contract, and it passes.
 // asserts: src/styles/base.css
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The Android status and nav bars get their own bands via body padding
 // (Joe, 2026-10-05). v0.2.113 shipped with the bands silently zeroed: the
@@ -34,7 +34,7 @@ async function mountPhoneWithInsets(page: Page): Promise<void> {
   } as never);
   // The bundle's order: the kit reset lands after base.css.
   await page.addStyleTag({ content: "html, body { margin: 0; padding: 0; }" });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
 }
 

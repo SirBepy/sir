@@ -10,7 +10,7 @@
 // Reviewed 2026-12-04 (phone reads for the dashboard: background re-reads and new phone transport rows): nothing asserted here changed, run after it and passing.
 // asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-api.ts, src/shared/chat/dashboard/feed-model.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // The Feed (docs/chat-dashboard-feed-spec.md) in the real app shell: Claude's messages to
 // Joe as rows with a kind-coloured edge. Every row starts closed on one line, a click opens
@@ -54,7 +54,7 @@ async function openChat(page: Page, history: unknown[] = HISTORY, context: unkno
     },
   });
   await installFeedMarks(page, { context });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;
@@ -221,7 +221,7 @@ test.describe("chat dashboard Feed, phone", () => {
         feed_context: COMPACTED,
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await selectChat(page, "main");
     const r = page.locator("#session-pane .cdash-left .fd-row", { has: page.locator(".fd-verdict", { hasText: "Yes, per project" }) });
     await r.tap();
     await r.locator(".fd-ctx-t").tap();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { SESSIONS_BASE_INVOKE, mountView, sessionInstance } from "./harness";
+import { SESSIONS_BASE_INVOKE, mountView, sessionInstance, openChat } from "./harness";
 
 // Todo 736: the Ctrl+Z queue pop-back flow (358a8074) had unit coverage but
 // nothing driving the real composer + held-messages DOM together. Stages via
@@ -25,7 +25,7 @@ const INVOKE = {
  *  the same path a user typing while a turn is in flight takes. */
 async function mountAndStageThree(page: Page): Promise<ReturnType<Page["locator"]>> {
   await mountView(page, { view: "sessions", invoke: INVOKE });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   const textarea = page.locator("#session-pane .session-composer .composer-textarea");
   await expect(textarea).toBeVisible();
 

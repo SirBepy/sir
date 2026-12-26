@@ -53,7 +53,7 @@
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.css, src/views/sessions/chat-dashboard/chat-view-pref.ts, src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/active-session-mount.ts
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // A real chat opened in Dashboard view draws its zones from its own history:
 // Joe's latest message in the chat sheet (no strip), the Feed (Claude's answers,
@@ -114,7 +114,7 @@ async function openChat(page: Page, history: unknown[], chatView: "dashboard" | 
       load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

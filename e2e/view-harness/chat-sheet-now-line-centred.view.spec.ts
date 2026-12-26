@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/chat-sheet.css, src/views/sessions/sessions.css, src/views/sessions/chat-dashboard/sheet-now-line.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-12-15, over a crop of the open sheet's foot: "this icon is not vertically centered".
 // The red Stop square sat above the elapsed time's centre line. Measured from the painted pixels
@@ -30,7 +30,7 @@ async function open(page: Page): Promise<void> {
       load_history_page: history,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
   await page.locator("#session-pane .cs-ib").click();

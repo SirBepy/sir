@@ -8,7 +8,7 @@
 // asserts: src/shared/chat/drill-links.ts, src/shared/chat/chat-renderer.ts, src/shared/chat/chat-message-card.ts, src/views/sessions/subchat-view.ts
 // The renderer's overtakenReply field only matters to assistant text sent past (tests/overtaken-reply.test.mjs), never to a card.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat, chatsLoaded } from "./harness";
 
 // pc-1705 item 3: Joe could not click `[label](#d:id)` in a send_message of the
 // main chat or a sub window ("its not showing me the issues"). Drives the real
@@ -59,12 +59,12 @@ async function mount(page: Page): Promise<void> {
     main: { events: events("main"), oldest_seq: 0, newest_seq: 3, has_more: false },
     "sub-one": { events: events("sub"), oldest_seq: 0, newest_seq: 3, has_more: false },
   });
-  await page.locator("#sessions-list li").first().waitFor();
+  await chatsLoaded(page);
 }
 
 test("a detail link in the main chat's message opens its popup", async ({ page }) => {
   await mount(page);
-  await page.locator('#sessions-list li[data-session-id="main"]').click();
+  await openChat(page, "main");
   const chip = page.locator("#session-pane .drill-chip");
   await expect(chip).toHaveCount(1);
   await chip.click();
@@ -73,7 +73,7 @@ test("a detail link in the main chat's message opens its popup", async ({ page }
 
 test("a detail link in a sub window's message opens its popup", async ({ page }) => {
   await mount(page);
-  await page.locator('#sessions-list li[data-session-id="main"]').click();
+  await openChat(page, "main");
   await page.locator("#session-pane .session-header .sub-count-btn").click();
   await page.locator('.sub-list-popover .sub-row[data-sub-id="sub-one"]').click();
   await expect(page.locator("#session-pane .session-header .sub-back-btn")).toBeVisible();

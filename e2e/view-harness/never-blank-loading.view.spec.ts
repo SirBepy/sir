@@ -1,6 +1,6 @@
 // asserts: src/index.html, src/shared/boot-splash.ts, src/router.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/dashboard/dashboard-feed.ts
 import { test, expect, type Page, type Route } from "@playwright/test";
-import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Joe, 2026-12-25: the phone app showed the record button, then a fully blank dark screen; the phone's link journal put
 // the SPA's boot 15s after the tunnel came up over a relay path, all of it spent fetching the main bundle with nothing on
@@ -71,7 +71,7 @@ test.describe("the phone never boots to a blank screen", () => {
       if (holding && body.method === "answers_state") { held.push(route); return; }
       await route.fallback();
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(skeleton(page).first()).toBeVisible();
     await expect(skeleton(page)).toHaveCount(3);
@@ -104,7 +104,7 @@ test.describe("the desktop's Needs you never sits blank", () => {
       w.__releaseMarks = open;
       core.invoke = (cmd, a) => (cmd === "answers_state" ? gate.then(() => orig(cmd, a)) : orig(cmd, a));
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().click();
+    await openChat(page, "main");
     await expect(feed(page)).toHaveClass(/is-loading/);
     await expect(skeleton(page).first()).toBeVisible();
     await expect(verdicts(page)).toHaveCount(0);

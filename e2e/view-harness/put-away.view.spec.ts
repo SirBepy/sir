@@ -29,7 +29,7 @@
 // Reviewed 2026-11-21 (the closed toggle's number no longer counts hidden chats, put-away ones included): the waiting-card case asserts that now.
 // asserts: src/views/sessions/put-away.ts, src/views/sessions/chat-heads.ts, src/views/sessions/chat-heads.css, src/views/sessions/close-chat.ts, src/views/sessions/chat-menu.ts, src/views/sessions/chat-menu-items.ts, src/views/sessions/chat-menu-ctx.ts, src/views/sessions/sidebar-ctx-menu.ts, src/views/sessions/sidebar-hover-card.ts, src/views/sessions/active-session.ts, src/views/sessions/active-session-composer.ts, src/views/sessions/subchat-view.ts, src/views/sessions/project-main-chats.ts, src/views/sessions/sessions.css, src/views/command-palette/sources.ts, src/shared/chat/composer.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, chatsLoaded, openChat } from "./harness";
 
 // Put away (pc-1806 step 5): closing a project's main chat puts it away. It leaves the stack for the
 // Hidden view with a Paused badge, opens read-only without waking anything, adds none of its waiting
@@ -82,7 +82,7 @@ function invokeFor(sessions: unknown[]) {
 async function mount(page: Page, phone: boolean, size: { width: number; height: number }, sessions: unknown[]): Promise<void> {
   await page.setViewportSize(size);
   await (phone ? mountViewPhone : mountView)(page, { view: "sessions", invoke: invokeFor(sessions) });
-  await page.locator("#sessions-list li").first().waitFor();
+  await chatsLoaded(page);
   // The pointers and the mode flags hydrate after boot and redraw the list.
   await page.waitForTimeout(300);
 }
@@ -141,8 +141,7 @@ for (const [label, size, phone] of [["desktop", DESKTOP, false], ["phone", PHONE
         if (r.url().endsWith("/api/rpc")) rpcMethods.push((r.postDataJSON() as { method: string }).method);
       });
       await mount(page, phone, size, [AWAY_MAIN, ...SUBS, OTHER]);
-      await hiddenHead(page).click();
-      await head(page, "main").click();
+      await openChat(page, "main");
       await expect(title(page)).toHaveText("cv-site");
       const banner = page.locator("#session-pane .readonly-banner.put-away-banner");
       await expect(banner).toBeVisible();
@@ -245,7 +244,7 @@ test.describe("view-harness / put away (desktop only: hover, menu and keys)", ()
 
   test("Ctrl+W on the main chat asks before putting it away, title over the sentence, the safe button focused", async ({ page }) => {
     await mount(page, false, DESKTOP, [MAIN, ...SUBS, OTHER]);
-    await head(page, "main").click();
+    await openChat(page, "main");
     await expect(title(page)).toHaveText("cv-site");
     await page.locator("body").click({ position: { x: 2, y: 2 } });
     await page.keyboard.press("Control+w");
@@ -269,7 +268,7 @@ test.describe("view-harness / put away (desktop only: hover, menu and keys)", ()
 
   test("Ctrl+W on any other chat is still the plain Close prompt", async ({ page }) => {
     await mount(page, false, DESKTOP, [MAIN, OTHER]);
-    await head(page, "plain").click();
+    await openChat(page, "plain");
     await expect(title(page)).toHaveText("Plain chat");
     await page.locator("body").click({ position: { x: 2, y: 2 } });
     await page.keyboard.press("Control+w");
@@ -281,7 +280,7 @@ test.describe("view-harness / put away (desktop only: hover, menu and keys)", ()
 test.describe("view-harness / put away (phone: close wording)", () => {
   test("a main chat's header menu says Put away on the phone too", async ({ page }) => {
     await mount(page, true, PHONE, [MAIN, ...SUBS, OTHER]);
-    await head(page, "main").click();
+    await openChat(page, "main");
     await expect(title(page)).toHaveText("cv-site");
     await page.locator("#viewMoreBtn").click();
     const sheet = page.locator('.msheet[data-state="open"]');

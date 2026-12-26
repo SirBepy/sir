@@ -3,7 +3,7 @@
 // Reviewed 2026-11-23: Endpoint accounts and the Models & providers page do not change what this spec asserts.
 // asserts: src/views/dashboard/dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // pc-1748: the Dashboard panel beside a chat replayed its charts on every chat click and at
 // random while idle. A rebuild that looks identical still restarts every CSS entrance
@@ -46,7 +46,7 @@ async function mountChatsWithDashboard(
   };
   for (const k of Object.keys(invoke)) if (invoke[k] === UNMOCKED) delete invoke[k];
   await mountView(page, { view: "sessions", invoke: invoke as never });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator(".sp-strip").first().waitFor();
   await page.evaluate(async () => (await import("/shared/global-panel.ts")).setGlobalPanel("dashboard"));
   await page.locator(".sp-panel .dash-acard").first().waitFor();
@@ -93,7 +93,7 @@ test("clicking another chat leaves the open Dashboard panel's nodes alone", asyn
   await tagNodes(page);
   expect(await page.locator(".sp-panel .dash-acard").count()).toBeGreaterThan(0);
 
-  await page.locator('#sessions-list li[data-session-id="s2"]').click();
+  await openChat(page, "s2");
   await page.waitForTimeout(700);
 
   await expect(page.locator(".sp-panel .view-dashboard")).toHaveCount(1);

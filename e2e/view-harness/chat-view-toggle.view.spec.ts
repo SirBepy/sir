@@ -27,7 +27,7 @@
 // asserts: src/shared/shortcuts.ts, src/views/sessions/sessions-dom-wiring.ts, src/views/sessions/chat-dashboard/chat-view-pref.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/command-palette/sources.ts
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // The dashboard is still rough, so Joe wants a fast way out of it from the chat
 // window itself (2026-11-13): a "Toggle Dashboard / Messages" row in the Ctrl+Shift+P
@@ -54,7 +54,7 @@ async function openChat(page: Page): Promise<void> {
       load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

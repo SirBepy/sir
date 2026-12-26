@@ -24,7 +24,7 @@
 // Reviewed 2026-11-05: sub-list.ts's row button now opens a new window instead of moving the sub; the lists and initials this spec asserts are unchanged and it passes.
 // Reviewed 2026-11-05: subchat-view.ts lost the header "Move to sidebar" button (it is a chat-menu item now); the header initials and lists this spec asserts are unchanged and it passes.
 import { test, expect, type Page } from "@playwright/test";
-import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, chatsLoaded, openChat as selectChat } from "./harness";
 
 // Fixes from the second real subchats run: a main chat that picked "Wait for them"
 // stays in Main chats with a quiet hourglass (it used to vanish into the collapsed
@@ -68,7 +68,7 @@ function invokeFor(sessions: unknown[], cards: unknown[] = []) {
 async function mount(page: Page, size: { width: number; height: number }, sessions: unknown[], cards: unknown[] = []): Promise<void> {
   await page.setViewportSize(size);
   await mountView(page, { view: "sessions", invoke: invokeFor(sessions, cards) });
-  await page.locator("#sessions-list li.chat-head[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   await page.waitForTimeout(250);
 }
 
@@ -78,7 +78,7 @@ const listRows = (page: Page) => page.locator(".sub-list-popover .sub-row");
 
 async function openMain(page: Page): Promise<void> {
   await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-  await row(page, "main").click();
+  await selectChat(page, "main");
   await expect(page.locator("#session-pane .session-header .title")).toHaveText("cv-site");
   await page.locator(".session-composer .cc-typing-input").waitFor({ state: "attached" });
 }

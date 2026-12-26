@@ -3,7 +3,7 @@
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 // Reviewed 2026-10-25 (project dashboard moved into new-chat drafts and a page opened from the chat header's project name; the Projects tab, Projects page and project page are gone): this spec drives none of those surfaces and passed after the change, so its contract is unaffected.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The merged git chip and the overflow chip both depend on the real cascade, so
 // jsdom cannot see what breaks them: the git chip's segments are coloured and
@@ -32,7 +32,7 @@ async function mount(page: Page, over: Record<string, unknown> = {}, ready = "#s
       ...over,
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="s1"]`).click();
+  await openChat(page, "s1");
   await page.locator(ready).waitFor();
 }
 

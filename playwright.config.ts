@@ -38,7 +38,7 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
   ],
   webServer: {
-    command: `node node_modules/vite/bin/vite.js --port ${port} --strictPort`,
+    command: `node node_modules/vite/bin/vite.js --config e2e/view-harness/vite.config.ts --port ${port} --strictPort`,
     url: origin,
     reuseExistingServer: true,
     timeout: 60_000,

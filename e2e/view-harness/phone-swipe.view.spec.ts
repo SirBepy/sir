@@ -4,7 +4,7 @@
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/router.ts, src/shared/view-slots.css, src/shared/phone-swipe.ts, src/views/voice/voice.ts, src/main.ts
 import { test, expect, type CDPSession, type Page } from "@playwright/test";
-import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // pc-2007 round 7: a sideways swipe anywhere (the bottom bar included) moves between the phone's
 // bar screens, Chats, Record and Dashboard. The screen follows the finger, commits at 30% of the
@@ -328,7 +328,7 @@ test.describe("view-harness / the screen swipe gives way", () => {
 
   test("and is off inside an open chat", async ({ page }) => {
     const cdp = await boot(page);
-    await page.locator('#sessions-list li[data-session-id="plain"]').tap();
+    await openChat(page, "plain");
     await expect(page.locator('.view-sessions[data-mobile-pane="chat"]')).toBeVisible();
     await swipe(cdp, page, 330, -150, SLOW);
     expect(await paging(page)).toBe(0);

@@ -5,7 +5,7 @@
 // Reviewed 2026-11-01: the field's vertical padding now derives from --control-h (tokens.css) and horizontal padding is 12px; the phone value still centres one line on the 44px chip and this spec passes.
 // Reviewed 2026-10-30: composer.css gained the `.composer-scope-warning` line, hidden unless the draft names a skill that is off in the project - additive, this spec's geometry is unchanged and it passes.
 import { expect, test } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // asserts: src/shared/chat/composer.css
 // Phone composer: the one-line placeholder sat near the top of the input row
@@ -18,7 +18,7 @@ test("phone composer: an empty input's text line is centred on the send button",
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [sess], get_active_sessions: [sess] },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   const ta = page.locator("#session-pane .session-composer .composer-textarea").first();
   await ta.waitFor();
 

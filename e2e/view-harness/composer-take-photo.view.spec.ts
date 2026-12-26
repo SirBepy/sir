@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // asserts: src/shared/chat/composer-field.ts, src/shared/chat/camera-capture.ts, src/shared/chat/camera-capture.css
 // "Take a photo" in the message box's "+" menu. On a desktop it opens the capture dialog over a fake
@@ -64,7 +64,7 @@ async function openDesktopComposer(page: Page): Promise<void> {
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [sess], get_active_sessions: [sess], paste_attachment: "/data/chat-attachments/sess/photo.jpg" },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer .composer-textarea").first().waitFor();
 }
 
@@ -191,7 +191,7 @@ test.describe("view-harness / composer Take a photo (phone)", () => {
       view: "sessions",
       invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [sess], get_active_sessions: [sess] },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "s1");
     await page.locator("#session-pane .session-composer .composer-textarea").first().waitFor();
     await page.locator("#session-pane .session-composer .composer-plus:visible").first().click();
     const rows = page.locator(".msheet.composer-menu-popover .msheet-row");

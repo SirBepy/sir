@@ -28,7 +28,7 @@
 // asserts: src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/features-html.ts, src/views/sessions/chat-dashboard/features-card.css, src/views/sessions/chat-dashboard/features-popup.ts, src/views/sessions/chat-dashboard/features-wiring.ts, src/views/sessions/chat-dashboard/chat-card.ts, src/views/sessions/chat-dashboard/chat-card-html.ts, src/views/sessions/chat-dashboard/chat-card-transcript.ts, src/views/sessions/chat-dashboard/chat-card-track.ts, src/views/sessions/chat-dashboard/done-history.ts, src/views/sessions/chat-dashboard/done-history-modal.ts, src/views/sessions/chat-dashboard/done-history-modal.css, src/views/sessions/question-correct.ts, src/shared/chat/dashboard/features-model.ts, src/shared/chat/dashboard/chat-questions-model.ts, src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/chat-dashboard/sub-kinds.ts, src/views/sessions/chat-dashboard/sub-composer.ts, src/views/sessions/chat-dashboard/sub-hover.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/chat-kinds.ts, src/shared/tracker-icons.ts
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { assistantMsg, capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // The merged Plan card on a project's main chat: one list (Running, Queued, Done by day), one line per feature with a
 // trail of one kind icon per chat and a short age behind a divider, and under the lines one chat card
@@ -98,7 +98,7 @@ function invokeFor(extra: Record<string, unknown> = {}) {
 async function openMain(page: Page, extra: Record<string, unknown> = {}, width = 1280): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invokeFor(extra) });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.locator("#session-pane .cdash").waitFor();
   await page.locator("#session-pane .cdash-plan .pf-list").waitFor();
 }

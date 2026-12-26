@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent, openChat } from "./harness";
 
 // todo 719 repro attempt, at zero billed cost (todo 769): drives a live-turn
 // event sequence through the mocked chat:<id> channel (see harness.ts).
@@ -21,7 +21,7 @@ async function mountChat(page: Page): Promise<void> {
       load_history_page: emptyTranscript(),
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   // event-store.ts's loadInitial awaits ensureListener before the pane opens,
   // so polling for the registered channel is the real readiness signal -
   // no arbitrary sleep, no assumption about empty-transcript DOM shape.

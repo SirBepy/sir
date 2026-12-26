@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/group-git-popover.ts, src/views/sessions/group-git-popover.css, src/views/sessions/commits-pane.ts, src/views/sessions/commits-popover.css, src/views/sessions/group-git-resolve.ts, src/views/sessions/group-git.ts, src/views/sessions/statusbar-popover-shell.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView } from "./harness";
+import { capture, mountView, openChat } from "./harness";
 import { GROUP_INVOKE, answerPerRepo } from "./group-git-fixture";
 
 // A repo group's git chip opens one window: the group's repos down the left (counts under
@@ -13,7 +13,7 @@ async function open(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mountView(page, { view: "sessions", invoke: GROUP_INVOKE });
   await answerPerRepo(page);
-  await page.locator('#sessions-list li[data-session-id="main-1"]').click();
+  await openChat(page, "main-1");
   await page.locator("#session-pane .sb-group-git-btn").click();
   await page.locator(".gg-split .gg-rrow").first().waitFor();
 }

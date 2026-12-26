@@ -4,7 +4,7 @@
 // Reviewed 2026-11-05: prependEvents folds a subchat send result into its passed row and absorbs that result; every other event is handled as before - this spec's contract is unchanged and it passes.
 // asserts: src/shared/chat/chat-pagination.ts
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The history window is cut by assistant-reply count, so a long turn splits:
 // the newest page holds its tail (tool rows and the closing send_message
@@ -68,7 +68,7 @@ async function openSplitTurn(page: Page): Promise<void> {
     },
     { newest: NEWEST_PAGE, older: OLDER_PAGE },
   );
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
 }
 
 test("an older page's opener and progress bubbles render above the already-loaded summary", async ({ page }) => {

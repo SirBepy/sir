@@ -6,7 +6,7 @@
 // Reviewed 2026-11-17 (chat heads replace the sidemenu, pc-1769): what this spec asserts holds with the heads in place of the chat list (at most it clicks a chat to open it), and it passes in the full view-harness run after the change.
 // asserts: src/views/sessions/sub-list.ts, src/views/sessions/sub-machine.ts, src/views/sessions/main-chat.ts, src/views/sessions/sub-list.css
 import { test, expect, type Page } from "@playwright/test";
-import { assistantMsg, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // Cross-machine subchats, step 7: a sub that runs on a paired machine is a mirrored
 // row the home recorded as its own (`subchat_of` kept, `machine` set). The main chat's
@@ -43,8 +43,7 @@ function invokeFor(sessions: unknown[]) {
 async function open(page: Page, sessions: unknown[]): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mountView(page, { view: "sessions", invoke: invokeFor(sessions) });
-  await page.locator("#sessions-list li").first().waitFor();
-  await page.locator('#sessions-list li[data-session-id="main"]').click();
+  await openChat(page, "main");
   await page.locator("#session-pane .session-header .sub-count-btn").click();
   await page.locator(".sub-list-popover").waitFor();
 }

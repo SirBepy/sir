@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/sub-pane.ts, src/views/sessions/chat-dashboard/sub-pane.css, src/views/sessions/chat-dashboard/sub-split.ts, src/views/sessions/chat-dashboard/chat-sheet.ts, src/views/sessions/chat-dashboard/chat-sheet.css, src/views/sessions/chat-dashboard/sub-rows.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Round 5 of the desktop chat sheet: a click on a "Started sub" row opens that sub beside the chat, in a
 // pane with its own transcript, status line and message box. Another row switches it, the X, Escape or the
@@ -60,7 +60,7 @@ async function open(page: Page, width = 1500): Promise<void> {
       return Promise.resolve(JSON.parse(args?.sessionId === "sub-work" ? a! : b!));
     };
   }, [JSON.stringify(subHistory("WORK-ONLY-MARKER")), JSON.stringify(subHistory("ASK-ONLY-MARKER"))]);
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
   await page.locator("#session-pane .cs-ib").click();

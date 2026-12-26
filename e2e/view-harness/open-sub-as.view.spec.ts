@@ -1,7 +1,7 @@
 // Reviewed 2026-12-25 (Settings S3): Chat defaults lost its default model, effort and offered-models fields to Models & effort; the open-sub-as contract asserted here is untouched.
 // asserts: src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/features-card.css, src/views/sessions/chat-dashboard/open-sub-windows.ts, src/views/sessions/chat-dashboard/chat-card.ts, src/views/sessions/chat-dashboard/chat-card-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/chat-dashboard.css, src/views/sessions/chat-dashboard/chat-view-pref.ts, src/views/sessions/chat-dashboard/features-wiring.ts, src/shared/float-window/float-window.ts, src/shared/float-window/float-window.css, src/views/settings/subviews/chat-defaults/chat-defaults.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // "Open a sub as" on the Plan card (docs/design/open-sub-under-row.html): a line opens a window Joe can move (E)
 // or one box straight under it (F). Run alone. The agreed pictures are docs/design/open-sub-under-row/*.png;
@@ -58,7 +58,7 @@ const DONEK = "ticket:sc-56703";
 async function openDesktop(page: Page, openSubAs: "window" | "line"): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mountView(page, { view: "sessions", chatView: "dashboard", openSubAs, invoke: invokeFor() });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.locator("#session-pane .cdash").waitFor();
   await plan(page).locator(".pf-list").waitFor();
 }
@@ -174,7 +174,7 @@ test.describe("Open a sub as: phone", () => {
 
   async function openPhone(page: Page, settings: Record<string, unknown>): Promise<void> {
     await mountViewPhone(page, { view: "sessions", invoke: invokeFor(settings) });
-    await page.locator(`#sessions-list li[data-session-id="main"]`).first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await page.locator('#session-pane .cdp-tab[data-page="1"]').tap();
     await plan(page).locator(".pf-list").waitFor();

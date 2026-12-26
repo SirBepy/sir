@@ -5,7 +5,7 @@
 // With a mouse, a right-click on a picture belongs to the image menu; a touch long-press on a card stays here.
 // The renderer's overtakenReply field only matters to assistant text sent past (tests/overtaken-reply.test.mjs), never to a card.
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // "Shown badly": a right-click on a send_message card (a long-press on the phone
 // raises the same contextmenu) opens a one-item menu; picking it opens the note
@@ -33,7 +33,7 @@ async function mountChat(page: Page, width: number): Promise<void> {
       flag_shown_badly: { ok: true },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

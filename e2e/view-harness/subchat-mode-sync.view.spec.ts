@@ -8,7 +8,7 @@
 // Reviewed 2026-11-12 (the /close quick-reply chip and the close-failed state are removed from the sessions list, hover card and chat chrome): nothing this spec asserts changed. It passes.
 // asserts: src/views/sessions/permission-modal/index.ts, src/views/sessions/permission-modal/gating.ts, src/shared/global-stream.ts
 import { test, expect, type Page } from "@playwright/test";
-import { fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, chatsLoaded } from "./harness";
 
 // First real run: after a respawn, the successor had "Use subchats" in chat-config and
 // list_subchats_on named it, yet the sidebar kept it under Input Needed with a model
@@ -53,7 +53,7 @@ async function mount(page: Page, size: { width: number; height: number }, sessio
       return orig(cmd, args);
     };
   }, { rows: sessions, set: on });
-  await page.locator("#sessions-list li.chat-head[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   await page.waitForTimeout(250);
 }
 

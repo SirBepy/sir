@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // .sb-row scrolls horizontally by design (session-statusbar.css:34-36) but gave
 // no cue that more chips sat off-screen - on a phone that read as a broken,
@@ -31,8 +31,7 @@ async function mountSessionRow(page: Page, row: string[]): Promise<void> {
       get_settings: { theme: "void", statuslineRows: [row], statuslineRowsMobile: [row] },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-  await page.locator(`#sessions-list li[data-session-id="s1"]`).click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .sb-row").first().waitFor();
   // The text chips widen a few px when DM Sans swaps in after first paint.
   // Under parallel load that lands mid-test: it moves a row parked at its end,

@@ -24,7 +24,7 @@
 // Reviewed 2026-11-03: selectSession now returns when the chat was switched away during the statusbar settings read; this spec's contract is unchanged and it passes.
 // Reviewed 2026-11-01: the working bar lost its card and gained an opened block (session-thinking-bar.ts); this spec drives only the chip strip above it and passes.
 import { expect, test, type Page } from "@playwright/test";
-import { invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat, chatsLoaded } from "./harness";
 
 const EMPTY_TRANSCRIPT = { events: [], oldest_seq: 0, newest_seq: 0, has_more: false };
 
@@ -61,7 +61,7 @@ async function mountChat(
       ...extra,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, sess.session_id);
   await page.locator("#session-pane .session-composer").first().waitFor();
 }
 
@@ -255,13 +255,13 @@ for (const [label, size] of [["desktop", { width: 1280, height: 800 }], ["phone"
           list_auto_accept: [],
         },
       });
-      await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+      await chatsLoaded(page);
       // The mode flags hydrate after boot and redraw the strip.
       await page.waitForTimeout(250);
     }
     const open = async (page: Page, id: string) => {
       await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-      await page.locator(`#sessions-list li[data-session-id="${id}"]`).click();
+      await openChat(page, id);
       await page.locator("#session-pane .session-composer").first().waitFor();
     };
 

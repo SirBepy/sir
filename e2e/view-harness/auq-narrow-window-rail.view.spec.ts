@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/permission-modal-shell.css, src/views/sessions/split-panels/split.ts, src/views/sessions/split-panels/split.css
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-12-18: "the submit button is cutoff here". In a desktop window under 769px wide the question
 // card takes the phone's fullscreen rule (position:fixed; inset:0), which spans the whole window, but the
@@ -37,8 +37,7 @@ async function mountAt(page: Page, width: number): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor({ state: "attached" });
-  await page.locator("#sessions-list li[data-session-id='s1']").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
   await page.evaluate(async (q) => {
@@ -123,7 +122,7 @@ test.describe("phone 360px: no rail, Send is visible and takes a real tap", () =
       view: "sessions",
       invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [SESSION], get_active_sessions: [SESSION] },
     });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await waitForPaneSettled(page);
     await page.evaluate(async (q) => {
       const mod = await import("/views/sessions/permission-modal/question-ui.ts");

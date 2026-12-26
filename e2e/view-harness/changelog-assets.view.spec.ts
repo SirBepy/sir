@@ -26,7 +26,7 @@ import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
 import { pickCc } from "./cc-select-pick";
-import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat, chatsLoaded } from "./harness";
 
 // Regenerates the pictures the in-app "What's new" panel shows
 // (src/changelog/img/<version>/). They are shots of the REAL UI mounted through
@@ -140,7 +140,7 @@ test.describe("@changelog-assets", () => {
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+    await openChat(page, session.session_id);
     await page.locator("#session-pane .session-composer").waitFor();
     const features = ["Dark theme", "Offline mode", "Share sheet", "Keyboard shortcuts", "Export to PDF", "Search history", "Saved filters", "Sync across devices", "Custom icons", "Usage report"];
     await page.evaluate(async (labels) => {
@@ -194,8 +194,7 @@ test.describe("@changelog-assets", () => {
         respond_question: true, confirm_question_rendered: null, list_auto_accept: [], set_auto_accept: null,
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-    await page.locator('#sessions-list li[data-session-id="calm"]').click();
+    await openChat(page, "calm");
     await page.locator("#session-pane .session-composer").waitFor();
     await fireEvent(page, "question-requested", pending);
     await page.waitForTimeout(800);
@@ -223,7 +222,7 @@ test.describe("@changelog-assets", () => {
         respond_question: false, respond_secret: true, confirm_question_rendered: null, list_auto_accept: [], set_auto_accept: null,
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await fireEvent(page, "secret-requested", [{ id: "sec-1", session_id: "main", label: "Stripe key", file: "C:\\repo\\.env", key: "API_KEY" }]);
     await fireEvent(page, "question-requested", [{
@@ -301,7 +300,7 @@ test.describe("@changelog-assets", () => {
         list_previews: [meta("p2"), meta("p1")],
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+    await openChat(page, session.session_id);
     const card = page.locator("#session-pane .cdash .cdash-links");
     await expect(card.locator("[data-act='links-tab']")).toHaveCount(4);
     await card.locator(`[data-act='links-tab'][data-tab='${tab}']`).click();
@@ -553,7 +552,7 @@ test.describe("@changelog-assets", () => {
         get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+    await openChat(page, session.session_id);
     await expect(page.locator("#session-pane .next-chip")).toHaveCount(3);
     await page.evaluate(() => { const m = document.querySelector("#session-pane .cdash-body")!; m.scrollTop = m.scrollHeight; });
     await page.waitForTimeout(600);
@@ -608,7 +607,7 @@ test.describe("@changelog-assets", () => {
       view: "sessions", chatView: "dashboard",
       invoke: dash159({ list_instances: rows, get_active_sessions: rows, list_subchat_cards: [] }),
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash .cdash-plan");
     await expect(plan.locator(".pf-feat")).toHaveCount(3);
     await page.waitForTimeout(800);
@@ -673,7 +672,7 @@ test.describe("@changelog-assets", () => {
         context_status: null, list_slash_commands: [], list_auto_accept: [],
       },
     });
-    await page.locator("#sessions-list li").first().waitFor();
+    await chatsLoaded(page);
     await page.waitForTimeout(800);
     await expect(page.locator('#sessions-list li[data-session-id="main"]')).toHaveCount(0);
     await expect(page.locator("#sessions-list li[data-heads-hidden]")).toHaveCount(0);
@@ -698,7 +697,7 @@ test.describe("@changelog-assets", () => {
         context_status: ctx158, list_slash_commands: [], list_auto_accept: [],
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+    await openChat(page, session.session_id);
     const input = page.locator("#session-pane .session-composer .composer-textarea");
     await input.waitFor();
     await input.fill("add a contact form to the footer with name email and message fields and a send button");
@@ -815,7 +814,7 @@ test.describe("@changelog-assets", () => {
       view: "sessions", chatView: "dashboard",
       invoke: dash159({ list_instances: rows, get_active_sessions: rows, list_subchat_cards: [] }),
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash .cdash-plan");
     await expect(plan.locator(".cdash-pnone")).toHaveText("No chats in progress.");
     await page.waitForTimeout(800);
@@ -838,7 +837,7 @@ test.describe("@changelog-assets", () => {
         context_status: ctx158, list_slash_commands: [], list_auto_accept: [],
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+    await openChat(page, session.session_id);
     await expect(page.getByText("what is left on the footer")).toBeVisible();
     await page.waitForTimeout(800);
     await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
@@ -932,7 +931,7 @@ test.describe("@changelog-assets", () => {
         load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
       }),
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash .cdash-plan");
     await expect(plan.locator(".pq-host .pf-row")).toHaveCount(1);
     await page.waitForTimeout(800);
@@ -955,7 +954,7 @@ test.describe("@changelog-assets", () => {
       view: "sessions", chatView: "dashboard",
       invoke: dash159({ list_instances: rows, get_active_sessions: rows, list_subchat_cards: [] }),
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash .cdash-plan");
     await expect(plan.locator(".pf-feat")).toHaveCount(2);
     await page.waitForTimeout(800);
@@ -996,7 +995,7 @@ test.describe("@changelog-assets", () => {
       view: "sessions", chatView: "dashboard",
       invoke: dash159({ list_instances: rows, get_active_sessions: rows, list_subchat_cards: [] }),
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash .cdash-plan");
     await expect(plan.locator(".pf-fold").first()).toBeVisible();
     await page.waitForTimeout(800);
@@ -1037,7 +1036,7 @@ test.describe("@changelog-assets", () => {
       },
     });
     await installFeedMarks(page, { context: CONTEXT165 });
-    await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+    await openChat(page, session.session_id);
     const feed = page.locator("#session-pane .cdash-left .cdash-feed");
     await expect(feed.locator(".fd-row")).toHaveCount(3);
     await page.waitForTimeout(800);
@@ -1098,7 +1097,7 @@ test.describe("@changelog-assets", () => {
       },
     });
     await installFeedMarks(page, { context: { started_by: null, earlier: [], has_more: false } });
-    await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+    await openChat(page, session.session_id);
     const feed = page.locator("#session-pane .cdash-left .cdash-feed");
     await expect(feed.locator(".fd-row")).toHaveCount(2);
     await page.waitForTimeout(800);
@@ -1251,7 +1250,7 @@ test.describe("@changelog-assets", () => {
         list_previews: [preview],
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash-plan");
     await plan.locator(".pf-list").waitFor();
     await expect(plan.locator(".pf-feat")).toHaveCount(3);
@@ -1340,7 +1339,7 @@ test.describe("@changelog-assets", () => {
         load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+    await openChat(page, session.session_id);
     const picture = page.locator('#session-pane img[src^="data:image/"]').first();
     await picture.waitFor();
     await page.waitForTimeout(800);
@@ -1378,7 +1377,7 @@ test.describe("@changelog-assets", () => {
         turn_main_preview: { project_name: "bakery-site", no_project: false, context_pct: 71, forks: true, moved: { subs: 0, remote_subs: 0, cards: 0 }, stays_behind: [], projects: [], projects_root: "C:/Projects" },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="proj"]').click();
+    await openChat(page, "proj");
     await page.locator(".session-composer .cc-typing-input").waitFor({ state: "attached" });
     await openPaletteFor(page, "Turn into main chat");
     await paletteRow(page, "Turn into main chat").click();
@@ -1413,7 +1412,7 @@ test.describe("@changelog-assets", () => {
         respond_question: false, confirm_question_rendered: null, list_auto_accept: [], set_auto_accept: null,
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await page.waitForTimeout(800);
     await fireEvent(page, "question-requested", [{
@@ -1449,7 +1448,7 @@ test.describe("@changelog-assets", () => {
         list_subchat_cards: [fin("f1", 5, "Header built"), fin("f2", 20, "Modal done"), fin("f3", 45, "Links fixed")],
       }),
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash .cdash-plan");
     await expect(plan.locator(".pf-sec .pf-sec-w")).toHaveText(["Today"]);
     await expect(plan.locator(".pf-feat.is-done")).toHaveCount(3);
@@ -1487,7 +1486,7 @@ test.describe("@changelog-assets", () => {
           load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
         },
       });
-      await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+      await openChat(page, "main");
       const pane = page.locator("#session-pane");
       await pane.locator(".cdp-tabs").waitFor();
       await pane.locator('.cdp-col[data-page="1"] .cdash-strip-text').waitFor();
@@ -1519,7 +1518,7 @@ test.describe("@changelog-assets", () => {
           context_status: ctx158, list_slash_commands: [], list_auto_accept: [], set_composer_draft: { updated_at: "2026-11-06T00:00:00.000Z" }, clear_composer_draft: { updated_at: "2026-11-06T00:00:00.000Z" }, set_held_messages: { updated_at: "2026-11-06T00:00:00.000Z" },
         },
       });
-      await page.locator('#sessions-list li[data-session-id="phone-chat"]').first().tap();
+      await openChat(page, "phone-chat");
       const input = page.locator("#session-pane .session-composer textarea").first();
       await input.waitFor();
       for (const text of ["add the sourdough price", "then publish the page"]) {
@@ -1576,7 +1575,7 @@ test.describe("@changelog-assets", () => {
       },
     });
     await installFeedMarks(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const feed = page.locator("#session-pane .cdash .cdash-feed");
     await expect(feed.locator(".fd-row")).toHaveCount(3);
     await expect(feed.locator(".fd-row.is-resolved")).toHaveCount(2);
@@ -1641,7 +1640,7 @@ test.describe("@changelog-assets", () => {
       },
     });
     await dark(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const chip = page.locator("#session-pane .sb-model-effort-btn");
     await chip.click();
     const popover = page.locator(".sb-model-effort-popover");
@@ -1671,7 +1670,7 @@ test.describe("@changelog-assets", () => {
       },
     });
     await dark(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const messages = page.locator("#session-pane .session-messages");
     await expect(messages.locator(".mc-root")).toBeVisible();
     await page.waitForTimeout(900);
@@ -1702,7 +1701,7 @@ test.describe("@changelog-assets", () => {
       }),
     });
     await dark(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     await expect(page.locator("#session-pane .cdash-plan .pf-feat")).toHaveCount(3);
     await page.mouse.move(2, 2);
     await page.waitForTimeout(900);
@@ -1729,7 +1728,7 @@ test.describe("@changelog-assets", () => {
       invoke: dash159({ list_instances: rows, get_active_sessions: rows, list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] }, load_dashboard_digest: { events: [] } }),
     });
     await dark(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash-plan");
     await plan.locator(".pf-feat", { has: page.locator(".pf-title", { hasText: "Order emails" }) }).locator(".pf-wait").hover();
     await expect(plan.locator(".pf-feat.is-lit")).toHaveCount(1);
@@ -1756,7 +1755,7 @@ test.describe("@changelog-assets", () => {
       },
     });
     await dark(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     await expect(page.locator("#session-pane .session-header .title")).toHaveText("bakery-site");
     await page.waitForTimeout(500);
     await page.locator("body").click({ position: { x: 2, y: 2 } });
@@ -1788,7 +1787,7 @@ test.describe("@changelog-assets", () => {
           load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
         },
       });
-      await page.locator('#sessions-list li[data-session-id="a"]').first().tap();
+      await openChat(page, "a");
       await page.locator("#session-pane .session-composer textarea").waitFor();
       await page.addStyleTag({ content: NO_BANNER });
       await page.locator("#viewMoreBtn").tap();
@@ -1798,7 +1797,7 @@ test.describe("@changelog-assets", () => {
       const sheet = (await page.screenshot()).toString("base64");
       // A fresh load: closing the sheet by hand is not what this picture is about.
       await page.reload();
-      await page.locator('#sessions-list li[data-session-id="a"]').first().tap();
+      await openChat(page, "a");
       await page.locator("#session-pane .session-composer textarea").waitFor();
       await page.addStyleTag({ content: NO_BANNER });
       await page.locator("#sessions-list li[data-heads-fan]").tap();
@@ -1887,7 +1886,7 @@ const V171 = "0.2.171";
       },
     });
     await dark(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(page.locator(".prompt-asker")).toHaveCount(3);
     const card = page.locator(".prompt-card");
@@ -2022,7 +2021,7 @@ const V171 = "0.2.171";
         get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, sess.session_id);
     await page.locator("#session-pane .session-composer").first().waitFor();
     await page.locator("#session-pane .cs-ib").click();
     await page.waitForTimeout(700);
@@ -2052,7 +2051,7 @@ const V171 = "0.2.171";
         get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, sess.session_id);
     await page.locator("#session-pane .session-composer").first().waitFor();
     await page.waitForTimeout(500);
     await page.locator("#session-pane .cs-ib").hover();
@@ -2096,7 +2095,7 @@ const V171 = "0.2.171";
       },
     });
     await installFeedMarks(page, {});
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, sess.session_id);
     await page.locator("#session-pane .cdash-feed .fd-row").first().waitFor();
     await page.waitForTimeout(700);
     await page.addStyleTag({ content: NO_BANNER });
@@ -2186,7 +2185,7 @@ const V171 = "0.2.171";
         get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, sess.session_id);
     await page.locator("#session-pane .session-composer").first().waitFor();
     await page.waitForTimeout(500);
     await page.locator("#session-pane .cs-ib").hover();
@@ -2248,7 +2247,7 @@ const V171 = "0.2.171";
         set_sub_pinned: null, freeze_session: null,
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash-plan");
     await plan.locator(".pf-list").waitFor();
     await page.waitForTimeout(600);
@@ -2315,7 +2314,7 @@ const V171 = "0.2.171";
         return orig(cmd, args);
       };
     }, draft);
-    await page.locator(`#sessions-list li[data-session-id="${sess.session_id}"]`).click();
+    await openChat(page, sess.session_id);
     const feed = page.locator("#session-pane .cdash-left .cdash-feed");
     const card = feed.locator(".fd-row[data-kind='draft']");
     await card.waitFor();
@@ -2383,7 +2382,7 @@ const V171 = "0.2.171";
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${sess.session_id}"]`).click();
+    await openChat(page, sess.session_id);
     await page.locator("#session-pane .session-composer").waitFor();
     await page.waitForTimeout(600);
     await page.evaluate(async (q) => {
@@ -2433,7 +2432,7 @@ const V171 = "0.2.171";
       },
     });
     await installFeedMarks(page);
-    await page.locator(`#sessions-list li[data-session-id="${sess.session_id}"]`).click();
+    await openChat(page, sess.session_id);
     const feed = page.locator("#session-pane .cdash-left .cdash-feed");
     const card = feed.locator(".fd-row[data-kind='draft']");
     await card.waitFor();
@@ -2512,7 +2511,7 @@ const V171 = "0.2.171";
       },
     });
     await installFeedMarks(page);
-    await page.locator(`#sessions-list li[data-session-id="${sess.session_id}"]`).click();
+    await openChat(page, sess.session_id);
     const feed = page.locator("#session-pane .cdash-left .cdash-feed");
     const card = feed.locator(".fd-row[data-kind='draft']");
     await card.waitFor();
@@ -2610,7 +2609,7 @@ test("0.2.181 a missed question a few days old has a Dismiss on its line", async
     view: "sessions", chatView: "dashboard",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [session], get_active_sessions: [session], list_pending_prompts: [], get_skipped_question_marks: [], get_session_drafts: {}, respond_question: false, load_history_page: { events, oldest_seq: 0, newest_seq: 3, has_more: false } },
   });
-  await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).first().click();
+  await openChat(page, session.session_id);
   await page.locator("#session-pane .cdash").waitFor();
   const row = page.locator("#session-pane .cdash-plan .pq-host .pf-row");
   await row.hover();
@@ -2694,7 +2693,7 @@ test("0.2.182 a Google chat in the sessions view", async ({ page }) => {
       get_settings: { theme: "void" },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${session.session_id}"]`).click();
+  await openChat(page, session.session_id);
   await page.locator("#session-pane .session-composer").waitFor();
   await expect(page.getByText("backfill it")).toBeVisible();
   await expect(page.locator("#session-pane .sb-model-effort-btn .ph-google-logo")).toHaveCount(1);
@@ -2823,7 +2822,7 @@ test("0.2.184 Needs you shows quiet rows while it loads", async ({ page }) => {
     const orig = core.invoke;
     core.invoke = (cmd, a) => (cmd === "answers_state" ? new Promise(() => {}) : orig(cmd, a));
   });
-  await page.locator('#sessions-list li[data-session-id="main"]').first().click();
+  await openChat(page, "main");
   await expect(page.locator("#session-pane .cdash-feed .fd-skel .fd-skel-row").first()).toBeVisible();
   await page.waitForTimeout(600);
   // The chat list's column sits at the crop's left edge, so it is hidden to keep the picture on the Feed.

@@ -2,7 +2,7 @@
 import path from "node:path";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { shotDir } from "./shot-dir";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-12-16: the activity icon at the box's bottom left answers a hover like the "+" and Send, and its tip is
 // fixed rows (the clock, the action, the file or command, a plain "only thinking" state) with no "click to open".
@@ -137,7 +137,7 @@ test.describe("status icon hover and tip / desktop", () => {
 
   async function open(page: Page, events: unknown[], busy = true): Promise<void> {
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke(events, busy) });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "main");
     await pane(page).locator(".session-composer").first().waitFor();
     await waitForPaneSettled(page);
     await expect(pane(page).locator(".cdash")).toBeVisible();
@@ -263,7 +263,7 @@ test.describe("status icon hover / zoomed pictures", () => {
 
   test("rest, hover, working hover and the lifted seat with text", async ({ page }) => {
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke([user], false) });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "main");
     await pane(page).locator(".session-composer").first().waitFor();
     await waitForPaneSettled(page);
     await page.mouse.move(2, 2);
@@ -289,7 +289,7 @@ test.describe("status icon hover and tip / phone", () => {
 
   test("no hover on a finger: no circle at rest, no tip drawn, the glyph is still the call's icon; a tap opens the sheet", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: invoke([user, use("Read", { file_path: LONG_PATH })], true) });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await pane(page).locator(".session-composer").waitFor();
     await page.waitForTimeout(400);
     expect(await ib(page).evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("0");

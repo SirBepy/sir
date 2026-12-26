@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/sub-hover.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/sidebar-hover-card-html.ts, src/views/sessions/sidebar-hover-card.css
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Hovering a sub's icon (a Plan line's trail icon, a Feed card's kind mark or its "From" link) draws
 // the sub's hover card: name, model and effort in words, state, and what the sub is for. Desktop only:
@@ -40,7 +40,7 @@ async function open(page: Page, width: number): Promise<void> {
       list_previews: [],
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
 }
 
 /** The painted card sits whole inside the window and no line of it is cut off. */

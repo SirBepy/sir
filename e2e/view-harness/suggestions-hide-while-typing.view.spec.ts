@@ -6,7 +6,7 @@
 // Reviewed 2026-11-17 (chat heads replace the sidemenu, pc-1769): what this spec asserts holds with the heads in place of the chat list (at most it clicks a chat to open it), and it passes in the full view-harness run after the change.
 // asserts: src/views/sessions/composer-typing.ts, src/views/sessions/next-chip-strip.ts, src/views/sessions/pending-pane-composer.ts, src/views/sessions/project-dashboard/draft-dashboard.ts, src/views/sessions/project-dashboard/pd-dashboard.css
 import { expect, test, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
 
 // The suggestion rows above the message box (a chat's quick-reply chips, a new-chat
@@ -90,7 +90,7 @@ test.describe("chat quick-reply chips, phone width", () => {
       invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [sess], get_active_sessions: [sess], load_history_page: proposal },
     });
     await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "s1");
     await box(page).waitFor();
     const chip = page.locator("#session-pane .next-chip-slot .next-chip");
     await expect(chip.first()).toBeVisible();

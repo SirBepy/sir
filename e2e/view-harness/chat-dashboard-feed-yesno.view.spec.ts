@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-yesno.ts, src/views/sessions/chat-dashboard/feed-yesno.css, src/views/sessions/chat-dashboard/tiny-source.ts, src/shared/chat/dashboard/tiny-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // Round 12 of the living topic cards (PLAN-topic-cards.md; frame q3-kinds-fade.png "Yes or no"): a chat asks a tiny
 // yes/no, the daemon stores it and raises no floating card, and the Feed shows it with Yes and No and a reply box. An
@@ -31,7 +31,7 @@ const INVOKE = {
 async function openChat(page: Page): Promise<void> {
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
   await installFeedMarks(page);
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
 }
 
 const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
@@ -148,7 +148,7 @@ test.describe("Feed tiny yes/no Reply on a phone", () => {
       else if (body.method === "feed_context") await route.fulfill({ json: { started_by: null, earlier: [], has_more: false } });
       else await route.fallback();
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await selectChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const c = card(page);
     await expect(c).toHaveCount(1);
@@ -183,7 +183,7 @@ for (const [name, size] of [["a desktop", { width: 1280, height: 860 }], ["a pho
       await page.setViewportSize(size);
       await mountView(page, { view: "sessions", chatView: "dashboard", invoke: { ...INVOKE, list_pending_prompts: BRAIN_PENDING } });
       await installFeedMarks(page);
-      await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+      await selectChat(page, SESSION.session_id);
     });
 
     test("one button per option, no reply box, and it fits", async ({ page }) => {

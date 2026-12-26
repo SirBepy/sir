@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // asserts: src/shared/chat/composer-field.ts
 // On a phone, the "+" taps with the keyboard up: the field keeps focus through the press so the
@@ -12,7 +12,7 @@ test("phone composer: tapping + with the field focused blurs the field and keeps
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [sess], get_active_sessions: [sess] },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   const ta = page.locator("#session-pane .session-composer .composer-textarea").first();
   await ta.waitFor();
   await ta.click();

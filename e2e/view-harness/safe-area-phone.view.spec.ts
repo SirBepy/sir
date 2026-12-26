@@ -17,7 +17,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-11-16 (Galaxy Z Flip4, 3-button nav): the pairing screen's Scan
 // button sat under the nav bar. MainActivity.kt writes the bar sizes onto <html>
@@ -49,8 +49,7 @@ test.describe("view-harness / safe-area insets on the phone", () => {
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-    await page.locator("#sessions-list li[data-session-id='s1']").click();
+    await openChat(page, "s1");
     await page.locator("#session-pane .session-composer").waitFor();
     await waitForPaneSettled(page);
     await setInsets(page);

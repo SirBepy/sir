@@ -49,7 +49,7 @@
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.css, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/active-session.ts, src/views/sessions/active-session-mount.ts, src/views/sessions/pending-pane.ts
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The chat pane is rebuilt (innerHTML) on every chat switch and for a new-chat
 // draft, but the dashboard's `data-chat-view` mark sits on the pane itself and
@@ -89,7 +89,7 @@ async function openDashboardChat(page: Page): Promise<void> {
       list_auto_accept: [],
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${A.session_id}"]`).click();
+  await openChat(page, A.session_id);
   await expect(page.locator("#session-pane .cdash .cdash-feed")).toBeVisible();
   // get_settings answers at once until __hold is set, then waits for __release.
   // Every frame from then on records how high the message box sits in the pane.
@@ -141,7 +141,7 @@ test.describe("chat dashboard / a rebuilt pane", () => {
   test("switching chats keeps the message box at the bottom before the next dashboard mounts", async ({ page }) => {
     await openDashboardChat(page);
     await startHold(page);
-    await page.locator(`#sessions-list li[data-session-id="${B.session_id}"]`).click();
+    await openChat(page, B.session_id);
     await expect(page.locator("#session-pane .session-header")).toContainText("Beta chat");
     // Still waiting on settings: no dashboard yet, and the fresh pane's own
     // transcript area must be what holds the space.
@@ -159,12 +159,12 @@ test.describe("chat dashboard / a rebuilt pane", () => {
 
   test("switching back to a retained chat keeps the message box at the bottom", async ({ page }) => {
     await openDashboardChat(page);
-    await page.locator(`#sessions-list li[data-session-id="${B.session_id}"]`).click();
+    await openChat(page, B.session_id);
     await expect(page.locator("#session-pane .session-header")).toContainText("Beta chat");
     await expect(page.locator("#session-pane .cdash .cdash-feed")).toBeVisible();
 
     await startHold(page);
-    await page.locator(`#sessions-list li[data-session-id="${A.session_id}"]`).click();
+    await openChat(page, A.session_id);
     await expect(page.locator("#session-pane .session-header")).toContainText("Alpha chat");
     await expect(page.locator("#session-pane .session-messages")).toBeVisible();
     await expectComposerAtBottom(page);

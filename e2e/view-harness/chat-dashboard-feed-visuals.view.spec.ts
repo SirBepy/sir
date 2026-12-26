@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-visual-slot.ts, src/views/sessions/chat-dashboard/feed-visual-slot.css, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card-folds.ts, src/shared/chat/message-visuals-render.ts, src/shared/chat/message-visuals.css, src/shared/chat/dashboard/dashboard-model.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, installFeedMarks, sessionInstance } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, installFeedMarks, sessionInstance, openChat } from "./harness";
 
 // A Feed card's visuals (PLAN-topic-cards.md round 14, frame q4-charts.png) in a real engine: a small chart
 // in the slot on the right of the body, the whole charts opening under it on a tap, drawn by the dataviz
@@ -50,7 +50,7 @@ async function open(page: Page, mode: "dark" | "light"): Promise<void> {
   });
   await page.evaluate((m) => { document.documentElement.dataset.mode = m; }, mode);
   await installFeedMarks(page, {});
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   await expect(feed(page).locator(".fd-row")).toHaveCount(4);
 }
 
@@ -164,7 +164,7 @@ test.describe("Feed card visuals, phone", () => {
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(feed(page).locator(".fd-row")).toHaveCount(4);
     for (const kind of ["answer", "report", "do_this", "blocker"]) await row(page, kind).locator(".fd-vis-t").tap();

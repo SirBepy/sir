@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   assistantMsg, boxesOverlap, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg,
   type Box,
+  openChat,
 } from "./harness";
 
 // Todo 526: prove every image entry point lands on the unified
@@ -58,7 +59,7 @@ async function mountChat(page: Page): Promise<void> {
       get_settings: { theme: "void", statuslineRows: [["images", "model", "messages"]] },
     },
   });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .screenshot-thumb").first().waitFor();
   await page.locator("#session-pane .msg.user .sent-attachment-thumb:not(.screenshot-thumb)").first().waitFor();
 }

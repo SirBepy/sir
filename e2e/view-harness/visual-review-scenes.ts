@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, type InvokeMap } from "./harness";
+import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, type InvokeMap, openChat } from "./harness";
 
 // Scenes for `pnpm run visual-review` (docs/architecture/visual-review.md). A scene says how to mount one
 // surface through the view harness and which named states it can be driven into; the spec
@@ -119,7 +119,7 @@ async function openFeedDesktop(page: Page, o: OpenOpts): Promise<void> {
   const invoke: InvokeMap = { ...FEED_INVOKE, ...(o.history ? { load_history_page: pageOf(o.history) } : {}), ...(o.legacy ? { answers_state: LEGACY_MARKS } : {}) };
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
   if (!o.legacy) await installFeedMarks(page, { dismissed: o.dismissed ?? {}, recaps: o.recaps });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   // The dashboard may draw no Feed zone at all when nothing is in it, so wait for the dashboard, not the Feed.
   if (o.rows === false) { await page.locator("#session-pane .cdash").waitFor(); await page.waitForTimeout(600); return; }
   await page.locator("#session-pane .cdash .cdash-feed .fd-row[data-fd-key]").first().waitFor();
@@ -140,7 +140,7 @@ async function openFeedPhone(page: Page, o: OpenOpts): Promise<void> {
       feed_mark: o.feedMark ?? { dismissed: {}, restored: {} },
       feed_context: { started_by: null, earlier: [], has_more: false } },
   });
-  await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+  await openChat(page, "main");
   if (o.rows === false) { await page.locator("#session-pane .session-composer").waitFor(); await page.waitForTimeout(600); return; }
   await page.locator("#session-pane .cdash-left .fd-row[data-fd-key]").first().waitFor();
 }
@@ -275,10 +275,10 @@ function switchState(): SceneState {
           const orig = w.__TAURI__.core.invoke;
           w.__TAURI__.core.invoke = (cmd, args) => (cmd === "answers_state" && w.__slow ? new Promise((res) => setTimeout(() => res(orig(cmd, args)), 2200)) : orig(cmd, args));
         });
-        await page.locator('#sessions-list li[data-session-id="s-alpha"]').click();
+        await openChat(page, "s-alpha");
         await page.locator("#session-pane .cdash .cdash-feed .fd-row").first().waitFor();
         await page.evaluate(() => { (window as unknown as { __slow: boolean }).__slow = true; });
-        await page.locator('#sessions-list li[data-session-id="s-beta"]').click();
+        await openChat(page, "s-beta");
       } else {
         const MAIN_A = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
         const OTHER = sessionInstance({ session_id: "other", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
@@ -296,11 +296,10 @@ function switchState(): SceneState {
           if (slow && body.method === "answers_state") await new Promise((res) => setTimeout(res, 2200));
           await route.fallback();
         });
-        await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+        await openChat(page, "main");
         await page.locator("#session-pane .cdash-left .fd-row").first().waitFor();
         slow = true;
-        await page.locator("#sessions-list li[data-heads-fan]:not(.row-exiting)").tap();
-        await page.locator('#sessions-list li[data-session-id="other"]:not(.row-exiting)').tap();
+        await openChat(page, "other");
       }
       return {
         frames: async (snap) => {
@@ -377,7 +376,7 @@ function draftAskState(ask: boolean, description: string): SceneState {
         await page.setViewportSize(VIEWPORTS.desktop);
         await mountView(page, { view: "sessions", chatView: "dashboard", invoke: { ...FEED_INVOKE, ...extra, load_history_page: pageOf(DRAFT_HISTORY) } });
         await installFeedMarks(page, {});
-        await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+        await openChat(page, SESSION.session_id);
       } else {
         await page.setViewportSize(VIEWPORTS.phone);
         await mountViewPhone(page, {
@@ -385,7 +384,7 @@ function draftAskState(ask: boolean, description: string): SceneState {
           invoke: { ...FEED_INVOKE, ...PHONE_MAIN, ...extra, load_history_page: pageOf(DRAFT_HISTORY), answers_state: phoneMarks({}),
             feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false } },
         });
-        await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+        await openChat(page, "main");
       }
       const c = page.locator(viewport === "phone" ? "#session-pane .cdash-left .fd-row[data-kind='draft']" : "#session-pane .cdash .cdash-feed .fd-row[data-kind='draft']");
       await c.waitFor();
@@ -499,11 +498,11 @@ async function openMain(page: Page, viewport: Viewport, o: MainOpts): Promise<vo
   if (viewport !== "phone") {
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
     await installFeedMarks(page, { dismissed: o.dismissed ?? {}, seen: o.seen, gone: o.gone });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
   } else {
     const marks = { read: {}, threads: {}, questions: [], dismissed: o.dismissed ?? {}, restored: {}, seen: o.seen ?? {}, pinned: {}, muted: {}, ticked: {}, gone: o.gone ?? {}, recaps: [] };
     await mountViewPhone(page, { view: "sessions", invoke: { ...invoke, answers_state: marks, feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false } } });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
   }
   if (o.rows === false) { await page.locator("#session-pane .cdash").first().waitFor(); await page.waitForTimeout(800); return; }
   await page.locator(viewport === "phone" ? "#session-pane .cdash-left .fd-row[data-fd-key]" : "#session-pane .cdash .cdash-feed .fd-row[data-fd-key]").first().waitFor();
@@ -769,10 +768,10 @@ function iconState(description: string, events: unknown[], busy: boolean, hover:
       await page.setViewportSize(VIEWPORTS[viewport]);
       if (viewport === "phone") {
         await mountViewPhone(page, { view: "sessions", invoke });
-        await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+        await openChat(page, "main");
       } else {
         await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
-        await page.locator("#sessions-list li[data-session-id]").first().click();
+        await openChat(page, "main");
       }
       await page.locator("#session-pane .session-composer").first().waitFor();
       await page.waitForTimeout(600);
@@ -1033,7 +1032,7 @@ export async function openNarrow(page: Page, chatView: "messages" | "dashboard",
     },
   });
   await installFeedMarks(page, {});
-  if (pick) await page.locator('#sessions-list li[data-session-id="main"]').click();
+  if (pick) await openChat(page, "main");
   // The click leaves the pointer over whatever the layout puts there next, which then draws its hover
   // (a message's time, a copy button): park it in the empty corner so a picture shows the rest state.
   await page.mouse.move(size === "narrow" ? 630 : 1270, 400);

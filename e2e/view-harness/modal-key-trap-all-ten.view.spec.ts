@@ -6,7 +6,7 @@
 // Reviewed 2026-11-15: the account picker rows gained a trailing limit status (change-account-modal.ts); picking, key trapping and the sole-account path this spec drives are unchanged, and it passes.
 // Reviewed 2026-11-13: change-account-modal gained an optional subs switch row; the key trap on its overlay is unchanged.
 import { expect, test, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Todo 834: mechanizes the one remaining acceptance item, "with each of the
 // nine modals open, typing plain characters leaves the composer unchanged" -
@@ -69,7 +69,7 @@ const BASE_INVOKE = {
  * composer with a fixed value - stands in for "the currently active chat". */
 async function mountWithComposer(page: Page) {
   await mountView(page, { view: "sessions", invoke: BASE_INVOKE });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   const composer = page.locator("#session-pane .session-composer .composer-textarea");
   await composer.waitFor();
   await composer.fill(MARKER);

@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/permission-modal/chat-preview-button.ts, src/views/sessions/permission-modal/question-ui-render.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-12-21: a card that says "Plan is in the preview" showed no way to open it. A question draws its
 // page tile only when the asker names preview_slug on it, so this card (it named none) had nothing. The
@@ -47,7 +47,7 @@ async function ask(page: Page): Promise<void> {
 test("desktop: a chat with a page shows Open preview in the card header; a chat with none shows no button", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 760 });
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke([PAGE]) });
-  await page.locator("#sessions-list li[data-session-id='s1']").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
   await listenForOpen(page);
@@ -67,7 +67,7 @@ test("desktop: a chat with a page shows Open preview in the card header; a chat 
 test("desktop: no page in the chat, no button (the card as it was)", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 760 });
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke([]) });
-  await page.locator("#sessions-list li[data-session-id='s1']").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
   await ask(page);
@@ -81,7 +81,7 @@ test.describe("phone 360px", () => {
   test("the header button is on the fullscreen page and a real touch on it opens the panel", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 760 });
     await mountViewPhone(page, { view: "sessions", invoke: invoke([PAGE]) });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await waitForPaneSettled(page);
     await listenForOpen(page);
     await page.evaluate(async (q) => {

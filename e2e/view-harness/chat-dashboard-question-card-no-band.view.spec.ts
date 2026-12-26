@@ -12,7 +12,7 @@
 // Reviewed 2026-12-02 (one shared scrollbar, src/styles/scrollbar.css, replaces the per-surface scrollbar rules): nothing this spec asserts changed, and it passes.
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.css, src/views/sessions/permission-modal/question-ui-layout.ts, src/views/sessions/permission-modal-shell.css
 import { expect, test, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Joe, 2026-11-30: "weird black line above the question card". An open question card pads the
 // dashboard body by its overlap, and the body's sticky bottom fade rode the edge of that padded
@@ -35,7 +35,7 @@ async function open(page: Page, theme: string): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

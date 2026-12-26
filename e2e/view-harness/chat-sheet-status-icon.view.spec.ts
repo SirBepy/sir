@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/status-icon.css, src/views/sessions/chat-dashboard/chat-sheet-pref.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/status-line.ts, src/views/sessions/session-thinking-bar.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Round 1 of the desktop chat sheet: a status icon
 // sits at the left inside the message box and the status line above it is gone.
@@ -32,7 +32,7 @@ async function open(page: Page, opts: { busy: boolean; sheet: boolean }): Promis
       get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
   if (opts.sheet) await expect(page.locator("#session-pane .cdash")).toBeVisible();
@@ -144,7 +144,7 @@ test.describe("chat sheet / status icon", () => {
         get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     await expect(page.locator("#session-pane .cs-lead")).toHaveCount(1);
     await page.locator('#session-pane .cdash-plan .pf-ti[data-chat="sub-work"]').click({ button: "right" });
     await page.locator(".sx-menu .smore-item", { hasText: /^Open$/ }).click();

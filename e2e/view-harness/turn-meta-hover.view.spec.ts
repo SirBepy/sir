@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A settled turn's tokens + time are plain text at the right end of the chip
 // line, invisible until the turn's bubble (or its footer) is hovered.
@@ -46,7 +46,7 @@ async function mountChat(page: Page): Promise<void> {
       load_history_page: historyPage(),
     },
   });
-  await page.locator('#sessions-list li[data-session-id="s1"]').click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-messages .turn-footer .tool-strip").first().waitFor();
 }
 
@@ -72,7 +72,7 @@ test("a running turn shows tokens but not the elapsed time the status bar alread
       load_history_page: { events, oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator('#sessions-list li[data-session-id="s1"]').click();
+  await openChat(page, "s1");
   const row = page.locator("#session-pane .session-messages .turn-meta-chips--live");
   await row.waitFor();
   await expect(row.locator(".turn-chip--tokens")).toBeVisible();

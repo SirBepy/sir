@@ -11,7 +11,7 @@
 import { test, type Page } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, type InvokeMap } from "./harness";
+import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, type InvokeMap, chatsLoaded } from "./harness";
 
 test.skip(!process.env["JH_SHOTS"], "design pictures only: set JH_SHOTS=1");
 
@@ -155,7 +155,7 @@ async function openScope(page: Page, viewport: Viewport, scope: Scope): Promise<
     if (scope === "all") await page.evaluate(async () => { await (await import("/views/sessions/open-jarvis.ts")).openJarvis(); });
     else {
       // The chat list must have loaded, or the open is dropped.
-      await page.locator("#sessions-list li[data-session-id]").first().waitFor({ state: "attached" });
+      await chatsLoaded(page);
       await page.evaluate(async (sid) => { (await import("/views/sessions/session-controls.ts")).openChatById(sid); }, id);
     }
   } else {

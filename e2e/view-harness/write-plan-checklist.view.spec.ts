@@ -8,7 +8,7 @@
 // Reviewed 2026-11-10 (question-card-ask): the Ask panel and its strip/dial entries are gone, a question card's Ask (shown only in Dashboard view) minimizes the card and opens a thread in the Answers card, and the thread classes moved from ask-* to ax-*; nothing this spec asserts changed, and it passes.
 // Reviewed 2026-10-25 (project dashboard moved into new-chat drafts and a page opened from the chat header's project name; the Projects tab, Projects page and project page are gone): this spec drives none of those surfaces and passed after the change, so its contract is unaffected.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent, capture } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent, capture, openChat } from "./harness";
 
 // The `write_plan` half of the checklist seam (todo 662: a fully built renderer
 // went unseen for weeks with nothing covering event-to-DOM), so these drive the
@@ -54,7 +54,7 @@ async function mountPlanChat(page: Page, steps: unknown[] = STEPS): Promise<void
       load_history_page: planTranscript(steps),
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-messages").first().waitFor();
 }
 
@@ -190,7 +190,7 @@ async function mountLiveChat(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${LIVE_SESSION.session_id}"]`).click();
+  await openChat(page, LIVE_SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

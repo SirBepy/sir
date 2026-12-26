@@ -5,7 +5,7 @@
 // Reviewed 2026-11-05: prependEvents folds a subchat send result into its passed row and absorbs that result; every other event is handled as before - this spec's contract is unchanged and it passes.
 import { test, expect, type Page } from "@playwright/test";
 // asserts: src/shared/chat/event-store-pagination.ts, src/shared/chat/chat-pagination.ts
-import { assistantMsg, mountSessionsList, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, mountSessionsList, openChat, sessionInstance, userMsg } from "./harness";
 
 // Todo 1122: a chat opened before its transcript exists (a /respawn successor
 // is selected the moment it spawns) gets a failed first history load. That
@@ -54,12 +54,11 @@ test("a failed first history load is retried when the chat is reopened", async (
   await transcriptAppearsLate(page);
   await mountSessionsList(page, [A, B], { list_slash_commands: [], get_git_dirty: null });
 
-  const row = (id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`);
-  await row("succ").click();
+  await openChat(page, "succ");
   await page.waitForTimeout(500);
-  await row("other").click();
+  await openChat(page, "other");
   await page.waitForTimeout(500);
-  await row("succ").click();
+  await openChat(page, "succ");
 
   await expect(page.locator("#session-pane .chat-top-sentinel")).toHaveCount(1);
 });

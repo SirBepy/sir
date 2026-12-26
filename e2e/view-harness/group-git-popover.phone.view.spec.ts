@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/group-git-popover.ts, src/views/sessions/group-git-popover.css, src/views/sessions/commits-pane.ts, src/views/sessions/group-git-resolve.ts, src/views/sessions/more-sheet/sheet-chips.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountViewPhone } from "./harness";
+import { capture, mountViewPhone, openChat } from "./harness";
 import { GROUP_INVOKE } from "./group-git-fixture";
 
 // The phone's chat menu gains the group's git chip on a group's main chat, and it opens the same
@@ -11,7 +11,7 @@ test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 }
 
 async function open(page: Page): Promise<void> {
   await mountViewPhone(page, { view: "sessions", invoke: GROUP_INVOKE });
-  await page.locator('#sessions-list li[data-session-id="main-1"]').first().tap();
+  await openChat(page, "main-1");
   await page.locator("#session-pane .session-composer textarea").waitFor();
   await page.locator("#viewMoreBtn").tap();
   await page.locator('.msheet[data-state="open"]').waitFor();

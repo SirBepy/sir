@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, invokeCalls, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, invokeCalls, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The show_preview card through the REAL live pipeline. Unit tests cover the
 // event mapping and the markup string; only a browser proves the row survives
@@ -40,7 +40,7 @@ async function mountChat(page: Page, html?: string): Promise<void> {
       list_previews: [],
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .msg.preview-card").waitFor();
 }
 
@@ -166,7 +166,7 @@ test("a re-pushed slug leaves one card and a refused push leaves a reason, not a
       list_previews: [],
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .msg.preview-card").first().waitFor();
 
   const cards = page.locator("#session-pane .msg.preview-card");

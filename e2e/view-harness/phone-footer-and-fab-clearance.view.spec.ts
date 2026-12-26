@@ -6,7 +6,7 @@
 // Reviewed 2026-10-08: index.ts's confirmQuestionRendered calls now also thread the prompt's sessionId (multi-machine prompt routing, docs/multi-machine.md) - additive, no UI-behavior change for this spec's contract.
 // Reviewed 2026-10-08: index.ts gained a `secret-requested` prompt route and queue (the request_secret MCP tool's masked-value card) alongside the existing permission/question routes - additive, no change to this spec's AUQ contract.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-09-04, from two phone screenshots: the AUQ footer split 2 + 1
 // (flex-wrap stranded Submit alone on line two), and the FAB parked on the
@@ -28,8 +28,7 @@ async function mountPhoneSession(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }

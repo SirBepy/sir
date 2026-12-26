@@ -1,7 +1,7 @@
 // Reviewed 2026-11-12 (quotes as reply bubbles): renderMarkdown tags every blockquote .md-quote and lifts a leading **Name:** onto a speaker line, the transcript no longer wraps a quote in a copy card (.card-block is gone), and the draft editor's blockquote rule moved into the shared one; nothing this spec asserts changed, and it passes (chat-message-cards and subchat-passed fail their phone-width overflow tests on pristine HEAD too).
 // Reviewed 2026-11-05: renderMessage gained a "passed" row kind (the quiet "Passed to X" line); every other kind renders as before - this spec's contract is unchanged and it passes.
 import { test, expect } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 // The sentinel is spelled out: a value import of chat-transforms pulls toast.css into Playwright's node-side loader, which
 // cannot parse CSS and aborts the whole suite (it matches AUQ_EXTRA_SENTINEL in chat-event-to-message.ts).
 const AUQ_EXTRA_SENTINEL = "<auq-extra/>";
@@ -50,7 +50,7 @@ test("resolved question card with an extra note - collapsed chip and expanded fu
       load_history_page: transcript(),
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
 
   const card = page.locator("#session-pane .msg.question-card");
   const details = card.locator(".question-card-collapsible");

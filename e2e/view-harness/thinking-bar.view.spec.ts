@@ -26,7 +26,7 @@
 // Reviewed 2026-11-03: selectSession now returns when the chat was switched away during the statusbar settings read; this spec's contract is unchanged and it passes.
 // asserts: src/views/sessions/session-thinking-bar.ts, src/views/sessions/active-session.ts, src/views/sessions/sessions.css, src/shared/chat/chat-dom-renderer.ts, src/shared/chat/tool-meta.ts
 import { expect, test, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // The working bar above the composer: no card, the whole command readable,
 // Stop on hover (desktop) or inside the opened block (touch, which has no hover).
@@ -58,7 +58,7 @@ async function mountBusyChat(page: Page): Promise<void> {
       cancel_turn: null,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
   await expect(page.locator("#session-pane .session-thinking")).toBeVisible();

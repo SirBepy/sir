@@ -18,7 +18,7 @@
 // Reviewed 2026-10-25 (project dashboard moved into new-chat drafts and a page opened from the chat header's project name; the Projects tab, Projects page and project page are gone): this spec drives none of those surfaces and passed after the change, so its contract is unaffected.
 // Reviewed 2026-10-22: sessions-dom-wiring.ts passes the FAB a Code-mode opener; this spec asserts the favorites strip only, so its contract is unaffected.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, capture } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, capture, openChat } from "./harness";
 
 // Holding Ctrl+Shift in a chat swaps the sidebar's chat numbers for the
 // favourite project slots (Joe, 2026-10-05), floating just above the composer
@@ -67,7 +67,7 @@ async function mountChat(page: Page, favorites: (string | null)[]): Promise<void
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
 }
 

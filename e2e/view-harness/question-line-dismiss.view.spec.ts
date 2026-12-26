@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/chat-dashboard/question-liveness.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/features-card.css, src/views/sessions/permission-modal/dismiss-open-questions.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Joe, 2026-12-23: a chat's Plan card kept a missed-question line "32 days old" for good, and he could only reopen
 // it and skip it. A card nothing holds a prompt for goes after a week; a stale line (a day) has a Dismiss. This
@@ -44,7 +44,7 @@ test.describe("desktop", () => {
   async function open(page: Page, ageDays: number, pending: unknown[]): Promise<void> {
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke(ageDays, pending) });
-    await page.locator(`#sessions-list li[data-session-id="${SID}"]`).first().click();
+    await openChat(page, SID);
     await page.locator("#session-pane .cdash").waitFor();
   }
 
@@ -88,7 +88,7 @@ test.describe("phone", () => {
       calls.push(body);
       await route.fallback();
     });
-    await page.locator(`#sessions-list li[data-session-id="${SID}"]`).first().tap();
+    await openChat(page, SID);
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(line(page)).toHaveCount(1);
     const x = line(page).locator(".pq-x");

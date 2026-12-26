@@ -14,7 +14,7 @@
 // Reviewed 2026-11-16 (chat heads, pc-1769): rows are 44px heads; an idle read chat draws the faint ring (tone idle); the title and battery hovers are the face and battery hovers.
 // asserts: src/views/sessions/chat-heads.ts, src/views/sessions/sidebar-ring.ts, src/views/sessions/sidebar-hover-card.ts
 import { test, expect, type Page } from "@playwright/test";
-import { SESSIONS_BASE_INVOKE, sessionInstance, mountView, mountViewPhone, capture } from "./harness";
+import { SESSIONS_BASE_INVOKE, sessionInstance, mountView, mountViewPhone, capture, chatsLoaded } from "./harness";
 
 // The status ring replaced the bottom-left dot: shape says how
 // far, colour says which state. This drives the REAL sidebar, so it fails if
@@ -55,7 +55,7 @@ const INVOKE = {
 
 async function mountSessions(page: Page): Promise<void> {
   await mountView(page, { view: "sessions", invoke: INVOKE });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 const row = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`);
@@ -150,7 +150,7 @@ test.describe("view-harness / sidebar status ring", () => {
 
   test("the phone gets no hover card and no row tooltip", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+    await chatsLoaded(page);
     const r = row(page, "s-plan");
     const box = (await r.boundingBox())!;
     await page.mouse.move(box.x + 6, box.y + box.height / 2);

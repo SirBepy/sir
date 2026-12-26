@@ -7,7 +7,7 @@
 // Reviewed 2026-11-05: chat-message-cards.css gained the `.mc-sub-tier` rules only; the passed row is untouched and this spec passes.
 // asserts: src/shared/chat/chat-subchat-passed.ts, src/shared/chat/chat-event-handler-tools.ts, src/shared/chat/chat-event-to-message.ts, src/shared/chat/chat-pagination.ts, src/shared/chat/chat-transforms.ts, src/shared/chat/chat-message-cards.css
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // "Passed to X": the quiet row a main chat shows where its agent sent Joe's
 // message on to a sub, drawn from the `subchat` tool_use in the main chat's own
@@ -69,7 +69,7 @@ async function mountChat(page: Page, width: number, events: unknown[], cards: un
         : orig(cmd, args));
     }, olderPage);
   }
-  await page.locator(`#sessions-list li[data-session-id="${SID}"]`).click();
+  await openChat(page, SID);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

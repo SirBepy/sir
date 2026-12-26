@@ -2,7 +2,7 @@
 // Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/caret-popup/providers/slash.ts, src/shared/chat/caret-popup/popup.css, src/shared/chat/provider-commands.ts, src/views/sessions/statusbar-chips.ts, src/views/sessions/session-statusbar.css, src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/shared/service-mark.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Gemini chats read as Gemini chats (Joe's D8 picks, docs/design/gemini-provider-ui/decisions.md): the model chip
 // swaps its robot for Google's mark (grey, primary on hover) and the phone header carries the mark beside the
@@ -58,7 +58,7 @@ async function announce(page: Page, sessionId: string): Promise<void> {
 async function openDesktop(page: Page, id: string): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mountView(page, { view: "sessions", invoke: INVOKE });
-  await page.locator(`#sessions-list li[data-session-id="${id}"]`).click();
+  await openChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }
@@ -83,7 +83,7 @@ test.describe("view-harness / Google provider mark and slash popup, desktop", ()
     await expect.poll(() => colour(mark)).toBe(chipColour);
     await capture(page.locator("#session-pane .session-statusbar"), "google-mark-hover");
 
-    await page.locator('#sessions-list li[data-session-id="c"]').click();
+    await openChat(page, "c");
     await expect(page.locator("#session-pane .sb-model-effort-btn .ph-robot")).toHaveCount(1);
     await expect(page.locator("#session-pane .sb-model-effort-btn .ph-google-logo")).toHaveCount(0);
   });
@@ -140,7 +140,7 @@ test.describe("view-harness / Google provider mark and slash popup, phone", () =
 
   async function openPhone(page: Page, id: string): Promise<void> {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await page.locator(`#sessions-list li[data-session-id="${id}"]`).first().tap();
+    await openChat(page, id);
     await page.locator("#session-pane .session-composer textarea").waitFor();
     await waitForPaneSettled(page);
   }

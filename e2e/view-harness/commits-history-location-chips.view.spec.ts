@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Statusline location chips driven in a real browser: repo + folder stay silent
 // until the AI leaves the folder the chat was opened in.
@@ -38,7 +38,7 @@ async function mountStatusbar(page: Page, liveCwd: string): Promise<void> {
       get_settings: { theme: "void", statuslineRows: [ROW], statuslineRowsMobile: [ROW] },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="s1"]`).click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .sb-row").first().waitFor();
   // The clicked sidebar row keeps its hover tooltip up, over the chip strip.
   await page.mouse.move(1200, 700);

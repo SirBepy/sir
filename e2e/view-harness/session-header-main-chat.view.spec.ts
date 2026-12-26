@@ -11,7 +11,7 @@
 // Reviewed 2026-11-20 (V2 priority badge): the head's ring and per-head count became one top-right badge by priority and the daemon keeps a viewed mark; nothing this spec asserts changed. It passes.
 // asserts: src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/chat-heads-model.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe 2026-11-17: the chat heads draw a project's main chat as the project, with no character, so
 // its header drops the character and the chat name ("main chat of <project>") and shows the
@@ -36,7 +36,7 @@ const INVOKE = {
 async function open(page: Page, id: string): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mountView(page, { view: "sessions", invoke: INVOKE });
-  await page.locator(`#sessions-list li[data-session-id="${id}"]`).click();
+  await openChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }
@@ -70,7 +70,7 @@ test.describe("view-harness / header of a project's main chat", () => {
     const icon = { mime: "image/svg+xml", base64: Buffer.from(svg).toString("base64"), hash: "h1" };
     await page.setViewportSize({ width: 1280, height: 800 });
     await mountView(page, { view: "sessions", invoke: { ...INVOKE, get_project_icon: icon } });
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await waitForPaneSettled(page);
     const face = header(page).locator(".session-header-project-face .proj-face img");
@@ -102,7 +102,7 @@ test.describe("view-harness / header of a project's main chat", () => {
   test("the header is as tall as a plain chat's, so switching chats moves nothing below it", async ({ page }) => {
     await open(page, "main");
     const main = (await header(page).boundingBox())!.height;
-    await page.locator('#sessions-list li[data-session-id="plain"]').click();
+    await openChat(page, "plain");
     await expect(header(page)).not.toHaveClass(/is-project-main/);
     // The title is what gives a plain header its height, so wait until it is drawn.
     await expect(header(page).locator(".title")).toHaveText("Fix the footer");

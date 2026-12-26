@@ -24,7 +24,7 @@
 // asserts: src/views/sessions/chat-heads.ts, src/views/sessions/chat-menu-items.ts, src/views/sessions/chat-heads.css, src/views/sessions/sidebar-hover-card.ts
 // Reviewed 2026-11-09: the sidebar right-click menu is a flat Copy PID / Freeze / Hide / Close list (chat-menu.ts buildRowMenuBlock); the right-click test asserts it.
 import { test, expect } from "@playwright/test";
-import { SESSIONS_BASE_INVOKE, sessionInstance, mountView } from "./harness";
+import { SESSIONS_BASE_INVOKE, sessionInstance, mountView, chatsLoaded } from "./harness";
 
 // Drives the REAL sidebar, not markup strings: a "square" head can be
 // 46x59 while every screenshot still looks plausible, so the asserts below
@@ -49,7 +49,7 @@ async function mountSessions(page: import("@playwright/test").Page): Promise<voi
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: SESSIONS, get_active_sessions: SESSIONS },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 test.describe("view-harness / chat row style", () => {

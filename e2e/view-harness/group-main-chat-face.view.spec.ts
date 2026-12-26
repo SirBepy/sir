@@ -15,7 +15,7 @@
 // Reviewed 2026-12-02 (one shared scrollbar, src/styles/scrollbar.css, replaces the per-surface scrollbar rules): nothing this spec asserts changed, and it passes.
 // asserts: src/views/sessions/chat-heads.ts, src/views/sessions/chat-heads.css, src/views/sessions/project-main-chats.ts, src/views/sessions/active-session-mount.ts, src/views/sessions/session-statusbar.css, src/views/sessions/group-git-resolve.ts
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, openChat, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
 // A repo group's main chat is the main chat of its home repo (project-groups.md, steps 2 and 4):
 // its head in the sidemenu carries the group face and data-group, and its
@@ -78,10 +78,10 @@ test.describe("view-harness / a repo group's main chat in the heads rail", () =>
 
   test("the group's main chat swaps the repo's git chip for one group chip, a member's chat keeps its own", async ({ page }) => {
     await open(page, "main-1");
-    await head(page, "main-1").click();
+    await openChat(page, "main-1");
     await expect(page.locator("#session-pane .sb-group-git-btn")).toBeVisible();
     await expect(page.locator("#session-pane .sb-group-git-btn")).toContainText("Zirtue");
-    await head(page, "app-plain").click();
+    await openChat(page, "app-plain");
     await expect(page.locator("#session-pane .sb-git-btn")).toBeVisible();
     await expect(page.locator("#session-pane .sb-group-git-btn")).toHaveCount(0);
   });

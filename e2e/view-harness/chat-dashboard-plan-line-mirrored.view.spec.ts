@@ -1,6 +1,6 @@
 // asserts: src/shared/chat/dashboard/features-model.ts, src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/sub-kinds.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // A main chat mirrored from a paired PC: the host refuses every brief read (`get_sub_brief` answers
 // `{brief: null}`), so the subs' only source for their line is the `plan_line` the host put on each row.
@@ -44,7 +44,7 @@ async function open(page: Page, planned: boolean): Promise<void> {
       list_previews: [],
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.locator("#session-pane .cdash").waitFor();
 }
 

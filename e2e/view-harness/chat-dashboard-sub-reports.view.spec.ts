@@ -20,7 +20,7 @@
 // asserts: src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/subchat-cards.ts
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A main chat's subs report back with finish cards. One that answers Joe's question is a row of the
 // Feed, and Messages view draws each card in the transcript.
@@ -78,7 +78,7 @@ async function openMain(page: Page, chatView: "dashboard" | "messages"): Promise
       list_previews: [],
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
 }
 
 test.describe("chat dashboard / sub reports", () => {

@@ -5,7 +5,7 @@
 // Reviewed 2026-10-08: index.ts's confirmQuestionRendered calls now also thread the prompt's sessionId (multi-machine prompt routing, docs/multi-machine.md) - additive, no UI-behavior change for this spec's contract.
 // Reviewed 2026-10-08: index.ts gained a `secret-requested` prompt route and queue (the request_secret MCP tool's masked-value card) alongside the existing permission/question routes - additive, no change to this spec's AUQ contract.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat, chatsLoaded } from "./harness";
 
 // Regression: 2 of 6 picks vanished on a sidebar session switch. Drives the
 // real sidebar and selectSession, not the save/restore helpers in isolation,
@@ -47,11 +47,11 @@ async function mountSessions(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 async function openChat(page: Page, sessionId: string): Promise<void> {
-  await page.locator(`#sessions-list li[data-session-id="${sessionId}"]`).click();
+  await selectChat(page, sessionId);
   await page.locator("#session-pane .session-composer").waitFor();
 }
 

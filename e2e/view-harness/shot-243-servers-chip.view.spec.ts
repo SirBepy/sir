@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 import type { ServerInfo } from "../../src/types/ipc.generated";
 
 // todo 243: the `servers` chip was committed but never driven at runtime.
@@ -25,7 +25,7 @@ async function mountWithServers(page: Page, servers: ServerInfo[]): Promise<void
       get_settings: { theme: "void", statuslineRows: [ROW], statuslineRowsMobile: [ROW] },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="s1"]`).click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .sb-row").first().waitFor();
 }
 

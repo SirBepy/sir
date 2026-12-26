@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-seen.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-api.ts, src/shared/chat/dashboard/topic-feed.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, fireEvent, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Seen and fade (PLAN-topic-cards.md round 6, frames q3-fade.png and feed-tabs.png), in a real engine:
 // a card fades once Joe opened or tapped it and closed it again, never for being on screen, never a
@@ -51,7 +51,7 @@ test.describe("Feed seen and fade, desktop", () => {
       },
     });
     await installFeedMarks(page, {});
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await expect(feed(page).locator(".fd-row")).toHaveCount(3);
   }
 
@@ -123,7 +123,7 @@ test.describe("Feed seen and fade, phone", () => {
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(feed(page).locator(".fd-row")).toHaveCount(3);
     expect(await opacityOf(page, "own:answer")).toBe(1);

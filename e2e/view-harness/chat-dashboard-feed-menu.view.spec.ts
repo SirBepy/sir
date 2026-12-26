@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-menu.ts, src/views/sessions/chat-dashboard/feed-menu.css, src/views/sessions/chat-dashboard/feed-pins.ts, src/views/sessions/chat-dashboard/feed-swipe.ts, src/views/sessions/chat-dashboard/feed-clear-all.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-api.ts, src/views/sessions/chat-dashboard/feed-motion.ts, src/shared/toast.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Round 7 of the living topic cards (PLAN-topic-cards.md; frames v12-menu.png, muted-cleared-feed.png): the
 // menu on every card's right click, pins on top under a PINNED header, Mute (the Feed only), Clear all as one undo batch that
@@ -43,7 +43,7 @@ async function openDesktop(page: Page, size = { width: 1280, height: 860 }): Pro
   await page.setViewportSize(size);
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
   await installFeedMarks(page, {});
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   await waitStream(page);
 }
 
@@ -194,7 +194,7 @@ test.describe("Feed stop showing, on a desktop", () => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: STOP_INVOKE });
     await installFeedMarks(page, {});
-    await page.locator(`#sessions-list li[data-session-id="${PROJECT_SESSION.session_id}"]`).click();
+    await openChat(page, PROJECT_SESSION.session_id);
     await waitStream(page);
   }
   const savedMaps = async (page: Page) =>
@@ -292,7 +292,7 @@ test.describe("Feed round 7 on a phone", () => {
       },
     });
     phone = await phoneMarks(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
   }
 

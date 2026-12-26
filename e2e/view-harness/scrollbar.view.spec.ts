@@ -9,7 +9,7 @@
 
 import { expect, test, type Locator } from "@playwright/test";
 import path from "node:path";
-import { SESSIONS_BASE_INVOKE, assistantMsg, mountView, sessionInstance, userMsg } from "./harness";
+import { SESSIONS_BASE_INVOKE, assistantMsg, mountView, sessionInstance, userMsg, openChat } from "./harness";
 import { shotDir } from "./shot-dir";
 
 // Playwright's headless Chromium hides every scrollbar unless told not to.
@@ -43,7 +43,7 @@ for (const theme of ["void:dark", "void:light", "ember:dark", "nord:light"]) {
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await expect(page.locator("#session-pane .session-messages")).toContainText("answer 29");
     await page.waitForTimeout(600);
     await page.evaluate(([t, m]) => {

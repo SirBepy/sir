@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat, chatsLoaded } from "./harness";
 
 // Switching chats used to throw the transcript DOM away and rebuild it from the
 // already-cached events: replay through the render state machine, re-highlight
@@ -28,7 +28,7 @@ function transcript(): { events: unknown[]; oldest_seq: number; newest_seq: numb
 }
 
 async function openChat(page: Page, sessionId: string): Promise<void> {
-  await page.locator(`#sessions-list li[data-session-id="${sessionId}"]`).click();
+  await selectChat(page, sessionId);
   await page.locator("#session-pane .session-messages .msg").first().waitFor();
 }
 
@@ -74,7 +74,7 @@ async function mountSessions(page: Page): Promise<void> {
       load_history_page: transcript(),
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 test.describe("view-harness / chat switching reuses the rendered transcript", () => {
@@ -130,7 +130,7 @@ test.describe("view-harness / chat switching reuses the rendered transcript", ()
 
     // The cold path holds the transcript at opacity 0 while it assembles. A
     // retained pane must be painted the moment it is back in the document.
-    await page.locator(`#sessions-list li[data-session-id="s1"]`).click();
+    await selectChat(page, "s1");
     const opacity = await page.locator("#session-pane .session-messages").evaluate(
       (el) => getComputedStyle(el).opacity,
     );

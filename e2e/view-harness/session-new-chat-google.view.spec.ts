@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/model-effort-data.ts, src/views/sessions/model-effort-popover.ts, src/views/sessions/effort-popover.ts, src/views/sessions/model-effort-keys.ts, src/views/sessions/session-statusbar-model-effort.ts, src/views/sessions/subchats-gate.ts, src/shared/effort-presets.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A new chat on a Google (Harness) account opens on the account's default model, lists
 // ONLY the models and efforts the account reported (never the Claude families or our
@@ -85,7 +85,7 @@ test.describe("view-harness / live Google chat on a phone", () => {
   test("the phone's model popup offers the account's models and efforts", async ({ page }) => {
     const chat = sessionInstance({ session_id: "g", name: "Gemini chat", pid: 101, model: "fake-neon-high", effort: "deep", cwd: "C:/repo", project_id: "proj1", account_id: "acct-google" });
     await mountViewPhone(page, { view: "sessions", invoke: baseInvoke({ list_instances: [chat], get_active_sessions: [chat], list_session_characters: {}, get_project_icon: null, get_project_tech: null }) });
-    await page.locator('#sessions-list li[data-session-id="g"]').first().tap();
+    await openChat(page, "g");
     await page.locator("#session-pane .session-composer textarea").waitFor();
     await page.locator("#viewMoreBtn").tap();
     await page.locator('.msheet-chip[data-chip="model"]').tap();

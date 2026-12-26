@@ -7,7 +7,7 @@
 // Reviewed 2026-11-06: chat-message-card.ts draws a card's optional `visuals` under its body, and chat-pagination.ts / chat-event-handler-tools.ts revise them on update_message; a card without visuals draws as before.
 // asserts: src/shared/chat/message-visuals-render.ts, src/shared/chat/chat-message-card.ts, src/shared/chat/chat-message-cards.css, src/shared/chat/chat-card-turns.ts, src/shared/chat/chat-dom-renderer.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A send_message that declared a kind draws as a verdict card through the real
 // renderer and the real chat CSS; once a later turn speaks, the earlier cards
@@ -82,7 +82,7 @@ async function mountChat(page: Page, width: number, history: unknown[]): Promise
       load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

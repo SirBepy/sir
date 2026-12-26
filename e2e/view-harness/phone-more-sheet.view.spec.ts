@@ -6,7 +6,7 @@
 // Reviewed 2026-12-08 (wide previews fit a phone, and the message box's "+" is a bottom sheet there): nothing this spec asserts changed, and it passes.
 // asserts: src/views/sessions/more-sheet/more-sheet.ts, src/views/sessions/more-sheet/more-sheet.css, src/views/sessions/more-sheet/sheet-shell.ts, src/views/sessions/more-sheet/sheet-drag.ts, src/views/sessions/more-sheet/sheet-chips.ts, src/views/sessions/more-sheet/sheet-rows.ts, src/views/sessions/more-sheet/composer-pull.ts, src/shared/phone-nav.ts, src/shared/phone-nav.css, src/views/sessions/chat-heads.ts, src/views/sessions/sessions-dom-wiring.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The phone's chat controls: the ⋮ in the header and a swipe up from the message
 // box open one bottom sheet, and the chat heads' buttons stand in a bottom bar.
@@ -37,7 +37,7 @@ test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 }
 
 async function open(page: Page, model?: string): Promise<void> {
   await mountViewPhone(page, { view: "sessions", invoke: invoke(model) });
-  await page.locator('#sessions-list li[data-session-id="a"]').first().tap();
+  await openChat(page, "a");
   await page.locator("#session-pane .session-composer textarea").waitFor();
 }
 
@@ -145,7 +145,7 @@ test.describe("view-harness / the phone's chat sheet", () => {
     for (const [n, text] of [[7, "7"], [120, "99+"]] as const) {
       const other = await page.context().newPage();
       await mountViewPhone(other, { view: "sessions", invoke: { ...invoke(), count_ai_todos: n } });
-      await other.locator('#sessions-list li[data-session-id="a"]').first().tap();
+      await openChat(other, "a");
       await other.locator("#session-pane .session-composer textarea").waitFor();
       await openSheet(other);
       const tile = other.locator('.msheet-tile[data-tile="backlog"]');

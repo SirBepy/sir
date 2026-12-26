@@ -28,7 +28,7 @@
 // Reviewed 2026-11-05: main-chat.ts gained a tier and a closing flag per sub, and sidebar-entries.ts builds the summary from "has subs"; a quiet card still draws no dot and this spec passes.
 // asserts: src/views/sessions/permission-modal/index.ts, src/views/sessions/permission-modal/gating.ts, src/views/sessions/permission-modal/prompt-queue.ts, src/views/sessions/permission-modal/resurface.ts, src/views/sessions/main-chat.ts, src/views/sessions/chat-heads.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, chatsLoaded, openChat as selectChat } from "./harness";
 
 // First real run: a decisions checkup with nit-level findings raised a red dot on
 // the main chat, and sat in front of a "stopped before it finished" card raised the
@@ -85,7 +85,7 @@ async function mount(page: Page, size: { width: number; height: number }, pendin
     const orig = w.__TAURI__.core.invoke;
     w.__TAURI__.core.invoke = (cmd, args) => (cmd === "list_pending_prompts" ? Promise.resolve(w.__pending) : orig(cmd, args));
   }, pending.map((p) => ({ id: (p as { id: string }).id, event: "question-requested", durable: true, payload: p })));
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   await page.waitForTimeout(250);
 }
 
@@ -105,10 +105,7 @@ async function putStackAway(page: Page): Promise<void> {
 
 async function openChat(page: Page, id: string): Promise<void> {
   await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-  const toggle = page.locator("#sessions-list li[data-heads-toggle]");
-  const head = page.locator(`#sessions-list li[data-session-id="${id}"]`);
-  if ((await head.count()) === 0) await toggle.click();
-  await head.click();
+  await selectChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }

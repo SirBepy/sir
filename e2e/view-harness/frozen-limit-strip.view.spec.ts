@@ -2,7 +2,7 @@
 // Reviewed 2026-11-16 (chat heads, pc-1769): the sidebar segments are gone, so the frozen chat is a head in the stack and there is no group to expand.
 // asserts: src/views/sessions/frozen-limit-strip.ts
 import { expect, test } from "@playwright/test";
-import { capture, invokeCalls, mountView, sessionInstance, SESSIONS_BASE_INVOKE } from "./harness";
+import { capture, invokeCalls, mountView, sessionInstance, SESSIONS_BASE_INVOKE, openChat } from "./harness";
 
 // 2026-11-13, "frozen chats can't get unfrozen": a chat the daemon froze for a
 // usage limit offers the move to another account right above its composer, in
@@ -38,7 +38,7 @@ const INVOKE = {
 test("an auto-frozen chat offers Continue on the other plan account above its composer", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await mountView(page, { view: "sessions", invoke: INVOKE });
-  await page.locator(`#sessions-list li[data-session-id='${FROZEN.session_id}']`).click();
+  await openChat(page, FROZEN.session_id);
 
   const strip = page.locator("#session-pane .frozen-limit-strip");
   await expect(strip).toBeVisible();
@@ -61,7 +61,7 @@ test("a manually frozen chat gets no usage-limit strip", async ({ page }) => {
   const manual = { ...FROZEN, auto_frozen: false };
   await page.setViewportSize(DESKTOP);
   await mountView(page, { view: "sessions", invoke: { ...INVOKE, list_instances: [manual], get_active_sessions: [manual] } });
-  await page.locator(`#sessions-list li[data-session-id='${manual.session_id}']`).click();
+  await openChat(page, manual.session_id);
   await page.locator("#session-pane .session-composer .composer-textarea").waitFor();
   await expect(page.locator("#session-pane .frozen-limit-strip")).toHaveCount(0);
 });
@@ -72,7 +72,7 @@ test("an idle-frozen chat shows no usage-limit strip and opening it wakes it", a
   const idle = { ...FROZEN, idle_frozen: true };
   await page.setViewportSize(DESKTOP);
   await mountView(page, { view: "sessions", invoke: { ...INVOKE, list_instances: [idle], get_active_sessions: [idle], unfreeze_session: { ok: true } } });
-  await page.locator(`#sessions-list li[data-session-id='${idle.session_id}']`).click();
+  await openChat(page, idle.session_id);
   await page.locator("#session-pane .session-composer .composer-textarea").waitFor();
   await expect(page.locator("#session-pane .frozen-limit-strip")).toHaveCount(0);
   await expect

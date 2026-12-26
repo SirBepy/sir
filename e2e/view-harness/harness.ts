@@ -373,10 +373,70 @@ export async function mountSessionsList(
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: sessions, get_active_sessions: sessions, ...extra },
   });
-  // Unscoped `li`, not `li[data-session-id]`: a session inside the (default-
-  // collapsed) Closing segment renders no visible session row at all, only
-  // the group-header `li` - see close-teardown's torn-down-session case.
-  await page.locator("#sessions-list li").first().waitFor();
+  if (sessions.length) {
+    await chatsLoaded(page);
+    return;
+  }
+  // No chat to wait for: the view is up and has asked for its list.
+  await page.waitForFunction(() => !!document.querySelector(".view-sessions #session-pane")
+    && (window as unknown as { __ccInvokeCalls: Array<{ cmd: string }> }).__ccInvokeCalls.some((c) => c.cmd === "list_instances"));
+}
+
+/** Resolves once the Chats view is mounted and its chat list has loaded: every id in `ids` is in it, or any chat when
+ *  none is named. It reads the view's own state rather than a drawn row, so it holds for a chat the list draws no row
+ *  for (one inside the collapsed Closing group) and does not depend on the chat heads. The predicate stays synchronous
+ *  and starts the module import itself, so it survives the phone boot's reload. */
+export async function chatsLoaded(page: Page, ids: string[] = [], opts: { timeout?: number } = {}): Promise<void> {
+  await page.waitForFunction((want) => {
+    const w = window as unknown as { __ccSessionsState?: { state: { sessions: Array<{ session_id: string }> } }; __ccSessionsStateLoading?: boolean };
+    if (!w.__ccSessionsState) {
+      if (!w.__ccSessionsStateLoading) {
+        w.__ccSessionsStateLoading = true;
+        // A failed load (vite busy re-optimizing) is tried again on the next poll instead of waiting forever.
+        void import("/views/sessions/state.ts").then((m) => { w.__ccSessionsState = m; }, () => { w.__ccSessionsStateLoading = false; });
+      }
+      return false;
+    }
+    const view = document.querySelector(".view-sessions");
+    if (!view?.querySelector("#session-pane")) return false;
+    // The view slides in (v-enter); a box read during it is off by a fraction of a pixel. A click on a
+    // row waited out the same slide, since Playwright clicks only a row that has stopped moving.
+    if (view.getAnimations().some((a) => a.playState === "running")) return false;
+    const have = new Set(w.__ccSessionsState.state.sessions.map((s) => s.session_id));
+    return want.length ? want.every((id) => have.has(id)) : have.size > 0;
+  // Its own timeout, under the test's, so a stuck wait still has a live page to report from.
+  }, ids, { timeout: opts.timeout ?? 20_000 }).catch(async (err) => {
+    // Say what the view had, so a timeout names the missing chat instead of only the wait. A list that is empty
+    // here while rows are drawn means the import reached a second copy of the module (see vite.config.ts here).
+    const seen = await page.evaluate(() => {
+      const w = window as unknown as { __ccSessionsState?: { state: { sessions: Array<{ session_id: string }> } } };
+      return {
+        sessions: w.__ccSessionsState ? w.__ccSessionsState.state.sessions.map((s) => s.session_id) : null,
+        rows: [...document.querySelectorAll("#sessions-list [data-session-id]")].map((el) => el.getAttribute("data-session-id")),
+        pane: !!document.querySelector(".view-sessions #session-pane"),
+      };
+    }).catch((e) => String(e));
+    throw new Error(`${(err as Error).message}
+[view-harness] chatsLoaded(${JSON.stringify(ids)}): ${JSON.stringify(seen)}`);
+  });
+}
+
+/** Opens a chat the way a click on its row does (`selectSession` on the pane, then the thinking bar), without the chat
+ *  heads. Not `openChatById`: on the desktop that navigates to Chats, which remounts the view when it is already open,
+ *  so a spec would test a fresh mount instead of switching chats. Waits for the chat to be in the list first, the way a
+ *  click waited for its row. `selectSession` marks the chat selected before its first await, so it is the open chat
+ *  when this resolves; what the pane draws next is the spec's to wait for, as after a click. */
+export async function openChat(page: Page, sessionId: string): Promise<void> {
+  await chatsLoaded(page, [sessionId]);
+  await page.evaluate(async (id) => {
+    const pane = document.querySelector<HTMLElement>(".view-sessions #session-pane");
+    if (!pane) throw new Error("[view-harness] openChat: no #session-pane");
+    const { selectSession } = await import("/views/sessions/active-session.ts");
+    const { updateThinkingBar } = await import("/views/sessions/session-thinking-bar.ts");
+    // Not awaited, like the row's click handler: a cold chat's transcript load can take a while, and a spec that
+    // drives the pane mid-load (a card switch while the statusbar loads) must still get control back at once.
+    void selectSession(id, pane).then(updateThinkingBar).catch((err) => console.error(`[view-harness] openChat(${id}) failed`, err));
+  }, sessionId);
 }
 
 export interface SessionsLayoutOptions {

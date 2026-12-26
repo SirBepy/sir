@@ -42,7 +42,7 @@
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
 import { deflateSync } from "node:zlib";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat as selectChat } from "./harness";
 
 // The dashboard's extra-content cards in the real app shell (docs/chat-dashboard-design.md,
 // "Extra content and quick views"): the Attachments card with its Links, Files, Previews and
@@ -166,7 +166,7 @@ async function openChat(page: Page, extra: Record<string, unknown> = {}, setting
       ...extra,
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;

@@ -13,7 +13,7 @@
 // Reviewed 2026-10-30: the question card's ask band is now two rows (domain chip + Ask button on top, question text under them) and the ? icon is gone - this spec's contract is unchanged and it passes.
 // asserts: src/styles/base.css, src/views/sessions/permission-modal-shell.css, src/views/sessions/permission-modal-question.css
 import { test, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 import { expectIconButtonsCentred } from "./icon-centering";
 
 // Every icon-only button on the busiest surface (sidebar, chat header,
@@ -46,7 +46,7 @@ async function openChatWithCard(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
   await page.evaluate(async (q) => {

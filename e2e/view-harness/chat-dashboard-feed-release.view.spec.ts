@@ -3,7 +3,7 @@
 // Reviewed 2026-12-18 (joinSameTurnNotes in dashboard-feed.ts folds a draft's same-turn note): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/dashboard/feed-release.ts, src/views/sessions/chat-dashboard/feed-release-lines.ts, src/shared/chat/dashboard/dashboard-feed.ts, src/views/sessions/chat-dashboard/feed-html.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // pc-2006 round 5: the gate sub's published finish is a quiet Feed card, and a click on it shows that version's What's new lines
 // (src/changelog/entries.ts, 0.2.172 here). It asks nothing of Joe, so it draws no status word and no warning edge.
@@ -29,7 +29,7 @@ test.describe("shipped release card, desktop", () => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke() });
     await installFeedMarks(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').first().click();
+    await openChat(page, "main");
     const row = feed(page).locator(".fd-list .fd-row");
     await expect(row).toHaveCount(1);
     await expect(row.locator(".fd-verdict")).toHaveText("Published 0.2.172");
@@ -50,7 +50,7 @@ test.describe("shipped release card, phone", () => {
 
   test("a tap opens the What's new lines and nothing overflows 390px", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: { ...invoke(), list_session_characters: {}, get_project_icon: null, get_project_tech: null } });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const row = page.locator("#session-pane .cdash-left .fd-row");
     await expect(row).toHaveCount(1);

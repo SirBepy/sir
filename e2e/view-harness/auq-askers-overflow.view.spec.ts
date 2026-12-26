@@ -3,7 +3,7 @@
 // The total beside the chat tabs shows only while a tab is out of view, and on
 // desktop it opens a dialog in the middle of the window (Joe, 2026-12-08).
 import { expect, test, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 async function open(page: Page, subs: number, stem = "build-a-longish-job"): Promise<void> {
   const ids = ["main", ...Array.from({ length: subs }, (_, i) => `s${i + 1}`)];
@@ -26,7 +26,7 @@ async function open(page: Page, subs: number, stem = "build-a-longish-job"): Pro
       confirm_question_rendered: null,
     },
   });
-  await page.locator('#sessions-list li[data-session-id="main"]').click();
+  await openChat(page, "main");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
   await page.locator(".prompt-asker").first().waitFor();

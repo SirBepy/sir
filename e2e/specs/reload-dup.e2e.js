@@ -8,6 +8,7 @@
 import path from "node:path";
 import { selectProjectRow } from "../helpers/select-project.js";
 import { openNewChatPicker, pickAccountIfAsked, turnSubchatsOff } from "../helpers/new-chat.js";
+import { openChat } from "../helpers/open-chat.js";
 
 const PROJECT_NAME = path.basename(process.cwd());
 
@@ -64,21 +65,7 @@ describe("Chat reload de-duplication (ai_todo 65)", () => {
     await startNewChatPickingFirstProject();
 
     // --- Switch back to A (first loadInitial -> the merge that used to dup) ---
-    // rebuildSidebar() can replace the row between the clickable check and the
-    // click, so re-query every attempt instead of holding one element handle.
-    await browser.waitUntil(
-      async () => {
-        try {
-          const row = await $(`#sessions-list li[data-session-id="${aId}"]`);
-          if (!(await row.isClickable())) return false;
-          await row.click();
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      { timeout: 15000, interval: 500, timeoutMsg: "chat A row never became clickable" }
-    );
+    await openChat(aId);
     await browser.waitUntil(
       async () => (await msgCounts()).assistant >= 1,
       { timeout: 20000, interval: 500, timeoutMsg: "chat A did not re-render on switch-back" }

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Todo 774: the colored backdrop sits behind a transparent-text textarea, so
 // the two content boxes must agree to the pixel - a 1px border kept on one
@@ -12,7 +12,7 @@ test("composer highlight backdrop and textarea share one content box", async ({ 
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [sess], get_active_sessions: [sess] },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
 
   // The backdrop is `display: none` while empty (2d514fee, WKWebView ghost

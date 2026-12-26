@@ -11,7 +11,7 @@
 // Reviewed 2026-11-05: quiet daemon cards (a checkup yields, no dot), the mode-set nudge, the draft header dressing, the statusbar model sync and the sub-aware /close chip touch permission-modal and the sessions chrome; this spec's contract is unchanged and it passes.
 // asserts: src/views/sessions/close-chat.ts, src/views/sessions/sidebar-ctx-menu.ts, src/views/sessions/permission-modal/index.ts
 import { test, expect, type Page } from "@playwright/test";
-import { fireEvent, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { fireEvent, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat, chatsLoaded } from "./harness";
 
 // Subchats step 8: closing a main chat that still has a sub running. The daemon
 // holds the close and asks Joe on a card (wait for them, close them too, keep it
@@ -67,7 +67,7 @@ async function mount(page: Page, size: { width: number; height: number }, sessio
       list_auto_accept: [],
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   await page.evaluate(() => {
     (window as unknown as { __closed: string[] }).__closed = [];
     document.addEventListener("cc:session-closed", (e) => (window as unknown as { __closed: string[] }).__closed.push((e as CustomEvent).detail.sessionId));
@@ -90,7 +90,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 
       // The daemon raises the card in this chat's window.
       await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-      await page.locator('#sessions-list li[data-session-id="main"]').click();
+      await openChat(page, "main");
       await page.locator("#session-pane .session-composer").waitFor();
       await waitForPaneSettled(page);
       await fireEvent(page, "question-requested", [closeCard]);

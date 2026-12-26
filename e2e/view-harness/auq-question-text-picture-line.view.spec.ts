@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-12-15: a sub's question ended in the literal text <img src="file:///...">
 // because the asker wrote the tag into the question's markdown, which the card escapes.
@@ -96,7 +96,7 @@ test.describe("view-harness / AUQ a lone <img> line in the question text becomes
       view: "sessions",
       invoke: { ...SESSIONS_BASE_INVOKE, ...invoke, list_instances: [SESSION], get_active_sessions: [SESSION] },
     });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await waitForPaneSettled(page);
     await openCard(page, QUESTION);
     await capture(page, "question-img-line-phone");

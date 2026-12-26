@@ -1,6 +1,6 @@
 // Reviewed 2026-12-04: failed sends moved to failed-sends.ts; what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // A long user message with attachments: the text clamps behind "Show more",
 // and the sent attachments sit in a slim tray UNDER the bubble instead of
@@ -47,7 +47,7 @@ async function mountChat(page: Page): Promise<void> {
       return Promise.resolve({ mime: "image/png", base64: c.toDataURL("image/png").split(",")[1] });
     };
   });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .msg.user .msg-tray .sent-attachment-thumb").first().waitFor();
 }
 

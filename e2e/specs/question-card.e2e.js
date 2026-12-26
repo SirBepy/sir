@@ -9,6 +9,7 @@
 // Run: npm run test:e2e -- --spec e2e/specs/question-card.e2e.js
 
 import assert from "node:assert";
+import { openChat } from "../helpers/open-chat.js";
 
 const SESS = `e2e-question-session-${Date.now()}`;
 const QUESTION = "Tabs or spaces for indentation?";
@@ -16,7 +17,7 @@ const QUESTION = "Tabs or spaces for indentation?";
 /** `__setSelectedSession` only primes the modal's private `_selectedSessionId`
  *  (gating.ts:76-78), never `state.selectedId` - so `.session-composer` never
  *  mounts and `refreshPaneEmptyState()` wipes the injected host on the next
- *  daemon tick. Select through the real sidebar flow instead. */
+ *  daemon tick. Select through the app's real open path instead. */
 async function seedAndSelect(sessionId) {
   const seeded = await browser.executeAsync((id, cwd, done) => {
     window.__TAURI__.core
@@ -26,15 +27,7 @@ async function seedAndSelect(sessionId) {
   }, sessionId, process.cwd());
   if (String(seeded).startsWith("ERR")) throw new Error(`register_historical_session failed: ${seeded}`);
 
-  await (await $(`#sessions-list li[data-session-id="${sessionId}"]`)).waitForExist({ timeout: 15000 });
-  // Re-query and retry: the sidebar re-renders on every daemon tick.
-  await browser.waitUntil(
-    async () => {
-      await (await $(`#sessions-list li[data-session-id="${sessionId}"]`)).click().catch(() => {});
-      return browser.execute(() => !!document.querySelector(".session-composer"));
-    },
-    { timeout: 20000, interval: 1000, timeoutMsg: "seeded session never mounted its composer" }
-  );
+  await openChat(sessionId, { timeout: 35000 });
 }
 
 async function clearSession(sessionId) {
@@ -138,13 +131,7 @@ describe("AskUserQuestion card relay (frontend hop)", () => {
     );
     await installConsoleHook();
     // Same real-selection flow; this window has its own selection state.
-    await browser.waitUntil(
-      async () => {
-        await (await $(`#sessions-list li[data-session-id="${SESS}"]`)).click().catch(() => {});
-        return browser.execute(() => !!document.querySelector(".session-composer"));
-      },
-      { timeout: 20000, interval: 1000, timeoutMsg: "chats window never mounted the seeded session" }
-    );
+    await openChat(SESS);
 
     await browser.execute((s) => window.__injectQuestion({
       id: "cq1", session_id: s,

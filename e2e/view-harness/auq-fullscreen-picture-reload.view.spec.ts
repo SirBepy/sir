@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 import type { Question } from "../../src/views/sessions/permission-modal/types";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-12-17: on the Mac a fullscreen preview stayed fully white. It painted once and never
 // asked for its pictures again. Now it reads on open and on exit, asks again about 3 s after a
@@ -147,7 +147,7 @@ test.describe("view-harness / AUQ fullscreen preview reloads its pictures (phone
       if (mode === "serve") await route.fulfill({ json: { mime: "image/png", base64: PNG } });
       else await route.fulfill({ status: 500, json: { message: "outside every project root" } });
     });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await waitForPaneSettled(page);
     await openCard(page);
     await page.locator(".prompt-panel.is-active .prompt-stage__hit").tap();

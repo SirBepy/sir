@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, sessionInstance, SESSIONS_BASE_INVOKE } from "./harness";
+import { capture, invokeCalls, mountView, sessionInstance, SESSIONS_BASE_INVOKE, openChat } from "./harness";
 
 // Todo 645: the frozen-chat hold-vs-send-now popover (commit aa9b7653), shot
 // against the real cascade instead of the live daemon the todo's approach
@@ -28,7 +28,7 @@ const INVOKE = {
 async function openChoice(page: Page) {
   await page.setViewportSize(DESKTOP);
   await mountView(page, { view: "sessions", invoke: INVOKE });
-  await page.locator(`#sessions-list li[data-session-id='${FROZEN.session_id}']`).click();
+  await openChat(page, FROZEN.session_id);
 
   const textarea = page.locator("#session-pane .session-composer .composer-textarea");
   await textarea.waitFor();

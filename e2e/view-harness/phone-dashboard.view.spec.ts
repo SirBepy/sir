@@ -19,7 +19,7 @@
 // asserts: src/views/sessions/chat-dashboard/picks-card.ts, src/views/sessions/chat-dashboard/test-progress-card.ts
 // asserts: src/views/sessions/chat-heads.css
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A main chat on the phone (docs/design/phone-dashboard/): a header that is the
 // name and the menu, two swipe pages under tabs (Needs you, Progress), and one message
@@ -61,7 +61,7 @@ test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 }
 
 async function open(page: Page, id: string, extra: Record<string, unknown> = {}): Promise<void> {
   await mountViewPhone(page, { view: "sessions", invoke: { ...INVOKE, ...extra } });
-  await page.locator(`#sessions-list li[data-session-id="${id}"]`).first().tap();
+  await openChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
 }
 

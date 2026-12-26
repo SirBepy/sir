@@ -6,7 +6,7 @@
 // Reviewed 2026-11-13: openChangeAccountModal still resolves a bare id (autoPickSole unchanged); the subs switch is only in openChangeAccountForChat.
 import { test, expect } from "@playwright/test";
 // asserts: src/views/sessions/active-session-takeover.ts, src/shared/change-account-modal.ts
-import { invokeCalls, mountSessionsList, sessionInstance } from "./harness";
+import { invokeCalls, mountSessionsList, sessionInstance, openChat } from "./harness";
 
 // Todo 959: with ONE account registered, "Take Over" on a manual (external)
 // session must skip the "Take over as which account?" picker. That picker
@@ -24,7 +24,7 @@ test("Take Over with a single account goes straight to takeover_manual, no accou
     list_slash_commands: [],
     get_git_dirty: null,
   });
-  await page.locator(`#sessions-list li[data-session-id="ext-1"]`).click();
+  await openChat(page, "ext-1");
 
   await page.locator("#session-pane .takeover-btn").click();
   await page.locator(".app-confirm-ok").click();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // Live-verify the "Load full output" button on a page-truncated
 // tool_result (commit ddc5da90). The other half of this spec, the new-chat
@@ -51,7 +51,7 @@ async function openTruncatedResultRow(page: Page) {
       },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   // The Bash chip's panel is what holds the folded result row.
   const chip = page.locator("#session-pane .session-messages .tool-strip > .tool-chip[data-tool='Bash']");
   await chip.click();

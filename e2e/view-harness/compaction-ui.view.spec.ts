@@ -26,7 +26,7 @@
 // Rechecked with the project Browser setting (2026-12-08): this contract is unchanged.
 // Reviewed 2026-12-15 (Chat defaults gained a Brain replaces Auto Memory switch): nothing this spec asserts changed, and it passes.
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg } from "./harness";
+import { capture, invokeCalls, mountView, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg, openChat } from "./harness";
 
 // "Compact now" sits in the chat menu (the palette carries the same rows) for a
 // main chat only, and the compaction setting lives in Settings > Chat defaults
@@ -62,8 +62,7 @@ async function mountChat(page: Page, openId: string): Promise<void> {
       compact_now: { ok: true },
     },
   });
-  await page.locator("#sessions-list li").first().waitFor();
-  await page.locator(`#sessions-list li[data-session-id="${openId}"]`).click();
+  await openChat(page, openId);
   await expect(page.locator("#session-pane .session-header .title")).toHaveText(openId === "main" ? "cv-site" : "Plain chat");
   await page.locator(".session-composer .cc-typing-input").waitFor({ state: "attached" });
 }

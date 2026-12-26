@@ -54,7 +54,7 @@
 // asserts: src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/permission-modal/question-state.ts, src/views/sessions/permission-modal/question-submit.ts, src/views/sessions/permission-modal/resurface.ts, src/views/sessions/permission-modal/dismiss-open-questions.ts, src/views/sessions/chat-menu-items.ts, src/shared/chat/chat-question-card.ts, src/shared/chat/question-texts.ts
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // Question cards that stayed "awaiting answer" after Joe answered or skipped
 // them (2026-11-10). The daemon's prompt id was a random uuid while the
@@ -110,7 +110,7 @@ async function openChat(page: Page, over: { pending?: unknown[]; marks?: unknown
       load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SID}"]`).click();
+  await selectChat(page, SID);
   await page.locator("#session-pane .cdash").waitFor();
 }
 

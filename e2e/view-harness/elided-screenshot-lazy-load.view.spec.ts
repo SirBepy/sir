@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { assistantMsg, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // asserts: src/shared/chat/elided-image-loader.ts, src/shared/chat/elided-image.ts, src/shared/chat/screenshot-row.ts
 
@@ -64,7 +64,7 @@ async function mountChat(page: Page, filler: number): Promise<void> {
       load_event_detail: DETAIL,
     },
   });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
 }
 
 const detailCalls = async (page: Page) => (await invokeCalls(page)).filter((c) => c.cmd === "load_event_detail");

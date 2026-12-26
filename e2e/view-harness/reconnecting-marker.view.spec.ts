@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/reconnecting-marker.ts
 import { expect, test } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // 2026-12-16: a release sub sat dead on "API Error: Can't reach the API server (ENOTFOUND)".
 // The daemon now resends such a turn by itself (daemon/net_retry) and marks the row
@@ -23,7 +23,7 @@ const invokeFor = (rows: ReturnType<typeof sessionInstance>[]) => ({
 test("a reconnecting chat shows one quiet line above its composer on desktop", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await mountView(page, { view: "sessions", invoke: invokeFor([RECONNECTING]) });
-  await page.locator(`#sessions-list li[data-session-id='${RECONNECTING.session_id}']`).click();
+  await openChat(page, RECONNECTING.session_id);
   await waitForPaneSettled(page);
 
   const marker = page.locator("#session-pane .reconnecting-marker");
@@ -43,7 +43,7 @@ test("a chat that is not reconnecting has no marker", async ({ page }) => {
   const plain = sessionInstance({ name: "Release gate" });
   await page.setViewportSize(DESKTOP);
   await mountView(page, { view: "sessions", invoke: invokeFor([plain]) });
-  await page.locator(`#sessions-list li[data-session-id='${plain.session_id}']`).click();
+  await openChat(page, plain.session_id);
   await waitForPaneSettled(page);
   await expect(page.locator("#session-pane .reconnecting-marker")).toHaveCount(0);
 });
@@ -51,7 +51,7 @@ test("a chat that is not reconnecting has no marker", async ({ page }) => {
 test("the marker fits a phone screen", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await mountViewPhone(page, { view: "sessions", invoke: invokeFor([RECONNECTING]) });
-  await page.locator(`#sessions-list li[data-session-id='${RECONNECTING.session_id}']`).click();
+  await openChat(page, RECONNECTING.session_id);
   await waitForPaneSettled(page);
   const marker = page.locator("#session-pane .reconnecting-marker");
   await expect(marker).toBeVisible();

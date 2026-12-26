@@ -31,7 +31,7 @@ import { test, expect, type Page } from "@playwright/test";
 // Reviewed 2026-10-28: a dashboard file row and the PLAN.md link now open the app's Files window instead of VS Code, and the file menu adds Open; this spec asserts neither the open command nor that menu, so its contract is unaffected. Passed after the change.
 // Reviewed 2026-10-27 (dash-cards.ts gained a segmented-bar branch, drawn only for a card whose result carries `segments`; this spec's fixtures carry none, and it passed unchanged).
 // asserts: src/views/sessions/project-dashboard/dashboard.ts, src/views/sessions/project-dashboard/dashboard-page.ts, src/views/sessions/project-dashboard/draft-dashboard.ts, src/views/sessions/project-dashboard/dash-sections.ts, src/views/sessions/project-dashboard/dash-cards.ts, src/views/sessions/project-dashboard/dash-reports.ts, src/views/sessions/project-dashboard/dash-header.ts, src/views/sessions/project-dashboard/dash-modals.ts, src/views/sessions/project-dashboard/dash-menu.ts, src/views/sessions/project-dashboard/dash-chats.ts, src/views/sessions/project-dashboard/dash-history-modal.ts, src/views/sessions/project-dashboard/dash-usage.ts, src/views/sessions/project-dashboard/dash-todo-chart.ts, src/views/sessions/project-dashboard/due-model.ts, src/views/sessions/backlog-panel/due-highlight.ts, src/views/sessions/backlog-panel/backlog-render.ts, src/views/sessions/project-dashboard/dash-line-chart.ts, src/views/sessions/project-dashboard/dash-motion.ts, src/views/sessions/project-dashboard/quick-track.ts, src/views/sessions/project-dashboard/paging.ts, src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/config-bump.css, src/views/sessions/pending-pane.ts, src/views/sessions/session-controls.ts, src/views/sessions/state.ts
-import { capture, fireEvent, invokeCalls, mountSessionsList, sessionInstance, waitForStableBox } from "./harness";
+import { capture, fireEvent, invokeCalls, mountSessionsList, sessionInstance, waitForStableBox, openChat } from "./harness";
 import { expectIconButtonsCentred } from "./icon-centering";
 import {
   CONDUCTOR_CWD, LIST_ROWS, ZIRTUE_CWDS, conductorHistory, conductorSnapshot, dueSummary, fakeShot, zirtueHistory, zirtueSnapshot,
@@ -122,7 +122,7 @@ const card = (page: Page, id: string) => page.locator(`.pd-root [data-pd-card="$
 
 /** Opens a chat, then its project's dashboard page from the header's project name. */
 async function openPageFrom(page: Page, sessionId: string): Promise<void> {
-  await page.locator(`#sessions-list li[data-session-id="${sessionId}"]`).click();
+  await openChat(page, sessionId);
   await page.locator("#session-pane .session-header .meta-proj").click();
   await expect(page.locator(".pd-root.is-page")).toBeVisible();
 }
@@ -290,7 +290,7 @@ test.describe("view-harness / project dashboard", () => {
 
   test("Ctrl+Shift+D opens the open chat's project page", async ({ page }) => {
     await mountWithDashboard(page);
-    await page.locator('#sessions-list li[data-session-id="s-w"]').click();
+    await openChat(page, "s-w");
     await expect(page.locator("#session-pane .session-header")).toBeVisible();
     await page.keyboard.press("Control+Shift+D");
     await expect(page.locator('.pd-root.is-page[data-pd-target="project:p-conductor"]')).toBeVisible();

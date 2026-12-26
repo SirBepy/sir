@@ -37,6 +37,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   assistantMsg, capture, fireEvent, invokeCalls, mountView, mountViewPhone, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg,
+  openChat as selectChat,
+  chatsLoaded,
 } from "./harness";
 
 // Subchats step 7: a main chat's header counts its subs and lists them; a row
@@ -139,7 +141,7 @@ async function mount(
   await page.setViewportSize(size);
   await mountView(page, { view: "sessions", invoke: { ...invokeFor(sessions, ["main"], pending), ...extra } });
   await installBackend(page);
-  await page.locator("#sessions-list li").first().waitFor();
+  await chatsLoaded(page);
   await page.waitForTimeout(250);
 }
 
@@ -158,7 +160,7 @@ const listRow = (page: Page, id: string) => page.locator(`.sub-list-popover .sub
 async function openChat(page: Page, id: string): Promise<void> {
   // The phone shows the list or the chat, never both: go back to the list first.
   await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-  await row(page, id).click();
+  await selectChat(page, id);
   await expect(title(page)).toHaveText(id === "main" ? "cv-site" : id === "plain" ? "Plain chat" : /./);
   // Attached, not visible: an open question card replaces the chat box.
   await page.locator(".session-composer > .composer-row .cc-typing-input").waitFor({ state: "attached" });
@@ -540,7 +542,7 @@ test.describe("view-harness / sub list (phone transport)", () => {
       if (r.url().endsWith("/api/rpc")) rpcMethods.push((r.postDataJSON() as { method: string }).method);
     });
     await mountViewPhone(page, { view: "sessions", invoke: invokeFor([MAIN, FOOTER, HEADER]) });
-    await page.locator("#sessions-list li[data-session-id='main']").click();
+    await selectChat(page, "main");
     await expect(title(page)).toHaveText("cv-site");
     await expect(countBtn(page)).toHaveText("2");
     // A main chat's phone header is only the name and the menu; its subs are the Progress tab's cards,

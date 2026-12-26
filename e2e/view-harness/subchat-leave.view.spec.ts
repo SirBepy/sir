@@ -21,7 +21,7 @@
 // Reviewed 2026-11-05: quiet daemon cards (a checkup yields, no dot), the mode-set nudge, the draft header dressing, the statusbar model sync and the sub-aware /close chip touch permission-modal and the sessions chrome; this spec's contract is unchanged and it passes.
 // asserts: src/views/sessions/session-controls.ts, src/views/sessions/subchat-view.ts, src/shared/chat/builtins/clear.ts, src/views/sessions/close-chat.ts, src/views/sessions/chat-menu.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg } from "./harness";
+import { capture, invokeCalls, mountView, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg, chatsLoaded, openChat as selectChat } from "./harness";
 
 // Leaving a sub's view must not end the sub. Ctrl+W goes back to the main chat and
 // closes nothing, `/clear` is refused with a toast naming why (a sub's job is its
@@ -71,7 +71,7 @@ async function mount(page: Page, size: { width: number; height: number }, sessio
     tauri.core.invoke = (cmd: string, args: any) =>
       cmd === "load_history_page" ? Promise.resolve((hist as Record<string, unknown>)[args?.sessionId] ?? (hist as Record<string, unknown>).main) : orig(cmd, args);
   }, { main: history("main"), "sub-footer": history("sub-footer"), plain: history("plain") });
-  await page.locator("#sessions-list li").first().waitFor();
+  await chatsLoaded(page);
   await page.waitForTimeout(250);
 }
 
@@ -82,7 +82,7 @@ const input = (page: Page) => page.locator(".session-composer .cc-typing-input")
 
 async function openChat(page: Page, id: string, name: string): Promise<void> {
   await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-  await row(page, id).click();
+  await selectChat(page, id);
   await expect(title(page)).toHaveText(name);
   await input(page).waitFor({ state: "attached" });
 }

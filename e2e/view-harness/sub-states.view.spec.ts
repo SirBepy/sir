@@ -33,7 +33,7 @@
 // Reviewed 2026-11-12 (plan body): the Plan card draws a plan message's lines after its headline under it, muted; nothing this spec asserts changed, and it passes.
 // asserts: src/shared/chat/dashboard/subs-model.ts, src/views/sessions/main-chat.ts, src/views/sessions/sub-list.ts, src/views/sessions/sub-list.css, src/views/sessions/sidebar-ring.ts, src/views/sessions/sidebar-ring.css, src/views/sessions/sidebar-hover-card-html.ts, src/views/sessions/sidebar-hover-card.css, src/views/sessions/chat-dashboard/sub-hover.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.css, src/views/sessions/chat-menu-items.ts, src/views/sessions/chat-menu.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // Honest sub states (docs/chat-dashboard-design.md, "Seeing what subs are doing"):
 // a sub that is not making progress draws a dim ring and a corner glyph (clock
@@ -93,7 +93,7 @@ function invokeFor(sessions: unknown[]) {
 async function openMain(page: Page, sessions: unknown[]): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invokeFor(sessions) });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.locator("#session-pane .cdash").waitFor();
 }
 
@@ -110,7 +110,7 @@ async function unfoldQueued(page: Page): Promise<void> {
 async function openSubList(page: Page, sessions: unknown[]) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mountView(page, { view: "sessions", chatView: "messages", invoke: invokeFor(sessions) });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.locator(".sub-count-btn").click();
   return page.locator(".sub-list-popover");
 }
@@ -224,7 +224,7 @@ test.describe("honest sub states", () => {
   test("viewing the main chat clears the green number", async ({ page }) => {
     await mountClosedMain(page, [MAIN, DONE, D2]);
     await expect(mainNumber(page)).toHaveText("2");
-    await mainHead(page).click();
+    await openChat(page, "main");
     await page.locator("#session-pane .cdash").waitFor();
     await expect(mainNumber(page)).toHaveCount(0);
   });

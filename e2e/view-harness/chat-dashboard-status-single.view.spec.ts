@@ -25,7 +25,7 @@
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.css, src/views/sessions/session-thinking-bar.ts
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // One status indicator at a time. In Dashboard view the chat's status line (the
 // "Running: ..., 0:15" bar) shows in the Plan card's foot, or above the message
@@ -66,7 +66,7 @@ async function openChat(page: Page, session = SESSION, extra: Record<string, unk
   await page.setViewportSize({ width: 1280, height: 860 });
   const sub = asSub(session);
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: subInvoke(sub, extra) });
-  await page.locator('#sessions-list li[data-session-id="main"]').click();
+  await selectChat(page, "main");
   await page.locator(`#session-pane .cdash-plan .pf-ti[data-chat="${sub.session_id}"]`).click({ button: "right" });
   await page.locator(".sx-menu .smore-item", { hasText: /^Open$/ }).click();
   await expect(page.locator("#session-pane .session-header .sub-back-btn")).toBeVisible();
@@ -110,7 +110,7 @@ test.describe("dashboard status line: one place at a time", () => {
     const main = sessionInstance({ busy: true, awaiting: null });
     const sub = sessionInstance({ session_id: "sub-1", name: "A sub", pid: 102, subchat_of: main.session_id, busy: true, awaiting: null });
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: { ...subInvoke(sub), list_instances: [main, sub], get_active_sessions: [main, sub], list_subchats_on: [main.session_id] } });
-    await page.locator(`#sessions-list li[data-session-id="${main.session_id}"]`).click();
+    await selectChat(page, main.session_id);
     await expect(page.locator("#session-pane .cdash")).toBeVisible();
     const box = page.locator("#session-pane .session-composer .composer-textarea");
     await box.fill("one more thing");
@@ -168,7 +168,7 @@ test.describe("dashboard status line: one place at a time", () => {
       chatView: "messages",
       invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [busy], get_active_sessions: [busy], load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: 1, has_more: false } },
     });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await selectChat(page, SESSION.session_id);
     await expect(page.locator("#session-pane .composer-shell > .session-thinking")).toBeVisible();
     await expect(page.locator("#session-pane .cdash")).toHaveCount(0);
   });

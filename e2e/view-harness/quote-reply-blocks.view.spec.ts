@@ -8,7 +8,7 @@
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 // Reviewed 2026-12-02: a held question card (startMinimized) ignores Ctrl+Enter and opens its page only when it opens; nothing this spec asserts changed, and it passes (run of every dependent spec).
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A markdown quote is a quote of a person, drawn as one reply bubble on every
 // surface: primary bar, faint primary tint, the speaker on its own line above
@@ -62,7 +62,7 @@ test("a quote in the transcript is a reply bubble with its speaker, not a copy c
       load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   const quote = page.locator("#session-pane .msg blockquote.md-quote");
   await quote.first().waitFor();
   const look = await lookOf(page, "#session-pane .msg blockquote.md-quote");
@@ -141,7 +141,7 @@ test("a quote names who it was addressed to and where it lives, so two threads r
       load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   // The message draws once in the card and once in its detail copy, so pick each quote by its words.
   const all = page.locator("#session-pane .msg blockquote.md-quote");
   await expect(all.filter({ hasText: "Only the PM role" }).first()).toBeVisible();

@@ -1,6 +1,6 @@
 // asserts: src/shared/image-menu/image-menu.ts
 import { test, expect } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, chatsLoaded } from "./harness";
 import { FRAME_MENU_SCRIPT } from "../../src/shared/image-menu/frame-script";
 
 // Right-clicking a picture in the real app page draws our menu, on screen and above the
@@ -17,7 +17,7 @@ test("the picture menu opens at the pointer, inside the window, and Escape close
     view: "sessions",
     invoke: { ...SESSIONS_BASE_INVOKE, list_instances: list, get_active_sessions: list, local_file_exists: true },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   await page.evaluate(async (src) => {
     const url = "/shared/image-menu/image-paths.ts";
     const paths = await import(/* @vite-ignore */ url);
@@ -54,7 +54,7 @@ test("the picture menu opens at the pointer, inside the window, and Escape close
 test("a picture inside a sandboxed preview page opens the menu, which Escape and a click in the page close", async ({ page }) => {
   const list = [sessionInstance({ busy: false, awaiting: null })];
   await mountView(page, { view: "sessions", invoke: { ...SESSIONS_BASE_INVOKE, list_instances: list, get_active_sessions: list } });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   const html = `<body style="margin:0;height:300px"><img src="${PICTURE}" width="200">${FRAME_MENU_SCRIPT}</body>`;
   await page.evaluate((doc) => {
     const f = document.createElement("iframe");
@@ -82,7 +82,7 @@ test("a picture inside a sandboxed preview page opens the menu, which Escape and
 test("a right-click on ordinary content is swallowed, on the message box it is not", async ({ page }) => {
   const list = [sessionInstance({ busy: false, awaiting: null })];
   await mountView(page, { view: "sessions", invoke: { ...SESSIONS_BASE_INVOKE, list_instances: list, get_active_sessions: list } });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   const prevented = await page.evaluate(() => {
     const fire = (el: Element) => {
       const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });

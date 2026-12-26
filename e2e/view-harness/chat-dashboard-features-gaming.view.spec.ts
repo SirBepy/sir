@@ -1,7 +1,7 @@
 // Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/dashboard/features-model.ts, src/views/sessions/chat-dashboard/features-html.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/main-chat.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // pc-1946: a line whose only unfinished chats were parked by gaming mode read like a queued one (a grey
 // icon, an age). It now shows the pause mark where the age was, with its own hover text, and a truly
@@ -55,7 +55,7 @@ test.describe("Plan card / a line parked by gaming mode", () => {
   test("desktop: reads as paused beside a truly queued line", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
-    await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash-plan");
     await plan.locator(".pf-list").waitFor();
     await checkRows(plan);
@@ -67,7 +67,7 @@ test.describe("Plan card / a line parked by gaming mode", () => {
     const sessions = [...SESSIONS, BYYOU, both];
     await page.setViewportSize({ width: 1280, height: 900 });
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: { ...INVOKE, list_instances: sessions, get_active_sessions: sessions } });
-    await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+    await openChat(page, "main");
     const plan = page.locator("#session-pane .cdash-plan");
     await plan.locator(".pf-list").waitFor();
     await expect(plan.locator('.pf-feat[data-feat="task:newsletter form"] .pf-when')).toHaveAttribute("aria-label", "Paused");
@@ -80,7 +80,7 @@ test.describe("Plan card / a line parked by gaming mode", () => {
 
     test("reads as paused beside a truly queued line", async ({ page }) => {
       await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-      await page.locator(`#sessions-list li[data-session-id="main"]`).first().tap();
+      await openChat(page, "main");
       await page.locator("#session-pane .session-composer").waitFor();
       await page.locator('#session-pane .cdp-tab[data-page="1"]').tap();
       const plan = page.locator("#session-pane .cdash-right .cdash-plan");

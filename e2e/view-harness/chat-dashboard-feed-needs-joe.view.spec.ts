@@ -2,7 +2,7 @@
 // Reviewed 2026-12-18 (joinSameTurnNotes in dashboard-feed.ts folds a draft's same-turn note): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-model.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Joe, 2026-12-16: an important item "was already in the history, but I never even saw it in the feed". A finish that lists
 // work left undone and a sub that died without finishing (an API error ended its first turn) are Feed cards that wait on him;
@@ -50,7 +50,7 @@ test.describe("Feed shows what needs Joe", () => {
     const { dead, cards } = fixtures();
     await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invokeFor(dead, cards) });
     await installFeedMarks(page);
-    await page.locator('#sessions-list li[data-session-id="main"]').first().click();
+    await openChat(page, "main");
     await expect(verdicts(page)).toHaveCount(2);
     expect((await verdicts(page).allTextContents()).sort()).toEqual(["Gate passed, push left", "Stopped without finishing"]);
     const rows = page.locator("#session-pane .cdash-feed .fd-list .fd-row");
@@ -72,7 +72,7 @@ test.describe("Feed shows what needs Joe on a phone", () => {
   test("the same two cards stand on the Needs you page", async ({ page }) => {
     const { dead, cards } = fixtures();
     await mountViewPhone(page, { view: "sessions", invoke: { ...invokeFor(dead, cards), answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {} } } });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(verdicts(page)).toHaveCount(2);
     expect((await verdicts(page).allTextContents()).sort()).toEqual(["Gate passed, push left", "Stopped without finishing"]);

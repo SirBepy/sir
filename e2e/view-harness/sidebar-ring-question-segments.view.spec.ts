@@ -14,7 +14,7 @@
 // Reviewed 2026-11-21 (put away, pc-1806 step 5): a project's main chat that the daemon put away (hidden_at) joins the Hidden view with a Paused badge, opens read-only, and its Close reads Put away; nothing this spec asserts changed (its chats carry no hidden_at), and it passes in the run of every spec that depends on those files.
 // asserts: src/views/sessions/sidebar-ring.ts, src/views/sessions/chat-heads.ts, src/views/sessions/chat-heads-model.ts
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, capture, fireEvent } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, capture, fireEvent, chatsLoaded } from "./harness";
 
 // A parked question card puts its chat in the "needs permission" state. A head draws no status ring
 // for it (V2 priority badge): the chat wears one red number, however many questions the card holds
@@ -40,7 +40,7 @@ async function mountSessions(page: Page): Promise<void> {
       get_session_drafts: {},
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
   await fireEvent(page, "question-requested", [prompt("s-six", 6), prompt("s-one", 1)]);
   await expect.poll(() => page.locator("#sessions-list .row-entering").count()).toBe(0);
 }

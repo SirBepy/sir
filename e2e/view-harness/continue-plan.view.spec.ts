@@ -16,7 +16,7 @@
 // Reviewed 2026-11-21 (scratch main chat, pc-1806 step 7): only a draft in the No project (vault) folder changed (plain by default, its own switch, covered in scratch-main-chat.view.spec.ts); these drafts are in a project folder, so nothing this spec asserts changed, and it passes.
 // asserts: src/views/sessions/continue-plan.ts, src/views/sessions/continue-plan.css, src/views/sessions/continue-plan-model.ts, src/views/sessions/reopen-main.ts, src/views/sessions/project-main-chats.ts, src/views/sessions/draft-subchats.ts, src/views/sessions/pending-pane-composer.ts, src/views/sessions/active-session.ts, src/views/sessions/sessions.css, src/views/sessions/project-dashboard/dash-header.ts, src/views/sessions/project-dashboard/dash-actions.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountSessionsList, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, invokeCalls, mountSessionsList, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat, chatsLoaded } from "./harness";
 import { CONDUCTOR_CWD, LIST_ROWS, conductorHistory, conductorSnapshot, fakeShot } from "./project-dashboard-fixtures";
 
 // Reopening a put-away main chat and "Continue the plan?" (pc-1806 step 6). A new chat in a project whose
@@ -297,10 +297,11 @@ test.describe("view-harness / reopen the main chat and continue the plan", () =>
     const rows = [AWAY_MAIN, ...SUBS];
     await statefulDaemon(page, { rows, paused: PAUSED });
     await mountView(page, { view: "sessions", invoke: baseInvoke(rows) });
-    await page.locator("#sessions-list li[data-heads-hidden]").waitFor();
+    // The put-away chat is in the list behind the hidden group; opening it needs no row drawn. The wait is the
+    // one the row click had, so the paused flags have hydrated before the chat opens.
+    await chatsLoaded(page, ["main"]);
     await page.waitForTimeout(300);
-    await page.locator("#sessions-list li[data-heads-hidden]").click();
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const banner = page.locator("#session-pane .put-away-banner");
     await expect(banner).toBeVisible();
     await expect(part(page)).toHaveCount(0);
@@ -318,7 +319,7 @@ test.describe("view-harness / reopen the main chat and continue the plan", () =>
     const plain = chat("plain", "Plain chat", 110, { project_id: "p-other", busy: false, awaiting: "done" });
     await statefulDaemon(page, { rows: [plain], paused: PAUSED });
     await mountView(page, { view: "sessions", invoke: { ...baseInvoke([plain]), list_subchats_on: [] } });
-    await page.locator('#sessions-list li[data-session-id="plain"]').click();
+    await openChat(page, "plain");
     await expect(page.locator("#session-pane .session-header .title")).toHaveText("Plain chat");
     await page.waitForTimeout(500);
     expect(await calls(page, "put_away_paused")).toEqual([]);
@@ -353,7 +354,7 @@ test.describe("view-harness / reopening from the phone", () => {
       return route.fulfill({ json: {} });
     });
     await page.reload();
-    await page.locator("#sessions-list li").first().waitFor();
+    await chatsLoaded(page);
     await page.waitForTimeout(300);
   }
 
@@ -383,8 +384,7 @@ test.describe("view-harness / reopening from the phone", () => {
   test("the read-only banner has the Reopen button too", async ({ page }) => {
     const sent: string[] = [];
     await mountPhoneDaemon(page, sent, true);
-    await page.locator('#sessions-list li[data-heads-hidden]').click();
-    await page.locator('#sessions-list li[data-session-id="main"]').click();
+    await openChat(page, "main");
     const banner = page.locator("#session-pane .put-away-banner");
     await expect(banner.locator("button")).toHaveText(["Reopen"]);
     await page.waitForTimeout(500);
@@ -410,7 +410,7 @@ test.describe("view-harness / reopening from the phone", () => {
         dashboard_gallery_image: fakeShot(0),
       },
     });
-    await page.locator('#sessions-list li[data-session-id="s-q"]').click();
+    await openChat(page, "s-q");
     await page.locator("#session-pane .session-header .meta-proj").click();
     const chip = page.locator(".pd-qa-host.is-page [data-pd-open-main]");
     await expect(chip).toHaveText("Open main chat");
@@ -480,7 +480,7 @@ test.describe("view-harness / the project dashboard's Open main chat door", () =
       list_auto_accept: [],
       send_message: null,
     });
-    await page.locator('#sessions-list li[data-session-id="s-q"]').click();
+    await openChat(page, "s-q");
     await page.locator("#session-pane .session-header .meta-proj").click();
     await expect(page.locator(".pd-root.is-page")).toBeVisible();
   }

@@ -17,7 +17,7 @@
 // Reviewed 2026-11-15: the question card gained an `ordered` question type (tap options in sequence to number them); nothing this spec asserts changed, and it passes (full run of the dependent specs).
 // asserts: src/views/sessions/permission-modal/asker-face.ts, src/views/sessions/permission-modal/question-ui-templates.ts, src/views/sessions/permission-modal/question-ui-render.ts, src/views/sessions/permission-modal/permission-card.ts, src/views/sessions/permission-modal/secret-card.ts, src/views/sessions/permission-modal/askers.ts, src/views/sessions/permission-modal/from-hover.ts, src/views/sessions/permission-modal/broker-card.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat as selectChat, chatsLoaded } from "./harness";
 
 // C5 (docs/chat-dashboard-design.md): every card names who asks, by name alone, also when a sub is
 // the only asker; hovering the name opens that chat's card. The main chat's own card says
@@ -70,11 +70,11 @@ async function mount(page: Page): Promise<void> {
       set_auto_accept: null,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 async function openChat(page: Page, id: string): Promise<void> {
-  await page.locator(`#sessions-list li[data-session-id="${id}"]`).click();
+  await selectChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }

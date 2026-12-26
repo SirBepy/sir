@@ -4,7 +4,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, capture } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, capture, openChat as selectChat } from "./harness";
 
 // asserts: src/shared/chat/chat-transforms.ts, src/shared/chat/chat-event-handler-messages.ts, src/shared/chat/chat-classifiers.ts
 // A reply overtaken by a sent message grows in place (tests/overtaken-reply.test.mjs); no row here takes that path.
@@ -46,7 +46,7 @@ async function openChat(page: Page, size: { width: number; height: number }): Pr
       load_history_page: { events: EVENTS, oldest_seq: 0, newest_seq: 20, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await selectChat(page, "s1");
   await page.locator("#session-pane .compact-chip").waitFor();
   await waitForPaneSettled(page);
 }

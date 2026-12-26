@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/sub-rows.ts, src/views/sessions/chat-dashboard/sub-rows.css, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Round 4 of the desktop chat sheet: where a main chat started a sub, the sheet's transcript shows a
 // "Started sub <name>" row (a finished, a working and an asking sub below). A row is drawn only for a
@@ -46,7 +46,7 @@ async function open(page: Page, chatView: "dashboard" | "messages" = "dashboard"
       get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
 }

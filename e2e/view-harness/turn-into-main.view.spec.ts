@@ -9,7 +9,7 @@
 // Reviewed 2026-12-04 (phone reads for the dashboard: background re-reads and new phone transport rows): nothing asserted here changed, run after it and passing.
 // asserts: src/views/sessions/turn-into-main.ts, src/views/sessions/turn-into-main-model.ts, src/views/sessions/turn-into-main.css, src/views/sessions/chat-menu-items.ts, src/views/command-palette/sources.ts, src/views/sessions/move-into-main.ts, src/views/sessions/project-main-chats.ts, src/views/sessions/session-header.ts, src/views/sessions/chat-heads.ts, src/views/sessions/subchat-view.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, invokeCalls, mountView, mountViewPhone, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg } from "./harness";
+import { capture, fireEvent, invokeCalls, mountView, mountViewPhone, openPaletteFor, paletteRow, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg, openChat } from "./harness";
 
 // "Turn into main chat": offered only where no main chat covers the project. A project chat turns
 // in place (or hands off); a No project chat picks a new project, an existing one or No project,
@@ -59,8 +59,7 @@ async function mountChat(page: Page, openId: string, turnPreview: Record<string,
       },
     },
   });
-  await page.locator("#sessions-list li").first().waitFor();
-  await page.locator(`#sessions-list li[data-session-id="${openId}"]`).click();
+  await openChat(page, openId);
   await page.locator(".session-composer .cc-typing-input").waitFor({ state: "attached" });
 }
 
@@ -305,7 +304,7 @@ test("on the phone a chat with a waiting switch reads as the project's main chat
       list_auto_accept: [],
     },
   });
-  await page.locator('#sessions-list li[data-session-id="proj"]').click();
+  await openChat(page, "proj");
   await expect(page.locator(".session-header.is-project-main .meta-proj")).toHaveText("cv-site");
   await expect(page.locator("body")).not.toContainText(/once its work ends|still working|switching/i);
   await page.waitForTimeout(400);

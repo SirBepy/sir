@@ -1,7 +1,7 @@
 // Reviewed 2026-12-06 (the phone ⋮ opens a bottom sheet and stands in an open chat only): the spec opens a chat first and asserts the sheet.
 // Reviewed 2026-11-09: #viewMoreBtn renders on the phone only, so this spec mounts the phone transport and asserts the dropdown again.
 import { test, expect } from "@playwright/test";
-import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { chatsLoaded, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // Regression for todo 687: wireOverflowMenu's #viewMoreBtn click listener was
 // never removed in its own teardown, so a same-view remount (lit-html reuses
@@ -26,14 +26,10 @@ async function mountSessions(page: import("@playwright/test").Page): Promise<voi
 }
 
 async function openChat(page: import("@playwright/test").Page): Promise<void> {
-  const head = page.locator('#sessions-list li[data-session-id="a"]').first();
   const more = page.locator("#viewMoreBtn");
-  // A remount may bring the open chat back, or land on the list with its stack shut.
-  await page.locator('#viewMoreBtn:visible, #sessions-list li[data-session-id="a"]:visible, #sessions-list li[data-heads-toggle]:visible').first().waitFor();
-  if (!(await more.isVisible())) {
-    if (!(await head.isVisible())) await page.locator("#sessions-list li[data-heads-toggle]").click();
-    await head.click();
-  }
+  // A remount may bring the open chat back, or land on the list with no chat open.
+  await chatsLoaded(page, ["a"]);
+  if (!(await more.isVisible())) await selectChat(page, "a");
   await more.waitFor();
 }
 

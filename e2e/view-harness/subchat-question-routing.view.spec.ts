@@ -9,7 +9,7 @@
 // Reviewed 2026-11-05: quiet daemon cards (a checkup yields, no dot), the mode-set nudge, the draft header dressing, the statusbar model sync and the sub-aware /close chip touch permission-modal and the sessions chrome; this spec's contract is unchanged and it passes.
 // asserts: src/views/sessions/permission-modal/index.ts, src/views/sessions/permission-modal/question-submit.ts, src/views/sessions/permission-modal/gating.ts, src/views/sessions/permission-modal/askers.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, fireEvent, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat as selectChat, chatsLoaded } from "./harness";
 
 // Subchats step 3: a hidden sub asks, Joe answers in the main chat's window.
 // Drives the real sessions view, sidebar, gate and card at desktop and phone
@@ -60,14 +60,14 @@ async function mount(page: Page, size: { width: number; height: number }, pendin
       set_auto_accept: null,
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+  await chatsLoaded(page);
 }
 
 async function openChat(page: Page, id: string): Promise<void> {
   // The phone shows the chat pane OR the list, never both: go back to the list
   // first so a second chat can be picked (CSS only acts on this attribute at <=768px).
   await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-  await page.locator(`#sessions-list li[data-session-id="${id}"]`).click();
+  await selectChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }
@@ -107,7 +107,7 @@ test.describe("view-harness / sub question routing (phone transport)", () => {
         confirm_question_rendered: null,
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+    await chatsLoaded(page);
     // Parked from the poll while Joe is on the list: the main chat's row is marked, the sub's card waits there.
     await expect(page.locator('#sessions-list li[data-session-id="main"]')).toHaveAttribute("data-st", "st-attention");
     await openChat(page, "main");

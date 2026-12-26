@@ -9,7 +9,7 @@
 // Reviewed 2026-10-29: session-header.css gained the .is-swapping title crossfade; this spec asserts the project chip only, so its contract is unaffected. Passed after the change.
 // asserts: src/views/sessions/session-header.css
 import { test, expect } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // On desktop the header text is a two-column grid; the project name sits in
 // the wide first column. Its hover background must hug the name like a chip,
@@ -28,7 +28,7 @@ test("desktop header's project name is only as wide as its text", async ({ page 
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 

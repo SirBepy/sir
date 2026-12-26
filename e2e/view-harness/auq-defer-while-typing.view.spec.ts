@@ -12,7 +12,7 @@
 // Reviewed 2026-12-02 (opened sub tabs): the composer's idle placeholder is now "Type a message"; the cases here pass unchanged.
 // asserts: src/views/sessions/permission-modal/question-defer.ts, src/views/sessions/permission-modal/question-submit.ts, src/views/sessions/permission-modal/index.ts, src/views/sessions/permission-modal/question-ui-render.ts, src/shared/chat/composer.ts
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, invokeCalls, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, invokeCalls, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 import { shotDir } from "./shot-dir";
 
 // Joe, 2026-12-02: a question that arrives while he is writing a message waits as
@@ -49,8 +49,7 @@ async function mountDesktopSession(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }

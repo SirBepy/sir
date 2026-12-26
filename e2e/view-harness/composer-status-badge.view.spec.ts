@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/status-icon.css, src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/phone-pages.css, src/views/sessions/chat-dashboard/chat-sheet.ts, src/shared/chat/composer.css
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // The message box is as wide as its own padding says on every screen. The chat sheet's status icon has
 // two seats: inside the box, centred, while the box is empty (the placeholder is padded for it), and on
@@ -89,7 +89,7 @@ test.describe("composer status badge / desktop", () => {
 
   async function open(page: Page, sess = MAIN, chatView: "dashboard" | "messages" = "dashboard", extra: Record<string, unknown> = {}) {
     await mountView(page, { view: "sessions", chatView, invoke: invoke(sess, chatView, extra) });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, sess.session_id);
     await pane(page).locator(".session-composer").first().waitFor();
     await waitForPaneSettled(page);
     if (chatView === "dashboard") await expect(pane(page).locator(".cdash")).toBeVisible();
@@ -200,7 +200,7 @@ test.describe("composer status badge / phone", () => {
 
   async function open(page: Page, sess = MAIN, extra: Record<string, unknown> = {}) {
     await mountViewPhone(page, { view: "sessions", invoke: invoke(sess, "dashboard", extra) });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await pane(page).locator(".session-composer").waitFor();
     await page.waitForTimeout(300);
   }

@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card-keys.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-pins.ts, src/views/sessions/chat-dashboard/feed-clear-all.ts, src/views/sessions/chat-dashboard/feed-card-clearing.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Joe, 2026-12-15: a quiet Clear on each day header, and Reply and Close back on every card, with R replying to the
 // card under the pointer (or the focused card) instead of being typed into the message box.
@@ -66,7 +66,7 @@ async function openDesktop(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 860 });
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
   await installFeedMarks(page, {});
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   await waitStream(page);
   await expect(rows(page)).toHaveCount(4);
 }
@@ -257,7 +257,7 @@ test.describe("Feed card buttons, phone", () => {
       else if (body.method === "feed_context") await route.fulfill({ json: { started_by: null, earlier: [], has_more: false } });
       else await route.fallback();
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
   }
 

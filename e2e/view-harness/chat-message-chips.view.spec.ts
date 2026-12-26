@@ -10,7 +10,7 @@
 // Reviewed 2026-11-05: renderMessage gained a "passed" row kind (the quiet "Passed to X" line); every other kind renders as before - this spec's contract is unchanged and it passes.
 // Reviewed 2026-10-25 (project dashboard moved into new-chat drafts and a page opened from the chat header's project name; the Projects tab, Projects page and project page are gone): this spec drives none of those surfaces and passed after the change, so its contract is unaffected.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 import type { RenderedMessage } from "../../src/shared/chat/chat-transforms";
 
 // Todo 586 follow-up / commit 205b00d0: the meta-turn chips, the retracted
@@ -84,7 +84,7 @@ async function mountMetaChat(page: Page): Promise<void> {
       load_history_page: metaTranscript(),
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-messages .tool-chip--meta").first().waitFor();
 }
 

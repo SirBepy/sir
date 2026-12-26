@@ -1,7 +1,7 @@
 // Reviewed 2026-12-10 (phone "+" keeps field focus on press, then blurs it on click): nothing this spec asserts changed; run after the change and it passes.
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Joe, 2026-10-30: Send leaves the input field and sits beside it as its own
 // chip (same on desktop and phone). Joe, 2026-12-02: one "+" button sits inside
@@ -36,8 +36,7 @@ async function mountSession(page: Page, size: { width: number; height: number })
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }

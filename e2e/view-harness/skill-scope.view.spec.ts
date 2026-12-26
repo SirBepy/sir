@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
-import { invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 import { shotDir } from "./shot-dir";
 
 // Per-project skill scope, driven through the rendered UI: the
@@ -124,7 +124,7 @@ test.describe("view-harness / skill scope", () => {
         send_message: null,
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "s1");
     const composer = page.locator("#session-pane .session-composer").first();
     const ta = composer.locator(".composer-textarea");
     await ta.waitFor();

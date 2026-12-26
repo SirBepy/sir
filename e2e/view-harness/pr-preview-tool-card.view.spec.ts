@@ -8,7 +8,7 @@
 // Reviewed 2026-11-01: chat-dom-renderer.ts gained describeActivityFull and chat-event-handler-tools.ts now passes the working bar an activity detail; the pr_preview card path is untouched and this spec passes.
 // Reviewed 2026-10-30 (user-message attachment tray): chat-dom-renderer.ts now groups a USER message's attachment chips into a tray; this spec only asserts assistant pr_preview cards, so its contract is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent, openChat } from "./harness";
 
 // asserts: src/shared/chat/chat-pr-tool.ts, src/shared/chat/chat-event-handler-tools.ts, src/shared/chat/chat-dom-renderer.ts
 
@@ -50,7 +50,7 @@ async function mountChat(page: Page, events: unknown[] = []): Promise<void> {
       load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
 }
 
 const streamed = () => {

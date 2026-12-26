@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-card-marks.ts, src/views/sessions/chat-dashboard/feed-api.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-history.ts, src/views/sessions/chat-dashboard/feed-history.css, src/shared/chat/dashboard/history-lines.ts, src/shared/chat/dashboard/phone-counts.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Going from one project to another (Joe, 2026-12-15): the Feed of the chat that opens never draws a card Joe
 // already cleared, not even for a frame while the daemon is slow to answer, and a chat opened before draws at once
@@ -64,7 +64,7 @@ const scrollToEnd = (page: Page) => feed(page).evaluate((el) => {
 test.describe("Feed on a project switch, desktop", () => {
   const A = sessionInstance({ session_id: "s-alpha", name: "Alpha", pid: 101, cwd: "C:/Projects/alpha" });
   const B = sessionInstance({ session_id: "s-beta", name: "Beta", pid: 102, cwd: "C:/Projects/beta" });
-  const open = (page: Page, id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`).click();
+  const open = (page: Page, id: string) => openChat(page, id);
 
   test("a chat opened for the first time draws no cleared card while the daemon is slow, and one opened before draws at once", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
@@ -135,7 +135,7 @@ test.describe("Feed History pages, desktop", () => {
       },
     });
     await installFeedMarks(page, { dismissed: LEGACY_DISMISSED, recaps: LEGACY });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await tab(page, "history").click();
     await expect(lines(page)).toHaveCount(10);
     // Nothing more was asked of the daemon for the lines: they come from the marks read once.
@@ -180,7 +180,7 @@ test.describe("Feed History pages, phone", () => {
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await tab(page, "history").tap();
     await expect(lines(page)).toHaveCount(10);
@@ -230,13 +230,12 @@ test.describe("Feed on a project switch, phone", () => {
       };
       new MutationObserver((recs) => recs.forEach((m) => m.addedNodes.forEach(note))).observe(document, { childList: true, subtree: true });
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(cards(page)).toHaveCount(1);
     slow = true;
-    // The other chat, from the fanned heads the way a thumb does.
-    await page.locator("#sessions-list li[data-heads-fan]:not(.row-exiting)").tap();
-    await page.locator('#sessions-list li[data-session-id="other"]:not(.row-exiting)').tap();
+    // The other chat, switched to with the first one still on screen.
+    await openChat(page, "other");
     await page.waitForTimeout(450);
     await expect(cards(page)).toHaveCount(0);
     // The tab's number counts what waits on Joe: the two cleared cards are not in it before the read answers.

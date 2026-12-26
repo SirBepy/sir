@@ -1,7 +1,7 @@
 // Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/views/sessions/split-panels/split.ts, src/views/sessions/split-panels/split.css, src/views/sessions/preview-panel-selection.ts, src/views/sessions/rail-panel.ts, src/views/sessions/chat-dashboard/status-icon.css, src/views/sessions/chat-heads.css
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // A narrow desktop window (769px up; below that the app is in phone layout) cannot hold the chat and a panel side by side, so the Preview panel opens OVER the
 // chat. The chat's own floating parts (the status icon at the composer's corner, the chat heads'
@@ -43,7 +43,7 @@ async function open(page: Page, width: number, extra: Record<string, unknown> = 
     // The old shape: the panel choice remembered per chat, written before the chat lost its previews.
     await page.evaluate((v) => localStorage.setItem("cc.split.active", JSON.stringify(v)), stored);
   }
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, "main");
   await pane(page).locator(".session-composer").first().waitFor();
   await waitForPaneSettled(page);
   await page.waitForTimeout(250);

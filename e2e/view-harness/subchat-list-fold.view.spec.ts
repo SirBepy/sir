@@ -11,7 +11,7 @@
 // Reviewed 2026-11-12 (honest sub states): subs gained queued/paused/usage-limit/stopped kinds with a dim ring and glyph, an avatar hover card, the Plan foot's sub counts and a glowing main-chat ring; nothing this spec asserts changed, and it passes.
 // asserts: src/views/sessions/sub-list.ts, src/views/sessions/main-chat.ts, src/shared/chat/dashboard/subs-model.ts
 import { test, expect, type Page } from "@playwright/test";
-import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { assistantMsg, capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat, chatsLoaded } from "./harness";
 
 // A main chat with a lot of finished subs: the header list shows what is running
 // plus the finished ones inside the last hour, folds the rest behind
@@ -56,7 +56,7 @@ async function mount(page: Page, size: { width: number; height: number }): Promi
       list_auto_accept: [],
     },
   });
-  await page.locator("#sessions-list li").first().waitFor();
+  await chatsLoaded(page);
   await page.waitForTimeout(250);
 }
 
@@ -65,7 +65,7 @@ const rowIds = (page: Page) =>
 
 async function openList(page: Page): Promise<void> {
   await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-  await page.locator('#sessions-list li[data-session-id="main"]').click();
+  await openChat(page, "main");
   await expect(page.locator("#session-pane .session-header .title")).toHaveText("cv-site");
   await page.locator("#session-pane .session-header .sub-count-btn").click();
   await page.locator(".sub-list-popover .sub-row").first().waitFor();

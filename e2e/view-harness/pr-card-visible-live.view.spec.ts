@@ -6,7 +6,7 @@
 // Reviewed 2026-11-01: chat-dom-renderer.ts gained describeActivityFull for the working bar's label; the PR card path this spec drives is untouched and it passes.
 // Reviewed 2026-10-30 (user-message attachment tray): chat-dom-renderer.ts now groups a USER message's attachment chips into a tray; this spec only asserts assistant /create-pr cards, so its contract is unchanged.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent, openChat } from "./harness";
 
 // asserts: src/shared/chat/chat-dom-renderer.ts, src/shared/chat/chat-transforms.ts
 
@@ -26,7 +26,7 @@ async function mountChat(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await openChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;
@@ -73,7 +73,7 @@ test.describe("view-harness / /create-pr card is actually visible in quiet mode"
         load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
       },
     });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     const card = page.locator("#session-pane .session-messages .pr-preview-card");
     await expect(card).toHaveCount(1);
     await expect(card).toBeVisible();

@@ -11,7 +11,7 @@
 // Reviewed 2026-12-03 (Joe's pause on Plan lines: a pause mark where the age was, and a queued sub Joe paused says so): what this spec asserts is unchanged and it passes.
 // asserts: src/views/sessions/chat-dashboard/features-html.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/features-card.css, src/views/sessions/chat-dashboard/features-popup.ts, src/shared/chat/dashboard/features-model.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // A Plan line with many subs: the trail runs finished (oldest first), asking, working, queued, and the
 // chats that do not fit the card's width fold into one +N at its start, the oldest finished first (a
@@ -66,7 +66,7 @@ async function openMain(page: Page, subs: ReturnType<typeof crowd>, width: numbe
       list_previews: [],
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.locator("#session-pane .cdash").waitFor();
   // Every sub's stored kind (build) lands after the first draw, which redraws the lines: wait for it, so a
   // spec that opens a list never races that redraw.

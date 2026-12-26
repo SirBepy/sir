@@ -5,7 +5,7 @@
 // asserts: src/views/history/history.ts, src/views/sessions/view-more-menu.ts, src/views/sessions/template.ts, src/views/sessions/project-dashboard/dash-history-modal.ts
 // Reviewed 2026-12-04 (the phone draws a main chat as three swipe pages under a name-and-menu header): what this spec asserts is unchanged, and it passes.
 import { test, expect, type Page } from "@playwright/test";
-import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat, chatsLoaded } from "./harness";
 import { CONDUCTOR_CWD, LIST_ROWS, conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
 
 // pc-1583: on the phone (HttpTransport, real fetch routed at the network level)
@@ -43,7 +43,7 @@ async function mount(page: Page, hash?: string): Promise<void> {
 test.describe("view-harness / phone closed chats (pc-1583)", () => {
   test("the chat list has no ⋮ and no History item; the phone has no burger or side menu", async ({ page }) => {
     await mount(page);
-    await page.locator("#sessions-list li[data-session-id]").first().waitFor();
+    await chatsLoaded(page);
     // The ⋮ belongs to an open chat (it opens that chat's sheet); the list has none.
     await expect(page.locator("#viewMoreBtn")).toBeHidden();
     await expect(page.locator("#historyBtn")).toHaveCount(0);
@@ -54,7 +54,7 @@ test.describe("view-harness / phone closed chats (pc-1583)", () => {
 
   test("the project dashboard's History modal lists closed chats over the phone transport", async ({ page }) => {
     await mount(page);
-    await page.locator('#sessions-list li[data-session-id="s-live"]').click();
+    await openChat(page, "s-live");
     await page.locator("#session-pane .session-header .meta-proj").click();
     await expect(page.locator(".pd-root.is-page")).toBeVisible();
     await page.locator("[data-pd-past-label] [data-pd-all-history]").click();

@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/permission-modal/question-clarify.ts, src/views/sessions/permission-modal/question-ui-render.ts, src/views/sessions/permission-modal/question-submit.ts, src/views/sessions/permission-modal-clarify.css
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat as selectChat } from "./harness";
 
 // The clarify column on a question card (docs/design/question-clarify-chat, variant E): a header
 // control opens a column beside the card (a sheet on a phone) where Joe asks the chat that asked;
@@ -38,7 +38,7 @@ const invoke = (clarify: unknown) => ({
 
 async function openChat(page: Page, clarify: unknown): Promise<void> {
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invoke(clarify) });
-  await page.locator("#sessions-list li[data-session-id='s1']").first().click();
+  await selectChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }
@@ -162,7 +162,7 @@ test.describe("phone", () => {
     // The phone's send is its own REST route, not an rpc.
     await page.route("**/api/sessions/*/send", (route) => route.fulfill({ json: {} }));
     await mountViewPhone(page, { view: "sessions", invoke: invoke(clarify) });
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await selectChat(page, SESSION.session_id);
     await waitForPaneSettled(page);
     await page.evaluate(async (q) => {
       const mod = await import("/views/sessions/permission-modal/question-ui.ts");

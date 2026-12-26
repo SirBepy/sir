@@ -3,6 +3,8 @@
 // live daemon process) and intercepts send_message/cancel_turn so the
 // assembled payload is asserted without ever reaching the daemon.
 
+import { openChat } from "../helpers/open-chat.js";
+
 const SESS = `e2e-held-session-${Date.now()}`;
 
 async function msgCounts() {
@@ -20,14 +22,7 @@ async function seedAndSelect(sessionId) {
   }, sessionId, process.cwd());
   if (String(seeded).startsWith("ERR")) throw new Error(`register_historical_session failed: ${seeded}`);
 
-  await (await $(`#sessions-list li[data-session-id="${sessionId}"]`)).waitForExist({ timeout: 15000 });
-  await browser.waitUntil(
-    async () => {
-      await (await $(`#sessions-list li[data-session-id="${sessionId}"]`)).click().catch(() => {});
-      return browser.execute(() => !!document.querySelector(".session-composer"));
-    },
-    { timeout: 20000, interval: 1000, timeoutMsg: "seeded session never mounted its composer" }
-  );
+  await openChat(sessionId, { timeout: 35000 });
 }
 
 async function clearSession(sessionId) {

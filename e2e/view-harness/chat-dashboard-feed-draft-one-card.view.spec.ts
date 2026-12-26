@@ -1,7 +1,7 @@
 // Reviewed 2026-12-24 (a sub answer joins its same-turn draft in dashboard-feed.ts and a sub card gains a turn field): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-keys.ts, src/shared/chat/chat-draft-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-card-folds.ts, src/views/sessions/chat-dashboard/feed-card.css
 import { test, expect, type Page } from "@playwright/test";
-import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // Variant T (docs/design/feed-draft-one-card-tabs/): a note a chat sends in the same turn as its draft is ONE Feed card with a
 // Draft tab and a Note tab, the Draft tab showing. An old reply or draft without the daemon's turn stamp, a note of another
@@ -58,7 +58,7 @@ async function openDesktop(page: Page, noteTurn: number | undefined, draftTurn: 
     },
   });
   await installFeedMarks(page);
-  await page.locator(`#sessions-list li[data-session-id="${DESKTOP.session_id}"]`).click();
+  await openChat(page, DESKTOP.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;
@@ -189,7 +189,7 @@ test.describe("Feed: a draft and its note are one card with a Draft and a Note t
         list_message_drafts: { drafts: [draftOf("main", 4)] },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await expectClosedCard(page);
     await openCard(page, true);

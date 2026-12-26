@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/chat-card-html.ts, src/views/sessions/chat-dashboard/chat-card.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/features-waits.ts, src/views/sessions/chat-dashboard/open-sub-windows.ts, src/views/sessions/chat-dashboard/sub-kinds.ts, src/views/sessions/chat-dashboard/subs-source.ts, src/views/sessions/chat-dashboard/features-card.css
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A queued sub opened from the Plan card (docs/design/open-sub-under-row.html, "A queued sub"): Steps shows the plan its
 // main chat wrote at spawn (`progress.planned_steps`), Chat shows the first message it will be sent, and the foot says
@@ -51,7 +51,7 @@ const BAREK = "ticket:sc-56704";
 async function openDesktop(page: Page, openSubAs: "window" | "line"): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mountView(page, { view: "sessions", chatView: "dashboard", openSubAs, invoke: invokeFor() });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.locator("#session-pane .cdash").waitFor();
   await plan(page).locator(".pf-list").waitFor();
 }
@@ -115,7 +115,7 @@ test.describe("A queued sub, phone", () => {
 
   test("the sheet shows the plan and the first message, and Starts after switches the sheet to the other chat", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: invokeFor() });
-    await page.locator(`#sessions-list li[data-session-id="main"]`).first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     await page.locator('#session-pane .cdp-tab[data-page="1"]').tap();
     await plan(page).locator(".pf-list").waitFor();

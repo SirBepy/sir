@@ -2,7 +2,7 @@
 // Reviewed 2026-12-25 (Settings redesign S2: every account wears the icon and colour stored on it): the mocks store what the daemon stamps on a new account of each kind (harness.rs, api_credit.rs), since a stored look now wins over the provider table; what this spec asserts is unchanged.
 // asserts: src/shared/chat/caret-popup/providers/slash.ts, src/shared/chat/provider-commands.ts, src/views/sessions/statusbar-chips.ts, src/views/sessions/session-header.ts, src/shared/service-mark.ts, src/shared/account-chip.ts, src/shared/provider-meta.ts, src/shared/change-account-modal.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Round C3: a ChatGPT (Codex) chat reads as a ChatGPT chat, built to docs/design/codex-ui/ (the same provider UI
 // as Gemini's, G8): the model chip swaps its robot for OpenAI's mark (grey, primary on hover), the phone header
@@ -73,7 +73,7 @@ async function announceGoogle(page: Page): Promise<void> {
 async function openDesktop(page: Page, id: string, invoke: Record<string, unknown> = INVOKE): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mountView(page, { view: "sessions", invoke });
-  await page.locator(`#sessions-list li[data-session-id="${id}"]`).click();
+  await openChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }
@@ -98,7 +98,7 @@ test.describe("view-harness / ChatGPT provider mark, pickers and slash popup, de
     await expect.poll(() => colour(mark)).toBe(chipColour);
     await capture(page.locator("#session-pane .session-statusbar"), "codex-built-desktop-chip-hover");
 
-    await page.locator('#sessions-list li[data-session-id="c"]').click();
+    await openChat(page, "c");
     await expect(page.locator("#session-pane .sb-model-effort-btn .ph-robot")).toHaveCount(1);
     await expect(page.locator("#session-pane .sb-model-effort-btn .ph-open-ai-logo")).toHaveCount(0);
   });
@@ -188,7 +188,7 @@ test.describe("view-harness / ChatGPT provider mark and slash popup, phone", () 
 
   async function openPhone(page: Page, id: string, invoke: Record<string, unknown> = INVOKE): Promise<void> {
     await mountViewPhone(page, { view: "sessions", invoke });
-    await page.locator(`#sessions-list li[data-session-id="${id}"]`).first().tap();
+    await openChat(page, id);
     await page.locator("#session-pane .session-composer textarea").waitFor();
     await waitForPaneSettled(page);
   }

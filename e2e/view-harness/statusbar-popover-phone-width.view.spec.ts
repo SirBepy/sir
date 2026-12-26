@@ -3,7 +3,7 @@
 // Reviewed 2026-12-02 (one shared scrollbar, src/styles/scrollbar.css, replaces the per-surface scrollbar rules): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-01 (project groups: a group's main chat draws the stack face and badge in the heads rail and a combined git chip in the statusbar, group-main-chat-face.view.spec.ts): nothing this spec asserts changed, and it passes in the run of every spec that depends on those files.
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // asserts: src/views/sessions/statusbar-popover-shell.ts, src/views/sessions/session-statusbar.css
 // On a phone a chip popover was centred on its chip and clamped, but the content
@@ -25,7 +25,7 @@ async function mountRow(page: Page): Promise<void> {
       get_settings: { theme: "void", statuslineRows: [ROW], statuslineRowsMobile: [ROW] },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="s1"]`).click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .sb-row").first().waitFor();
   await page.evaluate(() => document.fonts.ready);
 }

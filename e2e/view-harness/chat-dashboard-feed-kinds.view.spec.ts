@@ -2,7 +2,7 @@
 // asserts: src/shared/chat/dashboard/dashboard-feed.ts, src/shared/chat/dashboard/topic-kind.ts, src/shared/chat/dashboard/topic-model.ts, src/shared/chat/dashboard/topic-feed.ts, src/views/sessions/chat-dashboard/feed-card-anatomy.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/feed-card.css
 // Reviewed 2026-12-11 (FeedRow gains an optional `muted`; the kinds are unchanged).
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // The kinds of a Feed card (PLAN-topic-cards.md round 4, frame q3-kinds-fade.png) in a real engine, on
 // desktop and on a phone: each source the Feed has today draws its own kind (mark, words, edge), a
@@ -67,7 +67,7 @@ test.describe("Feed card kinds, desktop", () => {
       },
     });
     await installFeedMarks(page, {});
-    await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+    await openChat(page, SESSION.session_id);
     await expect(feed(page).locator(".fd-row")).toHaveCount(count);
   }
 
@@ -153,7 +153,7 @@ test.describe("Feed card kinds, phone", () => {
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const rows = page.locator("#session-pane .cdash-left .fd-row");
     await expect(rows).toHaveCount(4);

@@ -29,7 +29,7 @@
 // Reviewed 2026-11-12 (the /close quick-reply chip and the close-failed state are removed from the sessions list, hover card and chat chrome; a sub card's Close calls closeChat): nothing this spec asserts changed. It passes.
 // asserts: src/views/sessions/draft-subchats.ts, src/views/sessions/project-main-chats.ts, src/views/sessions/pending-pane-composer.ts, src/views/sessions/chat-heads.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/sessions-initial-load.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, chatsLoaded } from "./harness";
 
 // A project knows its main chat (D1): a new chat in a project that has a live main
 // chat shows "Goes to <title>, <project>'s main chat" where Use subchats sits, with a
@@ -184,7 +184,7 @@ test.describe("view-harness / the stack lists one main head per project", () => 
   test("only the chat a project points at is a main head; a second mode-on chat in it is a plain head", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await mountView(page, { view: "sessions", invoke: invoke([MAIN, OLDER_MAIN, BETA_MAIN, PLAIN], ["main-1", "main-0", "beta-main"]) });
-    await page.locator("#sessions-list li").first().waitFor();
+    await chatsLoaded(page);
     // The pointers hydrate after boot and redraw the list.
     await expect.poll(() => kindOf(page, "main-0")).not.toBe("main");
     expect(await kindOf(page, "main-1")).toBe("main");
@@ -197,7 +197,7 @@ test.describe("view-harness / the stack lists one main head per project", () => 
   test("with no pointers loaded, every mode-on chat is still a main head", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await mountView(page, { view: "sessions", invoke: invoke([MAIN, OLDER_MAIN, PLAIN], ["main-1", "main-0"], []) });
-    await page.locator("#sessions-list li").first().waitFor();
+    await chatsLoaded(page);
     await page.waitForTimeout(300);
     expect(await kindOf(page, "main-1")).toBe("main");
     expect(await kindOf(page, "main-0")).toBe("main");

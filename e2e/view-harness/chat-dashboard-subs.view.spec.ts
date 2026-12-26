@@ -38,7 +38,7 @@
 // Reviewed 2026-11-10 (stale question cards): the answer card announces itself so the dashboard leaves the question open by the message box out of Waiting on you, Skip settles its transcript card in place, a reopen swaps to the daemon prompt only when it asks the same, and Skip marks naming an old daemon id fall back to time matching; nothing this spec asserts changed, and it passes.
 // Reviewed 2026-11-10 (dash lane 3, code-check fixes): comment rewording, a transport case split and a deleted unused getter; nothing this spec asserts changed.
 import { test, expect, type Page } from "@playwright/test";
-import { invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 // What a main chat's dashboard lets Joe do with one sub: its message box in the Plan card's chat
 // card (the chat's own Composer), the right-click menu on its trail icon, and a pinned sub's
@@ -89,7 +89,7 @@ function invokeFor(sessions: unknown[], extra: Record<string, unknown> = {}) {
 async function openMain(page: Page, sessions: unknown[], extra: Record<string, unknown> = {}): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: invokeFor(sessions, extra) });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.locator("#session-pane .cdash-plan .pf-list").waitFor();
 }
 

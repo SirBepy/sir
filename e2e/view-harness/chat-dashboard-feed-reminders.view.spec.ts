@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-reminder.ts, src/views/sessions/chat-dashboard/feed-reminder.css, src/views/sessions/chat-dashboard/reminder-source.ts, src/shared/chat/dashboard/reminder-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/http-transport.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 // Reviewed 2026-12-17 (http-transport.ts forwards the draft Send's ticket key): nothing this spec asserts changed, and it passes.
 
 // Round 13 of the living topic cards (PLAN-topic-cards.md): a chat sets a reminder with the `remind_me` tool, the daemon's
@@ -61,7 +61,7 @@ async function openChat(page: Page): Promise<void> {
   await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
   await installFeedMarks(page);
   await installReminders(page);
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
 }
 
 const feed = (page: Page) => page.locator("#session-pane .cdash-left .cdash-feed");
@@ -161,7 +161,7 @@ test.describe("Feed reminder card on a phone", () => {
         await route.fulfill({ json: snapshot() });
       } else await route.fallback();
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await selectChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const c = card(page);
     await expect(c).toHaveCount(1);

@@ -1,6 +1,6 @@
 // asserts: src/shared/chat/dashboard/draft-ask-model.ts, src/views/sessions/chat-dashboard/feed-menu.ts, src/views/sessions/chat-dashboard/feed-draft-card.ts, src/views/sessions/chat-dashboard/feed-draft-card.css, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/shared/chat/dashboard/draft-card-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts
 import { test, expect, type Page } from "@playwright/test";
-import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { animationsDone, capture, installFeedMarks, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
 // Round 9 of the living topic cards (PLAN-topic-cards.md; frames draft-collapsed-draft.png, draft-sent-draft.png,
 // draft-vlist-edit-draft.png, default-draft.png): a draft is a question card in the Feed. Closed it names who it is
@@ -108,7 +108,7 @@ async function openChat(page: Page, draft: typeof LENAR = LENAR, sessions: unkno
   });
   await installFeedMarks(page);
   await statefulStore(page, draft);
-  await page.locator(`#sessions-list li[data-session-id="${SESSION.session_id}"]`).click();
+  await selectChat(page, SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;
@@ -792,7 +792,7 @@ test.describe("Feed draft card ask again on a phone", () => {
         set_draft_body: null, set_draft_version: null, set_draft_state: null, send_message: null,
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await selectChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const c = card(page);
     await expect(c).toHaveCount(1);
@@ -858,7 +858,7 @@ test.describe("Feed draft card Send on a phone", () => {
         send_message_draft: { ok: true, sent: true },
       },
     });
-    await page.locator('#sessions-list li[data-session-id="main"]').first().tap();
+    await selectChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const c = card(page);
     await expect(c).toHaveCount(1);

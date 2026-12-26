@@ -12,7 +12,7 @@
 // switch hides it. The daemon route and the wrapper script are covered by their own tests.
 
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg } from "./harness";
+import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat } from "./harness";
 
 const SESSION = sessionInstance({ session_id: "main", name: "Tests", pid: 101 });
 const HISTORY = [userMsg("run the tests")];
@@ -39,7 +39,7 @@ async function open(page: Page, theme: string, sections?: Record<string, boolean
       list_previews: [],
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="main"]`).click();
+  await openChat(page, "main");
   await page.waitForFunction(() => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get("test-progress")?.size ?? 0) > 0;

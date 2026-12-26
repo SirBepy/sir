@@ -1,6 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/chat-sheet.ts, src/views/sessions/chat-dashboard/chat-sheet.css, src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/status-icon.css, src/views/sessions/chat-dashboard/chat-dashboard.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
 // Round 2 of the desktop chat sheet: the icon opens a sheet
 // that holds the chat's own live transcript, revealed upward by clipping, and the strip is gone.
@@ -42,7 +42,7 @@ async function open(page: Page, opts: { more?: boolean; sessions?: ReturnType<ty
       get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().click();
+  await openChat(page, sessions[0]!.session_id);
   await page.locator("#session-pane .session-composer").first().waitFor();
   await waitForPaneSettled(page);
   await expect(page.locator("#session-pane .cs-panel")).toHaveCount(1);
@@ -240,7 +240,7 @@ test.describe("chat sheet / the reveal", () => {
       await expect(isOpen(page)).toHaveCount(1);
       await page.keyboard.press("Escape");
       await expect(isOpen(page)).toHaveCount(0);
-      await page.locator(`#sessions-list li[data-session-id="${i % 2 === 0 ? "s2" : "s1"}"]`).click();
+      await openChat(page, i % 2 === 0 ? "s2" : "s1");
       await page.locator("#session-pane .cs-panel").waitFor({ state: "attached" });
       await waitForPaneSettled(page);
     }
@@ -264,7 +264,7 @@ test.describe("chat sheet / the reveal", () => {
         get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
       },
     });
-    await page.locator("#sessions-list li[data-session-id]").first().click();
+    await openChat(page, "s1");
     await page.locator("#session-pane .session-composer").first().waitFor();
     await expect(page.locator("#session-pane .cs-dock")).toHaveCount(0);
     await expect(page.locator("#session-pane > .session-messages")).toBeVisible();

@@ -8,7 +8,7 @@
 // Reviewed 2026-10-08: index.ts's confirmQuestionRendered calls and permission-card.ts's respond_permission calls now also thread the prompt's sessionId (multi-machine prompt routing, docs/multi-machine.md) - additive, no UI-behavior change for this spec's contract.
 // Reviewed 2026-10-08: index.ts gained a `secret-requested` prompt route and queue (the request_secret MCP tool's masked-value card) alongside the existing permission/question routes - additive, no change to this spec's AUQ contract.
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { assistantMsg, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, waitForPaneSettled } from "./harness";
+import { assistantMsg, mountView, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, waitForPaneSettled, openChat } from "./harness";
 
 // Mobile bottom-sheet redesign (Joe's ask, 2026-08-14): full-bleed, taller,
 // guaranteed nav-bar clearance, drag-down-to-peek. Mounts a REAL sessions
@@ -31,8 +31,7 @@ async function mountPhoneSession(page: Page, events: unknown[] = [], chatView: "
       load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
     },
   });
-  await page.locator("#sessions-list li[data-session-id]").first().waitFor();
-  await page.locator("#sessions-list li[data-session-id='s1']").click();
+  await openChat(page, "s1");
   await page.locator("#session-pane .session-composer").waitFor();
   await waitForPaneSettled(page);
 }

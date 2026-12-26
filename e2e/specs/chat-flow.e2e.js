@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectProjectRow } from "../helpers/select-project.js";
 import { openNewChatPicker, turnSubchatsOff } from "../helpers/new-chat.js";
+import { openChat } from "../helpers/open-chat.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FINDINGS = path.resolve(__dirname, "chat-flow-findings.json");
@@ -238,9 +239,7 @@ describe("Full chat flow exercise (multi-message, switch, close, reopen)", () =>
   });
 
   it("switch back to A: counts unchanged (no dup/reorder)", async () => {
-    const aRow = await $(`#sessions-list li[data-session-id="${aId}"]`);
-    await aRow.waitForClickable({ timeout: 15000 });
-    await aRow.click();
+    await openChat(aId);
     await browser.waitUntil(
       async () => (await msgCounts()).user === 2,
       { timeout: 20000, interval: 500, timeoutMsg: "chat A did not restore to 2 user msgs on switch-back" }
@@ -254,9 +253,7 @@ describe("Full chat flow exercise (multi-message, switch, close, reopen)", () =>
   });
 
   it("switch to B: counts intact", async () => {
-    const bRow = await $(`#sessions-list li[data-session-id="${bId}"]`);
-    await bRow.waitForClickable({ timeout: 15000 });
-    await bRow.click();
+    await openChat(bId);
     await browser.waitUntil(
       async () => (await msgCounts()).user === 1,
       { timeout: 20000, interval: 500, timeoutMsg: "chat B did not restore to 1 user msg" }
@@ -307,9 +304,7 @@ describe("Full chat flow exercise (multi-message, switch, close, reopen)", () =>
   });
 
   it("reopen A and send a third message after all the churn", async () => {
-    const aRow = await $(`#sessions-list li[data-session-id="${aId}"]`);
-    await aRow.waitForClickable({ timeout: 15000 });
-    await aRow.click();
+    await openChat(aId);
     await browser.waitUntil(
       async () => (await msgCounts()).user === 2,
       { timeout: 20000, interval: 500, timeoutMsg: "chat A not restored before 3rd msg" }
@@ -329,10 +324,8 @@ describe("Full chat flow exercise (multi-message, switch, close, reopen)", () =>
     await browser.reloadSession();
     await browser.execute(() => window.showView("sessions"));
     await installConsoleHook();
-    // Last-selected restore should bring A back, or we click it.
-    const aRow = await $(`#sessions-list li[data-session-id="${aId}"]`);
-    await aRow.waitForExist({ timeout: 20000 });
-    await aRow.click();
+    // Last-selected restore should bring A back, or we open it.
+    await openChat(aId);
     await browser.waitUntil(
       async () => (await msgCounts()).assistantFinal >= 3,
       { timeout: 30000, interval: 1000, timeoutMsg: "chat A did not rehydrate to 3 replies after reload" }

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, fireEvent, openChat } from "./harness";
 
 // Todo 858: pins that a same-turn text/tool_use/text turn renders the SAME
 // bubble count live and on history replay. parser/mod.rs already splits
@@ -30,7 +30,7 @@ async function mountLive(page: Page): Promise<void> {
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${LIVE_SESSION.session_id}"]`).click();
+  await openChat(page, LIVE_SESSION.session_id);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;
@@ -52,7 +52,7 @@ async function mountReplay(page: Page): Promise<void> {
       load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
     },
   });
-  await page.locator(`#sessions-list li[data-session-id="${REPLAY_SESSION.session_id}"]`).click();
+  await openChat(page, REPLAY_SESSION.session_id);
   // Raw narration (plain assistant prose) is CSS-hidden in quiet mode by
   // default, so wait for DOM attachment, not visibility.
   await page.locator("#session-pane .session-messages .msg.assistant:not(.streaming)").first().waitFor({ state: "attached" });

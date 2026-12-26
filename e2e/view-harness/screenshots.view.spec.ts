@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { capture, mountSessionsLayout, mountView } from "./harness";
+import { capture, mountSessionsLayout, mountView, openChat } from "./harness";
 
 // Capture-only: these assert nothing, they write PNGs into
 // .for_bepy/screenshots/<session-id>/. CC_SHOTS is the gate, not --grep, which
@@ -78,7 +78,7 @@ test.describe("@shot", () => {
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
     });
-    await page.locator("#sessions-list li[data-session-id='s1']").click();
+    await openChat(page, "s1");
     await page.locator("#session-pane .session-composer").waitFor();
     await capture(page, "phone-composer-full-bleed");
   });

@@ -19,6 +19,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE, sessionInstance,
+  openChat,
+  chatsLoaded,
 } from "./harness";
 
 // The project settings carry no Check a sub's work row (removed 2026-11-13, no
@@ -149,10 +151,10 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
     test("the sub list shows a sub held for the writer as waiting, in its own Queued group", async ({ page }) => {
       await page.setViewportSize(size);
       await mountView(page, { view: "sessions", invoke: invokeFor([MAIN, HEADER, FOOTER]) });
-      await page.locator("#sessions-list li").first().waitFor();
+      await chatsLoaded(page);
       await page.waitForTimeout(250);
       await page.evaluate(() => document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "list"));
-      await page.locator('#sessions-list li[data-session-id="main"]').click();
+      await openChat(page, "main");
       await page.locator("#session-pane .session-header .sub-count-btn").click();
       const queued = page.locator('.sub-list-popover .sub-row[data-sub-id="sub-footer"]');
       await expect(queued).toBeVisible();
@@ -171,7 +173,7 @@ test.describe("view-harness / queued sub (desktop hover)", () => {
   test("the main chat's hover card lists the queued sub with the waiting words and a dim dot, not the working yellow", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     await mountView(page, { view: "sessions", invoke: invokeFor([MAIN, HEADER, FOOTER]) });
-    await page.locator("#sessions-list li").first().waitFor();
+    await chatsLoaded(page);
     await page.waitForTimeout(250);
     const row = page.locator('#sessions-list li[data-session-id="main"]');
     const box = (await row.boundingBox())!;

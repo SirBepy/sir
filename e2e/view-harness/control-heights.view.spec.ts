@@ -36,7 +36,7 @@
 // asserts: src/styles/tokens.css, src/styles/base.css, src/styles/inputs.css, src/styles/color-picker.css, src/styles/settings-sections.css, src/views/sessions/project-picker.css, src/views/sessions/worktree-picker.css, src/views/sessions/sessions.css, src/shared/chat/composer.css, src/shared/chat/file-surface.css, src/views/sessions/code-mode/code-mode-shell.css, src/views/sessions/code-mode/code-mode-explorer.css, src/views/sessions/code-mode/code-mode-tabs.css, src/views/sessions/project-dashboard/pd-cards.css, src/views/sessions/project-dashboard/pd-dashboard.css, src/views/sessions/project-dashboard/project-config/project-settings.css, src/shared/confirm.css, src/views/sessions/code-mode/code-mode-commits.css, src/views/sessions/code-mode/branch-switcher.css, src/shared/change-character-modal.css, src/styles/hook-modal.css, src/views/sessions/permission-modal-track.css, src/views/sessions/permission-modal-summary.css, src/shared/modal.css, src/shared/settings-popup.css
 // Rechecked with the project Browser setting (2026-12-08): this contract is unchanged.
 import { expect, test, type Page } from "@playwright/test";
-import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";
+import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 import { CONDUCTOR_CWD, LIST_ROWS, conductorHistory, conductorSnapshot, fakeShot } from "./project-dashboard-fixtures";
 
 // Joe, 2026-11-02: "I don't like that we have so many different sizes for things ... I like it all to be
@@ -165,7 +165,7 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
         oldest_seq: 0, newest_seq: 0, has_more: false,
       };
       await mountView(page, { view: "sessions", invoke: { ...INVOKE, list_instances: [sess], get_active_sessions: [sess], load_history_page: history } });
-      await page.locator("#sessions-list li[data-session-id]").first().click();
+      await openChat(page, "s1");
       await page.locator("#session-pane .session-composer").first().waitFor();
       await waitForPaneSettled(page);
       const { bad } = await offenders(page);
@@ -187,7 +187,7 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
         view: "sessions",
         invoke: { ...INVOKE, list_instances: [sess], get_active_sessions: [sess], paste_attachment: "C:/tmp/pasted.png" },
       });
-      await page.locator("#sessions-list li[data-session-id]").first().click();
+      await openChat(page, "s1");
       await page.locator("#session-pane .session-composer").first().waitFor();
       await waitForPaneSettled(page);
 
@@ -237,7 +237,7 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
           list_project_files: [...files.map((f) => f.path), "README.md"],
         },
       });
-      await page.locator(`#sessions-list li[data-session-id="s1"]`).click();
+      await openChat(page, "s1");
       await page.locator("#session-pane .session-composer").first().waitFor();
       await waitForPaneSettled(page);
       // The statusbar's commits chip is the one entry that exists at both widths; it opens the Unpushed range,
@@ -313,7 +313,7 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
           dashboard_closed_chats: [], dashboard_gallery_image: fakeShot(0),
         },
       });
-      await page.locator("#sessions-list li[data-session-id=\"s-q\"]").click();
+      await openChat(page, "s-q");
       await page.locator("#session-pane .session-header .meta-proj").click();
       await page.locator(".pd-root.is-page").waitFor();
       await page.waitForTimeout(1000);

@@ -23,7 +23,7 @@
 // Reviewed 2026-11-05: a finish card names the tier the sub ran at beside its name, and the reviewer chip says "no reviewer" instead of "none"; every other card and chip is unchanged and this spec passes.
 // asserts: src/shared/chat/subchat-cards.ts, src/shared/chat/chat-subchat-card.ts, src/shared/chat/chat-message-cards.css, src/views/sessions/permission-modal/question-submit.ts, src/views/sessions/permission-modal/question-ui-answer-bar.ts, src/views/sessions/permission-modal/question-ui-templates.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A sub's card in its main chat, through the real renderer and the real chat CSS:
 // tagged with the sub's name, fact chips that open to words, unknown shown as
@@ -93,7 +93,7 @@ async function mountChat(page: Page, width: number, events: unknown[], cards: un
         : orig(cmd, args));
     }, olderPage);
   }
-  await page.locator(`#sessions-list li[data-session-id="${SID}"]`).click();
+  await openChat(page, SID);
   await page.waitForFunction((name) => {
     const w = window as unknown as { __ccListeners?: Map<string, Set<unknown>> };
     return (w.__ccListeners?.get(name)?.size ?? 0) > 0;
