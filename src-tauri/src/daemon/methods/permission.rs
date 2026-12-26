@@ -266,11 +266,8 @@ pub(crate) async fn respond_question_as(
     // A card the daemon raised for its own code (stuck sub, close approval)
     // shows in a main chat that never asked it: the answer belongs to daemon
     // code alone. Read before `settle_prompt` removes the payload.
-    let daemon_card = state
-        .list_prompts()
-        .await
-        .iter()
-        .any(|p| p["id"].as_str() == Some(request_id) && p["payload"]["daemon_card"].as_bool() == Some(true));
+    let record = state.list_prompts().await.into_iter().find(|p| p["id"].as_str() == Some(request_id));
+    let daemon_card = record.as_ref().is_some_and(|p| p["payload"]["daemon_card"].as_bool() == Some(true));
     let tx = state.pending.lock().await.remove(request_id);
     let delivered = match tx {
         Some(tx) => {
@@ -293,6 +290,16 @@ pub(crate) async fn respond_question_as(
     if !skipped && !delivered && !daemon_card {
         if let Some(sid) = session_id.as_deref() {
             bridge_to_followup_turn(state, sid);
+        }
+        // Joe's own answer to a card whose turn already ended: it is gone from the
+        // store now, and only the client's follow-up message carries the answer.
+        let durable = record.as_ref().is_some_and(|p| {
+            p["event"].as_str() == Some("question-requested")
+                && p["durable"].as_bool() == Some(true)
+                && !crate::daemon::state::is_quiet(p)
+        });
+        if let (false, true, Some(record)) = (auto, durable, record) {
+            super::answer_delivery::watch(state, record);
         }
     }
     if skipped && !daemon_card {
