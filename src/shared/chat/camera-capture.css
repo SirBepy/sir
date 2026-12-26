@@ -1,0 +1,225 @@
+/* "Take a photo" dialog (camera-capture.ts). Above the #modal-host chain and the confirm dialog
+ * (2700), so a box inside any card can open it. Every state keeps one card size: the frame is a
+ * fixed 4:3 box whose layers crossfade, and each footer slot stacks its buttons in one grid cell,
+ * so nothing moves when the camera starts, a shot is taken or an error shows. */
+
+.cam-capture {
+  position: fixed;
+  inset: 0;
+  z-index: 2750;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cam-capture__dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  transition: opacity var(--motion-base) ease;
+}
+
+.cam-capture__card {
+  position: relative;
+  width: min(560px, calc(100vw - 32px));
+  background: var(--color-surface, #1c1c24);
+  color: var(--color-text, #e8e8ee);
+  border: 1px solid var(--color-border, #2a2a36);
+  border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  outline: none;
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    opacity var(--motion-base) ease,
+    transform var(--motion-base) var(--motion-ease);
+}
+
+.cam-capture.is-open .cam-capture__dim,
+.cam-capture.is-open .cam-capture__card {
+  opacity: 1;
+}
+.cam-capture.is-open .cam-capture__card {
+  transform: scale(1);
+}
+
+/* Exit mirrors the enter, a little faster. */
+.cam-capture.is-closing .cam-capture__dim,
+.cam-capture.is-closing .cam-capture__card {
+  transition-duration: var(--motion-fast);
+}
+.cam-capture.is-closing {
+  pointer-events: none;
+}
+
+.cam-capture__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 12px 16px;
+}
+.cam-capture__head > i {
+  font-size: 1.2rem;
+  color: var(--color-primary, #4c9eff);
+}
+.cam-capture__head h3 {
+  margin: 0;
+  flex: 1;
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+
+.cam-capture__frame {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  margin: 0 16px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--color-background, #15151e);
+}
+
+.cam-capture__video,
+.cam-capture__shot,
+.cam-capture__note {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-base) ease,
+    visibility 0s linear var(--motion-base);
+}
+.cam-capture__video,
+.cam-capture__shot {
+  /* contain, not cover: what is seen is exactly what is sent. */
+  object-fit: contain;
+  background: #000;
+}
+
+.cam-capture__note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  box-sizing: border-box;
+  text-align: center;
+  color: var(--color-text-muted, #8a8aa0);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+.cam-capture__note > i {
+  font-size: 28px;
+}
+.cam-capture__error-text {
+  max-width: 34ch;
+}
+
+.cam-capture__spin {
+  animation: icon-btn-spin 0.8s linear infinite;
+}
+
+.cam-capture[data-state="starting"] .cam-capture__loading,
+.cam-capture[data-state="live"] .cam-capture__video,
+.cam-capture[data-state="captured"] .cam-capture__shot,
+.cam-capture[data-state="error"] .cam-capture__error {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--motion-base) ease,
+    visibility 0s;
+}
+
+.cam-capture__actions {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 16px;
+}
+.cam-capture__gap {
+  grid-column: 2;
+}
+
+/* Two slots, each a single grid cell its buttons share, so swapping them never shifts the row.
+ * Try again is the error state's only action, so it takes the right-hand slot. */
+.cam-capture__retake {
+  grid-row: 1;
+  grid-column: 3;
+}
+.cam-capture__take,
+.cam-capture__use,
+.cam-capture__retry {
+  grid-row: 1;
+  grid-column: 4;
+}
+.cam-capture__actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition:
+    opacity var(--motion-fast) ease,
+    visibility 0s linear var(--motion-fast),
+    transform var(--motion-fast) var(--motion-ease),
+    filter var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+.cam-capture__actions > button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.cam-capture__actions > button:focus-visible,
+.cam-capture__x:focus-visible {
+  outline: 2px solid var(--color-primary, #4c9eff);
+  outline-offset: 2px;
+}
+.cam-capture__actions > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+  filter: none;
+  transform: none;
+}
+
+/* Hidden by default; each state shows its own. Take photo is shown (dimmed) while starting, so the
+ * button the person is about to press is already where it will be. */
+.cam-capture__retake,
+.cam-capture__retry,
+.cam-capture__take,
+.cam-capture__use {
+  opacity: 0;
+  visibility: hidden;
+}
+.cam-capture[data-state="starting"] .cam-capture__take {
+  opacity: 0.45;
+  visibility: visible;
+}
+.cam-capture[data-state="live"] .cam-capture__take,
+.cam-capture[data-state="captured"] .cam-capture__retake,
+.cam-capture[data-state="captured"] .cam-capture__use,
+.cam-capture[data-state="error"] .cam-capture__retry {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--motion-fast) ease,
+    visibility 0s,
+    transform var(--motion-fast) var(--motion-ease),
+    filter var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cam-capture__card,
+  .cam-capture.is-open .cam-capture__card {
+    transform: none;
+  }
+  .cam-capture__spin {
+    animation-duration: 2.4s;
+  }
+}

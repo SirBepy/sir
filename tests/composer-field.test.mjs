@@ -104,13 +104,13 @@ describe("the + menu", () => {
     const { root, textarea } = await mountComposer({ onSchedule: vi.fn() });
     type(textarea, "later");
     root.querySelector(".composer-plus-in").click();
-    expect(menuRows()).toEqual(["Attach image", "Attach file", "Schedule message"]);
+    expect(menuRows()).toEqual(["Attach image", "Take a photo", "Attach file", "Schedule message"]);
   });
 
   it("leaves out scheduling while there is nothing to schedule", async () => {
     const { root } = await mountComposer({ onSchedule: vi.fn() });
     root.querySelector(".composer-plus-up").click();
-    expect(menuRows()).toEqual(["Attach image", "Attach file"]);
+    expect(menuRows()).toEqual(["Attach image", "Take a photo", "Attach file"]);
   });
 
   it("both attach rows open the native file picker, images only for the first", () => {
@@ -125,6 +125,56 @@ describe("the + menu", () => {
         .click();
     }
     expect(accepts).toEqual(["image/*", ""]);
+    expect(input.hasAttribute("capture")).toBe(false);
+  });
+
+  it("Take a photo opens the camera app on a phone, through the same file input", () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Mobile Safari/537.36");
+    const { row } = mountField({ attachments: source });
+    const input = row.querySelector(".composer-file-input");
+    const seen = [];
+    input.addEventListener("click", () => seen.push([input.accept, input.getAttribute("capture")]));
+    const pick = (label) => {
+      row.querySelector(".composer-plus").click();
+      [...document.querySelectorAll(".composer-menu-popover [data-idx], .msheet-row[data-idx]")]
+        .find((b) => b.textContent.trim() === label)
+        .click();
+    };
+    pick("Take a photo");
+    pick("Attach image");
+    expect(seen).toEqual([["image/*", "environment"], ["image/*", null]]);
+    expect(document.querySelector(".cam-capture")).toBeNull();
+  });
+
+  it("Take a photo on a desktop opens the capture dialog and attaches the shot like an image", async () => {
+    const stop = vi.fn();
+    const stream = { getTracks: () => [{ stop }], getVideoTracks: () => [{ stop, addEventListener() {} }] };
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true, value: { getUserMedia: vi.fn(async () => stream) },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, "play", { configurable: true, value: async () => {} });
+    Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", { configurable: true, get: () => 640 });
+    Object.defineProperty(HTMLVideoElement.prototype, "videoHeight", { configurable: true, get: () => 480 });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} });
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb, type) => cb(new Blob([new Uint8Array([255, 216])], { type })));
+    URL.createObjectURL ??= () => "blob:shot";
+    URL.revokeObjectURL ??= () => {};
+    const { row, field } = mountField({ attachments: source });
+    row.querySelector(".composer-plus").click();
+    [...document.querySelectorAll(".composer-menu-popover [data-idx]")].find((b) => b.textContent.trim() === "Take a photo").click();
+    const dialog = document.querySelector(".cam-capture");
+    expect(dialog).not.toBeNull();
+    await vi.waitFor(() => expect(dialog.dataset.state).toBe("live"));
+    dialog.querySelector(".cam-capture__take").click();
+    expect(dialog.dataset.state).toBe("captured");
+    expect(stop).toHaveBeenCalled();
+    dialog.querySelector(".cam-capture__use").click();
+    await vi.waitFor(() => expect(field.attachments.attachments).toHaveLength(1));
+    expect(field.attachments.attachments[0].mime).toBe("image/jpeg");
+    delete navigator.mediaDevices;
+    delete HTMLMediaElement.prototype.play;
+    delete HTMLVideoElement.prototype.videoWidth;
+    delete HTMLVideoElement.prototype.videoHeight;
   });
 
   it("is not drawn for a box with nothing to put in it", () => {

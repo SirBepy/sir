@@ -144,3 +144,4 @@ test("the field's height animates when typed text wraps to a second line", async
   await page.waitForTimeout(400);
 });
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
+// Reviewed 2026-12-26 (the "+" menu gained Take a photo between Attach image and Attach file, opening a webcam dialog on a desktop and the camera app on a phone): nothing this spec asserts changed, and it passes.

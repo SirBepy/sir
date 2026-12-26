@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by the Tauri bundler into the macOS app's Info.plist. Without a usage string macOS
+     ends the app the moment the message box's "Take a photo" asks for the camera. -->
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Sir uses the camera only when you choose Take a photo, to attach the picture to your message.</string>
+</dict>
+</plist>

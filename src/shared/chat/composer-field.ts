@@ -22,6 +22,7 @@ import { ComposerAttachments, type Attachment, type PastedBlock } from "./compos
 import type { LightboxComposerBridge } from "./lightbox";
 import { hasLeavingChip } from "./attachment-exit";
 import { openComposerMenu, type ComposerMenuItem } from "./composer-menu";
+import { openCameraCapture, prefersNativeCamera } from "./camera-capture";
 import { ComposerHighlight } from "./composer-highlight";
 import { ComposerVoice, voiceDictationEnabled } from "./voice/composer-voice";
 import { draftBlocks } from "./draft-blocks";
@@ -400,19 +401,37 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
   const closedToInput = (): boolean => textarea.readOnly || (sending && !!opts.keepUntilSent);
   const onBeforeInput = (e: Event): void => { if (closedToInput()) e.preventDefault(); };
 
-  function pickFiles(accept: string): void {
+  function pickFiles(accept: string, capture = false): void {
     if (!fileInput) return;
     fileInput.accept = accept;
+    // `capture` makes a phone open its camera app instead of the photo picker.
+    if (capture) fileInput.setAttribute("capture", "environment");
+    else fileInput.removeAttribute("capture");
     fileInput.value = "";
     fileInput.click();
+  }
+
+  /** A photo from the camera lands exactly like a picked image. */
+  function takePhoto(): void {
+    if (prefersNativeCamera()) {
+      pickFiles("image/*", true);
+      return;
+    }
+    // Delivered even after a destroy(): a host that redraws keeps its attachments and passes them
+    // to the new box, as a native pick still lands after one.
+    openCameraCapture((photo) => {
+      if (att) void att.dropFiles([photo]);
+      else opts.external?.addFiles([photo]);
+    });
   }
 
   function openMenu(anchor: HTMLElement): void {
     if (closedToInput()) return;
     const items: ComposerMenuItem[] = [];
     if (att || opts.external) {
-      // Two rows because a picker limited to images is what opens the phone's photo picker.
+      // Separate rows because a picker limited to images is what opens the phone's photo picker.
       items.push({ icon: "image", label: "Attach image", run: () => pickFiles("image/*") });
+      items.push({ icon: "camera", label: "Take a photo", run: takePhoto });
       items.push({ icon: "paperclip", label: "Attach file", run: () => pickFiles("") });
     }
     // Re-warm on menu open so dictation is hot by the time it is clicked. Throttled inside warm().
