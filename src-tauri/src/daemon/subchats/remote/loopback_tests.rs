@@ -258,17 +258,27 @@ async fn a_host_that_cannot_be_reached_leaves_no_record_to_hold_a_slot_or_a_name
     rig.stop();
 }
 
-/// A fake host that answers `sub_git_have` and then either reads `sub_spawn` and
-/// drops the connection without a word, or (`stop_listening`) closes its port right
-/// after the have-call so the `sub_spawn` connection is refused. Returns the home's
-/// reply to a reader's `spawn_chat` and the calls the host saw.
-async fn spawn_against_a_host_that_dies_after_the_have_call(stop_listening: bool) -> (Value, Vec<String>) {
+/// What a fake host does with one call it read.
+#[derive(Clone, Copy)]
+enum Answer {
+    /// A whole 200 reply with this JSON body.
+    Json(&'static str),
+    /// A whole 200 reply, then the port closes, so the next call's connection is refused.
+    JsonThenClose(&'static str),
+    /// Nothing back: the connection just closes (`PeerError::Unreachable` on the caller).
+    Silence,
+    /// The headers and the first half of this body, then the connection closes: a reply that
+    /// cannot be read (`PeerError::Protocol` on the caller).
+    HalfBody(&'static str),
+}
+
+const HAVE_NOTHING: &str = r#"{"ok":true,"have":null}"#;
+const ROOMY: &str = r#"{"ok":true,"scratch":true,"copy":true,"free_bytes":1000000}"#;
+
+/// A host that speaks raw HTTP on a loopback port, answering each call by `answer` of the method
+/// its body names. Returns the port, the methods it saw in order, and its task.
+async fn fake_host(answer: fn(&str) -> Answer) -> (u16, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let pair = pair();
-    let dir = tempfile::tempdir().unwrap();
-    let home = state_with_projects(&[&pair.home]);
-    home.init_machines(dir.path().to_path_buf());
-    home.machines.get().unwrap().ensure_self();
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let calls = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -299,23 +309,37 @@ async fn spawn_against_a_host_that_dies_after_the_have_call(stop_listening: bool
                 }
                 buf.extend_from_slice(&chunk[..n]);
             }
-            let body = String::from_utf8_lossy(&buf[start..]).into_owned();
-            if body.contains("sub_git_have") {
-                seen.lock().unwrap().push("sub_git_have".into());
-                let json = r#"{"ok":true,"have":null}"#;
-                let reply = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{json}", json.len());
-                let _ = sock.write_all(reply.as_bytes()).await;
-                if stop_listening {
+            let body: Value = serde_json::from_slice(&buf[start..]).unwrap_or(Value::Null);
+            let method = body["method"].as_str().unwrap_or_default().to_string();
+            seen.lock().unwrap().push(method.clone());
+            let reply = |json: &str, sent: usize| format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}", json.len(), &json[..sent]);
+            match answer(&method) {
+                Answer::Json(json) => drop(sock.write_all(reply(json, json.len()).as_bytes()).await),
+                Answer::JsonThenClose(json) => {
+                    let _ = sock.write_all(reply(json, json.len()).as_bytes()).await;
                     let _ = sock.shutdown().await;
                     return;
                 }
-            } else {
-                seen.lock().unwrap().push("sub_spawn".into());
-                // Read, then nothing: the connection just closes.
+                Answer::Silence => {}
+                Answer::HalfBody(json) => {
+                    let _ = sock.write_all(reply(json, json.len() / 2).as_bytes()).await;
+                    let _ = sock.flush().await;
+                }
             }
         }
     });
-    home.machines.get().unwrap().upsert_peer(PeerMachine {
+    (port, calls, server)
+}
+
+/// A home daemon whose main chat "home-main" (Use subchats on) sits in `pair.home`, paired with
+/// the fake host on `port` as "Mac" and its link up. The fake host speaks only the calls its
+/// test names, so an offline mark would send a health probe it cannot answer.
+fn home_paired_with_a_fake_host(pair: &Pair, port: u16) -> (Arc<DaemonState>, PeerMachine, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let home = state_with_projects(&[&pair.home]);
+    home.init_machines(dir.path().to_path_buf());
+    home.machines.get().unwrap().ensure_self();
+    let peer = PeerMachine {
         machine_id: "mac-id".into(),
         label: "Mac".into(),
         os: "test".into(),
@@ -325,13 +349,28 @@ async fn spawn_against_a_host_that_dies_after_the_have_call(stop_listening: bool
         reverse_device_id: None,
         added_at: 0,
         icon: None,
-    });
-    // The link is up: the fake host speaks only the two calls above, so an offline mark would
-    // send a health probe it cannot answer and the spawn would be refused before either call.
+    };
+    home.machines.get().unwrap().upsert_peer(peer.clone());
     home.mirror.set_instances("mac-id", "Mac", vec![]);
     home.mirror.set_online("mac-id", true);
     home.registry.upsert_interactive("home-main", &pair.home, "proj", "2026-11-15T00:00:00Z");
     crate::sessions::chat_config::set_subchats_on("home-main", true);
+    (home, peer, dir)
+}
+
+/// A fake host that answers `sub_git_have` and then either reads `sub_spawn` and
+/// drops the connection without a word, or (`stop_listening`) closes its port right
+/// after the have-call so the `sub_spawn` connection is refused. Returns the home's
+/// reply to a reader's `spawn_chat` and the calls the host saw.
+async fn spawn_against_a_host_that_dies_after_the_have_call(stop_listening: bool) -> (Value, Vec<String>) {
+    let pair = pair();
+    let answer: fn(&str) -> Answer = if stop_listening {
+        |_| Answer::JsonThenClose(HAVE_NOTHING)
+    } else {
+        |method| if method == "sub_git_have" { Answer::Json(HAVE_NOTHING) } else { Answer::Silence }
+    };
+    let (port, calls, server) = fake_host(answer).await;
+    let (home, _peer, _dir) = home_paired_with_a_fake_host(&pair, port);
     let cwd = pair.home.to_string_lossy().into_owned();
     let reply = spawn_chat_or_forward(&home, "home-main", &cwd, "", None, None, Some("look"), false, Some("Mac"), &job(false)).await;
     server.abort();
@@ -366,6 +405,63 @@ async fn a_link_that_is_down_before_the_spawn_reached_the_host_leaves_no_record(
     let error = reply["error"].as_str().unwrap();
     assert!(error.contains("unreachable") && !error.contains("may still have started"), "{reply}");
     assert!(records::all().is_empty(), "nothing was sent, so nothing is counted or named");
+}
+
+/// An offloaded research sub whose `sub_spawn` the fake host read and then broke by `answer`.
+/// Returns what `try_offload` gave back (`Some` is `spawn::Outcome::Done`: no local fallback)
+/// and the calls the host saw.
+async fn offload_against_a_host_that_breaks_the_spawn(answer: fn(&str) -> Answer) -> (Option<Value>, Vec<String>) {
+    let pair = pair();
+    let (port, calls, server) = fake_host(answer).await;
+    let (home, _peer, _dir) = home_paired_with_a_fake_host(&pair, port);
+    let (cwd, args) = (pair.home.to_string_lossy().into_owned(), research());
+    let call = super::offload::Call { caller: "home-main", cwd: &cwd, prompt: None, model: None, effort: None, name: Some("look"), args: &args };
+    let out = super::offload::try_offload_with(&home, call, &[], 0).await;
+    server.abort();
+    let seen = calls.lock().unwrap().clone();
+    (out, seen)
+}
+
+/// The host read an offloaded sub's `sub_spawn` and the link dropped (`Unreachable`) or its reply
+/// was cut mid-body (`Protocol`): either way the host may have started the sub, so the home keeps
+/// the record and answers the main chat, and never runs a second copy here.
+#[tokio::test]
+async fn an_offloaded_spawn_whose_reply_is_lost_or_cut_keeps_its_record_and_does_not_run_here() {
+    let cases: [(&str, fn(&str) -> Answer); 2] = [
+        ("a link that drops", |m| if m == "sub_host_info" { Answer::Json(ROOMY) } else { Answer::Silence }),
+        ("a body cut mid-reply", |m| if m == "sub_host_info" { Answer::Json(ROOMY) } else { Answer::HalfBody(r#"{"ok":true,"scratch":true}"#) }),
+    ];
+    for (what, answer) in cases {
+        let _data = TempDataDir::new();
+        let (out, calls) = offload_against_a_host_that_breaks_the_spawn(answer).await;
+        assert_eq!(calls, ["sub_host_info", "sub_spawn"], "{what}: probed, then sent, with no project preflight");
+        let body = out.unwrap_or_else(|| panic!("{what}: fell back to a local run, which would run the sub twice"));
+        assert_eq!(body["ok"], false, "{what}: {body}");
+        assert!(body["error"].as_str().unwrap().contains("may still have started"), "{what}: {body}");
+        let recorded = records::all();
+        assert_eq!(recorded.len(), 1, "{what}: kept");
+        assert_eq!((recorded[0].machine_id.as_str(), recorded[0].name.as_str()), ("mac-id", "look"), "{what}");
+    }
+}
+
+/// A pinned-machine spawn whose `sub_spawn` reply is cut mid-body (`Protocol`) is the failure that
+/// takes its record back (`spawn::Outcome::Failed`): nothing falls back there, and an oversize body
+/// the host never ran reads the same.
+#[tokio::test]
+async fn a_pinned_spawn_whose_reply_is_cut_takes_its_record_back() {
+    let _data = TempDataDir::new();
+    let pair = pair();
+    let (port, calls, server) =
+        fake_host(|m| if m == "sub_git_have" { Answer::Json(HAVE_NOTHING) } else { Answer::HalfBody(r#"{"ok":true,"branch":"x"}"#) }).await;
+    let (home, peer, _dir) = home_paired_with_a_fake_host(&pair, port);
+    let (cwd, args) = (pair.home.to_string_lossy().into_owned(), job(false));
+    let req = super::spawn::Request { caller: "home-main", cwd: &cwd, prompt: None, model: None, effort: None, name: Some("look"), args: &args };
+    let out = super::spawn::spawn_remote_outcome(&home, &peer, req, super::spawn::Folder::Project, &[]).await;
+    server.abort();
+    assert_eq!(calls.lock().unwrap().as_slice(), ["sub_git_have", "sub_spawn"]);
+    let super::spawn::Outcome::Failed(body) = out else { panic!("a cut reply to a pinned spawn is a failure that left nothing") };
+    assert!(body["error"].as_str().unwrap().contains("unreachable") && !body["error"].as_str().unwrap().contains("may still have started"), "{body}");
+    assert!(records::all().is_empty(), "taken back");
 }
 
 #[tokio::test]
@@ -1351,6 +1447,47 @@ async fn spawn_chat_with_the_switch_on_and_no_machine_up_runs_here() {
     let r = spawn_chat_or_forward(&rig.home, "gone-main", &missing, "", None, None, Some("look"), false, None, &research()).await;
     assert!(r["error"].as_str().unwrap_or_default().contains("cwd does not exist"), "reached the local spawn: {r}");
     assert!(records::all().is_empty() && rig.started.lock().unwrap().is_empty(), "nothing on or for a machine");
+    rig.stop();
+}
+
+/// An offload the host refuses after the probe falls back to the local spawn, and the two
+/// together spend one slot of the spawn cap: the local spawn's own, none for the attempt.
+#[tokio::test]
+async fn a_failed_offload_and_its_local_run_count_once_against_the_spawn_cap() {
+    let _data = TempDataDir::new();
+    let rig = rig(pair(), false).await;
+    host_is_up(&rig);
+    rig.home.settings.set_extra_bool(super::offload::SETTING_KEY, true);
+    super::offload::set_test_bar(0);
+    let missing = a_main_chat_in_a_missing_folder(&rig);
+    // The host refuses a sub whose main id names one of its own chats.
+    rig.host.registry.upsert_interactive("gone-main", &rig.pair.host, "proj", "2026-11-15T00:00:00Z");
+    let before = crate::daemon::spawn_rate::test_admits();
+    let r = spawn_chat_or_forward(&rig.home, "gone-main", &missing, "", None, None, Some("look"), false, None, &research()).await;
+    assert!(r["error"].as_str().unwrap_or_default().contains("cwd does not exist"), "fell back to the local spawn: {r}");
+    assert_eq!(crate::daemon::spawn_rate::test_admits() - before, 1, "one slot for one sub");
+    assert!(records::all().is_empty() && rig.started.lock().unwrap().is_empty(), "nothing on or for the machine");
+    rig.stop();
+}
+
+/// A main chat that goes away while its offloaded sub still runs ends that sub on the host and
+/// takes its scratch folder, instead of leaving a sidebar chat there whose folder the sweep would
+/// take once it ended.
+#[tokio::test]
+async fn a_main_chat_that_goes_away_ends_its_offloaded_sub_and_its_folder_instead_of_moving_it_to_the_sidebar() {
+    use super::scratch;
+    let _data = TempDataDir::new();
+    let rig = rig(pair(), false).await;
+    host_is_up(&rig);
+    let sub = offload_with(&rig, "look", &research(), 0).await.expect("placed on the machine")["session_id"].as_str().unwrap().to_string();
+    let dir = scratch::dir_for(&sub).unwrap();
+    assert!(dir.is_dir());
+    crate::daemon::subchats::closing::settle_family(&rig.home, "home-main").await;
+    until("the offloaded sub to end on the host", || rig.host.registry.get(&sub).is_some_and(|i| i.ended_at.is_some())).await;
+    until("its scratch folder to go", || !dir.exists()).await;
+    // Ended as a sub, never made a sidebar chat first (that clears the brief and the parent).
+    assert!(crate::sessions::chat_config::get(&sub).and_then(|c| c.subchat).is_some(), "it kept its brief");
+    assert_eq!(rig.host.registry.get(&sub).unwrap().subchat_of.as_deref(), Some("home-main"));
     rig.stop();
 }
 

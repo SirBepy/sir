@@ -473,14 +473,32 @@ fn end(state: &Arc<DaemonState>, ctx: &ConnectionContext, req: Only) -> Result<V
 }
 
 /// Hands the sub to this machine's sidebar: its main chat closed on the home, so it
-/// becomes an ordinary chat here with its work in flight kept.
+/// becomes an ordinary chat here with its work in flight kept. An offloaded sub (one in a
+/// scratch folder) ends instead, as `sub_end` would end it.
 async fn to_sidebar(state: &Arc<DaemonState>, ctx: &ConnectionContext, req: Only) -> Result<Value, RpcError> {
-    let (_, stored) = own_sub(state, ctx, "sub_to_sidebar", &req.sub_id)?;
+    let (inst, stored) = own_sub(state, ctx, "sub_to_sidebar", &req.sub_id)?;
     forget_pause(state, &req.sub_id, &stored);
     // A sub that never ran (queued here) has no conversation to keep: it ends with its chat.
     if held::is_held(&req.sub_id) {
         held::drop_held(state, &req.sub_id);
+        super::scratch::remove(&req.sub_id);
         return Ok(json!({ "ok": true }));
+    }
+    // An offloaded sub ran here only to spare the home, in a folder this machine keeps for no
+    // longer than the sub works for its main chat. As a sidebar chat it would lose that folder
+    // to the sweep the moment it ended, and hold this machine's disk until then, which the
+    // offload promised it would not.
+    // Stopped before the folder goes: a child still alive holds its cwd open (Windows) or writes
+    // into it mid-delete. The stop blocks, so it runs off the async threads.
+    if super::scratch::runs_in(&req.sub_id, &inst.cwd) {
+        let (st, id) = (state.clone(), req.sub_id.clone());
+        tokio::task::spawn_blocking(move || {
+            resume::end_sub_stopped(&st, &id);
+            super::scratch::remove(&id);
+        })
+        .await
+        .map_err(|e| RpcError::internal(e.to_string()))?;
+        return Ok(json!({ "ok": true, "ended": true }));
     }
     crate::daemon::subchats::move_to_sidebar(state, &req.sub_id).await.map_err(|e| RpcError::invalid_params(e.to_string()))?;
     Ok(json!({ "ok": true }))

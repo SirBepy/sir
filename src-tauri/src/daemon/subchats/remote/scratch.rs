@@ -108,6 +108,13 @@ pub fn tree_in(dir: &Path) -> PathBuf {
     dir.join(TREE)
 }
 
+/// Whether a chat with id `sub_id` working in `cwd` runs in its own scratch folder: the folder
+/// itself (research) or the copy inside it (a test). Read from the row alone, no disk access,
+/// so it holds after the folder is gone too.
+pub fn runs_in(sub_id: &str, cwd: &Path) -> bool {
+    dir_for(sub_id).is_some_and(|dir| cwd == dir || cwd == tree_in(&dir))
+}
+
 /// Whether `cwd` is the folder of a test sub's copy.
 pub fn is_copy(cwd: &Path) -> bool {
     !child_env(cwd).is_empty()
@@ -423,6 +430,18 @@ mod tests {
         assert!(child_env(&dir).is_empty(), "a research sub's folder");
         assert!(child_env(Path::new("/somewhere/else/tree")).is_empty(), "a project that happens to be called tree");
         assert!(child_env(&root().unwrap().join("not-a-uuid").join("tree")).is_empty());
+    }
+
+    #[test]
+    fn a_chat_runs_in_its_scratch_folder_only_in_its_own_folder_or_its_copy() {
+        let (id, other) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        let dir = dir_for(&id).unwrap();
+        assert!(runs_in(&id, &dir), "research");
+        assert!(runs_in(&id, &tree_in(&dir)), "a test's copy");
+        assert!(!runs_in(&other, &dir), "another sub's folder");
+        assert!(!runs_in(&id, &dir.join("tree").join("src")), "a folder inside the copy is not where it was started");
+        assert!(!runs_in(&id, Path::new("/home/x/project")));
+        assert!(!runs_in("not-a-uuid", &root().unwrap().join("not-a-uuid")));
     }
 
     #[test]

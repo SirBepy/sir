@@ -466,11 +466,24 @@ marked research, and test runs get a "throwaway copy, keep nothing").
   host refusal before anything started) returns `None` and the sub runs locally as if nothing happened. A refusal after
   the record was made removes the record. A link that drops after the request may have started the sub is NOT a
   fallback (a second copy would race the first): that outcome is reported, as in a pinned-machine spawn.
-- **Seam.** `methods/spawn_chat/forward.rs::spawn_chat_or_forward` calls `offload::try_offload` before the local path
-  and so before `spawn_rate::admit` (only when no machine was named and this is not a respawn); a local admit ahead of
-  it would count an offloaded spawn twice. The switch (Settings, off by default) gates it.
-  `spawn_chat_with_the_switch_on_places_a_reader_on_the_machine_and_counts_it_once` (`remote/loopback_tests.rs`)
-  goes through the real entry; most other loopback tests drive `try_offload_with` directly.
+- **Seam.** `methods/spawn_chat/forward.rs::spawn_chat_or_forward` calls `offload::try_offload` once the machine is
+  resolved, only when no `machine` was named and this is not a respawn, and before the local path, so before any
+  local `spawn_rate` count (`spawn_chat`'s `gate` or `check`). The scratch spawn counts nothing up front: it counts
+  itself once, after the host took the sub, and a fallback is counted by the local spawn alone, so one sub is one slot
+  whichever way it went. A local count ahead of the call would count an offloaded sub twice. The switch (Settings,
+  off by default until the real-Mac acceptance) gates it. In `remote/loopback_tests.rs`,
+  `spawn_chat_with_the_switch_on_places_a_reader_on_the_machine_and_counts_it_once` and
+  `a_failed_offload_and_its_local_run_count_once_against_the_spawn_cap` go through the real entry; most other
+  loopback tests drive `try_offload_with` directly.
+- **A dropped or cut reply.** A `sub_spawn` whose link drops after the host read it (`PeerError::Unreachable`) or whose
+  reply cannot be read (`PeerError::Protocol`, a body cut mid-reply) may have started the sub, so an offloaded spawn
+  keeps its record and answers the main chat (`spawn::Outcome::Done`), never falling back to a second run here. A
+  pinned-machine spawn still takes its record back on `Protocol` (`Outcome::Failed`). Raw-socket hosts in
+  `loopback_tests.rs` (`fake_host`) drive both.
+- **Main chat gone.** When the main chat closes with an offloaded sub still running, `sub_to_sidebar` ends that sub
+  and removes its scratch folder (`scratch::runs_in`, read from the row's cwd) instead of making it a sidebar chat on
+  the host: the folder lives only while the sub works for its main chat, so a sidebar chat there would lose it to the
+  sweep once it ended.
 
 ## Known limits (by design)
 
