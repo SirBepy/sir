@@ -1,26 +1,30 @@
-// The Jarvis screen's Projects card renderer (docs/design/jarvis-dashboard/plan.md slice S4, the pictures
-// `layout-v6-projects-variants.png` and `layout-v10-projects-p2-status.png`) in its three looks. The asks are Feed
-// cards (jarvis-feed.ts). Pure string builders over the model's state; the clicks are `data-act` rows the dashboard
-// handles (chat-dashboard.ts `act`), and the hover totals of P2 and P3 patch their own line (`attachJarvisHover`).
+// The Jarvis screen's Projects card renderer. The desktop draws round 8 of docs/design/jarvis-projects-card/README.md
+// (pictures r8-*.png): per project a row of its face, a git chip when it has commits to push or pull (a struck cloud
+// with no upstream), its todos chip on hover, and one segmented chip of running, queued and done-today chats. The phone
+// keeps the P1 rows (seven chat slots, plan.md slice S4). The asks are Feed cards (jarvis-feed.ts). Pure string
+// builders over the model's state: the phone's clicks are `data-act` rows the dashboard handles (chat-dashboard.ts
+// `act`), the desktop's panels are projects-card-pops.ts.
 
 import "./jarvis-card.css";
 import { escapeHtml } from "../../../shared/escape-html";
 import { chatKindGlyphHtml } from "../chat-kind-glyph";
 import {
-  SLOTS, type Counts, type JarvisChat, type JarvisProject, type JarvisSlot, type ProjectRow, type ProjectsState,
+  LIST_CAP, SLOTS, segWords, type GitChip, type JarvisChat, type JarvisProject, type JarvisSlot, type ProjectRow, type ProjectsState, type SegCounts,
 } from "../../../shared/chat/dashboard/jarvis-model";
 
+const esc = escapeHtml;
+
 const head = (icon: string, title: string, extra = ""): string =>
-  `<h4 class="cdash-h"><i class="ph ${icon}"></i><span class="cdash-h-t">${escapeHtml(title)}</span>${extra}</h4>`;
+  `<h4 class="cdash-h"><i class="ph ${icon}"></i><span class="cdash-h-t">${esc(title)}</span>${extra}</h4>`;
 
 const STATE_ICON: Record<Exclude<JarvisSlot, "working">, string> = {
   asking: "ph-seal-question", queued: "ph-hourglass", finished: "ph-check",
 };
 
 /** The project's own icon (hydrated into its logo after the draw), or its first letter until then. */
-function face(p: Pick<JarvisProject, "cwd" | "name" | "machineId">): string {
-  const machine = p.machineId ? ` data-proj-face-machine="${escapeHtml(p.machineId)}"` : "";
-  return `<span class="proj-face" data-proj-face="${escapeHtml(p.cwd)}" data-proj-mono="${escapeHtml(p.name)}"${machine}><i class="ph ph-folder"></i></span>`;
+export function face(p: Pick<JarvisProject, "cwd" | "name" | "machineId">, extraClass = ""): string {
+  const machine = p.machineId ? ` data-proj-face-machine="${esc(p.machineId)}"` : "";
+  return `<span class="proj-face${extraClass ? ` ${extraClass}` : ""}" data-proj-face="${esc(p.cwd)}" data-proj-mono="${esc(p.name)}"${machine}><i class="ph ph-folder"></i></span>`;
 }
 
 /** What a chat's icon draws: a working chat its own type icon, the others one icon per state. */
@@ -32,74 +36,82 @@ function chatIcon(c: JarvisChat): string {
 
 const slotTitle = (c: JarvisChat): string => `${c.name}: ${c.note}`;
 
-// ---- Projects card -------------------------------------------------------------------------------------
-
-const countLine = (c: Counts, withFinished: boolean): string => {
-  const part = (state: Exclude<JarvisSlot, "asking">, n: number, word: string): string =>
-    `<span class="jv-count" data-state="${state}">${state === "working" ? `<i class="ph ph-code" aria-hidden="true"></i>` : `<i class="ph ${STATE_ICON[state]}" aria-hidden="true"></i>`}${n} ${word}</span>`;
-  return part("working", c.working, "running") + part("queued", c.queued, "queued") + (withFinished ? part("finished", c.finished, "finished") : "");
-};
+// ---- Phone: P1, seven chat slots per project ------------------------------------------------------------
 
 function openLines(p: JarvisProject): string {
   const lines = p.chats.map((c) =>
-    `<button type="button" class="jv-line" data-act="jv-chat" data-id="${escapeHtml(c.id)}" data-state="${c.state}">`
-    + `<span class="jv-line-i">${chatIcon(c)}</span><span class="jv-line-n">${escapeHtml(c.name)}</span><em>${escapeHtml(c.note)}</em></button>`).join("");
-  return `<div class="jv-open" role="group" aria-label="${escapeHtml(p.name)}">`
-    + `<button type="button" class="jv-line jv-line-main" data-act="jv-chat" data-id="${escapeHtml(p.openId)}"><span class="jv-line-i"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></span><span class="jv-line-n">${escapeHtml(p.name)}</span><em>open chat</em></button>`
+    `<button type="button" class="jv-line" data-act="jv-chat" data-id="${esc(c.id)}" data-state="${c.state}">`
+    + `<span class="jv-line-i">${chatIcon(c)}</span><span class="jv-line-n">${esc(c.name)}</span><em>${esc(c.note)}</em></button>`).join("");
+  return `<div class="jv-open" role="group" aria-label="${esc(p.name)}">`
+    + `<button type="button" class="jv-line jv-line-main" data-act="jv-chat" data-id="${esc(p.openId)}"><span class="jv-line-i"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></span><span class="jv-line-n">${esc(p.name)}</span><em>open chat</em></button>`
     + `${lines}</div>`;
 }
 
 function p1Row(r: ProjectRow, open: boolean): string {
   const slots = r.shown.map((c) =>
-    `<button type="button" class="jv-slot" data-act="jv-chat" data-id="${escapeHtml(c.id)}" data-state="${c.state}" title="${escapeHtml(slotTitle(c))}" aria-label="${escapeHtml(slotTitle(c))}">${chatIcon(c)}</button>`);
-  if (r.more) slots.push(`<button type="button" class="jv-more" data-state="${r.more.state}" data-act="jv-open" data-key="${escapeHtml(r.project.key)}" title="${r.more.n} more chats" aria-label="${r.more.n} more chats">+${r.more.n}</button>`);
+    `<button type="button" class="jv-slot" data-act="jv-chat" data-id="${esc(c.id)}" data-state="${c.state}" title="${esc(slotTitle(c))}" aria-label="${esc(slotTitle(c))}">${chatIcon(c)}</button>`);
+  if (r.more) slots.push(`<button type="button" class="jv-more" data-state="${r.more.state}" data-act="jv-open" data-key="${esc(r.project.key)}" title="${r.more.n} more chats" aria-label="${r.more.n} more chats">+${r.more.n}</button>`);
   while (slots.length < SLOTS) slots.push(`<span class="jv-slot is-empty" aria-hidden="true"></span>`);
-  return `<div class="jv-row${open ? " is-open" : ""}" data-key="${escapeHtml(r.project.key)}">`
-    + `<button type="button" class="jv-ic" data-act="jv-open" data-key="${escapeHtml(r.project.key)}" aria-expanded="${open}" title="${escapeHtml(r.project.name)}" aria-label="${escapeHtml(r.project.name)}">${face(r.project)}</button>`
+  return `<div class="jv-row${open ? " is-open" : ""}" data-key="${esc(r.project.key)}">`
+    + `<button type="button" class="jv-ic" data-act="jv-open" data-key="${esc(r.project.key)}" aria-expanded="${open}" title="${esc(r.project.name)}" aria-label="${esc(r.project.name)}">${face(r.project)}</button>`
     + `<div class="jv-slots">${slots.join("")}</div></div>${open ? openLines(r.project) : ""}`;
 }
 
-function stripIcon(r: ProjectRow, look: "p2" | "p3", open: boolean): string {
-  const dot = look === "p2" && r.worst ? `<i class="jv-dot" data-state="${r.worst}" aria-hidden="true"></i>` : "";
-  const bar = look === "p3"
-    ? `<span class="jv-bar" aria-hidden="true"><i class="w" style="flex:${r.bar.working}"></i><i class="q" style="flex:${r.bar.queued}"></i></span>` : "";
-  const c = r.counts;
-  return `<button type="button" class="jv-ic${open ? " is-open" : ""}" data-act="jv-open" data-key="${escapeHtml(r.project.key)}" aria-expanded="${open}" title="${escapeHtml(r.project.name)}" aria-label="${escapeHtml(r.project.name)}"`
-    + ` data-run="${c.working}" data-que="${c.queued}" data-fin="${c.finished}" data-bar="${r.bar.working}:${r.bar.queued}">${face(r.project)}${dot}${bar}</button>`;
+// ---- Desktop: round 8 rows ------------------------------------------------------------------------------
+
+/** "↑11", "↓2": the commits to push in green and to pull in amber. */
+export function arrowsHtml(g: { ahead: number; behind: number }): string {
+  return `${g.ahead ? `<span class="jpc-up">↑${g.ahead}</span>` : ""}${g.behind ? `<span class="jpc-down">↓${g.behind}</span>` : ""}`;
 }
+
+function gitChipHtml(g: GitChip): string {
+  const quiet = g.kind === "none";
+  return `<button type="button" class="jpc-chip${quiet ? " is-quiet" : ""}" data-pop="git" aria-haspopup="dialog" aria-expanded="false" title="${esc(g.title)}" aria-label="${esc(g.title)}">`
+    + `<i class="ph ${quiet ? "ph-cloud-slash" : "ph-git-branch"}" aria-hidden="true"></i>${quiet ? "" : arrowsHtml(g)}</button>`;
+}
+
+/** The middle of a row: a shimmer in a chip's size until the project's figures land, then the git and todos chips. */
+function chipsHtml(r: ProjectRow): string {
+  if (r.git === "loading" || r.todos === "loading") return `<span class="v-skeleton jpc-sk-chip" aria-hidden="true"></span>`;
+  const todos = r.todos
+    ? `<button type="button" class="jpc-chip" data-pop="todos" aria-haspopup="dialog" aria-expanded="false" title="${esc(r.todos.title)}" aria-label="${esc(r.todos.title)}"><i class="ph ph-list-checks" aria-hidden="true"></i>${r.todos.open}</button>`
+    : "";
+  return (r.git ? gitChipHtml(r.git) : "") + todos;
+}
+
+const SEG_KINDS = [
+  { kind: "run", key: "run", icon: "ph-play", head: "Running" },
+  { kind: "queue", key: "queue", icon: "ph-hourglass", head: "Queued" },
+  { kind: "done", key: "done", icon: "ph-check", head: "Done today" },
+] as const;
+
+function segHtml(s: SegCounts): string {
+  const words = segWords(s);
+  // Not a button of its own: the whole row opens the Plan panel, the counts included.
+  return `<span class="jpc-seg" title="${esc(words)}" aria-label="${esc(words)}">`
+    + SEG_KINDS.map((k) => {
+      const n = s[k.key];
+      return `<span class="jpc-seg-n${n ? "" : " is-zero"}" data-kind="${k.kind}"${k.kind === "run" && s.asks ? " data-asks" : ""}>${n}</span>`;
+    }).join("") + `</span>`;
+}
+
+function desktopRow(r: ProjectRow): string {
+  const p = r.project;
+  // A role="button" reads its children as plain content, so the counts ride in the row's own name.
+  return `<div class="jv-row jpc-row" data-key="${esc(p.key)}" data-pop="plan" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(`${p.name}: ${segWords(r.seg)}`)}">`
+    + `<span class="jv-ic">${face(p)}</span><div class="jpc-mid">${chipsHtml(r)}</div>${segHtml(r.seg)}</div>`;
+}
+
+const COLS_HTML = `<div class="jpc-cols">${SEG_KINDS.map((k) => `<i class="ph ${k.icon}" title="${k.head}" aria-label="${k.head}"></i>`).join("")}</div>`;
+const EMPTY_HTML = `<p class="jv-note jpc-empty"><i class="ph ph-check-circle" aria-hidden="true"></i>No project has a chat open.</p>`;
 
 export function renderJarvisProjects(s: ProjectsState, openKey: string | null): string {
-  const body = s.look === "p1"
-    ? `<div class="jv-list">${s.rows.map((r) => p1Row(r, r.project.key === openKey)).join("")}</div>`
-    : `<div class="jv-strip">${s.rows.map((r) => stripIcon(r, s.look as "p2" | "p3", r.project.key === openKey)).join("")}</div>`
-      + `<div class="jv-totals" data-look="${s.look}" data-rest="${s.totals.working}:${s.totals.queued}:${s.totals.finished}">${countLine(s.totals, s.look === "p2")}</div>`
-      + (() => {
-        const row = s.rows.find((r) => r.project.key === openKey);
-        return row ? openLines(row.project) : "";
-      })();
-  return `<section class="cdash-zone cdash-card jv-projects" data-look="${s.look}">${head("ph-kanban", "Projects", `<span class="cdash-count jv-all">All projects</span>`)}${body}</section>`;
+  const all = `<span class="cdash-count jv-all">All projects</span>`;
+  if (s.phone) {
+    return `<section class="cdash-zone cdash-card jv-projects" data-look="p1">${head("ph-kanban", "Projects", all)}`
+      + (s.rows.length === 0 ? EMPTY_HTML : `<div class="jv-list">${s.rows.map((r) => p1Row(r, r.project.key === openKey)).join("")}</div>`) + `</section>`;
+  }
+  const body = s.rows.length === 0 ? EMPTY_HTML : COLS_HTML + `<div class="jv-list jpc-list">${s.rows.map(desktopRow).join("")}</div>`;
+  // The list scrolls inside the card past LIST_CAP rows (jarvis-card.css `[data-cap]`).
+  return `<section class="cdash-zone cdash-card jv-projects" data-cap="${LIST_CAP}">${head("ph-kanban", "Projects", all)}${body}</section>`;
 }
-
-/** P2 and P3: hovering a project's icon swaps the totals line for that project's own numbers, and leaving puts the totals
- *  back. A patch of the line only (a redraw of the card would restart the icons' loads). */
-export function attachJarvisHover(root: HTMLElement): void {
-  const line = (): HTMLElement | null => root.querySelector<HTMLElement>(".jv-totals");
-  const say = (values: string | null): void => {
-    const el = line();
-    if (!el) return;
-    const rest = el.dataset.rest ?? "0:0:0";
-    const [run, que, fin] = (values ?? rest).split(":").map((n) => Number(n) || 0);
-    const withFinished = el.dataset.look === "p2";
-    el.innerHTML = countLine({ asking: 0, working: run ?? 0, queued: que ?? 0, finished: fin ?? 0 }, withFinished);
-  };
-  root.addEventListener("mouseover", (e) => {
-    const ic = (e.target as HTMLElement).closest<HTMLElement>(".jv-strip .jv-ic");
-    if (ic) say(`${ic.dataset.run}:${ic.dataset.que}:${ic.dataset.fin}`);
-  });
-  root.addEventListener("mouseout", (e) => {
-    const from = (e.target as HTMLElement).closest(".jv-strip .jv-ic");
-    const to = (e.relatedTarget as HTMLElement | null)?.closest?.(".jv-strip .jv-ic");
-    if (from && !to) say(null);
-  });
-}
-

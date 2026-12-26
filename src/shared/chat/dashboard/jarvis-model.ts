@@ -1,7 +1,8 @@
-// The Jarvis screen's Projects card as a pure derive (docs/design/jarvis-dashboard/plan.md, slice S4): what each
-// project has queued, running and asking, in the look Joe picked. The asks themselves are Feed cards (jarvis-feed.ts).
-// Every figure comes from the daemon's attention queue (asks) and the instance list (chats), read by the view's source
-// (jarvis-source.ts); this file only shapes them, so no card regroups anything on the client.
+// The Jarvis screen's Projects card as a pure derive (docs/design/jarvis-projects-card/README.md, round 8): per
+// project its running, queued and done-today chats, its git state and its open todos; the phone keeps the P1 slot rows.
+// The asks themselves are Feed cards (jarvis-feed.ts). Every figure comes from the daemon (the attention queue, the
+// instance list, each project's dashboard snapshot), read by the view's source (jarvis-source.ts); this file only
+// shapes them, so no card regroups anything on the client.
 
 /** What a queue item asks of Joe (the daemon's `AttentionKind`, snake_case on the wire). */
 export type JarvisAskKind = "question" | "yes_no" | "permission" | "secret" | "stuck" | "only_you" | "draft" | "reminder";
@@ -64,9 +65,24 @@ export interface JarvisProject {
   openId: string;
   /** Open chats first (asking, working, queued), then the finished ones Joe has not seen. */
   chats: JarvisChat[];
+  /** Its chats that finished since local midnight, seen or not: the desktop row's "done today" count. */
+  doneToday?: number;
 }
 
-export type JarvisLook = "p1" | "p2" | "p3";
+/** A project's branch as the daemon's dashboard snapshot reads it (`RepoShip`). */
+export interface JarvisGit {
+  branch: string;
+  ahead: number;
+  behind: number;
+  upstream: boolean;
+}
+
+/** What the desktop row reads per project beyond the chat list: its git state and its open todos. */
+export interface JarvisFacts {
+  /** Null when the folder is no git repo (or the snapshot listed no branch for it). */
+  git: JarvisGit | null;
+  todos: { open: number; claimed: number };
+}
 
 export interface JarvisSide {
   /** The queue's items in its own order; null when this window cannot read it (the phone: the queue is a desktop-pipe read). */
@@ -77,19 +93,22 @@ export interface JarvisSide {
   projects: readonly JarvisProject[];
   /** Every chat's project face, by chat id: a tiny yes/no from another project's chat names the project it came from. */
   faces?: Readonly<Record<string, JarvisFace>>;
-  look: JarvisLook;
+  /** The phone keeps the P1 rows (seven chat slots); the desktop draws the round 8 rows. */
+  phone?: boolean;
+  /** Each project's facts by its `cwd` once read: a missing key has not landed yet (its chips shimmer), null failed. */
+  facts?: Readonly<Record<string, JarvisFacts | null>>;
 }
 
 /** One chat slot row has seven places; more than seven chats show six and a "+N". */
 export const SLOTS = 7;
 /** A finished chat Joe never opened leaves the card after a day. */
 export const FINISHED_KEEP_MS = 24 * 60 * 60 * 1000;
+/** Past this many projects the desktop list scrolls inside the card. */
+export const LIST_CAP = 8;
+/** Todo lines the todos panel lists before "All N todos". */
+export const TODO_LINES = 5;
 
-// ---- Projects card (P1, P2, P3) -----------------------------------------------------------------------
-
-export interface Slot {
-  chat: JarvisChat;
-}
+// ---- Projects card -------------------------------------------------------------------------------------
 
 /** The "+N" chip of a P1 row: yellow when any hidden chat works, red when any asks, else grey when any waits, else green. */
 export interface MoreChip {
@@ -98,40 +117,96 @@ export interface MoreChip {
   hidden: JarvisChat[];
 }
 
-export interface Counts {
-  asking: number;
-  working: number;
-  queued: number;
-  finished: number;
+/** The desktop row's one segmented chip: running (asking chats included), queued, done today. */
+export interface SegCounts {
+  run: number;
+  queue: number;
+  done: number;
+  /** Running chats that ask Joe: the running segment turns red. */
+  asks: number;
+}
+
+/** The git chip: commits to push and pull, or a struck cloud for a branch with no upstream. */
+export type GitChip =
+  | { kind: "diff"; branch: string; ahead: number; behind: number; title: string }
+  | { kind: "none"; branch: string; title: string };
+
+/** The todos chip, shown on hover: the open count, and how many a chat works on. */
+export interface TodoChip {
+  open: number;
+  claimed: number;
+  title: string;
 }
 
 export interface ProjectRow {
   project: JarvisProject;
-  counts: Counts;
-  /** The colour a P2 circle takes: the worst state the project holds, or null for a project with nothing. */
-  worst: JarvisSlot | null;
   /** P1: up to seven chat icons, six when a "+N" follows. */
   shown: JarvisChat[];
   more: MoreChip | null;
-  /** P3: the work bar's two shares, 0 to 1 of the project's own running plus queued. */
-  bar: { working: number; queued: number };
+  seg: SegCounts;
+  /** "loading" until the project's facts land; null draws no chip (level with upstream, or no repo). */
+  git: GitChip | "loading" | null;
+  todos: TodoChip | "loading" | null;
 }
 
 export interface ProjectsState {
-  look: JarvisLook;
+  phone: boolean;
+  /** Empty: the card says that no project has a chat open. */
   rows: ProjectRow[];
-  /** Totals across every project, for the P2 and P3 line at rest. */
-  totals: Counts;
 }
 
-export function countsOf(chats: readonly JarvisChat[]): Counts {
-  const c: Counts = { asking: 0, working: 0, queued: 0, finished: 0 };
-  for (const ch of chats) c[ch.state] += 1;
-  return c;
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+export function segOf(project: Pick<JarvisProject, "chats" | "doneToday">): SegCounts {
+  const n = (s: JarvisSlot): number => project.chats.filter((c) => c.state === s).length;
+  return { run: n("asking") + n("working"), queue: n("queued"), done: project.doneToday ?? 0, asks: n("asking") };
 }
 
-export function worstOf(c: Counts): JarvisSlot | null {
-  return SLOT_ORDER.find((s) => c[s] > 0) ?? null;
+/** The counts chip in words, its tooltip and the row's accessible description. */
+export function segWords(s: SegCounts): string {
+  const parts = [plural(s.run, "chat running", "chats running"), plural(s.queue, "chat queued", "chats queued"), plural(s.done, "chat done today", "chats done today")];
+  return parts.join(", ") + (s.asks ? `, ${s.asks} asking you` : "");
+}
+
+/** Level with its upstream draws no chip; no upstream a quiet struck cloud; else the commits to push and pull. */
+export function gitChipOf(git: JarvisGit | null): GitChip | null {
+  if (!git) return null;
+  if (!git.upstream) return { kind: "none", branch: git.branch, title: `${git.branch} has no upstream branch` };
+  if (git.ahead === 0 && git.behind === 0) return null;
+  const said = [git.ahead ? `${plural(git.ahead, "commit", "commits")} to push` : "", git.behind ? `${git.behind} to pull` : ""].filter(Boolean).join(", ");
+  return { kind: "diff", branch: git.branch, ahead: git.ahead, behind: git.behind, title: `${git.branch}: ${said}` };
+}
+
+export function todoChipOf(todos: JarvisFacts["todos"]): TodoChip | null {
+  if (todos.open <= 0) return null;
+  return { open: todos.open, claimed: todos.claimed, title: plural(todos.open, "open todo", "open todos") };
+}
+
+/** The parts of the daemon's dashboard snapshot (`DashboardSnapshot`) a row reads. */
+export interface FactsWire {
+  ship?: readonly { cwd: string; branch: string; ahead: number; behind: number; has_upstream: boolean }[] | null;
+  todo_stats?: { open_now?: number; claimed_now?: number } | null;
+}
+
+const samePath = (a: string, b: string): boolean => {
+  const norm = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return norm(a) === norm(b);
+};
+
+/** A project's facts from its snapshot: the branch of its own folder (a group lists several), else the only one. */
+export function factsOf(snap: FactsWire, cwd: string): JarvisFacts {
+  const ship = snap.ship ?? [];
+  const repo = ship.find((r) => samePath(r.cwd, cwd)) ?? (ship.length === 1 ? ship[0] : undefined);
+  return {
+    git: repo ? { branch: repo.branch, ahead: repo.ahead, behind: repo.behind, upstream: repo.has_upstream } : null,
+    todos: { open: snap.todo_stats?.open_now ?? 0, claimed: snap.todo_stats?.claimed_now ?? 0 },
+  };
+}
+
+/** The todos panel's lines: the ones a chat works on first, then the newest open ones, newest first in each. */
+export function todoLines<T extends { claimed: boolean; mtime_ms: number }>(todos: readonly T[], max: number = TODO_LINES): T[] {
+  const newest = (a: T, b: T): number => b.mtime_ms - a.mtime_ms;
+  return [...todos.filter((t) => t.claimed).sort(newest), ...todos.filter((t) => !t.claimed).sort(newest)].slice(0, max);
 }
 
 const stateRank = (s: JarvisSlot): number => SLOT_ORDER.indexOf(s);
@@ -150,27 +225,25 @@ export function moreChipOf(chats: readonly JarvisChat[]): MoreChip | null {
   return { n: hidden.length, state, hidden };
 }
 
-function rowOf(project: JarvisProject): ProjectRow {
+function rowOf(project: JarvisProject, facts: JarvisSide["facts"]): ProjectRow {
   const chats = sortedChats(project.chats);
-  const counts = countsOf(chats);
   const more = moreChipOf(chats);
-  const work = counts.working + counts.queued;
+  const f = facts?.[project.cwd];
   return {
     project: { ...project, chats },
-    counts,
-    worst: worstOf(counts),
     shown: more ? chats.slice(0, SLOTS - 1) : chats,
     more,
-    bar: work > 0 ? { working: counts.working / work, queued: counts.queued / work } : { working: 0, queued: 0 },
+    seg: segOf(project),
+    git: f === undefined ? "loading" : f === null ? null : gitChipOf(f.git),
+    todos: f === undefined ? "loading" : f === null ? null : todoChipOf(f.todos),
   };
 }
 
+/** The Projects card, drawn on the Jarvis chat only. No project with a chat is an empty card that says so, never no card. */
 export function deriveJarvisProjects(side: JarvisSide | undefined): ProjectsState | null {
   if (!side) return null;
-  const rows = side.projects.filter((p) => p.chats.length > 0).map(rowOf);
-  if (rows.length === 0) return null;
-  const totals = countsOf(rows.flatMap((r) => r.project.chats));
-  return { look: side.look, rows, totals };
+  const rows = side.projects.filter((p) => p.chats.length > 0).map((p) => rowOf(p, side.facts));
+  return { phone: side.phone === true, rows };
 }
 
 /** Whether two reads of the queue show the same asks. The daemon recomputes each item's age at read time, so the

@@ -1,9 +1,9 @@
-// The Jarvis screen's pure derives (src/shared/chat/dashboard/jarvis-model.ts): the seven chat slots of P1, the "+N"
-// chip's colour, the P2 status circle, the P3 bars, the totals and which zones the Jarvis chat draws. Its asks are Feed
-// cards (tests/jarvis-feed.test.mjs).
+// The Jarvis screen's pure derives (src/shared/chat/dashboard/jarvis-model.ts): the phone's seven chat slots and the
+// "+N" chip's colour, the desktop row's counts, git and todos chips, and which zones the Jarvis chat draws. Its asks
+// are Feed cards (tests/jarvis-feed.test.mjs).
 import { describe, it, expect } from "vitest";
 import {
-  ageWord, deriveJarvisProjects, moreChipOf, sameQueue, sortedChats, worstOf,
+  ageWord, deriveJarvisProjects, factsOf, gitChipOf, moreChipOf, sameQueue, segOf, segWords, sortedChats, todoChipOf, todoLines,
 } from "../src/shared/chat/dashboard/jarvis-model.ts";
 import { deriveDashboard } from "../src/shared/chat/dashboard/dashboard-model.ts";
 
@@ -16,7 +16,7 @@ const ask = (id, projectId, over = {}) => ({
   id, chatId: `${id}-chat`, projectId, kind: "question", title: `T ${id}`, text: "x", ageMs: 120_000, rank: 1, at: 0, sourceId: "",
   cwd: "C:/work/s", projectName: "s", machineId: null, openId: `${id}-chat`, ...over,
 });
-const side = (over = {}) => ({ asks: [], projects: [], look: "p1", ...over });
+const side = (over = {}) => ({ asks: [], projects: [], ...over });
 
 describe("slots and the +N chip (P1)", () => {
   it("shows up to seven chats with no chip", () => {
@@ -44,27 +44,61 @@ describe("slots and the +N chip (P1)", () => {
   });
 });
 
-describe("status, bars and totals (P2, P3)", () => {
-  it("takes the worst state for a project's circle: red over yellow over grey over green", () => {
-    expect(worstOf({ asking: 0, working: 0, queued: 0, finished: 2 })).toBe("finished");
-    expect(worstOf({ asking: 0, working: 0, queued: 1, finished: 2 })).toBe("queued");
-    expect(worstOf({ asking: 0, working: 1, queued: 1, finished: 2 })).toBe("working");
-    expect(worstOf({ asking: 1, working: 1, queued: 1, finished: 2 })).toBe("asking");
-    expect(worstOf({ asking: 0, working: 0, queued: 0, finished: 0 })).toBeNull();
+describe("the desktop row's chips (round 8)", () => {
+  const git = (over = {}) => ({ branch: "master", ahead: 0, behind: 0, upstream: true, ...over });
+
+  it("counts asking chats as running, and marks the running segment red while any asks", () => {
+    expect(segOf(project("s", ["asking", "working", "working", "queued", "finished"], { doneToday: 3 }))).toEqual({ run: 3, queue: 1, done: 3, asks: 1 });
+    expect(segOf(project("s", ["working"]))).toEqual({ run: 1, queue: 0, done: 0, asks: 0 });
   });
 
-  it("splits a project's work bar by its own running and queued chats", () => {
-    const s = deriveJarvisProjects(side({ look: "p3", projects: [project("s", ["working", "queued", "queued", "queued", "asking"])] }));
-    expect(s.rows[0].bar).toEqual({ working: 0.25, queued: 0.75 });
+  it("says the counts in words, with the asks last", () => {
+    expect(segWords({ run: 1, queue: 0, done: 2, asks: 0 })).toBe("1 chat running, 0 chats queued, 2 chats done today");
+    expect(segWords({ run: 2, queue: 1, done: 0, asks: 1 })).toBe("2 chats running, 1 chat queued, 0 chats done today, 1 asking you");
   });
 
-  it("sums every project for the line at rest", () => {
-    const s = deriveJarvisProjects(side({ look: "p2", projects: [project("a", ["working", "queued"]), project("b", ["working", "finished", "asking"])] }));
-    expect(s.totals).toEqual({ asking: 1, working: 2, queued: 1, finished: 1 });
+  it("draws commits to push and pull, a struck cloud with no upstream, and no chip when level", () => {
+    expect(gitChipOf(git({ ahead: 11 }))).toEqual({ kind: "diff", branch: "master", ahead: 11, behind: 0, title: "master: 11 commits to push" });
+    expect(gitChipOf(git({ ahead: 1, behind: 2 })).title).toBe("master: 1 commit to push, 2 to pull");
+    expect(gitChipOf(git({ behind: 4 })).title).toBe("master: 4 to pull");
+    expect(gitChipOf(git({ upstream: false, ahead: 3 }))).toEqual({ kind: "none", branch: "master", title: "master has no upstream branch" });
+    expect(gitChipOf(git())).toBeNull();
+    expect(gitChipOf(null)).toBeNull();
   });
 
-  it("leaves out a project with no chats and draws nothing at all when none has", () => {
-    expect(deriveJarvisProjects(side({ projects: [project("a", [])] }))).toBeNull();
+  it("draws the todos chip only with open todos", () => {
+    expect(todoChipOf({ open: 43, claimed: 4 })).toEqual({ open: 43, claimed: 4, title: "43 open todos" });
+    expect(todoChipOf({ open: 1, claimed: 0 }).title).toBe("1 open todo");
+    expect(todoChipOf({ open: 0, claimed: 0 })).toBeNull();
+  });
+
+  it("reads a project's own branch from its snapshot, and its todo counts", () => {
+    const snap = {
+      ship: [{ cwd: "C:\\work\\other", branch: "main", ahead: 9, behind: 0, has_upstream: true }, { cwd: "C:/work/s/", branch: "dev", ahead: 2, behind: 1, has_upstream: true }],
+      todo_stats: { open_now: 7, claimed_now: 2 },
+    };
+    expect(factsOf(snap, "c:/Work/s")).toEqual({ git: { branch: "dev", ahead: 2, behind: 1, upstream: true }, todos: { open: 7, claimed: 2 } });
+    expect(factsOf({ ship: [], todo_stats: null }, "C:/work/s")).toEqual({ git: null, todos: { open: 0, claimed: 0 } });
+  });
+
+  it("shimmers a row's chips until its figures land, and draws none for a failed read", () => {
+    const p = project("s", ["working"]);
+    expect(deriveJarvisProjects(side({ projects: [p] })).rows[0]).toMatchObject({ git: "loading", todos: "loading" });
+    expect(deriveJarvisProjects(side({ projects: [p], facts: { [p.cwd]: null } })).rows[0]).toMatchObject({ git: null, todos: null });
+    const landed = deriveJarvisProjects(side({ projects: [p], facts: { [p.cwd]: { git: git({ ahead: 3 }), todos: { open: 5, claimed: 1 } } } })).rows[0];
+    expect(landed.git).toMatchObject({ kind: "diff", ahead: 3 });
+    expect(landed.todos).toMatchObject({ open: 5, claimed: 1 });
+  });
+
+  it("lists the todos a chat works on first, then the newest, five at most", () => {
+    const t = (id, mtime_ms, claimed = false) => ({ id, mtime_ms, claimed });
+    const lines = todoLines([t("a", 1), t("b", 9), t("c", 5, true), t("d", 3), t("e", 7, true), t("f", 8), t("g", 2)]);
+    expect(lines.map((x) => x.id)).toEqual(["e", "c", "b", "f", "d"]);
+  });
+
+  it("keeps the phone's flag, and says so instead of drawing nothing when no project has a chat", () => {
+    expect(deriveJarvisProjects(side({ phone: true, projects: [project("s", ["working"])] })).phone).toBe(true);
+    expect(deriveJarvisProjects(side({ projects: [project("a", [])] }))).toEqual({ phone: false, rows: [] });
   });
 });
 

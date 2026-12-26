@@ -96,12 +96,19 @@ export function queueSessionSelect(sessionId: string): void {
  * mounted: queue it for the next mount, which the view switch triggers.
  */
 export function openChatById(sessionId: string): void {
+  void openChatByIdThen(sessionId);
+}
+
+/** `openChatById` that resolves once the chat is selected, for a caller that then acts inside it (opens its
+ *  Backlog panel, or a commit in its Code mode). Resolves at once when the open is only queued for the next mount. */
+export async function openChatByIdThen(sessionId: string): Promise<void> {
   showView("sessions");
   if (_pane) {
     // This open wins over one queued earlier (boot's Jarvis landing), which would
     // otherwise replace it on the first load or the next shown-again.
     _pendingHistoryResume = null;
-    void selectSession(sessionId, _pane).then(updateThinkingBar);
+    await selectSession(sessionId, _pane);
+    updateThinkingBar();
   } else {
     queueSessionSelect(sessionId);
   }

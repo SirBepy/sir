@@ -1,5 +1,6 @@
-/* The Jarvis screen's Projects card in three looks (jarvis-zones.ts); its asks are Feed cards. The agreed pictures are
-   docs/design/jarvis-dashboard/layout-v6-projects-variants.png and layout-v10-projects-p2-status.png.
+/* The Jarvis screen's Projects card (jarvis-zones.ts); its asks are Feed cards. The desktop rows are round 8 of
+   docs/design/jarvis-projects-card/ (README.md, r8-*.png), their panels projects-card-pops.ts; the phone keeps the P1
+   rows of docs/design/jarvis-dashboard/layout-v6-projects-variants.png.
    State colours are the app's own chat-state tokens: red asks, yellow works, grey waits its turn, green finished. */
 
 .jv-projects {
@@ -8,6 +9,7 @@
   --jv-wait: var(--color-text-muted);
   --jv-done: var(--st-done);
   --jv-face: 34px;
+  --jpc-tile: 44px;
 }
 
 /* ---- The project's icon: a squircle, never a circle ------------------------------------------------ */
@@ -35,7 +37,7 @@
 /* "All projects" reads as a second title, in the heading's own voice. */
 .jv-projects .jv-all { font-size: inherit; letter-spacing: inherit; text-transform: uppercase; }
 
-/* ---- Projects: P1, seven chat slots per project ---------------------------------------------------- */
+/* ---- Phone: P1, seven chat slots per project ------------------------------------------------------- */
 
 .jv-list { display: flex; flex-direction: column; gap: 10px; }
 .jv-row { display: flex; align-items: center; gap: 12px; }
@@ -58,7 +60,7 @@
 .jv-slot[data-state="working"] { color: var(--jv-work); }
 .jv-slot[data-state="queued"] { color: var(--jv-wait); }
 .jv-slot[data-state="finished"] { color: var(--jv-done); }
-.jv-slot:hover:not(.is-empty), .jv-ic:hover { background-color: color-mix(in srgb, var(--color-text) 9%, transparent); }
+.jv-slot:hover:not(.is-empty), .jv-row:not(.jpc-row) .jv-ic:hover { background-color: color-mix(in srgb, var(--color-text) 9%, transparent); }
 .jv-slot.is-empty { cursor: default; }
 .jv-slot.is-empty::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: var(--color-border); }
 /* "+N": a squircle chip, yellow when a hidden chat works, red when one asks, grey when one waits, else green. */
@@ -74,61 +76,9 @@
 .jv-more[data-state="asking"] { color: var(--jv-ask); background: color-mix(in srgb, var(--jv-ask) 22%, transparent); }
 .jv-more[data-state="queued"] { color: var(--jv-wait); background: color-mix(in srgb, var(--jv-wait) 22%, transparent); }
 .jv-more[data-state="finished"] { color: var(--jv-done); background: color-mix(in srgb, var(--jv-done) 22%, transparent); }
-.jv-row.is-open .jv-ic, .jv-ic.is-open { outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent); outline-offset: 2px; }
+.jv-row.is-open .jv-ic { outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent); outline-offset: 2px; }
 
-/* ---- Projects: P2 and P3, an icon strip over a totals line ------------------------------------------ */
-
-.jv-strip { display: flex; flex-wrap: wrap; gap: 12px; padding: 2px 0 4px; }
-.jv-strip .jv-ic { overflow: visible; }
-/* The hovered icon gets a quiet ring (the agreed picture's "hovering rodge"), the same one an opened project keeps. */
-.jv-strip .jv-ic:hover { outline: 2px solid color-mix(in srgb, var(--color-text) 18%, transparent); outline-offset: 2px; }
-.jv-strip .jv-ic .proj-face { width: 100%; height: 100%; border-radius: 9px; overflow: hidden; }
-/* P2: one status circle on the icon's corner, the worst state its project holds. */
-.jv-dot {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 2px solid var(--color-surface);
-  box-sizing: content-box;
-}
-.jv-dot[data-state="asking"] { background: var(--jv-ask); }
-.jv-dot[data-state="working"] { background: var(--jv-work); }
-.jv-dot[data-state="queued"] { background: var(--jv-wait); }
-.jv-dot[data-state="finished"] { background: var(--jv-done); }
-/* P3: a work bar under the icon, running share in yellow and queued share in grey. */
-.jv-projects[data-look="p3"] .jv-strip { padding-bottom: 12px; }
-.jv-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -9px;
-  display: flex;
-  gap: 2px;
-  height: 4px;
-}
-.jv-bar i { display: block; height: 100%; border-radius: 2px; min-width: 0; }
-.jv-bar .w { background: var(--jv-work); }
-.jv-bar .q { background: var(--jv-wait); opacity: 0.55; }
-.jv-totals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: 8px;
-  padding-top: 9px;
-  border-top: 1px solid var(--color-border);
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-.jv-projects[data-look="p3"] .jv-totals { margin-top: 14px; }
-.jv-count { display: inline-flex; align-items: center; gap: 6px; }
-.jv-count[data-state="working"] i { color: var(--jv-work); }
-.jv-count[data-state="queued"] i { color: var(--jv-wait); }
-.jv-count[data-state="finished"] i { color: var(--jv-done); }
-
-/* ---- A project opened: its own lines under the row or the strip --------------------------------------- */
+/* ---- Phone: a project opened, its own lines under the row ---------------------------------------------- */
 
 .jv-open {
   display: flex;
@@ -158,6 +108,7 @@
   cursor: pointer;
 }
 .jv-line:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.jv-line:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .jv-line-i { flex: none; display: grid; place-items: center; width: 16px; font-size: 14px; color: var(--jv-wait); }
 .jv-line[data-state="asking"] .jv-line-i { color: var(--jv-ask); }
 .jv-line[data-state="working"] .jv-line-i { color: var(--jv-work); }
@@ -165,3 +116,177 @@
 .jv-line-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jv-line em { font-style: normal; font-size: 11px; color: var(--color-text-muted); white-space: nowrap; }
 .jv-line-main { font-weight: 700; }
+
+/* ---- Desktop: face, git when there is something to push or pull, todos on hover, then the counts chip -------- */
+
+.jv-projects .jpc-list { gap: 2px; }
+.jpc-row {
+  gap: 8px;
+  padding: 4px 6px 4px 4px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+@media (hover: hover) {
+  .jpc-row:hover { background-color: color-mix(in srgb, var(--color-text) 4%, transparent); }
+}
+.jpc-row:active { background-color: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.jpc-row.is-popped { background-color: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.jpc-row:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+/* Git and todos sit in the free middle; todos fade in on hover after the git chip, in room already free. */
+.jpc-mid { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
+.jpc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease);
+}
+.jpc-chip > i.ph { font-size: 12.5px; }
+@media (hover: hover) {
+  .jpc-chip:hover { background: color-mix(in srgb, var(--color-text) 12%, transparent); color: var(--color-text); }
+}
+.jpc-chip:active { transform: scale(0.96); }
+.jpc-chip:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.jpc-chip[aria-expanded="true"] { background: color-mix(in srgb, var(--color-text) 12%, transparent); color: var(--color-text); }
+/* No upstream: a quiet struck cloud. Level with upstream draws no git chip at all. */
+.jpc-chip.is-quiet { background: transparent; opacity: 0.55; }
+.jpc-up { color: var(--color-success); }
+.jpc-down { color: var(--color-warning); }
+.jpc-chip[data-pop="todos"] { opacity: 0; transform: translateX(-3px); pointer-events: none; }
+@media (hover: hover) {
+  .jpc-row:hover .jpc-chip[data-pop="todos"] { opacity: 1; transform: none; pointer-events: auto; }
+}
+.jpc-row:focus-within .jpc-chip[data-pop="todos"], .jpc-row.is-popped .jpc-chip[data-pop="todos"] { opacity: 1; transform: none; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .jpc-chip[data-pop="todos"] { transform: none; }
+  .jpc-chip:active { transform: none; }
+}
+
+/* One segmented chip of counts: running (red while any chat asks you), queued, done today. Not a button of its own:
+   a click anywhere on the row, the counts included, opens the project's Plan panel. */
+.jpc-seg {
+  display: grid;
+  grid-template-columns: repeat(3, var(--jpc-tile));
+  flex: none;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+  font: inherit;
+  cursor: pointer;
+}
+.jpc-seg-n {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  background: color-mix(in srgb, var(--t) 14%, transparent);
+  color: var(--t);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--motion-fast) ease;
+}
+/* A hairline of the card's own surface between segments, so it reads as one chip cut in three. */
+.jpc-seg-n + .jpc-seg-n { box-shadow: inset 1px 0 0 var(--color-surface); }
+.jpc-seg-n[data-kind="run"] { --t: var(--jv-work); }
+.jpc-seg-n[data-kind="run"][data-asks] { --t: var(--jv-ask); }
+.jpc-seg-n[data-kind="queue"] { --t: var(--jv-wait); }
+.jpc-seg-n[data-kind="done"] { --t: var(--jv-done); }
+.jpc-seg-n.is-zero { --t: var(--color-text-muted); background: transparent; opacity: 0.45; }
+@media (hover: hover) {
+  .jpc-row:hover .jpc-seg-n:not(.is-zero) { background: color-mix(in srgb, var(--t) 24%, transparent); }
+}
+/* Open: the row keeps its soft fill and the counts their hover tint, as the Plan card marks its open line. No ring. */
+.jpc-row[aria-expanded="true"] .jpc-seg-n:not(.is-zero) { background: color-mix(in srgb, var(--t) 24%, transparent); }
+
+/* The column labels over the segments: icons only, words in their tooltips. */
+.jpc-cols { display: grid; grid-template-columns: repeat(3, var(--jpc-tile)); justify-content: end; padding: 0 6px 2px 0; }
+.jpc-cols i.ph { justify-self: center; font-size: 13px; color: var(--color-text-muted); opacity: 0.8; }
+
+/* Past eight projects the list scrolls inside the card. */
+.jv-projects[data-cap="8"] .jpc-list {
+  max-height: calc(8 * (var(--jv-face) + 8px) + 7 * 2px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* A chip whose figures have not landed shimmers in its own size (motion.css `.v-skeleton`). */
+.jpc-sk-chip { width: 38px; height: 24px; border-radius: 7px; }
+
+/* Empty: said, not blank. */
+.jpc-empty { display: flex; align-items: center; gap: 8px; margin: 6px 2px 4px; font-size: 12px; color: var(--color-text-muted); }
+.jpc-empty i.ph { font-size: 15px; color: var(--jv-done); }
+
+/* ---- The panels beside the card (projects-card-pops.ts, on the app's popover shell) ------------------------- */
+
+/* A panel hangs off body, outside .jv-projects, so it carries the card's state colours itself. */
+.jpc-pop {
+  --jv-ask: var(--st-question);
+  --jv-work: var(--st-working);
+  --jv-wait: var(--color-text-muted);
+  --jv-done: var(--st-done);
+  position: fixed;
+  width: 320px;
+  max-height: min(420px, 75vh);
+  font-size: 12px;
+  animation: jpc-pop-in var(--motion-base) var(--motion-ease) both;
+}
+@keyframes jpc-pop-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes jpc-pop-in { from { opacity: 0; } }
+}
+.jpc-pop .cp-header { gap: 6px; }
+/* The row opens the project's own Plan list (features-card.css draws everything inside it), floating with the
+   popover shell's shadow, wide enough for a trail of chat icons. */
+.jpc-pop.jpc-pop-plan { width: 400px; max-height: none; z-index: 500; padding-bottom: 6px; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+/* The panel is as tall as its lines, up to the Plan card's nine, then it scrolls. */
+.jpc-pop-plan .pf-list { height: auto; max-height: var(--pf-h9); }
+/* Its header is the app's card header (`.cdash-h`): the project's face and name, then Open, which opens the
+   project's chat, with a divider under it. */
+.jpc-plan-h { margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border); }
+.jpc-plan-h .jpc-hface { flex: none; width: 16px; height: 16px; border-radius: 4px; overflow: hidden; font-size: 8px; }
+.jpc-hopen {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+.jpc-hopen:hover { color: var(--color-primary); background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.jpc-hopen:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.jpc-pop .cp-header em { margin-left: auto; font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.jpc-pop .cp-header .jpc-up, .jpc-pop .cp-header .jpc-down { font-family: var(--font-mono); }
+.jpc-pop .jv-list { gap: 0; padding: 4px; }
+.jpc-pop .jv-line { padding: 5px 8px; }
+.jpc-pop.cp-popover { font-size: 0.75rem; }
+.jpc-todo .jv-line-i { color: var(--color-text-muted); }
+.jpc-todo[data-claimed] .jv-line-i { color: var(--jv-work); }
+.jpc-pop-more { border-top: 1px solid var(--color-border); }
+.jpc-pop-more .jv-line-n { color: var(--color-text-muted); }
+.jpc-pop-none { margin: 0; padding: 12px; color: var(--color-text-muted); }

@@ -1,11 +1,10 @@
 // What the Jarvis screen draws from: the attention queue (every ask across projects, in the daemon's order, which
 // become Feed cards: jarvis-feed.ts) and the instance list (every project's chats). The queue is a desktop-pipe read,
-// so a phone window reads none; the projects come from the same instance list on both. The pure shaping is in
-// jarvis-model.ts.
+// so a phone window reads none; the projects come from the same instance list on both. The desktop rows' git and todo
+// figures are each project's dashboard snapshot (jarvis-facts.ts). The pure shaping is in jarvis-model.ts.
 
 import { invoke } from "../../../shared/ipc";
 import { isRemote } from "../../../shared/transport";
-import { getSettings } from "../../../shared/state";
 import type { Instance } from "../../../types/ipc.generated";
 import {
   FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
@@ -15,7 +14,7 @@ import { mainChatInfo } from "../main-chat";
 import { mainChatTitle } from "../project-main-chats";
 import { loadHiddenSessions, projectName, sessionSubtitle } from "../sessions-helpers";
 import { viewedAtOf } from "../chat-seen";
-import { readJarvisLook } from "./jarvis-pref";
+import { ProjectFactsCache } from "./jarvis-facts";
 
 /** The wire shape of one queue item (`AttentionItem`, daemon/attention/mod.rs): the fields this screen reads. */
 interface QueueItemWire {
@@ -76,6 +75,15 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
     }
     for (const s of finished) project.chats.push({ id: s.id, name: s.name, isSub: true, state: "finished", note: NOTE_OF.finished });
   }
+
+  // Done today counts every sub of the project's main chat that finished since local midnight, seen or not.
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  for (const p of out) {
+    const main = mains.find((m) => m.session_id === p.openId);
+    p.doneToday = main
+      ? mainChatInfo(main, open).subs.filter((s) => s.id !== main.session_id && s.kind === "finished" && s.finishedAt != null && s.finishedAt >= midnight).length
+      : 0;
+  }
   return out;
 }
 
@@ -119,8 +127,11 @@ export class JarvisSource {
   private reading = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
+  private readonly facts: ProjectFactsCache;
 
-  constructor(private readonly onChange: () => void) {}
+  constructor(private readonly onChange: () => void) {
+    this.facts = new ProjectFactsCache(onChange);
+  }
 
   /** Starts the reads: the first now, then one after a change at most every few seconds and one on a slow timer. */
   ensure(): void {
@@ -147,8 +158,16 @@ export class JarvisSource {
     }
   }
 
-  side(sessions: readonly Instance[]): JarvisSide {
+  /** `phone`: the dashboard lays out as phone pages, which keep the P1 rows and read no git or todo figures. */
+  side(sessions: readonly Instance[], phone = false): JarvisSide {
     const projects = jarvisProjects(sessions);
+    // The snapshot is a desktop-pipe read of this PC's own folders: only the desktop rows draw its figures, and a
+    // project of another machine (or a remote window, which cannot read it) draws no chips rather than a shimmer.
+    const local = !phone && !isRemote();
+    const read = projects.filter((p) => local && p.chats.length > 0 && !p.machineId).map((p) => p.cwd);
+    if (read.length) this.facts.want(read);
+    const known = this.facts.facts();
+    const facts = Object.fromEntries(projects.map((p) => [p.cwd, read.includes(p.cwd) ? known[p.cwd] : null]).filter(([, f]) => f !== undefined));
     const faces = jarvisFaces(sessions, projects);
     const now = Date.now();
     // A phone window cannot read the queue (null); a desktop one that has not heard back yet draws none.
@@ -161,11 +180,12 @@ export class JarvisSource {
         sourceId: typeof i.source?.id === "string" ? i.source.id : "",
         ...askFace(i, sessions, projects, faces),
       }));
-    return { asks, loading: asks !== null && this.items === null, projects, faces, look: readJarvisLook(getSettings()) };
+    return { asks, loading: asks !== null && this.items === null, projects, faces, phone, facts };
   }
 
   dispose(): void {
     this.disposed = true;
+    this.facts.dispose();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }

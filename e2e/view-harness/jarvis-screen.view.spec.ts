@@ -1,12 +1,14 @@
-// asserts: src/views/sessions/chat-dashboard/jarvis-zones.ts, src/views/sessions/chat-dashboard/jarvis-source.ts, src/views/sessions/chat-dashboard/jarvis-pref.ts, src/views/sessions/chat-dashboard/jarvis-card.css, src/views/sessions/chats-by-project-model.ts
+// asserts: src/views/sessions/chat-dashboard/jarvis-zones.ts, src/views/sessions/chat-dashboard/jarvis-source.ts, src/views/sessions/chat-dashboard/jarvis-facts.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts, src/views/sessions/chat-dashboard/jarvis-card.css, src/views/sessions/chats-by-project-model.ts
 // asserts: src/shared/chat/dashboard/jarvis-feed.ts, src/shared/chat/dashboard/jarvis-model.ts, src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/chat-dashboard/tiny-source.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
-import { test, expect } from "@playwright/test";
+// asserts: src/views/sessions/statusbar-popover-shell.ts
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 
-// The Jarvis chat's screen (docs/design/jarvis-dashboard/plan.md slice S4, .for_bepy/jarvis-home-build/plan.md round R5a):
-// every project's asks are Feed cards that sort above the news, beside the Projects card (P1, P2, P3). There is no Needs
-// you card, no project tiles and no Plan card. A project line opens on a click and closes on a click away; no Clear
-// button and no Waiting or Done fold anywhere on the Projects card.
+// The Jarvis chat's screen (docs/design/jarvis-dashboard/plan.md slice S4, .for_bepy/jarvis-home-build/plan.md rounds
+// R5a and R7): every project's asks are Feed cards that sort above the news, beside the Projects card. There is no
+// Needs you card, no project tiles and no Plan card. The desktop card is round 8 of docs/design/jarvis-projects-card/
+// (a row per project: face, git chip, todos chip on hover, one counts chip; each opens a panel beside the card); the
+// phone keeps the P1 rows of seven chat slots.
 
 test("desktop: another project's asks are Feed cards above the news, with no Needs you, tiles or Plan card", async ({ page }) => {
   await openJarvis(page, "desktop", {});
@@ -25,75 +27,180 @@ test("desktop: another project's asks are Feed cards above the news, with no Nee
   await expect(pane.locator(".jv-projects")).toHaveCount(1);
 });
 
-// An older build stored `jarvisView: "b"`: the setting is gone and the screen ignores it.
-test("desktop: a stale view B setting still draws the Feed and the Projects card", async ({ page }) => {
-  await openJarvis(page, "desktop", { settings: { jarvisView: "b" } });
+// An older build stored `jarvisView: "b"` and `jarvisProjectsLook`: both settings are gone and the screen ignores them.
+test("desktop: stale view and look settings still draw the Feed and the round 8 Projects card", async ({ page }) => {
+  await openJarvis(page, "desktop", { settings: { jarvisView: "b", jarvisProjectsLook: "p3" } });
   const pane = page.locator("#session-pane");
   await expect(pane.locator('[data-zone="feed"] [data-fd-item="ask:rg1/q2"]')).toHaveCount(1);
-  await expect(pane.locator(".jv-row")).toHaveCount(4);
-  await expect(pane.locator(".jv-tiles-card, .jv-tile")).toHaveCount(0);
+  await expect(pane.locator(".jpc-row")).toHaveCount(4);
+  await expect(pane.locator(".jv-tiles-card, .jv-tile, .jv-strip, .jv-totals, .jv-slots")).toHaveCount(0);
 });
 
-test("desktop P1: Projects draws a row per project with seven slots and a +N", async ({ page }) => {
+/** A row is named "<project>: <its counts in words>". */
+const row = (page: Page, name: string): Locator => page.locator(`#session-pane .jpc-row[aria-label^="${name}: "]`);
+const pops = (page: Page): Locator => page.locator(".jpc-pop");
+
+test("desktop: a row per project with its git chip and counts, and no Clear or fold", async ({ page }) => {
   await openJarvis(page, "desktop", {});
   const pane = page.locator("#session-pane");
-  await expect(pane.locator(".jv-row")).toHaveCount(4);
-  const conductor = pane.locator(".jv-row").first();
-  await expect(conductor.locator(".jv-slot:not(.is-empty)")).toHaveCount(6);
-  await expect(conductor.locator(".jv-more")).toHaveText("+4");
-  // The four hidden chats are three queued and one finished, so the chip is grey (jarvis-model.test.mjs has the yellow and green cases).
-  await expect(conductor.locator(".jv-more")).toHaveAttribute("data-state", "queued");
-  await expect(conductor.locator(".jv-slots > *")).toHaveCount(7);
+  await expect(pane.locator(".jpc-row")).toHaveCount(4);
+  // Conductor: 11 to push; four working chats plus one asking run (red), four wait.
+  const cc = row(page, "conductor");
+  await expect(cc.locator('.jpc-chip[data-pop="git"]')).toHaveText("↑11");
+  await expect(cc.locator('.jpc-seg-n[data-kind="run"]')).toHaveText("5");
+  await expect(cc.locator('.jpc-seg-n[data-kind="run"]')).toHaveAttribute("data-asks", "");
+  await expect(cc.locator('.jpc-seg-n[data-kind="queue"]')).toHaveText("4");
+  // A role="button" row reads its children as plain content, so its own name carries the counts.
+  await expect(cc).toHaveAttribute("aria-label", /^conductor: 5 chats running, 4 chats queued, \d+ chats? done today, 1 asking you$/);
+  // Sir site has no upstream: a quiet struck cloud and no todos chip (it has none).
+  await expect(row(page, "sir-site").locator('.jpc-chip[data-pop="git"]')).toHaveClass(/is-quiet/);
+  await expect(row(page, "sir-site").locator(".ph-cloud-slash")).toHaveCount(1);
+  await expect(row(page, "sir-site").locator('.jpc-chip[data-pop="todos"]')).toHaveCount(0);
+  await expect(row(page, "rodge").locator('.jpc-chip[data-pop="git"]')).toHaveText("↑3↓1");
+  // Recorder is level with its upstream: no git chip, only its todos.
+  await expect(row(page, "recorder").locator('.jpc-chip[data-pop="git"]')).toHaveCount(0);
+  await expect(row(page, "recorder").locator('.jpc-chip[data-pop="todos"]')).toHaveText("11");
   await expect(pane.locator(".jv-projects").getByRole("button", { name: /clear/i })).toHaveCount(0);
   await expect(pane.locator(".jv-projects").locator(".cdash-fold, [data-fold]")).toHaveCount(0);
 });
 
-test("desktop P1: a click on a project opens its chats and a click away closes them", async ({ page }) => {
+test("desktop: before a project's figures land its chips shimmer, never a blank row", async ({ page }) => {
+  await openJarvis(page, "desktop", { facts: false });
+  const pane = page.locator("#session-pane");
+  await expect(pane.locator(".jpc-row")).toHaveCount(4);
+  await expect(pane.locator(".jpc-row .jpc-sk-chip")).toHaveCount(4);
+  await expect(pane.locator(".jpc-chip")).toHaveCount(0);
+  await expect(pane.locator(".jpc-row .jpc-seg")).toHaveCount(4);
+});
+
+/** Every box in a row, so a hover that moves anything shows up as a changed number. */
+const boxes = (r: Locator) => r.evaluate((el) =>
+  [el, ...el.querySelectorAll("*")].map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round).join(","); }));
+
+test("desktop: hovering a row fades its todos chip in and nothing in the row moves", async ({ page }) => {
   await openJarvis(page, "desktop", {});
-  const pane = page.locator("#session-pane");
-  await expect(pane.locator(".jv-open")).toHaveCount(0);
-  await pane.locator('.jv-row .jv-ic[data-act="jv-open"]').first().click();
-  await expect(pane.locator(".jv-open")).toHaveCount(1);
-  await expect(pane.locator(".jv-open .jv-line")).toHaveCount(11);
-  // A click inside the open lines keeps them open; a click anywhere else closes them.
-  await pane.locator(".jv-open").click({ position: { x: 4, y: 4 } });
-  await expect(pane.locator(".jv-open")).toHaveCount(1);
-  await pane.locator(".jv-projects .cdash-h").click();
-  await expect(pane.locator(".jv-open")).toHaveCount(0);
+  const cc = row(page, "conductor");
+  const todos = cc.locator('.jpc-chip[data-pop="todos"]');
+  await expect(todos).toHaveText("43");
+  const opacity = () => todos.evaluate((el) => Number(getComputedStyle(el).opacity));
+  expect(await opacity()).toBe(0);
+  // The todos chip slides a few pixels as it fades in (a transform, which moves nothing else), so the boxes are read
+  // with transforms dropped: what is left is layout, and layout must not change.
+  await page.addStyleTag({ content: ".jpc-row * { transform: none !important; transition-property: opacity !important; }" });
+  const atRest = await boxes(cc);
+  await cc.hover({ position: { x: 200, y: 10 } });
+  await expect.poll(opacity).toBe(1);
+  expect(await boxes(cc)).toEqual(atRest);
+  await page.mouse.move(2, 2);
+  await expect.poll(opacity).toBe(0);
 });
 
-test("desktop P2: a status circle per icon and a totals line that follows the hovered project", async ({ page }) => {
-  await openJarvis(page, "desktop", { look: "p2" });
-  const pane = page.locator("#session-pane");
-  await expect(pane.locator(".jv-strip .jv-ic")).toHaveCount(4);
-  await expect(pane.locator(".jv-strip .jv-dot")).toHaveCount(4);
-  // Conductor (the first icon) asks, so its circle is red; the totals at rest sum every project.
-  await expect(pane.locator(".jv-strip .jv-ic").first().locator(".jv-dot")).toHaveAttribute("data-state", "asking");
-  const rest = await pane.locator(".jv-totals").textContent();
-  await pane.locator(".jv-strip .jv-ic").nth(3).hover();
-  await expect(pane.locator(".jv-totals")).not.toHaveText(rest ?? "");
-  await page.mouse.move(5, 5);
-  await expect(pane.locator(".jv-totals")).toHaveText(rest ?? "");
+test("desktop: a row opens its Plan list beside the card, and Escape closes it", async ({ page }) => {
+  await openJarvis(page, "desktop", {});
+  const cc = row(page, "conductor");
+  await cc.click({ position: { x: 200, y: 10 } });
+  await expect(pops(page)).toHaveCount(1);
+  const plan = page.locator(".jpc-pop.jpc-pop-plan");
+  await expect(plan).toHaveAttribute("role", "dialog");
+  await expect(plan.locator(".jpc-plan-h")).toContainText("conductor");
+  await expect(plan.locator('[data-jpc="open"]')).toHaveText(/Open/);
+  await expect(cc).toHaveAttribute("aria-expanded", "true");
+  // Beside the card, never over it.
+  const card = await page.locator("#session-pane .jv-projects").boundingBox();
+  const pop = await plan.boundingBox();
+  expect(pop!.x >= card!.x + card!.width || pop!.x + pop!.width <= card!.x).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(pops(page)).toHaveCount(0);
+  await expect(cc).toHaveAttribute("aria-expanded", "false");
+  // The keyboard opens it too, and the panel takes focus so Tab walks its lines; Escape hands focus back to the row.
+  await cc.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".jpc-pop.jpc-pop-plan")).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".jpc-pop"))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(pops(page)).toHaveCount(0);
+  await expect(cc).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".jpc-pop.jpc-pop-plan")).toHaveCount(1);
+  // A second click on the same row closes it.
+  await cc.click({ position: { x: 200, y: 10 } });
+  await expect(pops(page)).toHaveCount(0);
 });
 
-test("desktop P3: a work bar under each icon and no finished count in the line", async ({ page }) => {
-  await openJarvis(page, "desktop", { look: "p3" });
-  const pane = page.locator("#session-pane");
-  await expect(pane.locator(".jv-strip .jv-bar")).toHaveCount(4);
-  await expect(pane.locator(".jv-totals")).not.toContainText("finished");
+test("desktop: the git chip lists the branch's commits and an outside click closes it", async ({ page }) => {
+  await openJarvis(page, "desktop", {});
+  await row(page, "conductor").locator('.jpc-chip[data-pop="git"]').click();
+  await expect(pops(page)).toHaveCount(1);
+  await expect(pops(page)).toContainText("master");
+  await expect(pops(page)).toContainText("REFACTOR: the Google chat core reads one config");
+  // A click inside the panel keeps it; one anywhere else closes it.
+  await pops(page).click({ position: { x: 6, y: 6 } });
+  await expect(pops(page)).toHaveCount(1);
+  await page.locator("#session-pane .jv-projects .cdash-h").click();
+  await expect(pops(page)).toHaveCount(0);
+});
+
+test("desktop: the Feed scrolling beside an open panel leaves it, a scroll that moves the card closes it", async ({ page }) => {
+  await openJarvis(page, "desktop", {});
+  await row(page, "conductor").locator('.jpc-chip[data-pop="git"]').click();
+  await expect(pops(page)).toHaveCount(1);
+  await page.waitForTimeout(500);
+  await page.locator('#session-pane [data-zone="feed"]').evaluate((el) => el.dispatchEvent(new Event("scroll")));
+  await expect(pops(page)).toHaveCount(1);
+  await page.evaluate(() => document.dispatchEvent(new Event("scroll")));
+  await expect(pops(page)).toHaveCount(0);
+});
+
+test("desktop: the todos chip lists claimed todos first, one panel at a time", async ({ page }) => {
+  await openJarvis(page, "desktop", {});
+  const cc = row(page, "conductor");
+  await cc.locator('.jpc-chip[data-pop="git"]').click();
+  await expect(pops(page)).toHaveCount(1);
+  await cc.hover({ position: { x: 200, y: 10 } });
+  await cc.locator('.jpc-chip[data-pop="todos"]').click();
+  await expect(pops(page)).toHaveCount(1);
+  const lines = pops(page).locator('[data-jpc="todo"]');
+  await expect(lines).toHaveCount(5);
+  await expect(lines.first()).toContainText("Spoken asks leftovers");
+  await expect(lines.first()).toHaveAttribute("data-claimed", "");
+  await expect(pops(page).locator('[data-jpc="all-todos"]')).toContainText("43");
+  await page.keyboard.press("Escape");
+  await expect(pops(page)).toHaveCount(0);
+});
+
+test("desktop: a ninth project scrolls inside the card past eight rows", async ({ page }) => {
+  await openJarvis(page, "desktop", { more: true });
+  const list = page.locator("#session-pane .jpc-list");
+  await expect(list.locator(".jpc-row")).toHaveCount(9);
+  const m = await list.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, rowH: el.querySelector(".jpc-row")!.getBoundingClientRect().height }));
+  expect(m.scroll).toBeGreaterThan(m.client);
+  // Eight rows show, the ninth waits below the fold of the list itself.
+  expect(Math.round(m.client / m.rowH)).toBe(8);
+  const listBox = (await list.boundingBox())!;
+  const ninth = (await list.locator(".jpc-row").nth(8).boundingBox())!;
+  expect(ninth.y + ninth.height).toBeGreaterThan(listBox.y + listBox.height);
 });
 
 test.describe("phone", () => {
   test.use({ hasTouch: true, isMobile: true });
 
   // The queue is a desktop-pipe read, so the phone's Feed has no other project's asks yet; the Projects card works.
-  test("the Projects card works and there is no Needs you card", async ({ page }) => {
+  test("the Projects card keeps P1 and there is no Needs you card", async ({ page }) => {
     await openJarvis(page, "phone", {});
     const pane = page.locator("#session-pane");
     await expect(pane.locator(".jv-needs, .jv-tiles-card")).toHaveCount(0);
+    await expect(pane.locator('.jv-projects[data-look="p1"]')).toHaveCount(1);
+    await expect(pane.locator(".jpc-row, .jpc-chip, .jpc-seg")).toHaveCount(0);
     await expect(pane.locator(".jv-row")).toHaveCount(4);
+    const conductor = pane.locator(".jv-row").first();
+    await expect(conductor.locator(".jv-slot:not(.is-empty)")).toHaveCount(6);
+    await expect(conductor.locator(".jv-more")).toHaveText("+4");
+    // The four hidden chats are three queued and one finished, so the chip is grey (jarvis-model.test.mjs has the yellow and green cases).
+    await expect(conductor.locator(".jv-more")).toHaveAttribute("data-state", "queued");
+    await expect(conductor.locator(".jv-slots > *")).toHaveCount(7);
     await pane.locator('.jv-row .jv-ic[data-act="jv-open"]').first().tap();
     await expect(pane.locator(".jv-open")).toHaveCount(1);
+    await expect(pane.locator(".jv-open .jv-line")).toHaveCount(11);
     await pane.locator(".jv-projects .cdash-h").tap();
     await expect(pane.locator(".jv-open")).toHaveCount(0);
   });

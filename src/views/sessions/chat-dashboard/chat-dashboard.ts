@@ -84,7 +84,8 @@ import { ACTIVE_QUESTION_EVENT, activeCardFor } from "../permission-modal/questi
 import { feedPending, markFeedUploaded } from "./feed-legacy-marks";
 import { attachSubHover } from "./sub-hover";
 import { JarvisSource } from "./jarvis-source";
-import { attachJarvisHover } from "./jarvis-zones";
+import { ProjectsCardPops } from "./projects-card-pops";
+import type { ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import "./chat-dashboard.css";
 import "./dashboard-extras.css";
@@ -184,6 +185,8 @@ export class ChatDashboard {
   private lastInput: DashboardInput | null = null;
   /** The Jarvis chat's queue of asks (jarvis-source.ts); made on the first draw of a Jarvis chat, never for another. */
   private jarvis: JarvisSource | null = null;
+  /** The desktop Projects card's panels, wired to its slot while the slot lives. */
+  private projectPops: ProjectsCardPops | null = null;
   /** The phone's two swipe pages (phone-pages.ts); null on the desktop. */
   private readonly phone: PhonePages | null = null;
   /** The rows from above the loaded history page (history-prefix-source.ts). */
@@ -543,7 +546,7 @@ export class ChatDashboard {
     if (isJarvisChat(this.renderer.sessionId)) {
       this.jarvis ??= new JarvisSource(() => this.schedule());
       this.jarvis.ensure();
-      jarvis = this.jarvis.side(state.sessions);
+      jarvis = this.jarvis.side(state.sessions, this.phone !== null);
     } else if (this.jarvis) {
       // This dashboard now shows another chat: stop reading the queue for it.
       this.jarvis.dispose();
@@ -815,10 +818,17 @@ export class ChatDashboard {
           if (z.id === "plan") attachSubHover(el, this.features.hoverOf, { selector: ".pf-host .pf-ti[data-chat-menu-id]", idOf: (n) => n.dataset.chatMenuId });
           // A Feed card of a sub: its kind mark and its "From <sub>" link name the sub the same way.
           // A card of the chat's own, or of a sub with no Plan row, resolves to nothing and draws none.
-          if (z.id === "jarvisProjects") attachJarvisHover(el);
+          if (z.id === "jarvisProjects") {
+            this.projectPops?.dispose();
+            this.projectPops = new ProjectsCardPops(el);
+          }
           if (z.id === "feed") attachSubHover(el, this.features.hoverOf, { selector: ".fd-row[data-chat-menu-id] .fd-kind, .fd-from[data-chat-menu-id]", idOf: (n) => n.closest<HTMLElement>("[data-chat-menu-id]")?.dataset.chatMenuId });
         }
+        // A project's chats can change while its row's figures do not, so the panels read every pass's rows.
+        if (z.id === "jarvisProjects") this.projectPops?.setRows((z.state as ProjectsState).rows);
         if (entry.html !== html) {
+          // The Projects list scrolls inside its card and its rows take focus: a redraw keeps both.
+          const keepProjects = z.id === "jarvisProjects" ? this.projectPops?.keep() : undefined;
           // Lift the status line out first: replacing the Plan card's HTML would
           // otherwise drop it from the document along with the old card.
           if (this.bar && entry.el.contains(this.bar)) this.sendBarHome();
@@ -853,6 +863,9 @@ export class ChatDashboard {
           this.decorate(entry.el);
           // The project icons arrive after the draw, as in the sidebar's list.
           if (z.id.startsWith("jarvis")) void hydrateProjectTechIcons(entry.el);
+          // The rows were replaced: an open panel moves to its project's new row.
+          keepProjects?.();
+          if (z.id === "jarvisProjects") this.projectPops?.sync();
           if (z.id === "plan") {
             // The lines carry their age as data-ms: filled now, the tick keeps it current.
             fillShortAgo(entry.el);
@@ -871,6 +884,10 @@ export class ChatDashboard {
     for (const [id, entry] of this.zoneEls) {
       if (live.has(id)) continue;
       if (this.bar && entry.el.contains(this.bar)) this.sendBarHome();
+      if (id === "jarvisProjects") {
+        this.projectPops?.dispose();
+        this.projectPops = null;
+      }
       entry.el.remove();
       this.zoneEls.delete(id);
     }
@@ -1273,6 +1290,7 @@ export class ChatDashboard {
     this.tests.dispose();
     this.features.dispose();
     this.jarvis?.dispose();
+    this.projectPops?.dispose();
     this.doneHistory.dispose();
     this.subKinds.dispose();
     this.liveness.dispose();

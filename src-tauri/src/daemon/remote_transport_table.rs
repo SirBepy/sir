@@ -679,6 +679,8 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // card config can run a local command, so configs are written only from
     // this PC (the desktop UI or a local chat's MCP tool).
     ("dashboard_list_targets", P),
+    // Also the Jarvis Projects card's git and todo figures (jarvis-facts.ts),
+    // read per folder on this PC only: a peer never reads our folders by path.
     ("dashboard_snapshot", P),
     ("dashboard_history", P),
     // One page of a target's ended chats behind the History modal: the same

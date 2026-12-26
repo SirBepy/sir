@@ -81,6 +81,9 @@ export interface PopoverShellOptions {
    *  the anchor: the phone's way of showing a picker, where a popover on a chip
    *  would sit under the thumb. A click on the scrim closes it. */
   popup?: boolean;
+  /** Places the shell instead of the below-the-chip rule (on open, reanchor and resize): the Projects card's panels
+   *  sit beside the card. */
+  place?: (el: HTMLElement, anchor: HTMLElement) => void;
 }
 
 /** Takes a popup's nodes off the page once their exit has played. */
@@ -104,6 +107,7 @@ export class PopoverShell {
   private cleanup: (() => void) | null = null;
   private onCloseCb: (() => void) | null = null;
   private scrim: HTMLElement | null = null;
+  private place: (el: HTMLElement, anchor: HTMLElement) => void = positionPopoverShell;
 
   /** Drops the popover and its scrim. A popup that is closing plays its exit first. */
   private removeNodes(animated: boolean): void {
@@ -135,17 +139,20 @@ export class PopoverShell {
     this.onCloseCb = opts.onClose ?? null;
     opts.wire?.(pop);
 
-    positionPopoverShell(pop, anchor);
+    this.place = opts.place ?? positionPopoverShell;
+    this.place(pop, anchor);
 
+    // Both read the current anchor: a host whose chip row redraws hands the new chip to reanchor().
     const onOutside = (e: MouseEvent) => {
-      if (!pop.contains(e.target as Node) && !anchor.contains(e.target as Node)) this.close();
+      if (!pop.contains(e.target as Node) && !this.anchor?.contains(e.target as Node)) this.close();
     };
     // kebab-menu.ts precedent: Escape closes and returns focus to the chip
     // that opened the popover, not just outside-click.
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        const back = this.anchor;
         this.close();
-        anchor.focus();
+        back?.focus();
       }
     };
     // A rotate or a window resize across the phone breakpoint changes which
@@ -168,7 +175,7 @@ export class PopoverShell {
   /** Reposition against `anchor` (defaults to the last one) without rebuilding. */
   reanchor(anchor?: HTMLElement): void {
     if (anchor) this.anchor = anchor;
-    if (this.el && this.anchor) positionPopoverShell(this.el, this.anchor);
+    if (this.el && this.anchor) this.place(this.el, this.anchor);
   }
 
   close(): void {

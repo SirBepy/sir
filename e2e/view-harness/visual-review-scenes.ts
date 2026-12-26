@@ -1249,9 +1249,9 @@ const PLAN_CARD: Scene = {
 
 // ---- the Jarvis screen -----------------------------------------------------------------------------------------------
 // The Jarvis chat's dashboard (docs/design/jarvis-dashboard/plan.md slice S4, .for_bepy/jarvis-home-build/plan.md round
-// R5a): every project's asks as Feed cards above the news, and the Projects card in its three looks, drawn through the
-// app's own derive from an instance list and a mocked attention queue. The agreed pictures of the Projects card are
-// layout-v6-projects-variants.png (P1, P3) and layout-v10-projects-p2-status.png in docs/design/jarvis-dashboard/.
+// R5a, R7): every project's asks as Feed cards above the news, and the Projects card, drawn through the app's own derive
+// from an instance list, a mocked attention queue and each project's snapshot. The agreed pictures of the desktop card
+// are docs/design/jarvis-projects-card/r8-*.png; the phone keeps P1 (docs/design/jarvis-dashboard/layout-v6-projects-variants.png).
 
 const JV_ID = "jarvis";
 const jvChat = (id: string, name: string, pid: number, cwd: string, project_id: string, over: Record<string, unknown> = {}) =>
@@ -1310,14 +1310,100 @@ const JARVIS_HISTORY = [
   ...tool(STATUS, { status: "done" }, NOW - MIN + 1000, "jv-r1s"),
 ];
 
-/** Also the opener of jarvis-screen.view.spec.ts, so the spec and the scene read one fixture. */
-export async function openJarvis(page: Page, viewport: Viewport, o: { look?: "p1" | "p2" | "p3"; settings?: Record<string, unknown> }): Promise<void> {
+/** Five more projects, one running main chat each: with them the desktop list holds nine rows and scrolls in the card. */
+const JARVIS_MORE_ROWS = ["alpha", "bravo", "charlie", "delta", "echo"].map((n, i) =>
+  jvChat(n, n, 920 + i, `C:/Projects/${n}`, `p-${n}`, { ...jvWorking }));
+
+/** Each project's dashboard snapshot, by folder (the desktop row's git and todos chips read it): Conductor has 11
+ *  commits to push and 43 todos, Sir site no upstream and no todos, rodge 3 to push and 1 to pull, Recorder is level
+ *  with its upstream (no git chip) and has 11 todos. */
+const jvShip = (cwd: string, branch: string, ahead: number, behind: number, has_upstream: boolean) =>
+  ({ cwd, name: cwd.split("/").pop(), branch, ahead, behind, has_upstream, dirty_count: 0, recent_commits: [] });
+const jvSnap = (ship: ReturnType<typeof jvShip>, open_now: number, claimed_now: number) =>
+  ({ ship: [ship], todo_stats: { days: [], open_now, claimed_now } });
+const JARVIS_SNAPSHOTS: Record<string, unknown> = {
+  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true), 43, 4),
+  [SITE]: jvSnap(jvShip(SITE, "main", 0, 0, false), 0, 0),
+  [RODGE]: jvSnap(jvShip(RODGE, "develop", 3, 1, true), 25, 0),
+  [REC]: jvSnap(jvShip(REC, "main", 0, 0, true), 11, 0),
+  ...Object.fromEntries(JARVIS_MORE_ROWS.map((r) => [String(r.cwd), jvSnap(jvShip(String(r.cwd), "main", 2, 0, true), 3, 0)])),
+};
+const jvTodo = (id: string, title: string, mins: number, claimed = false) =>
+  ({ name: `${id}.md`, path: `${id}.md`, id, title, summary: null, origin: "ai", todo_type: null, worth: null, complexity: null, due: null, needs_input: false, claimed, group: null, plan_index: null, mtime_ms: NOW - mins * MIN });
+const JARVIS_BACKLOG = {
+  groups: [],
+  todos: [
+    jvTodo("pc-2101", "Spoken asks leftovers: a global Stop key", 30, true),
+    jvTodo("pc-2102", "Phone never blank on a cold start", 90),
+    jvTodo("pc-2103", "Settings full-screen build", 10),
+    jvTodo("pc-2104", "Release report groups rejected sends", 300),
+    jvTodo("pc-2105", "Worktree disk use shrinks", 200),
+    jvTodo("pc-2106", "Voice triage reads the vault", 400),
+    // The rest of Conductor's 43 open todos (4 claimed), older than the ones above, so the panel's figures agree with its chip.
+    ...Array.from({ length: 37 }, (_, i) => jvTodo(`pc-${2000 + i}`, `Older todo ${i + 1}`, 600 + i * 30, i < 3)),
+  ],
+};
+const jvCommit = (short_sha: string, message: string, mins: number, pushed: boolean) =>
+  ({ short_sha, message, pushed, timestamp: Math.floor((NOW - mins * MIN) / 1000) });
+const JARVIS_COMMITS = {
+  entries: [
+    jvCommit("69cf976", "REFACTOR: the Google chat core reads one config", 38, false),
+    jvCommit("6ba56a1", "FIX: the todo exclude check runs outside the cache lock", 38, false),
+    jvCommit("68ca2d6", "REFACTOR: find_todo_file returns a typed error", 40, false),
+    jvCommit("5fabc42", "FEAT: a rodge draft card", 55, true),
+  ],
+  has_more: false,
+  has_upstream: true,
+};
+
+/** Answers the reads that depend on their argument (the mock map answers per command only): each project's own
+ *  snapshot. Installed before the mock, so the first draw already reads it. */
+async function installJarvisFacts(page: Page, snapshots: Record<string, unknown>): Promise<void> {
+  await page.addInitScript((snaps) => {
+    type Core = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+    let inner: { core: Core } | undefined;
+    Object.defineProperty(window, "__TAURI__", {
+      configurable: true,
+      get: () => inner,
+      set(v: { core: Core }) {
+        const orig = v.core.invoke;
+        v.core.invoke = (cmd, args) => {
+          if (cmd !== "dashboard_snapshot") return orig(cmd, args);
+          const id = String((args?.target as { id?: string } | undefined)?.id ?? "");
+          return Promise.resolve(snaps[id] ?? null);
+        };
+        inner = v;
+      },
+    });
+  }, snapshots);
+}
+
+/** Also the opener of jarvis-screen.view.spec.ts, so the spec and the scene read one fixture. `more` adds five projects
+ *  (nine in all); `facts: false` leaves every snapshot unanswered, so the rows' chips keep shimmering. */
+export async function openJarvis(page: Page, viewport: Viewport, o: { settings?: Record<string, unknown>; more?: boolean; facts?: boolean }): Promise<void> {
+  const rows = o.more ? [...JARVIS_ROWS, ...JARVIS_MORE_ROWS] : JARVIS_ROWS;
   const invoke: InvokeMap = {
-    ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard", jarvisProjectsLook: o.look ?? "p1", ...o.settings },
-    list_instances: JARVIS_ROWS, get_active_sessions: JARVIS_ROWS, list_subchats_on: ["cc", "site", "rodge", "rec"], list_session_characters: {},
+    ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard", ...o.settings },
+    list_instances: rows, get_active_sessions: rows, list_subchats_on: ["cc", "site", "rodge", "rec"], list_session_characters: {},
     get_project_icon: null, get_project_tech: null, list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
     load_history_page: pageOf(JARVIS_HISTORY), attention_queue: JARVIS_QUEUE, ensure_jarvis_session: { session_id: JV_ID },
+    list_ai_backlog: JARVIS_BACKLOG, get_commit_history: JARVIS_COMMITS,
   };
+  // The phone mounts with no `__TAURI__` at all (and reads no snapshot), so the trap is the desktop's alone.
+  if (viewport !== "phone" && o.facts !== false) await installJarvisFacts(page, JARVIS_SNAPSHOTS);
+  else if (viewport !== "phone") await page.addInitScript(() => {
+    // Snapshots that never answer: the chips' figures have not landed.
+    let inner: { core: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } } | undefined;
+    Object.defineProperty(window, "__TAURI__", {
+      configurable: true,
+      get: () => inner,
+      set(v: NonNullable<typeof inner>) {
+        const orig = v.core.invoke;
+        v.core.invoke = (cmd, args) => (cmd === "dashboard_snapshot" ? new Promise(() => {}) : orig(cmd, args));
+        inner = v;
+      },
+    });
+  });
   await page.setViewportSize(VIEWPORTS[viewport]);
   if (viewport === "phone") {
     await mountViewPhone(page, { view: "sessions", invoke: { ...invoke, answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: {}, recaps: [] }, feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false } } });
@@ -1339,7 +1425,7 @@ export async function openJarvis(page: Page, viewport: Viewport, o: { look?: "p1
  *  run; `pending` answers them (take_pending_chat_open, take_pending_new_chat, take_pending_nav). */
 export async function bootChatsWindow(page: Page, pending: InvokeMap = {}): Promise<void> {
   const invoke: InvokeMap = {
-    ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard", jarvisProjectsLook: "p1" },
+    ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard" },
     list_instances: JARVIS_ROWS, get_active_sessions: JARVIS_ROWS, list_subchats_on: ["cc", "site", "rodge", "rec"], list_session_characters: {},
     get_project_icon: null, get_project_tech: null, list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
     load_history_page: pageOf([]), attention_queue: JARVIS_QUEUE, ensure_jarvis_session: { session_id: JV_ID },
@@ -1356,9 +1442,9 @@ export async function bootChatsWindow(page: Page, pending: InvokeMap = {}): Prom
   await page.goto(url.toString());
 }
 
-const jvState = (description: string, o: { look?: "p1" | "p2" | "p3" }, after?: (page: Page, viewport: Viewport) => Promise<void>): SceneState => ({
+const jvState = (description: string, o: Parameters<typeof openJarvis>[2], after?: (page: Page, viewport: Viewport) => Promise<void>, viewports: Viewport[] = ["phone", "desktop"]): SceneState => ({
   description,
-  viewports: ["phone", "desktop"],
+  viewports,
   async run(page, viewport) {
     await openJarvis(page, viewport, o);
     if (after) await after(page, viewport);
@@ -1366,31 +1452,44 @@ const jvState = (description: string, o: { look?: "p1" | "p2" | "p3" }, after?: 
   },
 });
 
+/** The desktop Projects card with its panel beside it: the crop is the whole pane, so the panel is in the picture. */
+const jvPanel = (description: string, open: (page: Page) => Promise<void>): SceneState => ({
+  description,
+  viewports: ["desktop"],
+  async run(page, viewport) {
+    await openJarvis(page, viewport, {});
+    await open(page);
+    await page.locator(".jpc-pop").first().waitFor();
+    await page.waitForTimeout(400);
+    return { crop: page.locator("#session-pane").first() };
+  },
+});
+
 const JARVIS: Scene = {
   name: "jarvis",
-  description: "The Jarvis chat's screen: every project's asks in its Feed above the news, and the Projects card in its three looks",
+  description: "The Jarvis chat's screen: every project's asks in its Feed above the news, and the Projects card (round 8 rows on the desktop, P1 slots on the phone)",
   states: {
-    "a-p1": jvState("The Projects card as P1: a row per project, seven chat slots, a +N for the rest", {}),
-    "a-p2": jvState("P2: one icon per project with a status circle and the totals line", { look: "p2" }),
-    "a-p3": jvState("P3: one icon per project with a work bar and the totals line", { look: "p3" }),
-    "a-p1-open": jvState("P1 with Conductor's line opened by a click: every chat listed underneath", {}, async (page, viewport) => {
+    "a-rest": jvState("The Projects card at rest: desktop rows of face, git chip and counts chip; the phone's P1 rows of seven chat slots", {}),
+    "a-hover-todos": jvState("Pointer on Conductor's row: its todos chip fades in beside the git chip, nothing moves", {}, async (page) => {
+      await page.locator("#session-pane .jpc-row").first().hover({ position: { x: 200, y: 10 } });
+      await page.waitForTimeout(300);
+    }, ["desktop"]),
+    "a-loading": jvState("Figures not landed yet: each row's chips shimmer in a chip's size", { facts: false }, undefined, ["desktop"]),
+    "a-nine": jvState("Nine projects: the list scrolls inside the card past eight rows", { more: true }, undefined, ["desktop"]),
+    "a-row-open": jvPanel("Conductor's row clicked: its own Plan list beside the card", async (page) => {
+      await page.locator("#session-pane .jpc-row").first().click({ position: { x: 200, y: 10 } });
+    }),
+    "a-git": jvPanel("Conductor's git chip clicked: the branch's commits beside the card", async (page) => {
+      await page.locator('#session-pane .jpc-row').first().locator('.jpc-chip[data-pop="git"]').click();
+    }),
+    "a-todos": jvPanel("Conductor's todos chip clicked: its open todos beside the card", async (page) => {
+      await page.locator("#session-pane .jpc-row").first().hover();
+      await page.locator('#session-pane .jpc-row').first().locator('.jpc-chip[data-pop="todos"]').click();
+    }),
+    "a-p1-open": jvState("Phone P1 with Conductor's line opened by a tap: every chat listed underneath", {}, async (page, viewport) => {
       await press(viewport, page.locator('#session-pane .jv-ic[data-act="jv-open"]').first());
       await page.waitForTimeout(400);
-    }),
-    "a-p2-hover": {
-      description: "P2 with the pointer on one project's icon: the totals line shows that project's numbers",
-      viewports: ["desktop"],
-      async run(page, viewport) {
-        await openJarvis(page, viewport, { look: "p2" });
-        await page.locator("#session-pane .jv-strip .jv-ic").first().hover();
-        await page.waitForTimeout(300);
-        return { crop: page.locator("#session-pane .jv-projects").first() };
-      },
-    },
-    "a-p3-open": jvState("P3 with Conductor's icon clicked: its chats listed under the strip", { look: "p3" }, async (page, viewport) => {
-      await press(viewport, page.locator("#session-pane .jv-strip .jv-ic").first());
-      await page.waitForTimeout(400);
-    }),
+    }, ["phone"]),
     feed: {
       description: "The Feed: another project's question, permission, draft and stuck chat as cards, above Jarvis's own newer report",
       viewports: ["desktop"],
