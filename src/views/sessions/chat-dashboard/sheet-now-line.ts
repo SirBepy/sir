@@ -84,12 +84,12 @@ export class SheetNowLine {
     this.deps.sendHome();
   }
 
-  /** The light is a second copy of the call's glyph, read from the font once the class is final. */
+  /** The light is a second copy of the call's glyph, read from the font once the class is final. A miss (the
+   *  font not applied yet) puts the light out rather than leave the last call's glyph over the new icon. */
   private syncLight(): void {
     const icon = this.deps.bar.querySelector<HTMLElement>(".thinking-icon");
     if (!icon || icon.hidden) return;
-    const g = glyphOf(icon);
-    if (g) setLight(icon, g);
+    setLight(icon, glyphOf(icon));
   }
 
   private paintIdle(): void {

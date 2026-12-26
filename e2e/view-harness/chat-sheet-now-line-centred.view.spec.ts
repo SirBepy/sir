@@ -76,3 +76,4 @@ test("the red Stop square is centred on the line, level with the elapsed time", 
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // Reviewed 2026-12-21 (G7: a Google account gets tray dials, dashboard cards, phone header dials and a Settings line beside Claude's): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-26 (the working light turns with transform only in a .cs-light child, and a hidden page pauses every animation): what this spec asserts is unchanged, run after it; a red here is also red or flaky on pristine HEAD.
+// Reviewed 2026-12-26 (a glyph read that misses puts the sheet line's light out): a real browser reads the glyph, so what this spec asserts is unchanged.

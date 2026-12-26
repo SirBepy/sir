@@ -70,6 +70,17 @@ describe("SheetNowLine", () => {
     expect(host.querySelector(".cs-idle-text").textContent).toMatch(/^Idle since /);
   });
 
+  it("a glyph that cannot be read yet puts the light out instead of keeping the last call's glyph", async () => {
+    const { setLight } = await import("../src/views/sessions/chat-dashboard/status-icon.ts");
+    const { bar, line } = mount();
+    const icon = bar.querySelector(".thinking-icon");
+    icon.hidden = false;
+    setLight(icon, "x");
+    // jsdom applies no icon font, so the new call's glyph reads as a miss.
+    line.setOpen(true);
+    expect(icon.querySelector(":scope > .cs-light").dataset.g).toBe("");
+  });
+
   it("a click on the line inside the sheet never opens the detail block", () => {
     const { pane, host, bar, line } = mount();
     initThinkingBar(pane);
