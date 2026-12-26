@@ -163,3 +163,4 @@ test.describe("view-harness / delivered answer sends no duplicate message", () =
 // pc-1940: held-send guards re-checked against this spec, still holds.
 // Reviewed 2026-12-25 (an open sub's own held auto-flush asks the PC what it already sent before sending; held queues are saved across a daemon restart): nothing this spec asserts changed.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
+// Reviewed 2026-12-26 (pc-1988: the held list keeps the page's order over a re-push, and its busy check reads the chat the pane was mounted for, not the selection): nothing this spec asserts changed, run after it and passing.

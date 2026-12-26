@@ -356,6 +356,31 @@ describe("what a claim leaves behind when another run owns the chat (pc-1940)", 
   });
 });
 
+describe("a re-push keeps the order the messages were typed in (pc-1988)", () => {
+  it("lists the put-back items ahead of a message staged while the run waited", async () => {
+    vi.useFakeTimers();
+    const list = fakeDaemon();
+    const { held, interrupt } = makeHarness();
+    // The turn takes the interrupt and never ends, so the run puts its items back.
+    interrupt.mockImplementation(async () => true);
+    await vi.advanceTimersByTimeAsync(0);
+    held.stage(text("one"));
+    held.stage(text("two"));
+    await vi.advanceTimersByTimeAsync(0);
+    const run = held.sendNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(list).toEqual([]);
+    held.stage(text("three"));
+    await vi.advanceTimersByTimeAsync(25_000);
+    await expect(run).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The PC lists the re-pushed items after "three"; the page's own order wins.
+    expect(list.map((i) => i.blocks)).toEqual([text("three"), text("one"), text("two")]);
+    expect(held.itemsForActive().map((i) => i.blocks)).toEqual([text("one"), text("two"), text("three")]);
+  });
+});
+
 describe("an open sub's own auto-flush asks the PC what it sent first (pc-1988)", () => {
   async function stagedOnSub() {
     const list = fakeDaemon();

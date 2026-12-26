@@ -294,6 +294,8 @@ export class HeldMessages {
       if (copy) unclaimed.delete(copy);
     }
     const merged = [...serverItems];
+    // Each local item's entry in `merged`, newest first.
+    const ours: HeldItem[] = [];
     let next: HeldItem | undefined;
     for (const item of [...local].reverse()) {
       let copy: HeldItem | undefined;
@@ -311,6 +313,7 @@ export class HeldMessages {
       if (copy) {
         if (item.goesFirst) copy.goesFirst = true;
         if (item.sendId && JSON.stringify(copy.blocks) === JSON.stringify(item.blocks)) copy.sendId = item.sendId;
+        ours.push(copy);
         next = copy;
         continue;
       }
@@ -318,9 +321,16 @@ export class HeldMessages {
       // item may hold now: one id must name one item.
       if (serverById.has(item.id)) item.id = this.nextId++;
       merged.splice(next ? merged.indexOf(next) : merged.length, 0, item);
+      ours.push(item);
       next = item;
     }
-    return merged;
+    // A re-push lands on the PC's list behind a message staged while its run waited,
+    // so the PC's order is not the typed one: the page's own items keep the page's
+    // order, in the places they hold, and an item only the PC knows stays where it is.
+    ours.reverse();
+    const mine = new Set(ours);
+    let k = 0;
+    return merged.map((m) => (mine.has(m) ? ours[k++]! : m));
   }
 
   /** Migrate a held set when a pending placeholder id becomes the real session
