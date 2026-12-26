@@ -42,7 +42,7 @@ describe("the chat header", () => {
     expect(h.el.textContent).not.toContain("New chat");
     // The class is what hides the repeated project line.
     const css = readFileSync(join(process.cwd(), "src/views/sessions/session-header.css"), "utf8");
-    expect(css).toMatch(/\.session-header\.is-unnamed:not\(\.is-project-main\) \.meta-proj \{ display: none; \}/);
+    expect(css).toMatch(/\.session-header\.is-unnamed:not\(\.is-project-main, \.is-sub-view\) \.meta-proj \{ display: none; \}/);
   });
 
   it("an unnamed chat reads as its project until Claude names it, then shows the name and the project", () => {

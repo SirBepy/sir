@@ -43,8 +43,8 @@
 
 /* A chat with no name yet (a draft, or a chat Claude has not named): the title is the project,
    so the project line would only repeat it (session-header.ts syncHeaderName). A main chat's
-   project line is its one line, so it stays. */
-.session-header.is-unnamed:not(.is-project-main) .meta-proj { display: none; }
+   project line is its one line, and a sub's holds "Subchat of <main>" (subchat-view.ts), so both stay. */
+.session-header.is-unnamed:not(.is-project-main, .is-sub-view) .meta-proj { display: none; }
 
 /* A draft becoming its chat: the new title and project line rise in (slow on
    purpose, like the dashboard's own entrance and fold). */

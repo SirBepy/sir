@@ -3,13 +3,13 @@
 
 // The honest sub states (docs/chat-dashboard-design.md, "Seeing what subs are
 // doing"): a sub that is not making progress is queued, paused, at its usage
-// limit or stopped without finishing, never "working"; each draws a dim ring and
-// a corner glyph and has its own hover card.
+// limit or stopped without finishing, never "working"; each draws a dim ring, says
+// its state in the row's words (no corner glyph, Joe 2026-12-26) and has its own hover card.
 
 import { describe, it, expect, vi } from "vitest";
 
 const { mainChatInfo } = await import("../src/views/sessions/main-chat.ts");
-const { subRingSpec, subGlyphHtml, subListHtml } = await import("../src/views/sessions/sub-list.ts");
+const { subRingSpec, subListHtml } = await import("../src/views/sessions/sub-list.ts");
 const { ringHtml, mainChatRingSpec } = await import("../src/views/sessions/sidebar-ring.ts");
 const { buildSubHoverCardHtml, buildHoverCardHtml } = await import("../src/views/sessions/sidebar-hover-card-html.ts");
 const { formatActionAge } = await import("../src/shared/chat/dashboard/subs-model.ts");
@@ -76,7 +76,6 @@ describe("sub kinds", () => {
     const s = kindOf(sub("a", { busy: false, local_task_running: true, progress: progress(said) }));
     expect(s).toMatchObject({ kind: "waiting", progress: "waiting for sub message lost", waitsOn: ["lost"] });
     expect(s.hover).toMatchObject({ stateWord: "Waiting", waitsFor: "sub message lost" });
-    expect(subGlyphHtml("waiting")).toContain("ph-hourglass");
     // While a turn runs it is working, and Joe's own pause outranks the wait.
     expect(kindOf(sub("a", { busy: true, progress: progress(said) })).kind).toBe("working");
     expect(kindOf(sub("a", { busy: false, frozen: true, progress: progress(said) })).kind).toBe("paused");
@@ -129,7 +128,7 @@ describe("sub kinds", () => {
   });
 });
 
-describe("rings and glyphs", () => {
+describe("rings and state words", () => {
   const spec = (s) => { const st = kindOf(s); return subRingSpec(st, s); };
   it("the four idle states draw a dim ring, never the working yellow", () => {
     for (const s of [
@@ -148,14 +147,6 @@ describe("rings and glyphs", () => {
     expect(spec(sub("a", { subchat_finished: true, busy: false }))).toEqual({ kind: "solid", tone: "done" });
   });
 
-  it("draws clock, pause, hourglass and moon, and nothing for the other states", () => {
-    expect(subGlyphHtml("queued")).toContain("ph-clock");
-    expect(subGlyphHtml("paused")).toContain("ph-pause");
-    expect(subGlyphHtml("limited")).toContain("ph-hourglass-medium");
-    expect(subGlyphHtml("stopped")).toContain("ph-moon");
-    for (const k of ["working", "asking", "finished"]) expect(subGlyphHtml(k)).toBe("");
-  });
-
   it("the sub list files paused, limited and stopped subs apart from the running ones", () => {
     const subs = mainChatInfo(main, [main, sub("w"), sub("p", { frozen: true }), sub("st", { busy: false, progress: progress({ stopped_unfinished: true }) })]).subs;
     const html = subListHtml(subs, [main], true, new Map(), false, Date.now());
@@ -164,7 +155,9 @@ describe("rings and glyphs", () => {
     expect(running).toContain('data-sub-id="w"');
     expect(running).not.toContain('data-sub-id="p"');
     expect(html.slice(html.indexOf("Not running"))).toContain('data-sub-id="st"');
-    expect(html).toContain("sub-glyph");
+    // The state is the row's words, never an icon on the avatar's corner.
+    expect(html).not.toContain("sub-glyph");
+    expect(html).toContain("stopped without finishing");
   });
 });
 
