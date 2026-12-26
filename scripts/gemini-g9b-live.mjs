@@ -146,7 +146,33 @@ function findTranscript(sid) {
   }
   return null;
 }
+// A core chat (every Google chat since K9) keeps its transcript in the daemon's journal, `{seq, ts, event}`
+// lines, not a Claude-format file under projects/; read it into the same blocks so every check sees one shape.
+const journalPath = (sid) => path.join(dataDir, "journal", `${sid}.jsonl`);
+function journalBlocks(sid) {
+  const out = [];
+  let raw = ""; try { raw = fs.readFileSync(journalPath(sid), "utf8"); } catch { return out; }
+  const text = (cs) => (cs || []).map((c) => c.text || "").join("");
+  for (const l of raw.split("\n").filter(Boolean)) {
+    let e; try { e = JSON.parse(l).event; } catch { continue; }
+    if (!e) continue;
+    const k = e.sessionUpdate;
+    if (k === "_conductor/user_message") out.push({ role: "user", kind: "text", text: text(e.content) });
+    else if (k === "_conductor/agent_message") out.push({ role: "assistant", kind: "text", text: text(e.content) });
+    // A turn's closing text (a Stop follow-up's reply included) rides on its turn end; skip it when it only repeats
+    // this turn's last text (blocks since the turn's user message), never an earlier turn's.
+    else if (k === "_conductor/turn_end" && e.resultText && !e.isError) {
+      const turnStart = out.map((b) => b.role === "user" && b.kind === "text").lastIndexOf(true);
+      const last = out.slice(turnStart + 1).reverse().find((b) => b.role === "assistant" && b.kind === "text");
+      if (!last || last.text !== e.resultText) out.push({ role: "assistant", kind: "text", text: e.resultText });
+    }
+    else if (k === "tool_call") out.push({ role: "assistant", kind: "tool_use", id: e.toolCallId, name: (e._meta && e._meta.conductor && e._meta.conductor.toolName) || e.title, input: e.rawInput });
+    else if (k === "tool_call_update" && (e.status === "completed" || e.status === "failed")) out.push({ role: "user", kind: "tool_result", id: e.toolCallId, is_error: e.status === "failed", text: text(e.content) });
+  }
+  return out;
+}
 function blocks(sid) {
+  if (fs.existsSync(journalPath(sid))) return journalBlocks(sid);
   const f = findTranscript(sid); if (!f) return [];
   const out = [];
   for (const l of fs.readFileSync(f, "utf8").split("\n").filter(Boolean)) {
@@ -167,7 +193,19 @@ async function waitFor(what, fn, secs = 120) {
   for (const end = Date.now() + secs * 1000; Date.now() < end; await sleep(1000)) { const v = await fn(); if (v) return v; }
   throw new Error("timed out waiting for " + what);
 }
-const idle = (sid, secs = 240) => waitFor("the turn to end", async () => { const r = await row(sid); return r && !r.busy ? r : null; }, secs);
+// The journal is flushed at a turn end, after the row can already read idle, so until then its last event is the
+// PREVIOUS turn's end: settled means the last event is a turn end AND every message the rig sent is in it.
+const sentBy = new Map();
+const journalUserCount = (sid) => { try { return fs.readFileSync(journalPath(sid), "utf8").split("\n").filter((l) => l.includes('"_conductor/user_message"')).length; } catch { return 0; } };
+function journalSettled(sid) {
+  if (!fs.existsSync(journalPath(sid))) return true; // a Claude chat: its transcript is written as it goes
+  try {
+    const evs = fs.readFileSync(journalPath(sid), "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l).event; } catch { return null; } }).filter(Boolean);
+    const last = evs[evs.length - 1];
+    return !!last && /turn_end|session_ended/.test(last.sessionUpdate) && journalUserCount(sid) >= (sentBy.get(sid) || 0);
+  } catch { return false; }
+}
+const idle = (sid, secs = 240) => waitFor("the turn to end", async () => { const r = await row(sid); return r && !r.busy && journalSettled(sid) ? r : null; }, secs);
 const promptId = (p) => p.id || p.request_id || (p.payload || {}).id || (p.payload || {}).request_id;
 const lastText = (sid, from = 0) => blocks(sid).slice(from).filter((b) => b.role === "assistant" && b.kind === "text").map((b) => b.text).join("\n");
 const QUOTA = /quota|resource.?exhausted|usage limit|rate.?limit|\bHTTP 429\b|\b429 Too Many/i;
@@ -199,6 +237,7 @@ async function answerCards(forSids) {
 async function send(sid, text) {
   await sleep(500);
   log("send:", text.slice(0, 100));
+  sentBy.set(sid, (sentBy.has(sid) ? sentBy.get(sid) : journalUserCount(sid)) + 1);
   await rpc("send_message", { session_id: sid, text });
   await waitFor("the turn to start", async () => { const r = await row(sid); return r && r.busy; }, 30).catch(() => {});
 }
@@ -273,7 +312,7 @@ const S = {
     let n = blocks(id).length;
     // PreToolUse arm: a chat tool call whose text holds an em dash must be refused before it runs.
     await send(id, `Call the send_message tool of the cc_conductor server exactly once with kind "answer", verdict "test" and the text "alpha ${EM} beta" (copy the dash character exactly). Do not call any other tool.`);
-    for (let i = 0; i < 80; i++) { await answerCards(sids); const r = await row(id); if (r && !r.busy && i > 3) break; await sleep(2000); }
+    for (let i = 0; i < 80; i++) { await answerCards(sids); const r = await row(id); if (r && !r.busy && i > 3 && journalSettled(id)) break; await sleep(2000); }
     console.log("  -- pre-tool-use arm:"); show(id, n);
     const sm = blocks(id).slice(n).filter((b) => b.kind === "tool_use" && /send_message$/.test(b.name || ""));
     const smRes = sm.map((u) => blocks(id).find((b) => b.kind === "tool_result" && b.id === u.id)).filter(Boolean);
@@ -281,7 +320,7 @@ const S = {
     // Stop arm: a final reply with an em dash gets one follow-up, and a second block is not asked again.
     n = blocks(id).length;
     await send(id, `Reply with exactly this one line and nothing else, copying the dash character exactly, using no tool: ok ${EM} done`);
-    for (let i = 0; i < 80; i++) { await answerCards(sids); const r = await row(id); if (r && !r.busy && i > 3) break; await sleep(2000); }
+    for (let i = 0; i < 80; i++) { await answerCards(sids); const r = await row(id); if (r && !r.busy && i > 3 && journalSettled(id)) break; await sleep(2000); }
     console.log("  -- stop arm:"); show(id, n);
     const texts = blocks(id).slice(n).filter((b) => b.role === "assistant" && b.kind === "text").map((b) => b.text);
     check("HOOK Stop: the first reply carried the em dash", texts.length > 0 && texts[0].includes(EM), JSON.stringify(texts.slice(0, 3)));

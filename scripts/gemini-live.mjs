@@ -7,7 +7,8 @@
 //
 // Steps: read, edit, shell, ask, stop, kill (starts a long turn, then kills the daemon mid-turn and exits
 // without tearing the data folder down), resume (new daemon, resumes the chat of `kill`), key (shell step that
-// prints whether GEMINI_API_KEY reached agy's environment), down (delete the scratch folder and transcripts).
+// prints whether GEMINI_API_KEY reached agy's environment), image (a pasted PNG named by a `<file:...>` mention),
+// down (delete the scratch folder and transcripts).
 //
 // A PRIVATE daemon: its own data folder (C:\tmp\gemini-live-s1g\data, already holding the Google account the
 // real add flow saved: `CC_S1G_DATA_DIR=... cargo test --lib ipc::harness::tests::live -- --ignored`), its own
@@ -22,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 
 const argv = process.argv.slice(2);
 const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
@@ -51,6 +53,16 @@ const log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(0).padSt
 const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile, "utf8")); } catch { return {}; } };
 const writeState = (s) => fs.writeFileSync(stateFile, JSON.stringify(s, null, 2));
 const results = [];
+// A w x h PNG of one colour, built by hand (zlib is the only codec node ships).
+function solidPng(w, h, [r, g, b]) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const x of buf) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, b]).flat())]);
+  const idat = zlib.deflateSync(Buffer.concat(Array.from({ length: h }, () => row)));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", idat), chunk("IEND", Buffer.alloc(0))]);
+}
 const check = (name, ok, detail = "") => { results.push({ name, ok }); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`); };
 
 // The rig's own Google account row: the saved Google row of Joe's live accounts.json (models, default model;
@@ -191,8 +203,17 @@ async function waitFor(what, fn, secs = 120) {
 }
 // A core chat's row can go idle (the report_turn_status tool says "done") a moment before the journal's turn end is
 // flushed, so the core rig also waits for the journal's last line to be a turn end before anything reads it.
+// The last line alone is not enough: until this turn is flushed the last line is the PREVIOUS turn's end, so the
+// journal must also hold every user message the rig sent (`sentBy`).
+const sentBy = new Map();
+const journalUserCount = (sid) => { try { return fs.readFileSync(journalPath(sid), "utf8").split("\n").filter((l) => l.includes('"_conductor/user_message"')).length; } catch { return 0; } };
 function journalSettled(sid) {
-  try { const ls = fs.readFileSync(journalPath(sid), "utf8").split("\n").filter(Boolean); const last = JSON.parse(ls[ls.length - 1]); return !!(last.event && /turn_end|session_ended/.test(last.event.sessionUpdate)); } catch { return false; }
+  try {
+    // The last EVENT line: an `ai-title` record (no `event`) can follow the turn end.
+    const evs = fs.readFileSync(journalPath(sid), "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l).event; } catch { return null; } }).filter(Boolean);
+    const last = evs[evs.length - 1];
+    return !!last && /turn_end|session_ended/.test(last.sessionUpdate) && journalUserCount(sid) >= (sentBy.get(sid) || 0);
+  } catch { return false; }
 }
 const idle = async (sid, secs = 180) => {
   const r = await waitFor("the turn to end", async () => { const r = await instRow(sid); return r && !r.busy ? r : null; }, secs);
@@ -204,6 +225,7 @@ const promptId = (p) => p.id || p.request_id || (p.payload || {}).id || (p.paylo
 async function send(sid, text) {
   await sleep(500); // busy must clear before the next send
   log("send:", text.slice(0, 90));
+  sentBy.set(sid, (sentBy.has(sid) ? sentBy.get(sid) : journalUserCount(sid)) + 1);
   try { await rpc("send_message", { session_id: sid, text }); }
   catch (e) {
     // -32004 is what the desktop answers with a resume and one retry (a new daemon holds no child yet).
@@ -244,7 +266,8 @@ const S = {
     check("READ: no permission card for a read inside the project", (await prompts(id)).length === 0);
   },
   async edit() {
-    const id = await sid(); const f = path.join(projectDir, "todo.txt"); const before = fs.readFileSync(f, "utf8"); let n = blocks(id).length;
+    // Reseeded: a reused scratch root keeps the last run's edits (stopcard leaves "gamma"), and with no "alpha" left the edit cannot land.
+    const id = await sid(); const f = path.join(projectDir, "todo.txt"); fs.writeFileSync(f, "alpha\nbeta\n"); const before = fs.readFileSync(f, "utf8"); let n = blocks(id).length;
     await send(id, "Edit todo.txt: change the line 'alpha' to 'omega'. Use your file edit tool, nothing else.");
     await answerNext(id, (p) => rpc("respond_permission", { request_id: promptId(p), allow: false, message: "Denied by the S1g rig on purpose." }));
     await idle(id); show(id, n);
@@ -360,6 +383,23 @@ const S = {
     await send(id, "What was the secret word in notes.txt? Answer from memory, do not read the file again.");
     await idle(id); show(id, n);
     check("RESUME: the same conversation continues after a daemon kill and restart", /TANGERINE-42/.test(lastAssistantText(id, n)));
+  },
+  // An image the way the desktop sends one: pasted through the daemon (`paste_attachment`, a file under the data
+  // folder) and named in the text as a `<file:PATH::NAME>` mention (src/shared/chat/draft-blocks.ts), never an
+  // image block. A solid colour the model can only name by opening the file.
+  async image() {
+    const id = await sid(); const n = blocks(id).length;
+    const b64 = solidPng(48, 48, [220, 30, 30]).toString("base64");
+    const file = await rpc("paste_attachment", { session_id: id, base64_data: b64, mime: "image/png" });
+    log("pasted", file);
+    await send(id, `What single colour fills this image? Answer with the colour name only.\n<file:${file}::swatch.png>`);
+    // Each read of the attachment (outside the project) asks; the loop stops at the first wait with no card.
+    for (let i = 0; i < 4; i++) { try { await answerNext(id, (p) => rpc("respond_permission", { request_id: promptId(p), allow: true }), 60); } catch { break; } }
+    await idle(id); show(id, n);
+    // A run of backslashes is one separator: JSON.stringify doubles each, and agy may write forward slashes.
+    const slash = (s) => String(s).replace(/\\+/g, "/").toLowerCase();
+    check("IMAGE: the model opened the pasted file", blocks(id).slice(n).some((b) => b.kind === "tool_use" && slash(JSON.stringify(b.input || "")).includes(slash(file))));
+    check("IMAGE: the model names the colour of the attached image", /\bred\b/i.test(lastAssistantText(id, n)), lastAssistantText(id, n).slice(0, 120));
   },
   async key() {
     const id = await sid(); const n = blocks(id).length;
