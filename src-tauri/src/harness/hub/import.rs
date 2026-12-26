@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use super::builtin;
 use super::catalog::classify;
+use super::dispatcher;
 use super::entry::{HookEntry, Need, Os, Unsupported, CLAUDE};
 use super::store::{sha256_hex, HubChange, HubConfig, Script};
 use super::tokens::slashes;
@@ -69,11 +70,23 @@ pub fn import_settings(settings: &Value, src: &Sources) -> Import {
                     let Some(command) = hook.get("command").and_then(Value::as_str) else { continue };
                     let timeout_s = hook.get("timeout").and_then(Value::as_u64).unwrap_or(DEFAULT_TIMEOUT_S);
                     let (rewritten, dirs) = rewrite_command(command, src);
-                    hooks_dirs.extend(dirs);
                     if rewritten == command && script_path(command).is_some() {
                         report.left_as_written.push(command.to_string());
                     }
-                    entries.push(entry_of(event, matcher.clone(), command, &rewritten, timeout_s, &mut report));
+                    match expand_dispatcher(command, &rewritten, &dirs) {
+                        // Each guard is the entry settings.json listed before the dispatcher: its
+                        // own matcher, the dispatcher's timeout. The dispatcher group's matcher is
+                        // only a prefilter, the union of its guards' matchers, which dispatch.py
+                        // checks again one by one, so a guard's own matcher alone decides.
+                        Some(guards) => {
+                            for g in guards {
+                                let command = format!("{{{{PY}}}} \"{{{{HUB}}}}/hooks/scripts/{}\"", g.file);
+                                entries.push(entry_of(event, g.matcher, &g.file, &command, timeout_s, &mut report));
+                            }
+                        }
+                        None => entries.push(entry_of(event, matcher.clone(), command, &rewritten, timeout_s, &mut report)),
+                    }
+                    hooks_dirs.extend(dirs);
                 }
             }
         }
@@ -146,7 +159,22 @@ fn rewrite_command(command: &str, src: &Sources) -> (String, Vec<PathBuf>) {
         Some((first, rest)) if matches!(first, "python" | "python3" | "py") => format!("{{{{PY}}}} {rest}"),
         _ => out,
     };
+    // Only a launcher in a hooks folder the hub copies is unwrapped, so its script is there too.
+    let out = if dirs.is_empty() { out } else { dispatcher::unwrap_run_sh(&out).unwrap_or(out) };
     (out, dirs)
+}
+
+/// The guards a `hooks/dispatch.py <event>` command runs, read from the copy of `dispatch.py` in
+/// the hooks folder the command named. `None` for any other command, or a dispatcher whose table
+/// cannot be read, which then stays one entry.
+fn expand_dispatcher(original: &str, rewritten: &str, dirs: &[PathBuf]) -> Option<Vec<dispatcher::Guard>> {
+    let event = dispatcher::dispatched_event(original)?;
+    // Unwrapped by `rewrite_command`, so the script is `dispatch.py` straight under the hooks folder.
+    if !rewritten.contains("{{HUB}}/hooks/scripts/dispatch.py\"") {
+        return None;
+    }
+    let text = dirs.iter().find_map(|d| std::fs::read_to_string(d.join("dispatch.py")).ok())?;
+    dispatcher::guards(&text, event)
 }
 
 /// An absolute (or `~`, `$HOME`, `%USERPROFILE%`) path up to a `hooks` folder, and the rest of that token.
@@ -220,12 +248,15 @@ fn copy_tree(root: &Path, dir: &Path, out: &mut Vec<Script>, base: &mut BTreeMap
 }
 
 /// The script's file stem; `daemon-curl` for a call to the daemon's own hook route;
-/// else the command's first word.
+/// else the command's first word. The `run.sh` launcher is not the script: the one it runs is.
 pub fn stem_of(command: &str) -> String {
     if command.contains("curl") && command.contains("/hooks/") {
         return "daemon-curl".to_string();
     }
-    match script_path(command) {
+    let mut scripts = script_paths(command).peekable();
+    let first = scripts.peek().cloned();
+    let script = scripts.find(|p| p.file_name().and_then(|n| n.to_str()) != Some("run.sh")).or(first);
+    match script {
         Some(p) => p.file_stem().and_then(|s| s.to_str()).unwrap_or("hook").to_string(),
         None => command.split_whitespace().next().unwrap_or("hook").to_string(),
     }
@@ -234,6 +265,11 @@ pub fn stem_of(command: &str) -> String {
 /// The script file a command runs: the first whitespace-separated token, quotes
 /// removed, that ends in a script extension.
 pub fn script_path(command: &str) -> Option<PathBuf> {
+    script_paths(command).next()
+}
+
+/// Every token of `command`, quotes removed, that ends in a script extension, in order.
+fn script_paths(command: &str) -> impl Iterator<Item = PathBuf> + '_ {
     // A quoted path may hold spaces, so split on quotes first and then on spaces.
     let tokens = command.split('"').enumerate().flat_map(|(i, part)| {
         if i % 2 == 1 {
@@ -242,14 +278,11 @@ pub fn script_path(command: &str) -> Option<PathBuf> {
             part.split_whitespace().map(str::to_string).collect()
         }
     });
-    for token in tokens {
+    tokens.filter_map(|token| {
         let token = token.trim_matches('\'').to_string();
         let ext = Path::new(&token).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
-        if ext.as_deref().is_some_and(|e| SCRIPT_EXTENSIONS.contains(&e)) {
-            return Some(PathBuf::from(token));
-        }
-    }
-    None
+        ext.as_deref().is_some_and(|e| SCRIPT_EXTENSIONS.contains(&e)).then(|| PathBuf::from(token))
+    })
 }
 
 /// Adds `ScriptMissing` to an entry whose resolved command names a script that is not a file here.

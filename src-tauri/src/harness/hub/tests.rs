@@ -313,6 +313,59 @@ fn a_hook_nobody_reviewed_is_limited_to_claude_and_a_powershell_hook_to_windows(
     assert!(hooks.iter().any(|e| e.id == "no-push" && e.applies_to == vec![ANTIGRAVITY.to_string(), "codex".to_string()]), "no-push never reaches a Claude chat");
 }
 
+/// Joe's settings since 2026-12-26: every hook through `run.sh`, the Python guards of three events
+/// behind one `dispatch.py <event>` each. Read as written, every entry was one unknown `run`
+/// script, Claude only, so a Google or Codex chat enforced none of his guards (pc-2066).
+#[test]
+fn joes_run_sh_dispatcher_settings_import_as_named_classified_guards() {
+    let f = Fixture::new();
+    let hooks = f.home.path().join(".claude/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let dispatch = r#"GUARDS = {
+    "PreToolUse": [
+        ("Bash|PowerShell", "shell-content-write-guard.py"),
+        ("^(AskUserQuestion|([A-Za-z0-9_]+__)?(send_message|ask_user_question))$",
+         "em-dash-guard.py"),
+        ("Write", "brand-new-guard.py"),
+    ],
+    "Stop": [
+        (None, "em-dash-guard.py"),
+    ],
+}
+"#;
+    for (name, body) in [("run.sh", "#!/usr/bin/env bash"), ("dispatch.py", dispatch), ("shell-content-write-guard.py", ""), ("em-dash-guard.py", ""), ("brand-new-guard.py", ""), ("precompact-backup.py", "")] {
+        std::fs::write(hooks.join(name), body).unwrap();
+    }
+    let run = |rest: &str| format!("bash \"$HOME/.claude/hooks/run.sh\" {rest}");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let s = settings(&[
+        ("PreToolUse", Some("Bash|PowerShell|Write|.*send_message.*"), &run("hooks/dispatch.py PreToolUse"), 30),
+        ("Stop", None, &run("hooks/dispatch.py Stop"), 40),
+        ("PreCompact", None, &run("hooks/precompact-backup.py"), 5),
+    ]);
+    let out = import_settings(&s, &Sources { dir: elsewhere.path(), home: f.home.path() });
+    let got = out.change.hooks.unwrap();
+    let row = |e: &HookEntry| (e.id.clone(), e.event.clone(), e.matcher.clone(), e.command.clone(), e.timeout_s);
+    let py = |n: &str| format!("{{{{PY}}}} \"{{{{HUB}}}}/hooks/scripts/{n}\"");
+    assert_eq!(
+        got.iter().filter(|e| e.id != "no-push").map(row).collect::<Vec<_>>(),
+        vec![
+            // Events in key order: the settings object is a sorted map.
+            ("precompact-backup".into(), "PreCompact".into(), None, py("precompact-backup.py"), 5),
+            ("shell-content-write-guard".into(), "PreToolUse".into(), Some("Bash|PowerShell".into()), py("shell-content-write-guard.py"), 30),
+            ("em-dash-guard".into(), "PreToolUse".into(), Some("^(AskUserQuestion|([A-Za-z0-9_]+__)?(send_message|ask_user_question))$".into()), py("em-dash-guard.py"), 30),
+            ("brand-new-guard".into(), "PreToolUse".into(), Some("Write".into()), py("brand-new-guard.py"), 30),
+            ("em-dash-guard".into(), "Stop".into(), None, py("em-dash-guard.py"), 40),
+        ],
+        "each guard on its own matcher, run straight (run.sh in the hub would look in the wrong folder)"
+    );
+    let by = |id: &str, event: &str| got.iter().find(|e| e.id == id && e.event == event).unwrap();
+    assert!(by("shell-content-write-guard", "PreToolUse").applies_to.is_empty() && by("em-dash-guard", "Stop").remedy.is_some(), "a reviewed guard runs for every provider");
+    assert_eq!(by("brand-new-guard", "PreToolUse").applies_to, vec![CLAUDE.to_string()], "an unreviewed one stays Claude only");
+    assert_eq!(out.report.unreviewed, vec!["brand-new-guard (PreToolUse)".to_string()], "precompact-backup is a catalog row, not an unknown `run`");
+    assert!(out.change.scripts.iter().any(|s| s.rel == "dispatch.py") && out.change.scripts.iter().any(|s| s.rel == "em-dash-guard.py"));
+}
+
 // ---- the Claude writer replays an import --------------------------------------------------------
 
 #[test]

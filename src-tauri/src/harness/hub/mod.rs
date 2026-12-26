@@ -10,6 +10,7 @@
 pub mod builtin;
 pub mod catalog;
 pub mod claude_writer;
+pub mod dispatcher;
 pub mod entry;
 pub mod import;
 pub mod store;
