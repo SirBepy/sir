@@ -34,7 +34,10 @@ import dashRaw from "../../../src/views/sessions/chat-dashboard/chat-dashboard.c
 import extrasRaw from "../../../src/views/sessions/chat-dashboard/dashboard-extras.css?raw";
 import feedRaw from "../../../src/views/sessions/chat-dashboard/feed-card.css?raw";
 import railRaw from "../../../src/views/sessions/chat-dashboard/feed-rail.css?raw";
-import featuresRaw from "../../../src/views/sessions/chat-dashboard/features-card.css?raw";
+import featuresLinesRaw from "../../../src/views/sessions/chat-dashboard/features-card-lines.css?raw";
+import featuresChatRaw from "../../../src/views/sessions/chat-dashboard/features-card-chat.css?raw";
+import featuresSlidesRaw from "../../../src/views/sessions/chat-dashboard/features-card-slides.css?raw";
+import featuresPopupRaw from "../../../src/views/sessions/chat-dashboard/features-card-popup.css?raw";
 import picksRaw from "../../../src/views/sessions/chat-dashboard/picks-card.css?raw";
 import testsRaw from "../../../src/views/sessions/chat-dashboard/test-progress-card.css?raw";
 import { ChatRenderer } from "../../../src/shared/chat/chat-renderer";
@@ -81,7 +84,7 @@ function widthMediaBlocks(css: string): string {
 }
 const phoneStyle = document.createElement("style");
 phoneStyle.id = "pd-phone-css";
-phoneStyle.textContent = [baseRaw, sessionsRaw, headerRaw, mobileRaw, dashRaw, extrasRaw, feedRaw, railRaw, featuresRaw, picksRaw, testsRaw].map(widthMediaBlocks).join("\n");
+phoneStyle.textContent = [baseRaw, sessionsRaw, headerRaw, mobileRaw, dashRaw, extrasRaw, feedRaw, railRaw, featuresLinesRaw, featuresChatRaw, featuresSlidesRaw, featuresPopupRaw, picksRaw, testsRaw].map(widthMediaBlocks).join("\n");
 document.head.appendChild(phoneStyle);
 
 // ---- Fixture: a busy main chat ----------------------------------------------------------------

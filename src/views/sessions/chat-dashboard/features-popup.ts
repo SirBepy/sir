@@ -49,7 +49,7 @@ export interface RowsPopupOptions {
   onClose(): void;
 }
 
-/** A closed list leaves the way it came (features-card.css `.is-out`) and is removed once it has; where
+/** A closed list leaves the way it came (features-card-popup.css `.is-out`) and is removed once it has; where
  *  nothing animates (reduced motion) it goes at once. */
 function leave(pop: HTMLElement): void {
   if (pop.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();

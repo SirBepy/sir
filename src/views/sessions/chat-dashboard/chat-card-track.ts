@@ -3,7 +3,7 @@
 
 import { prefersReducedMotion as reducedMotion } from "../../../shared/reduced-motion";
 
-/** The gap between slides (features-card.css), by track kind. */
+/** The gap between slides (features-card-slides.css), by track kind. */
 const GAP = { media: 10, questions: 16 } as const;
 /** Pointer travel under this is a click, not a drag (px). */
 const DRAG_FROM = 4;

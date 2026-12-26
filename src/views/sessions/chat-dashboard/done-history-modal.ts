@@ -5,7 +5,7 @@ import { html, nothing, render, type TemplateResult } from "lit-html";
 import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
 import { closeHostCard, ensureModalHost, modalCardSlot, presentHostCard, setBackdropCancel } from "../../../shared/modal";
 import { CHAT_KIND_INFO } from "../../../shared/chat/chat-kinds";
-import { activeChatOf, type DoneSubRecord, type FeatureChat, type FeatureRow } from "../../../shared/chat/dashboard/features-model";
+import { activeChatOf, chatIn, type DoneSubRecord, type FeatureChat, type FeatureRow } from "../../../shared/chat/dashboard/features-model";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import { dayLabel } from "../project-dashboard/format";
 import { fillShortAgo, lineHtml, trailHtml } from "./features-html";
@@ -58,7 +58,7 @@ export function openDoneHistoryModal(deps: DoneHistoryModalDeps): void {
     closeHostCard();
   };
 
-  const chatOf = (key: string, id: string): FeatureChat | undefined => rows.find((r) => r.key === key)?.chats.find((c) => c.id === id);
+  const chatOf = (key: string, id: string): FeatureChat | null => chatIn(rows, id, key);
 
   const act = (e: Event): void => {
     const t = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");

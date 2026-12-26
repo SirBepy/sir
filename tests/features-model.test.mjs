@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from "vitest";
 
-const { buildFeatures, buildDoneFeatures, leadingPhrase, activeChatOf, foldTrail, trailSlots, shortAge, dayOf } = await import("../src/shared/chat/dashboard/features-model.ts");
+const { buildFeatures, buildDoneFeatures, leadingPhrase, activeChatOf, chatIn, foldTrail, trailSlots, shortAge, dayOf } = await import("../src/shared/chat/dashboard/features-model.ts");
 const { listHtml, lineHtml, DONE_SHOWN } = await import("../src/views/sessions/chat-dashboard/features-html.ts");
 const { deriveDashboard, deriveFeatures } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
 const { renderPlan, initialPlanUi } = await import("../src/views/sessions/chat-dashboard/plan-card.ts");
@@ -644,5 +644,17 @@ describe("a main chat with no chat in progress", () => {
     expect(card.querySelector(".cdash-status, .cdash-pstatus")).toBeNull();
     expect(card.textContent).not.toContain("Capture rounds");
     expect(card.querySelector(".pf-host")).not.toBeNull();
+  });
+});
+
+describe("finding a chat on the lines", () => {
+  const row = (key, ...ids) => ({ key, chats: ids.map((id) => ({ id })) });
+  const rows = [row("a", "x"), row("b", "y", "x")];
+
+  it("takes the first line that has the chat, or only the named line", () => {
+    expect(chatIn(rows, "x")).toBe(rows[0].chats[0]);
+    expect(chatIn(rows, "x", "b")).toBe(rows[1].chats[1]);
+    expect(chatIn(rows, "y", "a")).toBeNull();
+    expect(chatIn(rows, "gone")).toBeNull();
   });
 });

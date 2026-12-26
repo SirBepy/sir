@@ -400,6 +400,16 @@ export function activeChatOf(row: FeatureRow): FeatureChat {
   return by("asking") ?? by("working") ?? by("idle") ?? by("queued") ?? latest();
 }
 
+/** The chat `id` on the first of `rows` that has it, or only on the row `key` when one is named. */
+export function chatIn(rows: readonly FeatureRow[], id: string, key?: string): FeatureChat | null {
+  for (const r of rows) {
+    if (key !== undefined && r.key !== key) continue;
+    const c = r.chats.find((x) => x.id === id);
+    if (c) return c;
+  }
+  return null;
+}
+
 /** A line's age in the 31px time column: "now", "12m", "5h", "1d", then months and years. */
 export function shortAge(at: number, now: number): string {
   const min = Math.floor(Math.max(0, now - at) / 60_000);

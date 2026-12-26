@@ -8,7 +8,7 @@
 import type { AnchoredPopoverHandle } from "../../../shared/chat/anchored-popover";
 import { tierLabel } from "../../../shared/model-name";
 import { WINDOW_W, type Point } from "../../../shared/float-window/float-logic";
-import { activeChatOf, trailSlots, type FeatureChat, type FeatureRow, type FeaturesState } from "../../../shared/chat/dashboard/features-model";
+import { activeChatOf, chatIn, trailSlots, type FeatureChat, type FeatureRow, type FeaturesState } from "../../../shared/chat/dashboard/features-model";
 import type { SubHoverResolver } from "./sub-hover";
 import { ChatCard, type ChatCardDeps } from "./chat-card";
 import { reducedMotion } from "./chat-card-track";
@@ -20,11 +20,11 @@ import { WaitLights } from "./features-waits";
 import { OpenSubWindows } from "./open-sub-windows";
 import "./features-card.css";
 
-/** Longer than the box's collapse (features-card.css), for a collapse whose end is never reported. */
+/** Longer than the box's collapse (features-card-chat.css), for a collapse whose end is never reported. */
 const COLLAPSE_MS = 400;
 /** After the box has opened, a line near the list's foot is scrolled until the whole box shows. */
 const REVEAL_MS = 330;
-/** The box under a line: one height in every state (features-card.css `--pf-box`), and the list's height with it open. */
+/** The box under a line: one height in every state (features-card-lines.css `--pf-box`), and the list's height with it open. */
 const BOX_H = 322;
 const LIST_BOX_H = 324 + BOX_H;
 /** The gap between a line and the window that sits under it (the window's notch points into it). */
@@ -202,11 +202,7 @@ export class FeaturesCard {
   };
 
   private chatOf(id: string): FeatureChat | null {
-    for (const r of [...this.state.rows, ...(this.state.done ?? [])]) {
-      const c = r.chats.find((x) => x.id === id);
-      if (c) return c;
-    }
-    return null;
+    return chatIn([...this.state.rows, ...(this.state.done ?? [])], id);
   }
 
   private listed(): readonly FeatureRow[] {

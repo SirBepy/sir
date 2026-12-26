@@ -1,0 +1,126 @@
+/* The merged Plan card's slides in the chat card: previews, images and questions (chat-card-track.ts).
+   Loaded through features-card.css, after the chat card. */
+
+/* ---- Slides: previews, images, questions --------------------------------------------------- */
+
+.pf-track {
+  display: flex;
+  gap: 16px;
+  height: 100%;
+  overflow: hidden;
+}
+.pf-track-q > .pf-slide { flex: 0 0 100%; min-width: 0; }
+/* Pictures are dragged: they glide and slow down on their own (chat-card-track.ts), never snapping.
+   `--pf-over` is how far a pull past an end moves them. */
+.pf-track-media {
+  gap: 10px;
+  overflow: auto hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y;
+  translate: var(--pf-over, 0px) 0;
+  transition: translate var(--motion-base) var(--motion-ease);
+}
+.pf-track-media.is-drag { cursor: grabbing; transition: none; }
+.pf-track-media.is-drag .pf-mslide { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) {
+  .pf-track-media { transition: none; }
+}
+.pf-mslide {
+  flex: 0 0 60%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: grab;
+}
+/* The preview frame is the Attachments card's own thumbnail (.cdash-pv-tile), at the slide's size. */
+.pf-mslide .pf-media {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--color-surface-alt);
+  border-radius: 6px;
+  transition: border-color var(--motion-fast) ease;
+}
+.pf-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.pf-media img:not([src]) { visibility: hidden; }
+.pf-cap {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+@media (hover: hover) {
+  .pf-mslide:hover .pf-media { border-color: var(--color-primary); }
+  .pf-mslide:hover .pf-cap { color: var(--color-text); }
+}
+.pf-mslide:focus-visible { outline: none; }
+.pf-mslide:focus-visible .pf-media { border-color: var(--color-primary); }
+
+/* One question card per slide, no frame; its questions scroll inside it. */
+.pf-qs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden auto;
+  padding: 10px 4px 12px 0;
+  overflow-wrap: anywhere;
+}
+.pf-q { display: flex; flex-direction: column; gap: 3px; }
+.pf-qt {
+  margin-bottom: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.pf-qt p { margin: 0 0 4px; }
+.pf-qt p:last-child { margin-bottom: 0; }
+.pf-qs.is-wait .pf-qt { color: var(--st-question); }
+.pf-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.pf-opt i { flex: none; margin-top: 2px; font-size: 12px; }
+.pf-opt.is-pick {
+  background: color-mix(in srgb, var(--color-success) 11%, transparent);
+  color: var(--color-text);
+}
+.pf-opt.is-pick i { color: var(--color-success); }
+.pf-jnote {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 0 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--color-border);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.pf-jnote b {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+.pf-qstate { font-size: 11.5px; color: var(--color-text-muted); }
+/* A question nothing holds open any more: its choices are plain text, not controls. */
+.pf-qs.is-dead .pf-qt { color: var(--color-text-muted); }
+.pf-opt.is-dead { opacity: 0.8; }

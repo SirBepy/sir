@@ -134,7 +134,7 @@ export function countHtml(rows: readonly FeatureRow[]): string {
   return `<b>${chats}</b> ${chats === 1 ? "chat" : "chats"} in <b>${rows.length}</b> ${rows.length === 1 ? "job" : "jobs"}`;
 }
 
-/** A section's line: its word and the count sentence, which features-card.css shows after a pause on hover and
+/** A section's line: its word and the count sentence, which features-card-lines.css shows after a pause on hover and
  *  a tap shows on a phone (the line's own `pf-sec` act). */
 function sectionHtml(id: string, word: string, rows: readonly FeatureRow[]): string {
   return `<div class="pf-sec" data-act="pf-sec" data-sec="${esc(id)}"><span class="pf-sec-w">${esc(word)}</span><span class="pf-sec-n">${countHtml(rows)}</span></div>`;

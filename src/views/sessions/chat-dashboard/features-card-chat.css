@@ -1,0 +1,260 @@
+/* The merged Plan card's chat card: the box under a line (features-card.ts, chat-card.ts). Loaded through
+   features-card.css, after the lines. */
+
+/* ---- The chat card ------------------------------------------------------------------------- */
+
+/* The box under its line (F), inside the line itself: opens and shuts through grid-template-rows. */
+.pf-card {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-slow) var(--motion-ease);
+}
+.pf-card.is-open { grid-template-rows: 1fr; }
+@media (prefers-reduced-motion: reduce) {
+  .pf-card { transition: none; }
+}
+.pf-card-clip {
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 0 0 9px 9px;
+}
+.pf-card-in { border-top: 1px solid var(--color-border); }
+.pf-hd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 5px 8px;
+}
+.pf-dd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+.pf-dd-n {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-dd i { flex: none; font-size: 15px; }
+.pf-dd .pf-dd-c { font-size: 10px; color: var(--color-text-muted); }
+/* The chat's icon and name in the box's bar: a title, not a control (the line's chat icons pick the chat). */
+.pf-hd-t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--color-text);
+}
+.pf-hd-t > i { flex: none; font-size: 15px; color: var(--color-text-muted); }
+.pf-hd-t[data-st="asking"] > i { color: var(--st-question); }
+.pf-hd-t[data-st="working"] > i { color: var(--st-working); }
+.pf-hd-t[data-st="done"] > i { color: var(--st-done); }
+.pf-dd-view {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+@media (hover: hover) {
+  .pf-dd:hover {
+    background: color-mix(in srgb, var(--color-text) 8%, transparent);
+    color: var(--color-text);
+  }
+}
+.pf-dd[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+  color: var(--color-text);
+}
+.pf-dd:active { background: color-mix(in srgb, var(--color-text) 12%, transparent); }
+.pf-dd:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+
+.pf-box {
+  padding: 0 4px 0 10px;
+  background: color-mix(in srgb, var(--color-background) 40%, var(--color-surface));
+}
+.pf-in {
+  height: 236px;
+  min-width: 0;
+}
+/* One height in every state: the box under a line (F) is 322px and a window's box fills its frame, so the body
+   flexes between the bar and the foot (a message box in the foot is taller than the plain foot) and blank space is
+   the answer to a sub with less to show (Joe, 2026-12-18). */
+.pf-feat > .pf-card .pf-card-in {
+  display: flex;
+  flex-direction: column;
+  height: var(--pf-box);
+  box-sizing: border-box;
+}
+.pf-feat > .pf-card .pf-hd { flex: none; padding: 5px 4px 5px 10px; }
+.pf-feat > .pf-card .pf-box,
+.pf-win .pf-box { flex: 1; min-height: 0; }
+.pf-feat > .pf-card .pf-in,
+.pf-win .pf-in { height: 100%; }
+.pf-feat > .pf-card .pf-foot,
+.pf-win .pf-foot { flex: none; }
+.pf-feat > .pf-card .pf-foot { border-radius: 0 0 8px 8px; }
+.pf-feat > .pf-card.is-ghost { pointer-events: none; }
+.pf-win-host { display: flex; flex-direction: column; }
+.pf-win { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.pf-in.is-swap,
+.pf-foot.is-swap { animation: pf-swap var(--motion-base) var(--motion-ease); }
+@media (prefers-reduced-motion: reduce) {
+  .pf-in.is-swap,
+  .pf-foot.is-swap { animation-name: pf-fade; }
+}
+.pf-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0 6px;
+  border-top: 1px solid var(--color-border);
+}
+.pf-foot[hidden] { display: none; }
+.pf-foot.is-comp { height: auto; padding: 6px; }
+/* The message box is the chat's own Composer (sub-composer.ts); .sx-msg lays it out. Its field
+   surface comes from composer.css's `.composer-field` rules; only the box around it is set here. */
+.sx-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.pf-msg { flex: 1; min-width: 0; }
+
+/* Chat: the app's transcript (chat-card-transcript.ts) in a scroller of the band's height, set here
+   as .session-messages sets the pane's. The rows are drawn by the transcript's own styles. */
+.pf-chatview {
+  position: relative;
+  height: 100%;
+}
+.pf-msgs {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden auto;
+  /* Vertical only: contain on x too would swallow the phone's sideways page swipe. */
+  overscroll-behavior-y: contain;
+  padding: 10px 6px 10px 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+  transition: opacity var(--motion-base) ease;
+}
+.pf-chatview:not(.is-loaded) > .pf-msgs { opacity: 0; }
+.pf-chatview > .pf-empty {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-base) ease;
+}
+@starting-style {
+  .pf-chatview > .pf-empty { opacity: 0; }
+}
+.pf-chatview > .pf-empty[hidden] { display: none; }
+/* Only a waiting question card opens from here (the Questions view corrects the others), and the
+   card has no retry of its own: the message box under it sends. */
+.pf-chatview .msg.question-card:not(:has(.tool-qa-a--pending)) { cursor: default; }
+.pf-chatview .api-retry-btn { display: none; }
+
+/* Steps: they wrap, never scroll sideways. */
+.pf-stepsview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.pf-why {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 4px 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.pf-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 0 4px;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 8px), transparent);
+}
+.pf-scroll .cdash-steps { padding: 10px 0; }
+.pf-steps .cdash-step { cursor: default; }
+.pf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 20px;
+  font-size: 12.5px;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+.pf-empty i { font-size: 22px; opacity: 0.7; }
+/* A queued chat's first message: the brief as the chat will be sent it, kept as written (line breaks, blank lines). */
+.pf-first {
+  padding: 10px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* The foot of a queued chat: "Starts after <chat>", the name in the text colour. */
+.pf-after { max-width: 100%; }
+.pf-after > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-after b { font-weight: 600; color: var(--color-text); }
+/* The picture draws the arrow in the amber of a chat that still has to be reached. */
+.pf-after i { color: var(--st-question); }
+
+.pf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, opacity var(--motion-fast) ease, transform 100ms var(--motion-ease);
+}
+.pf-btn i { font-size: 14px; }
+.pf-btn.is-icon { justify-content: center; width: 28px; padding: 0; }
+.pf-btn.is-static { cursor: default; }
+.pf-btn.is-go { color: var(--st-question); }
+@media (hover: hover) {
+  .pf-btn:not(.is-static):not(:disabled):hover {
+    background: color-mix(in srgb, var(--color-text) 8%, transparent);
+    color: var(--color-text);
+  }
+  .pf-btn.is-go:hover { color: var(--st-question); }
+}
+.pf-btn:not(.is-static):not(:disabled):active { transform: scale(0.96); }
+.pf-btn:disabled { opacity: 0.3; cursor: default; }
+.pf-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.pf-sp { flex: 1; }
+.pf-qact { display: inline-flex; }

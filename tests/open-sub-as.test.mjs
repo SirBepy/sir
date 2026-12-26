@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// asserts: src/views/sessions/chat-dashboard/chat-view-pref.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/open-sub-windows.ts, src/views/sessions/chat-dashboard/features-card.css
+// asserts: src/views/sessions/chat-dashboard/chat-view-pref.ts, src/views/sessions/chat-dashboard/features-card.ts, src/views/sessions/chat-dashboard/open-sub-windows.ts, src/views/sessions/chat-dashboard/features-card.css, src/views/sessions/chat-dashboard/features-card-lines.css, src/views/sessions/chat-dashboard/features-card-chat.css
 
 // "Open a sub as" (Settings > Chat defaults): the setting's default and its old stored shape, a line that
 // opens ONE box under itself (F) and shuts on a second click or Esc, the same box height whatever the
@@ -135,7 +135,7 @@ describe("Under its line (F)", () => {
 });
 
 describe("one box height in every state", () => {
-  const css = read("src/views/sessions/chat-dashboard/features-card.css");
+  const css = ["lines", "chat"].map((part) => read(`src/views/sessions/chat-dashboard/features-card-${part}.css`)).join("\n");
 
   it("the box is 322 px and the list 324 px, so a card is 338 closed and 660 open", () => {
     expect(css).toMatch(/--pf-h9:\s*324px/);
