@@ -1189,6 +1189,7 @@ async fn resume_watchdog(tunnel: Arc<Tunnel>) {
         tunnel.check_tick_late(&mut prev);
         tunnel.watchdog_tick().await;
         tunnel.flush_score(true);
+        tunnel.journal.close_folds(ms_of((tunnel.clock)()));
     }
 }
 

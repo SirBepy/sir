@@ -1,6 +1,9 @@
 mod forward;
 mod iroh_tunnel;
 mod journal;
+// Only the Android build registers the plugin; the host build compiles `ingest` for its tests.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod link_life;
 mod path_strikes;
 mod quiet_watch;
 mod score;
@@ -39,6 +42,9 @@ pub fn run() {
             // Starts the background voice upload; its Kotlin half owns the index.
             #[cfg(target_os = "android")]
             _app.handle().plugin(voice_upload::plugin())?;
+            // Android's lifecycle, network and power events into the tunnel journal, kept on disk.
+            #[cfg(target_os = "android")]
+            _app.handle().plugin(link_life::plugin())?;
             Ok(())
         })
         .run(tauri::generate_context!())

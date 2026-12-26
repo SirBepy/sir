@@ -118,6 +118,8 @@ class MainActivity : TauriActivity() {
     AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // Lifecycle, network and power lines for the tunnel journal (LinkLifecycle.kt).
+    LinkLifecycle.register(this)
     lockScreen = buildLockScreen()
     attachLockScreen()
     trackSafeArea()
