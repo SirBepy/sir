@@ -12,7 +12,18 @@ async function noHeads(page: Page): Promise<void> {
   await expect(page.locator(HEADS)).toHaveCount(0);
 }
 
-/** Opens the first project on the Projects card, then its main chat through the "open chat" line. */
+/** Desktop: the first Projects card row opens its Plan list beside the card, whose Open button opens the project's chat. */
+async function openFirstProjectDesktop(page: Page): Promise<void> {
+  const pane = page.locator("#session-pane");
+  const title = pane.locator(".session-header .title").first();
+  await expect(title).toHaveAttribute("data-chat-menu-id", "jarvis");
+  await pane.locator(".jpc-row").first().click({ position: { x: 200, y: 10 } });
+  await page.locator('.jpc-pop.jpc-pop-plan [data-jpc="open"]').click();
+  await expect(title).not.toHaveAttribute("data-chat-menu-id", "jarvis");
+  await expect(title).toHaveAttribute("data-chat-menu-id", /.+/);
+}
+
+/** Phone: the first project on the Projects card, then its main chat through the "open chat" line. */
 async function openFirstProject(page: Page, tap: boolean): Promise<string> {
   const pane = page.locator("#session-pane");
   const icon = pane.locator('.jv-row .jv-ic[data-act="jv-open"]').first();
@@ -33,7 +44,7 @@ test("desktop at 1280: Jarvis draws no chat head, and a project opens from the P
   await noHeads(page);
   await page.waitForTimeout(700);
   await page.screenshot({ path: test.info().outputPath("desktop-all-projects.png") });
-  await openFirstProject(page, false);
+  await openFirstProjectDesktop(page);
   await noHeads(page);
   await page.waitForTimeout(500);
   await page.screenshot({ path: test.info().outputPath("desktop-one-project.png") });
