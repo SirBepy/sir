@@ -287,14 +287,23 @@ let owners = new Set<string>();
 /** Last count per chat and what it was computed from, so an idle poll reads nothing. */
 const unreadMemo = new Map<string, { sig: string; n: number; settleAt: number; rows?: string }>();
 const sideTried = new Map<string, number>();
-let draftsTried = 0;
-let draftsKey = "";
-let draftsRetryAt = 0;
-let draftsSeq = 0;
+/** Chats holding a draft, per project read. A project that leaves the screen is forgotten, so it reads fresh when it returns. */
+const projectOwners = new Map<string, Set<string>>();
+/** When a project's read last failed: it is read again after HEAD_TAG_RETRY_MS, keeping the pencils it had. */
+const projectFailedAt = new Map<string, number>();
+/** Projects whose drafts changed while the phone's page was hidden: read when it shows again. */
+const dirtyProjects = new Set<string>();
+const projectSeq = new Map<string, number>();
+let draftsPolledAt = 0;
 let draftsListening = false;
+let draftsShowListening = false;
 let draftsDebounce: ReturnType<typeof setTimeout> | undefined;
-const DRAFTS_MIN_GAP_MS = 400;
-const DRAFTS_POLL_MS = 10_000;
+let changedProjects = new Set<string>();
+let changedAll = false;
+/** The phone's safety-net re-read of the projects on screen. The store's change frame is what
+ *  normally moves a pencil; a whole-store read every 10 s queued past the link's 35 s timeout on a
+ *  slow relay (list_message_drafts was 2,475 of 5,092 failed phone requests, diagnosis 2026-12-26). */
+export const DRAFTS_POLL_MS = 60_000;
 
 function readSig(sid: string): string {
   const side = cachedSide(sid);
@@ -414,49 +423,113 @@ function noteViewedChat(): void {
   refreshViewed(state.sessions.map((s) => s.session_id));
 }
 
-/** Which chats hold a draft to send: one read of each project's drafts, the store being per project.
- *  Read again when the set of projects changes and when the store says a draft changed. */
-function ensureDraftOwners(force = false): void {
-  const byProject = new Map<string, string>();
-  for (const s of state.sessions) if (!byProject.has(s.project_id || s.cwd)) byProject.set(s.project_id || s.cwd, s.session_id);
-  const key = [...byProject.keys()].sort().join("|");
-  // The desktop hears the store change; the phone's browser has no cheap event stream here, so it
-  // reads again now and then.
-  const reread = !isTauri() && Date.now() - draftsTried >= DRAFTS_POLL_MS;
-  if (!force && key === draftsKey && !reread) return;
-  if (!force && Date.now() - draftsTried < DRAFTS_MIN_GAP_MS) return;
-  if (!force && Date.now() < draftsRetryAt) return;
-  draftsKey = key;
-  draftsTried = Date.now();
-  const seq = ++draftsSeq;
-  const failedProjects = new Set<string>();
+/** The chats whose head can carry a tag: the rows the sidebar draws, never a hidden sub. */
+function tagged(s: Instance): boolean {
+  return !isSubchat(s) || s.pinned_to_sidebar === true;
+}
+
+function projectOf(s: Instance): string {
+  return s.project_id || s.cwd;
+}
+
+/** The projects whose drafts can put a pencil on a drawn head, each with a chat to read it through.
+ *  A sub's draft marks its main chat's head too (`draftOwners`), and a group's sub can work in
+ *  another repo than its main chat, so the project of a sub whose main chat is drawn counts. */
+function shownProjects(): Map<string, string> {
+  const shown = new Map<string, string>();
+  const drawn = new Set<string>();
+  for (const s of state.sessions) if (tagged(s)) { drawn.add(s.session_id); if (!shown.has(projectOf(s))) shown.set(projectOf(s), s.session_id); }
+  for (const s of state.sessions) {
+    if (s.subchat_of && drawn.has(s.subchat_of) && !shown.has(projectOf(s))) shown.set(projectOf(s), s.session_id);
+  }
+  return shown;
+}
+
+/** Which chats hold a draft to send, read per project (the store is per project) and only for the
+ *  projects of the chats on screen. A project is read when it first shows, when the store says one of
+ *  its drafts changed, and on the phone once a minute while the page shows. */
+function ensureDraftOwners(): void {
+  const shown = shownProjects();
+  let left = false;
+  for (const p of [...projectOwners.keys()]) if (!shown.has(p)) { projectOwners.delete(p); projectFailedAt.delete(p); left = true; }
+  if (left) owners = ownersOfShown();
+  listenForDraftChanges();
+  const phone = !isTauri();
+  const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+  // A hidden phone page reads nothing: nobody sees a pencil then.
+  if (phone && hidden) return;
+  const now = Date.now();
+  const poll = phone && now - draftsPolledAt >= DRAFTS_POLL_MS;
+  if (poll) draftsPolledAt = now;
+  const due: [string, string][] = [];
+  for (const [project, sid] of shown) {
+    const failedAt = projectFailedAt.get(project);
+    const fresh = failedAt !== undefined ? now - failedAt >= HEAD_TAG_RETRY_MS : !projectOwners.has(project);
+    if (poll || fresh || dirtyProjects.has(project)) due.push([project, sid]);
+  }
+  dirtyProjects.clear();
+  if (due.length > 0) readDraftOwners(due);
+}
+
+function readDraftOwners(projects: readonly [string, string][]): void {
   // One project that cannot be read (a stale session id) must not hide every other project's drafts.
-  void Promise.all([...byProject.entries()].map(([project, sid]) =>
-    invoke<{ drafts?: MessageDraft[] }>("list_message_drafts", { sessionId: sid }, { background: true })
-      .then((v) => v?.drafts ?? [])
-      .catch((err) => { failedProjects.add(project); console.warn("[sidebar] list_message_drafts for head tags failed", err); return [] as MessageDraft[]; }),
-  )).then((lists) => {
-    // A slower older read must not overwrite a newer one.
-    if (seq !== draftsSeq) return;
-    const read = draftOwners(lists.flat(), Date.now());
-    // A project that could not be read keeps the pencils its chats had; every other project takes the fresh read.
-    for (const s of state.sessions) if (failedProjects.has(s.project_id || s.cwd) && owners.has(s.session_id)) read.add(s.session_id);
-    owners = read;
-    if (failedProjects.size > 0) {
-      // Tries again, but not on every poll tick while the daemon stays unreachable.
-      draftsKey = "";
-      draftsRetryAt = Date.now() + HEAD_TAG_RETRY_MS;
-    }
+  void Promise.all(projects.map(([project, sid]) => {
+    const seq = (projectSeq.get(project) ?? 0) + 1;
+    projectSeq.set(project, seq);
+    // Marks the project as read so the next tick does not ask again while this read runs; a
+    // project that fails keeps the pencils it had until a read succeeds.
+    projectFailedAt.delete(project);
+    if (!projectOwners.has(project)) projectOwners.set(project, new Set());
+    return invoke<{ drafts?: MessageDraft[] }>("list_message_drafts", { sessionId: sid }, { background: true })
+      .then((v) => {
+        // A slower older read must not overwrite a newer one.
+        if (projectSeq.get(project) !== seq || !projectOwners.has(project)) return;
+        projectOwners.set(project, draftOwners(v?.drafts ?? [], Date.now()));
+        projectFailedAt.delete(project);
+      })
+      .catch((err) => {
+        if (projectSeq.get(project) !== seq) return;
+        // Tries again, but not on every poll tick while the daemon stays unreachable.
+        if (projectOwners.has(project)) projectFailedAt.set(project, Date.now());
+        console.warn("[sidebar] list_message_drafts for head tags failed", err);
+      });
+  })).then(() => {
+    owners = ownersOfShown();
     syncHeadTags(true);
   });
-  if (isTauri() && !draftsListening) {
-    draftsListening = true;
-    // The panel, a copy or a revise changes the store; a burst of changes is one read.
-    void getTransport().listen("message-drafts-changed", () => {
-      clearTimeout(draftsDebounce);
-      draftsDebounce = setTimeout(() => ensureDraftOwners(true), 150);
-    }).catch(() => { draftsListening = false; });
-  }
+}
+
+function ownersOfShown(): Set<string> {
+  const next = new Set<string>();
+  for (const set of projectOwners.values()) for (const id of set) next.add(id);
+  return next;
+}
+
+/** The panel, a copy or a revise changes the store, and the change frame names its project: only
+ *  that project is read again, and a burst of changes is one read. */
+function listenForDraftChanges(): void {
+  if (draftsListening) return;
+  draftsListening = true;
+  void getTransport().listen<{ project_id?: string } | undefined>("message-drafts-changed", (payload) => {
+    const project = typeof payload?.project_id === "string" && payload.project_id ? payload.project_id : null;
+    if (project) changedProjects.add(project);
+    else changedAll = true;
+    clearTimeout(draftsDebounce);
+    draftsDebounce = setTimeout(() => {
+      const shown = shownProjects();
+      for (const p of changedAll ? shown.keys() : changedProjects) if (shown.has(p)) dirtyProjects.add(p);
+      changedProjects = new Set();
+      changedAll = false;
+      ensureDraftOwners();
+    }, 150);
+  }).catch(() => { draftsListening = false; });
+  // A change heard while the phone's page was hidden is read the moment it shows again. Its own
+  // flag: a failed listen above is tried again on the next tick and must not add a second one.
+  if (draftsShowListening) return;
+  draftsShowListening = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden" && dirtyProjects.size > 0) ensureDraftOwners();
+  });
 }
 
 /** Recomputes every head's tag and, when one changed, hands them to the heads and (with `render`)
@@ -468,7 +541,7 @@ function syncHeadTags(render: boolean): void {
   const next = new Map<string, HeadTag>();
   tracked = 0;
   for (const s of state.sessions) {
-    if (isSubchat(s) && s.pinned_to_sidebar !== true) continue;
+    if (!tagged(s)) continue;
     const unread = unreadOf(s, now);
     if (unread !== undefined) tracked++;
     const tag = tagOf(unread, owners.has(s.session_id));

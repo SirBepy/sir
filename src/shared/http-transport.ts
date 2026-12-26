@@ -23,6 +23,7 @@ import { LinkError } from "./link-error";
 import { PromptClosedError } from "./prompt-closed-error";
 import { isSessionBusyError } from "./session-busy";
 import { isAndroidShell } from "./mobile/android-shell";
+import { BackgroundReadQueue } from "./background-read-queue";
 import { isPendingSessionId } from "./chat/pending-session-id";
 
 /** localStorage key holding the per-device bearer token the user pasted/paired. */
@@ -1485,7 +1486,11 @@ export class HttpTransport implements Transport {
       running.joiners++;
       return structuredClone(await running.result) as T;
     }
-    const result = this.readWithRetry<T>(method, params, background);
+    // A read nobody waits on takes one of a few background slots, so a burst of
+    // them never holds the link while a read the user waits on queues behind.
+    const result = background
+      ? this.backgroundReads.run(() => this.readWithRetry<T>(method, params, true))
+      : this.readWithRetry<T>(method, params, false);
     const entry = { result: result as Promise<unknown>, writes: this.writes, joiners: 0 };
     this.inflightReads.set(key, entry);
     try {
@@ -1496,6 +1501,11 @@ export class HttpTransport implements Transport {
     }
   }
 
+  /** Background reads run 4 at a time, and none starts while the Android shell's page is hidden. */
+  private backgroundReads = new BackgroundReadQueue(
+    undefined,
+    () => isAndroidShell() && typeof document !== "undefined" && document.visibilityState === "hidden",
+  );
   private inflightReads = new Map<string, { result: Promise<unknown>; writes: number; joiners: number }>();
   /** Writes sent so far; an in-flight read started before the latest one is stale. */
   private writes = 0;

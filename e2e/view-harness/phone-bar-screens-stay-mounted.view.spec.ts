@@ -300,3 +300,4 @@ test.describe("view-harness / the phone's bar screens stay mounted", () => {
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.
 // Reviewed 2026-12-25 (Settings S1: the Chats window's Settings is a full-screen page with a sidebar and search, the router hands it a view lookup so "settings" opens a section, settingsHeader marks its back target, the role sheet is a side panel there): what this spec asserts is unchanged, run after it and passing.
+// Contract re-checked 2026-12-26 after F1: background reads queue 4 at a time and the heads read drafts per shown project.
