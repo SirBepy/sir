@@ -22,7 +22,7 @@ import { buildDraftsState, type DraftsState } from "./drafts-model";
 import type { SubCardEntry } from "../subchat-cards";
 import { cardContextKey, joeStampOf } from "./sub-joe-stamp";
 import { isGoodNews } from "./blocker-notice";
-import { lastIndexWhere, poolRow, rowMs, turnEnded, turnStatusOf } from "./dashboard-rows";
+import { lastIndexWhere, opensTurn, poolRow, rowMs, turnEnded, turnStatusOf } from "./dashboard-rows";
 import type { DashboardInput, DeriveCtx } from "./dashboard-input";
 import { applyPlacement, FINISH_CLEAN } from "./feed-contract";
 import { releaseVersionOf, startOfDay } from "./feed-release";
@@ -310,13 +310,17 @@ export function previewSlugOf(m: RenderedMessage): string | null {
 }
 
 /** The turn each row belongs to: the row of the first status call at or after it (a "working" one too, see
- *  `turnEnded`), or "open" for a turn still running. Sends of one turn fold into one Feed row. */
+ *  `turnEnded`), the row that started the next turn for a turn that made no status call, or "open" for the newest
+ *  turn with none. Sends of one turn fold into one Feed row. */
 function turnKeys(msgs: readonly RenderedMessage[]): string[] {
   const keys: string[] = new Array(msgs.length);
+  // A chat that never reports its status keeps one key, as `turnEnded` counts its rows at once.
+  const reports = msgs.some((m) => turnStatusOf(m) !== null);
   let next = "open";
   for (let i = msgs.length - 1; i >= 0; i--) {
     if (turnStatusOf(msgs[i]!) !== null) next = `t${i}`;
     keys[i] = next;
+    if (reports && opensTurn(msgs[i]!)) next = `s${i}`;
   }
   return keys;
 }
@@ -425,7 +429,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   // ended, a "working" end too (`turnEnded`).
   let newestReport = -1;
   msgs.forEach((m, i) => {
-    if (isOwnMessage(m) && FEED_REPORT_KINDS.has(messageKindOf(m)) && turnEnded(msgs, i)) newestReport = i;
+    if (isOwnMessage(m) && FEED_REPORT_KINDS.has(messageKindOf(m)) && turnEnded(msgs, i, input.busy)) newestReport = i;
   });
   let newestPreview = -1;
   msgs.forEach((m, i) => { if (isOwnMessage(m) && messageKindOf(m) === "artifact" && previewSlugOf(m)) newestPreview = i; });
@@ -449,7 +453,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
         cands.push({ ...base(m, i, key), kind: "do_this", tone: "warning", verdict, text, cleared: i > typed ? null : "You replied", ...stepsField(text) });
       } else if (k === "artifact" && previewSlugOf(m)) {
         cands.push({ ...base(m, i, key), kind: "preview", tone: "primary", verdict, text, previewSlug: previewSlugOf(m)!, cleared: i < newestPreview ? "Replaced" : null });
-      } else if (FEED_REPORT_KINDS.has(k) && turnEnded(msgs, i)) {
+      } else if (FEED_REPORT_KINDS.has(k) && turnEnded(msgs, i, input.busy)) {
         // "You replied" is Joe typing after it: answering some other question card covers nothing (feed contract).
         const cleared = i < typed ? "You replied" : i < newestReport ? "Replaced" : restatesPlan(m, input) ? FINISH_CLEAN : null;
         // A report that lists a move of Joe's or work left undone brings back a topic he closed; a plain one is news.

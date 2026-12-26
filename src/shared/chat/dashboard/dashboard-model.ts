@@ -154,7 +154,7 @@ function jobTitle(lead: RenderedMessage | null, joe: RenderedMessage | null, ste
  *  after the job's own report: a later report answers a follow-up, not this job.
  *  Its lead is a plan message after the Joe message that started it (later Joe
  *  messages answered its questions). */
-function jobFor(msgs: readonly RenderedMessage[], plan: DashboardPlan, next: DashboardPlan | undefined): { job: PlanJob; end: number } {
+function jobFor(msgs: readonly RenderedMessage[], plan: DashboardPlan, next: DashboardPlan | undefined, busy?: boolean): { job: PlanJob; end: number } {
   const at = Math.min(plan.at, msgs.length);
   let stop = msgs.length;
   if (next) {
@@ -162,7 +162,7 @@ function jobFor(msgs: readonly RenderedMessage[], plan: DashboardPlan, next: Das
     const nextAsk = lastIndexWhere(msgs, isJoeMessage, stop - 1);
     if (nextAsk >= at) stop = nextAsk;
   }
-  const first = msgs.findIndex((m, i) => i >= at && i < stop && isReport(m) && reportClosed(msgs, i));
+  const first = msgs.findIndex((m, i) => i >= at && i < stop && isReport(m) && reportClosed(msgs, i, busy));
   if (first >= 0) {
     const after = msgs.findIndex((m, i) => i > first && i < stop && isJoeMessage(m));
     if (after >= 0) stop = after;
@@ -171,7 +171,7 @@ function jobFor(msgs: readonly RenderedMessage[], plan: DashboardPlan, next: Das
   const leadAt = lastIndexWhere(msgs, (m, i) => i > joeAt && isOwnMessage(m) && messageKindOf(m) === "plan", stop - 1);
   const r = lastIndexWhere(msgs, (m, i) => i >= at && isReport(m), stop - 1);
   const lead = leadAt >= 0 ? msgs[leadAt]! : null;
-  const result = r >= 0 && reportClosed(msgs, r) ? msgs[r]! : null;
+  const result = r >= 0 && reportClosed(msgs, r, busy) ? msgs[r]! : null;
   // A done counts once its result has landed: until then the daemon may still refuse it (open plan steps).
   const doneAfter = msgs.some((m, i) => i >= plan.lastAt && i < stop && turnStatusOf(m) === "done"
     && msgs.some((res, j) => j > i && res.kind === "tool_result" && res.tool_use_id === m.id));
@@ -190,9 +190,9 @@ function jobFor(msgs: readonly RenderedMessage[], plan: DashboardPlan, next: Das
 /** A job with no write_plan, among the rows from `from` on: a report, or a
  *  plan message that came with no write_plan. A chat with no plan yet, or a
  *  follow-up after the last plan's job ended, is one. */
-function planlessJob(msgs: readonly RenderedMessage[], lastJoe: number, from = 0): PlanJob | null {
+function planlessJob(msgs: readonly RenderedMessage[], lastJoe: number, from = 0, busy?: boolean): PlanJob | null {
   const r = lastIndexWhere(msgs, (m, i) => i >= from && isReport(m));
-  const result = r >= 0 && reportClosed(msgs, r) ? msgs[r]! : null;
+  const result = r >= 0 && reportClosed(msgs, r, busy) ? msgs[r]! : null;
   const leadAt = lastIndexWhere(msgs, (m, i) => i >= from && i > lastJoe && isOwnMessage(m) && messageKindOf(m) === "plan");
   const lead = leadAt >= 0 ? msgs[leadAt]! : null;
   if (!result && !lead) return null;
@@ -221,12 +221,12 @@ function idleStatus(msgs: readonly RenderedMessage[], plans: readonly DashboardP
 export function derivePlan({ input, lastJoe }: DeriveCtx): PlanState {
   const msgs = input.messages;
   const plans = input.plans;
-  const built = plans.map((p, i) => jobFor(msgs, p, plans[i + 1]));
+  const built = plans.map((p, i) => jobFor(msgs, p, plans[i + 1], input.busy));
   const jobs = built.map((b) => b.job);
   // The last plan's job stops where a follow-up began; a report or plan message
   // after that is a planless job of its own, and the plan steps one back.
   const tailFrom = built.at(-1)?.end ?? 0;
-  const tail = tailFrom < msgs.length ? planlessJob(msgs, lastJoe, tailFrom) : null;
+  const tail = tailFrom < msgs.length ? planlessJob(msgs, lastJoe, tailFrom, input.busy) : null;
   const job = tail ?? jobs.at(-1) ?? null;
   const earlier = tail ? jobs : jobs.slice(0, -1);
   let mode: PlanState["mode"] = "empty";

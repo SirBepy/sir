@@ -532,7 +532,8 @@ export class ChatDashboard {
       reminders: this.reminders.side(),
       messages,
       plans: rows.plans,
-      busy,
+      // No status line here: whether a turn runs is unknown, which the Feed reads as still running.
+      busy: this.bar ? busy : undefined,
       answers: this.answers.sideData(),
       // Not loaded yet is not "no subs": the Feed would call every handed-off sub gone.
       subs: state.sessions.some((s) => s.session_id === this.renderer.sessionId) ? subItems : undefined,

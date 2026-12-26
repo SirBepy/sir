@@ -215,6 +215,17 @@ pub(super) fn send_counts(real_send: bool, ack_sent: bool, sub_in_play: bool) ->
     real_send || (ack_sent && sub_in_play)
 }
 
+/// The status recorded for a turn that spoke to Joe (a send that counts) but never
+/// called `report_turn_status`: `done`, so a finished turn need not spend a model call
+/// on the report alone (753 report-only main-chat calls in 4 weeks, audit of
+/// 2026-12-26). The live activity still corrects it to working or waiting at settle, and
+/// an open card to question. A chat with a sub still running gets none: its turn is
+/// "working", which settle cannot see, so it still owes the report. A sub owes
+/// `finish_subchat` instead, so it gets none either.
+pub(super) fn implied_status(is_sub: bool, subs_running: bool, has_report: bool, has_send: bool) -> Option<&'static str> {
+    (!is_sub && !subs_running && !has_report && has_send).then_some("done")
+}
+
 /// Swaps the generic "send a message" block for [`ACK_ONLY_REASON`] when an ack
 /// was sent but did not count, so the retry says why instead of repeating itself.
 pub(super) fn explain_ack_only(verdict: TurnEndVerdict, ack_only: bool) -> TurnEndVerdict {
@@ -402,6 +413,15 @@ mod tests {
         assert!(send_counts(false, true, true), "a sub started or messaged: its card is the reply");
         assert!(send_counts(true, true, false), "a drawn message counts beside an ack");
         assert!(!send_counts(false, false, true), "a live sub alone is not a send");
+    }
+
+    #[test]
+    fn a_turn_that_spoke_without_a_report_is_recorded_done_and_others_are_not() {
+        assert_eq!(implied_status(false, false, false, true), Some("done"));
+        assert_eq!(implied_status(false, false, true, true), None, "its own report stands");
+        assert_eq!(implied_status(false, false, false, false), None, "a silent turn still owes the report");
+        assert_eq!(implied_status(true, false, false, true), None, "a sub owes finish_subchat instead");
+        assert_eq!(implied_status(false, true, false, true), None, "a chat whose subs still run is working, not done");
     }
 
     #[test]

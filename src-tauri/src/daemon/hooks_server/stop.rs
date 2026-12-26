@@ -2,7 +2,7 @@
 //! and records them on a background task.
 
 use super::stop_verdict::{
-    explain_ack_only, explain_rejected_send, missing_requirement_reason,mcp_is_attached, send_counts, streak_update, sub_turn_end, title_missing, StreakUpdate, SubTurnEnd,
+    explain_ack_only, explain_rejected_send, implied_status, missing_requirement_reason, mcp_is_attached, send_counts, streak_update, sub_turn_end, title_missing, StreakUpdate, SubTurnEnd,
     SubTurnFacts, TurnEndVerdict, QUESTION_UNDELIVERED_REASON, TITLE_MISSING_REASON,
 };
 use super::HookCtx;
@@ -102,16 +102,26 @@ pub(super) async fn on_stop(
                 Json(json!({"decision": "block", "reason": QUESTION_UNDELIVERED_REASON})),
             );
         }
-        let reported = ctx.state.registry.peek_reported_status(&session_id);
-        let has_current_report = reported.as_ref().map(|r| r.turn_gen == gen).unwrap_or(false);
+        let mut reported = ctx.state.registry.peek_reported_status(&session_id);
+        let mut has_current_report = reported.as_ref().map(|r| r.turn_gen == gen).unwrap_or(false);
         let real_send = ctx.state.registry.peek_message_sent_gen(&session_id).map(|g| g == gen).unwrap_or(false);
         let ack_sent = ctx.state.registry.ack_sent_in_turn(&session_id, gen);
         // A live sub is the proxy for "this turn spawned or messaged one": the
         // spawn and subchat tools record nothing per turn, and a sub's own card
         // is what Joe sees then.
-        let sub_in_play = ack_sent && has_live_sub(&ctx.state, &session_id);
+        let live_sub = has_live_sub(&ctx.state, &session_id);
+        let sub_in_play = ack_sent && live_sub;
         let has_current_send = send_counts(real_send, ack_sent, sub_in_play);
         let ack_only = ack_sent && !has_current_send;
+        let is_sub = ctx.state.registry.get(&session_id).is_some_and(|i| crate::daemon::subchats::is_sub(&i));
+        // Recorded as if the chat had reported it, so the settle below and the pump's
+        // result line read one report either way.
+        if let Some(implied) = implied_status(is_sub, live_sub, has_current_report, has_current_send) {
+            log::info!("hook /hooks/stop: {session_id} sent a message without report_turn_status, recording {implied}");
+            ctx.state.registry.set_reported_status(&session_id, gen, implied.to_string(), None, None);
+            reported = ctx.state.registry.peek_reported_status(&session_id);
+            has_current_report = true;
+        }
         let status = reported.as_ref().filter(|r| r.turn_gen == gen).map(|r| r.status.as_str());
         let opened_by_wake = ctx.state.registry.is_turn_opened_by_wake(&session_id, gen);
         let mcp_config_written = ctx
@@ -131,7 +141,6 @@ pub(super) async fn on_stop(
         // A sub owes `finish_subchat` instead of the report/send pair, so it
         // takes its own sequence (block once, nudge once, then a card) and the
         // verdict below passes for it.
-        let is_sub = ctx.state.registry.get(&session_id).is_some_and(|i| crate::daemon::subchats::is_sub(&i));
         if is_sub {
             if let Some(reason) = sub_stop(
                 &ctx.state,
@@ -688,9 +697,36 @@ mod tests {
         assert_eq!(stop_body(&state, "refused").await["decision"], serde_json::Value::Null, "an accepted resend lets it end");
     }
 
+    /// A turn that sent its message and skipped report_turn_status is not blocked for the
+    /// report: the hook records done itself and the row settles to done.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_turn_ending_on_send_message_alone_is_recorded_done() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let (state, gen) = state_with_busy_turn("spoke");
+        let _child = crate::daemon::session_test_support::spawn_fake_session_with_mcp(&state.sessions, "spoke").await;
+        state.registry.mark_message_sent("spoke", gen);
+        // A titled chat, so the title gate does not spend the block instead.
+        let dir = tempfile::tempdir().unwrap();
+        let tp = dir.path().join("t.jsonl");
+        std::fs::write(&tp, r#"{"type":"custom-title","customTitle":"Named"}"#).unwrap();
+        let body = stop_body_at(&state, "spoke", &tp.to_string_lossy()).await;
+        assert_eq!(body["decision"], serde_json::Value::Null, "{body}");
+        let report = state.registry.peek_reported_status("spoke").expect("a report was recorded");
+        assert_eq!((report.turn_gen, report.status.as_str()), (gen, "done"));
+        let row = state.registry.get("spoke").unwrap();
+        assert!(!row.busy);
+        assert_eq!(row.awaiting.as_deref(), Some("done"));
+    }
+
     #[cfg(windows)]
     async fn stop_body(state: &Arc<DaemonState>, sid: &str) -> serde_json::Value {
-        let payload = StopPayload { session_id: Some(sid.into()), transcript_path: Some("no-such-transcript.jsonl".into()), ..Default::default() };
+        stop_body_at(state, sid, "no-such-transcript.jsonl").await
+    }
+
+    #[cfg(windows)]
+    async fn stop_body_at(state: &Arc<DaemonState>, sid: &str, transcript: &str) -> serde_json::Value {
+        let payload = StopPayload { session_id: Some(sid.into()), transcript_path: Some(transcript.into()), ..Default::default() };
         let response = on_stop(AxState(Arc::new(HookCtx { state: state.clone() })), Json(payload)).await.into_response();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
