@@ -1,7 +1,8 @@
+use super::counters::{Done, Outcome};
 use super::incident::{Adapter, Context, Sample, SessionView, Tracker, FAST_EVERY_MS, FAST_FOR_MS, IDLE_TICK_MS, MAX_OPEN_MS, PHONE_WAIT_MS, SLOW_EVERY_MS};
 use super::probes::{self, BoxFut, Clock, Probes};
 use super::store::Store;
-use super::Watch;
+use super::{ReqTimer, Watch};
 use serde_json::Value;
 use std::net::IpAddr;
 use std::path::Path;
@@ -59,6 +60,7 @@ fn sample(gw_ms: Option<u32>, relay_connected: bool) -> Sample {
         relay_ms: Some(40),
         rx_bps: Some(1000),
         tx_bps: Some(2000),
+        ..Sample::default()
     }
 }
 
@@ -66,6 +68,7 @@ struct Rig {
     watch: Watch,
     clock: Arc<FakeClock>,
     probes: Arc<FakeProbes>,
+    reqs: Arc<ReqTimer>,
 }
 
 fn rig(dir: &Path, s: Sample) -> Rig {
@@ -76,8 +79,9 @@ fn rig(dir: &Path, s: Sample) -> Rig {
         samples: AtomicU32::new(0),
         contexts: AtomicU32::new(0),
     });
-    let watch = Watch::new(Store::new(dir), probes.clone(), clock.clone());
-    Rig { watch, clock, probes }
+    let reqs = Arc::new(ReqTimer::new(true));
+    let watch = Watch::new(Store::new(dir), probes.clone(), clock.clone(), reqs.clone());
+    Rig { watch, clock, probes, reqs }
 }
 
 impl Rig {
@@ -155,6 +159,46 @@ async fn a_dropped_session_with_a_slow_gateway_closes_as_pc_network() {
     assert_eq!(close[0]["gone_ms"], 30_000);
     assert_eq!(close[0]["gw_rtt_p50_ms"], 640);
     assert_eq!(r.probes.contexts.load(Ordering::SeqCst), 1, "the gateway is looked up once per incident");
+}
+
+/// Requests the phone made during an incident: each sample carries the request still in
+/// flight and its wait, one `req_minute` record a minute after the watch's first pass
+/// names the open incident, and the exit writes the partial minute before `pc_off`.
+#[tokio::test]
+async fn request_counters_reach_the_file_once_a_minute_linked_to_the_open_incident() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), sample(Some(2), true));
+    let done = |ms| Done { kind: "phone", method: "list_instances".into(), outcome: Outcome::Status(200), ms, up_bytes: None, bytes: Some(900), gzip: true };
+    r.observe(0, &[view("s1", true, Some(0), 2)]);
+    r.observe(1_000, &[view("s1", false, None, 2)]);
+    let started = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(3)).unwrap();
+    r.reqs.lock().start(1, started);
+    r.reqs.lock().start(2, started);
+    r.reqs.lock().finish(2, Some(&done(40)));
+    r.run_until(59_000).await;
+    assert!(of(&records(dir.path()), "req_minute").is_empty(), "nothing is written per request or before the minute");
+    r.run_until(65_000).await;
+
+    let recs = records(dir.path());
+    let id = of(&recs, "incident_open")[0]["id"].clone();
+    let samples = of(&recs, "sample");
+    assert!(samples.iter().all(|s| s["req_in_flight"] == 1), "the unanswered request is in flight in every sample");
+    assert!(samples[0]["req_oldest_ms"].as_u64().unwrap() >= 3_000);
+    let minutes = of(&recs, "req_minute");
+    assert_eq!(minutes.len(), 1);
+    assert_eq!(minutes[0]["from"], T0 + 1_000);
+    assert_eq!(minutes[0]["at"], T0 + 61_000);
+    assert_eq!(minutes[0]["incidents"], serde_json::json!([id]));
+    assert_eq!(minutes[0]["methods"][0]["method"], "list_instances");
+    assert_eq!(minutes[0]["methods"][0]["p50_ms"], 40);
+
+    r.reqs.lock().finish(1, Some(&done(70_000)));
+    r.at(70_000);
+    r.watch.stop("shutdown");
+    let recs = records(dir.path());
+    let tail: Vec<&str> = recs.iter().rev().take(3).map(|r| r["t"].as_str().unwrap()).collect();
+    assert_eq!(tail, vec!["pc_off", "incident_close", "req_minute"], "the partial minute goes before the exit's records");
+    assert_eq!(of(&recs, "req_minute")[1]["methods"][0]["slow"], 1);
 }
 
 /// The gateway is fine but the PC's home relay is down in every sample.
@@ -467,12 +511,24 @@ async fn a_dead_gateway_with_the_relay_out_of_reach_is_pc_network() {
 #[test]
 fn a_slow_pass_is_not_a_sleep() {
     let mut t = Tracker::default();
-    let wait = t.next_wake(T0);
+    let wait = t.next_wake(T0, None);
     t.begin_step(T0 + wait);
     t.clock_tick(T0 + wait + 40_000);
-    t.next_wake(T0 + wait + 40_000);
+    t.next_wake(T0 + wait + 40_000, None);
     let (recs, _) = t.drain();
     assert!(recs.iter().all(|r| r["t"] != "pc_sleep"), "{recs:?}");
+}
+
+/// A pass planned early for the request counters' minute is the wake a sleep is judged
+/// against: 25 s late on a 5 s wait is a sleep, though it is inside the idle 30 s.
+#[test]
+fn a_sleep_after_a_short_wait_for_the_minute_is_still_seen() {
+    let mut t = Tracker::default();
+    t.begin_step(T0);
+    assert_eq!(t.next_wake(T0, Some(5_000)), 5_000);
+    t.begin_step(T0 + 5_000 + 25_000);
+    let (recs, _) = t.drain();
+    assert_eq!(recs.iter().filter(|r| r["t"] == "pc_sleep").count(), 1, "{recs:?}");
 }
 
 /// The phone went silent on a still-attached session and came back on a new one before

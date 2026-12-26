@@ -108,6 +108,7 @@ impl Probes for RealProbes {
                 relay_ms,
                 rx_bps,
                 tx_bps,
+                ..Sample::default()
             }
         })
     }

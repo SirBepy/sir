@@ -319,7 +319,11 @@ fn build_router(ctx: Arc<RemoteCtx>) -> Router {
         .merge(public)
         .fallback(spa_fallback)
         .with_state(ctx);
-    apply_limits(app, MAX_INFLIGHT_REQUESTS, MAX_BODY_BYTES)
+    // Outermost, so a request the in-flight cap sheds is timed too (as a 503).
+    apply_limits(app, MAX_INFLIGHT_REQUESTS, MAX_BODY_BYTES).layer(middleware::from_fn_with_state(
+        crate::daemon::link_watch::request_timer(),
+        crate::daemon::link_watch::time_request,
+    ))
 }
 
 /// Connectivity probe, unauthenticated. Advertises this daemon's machine
@@ -358,7 +362,17 @@ pub(super) async fn authenticate_token(
 
 fn auth_result(outcome: AuthOutcome) -> Result<(DeviceKind, Option<String>, String), Response> {
     match outcome {
-        AuthOutcome::Ok(kind, machine_id, device_id) => Ok((kind, machine_id, device_id)),
+        AuthOutcome::Ok(kind, machine_id, device_id) => {
+            // Names the device in the request timer (a no-op outside a timed request). The
+            // desktop's own token is a `Phone` entry, but its dictation is not the phone's.
+            let label = match kind {
+                _ if device_id == crate::daemon::device_registry::DESKTOP_ID => "desktop",
+                DeviceKind::Phone => "phone",
+                DeviceKind::Machine => "peer",
+            };
+            crate::daemon::link_watch::tag_device(label, &device_id);
+            Ok((kind, machine_id, device_id))
+        }
         AuthOutcome::Disabled => Err(StatusCode::SERVICE_UNAVAILABLE.into_response()),
         AuthOutcome::Invalid => Err(StatusCode::UNAUTHORIZED.into_response()),
     }

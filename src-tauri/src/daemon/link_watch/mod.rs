@@ -16,15 +16,23 @@
 //! ([`observe_sessions`]), `iroh_tunnel` hands over the bound endpoint ([`set_endpoint`])
 //! and each `/1` close reason ([`connection_closed`]), `report_link_journal` passes the
 //! phone's lines ([`phone_lines`]), and `boot` calls [`stop`] on exit.
+//!
+//! The remote server times every request through [`time_request`] (see [`requests`]);
+//! the watch writes those counters as one `req_minute` record per minute that saw
+//! requests, naming the incidents open meanwhile, and each `sample` carries the requests
+//! in flight and the oldest one's wait.
 
+mod counters;
 mod incident;
 mod probes;
+mod requests;
 mod store;
 
 #[cfg(test)]
 mod tests;
 
 pub use incident::SessionView;
+pub use requests::{tag_device, tag_method, time_request, timer as request_timer, ReqTimer};
 
 use incident::Tracker;
 use probes::{Clock, Probes};
@@ -39,18 +47,20 @@ pub(crate) struct Watch {
     probes: Arc<dyn Probes>,
     clock: Arc<dyn Clock>,
     store: Store,
+    reqs: Arc<ReqTimer>,
     wake: tokio::sync::Notify,
     write_lock: Mutex<()>,
     stopped: AtomicBool,
 }
 
 impl Watch {
-    fn new(store: Store, probes: Arc<dyn Probes>, clock: Arc<dyn Clock>) -> Self {
+    fn new(store: Store, probes: Arc<dyn Probes>, clock: Arc<dyn Clock>, reqs: Arc<ReqTimer>) -> Self {
         Self {
             tracker: Mutex::new(Tracker::default()),
             probes,
             clock,
             store,
+            reqs,
             wake: tokio::sync::Notify::new(),
             write_lock: Mutex::new(()),
             stopped: AtomicBool::new(false),
@@ -94,14 +104,21 @@ impl Watch {
         }
         if want_sample {
             let gateway = self.lock().gateway();
-            let s = self.probes.sample(gateway).await;
+            let mut s = self.probes.sample(gateway).await;
+            let (n, oldest) = self.reqs.in_flight();
+            s.req_in_flight = Some(n);
+            s.req_oldest_ms = oldest;
             self.lock().add_sample(self.clock.now_ms(), &s);
         }
         let now = self.clock.now_ms();
         let wait = {
             let mut t = self.lock();
             t.expire(now);
-            t.next_wake(now)
+            self.reqs.note_incidents(&t.open_ids());
+            if let Some(rec) = self.reqs.roll(now, false) {
+                t.push(rec);
+            }
+            t.next_wake(now, self.reqs.due_in(now))
         };
         self.flush(false);
         Duration::from_millis(wait)
@@ -144,7 +161,15 @@ impl Watch {
 
     fn stop(&self, reason: &str) {
         self.stopped.store(true, Ordering::SeqCst);
-        self.lock().shutdown(self.clock.now_ms(), reason);
+        let now = self.clock.now_ms();
+        {
+            let mut t = self.lock();
+            // The partial minute goes before the `pc_off` mark.
+            if let Some(rec) = self.reqs.roll(now, true) {
+                t.push(rec);
+            }
+            t.shutdown(now, reason);
+        }
         self.flush(true);
         self.wake.notify_one();
     }
@@ -155,14 +180,17 @@ static RELAY_TASK: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None)
 
 /// Starts the watch (once per process) and writes the `pc_on` mark. Needs a tokio runtime.
 pub fn start(data_dir: &Path) {
+    let reqs = requests::timer();
     let watch = Arc::new(Watch::new(
         Store::new(data_dir),
         Arc::new(probes::RealProbes::default()),
         Arc::new(probes::SystemClock),
+        reqs.clone(),
     ));
     if WATCH.set(watch.clone()).is_err() {
         return;
     }
+    reqs.enable();
     watch.mark_start();
     tokio::spawn(async move {
         while !watch.stopped() {

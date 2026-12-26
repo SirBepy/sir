@@ -93,7 +93,7 @@ fn migrate(mut reg: RegistryFile) -> RegistryFile {
 
 /// The local desktop webview's own token (voice `/ws/transcribe`), not a
 /// remote device: it never counts as "something was paired".
-const DESKTOP_ID: &str = "desktop";
+pub(crate) const DESKTOP_ID: &str = "desktop";
 
 /// Device summary exposed via IPC. token_hash is never included.
 #[derive(Serialize, Clone)]

@@ -365,6 +365,8 @@ pub(super) async fn rpc_dispatch(
         )
             .into_response();
     }
+    // Only an allowlisted name labels the request timer, so its labels stay a known set.
+    crate::daemon::link_watch::tag_method(&body.method);
     let peer_id = match &transport {
         Transport::PeerMachine(id) => Some(id.clone()),
         _ => None,

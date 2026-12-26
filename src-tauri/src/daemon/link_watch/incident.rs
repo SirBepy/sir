@@ -73,6 +73,10 @@ pub struct Sample {
     pub relay_ms: Option<u32>,
     pub rx_bps: Option<u64>,
     pub tx_bps: Option<u64>,
+    /// Not a probe: the remote server's requests in flight and the oldest one's wait,
+    /// filled in by the watch from its request timer.
+    pub req_in_flight: Option<u32>,
+    pub req_oldest_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -354,6 +358,8 @@ impl Tracker {
             "relay_ms": s.relay_ms,
             "rx_bps": s.rx_bps,
             "tx_bps": s.tx_bps,
+            "req_in_flight": s.req_in_flight,
+            "req_oldest_ms": s.req_oldest_ms,
         }));
         if let (Some(_), Some(gw)) = (s.gw_ms, self.gateway()) {
             if self.answered_gw.len() < ANSWERED_GW_MAX {
@@ -424,10 +430,11 @@ impl Tracker {
         }
     }
 
-    /// Milliseconds until the watch has something to do; also the planned wake the next
-    /// `clock_tick` compares against.
-    pub fn next_wake(&mut self, now: u64) -> u64 {
-        let mut at = now + IDLE_TICK_MS;
+    /// Milliseconds until the watch has something to do, or until `extra` (milliseconds
+    /// from now: the request counters' minute) when that comes first; also the planned
+    /// wake the next `clock_tick` compares against, so an early wake still sees a sleep.
+    pub fn next_wake(&mut self, now: u64, extra: Option<u64>) -> u64 {
+        let mut at = now + extra.map_or(IDLE_TICK_MS, |e| e.min(IDLE_TICK_MS));
         if let Some(s) = self.next_sample {
             at = at.min(s);
         }
@@ -454,6 +461,16 @@ impl Tracker {
             self.finalize(inc);
         }
         self.out.push(json!({"t": "pc_off", "at": now, "reason": reason}));
+    }
+
+    /// Ids of the incidents open now.
+    pub fn open_ids(&self) -> Vec<String> {
+        self.open.iter().map(|i| i.id.clone()).collect()
+    }
+
+    /// A record from outside the tracker (the request counters), written with its own.
+    pub fn push(&mut self, rec: Value) {
+        self.out.push(rec);
     }
 
     /// Records to append to the store, and lines for `daemon.log`.
