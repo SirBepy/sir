@@ -276,3 +276,4 @@ test.describe("view-harness / a daemon-pending question opens expanded", () => {
 // Checked against the reconnecting-marker slot added to the chat view (2026-12-16): contract unchanged.
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
+// Reviewed 2026-12-26 (pc-1986: mountStatusbar moved, unchanged, into active-session-statusbar.ts; this spec's contract is unchanged and it passes).

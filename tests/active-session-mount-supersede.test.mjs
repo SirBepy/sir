@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// asserts: src/views/sessions/active-session-mount.ts
+// asserts: src/views/sessions/active-session-mount.ts, src/views/sessions/active-session-statusbar.ts
 //
 // Two small guards in active-session-mount.ts:
 // - a mount superseded while its load hangs forever never reaches settleLoad(),
@@ -76,7 +76,8 @@ vi.mock("../src/views/sessions/session-thinking-bar.ts", () => ({
   syncThinkingBar: () => {},
 }));
 
-const { mountRenderer, mountStatusbar } = await import("../src/views/sessions/active-session-mount.ts");
+const { mountRenderer } = await import("../src/views/sessions/active-session-mount.ts");
+const { mountStatusbar } = await import("../src/views/sessions/active-session-statusbar.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
 function makePane() {

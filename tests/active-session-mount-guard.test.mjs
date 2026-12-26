@@ -36,7 +36,7 @@ vi.mock("../src/views/sessions/session-statusbar.ts", () => ({
   loadStatuslineHideZero: async () => false,
 }));
 
-const { mountStatusbar } = await import("../src/views/sessions/active-session-mount.ts");
+const { mountStatusbar } = await import("../src/views/sessions/active-session-statusbar.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
 function makePane(id) {

@@ -84,7 +84,7 @@ export function mountPendingChrome(
 }
 
 /** Mount the statusbar for the pending pane. No-op if the host slot isn't in
- *  the DOM (same shape as active-session-mount.ts's mountStatusbar). */
+ *  the DOM (same shape as active-session-statusbar.ts's mountStatusbar). */
 export async function mountPendingStatusbar(
   pane: HTMLElement,
   project: { path: string; name: string },
