@@ -30,7 +30,7 @@ import { ensureRemoteToken } from "./shared/remote-gate";
 import { dismissBootSplash, dismissBootSplashOnPaint } from "./shared/boot-splash";
 import { isRemote } from "./shared/transport";
 import { CHATS_WINDOW_MODE_CLASS, isChatsWindow, runsRendererHeartbeat } from "./shared/window-roles";
-import { openJarvisSafely } from "./shared/open-jarvis-safely";
+import { bootOntoJarvisSafely, openJarvisSafely } from "./shared/open-jarvis-safely";
 import { applyPendingNav } from "./boot/pending-nav";
 import { showView } from "./shared/navigation";
 import { openSchedule } from "./shared/open-schedule";
@@ -370,21 +370,27 @@ if (detachedSessionId) {
   });
   if (isChatsWindow()) {
     mountAppRail();
-    installChatsWindowMessaging();
+    const chatDrains = installChatsWindowMessaging();
     // A navigation queued while this window was still being built (tray-less
     // callers such as the overlay's account card on a cold start).
-    void invoke<string | null>("take_pending_nav").then((nav) => {
-      return applyPendingNav(nav, {
+    const navDrain = invoke<string | null>("take_pending_nav").then(async (nav) => {
+      await applyPendingNav(nav, {
         navigateTo: (view) => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo(view),
         focusAccount: async (accountId) => {
           (await import("./views/dashboard/dashboard")).focusDashboardAccount(accountId);
         },
       });
+      return !!nav;
     }).catch((err) => {
       // Covers both the take_pending_nav read and applyPendingNav's own
       // navigation; the window is usable without the queued jump.
       console.warn("[main] pending navigation failed", err);
+      return false;
     });
+    // Jarvis is the home: the window lands on it unless one of these opened something.
+    void bootOntoJarvisSafely([...chatDrains, navDrain]);
+  } else if (isRemote()) {
+    void bootOntoJarvisSafely([]);
   }
 
   // Sidemenu wiring (ported from legacy dashboard.js). Burger buttons inside

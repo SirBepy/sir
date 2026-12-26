@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 
-const { applyPendingNav } = await import("../src/boot/pending-nav.ts");
+const { applyPendingNav, landOnJarvis } = await import("../src/boot/pending-nav.ts");
 
 function deps() {
   const calls = [];
@@ -51,5 +51,67 @@ describe("applyPendingNav", () => {
       await applyPendingNav(nav, d);
       expect(d.calls, String(nav)).toEqual([]);
     }
+  });
+});
+
+// Boot lands the Chats window (and the phone) on Jarvis, the home, unless a drain
+// opened what was queued for the window: a pending chat always wins.
+describe("landOnJarvis", () => {
+  function home(taken = () => false) {
+    const calls = [];
+    return {
+      calls,
+      paneTaken: vi.fn(taken),
+      jarvisId: vi.fn(async () => { calls.push("id"); return "jarvis-1"; }),
+      open: vi.fn((id) => { calls.push(`open:${id}`); }),
+    };
+  }
+
+  it("opens Jarvis when every drain found nothing", async () => {
+    const d = home();
+    expect(await landOnJarvis([Promise.resolve(false), Promise.resolve(false)], d)).toBe(true);
+    expect(d.calls).toEqual(["id", "open:jarvis-1"]);
+  });
+
+  it("keeps a pending chat, and never asks for the id", async () => {
+    const d = home();
+    expect(await landOnJarvis([Promise.resolve(false), Promise.resolve(true)], d)).toBe(false);
+    expect(d.calls).toEqual([]);
+  });
+
+  it("waits for a slow drain before choosing", async () => {
+    const d = home();
+    let finish;
+    const slow = new Promise((r) => { finish = r; });
+    const landing = landOnJarvis([Promise.resolve(false), slow], d);
+    await Promise.resolve();
+    expect(d.calls).toEqual([]);
+    finish(true);
+    expect(await landing).toBe(false);
+    expect(d.open).not.toHaveBeenCalled();
+  });
+
+  it("reads a failed drain as nothing queued", async () => {
+    const d = home();
+    expect(await landOnJarvis([Promise.reject(new Error("ipc gone"))], d)).toBe(true);
+    expect(d.open).toHaveBeenCalledWith("jarvis-1");
+  });
+
+  it("stands down when the pane was taken before or while the id loaded", async () => {
+    const before = home(() => true);
+    expect(await landOnJarvis([], before)).toBe(false);
+    expect(before.jarvisId).not.toHaveBeenCalled();
+
+    let checks = 0;
+    const during = home(() => ++checks > 1);
+    expect(await landOnJarvis([], during)).toBe(false);
+    expect(during.calls).toEqual(["id"]);
+  });
+
+  it("stays put when Jarvis cannot be spawned", async () => {
+    const d = home();
+    d.jarvisId.mockRejectedValueOnce(new Error("no default account"));
+    expect(await landOnJarvis([], d)).toBe(false);
+    expect(d.open).not.toHaveBeenCalled();
   });
 });

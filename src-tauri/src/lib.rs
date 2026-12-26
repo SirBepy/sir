@@ -223,7 +223,7 @@ pub fn run() {
             ipc::window::open_dashboard_account,
             ipc::window::chats::open_chats_window,
             ipc::window::schedule::open_schedule_window,
-            ipc::window::jarvis::open_jarvis_window,
+            ipc::window::jarvis::ensure_jarvis_session,
             ipc::window::chats::open_chats_for_session,
             ipc::window::chats::take_pending_chat_open,
             ipc::window::chats::open_chats_new_chat,

@@ -1,4 +1,5 @@
 // asserts: docs/design/jarvis-home/README.md
+// Reviewed 2026-12-26 (Jarvis home R2: openJarvis selects Jarvis in Chats on desktop too, session-controls gains hasQueuedOpen, the phone boot lands on Jarvis and stands down when openChatById takes the pane): the pictures it draws are unchanged; skipped without JH_SHOTS, not rerun so the committed PNGs stay.
 // Design pictures for docs/design/jarvis-home/ (Jarvis as home, one layout with two scopes, asks inside the Feed, the
 // usage spot). Not a test: skipped unless JH_SHOTS is set, so `pnpm run test:view` lists it as skipped. Run it with
 //   $env:JH_SHOTS=1; pnpm exec playwright test e2e/view-harness/design-jarvis-home.view.spec.ts --workers=1

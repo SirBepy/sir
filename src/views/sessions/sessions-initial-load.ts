@@ -133,6 +133,9 @@ export async function openQueued(pane: HTMLElement): Promise<boolean> {
     return true;
   }
   const sid = consumePendingHistoryResume();
+  // A chat spawned just before it was queued (Jarvis on its first open) reaches the list
+  // only with the next refresh.
+  if (sid && !state.sessions.some(s => s.session_id === sid)) await refreshSessions();
   if (sid && state.sessions.find(s => s.session_id === sid)) {
     await selectSession(sid, pane);
     updateThinkingBar();

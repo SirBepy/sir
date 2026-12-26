@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (Jarvis home R2: sessions.ts marks the pane ready once its first load is done, for selectInChats): what this spec asserts is unchanged; run after it, its failing cases fail the same on the untouched HEAD sources.
 // Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-17 (the split hides the chat's floating parts while a panel covers it and a Preview with no pictures is not selectable): what this spec asserts is unchanged, run after it and passing.

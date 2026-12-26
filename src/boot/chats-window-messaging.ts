@@ -65,14 +65,17 @@ async function applyChatNewRequest(payload: PendingNewChatPayload | undefined): 
 
 // Chats window: honour "Open in chats" and "new chat" requests from the main
 // window. Fresh-created window drains the stashed request on boot; an
-// already-open window catches the live event.
-export function installChatsWindowMessaging(): void {
-  void invoke<[string, string] | null>("take_pending_chat_open").then((p) => {
+// already-open window catches the live event. Each returned drain resolves
+// true when it found a request, so boot knows not to land on Jarvis over it.
+export function installChatsWindowMessaging(): Promise<boolean>[] {
+  const chatOpen = invoke<[string, string] | null>("take_pending_chat_open").then((p) => {
     if (p) void applyChatOpenRequest(p[0], p[1]);
-  }).catch(() => {});
-  void invoke<PendingNewChatPayload | null>("take_pending_new_chat").then((p) => {
+    return !!p;
+  }).catch(() => false);
+  const newChat = invoke<PendingNewChatPayload | null>("take_pending_new_chat").then((p) => {
     if (p) void applyChatNewRequest(p);
-  }).catch(() => {});
+    return !!p;
+  }).catch(() => false);
   const ev = window.__TAURI__?.event;
   if (ev?.listen) {
     void ev.listen<{ sessionId: string; mode: string }>(
@@ -84,4 +87,5 @@ export function installChatsWindowMessaging(): void {
       (e) => void applyChatNewRequest(e.payload),
     );
   }
+  return [chatOpen, newChat];
 }

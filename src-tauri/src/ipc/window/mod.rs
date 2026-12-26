@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn only_the_files_window_is_destroyed_on_close() {
         assert_eq!(close_policy("session-file"), ClosePolicy::Destroy);
-        for label in ["session-chats", "session-code", "session-schedule", "session-jarvis", "overlay", "session-file-2"] {
+        for label in ["session-chats", "session-code", "session-schedule", "overlay", "session-file-2"] {
             assert_eq!(close_policy(label), ClosePolicy::HideToTray, "{label}");
         }
     }
@@ -396,11 +396,9 @@ mod tests {
     fn every_window_builder_with_a_taskbar_entry_applies_the_dev_icon() {
         let hide_to_tray = fn_body(include_str!("mod.rs"), "fn attach_hide_to_tray_with(");
         let detached = fn_body(include_str!("../chat/lifecycle.rs"), "pub async fn detach_window(");
-        let jarvis = fn_body(include_str!("jarvis.rs"), "tauri::WebviewWindowBuilder::new(");
         for (name, body) in [
             ("attach_hide_to_tray_with (chats, code, file, preview, schedule)", hide_to_tray),
             ("detach_window (session-*)", detached),
-            ("jarvis window", jarvis),
         ] {
             assert!(
                 body.contains("apply_dev_window_icon("),

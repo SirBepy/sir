@@ -46,6 +46,7 @@ import { reopenQuestionCard } from "./question-reopen";
 import { showToast } from "../../shared/toast";
 import {
   setPaneRef,
+  setPaneReady,
   consumePendingOpenPicker,
   consumePendingFavoriteSlot,
 } from "./session-controls";
@@ -232,6 +233,10 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   wireStaticListeners(pane, listEl, newBtn);
 
   await initialLoadAndRestore(pane, listEl, myMount);
+  // The queue is drained and the list loaded: a select from here on can go in place. One
+  // queued while the first load's restore was still running is opened now.
+  setPaneReady(pane);
+  if (state.mountId === myMount) void openQueued(pane).catch((err) => console.error("[sessions] queued open failed", err));
 
   // Subscribe to live registry updates
   const ev = window.__TAURI__?.event;

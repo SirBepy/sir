@@ -1,0 +1,28 @@
+// asserts: src/main.ts, src/boot/pending-nav.ts, src/boot/chats-window-messaging.ts, src/views/sessions/open-jarvis.ts, src/shared/open-jarvis-safely.ts
+import { test, expect } from "@playwright/test";
+import { bootChatsWindow } from "./visual-review-scenes";
+
+// Round R2 of .for_bepy/jarvis-home-build/plan.md: Jarvis is the home inside the Chats window. A plain boot lands on
+// it; a chat the tray or a notification queued for the window still wins. Agreed picture:
+// docs/design/jarvis-home/1-desktop-all-projects.png.
+
+test("the Chats window boots onto Jarvis when nothing waits", async ({ page }) => {
+  await bootChatsWindow(page);
+  const pane = page.locator("#session-pane");
+  await expect(pane.locator(".jv-projects")).toBeVisible();
+  await expect(pane.locator(".session-header .title").first()).toHaveAttribute("data-chat-menu-id", "jarvis");
+  // The project icons load their logos after the draw.
+  await page.waitForTimeout(700);
+  // The built half of the agreed | built pair; it lands in Playwright's own output folder.
+  await page.screenshot({ path: test.info().outputPath("1-desktop-boot.png") });
+});
+
+test("a chat queued for the window opens instead of Jarvis", async ({ page }) => {
+  await bootChatsWindow(page, { take_pending_chat_open: ["cc", "live"] });
+  const pane = page.locator("#session-pane");
+  await expect(pane.locator(".session-header .title").first()).toHaveAttribute("data-chat-menu-id", "cc");
+  // Give the Jarvis landing every chance to run late; it must not take the pane.
+  await page.waitForTimeout(800);
+  await expect(pane.locator(".session-header .title").first()).toHaveAttribute("data-chat-menu-id", "cc");
+  await expect(pane.locator(".jv-projects")).toHaveCount(0);
+});

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (Jarvis home R2: main.ts's Chats-window and phone boots land on Jarvis when nothing is queued): this spec's desktop index runs neither boot, so what it asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-25 (Settings redesign S2: src/main.ts gains the settings-models route): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-23 (index.html's content-security-policy lets the Spoken asks page fetch its voice list and clips from sirbepy.dev): the boot gate this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-23 (a Spoken asks page and its Stop key and toast listener were added to main.ts and the Settings list): what this spec asserts is unchanged, run after it and passing.

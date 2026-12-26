@@ -1336,6 +1336,27 @@ export async function openJarvis(page: Page, viewport: Viewport, o: { look?: "p1
   await page.waitForTimeout(700);
 }
 
+/** The desktop Chats window (`?chatswindow=1`) booting against Jarvis's fixture, so main.ts's real boot drains
+ *  run; `pending` answers them (take_pending_chat_open, take_pending_new_chat, take_pending_nav). */
+export async function bootChatsWindow(page: Page, pending: InvokeMap = {}): Promise<void> {
+  const invoke: InvokeMap = {
+    ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard", jarvisProjectsLook: "p1" },
+    list_instances: JARVIS_ROWS, get_active_sessions: JARVIS_ROWS, list_subchats_on: ["cc", "site", "rodge", "rec"], list_session_characters: {},
+    get_project_icon: null, get_project_tech: null, list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
+    load_history_page: pageOf([]), attention_queue: JARVIS_QUEUE, ensure_jarvis_session: { session_id: JV_ID },
+    answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: {}, recaps: [] },
+    feed_mark: { dismissed: {}, restored: {} }, feed_context: { started_by: null, earlier: [], has_more: false },
+    take_pending_chat_open: null, take_pending_new_chat: null, take_pending_nav: null,
+    ...pending,
+  };
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await mountView(page, { view: "sessions", chatView: "dashboard", invoke });
+  // The mock is an init script, so it survives this second load; the query is what makes main.ts boot as the Chats window.
+  const url = new URL(page.url());
+  url.search = "?chatswindow=1";
+  await page.goto(url.toString());
+}
+
 const jvState = (description: string, o: { look?: "p1" | "p2" | "p3" }, after?: (page: Page, viewport: Viewport) => Promise<void>): SceneState => ({
   description,
   viewports: ["phone", "desktop"],

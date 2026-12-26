@@ -21,15 +21,17 @@ vi.mock("../src/views/sessions/pending-flow.ts", () => ({ launchNewSession }));
 const openDashboardPage = vi.fn(async () => {});
 vi.mock("../src/views/sessions/project-dashboard/dashboard-page.ts", () => ({ openDashboardPage }));
 
-const queued = { dash: null, newChat: null };
+const queued = { dash: null, newChat: null, resume: null };
 vi.mock("../src/views/sessions/session-controls.ts", () => ({
   consumePendingNewChat: () => { const v = queued.newChat; queued.newChat = null; return v; },
   consumePendingDashboard: () => { const v = queued.dash; queued.dash = null; return v; },
-  consumePendingHistoryResume: () => null,
+  consumePendingHistoryResume: () => { const v = queued.resume; queued.resume = null; return v; },
 }));
 
 const { state } = await import("../src/views/sessions/state.ts");
-const { initialLoadAndRestore } = await import("../src/views/sessions/sessions-initial-load.ts");
+const { initialLoadAndRestore, openQueued } = await import("../src/views/sessions/sessions-initial-load.ts");
+const { refreshSessions } = await import("../src/views/sessions/sidebar.ts");
+const { selectSession } = await import("../src/views/sessions/active-session.ts");
 
 describe("initialLoadAndRestore with a chat and a dashboard both queued", () => {
   beforeEach(() => {
@@ -55,5 +57,30 @@ describe("initialLoadAndRestore with a chat and a dashboard both queued", () => 
 
     expect(openDashboardPage).toHaveBeenCalledWith("/p", null);
     expect(launchNewSession).not.toHaveBeenCalled();
+  });
+});
+
+// Jarvis spawned by ensure_jarvis_session just before its select was queued is in
+// the list only after the next refresh; the queued open must not be dropped.
+describe("openQueued with a chat spawned just before it was queued", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.sessions = [];
+    state.pendingNewSession = null;
+  });
+
+  it("refreshes the list once and selects the chat", async () => {
+    refreshSessions.mockImplementationOnce(async () => { state.sessions = [{ session_id: "jarvis-1" }]; });
+    queued.resume = "jarvis-1";
+    const pane = document.createElement("div");
+    expect(await openQueued(pane)).toBe(true);
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
+    expect(selectSession).toHaveBeenCalledWith("jarvis-1", pane);
+  });
+
+  it("drops an id the refreshed list still lacks", async () => {
+    queued.resume = "gone";
+    expect(await openQueued(document.createElement("div"))).toBe(false);
+    expect(selectSession).not.toHaveBeenCalled();
   });
 });

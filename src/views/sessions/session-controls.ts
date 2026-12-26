@@ -9,7 +9,9 @@ import { selectSession } from "./active-session";
 import { startNewSession, startNewSessionWithFavorite, resumeDraft, resumeParkedDraft } from "./pending-flow";
 import { saveParkedDrafts } from "./pending-draft-storage";
 import { updateThinkingBar } from "./session-thinking-bar";
-import { showView } from "../../shared/navigation";
+import { getActiveView, showView } from "../../shared/navigation";
+import { closeSettingsPopup } from "../../shared/settings-popup";
+import { refreshSessions } from "./sidebar";
 import { closeChatWithConfirm } from "./close-chat";
 import { askConfirm } from "../../shared/confirm";
 import type { SessionConfig } from "../../shared/effort-presets";
@@ -28,7 +30,19 @@ let _pendingHistoryResume: string | null = null;
 let _pendingNewChat: { project: { path: string; name: string }; config: SessionConfig } | null = null;
 let _pendingDashboard: { cwd: string; projectId: string | null } | null = null;
 
-export function setPaneRef(pane: HTMLElement | null): void { _pane = pane; }
+// True once the mounted view's first load (which drains the queue) has finished.
+let _paneReady = false;
+
+export function setPaneRef(pane: HTMLElement | null): void { _pane = pane; _paneReady = false; }
+
+/** The mount calls this once its first load, queued opens included, is done. A mount
+ *  that settles late, after a newer one took the pane, marks nothing. */
+export function setPaneReady(pane: HTMLElement): void { if (_pane === pane) _paneReady = true; }
+
+/** True while another screen has queued a chat, a new chat or a project page for Chats. */
+export function hasQueuedOpen(): boolean {
+  return _pendingHistoryResume !== null || _pendingNewChat !== null || _pendingDashboard !== null;
+}
 
 export function consumePendingOpenPicker(): boolean {
   const v = _pendingOpenPicker;
@@ -84,10 +98,46 @@ export function queueSessionSelect(sessionId: string): void {
 export function openChatById(sessionId: string): void {
   showView("sessions");
   if (_pane) {
+    // This open wins over one queued earlier (boot's Jarvis landing), which would
+    // otherwise replace it on the first load or the next shown-again.
+    _pendingHistoryResume = null;
     void selectSession(sessionId, _pane).then(updateThinkingBar);
   } else {
     queueSessionSelect(sessionId);
   }
+}
+
+/**
+ * Select a live chat in Chats. A loaded Chats view on screen selects it in place:
+ * navigating to the view it already shows would remount it. Otherwise it is
+ * queued for the mount's first load, or, for the phone's kept screen, the
+ * shown-again hook, and the view is shown if another one is up.
+ */
+export function selectInChats(sessionId: string): void {
+  const onScreen = getActiveView() === "sessions";
+  if (_pane && _paneReady && onScreen) {
+    // The view switch this skips is what closes Settings over Chats.
+    closeSettingsPopup();
+    _pendingHistoryResume = null;
+    void selectKnown(sessionId, _pane);
+    return;
+  }
+  queueSessionSelect(sessionId);
+  if (!onScreen) showView("sessions");
+}
+
+/** A chat just spawned (Jarvis on its first open) is in the list only after a refresh,
+ *  and selecting an id the list lacks draws "not found" for good. A chat picked, or a
+ *  remount, while the list refreshes wins. */
+async function selectKnown(sessionId: string, pane: HTMLElement): Promise<void> {
+  const listed = (): boolean => state.sessions.some((s) => s.session_id === sessionId);
+  if (!listed()) {
+    const before = state.selectedId;
+    await refreshSessions();
+    if (state.selectedId !== before || _pane !== pane || !_paneReady || !listed()) return;
+  }
+  await selectSession(sessionId, pane);
+  updateThinkingBar();
 }
 
 /**

@@ -48,7 +48,7 @@ pub fn setup(app: &AppHandle) -> Result<()> {
                 "open-jarvis" => {
                     let h = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = crate::ipc::open_jarvis_window(h).await;
+                        let _ = crate::ipc::open_jarvis(h).await;
                     });
                 }
                 "refresh" => {
