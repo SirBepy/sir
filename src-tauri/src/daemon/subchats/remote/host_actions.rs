@@ -481,7 +481,9 @@ async fn to_sidebar(state: &Arc<DaemonState>, ctx: &ConnectionContext, req: Only
     // A sub that never ran (queued here) has no conversation to keep: it ends with its chat.
     if held::is_held(&req.sub_id) {
         held::drop_held(state, &req.sub_id);
-        super::scratch::remove(&req.sub_id);
+        // A held test sub's copy may already be unpacked: a large delete, off the async threads.
+        let id = req.sub_id.clone();
+        tokio::task::spawn_blocking(move || super::scratch::remove(&id)).await.map_err(|e| RpcError::internal(e.to_string()))?;
         return Ok(json!({ "ok": true }));
     }
     // An offloaded sub ran here only to spare the home, in a folder this machine keeps for no
