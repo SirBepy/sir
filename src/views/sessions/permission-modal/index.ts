@@ -575,8 +575,9 @@ export function startRemotePromptPoll(): void {
   registerPendingFeed(tick);
   tick();
   onGlobalStreamOpen(tick);
-  // A whole chat list after the first can follow frames the socket lagged on; a prompt frame may be among them.
-  onGlobalStreamResync(() => { if (Date.now() - readAt >= PROMPT_FALLBACK_POLL_MS) tick(); });
+  // A whole chat list after the first can follow frames the socket lagged on; a prompt frame may be among them. Always a
+  // fresh read: one already in flight may have started before the dropped frame, and resent lists are rare.
+  onGlobalStreamResync(tick);
   // The daemon waits 8s for a client to confirm a question card rendered
   // (question.rs RENDER_CONFIRM_TIMEOUT) and the phone may be the only client.
   // Frames meet that on their own; this timer only has to stay well inside it
@@ -609,7 +610,8 @@ export function startRemotePromptPoll(): void {
 /** The fallback read's cadence while the stream is down or silent. Well under the daemon's 8s render-confirm window. */
 const PROMPT_FALLBACK_POLL_MS = 3_500;
 /** The read's cadence while the stream is live: how late a card answered on another surface leaves, and how late a
- *  tiny yes/no card appears in the Feed. */
+ *  tiny yes/no card appears in the Feed. The 3.5 s timer reads once this much has passed since the last read, less
+ *  half a tick, so another read in between (a stream open, a focus) can stretch one gap to about 12 s. */
 export const PROMPT_LIVE_POLL_MS = 10_500;
 
 let installed = false;

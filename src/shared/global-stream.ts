@@ -194,14 +194,14 @@ export function applyInstancesDelta(list: readonly unknown[], changed: readonly 
   return replaced === byId.size ? next : null;
 }
 
-/** The chat list from the open global stream, for `list_instances` to answer
- *  from instead of asking the PC again; null when there is none to trust. */
 /** True while the global stream is open and has spoken inside the watchdog's limit, so the frames it carries can be
  *  trusted to arrive; a half-dead socket that stays OPEN but silent is not live. */
 export function globalStreamLive(): boolean {
   return !!globalWs && globalWs.readyState === WebSocket.OPEN && Date.now() - globalLastFrameAt <= GLOBAL_WATCHDOG_STALE_MS;
 }
 
+/** The chat list from the open global stream, for `list_instances` to answer
+ *  from instead of asking the PC again; null when there is none to trust. */
 export function streamedInstances(): unknown[] | null {
   if (!globalWs || globalWs.readyState !== WebSocket.OPEN) return null;
   // A half-dead socket stays OPEN and keeps its last list, so a silent one is not

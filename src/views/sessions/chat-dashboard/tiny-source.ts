@@ -85,6 +85,9 @@ export class TinySource {
     if (pendingFeedActive()) {
       if (this.unsubscribe === null) {
         this.unsubscribe = onPendingSnapshot((list) => this.apply(list));
+        // A timer started before the feed registered would only wake to read nothing.
+        if (this.timer !== null) clearInterval(this.timer);
+        this.timer = null;
         this.listen();
       }
       // The feed's last snapshot is at most a few seconds old: a newly shown chat draws from it at once.

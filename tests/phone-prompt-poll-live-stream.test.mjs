@@ -5,7 +5,7 @@
 //
 // The phone's pending-prompt read (phone heat round 3). Prompts arrive as global-stream frames; the read is the safety
 // net. While the stream is live it reads about every 10 s (a prompt answered elsewhere, the tiny yes/no cards), and
-// at once when the stream resends its whole chat list (a lag dropped frames). While the stream is down or silent it
+// at once whenever the stream resends its whole chat list (a lag dropped frames). While the stream is down or silent it
 // keeps its 3.5 s, inside the daemon's 8 s render-confirm window. At 3.5 s always it was 17 requests a minute alone.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -86,12 +86,11 @@ describe("the phone's pending-prompt read", () => {
     expect(reads()).toBe(1);
   });
 
-  it("a resent chat list reads at once, and a burst of them reads once", async () => {
+  it("a resent chat list reads at once, even right after a read (that read may predate the dropped frame)", async () => {
     stream.live = true;
     startRemotePromptPoll();
-    await vi.advanceTimersByTimeAsync(4_000);
+    await vi.advanceTimersByTimeAsync(0);
     calls.length = 0;
-    for (const fn of stream.resync) fn();
     for (const fn of stream.resync) fn();
     await vi.advanceTimersByTimeAsync(0);
     expect(reads()).toBe(1);

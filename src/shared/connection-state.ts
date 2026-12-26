@@ -39,7 +39,7 @@ export const BACKGROUND_READS: ReadonlySet<string> = new Set([
   // machine first, so one that is asleep answers seconds late.
   "get_project_icon",
   "get_project_tech",
-  // the viewed marks of the chats on screen, re-read once a minute while visible (views/sessions/chat-seen.ts)
+  // the viewed marks of the chats on screen, re-read once a minute on the phone while visible (views/sessions/chat-seen.ts)
   "chat_seen_list",
   // the shown chat's reminder cards, re-read every 10 s while the dashboard is open and visible (views/sessions/chat-dashboard/reminder-source.ts)
   "reminders_list",
