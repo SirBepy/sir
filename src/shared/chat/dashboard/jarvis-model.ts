@@ -228,7 +228,8 @@ export function moreChipOf(chats: readonly JarvisChat[]): MoreChip | null {
 function rowOf(project: JarvisProject, facts: JarvisSide["facts"]): ProjectRow {
   const chats = sortedChats(project.chats);
   const more = moreChipOf(chats);
-  const f = facts?.[project.cwd];
+  // Facts are keyed by path, and another machine's project can share a path with one of this PC's folders.
+  const f = project.machineId ? null : facts?.[project.cwd];
   return {
     project: { ...project, chats },
     shown: more ? chats.slice(0, SLOTS - 1) : chats,

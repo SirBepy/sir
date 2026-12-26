@@ -161,8 +161,8 @@ export class JarvisSource {
   /** `phone`: the dashboard lays out as phone pages, which keep the P1 rows and read no git or todo figures. */
   side(sessions: readonly Instance[], phone = false): JarvisSide {
     const projects = jarvisProjects(sessions);
-    // The snapshot is a desktop-pipe read of this PC's own folders: only the desktop rows draw its figures, and a
-    // project of another machine (or a remote window, which cannot read it) draws no chips rather than a shimmer.
+    // The snapshot reads this PC's own folders: only a desktop window on this PC reads it for the card (a phone window
+    // keeps the P1 rows), and a project of another machine draws no chips rather than a shimmer.
     const local = !phone && !isRemote();
     const read = projects.filter((p) => local && p.chats.length > 0 && !p.machineId).map((p) => p.cwd);
     if (read.length) this.facts.want(read);

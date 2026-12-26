@@ -90,6 +90,15 @@ describe("the desktop row's chips (round 8)", () => {
     expect(landed.todos).toMatchObject({ open: 5, claimed: 1 });
   });
 
+  it("never gives another machine's project the figures of this PC's folder at the same path", () => {
+    const here = project("s", ["working"]);
+    const there = project("t", ["working"], { cwd: here.cwd, machineId: "mac" });
+    const facts = { [here.cwd]: { git: git({ ahead: 3 }), todos: { open: 5, claimed: 1 } } };
+    const [a, b] = deriveJarvisProjects(side({ projects: [here, there], facts })).rows;
+    expect(a.git).toMatchObject({ ahead: 3 });
+    expect(b).toMatchObject({ git: null, todos: null });
+  });
+
   it("lists the todos a chat works on first, then the newest, five at most", () => {
     const t = (id, mtime_ms, claimed = false) => ({ id, mtime_ms, claimed });
     const lines = todoLines([t("a", 1), t("b", 9), t("c", 5, true), t("d", 3), t("e", 7, true), t("f", 8), t("g", 2)]);

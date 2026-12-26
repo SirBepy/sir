@@ -60,7 +60,7 @@ const CLASSES = {
   push_preview: [NO_ROW, "writes a preview on this machine's own disk, never on a mirrored chat's host"],
   // The Jarvis Projects card's chips and its todos panel (jarvis-facts.ts, projects-card-pops.ts).
   list_ai_backlog: [PM],
-  dashboard_snapshot: ["P", "the Jarvis Projects card reads each project's git and todo figures from this PC's own folders, on the desktop pipe only; a peer never reads this machine's folders by path"],
+  dashboard_snapshot: ["P", "the Jarvis Projects card reads each project's git and todo figures from this PC's own folders, in a desktop window only; a peer never reads this machine's folders by path"],
   attention_queue: [NO_ROW, "the Jarvis screen's Needs you reads this machine's own queue of asks (jarvis-source.ts), a desktop-pipe method on purpose; a phone window reads none and says so"],
 };
 
