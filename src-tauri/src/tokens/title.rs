@@ -240,8 +240,7 @@ fn is_auq_answer_text(text: &str) -> bool {
 /// separate from walker.rs's `is_real_user_turn`.
 pub(crate) fn is_titleable_user_turn(v: &serde_json::Value) -> bool {
     if !is_real_user_turn(v) { return false; }
-    let t = user_turn_text(v);
-    !t.starts_with("[Request interrupted by user]") && !is_auq_answer_text(&t)
+    is_titleable_text(&user_turn_text(v))
 }
 
 /// True for a daemon-injected user turn (a schedule fire, a repo-channel wake):
@@ -271,7 +270,40 @@ fn is_daemon_meta_user_turn(v: &serde_json::Value) -> bool {
 /// the current turn's title early. Shared by `ai_milestone_title` and
 /// `scan_transcript` so the two passes cannot drift.
 pub(crate) fn opens_title_turn(v: &serde_json::Value, turns_so_far: usize) -> bool {
+    if let Some((text, meta)) = journal_user_message(v) {
+        return if meta { turns_so_far == 0 } else { !text.is_empty() && is_titleable_text(&text) };
+    }
     is_titleable_user_turn(v) || (turns_so_far == 0 && is_daemon_meta_user_turn(v))
+}
+
+/// Whether a real prompt's text is a titleable turn rather than the harness's bookkeeping.
+fn is_titleable_text(text: &str) -> bool {
+    !text.starts_with("[Request interrupted by user]") && !is_auq_answer_text(text)
+}
+
+/// A driver journal's user turn (a Google or Codex chat's transcript is its journal, where a
+/// prompt is a `_conductor/user_message` event, never a `type:"user"` line), as its trimmed text
+/// and whether it is daemon-injected (the event's own flag, or the sentinel a wake leads with).
+/// The Stop hook appends the `ai-title` record to that same journal, so without this no turn
+/// ever opened and a core chat was never titled (pc-2065).
+fn journal_user_message(v: &serde_json::Value) -> Option<(String, bool)> {
+    let event = v.get("event")?;
+    if event.get("sessionUpdate").and_then(|s| s.as_str()) != Some("_conductor/user_message") {
+        return None;
+    }
+    let crate::chat_core::event::CcpEvent::UserMessage { content, is_meta, .. } = serde_json::from_value(event.clone()).ok()? else {
+        return None;
+    };
+    let text = content
+        .iter()
+        .filter_map(|b| match b {
+            crate::types::chat::ContentBlock::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let meta = is_meta || text.starts_with(crate::types::chat::DAEMON_META_SENTINEL);
+    Some((text.trim().to_string(), meta))
 }
 
 /// Concatenated text of an `assistant` message's text blocks, or None if the
@@ -990,6 +1022,44 @@ mod tests {
         std::fs::write(&neither, [user_line("just chatting"), assistant_line("hi")].join("\n")).unwrap();
         assert_eq!(curated_or_ai_title(&neither, 60), None);
         assert_eq!(session_title(&neither, 60).as_deref(), Some("just chatting"));
+    }
+
+    fn journal_user_line(seq: u64, text: &str, is_meta: bool) -> String {
+        use crate::chat_core::event::CcpEvent;
+        use crate::chat_core::journal_fmt::{encode, JournalLine};
+        let event = CcpEvent::UserMessage {
+            content: vec![crate::types::chat::ContentBlock::Text { text: text.into() }],
+            timestamp: 1,
+            remote_echo: false,
+            is_meta,
+            author_session_id: None,
+            client_msg_id: None,
+        };
+        encode(&JournalLine { seq, ts: 1, event })
+    }
+
+    /// A core Google chat's transcript is its journal: a prompt is a `_conductor/user_message`
+    /// event, and the Stop hook appends the `ai-title` record to the same file. The title reader
+    /// counted only Claude `type:"user"` lines, so no turn opened and the title was never read
+    /// (pc-2065, chat 1694af58 on 2026-12-26).
+    #[test]
+    fn a_journal_chat_keeps_its_first_reported_title() {
+        let dir = tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("journal")).unwrap();
+        let path = dir.path().join("journal").join("1694af58.jsonl");
+        std::fs::write(&path, journal_user_line(0, "read notes.txt and tell me the secret", false) + "\n").unwrap();
+        append_ai_title_record(&path, "Read notes.txt secret").unwrap();
+        let mut more = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(more, "{}", journal_user_line(1, "now run echo test", false)).unwrap();
+        drop(more);
+        append_ai_title_record(&path, "Shell echo test").unwrap();
+        assert_eq!(curated_or_ai_title(&path, 60).as_deref(), Some("Read notes.txt secret"), "the first turn's title, frozen");
+
+        // A schedule-started chat: its first turn is daemon-injected and still owns its title.
+        let woken = dir.path().join("journal").join("woken.jsonl");
+        std::fs::write(&woken, journal_user_line(0, "scheduled wake", true) + "\n").unwrap();
+        append_ai_title_record(&woken, "Nightly check").unwrap();
+        assert_eq!(curated_or_ai_title(&woken, 60).as_deref(), Some("Nightly check"));
     }
 
     #[test]
