@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis home, design round 1</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 32px; background: #14131b; color: #e6e4ef; font: 14px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  p.lead { margin: 0 0 28px; color: #9b98ad; }
+  h2 { margin: 36px 0 12px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #9b98ad; }
+  .row { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  figure { margin: 0; }
+  figure img { display: block; max-width: 100%; border: 1px solid #2c2a3a; border-radius: 10px; }
+  figcaption { margin-top: 8px; color: #9b98ad; font-size: 13px; }
+  figcaption b { color: #e6e4ef; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Jarvis home, design round 1</h1>
+<p class="lead">One layout, two scopes. Jarvis (every project) is the home screen and the only way into a chat; a project or a sub opens in the same layout with one back arrow, no breadcrumb. The asks live inside the Feed. No chat heads, no Dashboard or Chats buttons. Drawn from the real components by e2e/view-harness/design-jarvis-home.view.spec.ts. Decisions: README.md.</p>
+
+<h2>Desktop</h2>
+<div class="row">
+  <figure><img src="1-desktop-all-projects.png" width="1280" alt=""><figcaption><b>1. All projects (home).</b> Feed with the asks first, each card led by its project's face. Usage card above Projects on the right. No Needs you card, no Plan card.</figcaption></figure>
+  <figure><img src="2-desktop-one-project.png" width="1280" alt=""><figcaption><b>2. One project.</b> The same layout through the project's main chat dashboard: a back arrow to Jarvis, the project's own Feed, its Plan on the right.</figcaption></figure>
+</div>
+<div class="row" style="margin-top:24px">
+  <figure><img src="11-desktop-sub-chat.png" width="1280" alt=""><figcaption><b>11. A sub.</b> The arrow goes back to its project.</figcaption></figure>
+  <figure><img src="12-desktop-menu.png" width="1280" alt=""><figcaption><b>12. Menu.</b> Jarvis, Schedule, Settings. Dashboard and Chats are gone.</figcaption></figure>
+</div>
+<div class="row" style="margin-top:24px">
+  <figure><img src="3-feed-asks-inside.png" alt=""><figcaption><b>3. The Feed with the asks inside it.</b> Tiny yes/no asks, blockers and do-this cards sort above news; the first card is under the pointer.</figcaption></figure>
+  <figure><img src="4-usage-spot.png" alt=""><figcaption><b>4. The usage spot.</b> One dial per subscription, grouped by provider; hover shows used and safe pace and the resets. The chart icon opens the full usage page.</figcaption></figure>
+</div>
+<div class="row" style="margin-top:24px">
+  <figure><img src="5-desktop-loading.png" width="1280" alt=""><figcaption><b>5. Loading.</b> Every card keeps its place with skeletons; nothing is blank.</figcaption></figure>
+</div>
+
+<h2>Phone</h2>
+<div class="row">
+  <figure><img src="6-phone-all-projects.png" alt=""><figcaption><b>6. All projects.</b> Needs you page holds the Feed; faces lead each card's second line. Usage dials in Jarvis's header; no chat heads, so the title starts at the edge.</figcaption></figure>
+  <figure><img src="7-phone-progress.png" alt=""><figcaption><b>7. Progress page.</b> The Projects card.</figcaption></figure>
+  <figure><img src="8-phone-usage-tap.png" alt=""><figcaption><b>8. Usage tap.</b> A dial opens the account's real usage card.</figcaption></figure>
+  <figure><img src="9-phone-one-project.png" alt=""><figcaption><b>9. One project.</b> The back arrow in the corner, the project's own Feed.</figcaption></figure>
+  <figure><img src="13-phone-sub-chat.png" alt=""><figcaption><b>13. A sub.</b> The arrow goes back to its project.</figcaption></figure>
+  <figure><img src="10-phone-loading.png" alt=""><figcaption><b>10. Loading.</b> Skeleton cards and dials.</figcaption></figure>
+  <figure><img src="14-phone-nav-bar.png" alt=""><figcaption><b>14. Phone bar.</b> Recorder, Jarvis, Settings. Dashboard and Chats are gone.</figcaption></figure>
+</div>
+</body>
+</html>
