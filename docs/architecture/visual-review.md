@@ -27,7 +27,7 @@ Unit and view specs assert state, not looks: the new Feed shipped with swipe but
 - Any other word is a route hash (`settings`, `schedule`): mounted on the boot seed, `idle` only. A view that needs data to look real needs its own scene.
 - A `x.view.spec.ts` path runs that spec instead and lists the pictures its own `capture()` calls wrote.
 - Output: PNGs `vr-<scene>-<viewport>-<state>.png` (full page) and `...-card.png` (close crop of the touched element) under `.for_bepy/screenshots/<id>/`, and `visual-review-<scene>-<run>.manifest.json` there listing every file with `scene`, `viewport`, `state`, `kind` (`page` or `crop`), `description`, `width`, `height`. The script prints the same list and the manifest path last.
-- Own port per worktree (derived from the tree's path), never 4420. One Playwright process at a time: the PC is loaded. A whole `feed` run takes about a minute.
+- Own port per worktree (derived from the tree's path), never 4420. One Playwright process on the PC at a time, enforced: the script takes the machine-wide Playwright lock before it starts (`scripts/playwright-lock.mjs`, see docs/architecture/dev-checks.md) and prints `[playwright-lock] another Playwright run holds ...` while it waits for another run to finish. A whole `feed` run takes about a minute, plus any wait.
 - The pictures show only what the scene's fixture draws. A state a scene cannot reach is reported as not covered, never assumed fine.
 
 ## Brief for the reviewer

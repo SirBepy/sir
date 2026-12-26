@@ -73,7 +73,8 @@ $tempPath = Join-Path $harnessDir $tempName
 try {
     Push-Location $repoRoot
     $specArg = "e2e/view-harness/$tempName"
-    $output = & pnpm exec playwright test $specArg
+    # Through the machine-wide Playwright lock, so it waits for any other run on the PC.
+    $output = & node scripts/playwright-run.mjs $specArg
     $exitCode = $LASTEXITCODE
 } finally {
     Pop-Location

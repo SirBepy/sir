@@ -16,7 +16,7 @@
     "test:watch": "vitest",
     "test:related": "node scripts/test-related.mjs",
     "dev:harness": "vite --port 4420 --strictPort",
-    "test:view": "playwright test",
+    "test:view": "node scripts/playwright-run.mjs",
     "test:e2e": "wdio run e2e/wdio.conf.js",
     "test:e2e:probe": "wdio run e2e/wdio.conf.js --spec e2e/specs/probe.e2e.js",
     "test:e2e:chat": "wdio run e2e/wdio.conf.js --spec e2e/specs/reload-dup.e2e.js",

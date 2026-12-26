@@ -23,7 +23,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  workers: process.env.CI ? 2 : 4,
+  // 2 locally: each worker is a headless shell, and the PC is shared with every other chat's builds.
+  // VIEW_HARNESS_WORKERS overrides it for a local run; CI keeps its own 2.
+  workers: process.env.CI ? 2 : Number(process.env.VIEW_HARNESS_WORKERS) || 2,
   reporter: process.env.CI ? "line" : "list",
   use: {
     baseURL: origin,

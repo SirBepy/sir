@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { LOCK_HELD_ENV, acquirePlaywrightLock, forwardStops } from "./playwright-lock.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -49,12 +50,18 @@ if (isSpec) {
   pwArgs.push("e2e/view-harness/visual-review.view.spec.ts");
 }
 
-// One Playwright process, alone: the PC is loaded and the harness vite is shared per port.
+// One Playwright process on the whole PC: the machine-wide lock makes this wait for any other run
+// (test:view, another chat's visual review) instead of starting beside it.
+const release = await acquirePlaywrightLock({ label: `visual-review ${args.target}` });
+env[LOCK_HELD_ENV] = String(process.pid);
 const child = spawn(process.execPath, pwArgs, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+release.setChild(child.pid);
+forwardStops(child);
 let stdout = "";
 child.stdout.on("data", (d) => { stdout += d; process.stdout.write(d); });
 child.stderr.on("data", (d) => process.stderr.write(d));
 child.on("close", (code) => {
+  release();
   let entries = [];
   let manifest = "";
   if (isSpec) {

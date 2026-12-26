@@ -26,7 +26,7 @@ The entry is **written by hand at release time, from `git log`**:
 4. Picture (**every card gets one** unless nothing visual exists for it, such as a retry or a protocol change; say which cards stay plain and why in the commit message): a card-level `image` (not only one inside a detail row, which does not sort the card up) of the REAL UI through the view harness, never a mockup. The view lists cards with a picture before cards without one, each group in the entry's own order, so pictured cards sit together at the top; 0.2.172 first shipped with one picture on a detail row and an all-plain grid, and Joe asked why. Add a case to `e2e/view-harness/changelog-assets.view.spec.ts` that mounts the surface and calls `shoot(...)` (it crops to the cards' 16:10 ratio), then run it:
 
    ```powershell
-   $env:CC_CHANGELOG_SHOTS=1; $env:VIEW_HARNESS_PORT=4437; pnpm exec playwright test changelog-assets --workers=1
+   $env:CC_CHANGELOG_SHOTS=1; $env:VIEW_HARNESS_PORT=4437; pnpm run test:view -- changelog-assets --workers=1
    ```
 
    It writes straight into `src/changelog/img/<version>/`. Hide the app behind the surface with the `body { visibility: hidden }` trick the existing cases use, so the picture is only the thing the caption is about.

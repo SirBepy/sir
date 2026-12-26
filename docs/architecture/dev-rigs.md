@@ -17,7 +17,7 @@ Read before running a dev daemon beside the live app, `scripts/live-verify.ps1`,
 
 - `CC_WHEN_DONE_DRY_RUN` (any non-empty value): the when-done Firing phase runs the full state machine but skips the real sleep/shutdown, logging `when_done: dry-run, would <action>` instead - set it before a live "does when-done actually fire" check so it doesn't sleep/power off the machine.
 
-- View harness port: `playwright.config.ts` serves on 4420 by default; set `VIEW_HARNESS_PORT=<free port>` (e.g. `VIEW_HARNESS_PORT=4431 pnpm exec playwright test <spec>`) so a second concurrent run (parallel builders, two chats) gets its own vite instead of hitting "Port 4420 is already in use".
+- View harness port: `playwright.config.ts` serves on 4420 by default; set `VIEW_HARNESS_PORT=<free port>` (e.g. `VIEW_HARNESS_PORT=4431 pnpm run test:view -- <spec>`) so a run from another tree gets its own vite instead of serving 4420's. Runs never overlap: `test:view`, `visual-review` and `harness-shot.ps1` wait on one machine-wide Playwright lock (docs/architecture/dev-checks.md).
 
 - One-off component screenshot via `pnpm run test:view`'s browser harness, no throwaway spec: `scripts/harness-shot.ps1 -Driver <ts-file> -Out <png-path>`.
 
