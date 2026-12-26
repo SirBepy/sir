@@ -1036,16 +1036,47 @@
         assert!(wt2.is_dir());
     }
 
-    /// A scratch repo with an initialised submodule `mod`. The inner repo's temp
-    /// dir is returned so the caller's binding keeps it alive.
-    fn repo_with_module() -> (tempfile::TempDir, PathBuf, tempfile::TempDir, PathBuf) {
-        let (inner_dir, inner) = test_repo::init();
-        let (dir, root) = test_repo::init();
-        // Git takes a plain path as the module's URL, not the `\\?\` form canonicalize gives.
-        let url = inner.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
-        g(&root, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &url, "mod"]);
-        g(&root, &["commit", "-q", "-m", "add the module"]);
-        (inner_dir, inner, dir, root)
+    /// Makes each of `names` a scratch repo in its own folder under `base`.
+    fn repos_in(base: &Path, names: &[&str]) {
+        for name in names {
+            std::fs::create_dir(base.join(name)).unwrap();
+            test_repo::init_at(&base.join(name));
+        }
+    }
+
+    /// A scratch repo `root` with an initialised submodule `mod`, cloned from `inner`
+    /// beside it. Returns the temp dir holding both, for the caller to keep alive,
+    /// then `inner` and `root`.
+    fn repo_with_module() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        static TEMPLATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        let (dir, base) = test_repo::copy_of(&TEMPLATE, |base| {
+            repos_in(base, &["inner", "root"]);
+            // Relative, so the committed URL is right in every copy: a superproject
+            // with no remote resolves it against its own folder.
+            g(&base.join("root"), &["-c", "protocol.file.allow=always", "submodule", "add", "-q", "../inner", "mod"]);
+            g(&base.join("root"), &["commit", "-q", "-m", "add the module"]);
+        });
+        (dir, base.join("inner"), base.join("root"))
+    }
+
+    /// The fixture is a copy of one template, and each copy reaches only its own
+    /// repos: a commit in one copy's `inner` is fetched by that copy's module and by
+    /// no other copy's.
+    #[test]
+    fn each_copy_of_the_module_fixture_fetches_only_from_its_own_inner() {
+        let (_a, inner_a, root_a) = repo_with_module();
+        let (_b, _inner_b, root_b) = repo_with_module();
+        commit_file(&inner_a, "only-a.txt", "a\n");
+        let tip = git::head(&inner_a).unwrap();
+        g(&root_a.join("mod"), &["fetch", "-q", "origin"]);
+        g(&root_b.join("mod"), &["fetch", "-q", "origin"]);
+        assert_eq!(kept_sha(&root_a, &tip).as_deref(), Some(tip.as_str()), "the copy's module fetches from its own inner");
+        assert_eq!(kept_sha(&root_b, &tip), None, "another copy never sees it");
+        for root in [&root_a, &root_b] {
+            let own = root.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();
+            let url = run(&root.join("mod"), &["remote", "get-url", "origin"]).out;
+            assert!(url.contains(&own), "the module's origin {url:?} is in its own copy {own:?}, not the template");
+        }
     }
 
     /// Initialises the module inside a sub's tree, the way a bootstrap script does.
@@ -1077,7 +1108,7 @@
     #[test]
     fn a_submodule_commit_no_remote_has_is_saved_in_the_main_checkout_and_the_tree_removed() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (id, info) = new_sub(&st, "module", &root);
         let wt = PathBuf::from(&info.path);
@@ -1100,7 +1131,7 @@
     #[test]
     fn every_unpublished_submodule_tip_is_saved() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (_id, info) = new_sub(&st, "module-branches", &root);
         let wt = PathBuf::from(&info.path);
@@ -1125,7 +1156,7 @@
     #[test]
     fn a_submodule_moved_to_a_commit_the_branch_never_recorded_is_saved_not_kept() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (id, info) = new_sub(&st, "module-drift", &root);
         let wt = PathBuf::from(&info.path);
@@ -1144,7 +1175,7 @@
     #[test]
     fn a_submodule_moved_to_a_published_commit_keeps_that_commit_named() {
         let _data = TempDataDir::new();
-        let (_i, inner, _d, root) = repo_with_module();
+        let (_d, inner, root) = repo_with_module();
         let st = state();
         let (id, info) = new_sub(&st, "module-drift-pub", &root);
         let wt = PathBuf::from(&info.path);
@@ -1168,7 +1199,7 @@
     #[test]
     fn a_submodule_stash_and_tag_are_saved_too() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (_id, info) = new_sub(&st, "module-stash-tag", &root);
         let wt = PathBuf::from(&info.path);
@@ -1197,7 +1228,7 @@
     #[test]
     fn a_commit_the_merged_branch_recorded_is_saved_even_when_no_module_ref_reaches_it() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (id, info) = new_sub(&st, "module-recorded", &root);
         let wt = PathBuf::from(&info.path);
@@ -1229,7 +1260,7 @@
     #[test]
     fn a_submodule_stash_git_cannot_list_keeps_the_tree() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (_id, info) = new_sub(&st, "module-stash-broken", &root);
         let wt = PathBuf::from(&info.path);
@@ -1259,7 +1290,7 @@
     #[test]
     fn a_tree_whose_history_cannot_be_read_for_the_modules_pointers_is_kept() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (id, info) = new_sub(&st, "module-history-broken", &root);
         let wt = PathBuf::from(&info.path);
@@ -1288,18 +1319,22 @@
     }
 
     /// A scratch repo whose module `mod` has a module of its own, `nested`, set up in
-    /// the main checkout. The temp dirs are returned so the caller keeps them alive.
-    fn repo_with_nested_module() -> (Vec<tempfile::TempDir>, PathBuf) {
-        let (d3, leaf) = test_repo::init();
-        let (d2, inner) = test_repo::init();
-        let (d1, root) = test_repo::init();
-        let path_url = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
-        g(&inner, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &path_url(&leaf), "nested"]);
-        g(&inner, &["commit", "-q", "-m", "add the nested module"]);
-        g(&root, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &path_url(&inner), "mod"]);
-        g(&root, &["commit", "-q", "-m", "add the module"]);
-        g(&root, &["-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive", "-q"]);
-        (vec![d3, d2, d1], root)
+    /// the main checkout. The temp dir holding all three repos is returned so the
+    /// caller keeps it alive.
+    fn repo_with_nested_module() -> (tempfile::TempDir, PathBuf) {
+        static TEMPLATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        let (dir, base) = test_repo::copy_of(&TEMPLATE, |base| {
+            repos_in(base, &["leaf", "inner", "root"]);
+            let (inner, root) = (base.join("inner"), base.join("root"));
+            // Relative URLs, as in `repo_with_module`; a clone of `inner` resolves
+            // `../leaf` against its own origin, which sits beside `leaf` too.
+            g(&inner, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", "../leaf", "nested"]);
+            g(&inner, &["commit", "-q", "-m", "add the nested module"]);
+            g(&root, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", "../inner", "mod"]);
+            g(&root, &["commit", "-q", "-m", "add the module"]);
+            g(&root, &["-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive", "-q"]);
+        });
+        (dir, base.join("root"))
     }
 
     /// Initialises both modules inside a sub's tree and returns the nested one.
@@ -1353,7 +1388,7 @@
     #[test]
     fn a_tree_whose_submodules_cannot_be_listed_is_kept() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (id, info) = new_sub(&st, "module-unlisted", &root);
         let wt = PathBuf::from(&info.path);
@@ -1376,7 +1411,7 @@
     #[test]
     fn a_submodule_with_uncommitted_work_and_an_unpublished_commit_keeps_the_tree_and_saves_nothing() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (_id, info) = new_sub(&st, "module-dirty-commit", &root);
         let wt = PathBuf::from(&info.path);
@@ -1394,7 +1429,7 @@
     #[test]
     fn a_submodule_commit_with_no_copy_of_the_module_in_the_main_checkout_keeps_the_tree() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (_id, info) = new_sub(&st, "module-nowhere", &root);
         let wt = PathBuf::from(&info.path);
@@ -1414,7 +1449,7 @@
     #[test]
     fn a_kept_tree_says_when_its_submodule_moved_to_another_commit() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (_id, info) = new_sub(&st, "module-moved-reason", &root);
         let wt = PathBuf::from(&info.path);
@@ -1428,7 +1463,7 @@
     #[test]
     fn a_submodule_at_a_pushed_commit_does_not_stop_the_removal() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (id, info) = new_sub(&st, "module-clean", &root);
         let wt = PathBuf::from(&info.path);
@@ -1441,7 +1476,7 @@
     #[test]
     fn a_submodule_with_uncommitted_work_keeps_the_tree() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let st = state();
         let (id, info) = new_sub(&st, "module-dirty", &root);
         let wt = PathBuf::from(&info.path);
@@ -2424,7 +2459,7 @@ node_modules/
     /// A closed, unnamed holder whose tree has the module `mod` set up and clean, at the commit
     /// the branch records; the module's clone has `origin`, so that commit is published.
     struct ModuleOrphan {
-        _dirs: (tempfile::TempDir, tempfile::TempDir),
+        _dir: tempfile::TempDir,
         inner: PathBuf,
         root: PathBuf,
         info: WorktreeInfo,
@@ -2435,12 +2470,12 @@ node_modules/
     }
 
     fn module_orphan(init: bool) -> ModuleOrphan {
-        let (i, inner, d, root) = repo_with_module();
+        let (d, inner, root) = repo_with_module();
         let info = closed_orphan(&root);
         let wt = PathBuf::from(&info.path);
         let module = if init { init_module(&wt) } else { wt.join("mod") };
         let holder = holder_of(&info).unwrap();
-        ModuleOrphan { _dirs: (i, d), inner, wts: root.join(".claude").join("worktrees"), root, info, wt, holder, module }
+        ModuleOrphan { _dir: d, inner, wts: root.join(".claude").join("worktrees"), root, info, wt, holder, module }
     }
 
     fn kept_because(o: &ModuleOrphan, needle: &str) {
@@ -2476,7 +2511,7 @@ node_modules/
     #[test]
     fn an_unset_submodule_does_not_hide_a_dirty_one_listed_after_it() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let (_j, other) = test_repo::init();
         let url = other.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
         g(&root, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &url, "aaa"]);
@@ -2529,7 +2564,7 @@ node_modules/
     #[test]
     fn a_deinitialised_submodule_named_with_a_leading_dot_keeps_the_closed_tree() {
         let _data = TempDataDir::new();
-        let (_i, _inner, _d, root) = repo_with_module();
+        let (_d, _inner, root) = repo_with_module();
         let (_j, other) = test_repo::init();
         let url = other.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
         g(&root, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &url, ".dot/x"]);

@@ -340,21 +340,104 @@ pub fn own_uncommitted(transcript: &Path, cwd: &Path) -> Vec<String> {
 pub(crate) mod test_repo {
     use super::run_git;
     use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
 
     /// A scratch repo with one committed file `base.txt`. The temp dir is
     /// returned so the caller's binding keeps it alive.
     pub fn init() -> (tempfile::TempDir, PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
-        // Long form: git reports the long path, so an 8.3 temp path would never match.
-        let root = std::fs::canonicalize(dir.path()).unwrap();
-        git(&root, &["init", "-q"]);
-        git(&root, &["config", "user.email", "t@example.com"]);
-        git(&root, &["config", "user.name", "t"]);
-        git(&root, &["config", "commit.gpgsign", "false"]);
+        static TEMPLATE: OnceLock<PathBuf> = OnceLock::new();
+        copy_of(&TEMPLATE, init_at)
+    }
+
+    /// Makes the empty folder `root` the repo [`init`] hands out.
+    pub fn init_at(root: &Path) {
+        git(root, &["init", "-q"]);
+        git(root, &["config", "user.email", "t@example.com"]);
+        git(root, &["config", "user.name", "t"]);
+        git(root, &["config", "commit.gpgsign", "false"]);
         std::fs::write(root.join("base.txt"), "base\n").unwrap();
-        git(&root, &["add", "base.txt"]);
-        git(&root, &["commit", "-q", "-m", "base"]);
+        git(root, &["add", "base.txt"]);
+        git(root, &["commit", "-q", "-m", "base"]);
+    }
+
+    /// The name every template folder starts with, so a later test run finds the ones
+    /// an earlier run left behind.
+    const TEMPLATE_PREFIX: &str = "cc-git-template-";
+
+    /// A fresh copy of what `build` makes in an empty folder, built once per test
+    /// process: a git call costs tens of milliseconds on Windows, a fixture makes up
+    /// to thirty, and hundreds of tests make one. Each caller gets its own copy and
+    /// the template itself is never handed out, so no test sees another's changes.
+    /// The template's folder name is rewritten to the copy's in every file that
+    /// records it (a submodule URL in a git config), so a clone or fetch in a copy
+    /// only reaches that copy's own repos.
+    pub fn copy_of(template: &'static OnceLock<PathBuf>, build: fn(&Path)) -> (tempfile::TempDir, PathBuf) {
+        let src = template.get_or_init(|| {
+            sweep_old_templates();
+            let dir = tempfile::Builder::new().prefix(TEMPLATE_PREFIX).tempdir().unwrap();
+            // Long form: git reports the long path, so an 8.3 temp path would never match.
+            let root = std::fs::canonicalize(dir.path()).unwrap();
+            build(&root);
+            // A static never drops, so the folder is kept for the whole run and the
+            // next run's sweep deletes it.
+            let _ = dir.keep();
+            root
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        // Only the last component differs, which makes one name swap cover every
+        // spelling git may write the path in (slashes, a `\\?\` prefix).
+        assert_eq!(src.parent(), root.parent(), "a template and its copies share the temp folder");
+        let (from, to) = (src.file_name().unwrap().to_string_lossy(), root.file_name().unwrap().to_string_lossy());
+        copy_tree(src, &root, from.as_bytes(), to.as_bytes());
         (dir, root)
+    }
+
+    fn copy_tree(src: &Path, dst: &Path, from: &[u8], to: &[u8]) {
+        std::fs::create_dir_all(dst).unwrap();
+        for entry in std::fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            let (s, d) = (entry.path(), dst.join(entry.file_name()));
+            if entry.file_type().unwrap().is_dir() {
+                copy_tree(&s, &d, from, to);
+                continue;
+            }
+            let bytes = std::fs::read(&s).unwrap();
+            if bytes.windows(from.len()).any(|w| w == from) {
+                std::fs::write(&d, replace_all(&bytes, from, to)).unwrap();
+            } else {
+                // Keeps the read-only mark git puts on object files.
+                std::fs::copy(&s, &d).unwrap();
+            }
+        }
+    }
+
+    fn replace_all(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(from) {
+                out.extend_from_slice(to);
+                i += from.len();
+            } else {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// Deletes templates an earlier run left. Two hours old at least, well past a full
+    /// `cargo test --lib`, so a test process still running beside this one keeps its own.
+    fn sweep_old_templates() {
+        let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
+        let limit = std::time::Duration::from_secs(2 * 60 * 60);
+        for entry in entries.flatten() {
+            let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > limit);
+            if old && entry.file_name().to_string_lossy().starts_with(TEMPLATE_PREFIX) {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
     }
 
     pub fn git(cwd: &Path, args: &[&str]) {
