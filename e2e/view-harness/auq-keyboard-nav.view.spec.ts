@@ -386,3 +386,4 @@ test.describe("view-harness / AUQ keyboard navigation", () => {
   });
 });
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
+// Reviewed 2026-12-26 (pc-2055: the composer relay leaves Space on any focused button, summary or [role=button]; the card's own exemptions are unchanged): run after it and passing.

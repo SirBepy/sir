@@ -52,9 +52,11 @@ export class ComposerStrayInput {
   private onKeydown = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.length !== 1) return;
-    // Space on a focused card button (Send, Skip) presses it; the relay would
-    // otherwise type the space into a box and cancel the click.
+    // Space on a focused button (a card's Send or Skip, the Feed's Show earlier, a
+    // fold's summary) presses it; the relay would otherwise type the space into a
+    // box and its preventDefault would cancel the activation.
     if (e.key === " " && document.activeElement?.closest(`#${QUESTION_CARD_HOST_ID} button, .auq-fs button`)) return;
+    if (e.key === " " && document.activeElement?.matches("button, summary, [role='button']")) return;
     const target = this.target();
     if (!target) return;
     target.focus();
