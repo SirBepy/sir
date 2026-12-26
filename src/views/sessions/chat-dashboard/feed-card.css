@@ -152,8 +152,8 @@
   flex-direction: column;
   gap: 8px;
 }
-/* Each stands in for one card at a card's own height (a title and one line of text), with its face's place where the
-   cards draw faces in a column, so nothing shifts when the cards land. */
+/* Each stands in for one card at the height of the shortest (a title and one line of text), with its face's place
+   where the cards draw faces in a column, so a card lands at its place's edge and top; a longer card grows below it. */
 .fd-skel-item {
   display: flex;
   align-items: flex-start;
@@ -201,7 +201,7 @@
   --fd-face-gap: 10px;
   --fd-face-top: 8px;
   --fd-face-sm: 22px;
-  /* A card with a title and one line of text (feed-faces view spec measures the two against each other). */
+  /* The shortest card, a title and one line of text (feed-faces view spec measures the two against each other). */
   --fd-card-h: 62px;
 }
 .fd-face {
@@ -274,6 +274,14 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+/* A swipe moves the card, never its face (feed-swipe.ts starts one only on the row): the coloured layer behind it and
+   its edge shade stay inside the card's own column. */
+.fd-item.has-face > .fd-tray {
+  left: calc(var(--fd-face) + var(--fd-face-gap));
+}
+.fd-item.has-face.is-swipe-on[data-fd-side="end"]::after {
+  left: calc(var(--fd-face) + var(--fd-face-gap));
+}
 /* A day header, the Pinned header and the empty note line up with the cards, not with the faces. */
 .fd-card.has-faces .fd-list > .fd-item:not(.has-face) {
   padding-left: calc(var(--fd-face) + var(--fd-face-gap));
@@ -289,6 +297,10 @@
   grid-column: 2;
 }
 .fd-row.has-face > .fd-top {
+  grid-column: 1 / -1;
+}
+/* What an opened card unfolds below its second line keeps the card's whole width too. */
+.fd-row.has-face > :is(.fd-cnote, .fd-ctx, .fd-steps, .fd-pv, .fd-pic, .fd-offers, .fd-earlier, .fd-more) {
   grid-column: 1 / -1;
 }
 .fd-row.has-face > .fd-face {

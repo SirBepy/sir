@@ -51,6 +51,12 @@ test.describe("desktop", () => {
     await expect(own.locator("button.fd-face")).toHaveCount(0);
     await expect(own.locator(":scope > .fd-face.is-slot")).toHaveCount(1);
     expect((await box(own.locator(".fd-row"))).x).toBeCloseTo((await box(asks.first().locator(".fd-row"))).x, 0);
+    // A swipe's coloured layer sits behind the card only, never behind its face.
+    for (const item of [own, asks.first()]) {
+      const tray = item.locator(":scope > .fd-tray");
+      if (await tray.count()) expect((await box(tray)).x).toBeCloseTo((await box(item.locator(".fd-row"))).x, 0);
+    }
+    expect(await own.locator(":scope > .fd-tray").count(), "Jarvis's own report can be swiped away").toBe(1);
   });
 
   test("hovering a card or its face moves nothing in the card", async ({ page }) => {
@@ -155,6 +161,11 @@ test.describe("phone", () => {
     expect(top.width).toBeGreaterThan(r.width - 30);
     // Jarvis's own cards draw none and keep no column.
     await expect(page.locator("#session-pane .fd-item.has-face, #session-pane .fd-face.is-slot")).toHaveCount(0);
+    // Opened, what it unfolds below that line keeps the card's whole width too.
+    await row.locator(".fd-verdict").tap();
+    const fold = row.locator(":scope > .fd-ctx");
+    await fold.waitFor();
+    expect((await box(fold)).width).toBeCloseTo(top.width, 0);
   });
 
   test("a tap on the face opens that project's chat", async ({ page }) => {
@@ -184,14 +195,20 @@ test.describe("phone", () => {
     await expect(skel).toBeVisible();
     await expect(skel.locator(".fd-skel-row")).toHaveCount(4);
     await expect(skel.locator(".fd-skel-face").first()).toBeHidden();
-    // Measured from the Feed card's own edge: the phone's pages slide, so a page-level x moves with them.
-    const feed = page.locator("#session-pane .cdash-feed");
-    const sk = await box(skel.locator(".fd-skel-row").first());
-    const skLeft = sk.x - (await box(feed)).x;
+    // Measured from the Feed card's own edge in one read, once the pages and the cards stand still: the phone's pages
+    // slide, so a page-level x moves with them.
+    const settle = () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+    const leftOf = (sel: string) => page.evaluate((s) => {
+      const el = document.querySelector(`#session-pane ${s}`)!.getBoundingClientRect();
+      return { left: el.left - document.querySelector("#session-pane .cdash-feed")!.getBoundingClientRect().left, height: el.height };
+    }, sel);
+    await settle();
+    const sk = await leftOf(".fd-skel .fd-skel-row");
     const own = page.locator("#session-pane .fd-item[data-fd-item='own:report'] .fd-row");
     await own.waitFor({ timeout: 15_000 });
-    const row = await box(own);
+    await settle();
+    const row = await leftOf(".fd-item[data-fd-item='own:report'] .fd-row");
     expect(Math.abs(sk.height - row.height)).toBeLessThanOrEqual(1);
-    expect(skLeft).toBeCloseTo(row.x - (await box(feed)).x, 0);
+    expect(sk.left).toBeCloseTo(row.left, 0);
   });
 });
