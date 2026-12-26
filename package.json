@@ -7,7 +7,7 @@
   "scripts": {
     "predev": "node scripts/kill-stale.mjs",
     "dev": "vite",
-    "prebuild": "cargo test --manifest-path src-tauri/Cargo.toml --test export_types",
+    "prebuild": "cargo test --manifest-path src-tauri/Cargo.toml --lib export_types",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json",

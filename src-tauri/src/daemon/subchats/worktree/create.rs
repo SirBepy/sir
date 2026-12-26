@@ -537,7 +537,7 @@ pub fn first_message_note(p: &Prepared) -> String {
     };
     let build = match holder_of(&p.info) {
         Some(holder) => format!(
-            " Rust builds in your tree go to {} (a .cargo/config.toml beside your tree sets it), which is deleted with the tree: do not set CARGO_TARGET_DIR or pass --target-dir.",
+            " Rust builds in your tree go to {} (a .cargo/config.toml beside your tree sets it), which is deleted with the tree: do not set CARGO_TARGET_DIR or pass --target-dir. Verify Rust work with one compile: cargo test --lib -- <module filters> plus cargo check --lib, and cargo build only when a binary or the embedded frontend matters, since each of cargo build, test and check is its own full compile of the crate.",
             holder.join("target").display()
         ),
         None => String::new(),

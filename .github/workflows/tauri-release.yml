@@ -112,13 +112,13 @@ jobs:
           cache-on-failure: true
 
       # src/types/ipc.generated.ts is gitignored and written by the export_types
-      # test (ts-rs), so without it tsc fails on every `../types/ipc.generated`
-      # import. One cargo invocation for both test targets, so cargo builds them
-      # concurrently instead of one invocation after the other; the types are
-      # written before Typecheck.
+      # lib unit test (ts-rs, src-tauri/src/export_types.rs), so without it tsc
+      # fails on every `../types/ipc.generated` import. It runs inside the lib
+      # test binary, so this one compile writes the types before Typecheck.
       # --lib only: the integration tests under src-tauri/tests/ are #[ignore]'d
       # and spawn a real daemon plus a real `claude`, which CI has no account for.
-      # --no-fail-fast so a red lib test still lets export_types write the types,
+      # A red lib test does not stop the others in the same binary, so the types
+      # are written either way; --no-fail-fast keeps that if more targets join,
       # and the Typecheck step below runs on `!cancelled()` so a red Rust test does
       # not hide the typecheck result. The cargo compile is the one expensive
       # shared input, so cargo test and Typecheck stay together in this job
@@ -130,7 +130,7 @@ jobs:
           # (it has since moved to the global ~/.cargo/config.toml, which CI does
           # not have). Env outranks any config, so this stays as the guard.
           CARGO_TARGET_DIR: target
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --test export_types --no-fail-fast
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --no-fail-fast
 
       - name: Typecheck
         if: ${{ !cancelled() }}

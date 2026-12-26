@@ -42,6 +42,8 @@ pub mod util;
 pub mod voice;
 pub mod when_done;
 pub mod tickets;
+#[cfg(test)]
+mod export_types;
 
 use crate::settings::paths;
 use crate::state::AppState;

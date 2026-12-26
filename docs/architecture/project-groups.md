@@ -47,7 +47,7 @@ The phone's `http-transport.ts` has no `list_repo_groups` case yet: the daemon m
 
 ## Frontend cache and lookups
 
-`src/shared/repo-groups.ts`: a cache (`setCachedRepoGroups`, `listCachedRepoGroups`, `onRepoGroupsChanged`, `refreshRepoGroups`) and pure lookups: `groupOfProject`, `groupHomedAt` (the group a repo is the home of), `reposOfGroup` (home first, ids with no project skipped), `homeRepoOfGroup`, `defaultSource`. Types come from `src/types/ipc.generated.ts` (regenerate with `cargo test --manifest-path src-tauri/Cargo.toml --test export_types`).
+`src/shared/repo-groups.ts`: a cache (`setCachedRepoGroups`, `listCachedRepoGroups`, `onRepoGroupsChanged`, `refreshRepoGroups`) and pure lookups: `groupOfProject`, `groupHomedAt` (the group a repo is the home of), `reposOfGroup` (home first, ids with no project skipped), `homeRepoOfGroup`, `defaultSource`. Types come from `src/types/ipc.generated.ts` (regenerate with `cargo test --manifest-path src-tauri/Cargo.toml --lib export_types`).
 
 ## The group's main chat
 

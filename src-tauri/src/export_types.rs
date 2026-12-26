@@ -1,75 +1,80 @@
-//! Forces ts-rs to emit src/types/ipc.generated.ts during `cargo test`.
+//! Writes src/types/ipc.generated.ts during `cargo test --lib`
+//! (`cargo test --lib export_types` runs only this test).
+//!
+//! A lib unit test, not an integration test under `tests/`, so it reuses the
+//! `cargo test --lib` build a sub already makes: as its own test target it was
+//! one more full compile of the crate (3.5 to 7.5 min for this one test).
 //!
 //! ts-rs 9 does not concatenate multiple `#[ts(export)]` derives that share
 //! an `export_to` path: each auto-generated test races and overwrites the
 //! file. Instead, we drop `export` from the derives and write the file
 //! ourselves by composing each type's `decl()` into a single output.
 
-use claude_conductor_lib::accounts::{
+use crate::accounts::{
     Account, AccountKind, ApiCreditStatus, EndpointAuth, EndpointConfig, EndpointPreset, HarnessConfig, HarnessDriver, HarnessModel, HarnessProvider,
     OauthAccountInfo,
 };
-use claude_conductor_lib::chat::history::TranscriptStats;
-use claude_conductor_lib::daemon::provider_usage::{ProviderUsage, ProviderUsageView, UsageBalance, UsageSpend, UsageWindow};
-use claude_conductor_lib::tokens::account_usage::{AccountTokens, TokenSums};
-use claude_conductor_lib::context_status::ContextStatus;
-use claude_conductor_lib::ipc::accounts::{
+use crate::chat::history::TranscriptStats;
+use crate::daemon::provider_usage::{ProviderUsage, ProviderUsageView, UsageBalance, UsageSpend, UsageWindow};
+use crate::tokens::account_usage::{AccountTokens, TokenSums};
+use crate::context_status::ContextStatus;
+use crate::ipc::accounts::{
     AccountIdentity, AccountsSetupPromptState, AddAccountSession, LoginCheckOutcome,
 };
-use claude_conductor_lib::claude_ai_publish::PublishedLink;
-use claude_conductor_lib::daemon::preview::{Control, Part, PreviewMeta, PreviewSnapshot, PreviewVersionMeta, SharedMockup};
-use claude_conductor_lib::ipc::ai_todos::{AiBacklog, AiTodoArchived, AiTodoDoc, AiTodoEntry, AiTodoSection};
-use claude_conductor_lib::ipc::hidden_chats::HiddenChatsView;
-use claude_conductor_lib::ipc::gaming_mode::GamingModeView;
-use claude_conductor_lib::ipc::servers::ServerInfo;
-use claude_conductor_lib::ipc::git::{BranchEntry, GitInfo};
-use claude_conductor_lib::ipc::worktrees::WorktreeDetail;
-use claude_conductor_lib::daemon::subchats::worktree::CleanupReport;
-use claude_conductor_lib::ipc::claude_scopes::ClaudeMdScope;
-use claude_conductor_lib::ipc::git_diff::PrFileChange;
-use claude_conductor_lib::ipc::git_commit_refs::CommitRef;
-use claude_conductor_lib::ipc::api_keys::ApiKeyStatus;
-use claude_conductor_lib::tickets::{TicketSummary, TicketTracker, TrackerInfo, TrackerKind};
-use claude_conductor_lib::ipc::git_sync::{CommitEntry, CommitHistory, CommitHistoryEntry, CommitSync};
-use claude_conductor_lib::ipc::files::{TextFileData, TextFileStamp};
-use claude_conductor_lib::ipc::schedule::ExternalScheduledJob;
-use claude_conductor_lib::notifications::piper::{PiperStatus, VoiceEntry};
-use claude_conductor_lib::sessions::kinds::InstanceKind;
-use claude_conductor_lib::ask::answer_marks::{GoneMark, GoneReason};
-use claude_conductor_lib::daemon::reminders::{Reminder, ReminderState, ReminderUndo};
-use claude_conductor_lib::ask::answer_state::{AnswerState, FeedContext, FeedMark, FeedMessage, NewQuestion, RecapCard};
-use claude_conductor_lib::ask::{AskMessage, AskThread};
-use claude_conductor_lib::sessions::repo_channel::ChannelMessage;
-use claude_conductor_lib::sessions::message_drafts::{
+use crate::claude_ai_publish::PublishedLink;
+use crate::daemon::preview::{Control, Part, PreviewMeta, PreviewSnapshot, PreviewVersionMeta, SharedMockup};
+use crate::ipc::ai_todos::{AiBacklog, AiTodoArchived, AiTodoDoc, AiTodoEntry, AiTodoSection};
+use crate::ipc::hidden_chats::HiddenChatsView;
+use crate::ipc::gaming_mode::GamingModeView;
+use crate::ipc::servers::ServerInfo;
+use crate::ipc::git::{BranchEntry, GitInfo};
+use crate::ipc::worktrees::WorktreeDetail;
+use crate::daemon::subchats::worktree::CleanupReport;
+use crate::ipc::claude_scopes::ClaudeMdScope;
+use crate::ipc::git_diff::PrFileChange;
+use crate::ipc::git_commit_refs::CommitRef;
+use crate::ipc::api_keys::ApiKeyStatus;
+use crate::tickets::{TicketSummary, TicketTracker, TrackerInfo, TrackerKind};
+use crate::ipc::git_sync::{CommitEntry, CommitHistory, CommitHistoryEntry, CommitSync};
+use crate::ipc::files::{TextFileData, TextFileStamp};
+use crate::ipc::schedule::ExternalScheduledJob;
+use crate::notifications::piper::{PiperStatus, VoiceEntry};
+use crate::sessions::kinds::InstanceKind;
+use crate::ask::answer_marks::{GoneMark, GoneReason};
+use crate::daemon::reminders::{Reminder, ReminderState, ReminderUndo};
+use crate::ask::answer_state::{AnswerState, FeedContext, FeedMark, FeedMessage, NewQuestion, RecapCard};
+use crate::ask::{AskMessage, AskThread};
+use crate::sessions::repo_channel::ChannelMessage;
+use crate::sessions::message_drafts::{
     DraftAuthor, DraftCheckNote, DraftReceipt, DraftService, DraftState, DraftTarget, DraftVariant, DraftVersion, MessageDraft,
 };
-use claude_conductor_lib::people::Person;
-use claude_conductor_lib::project_dashboard::{
+use crate::people::Person;
+use crate::project_dashboard::{
     CardAction, CardConfig, CardDisplay, CardProgress, CardResult, CardSegments, CardSource, CardView, CommitRow, DashChatRow, DashTodo,
     DashboardHistory, DashboardListRow, DashboardSnapshot, DashboardTarget, DashboardTargetRef, DueDay, DueId, DueSummary, FileRow, GalleryItem,
     GroupDef, LabelValue, OutcomeRow, PlanItem, QuickAction, RepoRef, RepoShip, RowValue, Scope,
     ScheduledRow, SegmentItem, ServerRow, StatSpec, TodoDay, TodoStats,
 };
-use claude_conductor_lib::sessions::user_todos::{TodoState, UserTodo};
-use claude_conductor_lib::sessions::scheduled_items::{
+use crate::sessions::user_todos::{TodoState, UserTodo};
+use crate::sessions::scheduled_items::{
     Recurrence, RecurrenceRule, ScheduledItem, ScheduledKind, ScheduledStatus, SkippedFire,
 };
-use claude_conductor_lib::skill_usage::types::{
+use crate::skill_usage::types::{
     DayRuns, InstalledSkill, InvocationCounts, InvocationSource, SkillDetail, SkillUsageEntry,
     SkillUsageEvent, SkillUsageWeek, TokenBreakdown,
 };
-use claude_conductor_lib::ipc::storage::{DatasetId, DatasetInfo};
-use claude_conductor_lib::slash::{SlashEntry, SlashSource};
-use claude_conductor_lib::storage::{RetentionPolicies, RetentionPolicy};
-use claude_conductor_lib::tokens::record::{BackfillResult, TokenRecord};
-use claude_conductor_lib::types::*;
-use claude_conductor_lib::when_done::{ProtocolPhase, ProtocolState, TerminalAction};
+use crate::ipc::storage::{DatasetId, DatasetInfo};
+use crate::slash::{SlashEntry, SlashSource};
+use crate::storage::{RetentionPolicies, RetentionPolicy};
+use crate::tokens::record::{BackfillResult, TokenRecord};
+use crate::types::*;
+use crate::when_done::{ProtocolPhase, ProtocolState, TerminalAction};
 use tauri_kit_audio::AudioOutputDevice;
 use std::fs;
 use std::path::PathBuf;
 use ts_rs::TS;
 
-const HEADER: &str = "// This file is auto-generated by `cargo test --test export_types`.\n// Do not edit manually.\n\n";
+const HEADER: &str = "// This file is auto-generated by `cargo test --lib export_types`.\n// Do not edit manually.\n\n";
 
 fn output_path() -> PathBuf {
     // Manifest dir is src-tauri/. Same relative target as the `export_to`
@@ -105,14 +110,14 @@ fn emit_ipc_types() {
     out.push_str(&decl::<AttentionConfig>());
     // spoken asks (Settings.speech, ipc/speech.rs)
     out.push_str(&decl::<SpeechConfig>());
-    out.push_str(&decl::<claude_conductor_lib::voice::speak::catalog::VoiceMark>());
-    out.push_str(&decl::<claude_conductor_lib::ipc::EngineSetup>());
-    out.push_str(&decl::<claude_conductor_lib::ipc::SpeechVoices>());
-    out.push_str(&decl::<claude_conductor_lib::ipc::SpeechStatus>());
-    out.push_str(&decl::<claude_conductor_lib::daemon::attention::AttentionKind>());
-    out.push_str(&decl::<claude_conductor_lib::daemon::attention::SourceRef>());
-    out.push_str(&decl::<claude_conductor_lib::daemon::attention::AttentionItem>());
-    out.push_str(&decl::<claude_conductor_lib::daemon::attention::AttentionQueue>());
+    out.push_str(&decl::<crate::voice::speak::catalog::VoiceMark>());
+    out.push_str(&decl::<crate::ipc::EngineSetup>());
+    out.push_str(&decl::<crate::ipc::SpeechVoices>());
+    out.push_str(&decl::<crate::ipc::SpeechStatus>());
+    out.push_str(&decl::<crate::daemon::attention::AttentionKind>());
+    out.push_str(&decl::<crate::daemon::attention::SourceRef>());
+    out.push_str(&decl::<crate::daemon::attention::AttentionItem>());
+    out.push_str(&decl::<crate::daemon::attention::AttentionQueue>());
     // routing rules (Settings.routing, ProjectConfig.routing_overrides)
     out.push_str(&decl::<RouteRange>());
     out.push_str(&decl::<RouteFallback>());
@@ -207,9 +212,9 @@ fn emit_ipc_types() {
     out.push_str(&decl::<BackfillResult>());
 
     // token drain (per-chat cost + leaderboard)
-    out.push_str(&decl::<claude_conductor_lib::tokens::MessageDrain>());
-    out.push_str(&decl::<claude_conductor_lib::tokens::ChatDrain>());
-    out.push_str(&decl::<claude_conductor_lib::ipc::DrainBoard>());
+    out.push_str(&decl::<crate::tokens::MessageDrain>());
+    out.push_str(&decl::<crate::tokens::ChatDrain>());
+    out.push_str(&decl::<crate::ipc::DrainBoard>());
 
     // piper
     out.push_str(&decl::<VoiceEntry>());
@@ -263,7 +268,7 @@ fn emit_ipc_types() {
     out.push_str(&decl::<PreviewVersionMeta>());
     out.push_str(&decl::<PreviewMeta>());
 
-    // Your Todos panel (todo 692)
+    // Your Todos panel
     out.push_str(&decl::<TodoState>());
     out.push_str(&decl::<UserTodo>());
     out.push_str(&decl::<DraftState>());
@@ -277,7 +282,7 @@ fn emit_ipc_types() {
     out.push_str(&decl::<MessageDraft>());
     out.push_str(&decl::<Person>());
 
-    // repo-channel peer chip inline panel (todo 893)
+    // repo-channel peer chip inline panel
     out.push_str(&decl::<ChannelMessage>());
 
     // project dashboard: groups and custom cards
@@ -337,7 +342,7 @@ fn emit_ipc_types() {
     out.push_str(&decl::<ReminderState>());
     out.push_str(&decl::<ReminderUndo>());
 
-    // API key registry (todo 1043)
+    // API key registry
     out.push_str(&decl::<ApiKeyStatus>());
 
     let path = output_path();

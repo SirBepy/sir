@@ -236,7 +236,7 @@
         let Ok(Prepare::Ready(p)) = prepare(&root, "dddd0000") else { panic!("ready") };
         assert!(matches!(p.setup, Setup::Junction { .. }));
         let note = first_message_note(&p);
-        for needle in ["own git worktree", "sub/dddd0000", &p.info.target, "node_modules is a link", "Python virtual environment", "dev server", "database", "still shared"] {
+        for needle in ["own git worktree", "sub/dddd0000", &p.info.target, "node_modules is a link", "Python virtual environment", "dev server", "database", "still shared", "cargo test --lib -- <module filters>", "cargo check --lib", "cargo build only when"] {
             assert!(note.contains(needle), "{needle:?} missing: {note}");
         }
         assert!(!note.contains('\u{2014}'));

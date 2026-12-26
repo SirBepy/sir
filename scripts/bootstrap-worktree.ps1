@@ -114,8 +114,8 @@ if (Test-Path $generatedFile) {
         Copy-Item -Path $sourceFile -Destination $generatedFile
     } else {
         # No sibling worktree to copy from - only real generator that works.
-        Write-Host "  no source to copy from, regenerating via cargo test --test export_types"
-        cargo test --manifest-path src-tauri/Cargo.toml --test export_types
+        Write-Host "  no source to copy from, regenerating via cargo test --lib export_types"
+        cargo test --manifest-path src-tauri/Cargo.toml --lib export_types
     }
 }
 

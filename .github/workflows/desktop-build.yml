@@ -77,7 +77,7 @@ jobs:
           VERSION="${{ inputs.version }}"
           # tauri.conf.json: source of truth for Tauri bundler.
           # beforeBuildCommand is `npm run build`, whose prebuild hook runs
-          # `cargo test --test export_types`: a full debug compile of the crate
+          # `cargo test --lib export_types`: a full debug compile of the crate
           # (about 10 minutes) just to write src/types/ipc.generated.ts. A release
           # bundle only needs the vite build; the test job generates the types
           # and typechecks, and vite does not read that file. --ignore-scripts
