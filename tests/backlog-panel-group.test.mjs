@@ -55,9 +55,10 @@ vi.mock("../src/views/sessions/state.ts", () => ({ state: { get sessions() { ret
 const { mountBacklogPanel } = await import("../src/views/sessions/backlog-panel/backlog-panel.ts");
 const { setCachedRepoGroups } = await import("../src/shared/repo-groups.ts");
 const controls = await import("../src/views/sessions/session-controls.ts");
+const { useFastClock, flushTurns, wait } = await import("./helpers/fast-clock.mjs");
 
 const mounted = [];
-const flush = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0)); };
+const flush = () => flushTurns(12);
 
 async function mount(sessionId = "main-1", cwd = "C:\\zng-app") {
   const root = document.createElement("div");
@@ -87,9 +88,10 @@ async function openFilter(root) {
 }
 const filterRow = (_root, act, v) => dialog().querySelector(`[data-bl-act="${act}"]${v == null ? "" : `[data-bl-v="${v}"]`}`);
 // The host card collapses for 150ms before it leaves the page.
-const afterClose = () => new Promise((r) => setTimeout(r, 220));
+const afterClose = () => wait(220);
 
 beforeEach(() => {
+  useFastClock();
   calls.length = 0;
   document.body.innerHTML = "";
   env.sessions = [{ session_id: "main-1" }, { session_id: "plain-1" }];
@@ -98,7 +100,10 @@ beforeEach(() => {
 });
 
 // A panel left alive keeps listening for focus and group changes and would answer in later tests.
-afterEach(() => { for (const h of mounted.splice(0)) h.destroy(); });
+afterEach(() => {
+  for (const h of mounted.splice(0)) h.destroy();
+  vi.useRealTimers();
+});
 
 describe("Backlog panel in a project group", () => {
   it("lists every repo's todos with the repo's name on each row, even when ids repeat", async () => {
@@ -329,7 +334,7 @@ describe("Backlog panel in a project group", () => {
       const input = root.querySelector(".bl-search-input");
       input.value = "flux";
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 260));
+      await wait(260);
       await flush();
       expect(rows(root)).toEqual(["Admin todo"]);
       expect(callsTo("search_ai_todos").map((a) => a.cwd).sort()).toEqual(["C:\\zng-admin", "C:\\zng-app", "C:\\zng-biller"]);

@@ -8,9 +8,10 @@
 // landed. A frame sampler on the question line catches what a final assertion that
 // waits for it to be gone does not: any draw at all.
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import "./helpers/stop-global-stream.mjs";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
+import { useFastClock, wait, until, drive } from "./helpers/fast-clock.mjs";
 
 const { invokeMock, heldRef } = vi.hoisted(() => ({ invokeMock: vi.fn(), heldRef: { value: [], marksDelay: 0, marks: [], reads: 0, fail: false, hang: false, readsAtFirstDraw: null } }));
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
@@ -109,17 +110,19 @@ async function openChat(events) {
   };
   const obs = new MutationObserver(sample);
   obs.observe(pane, { subtree: true, childList: true, characterData: true, attributes: true });
-  await r.attach(sid);
+  await drive(r.attach(sid));
   state.renderer = r;
   const dash = new ChatDashboard(pane, r);
-  await r.loadFromStore();
+  await drive(r.loadFromStore());
   return { pane, r, dash, sid, frames, stop: () => obs.disconnect() };
 }
 
-const settleTick = (ms = 300) => new Promise((res) => setTimeout(res, ms));
+const settleTick = (ms = 300) => wait(ms);
 const skips = () => invokeMock.mock.calls.filter(([cmd, a]) => cmd === "respond_question" && a?.skipped).map(([, a]) => a.id);
 
 beforeEach(() => {
+  // The holds and deadlines below run on the fake clock: a test moves it instead of sitting them out.
+  useFastClock();
   document.body.innerHTML = "";
   // Every chat here reuses the card id q-old, which a real prompt id never is (uuids): an answered mark from one test must not outlive it.
   unsettleQuestion("q-old");
@@ -142,10 +145,12 @@ beforeEach(() => {
   setSettings({});
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe("a dead question card on a chat opened after a while", () => {
   it("above the loaded page: never drawn, not for one frame", async () => {
     const { frames, stop } = await openChat(transcript());
-    await vi.waitFor(() => expect(skips()).toEqual(["q-old"]), { timeout: 10000, interval: 10 });
+    await until(() => expect(skips()).toEqual(["q-old"]), { timeout: 10000, step: 10 });
     await settleTick();
     stop();
     expect(frames.filter(Boolean)).toEqual([]);
@@ -155,7 +160,7 @@ describe("a dead question card on a chat opened after a while", () => {
     // The prompt is held from the start (the next chat id is known): the liveness read finds it, so the card shows.
     heldRef.value = [{ id: "ignored", event: "question-requested", payload: { id: "q-old", session_id: `flicker-${chat + 1}`, questions: askInput("What should go?").questions } }];
     const { pane, frames, stop } = await openChat(transcript());
-    await vi.waitFor(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 10000, interval: 10 });
+    await until(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 10000, step: 10 });
     await settleTick();
     stop();
     expect(skips()).toEqual([]);
@@ -165,7 +170,7 @@ describe("a dead question card on a chat opened after a while", () => {
   it("a card the daemon cannot be asked about is drawn once its read fails, not before", async () => {
     heldRef.fail = true;
     const { pane, frames, stop } = await openChat(transcript());
-    await vi.waitFor(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 10000, interval: 10 });
+    await until(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 10000, step: 10 });
     expect(heldRef.reads).toBeGreaterThan(0);
     stop();
     expect(frames.indexOf(true)).toBeGreaterThan(-1);
@@ -180,7 +185,7 @@ describe("a dead question card on a chat opened after a while", () => {
     evs[1].timestamp = now - 1000;
     evs[2].timestamp = now - 900;
     const { pane, stop } = await openChat(evs);
-    await vi.waitFor(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 10000, interval: 10 });
+    await until(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 10000, step: 10 });
     expect(heldRef.reads).toBe(0);
     stop();
   });
@@ -202,7 +207,7 @@ describe("skip marks that never arrive", () => {
     const { pane, stop } = await openChat(transcript({ cardAtEnd: true, at: Date.now() - 3 * 86_400_000 }));
     await settleTick(500);
     expect(pane.querySelector(".pq-host")?.textContent ?? "").not.toContain("What should go?");
-    await vi.waitFor(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 9000, interval: 50 });
+    await until(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 9000, step: 50 });
     stop();
   }, 20000);
 });
@@ -213,7 +218,7 @@ describe("a daemon read that never answers", () => {
     const { pane, stop } = await openChat(transcript());
     await settleTick(500);
     expect(pane.querySelector(".pq-host")?.textContent ?? "").not.toContain("What should go?");
-    await vi.waitFor(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 9000, interval: 50 });
+    await until(() => expect(pane.querySelector(".pq-host")?.textContent).toContain("What should go?"), { timeout: 9000, step: 50 });
     stop();
     expect(skips()).toEqual([]);
   }, 20000);

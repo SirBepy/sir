@@ -4,7 +4,7 @@
 // mirrored from a peer), and that the todo menu of write actions exists only on
 // the desktop for a chat this machine hosts.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const calls = [];
 const env = { remote: false, sessions: [] };
@@ -41,8 +41,9 @@ vi.mock("../src/views/sessions/session-controls.ts", () => ({ openChatById: vi.f
 vi.mock("../src/views/sessions/state.ts", () => ({ state: { get sessions() { return env.sessions; } } }));
 
 const { mountBacklogPanel } = await import("../src/views/sessions/backlog-panel/backlog-panel.ts");
+const { useFastClock, flushTurns, wait } = await import("./helpers/fast-clock.mjs");
 
-const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); };
+const flush = () => flushTurns(6);
 
 /** Opens the open todo's menu with the reader's ... button and presses `act` in it, as a desktop user would. */
 function menuAct(root, act) {
@@ -68,12 +69,15 @@ async function mount() {
 }
 
 beforeEach(() => {
+  useFastClock();
   calls.length = 0;
   document.body.innerHTML = "";
   env.remote = false;
   env.failList = false;
   env.sessions = [{ session_id: "sess-1" }];
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("Backlog panel", () => {
   it("lists the groups, reports the open count and opens the first todo's reader", async () => {
@@ -143,7 +147,7 @@ describe("Backlog panel", () => {
     expect(dlg()).not.toBeNull();
     h.setSessionScope("sess-2", "C:\\q");
     await flush();
-    await new Promise((r) => setTimeout(r, 220));
+    await wait(220);
     expect(dlg()).toBeNull();
   });
 
@@ -494,7 +498,7 @@ describe("Backlog search", () => {
     const input = root.querySelector(".bl-search-input");
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 260));
+    await wait(260);
     await flush();
   };
   const ids = (root) => [...root.querySelectorAll(".bl-row")].map((r) => r.dataset.blId);
@@ -613,7 +617,7 @@ describe("Backlog search", () => {
     backlog.todos = all.slice(0, -1);
     try {
       h.refresh();
-      await new Promise((r) => setTimeout(r, 30));
+      await wait(30);
       await flush();
       expect(searches()).toBe(base + 1);
     } finally {

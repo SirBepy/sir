@@ -51,7 +51,25 @@ function fakePc() {
   return pc;
 }
 
-const pattern = (n) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + 3) % 256);
+// A plain loop: Uint8Array.from with a map callback took 1750 ms for 3 MB, the loop 97 ms.
+function pattern(n) {
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = (i * 7 + 3) % 256;
+  return out;
+}
+
+/** Index where two byte arrays first differ (the shorter one's length if one is a prefix of the other), or -1 when equal. */
+function firstDiff(a, b) {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return i;
+  return a.length === b.length ? -1 : n;
+}
+
+// toEqual walks a typed array key by key: Object.keys alone took 4879 ms on 3 MB.
+function expectSameBytes(actual, expected, message) {
+  expect(actual, message).toBeInstanceOf(Uint8Array);
+  expect(firstDiff(actual, expected), message ?? "first differing byte").toBe(-1);
+}
 const noSleep = () => Promise.resolve();
 
 describe("uploadInChunks", () => {
@@ -61,7 +79,7 @@ describe("uploadInChunks", () => {
     const progress = [];
     const path = await uploadInChunks({ uploadId: "u1", mime: "image/jpeg", bytes, sendChunk: async (r) => pc.handle(r), onProgress: (s) => progress.push(s), sleep: noSleep });
     expect(path).toBe(UPLOADED);
-    expect(pc.held).toEqual(bytes);
+    expectSameBytes(pc.held, bytes);
     expect(progress[0]).toBe(0);
     expect(progress.at(-1)).toBe(300_000);
     expect(progress, "progress only moves forward").toEqual([...progress].sort((a, b) => a - b));
@@ -83,7 +101,7 @@ describe("uploadInChunks", () => {
     };
     const path = await uploadInChunks({ uploadId: "u1", mime: "image/jpeg", bytes, sendChunk, sleep: noSleep });
     expect(path).toBe(UPLOADED);
-    expect(pc.held, "every byte once, in order").toEqual(bytes);
+    expectSameBytes(pc.held, bytes, "every byte once, in order");
     expect(offsets.filter((o) => o === 0), "never started over").toHaveLength(1);
     expect(pc.ids.size, "one upload id for the whole file").toBe(1);
   });
@@ -102,7 +120,7 @@ describe("uploadInChunks", () => {
     };
     await uploadInChunks({ uploadId: "u1", mime: "image/jpeg", bytes, sendChunk, sleep: noSleep });
     expect(pc.held.length).toBe(100_000);
-    expect(pc.held).toEqual(bytes);
+    expectSameBytes(pc.held, bytes);
   });
 
   it("follows the PC's offset when it holds more than the page thinks", async () => {
@@ -112,7 +130,7 @@ describe("uploadInChunks", () => {
     pc.held = bytes.slice(0, 120_000);
     const sent = [];
     await uploadInChunks({ uploadId: "u1", mime: "image/jpeg", bytes, sendChunk: async (r) => (sent.push(r.offset), pc.handle(r)), sleep: noSleep });
-    expect(pc.held).toEqual(bytes);
+    expectSameBytes(pc.held, bytes);
     expect(sent[0]).toBe(0);
     expect(sent[1], "jumped to the PC's offset after one mismatch").toBe(120_000);
   });
@@ -268,7 +286,7 @@ describe("a typical phone photo on a lossy link (simulated)", () => {
       sleep: async (ms) => void (link.t += ms / 1000),
     });
     expect(path).toBe(UPLOADED);
-    expect(pc.held).toEqual(bytes);
+    expectSameBytes(pc.held, bytes);
     console.log(`[simulated] 3 MB over 20 KB/s dropping every 15 s, page-only recovery: ${Math.round(link.t)} s with ${link.drops} drops (the single request: never)`);
     expect(link.t).toBeLessThan(600);
   });

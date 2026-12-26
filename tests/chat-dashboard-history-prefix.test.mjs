@@ -8,9 +8,10 @@
 // chat/dashboard_digest.rs keeps the same events `digestOf` below keeps), which
 // is fetched after the page paints, so opening stays one page of work.
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import "./helpers/stop-global-stream.mjs";
 import { userEvent, assistantEvent, toolUseEvent } from "./helpers/chat-events.mjs";
+import { useFastClock, wait, until, drive } from "./helpers/fast-clock.mjs";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
@@ -140,8 +141,8 @@ async function openChat(events, opts) {
   pane.innerHTML = `<div class="session-messages"></div><div class="composer-shell">${thinkingBarHtml()}<div class="session-composer"></div></div>`;
   document.body.appendChild(pane);
   const r = new ChatRenderer(pane.querySelector(".session-messages"));
-  await r.attach(`forever-${++chat}`);
-  await r.loadFromStore();
+  await drive(r.attach(`forever-${++chat}`));
+  await drive(r.loadFromStore());
   return { pane, r, calls };
 }
 
@@ -155,9 +156,11 @@ function durableZones(messages, plans) {
   return JSON.parse(JSON.stringify({ feed: zone("feed"), plan: zone("plan") }, (k, v) => (k === "at" || k === "lastAt" || k === "order" || k === "turn" ? undefined : v)));
 }
 
-const settled = (check) => vi.waitFor(check, { timeout: 10000, interval: 10 });
+const settled = (check) => until(check, { timeout: 10000, step: 10 });
 
 beforeEach(() => {
+  // A full load yields to the event loop about 200 times and a digest retry waits 3 s: both run on the fake clock.
+  useFastClock();
   document.body.innerHTML = "";
   invokeMock.mockReset();
   globalThis.window.__TAURI__ = {};
@@ -168,6 +171,8 @@ beforeEach(() => {
   };
   setSettings({});
 });
+
+afterEach(() => vi.useRealTimers());
 
 // Loading the whole fixture as one page is the slow half (about 1.3s a chat).
 describe("dashboard over a forever chat with only the newest page loaded", { timeout: 30000 }, () => {
@@ -246,7 +251,7 @@ describe("history above the page, edge cases", { timeout: 30000 }, () => {
     // The old question shows once the prefix is built, so the draft row is in by then.
     await settled(() => expect(paged.pane.querySelector(".pq-host")?.textContent).toContain("Which way for part 1?"));
     await settled(() => expect(paged.calls.digests.length).toBeGreaterThan(0));
-    await new Promise((res) => setTimeout(res, 200));
+    await wait(200);
     expect(full.pane.querySelector(".fd-row[data-kind='draft']")).toBeNull();
     expect(paged.pane.querySelector(".fd-row[data-kind='draft']")).toBeNull();
     fullDash.dispose();
@@ -312,7 +317,7 @@ describe("history above the page, edge cases", { timeout: 30000 }, () => {
     counts.length = 0;
     // The retry comes due during a replay: it waits instead of dropping the rows.
     paged.r.hydrating = true;
-    await new Promise((res) => setTimeout(res, 3500));
+    await wait(3500, 10);
     paged.r.hydrating = false;
     await settled(() => expect(text()).toContain("From before the respawn"));
     expect(Math.min(...counts)).toBeGreaterThanOrEqual(shown);
@@ -338,7 +343,7 @@ describe("history above the page, edge cases", { timeout: 30000 }, () => {
     source.rows();
     await settled(() => expect(text()).toContain("From before the respawn"));
     await settled(() => expect(asked).toHaveLength(2));
-    await new Promise((res) => setTimeout(res, 300));
+    await wait(300);
     expect(text()).toContain("From before the respawn");
     source.dispose();
   });
