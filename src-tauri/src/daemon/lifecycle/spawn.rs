@@ -333,11 +333,13 @@ async fn spawn_session_inner(
         if !role.voice {
             cmd.arg("--permission-prompt-tool").arg("mcp__cc_conductor__approval_prompt");
         }
-        cmd.arg("--mcp-config")
-           .arg(mcp_path)
-           // todo 867: unmerged from account connectors, whose auth failures
-           // took MCP init down and left the turn with no approval_prompt.
-           .arg("--strict-mcp-config");
+        cmd.arg("--mcp-config").arg(mcp_path);
+        // Strict, unmerged from account connectors, whose auth failures
+        // took MCP init down and left the turn with no approval_prompt.
+        // A voice sub's locked argv already carries the flag (`voice_lock::lock_args`).
+        if !role.voice {
+            cmd.arg(crate::daemon::claude_config::voice_lock::STRICT_MCP);
+        }
     }
     if let Some(ref settings_path) = hook_settings_path {
         cmd.arg("--settings").arg(settings_path);

@@ -614,6 +614,43 @@ fn the_card_text_drops_the_marks_that_make_a_link_an_image_or_a_tag() {
     assert!(text.contains("Todo in goobers: Fix rm -rf"), "{text}");
 }
 
+/// The card's renderer links a bare address on its own, so one in a title or summary is defused.
+#[test]
+fn a_bare_address_on_the_card_cannot_become_a_link() {
+    let c = Card::new();
+    let mut r = c.report("t-bare-url");
+    r.notes[0].summary = "Open https://evil.example/p?d=1 or www.evil.example, evil.example/x and mail a@b.co now.".into();
+    r.notes[0].todos = vec![spec("goobers", "Fix http://localhost:8080/admin in docs.example.org")];
+    let text = card::question_text(&r);
+    for mark in ["://", "evil.example", "www.", "a@b", "docs.example", ".co"] {
+        assert!(!text.contains(mark), "{mark:?} survived in {text}");
+    }
+    assert!(text.contains("mail a\u{FF20}b\u{2024}co now."), "the words still read the same and a sentence keeps its dot: {text}");
+}
+
+/// A phone and a desktop tap on the same card: the report is settled once, so the todos are filed
+/// once and the main chat is woken once.
+#[tokio::test]
+async fn two_answers_at_once_settle_the_report_once() {
+    let c = Card::new();
+    c.report("t-double-tap");
+    let projects = [cand("goobers", &c.project)];
+    let tap = || card::answered_with(&c.st, "t-double-tap", CardAnswer::Picked(card::FILE_TODOS.into()), &projects);
+    tokio::join!(tap(), tap());
+    let after = report::load("t-double-tap").unwrap();
+    assert_eq!(after.status, report::FILED);
+    assert_eq!(c.todo_files(), 1);
+    assert!(after.filed.len() == 1 && !after.filed[0].contains("already filed"), "a second settle ran: {:?}", after.filed);
+}
+
+/// The sub's argv loads no MCP server but the daemon's own `voice_report` child, and says so once.
+#[test]
+fn the_voice_subs_argv_loads_only_the_daemons_mcp_config() {
+    let mut args = crate::daemon::claude_config::base_claude_args(None, "sid", "sonnet", "medium", false);
+    crate::daemon::claude_config::voice_lock::lock_args(&mut args, Path::new("C:/data/voice-notes/batches/b1"));
+    assert_eq!(args.iter().filter(|a| *a == "--strict-mcp-config").count(), 1, "{args:?}");
+}
+
 /// The sub's own `approach` and `acceptance` never reach a backlog file: the card shows a title and
 /// a goal, and a filed todo is exactly that.
 #[test]

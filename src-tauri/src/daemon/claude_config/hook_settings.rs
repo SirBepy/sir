@@ -14,6 +14,10 @@ use std::path::PathBuf;
 /// read-back window: the env var is NOT this lever.
 pub(crate) const BASH_OUTPUT_CAP_CHARS: u64 = 12_000;
 
+/// What a locked sub's model is told when its every-tool guard cannot be asked. Plain words, no
+/// quote or shell character: it sits inside a double-quoted `echo` of the hook command.
+pub(crate) const LOCKED_GUARD_UNREACHABLE: &str = "The tool guard could not be reached, so this call is refused.";
+
 /// Write a per-session settings.json that registers: a `UserPromptSubmit` hook
 /// injecting this project's open "Your Todos" cards into every turn (todo 692,
 /// `hooks_server::user_todos`), a `PreToolUse` hook for
@@ -129,6 +133,14 @@ pub(crate) fn write_hook_settings(
         "curl -s --connect-timeout 5 --max-time 10 -X POST -H \"Content-Type: application/json\" --data-binary @- http://127.0.0.1:{}/hooks/sub-write-guard",
         daemon_hook_port()
     );
+    // The every-tool guard is all that holds a locked sub (a voice-notes reader, a sub in an
+    // answer round) to its list, so it fails closed: `-f` makes an HTTP error a failed exit, and
+    // any failed exit (daemon down, a timeout, an error page) becomes exit 2, which the CLI reads
+    // as a refusal. A plain failed exit would be a non-blocking hook error and the call would run.
+    let locked_guard_command = format!(
+        "curl -sf --connect-timeout 5 --max-time 10 -X POST -H \"Content-Type: application/json\" --data-binary @- http://127.0.0.1:{}/hooks/sub-write-guard || {{ echo \"{LOCKED_GUARD_UNREACHABLE}\" >&2; exit 2; }}",
+        daemon_hook_port()
+    );
     let mut config = serde_json::json!({
         "hooks": {
             "UserPromptSubmit": [
@@ -181,9 +193,14 @@ pub(crate) fn write_hook_settings(
     });
     if sub {
         if let Some(pre) = config["hooks"]["PreToolUse"].as_array_mut() {
+            let (matcher, command) = if answer_only {
+                ("*", locked_guard_command)
+            } else {
+                ("Edit|Write|NotebookEdit|MultiEdit|Bash|PowerShell|Monitor", sub_write_guard_command)
+            };
             pre.push(serde_json::json!({
-                "matcher": if answer_only { "*" } else { "Edit|Write|NotebookEdit|MultiEdit|Bash|PowerShell|Monitor" },
-                "hooks": [ { "type": "command", "command": sub_write_guard_command, "timeout": 15 } ]
+                "matcher": matcher,
+                "hooks": [ { "type": "command", "command": command, "timeout": 15 } ]
             }));
         }
     }

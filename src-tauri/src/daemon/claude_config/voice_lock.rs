@@ -6,7 +6,8 @@
 //! 1. this argv: `--tools` names the built-ins, `--allowedTools` the pretrusted set (Joe's own
 //!    allow rules are out: `--setting-sources local`), `--disallowedTools` every other
 //!    built-in by name;
-//! 2. the MCP child lists only `voice_report` (`CC_VOICE`, `mcp::tool_schemas_voice`);
+//! 2. the MCP child lists only `voice_report` (`CC_VOICE`, `mcp::tool_schemas_voice`), and
+//!    `--strict-mcp-config` keeps every other MCP server out;
 //! 3. the PreToolUse hook (`hooks_server::voice_guard`) refuses a tool outside the set and a
 //!    path outside the batch folder, so a CLI that lets one slip through argv still stops there.
 
@@ -52,7 +53,15 @@ pub(crate) fn lock_args(args: &mut Vec<String>, batch_dir: &Path) {
         args.push(flag.1);
     }
     args.push("--disable-slash-commands".to_string());
+    // Only the `--mcp-config` the daemon writes (the one `voice_report` child) is loaded, never
+    // a server from Joe's own config, even on a launch whose MCP config could not be written.
+    if !args.iter().any(|a| a == STRICT_MCP) {
+        args.push(STRICT_MCP.to_string());
+    }
 }
+
+/// The CLI flag that loads MCP servers from `--mcp-config` alone.
+pub(crate) const STRICT_MCP: &str = "--strict-mcp-config";
 
 /// Replaces the value after `flag`, or appends the pair when the argv has none.
 fn set_value(args: &mut Vec<String>, flag: &str, value: &str) {

@@ -121,9 +121,18 @@ fn expected_settings(port: u16, sub: bool, answer_only: bool) -> Value {
             "command": curl(130, 10, " --retry 1 --retry-delay 1", port, "/hooks/commit-lock-request")}]}),
     ];
     if sub {
-        let matcher = if answer_only { "*" } else { "Edit|Write|NotebookEdit|MultiEdit|Bash|PowerShell|Monitor" };
-        pre.push(json!({"matcher": matcher, "hooks": [{"type": "command", "timeout": 15,
-            "command": curl(10, 5, "", port, "/hooks/sub-write-guard")}]}));
+        let (matcher, command) = if answer_only {
+            (
+                "*",
+                format!(
+                    "{} || {{ echo \"The tool guard could not be reached, so this call is refused.\" >&2; exit 2; }}",
+                    curl(10, 5, "", port, "/hooks/sub-write-guard").replacen("curl -s ", "curl -sf ", 1)
+                ),
+            )
+        } else {
+            ("Edit|Write|NotebookEdit|MultiEdit|Bash|PowerShell|Monitor", curl(10, 5, "", port, "/hooks/sub-write-guard"))
+        };
+        pre.push(json!({"matcher": matcher, "hooks": [{"type": "command", "timeout": 15, "command": command}]}));
     }
     json!({
         "bashOutputMaxChars": 12000,
@@ -155,4 +164,73 @@ fn a_claude_chats_settings_file_is_the_hook_set_byte_for_byte_for_a_plain_chat_a
         assert_eq!(value, expected, "sub={sub} answer_only={answer_only}");
         assert_eq!(text, serde_json::to_string(&expected).unwrap(), "the file text, sub={sub} answer_only={answer_only}");
     }
+}
+
+/// The shell Claude Code runs a hook command in: Git for Windows' bash on Windows, `sh` elsewhere.
+fn hook_shell() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    let candidates: Vec<std::path::PathBuf> = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH")
+        .map(std::path::PathBuf::from)
+        .into_iter()
+        .chain(["C:\\Program Files\\Git\\bin\\bash.exe", "C:\\Program Files (x86)\\Git\\bin\\bash.exe"].map(std::path::PathBuf::from))
+        .collect();
+    #[cfg(not(windows))]
+    let candidates = vec![std::path::PathBuf::from("/bin/sh")];
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// One HTTP answer, `status` and `body`, to the first request on a fresh loopback port.
+fn answer_once(status: &'static str, body: &'static str) -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((mut conn, _)) = listener.accept() {
+            let mut buf = [0u8; 4096];
+            let _ = conn.read(&mut buf);
+            let reply = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = conn.write_all(reply.as_bytes());
+        }
+    });
+    port
+}
+
+/// A locked sub's every-tool guard is the only thing holding it to its tool list, so a guard that
+/// cannot be asked must refuse the call: exit 2 is the CLI's refusal, any other failed exit is a
+/// non-blocking hook error after which the call runs.
+#[test]
+fn a_locked_subs_guard_refuses_the_call_when_the_daemon_does_not_answer() {
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let port = super::daemon_hook_port();
+    let (_, settings) = written(true, true);
+    let command = settings["hooks"]["PreToolUse"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["matcher"] == "*")
+        .and_then(|e| e["hooks"][0]["command"].as_str())
+        .expect("the every-tool guard")
+        .to_string();
+    let Some(shell) = hook_shell() else {
+        eprintln!("no POSIX shell on this machine, skipping");
+        return;
+    };
+    let run = |to: u16| {
+        let out = std::process::Command::new(&shell)
+            .arg("-c")
+            .arg(command.replace(&format!("127.0.0.1:{port}/"), &format!("127.0.0.1:{to}/")))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (code, _, err) = run(closed);
+    assert_eq!(code, Some(2), "nobody listening: {err}");
+    assert!(err.contains("could not be reached"), "{err}");
+    let (code, _, err) = run(answer_once("500 Internal Server Error", "oops"));
+    assert_eq!(code, Some(2), "an error page: {err}");
+    // The guard's own answer passes through as it was.
+    let (code, out, err) = run(answer_once("200 OK", "{}"));
+    assert_eq!((code, out.trim()), (Some(0), "{}"), "{err}");
 }

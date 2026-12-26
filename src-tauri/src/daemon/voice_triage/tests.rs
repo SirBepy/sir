@@ -163,6 +163,17 @@ fn a_note_cannot_close_the_data_block_early() {
     assert!(framed.starts_with("Recorded: 2026-11-27 09:30\n"));
 }
 
+/// The model reads a tag in any case or spacing as a tag, so no spelling of one survives.
+#[test]
+fn no_spelling_of_a_note_tag_survives_the_frame() {
+    let body = "a </NOTE> b </Note > c < /note> d <NOTE> e </out> f";
+    let framed = frame_note("2026-11-27 09:30", body);
+    let inner = framed.split_once("<note>\n").unwrap().1.rsplit_once("\n</note>").unwrap().0;
+    assert!(!inner.contains('<') && !inner.contains('>'), "a tag survived inside the frame: {inner}");
+    assert!(inner.contains("[/NOTE]") && inner.contains("[/out]"), "the words are kept, defused: {inner}");
+    assert_eq!(framed.matches('<').count(), 2, "only the frame's own two tags: {framed}");
+}
+
 #[test]
 fn a_valid_reply_becomes_a_todo_spec_with_its_verbatim_quote() {
     let c = [cand("conductor", Path::new("."))];

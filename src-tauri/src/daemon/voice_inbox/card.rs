@@ -76,10 +76,33 @@ pub fn question_text(report: &Report) -> String {
 
 /// Text a model or a transcript wrote, made safe to put in a markdown card: the characters that
 /// make a link, an image, a tag or inline code are dropped, so a line like `![x](http://host/p?d=..)`
-/// cannot make the card fetch or link anywhere, and a line break cannot start a new block.
+/// cannot make the card fetch or link anywhere, and a line break cannot start a new block. A bare
+/// address is defused too (`defang`), since the card's renderer links one on its own.
 pub(super) fn plain(s: &str, max: usize) -> String {
     let cleaned: String = s.chars().filter(|c| !matches!(c, '`' | '<' | '>' | '[' | ']' | '(' | ')' | '*' | '|' | '#' | '!' | '\\')).collect();
-    crate::daemon::voice_triage::prompt::one_line(&cleaned, max)
+    crate::daemon::voice_triage::prompt::one_line(&defang(&cleaned), max)
+}
+
+/// Breaks what the card's markdown renderer would turn into a link by itself (`https://host`,
+/// `www.host`, `evil.example/p`, `a@b.co`): a dot or `@` between two letters or digits becomes a
+/// look-alike (`․`, `＠`) and a colon before a slash becomes `∶`. The words still read the same, and
+/// a dot that ends a sentence stays a dot.
+fn defang(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let word = |i: Option<usize>| i.and_then(|i| chars.get(i)).is_some_and(|c| c.is_alphanumeric());
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            let between = word(i.checked_sub(1)) && word(Some(i + 1));
+            match c {
+                '.' if between => '\u{2024}',
+                '@' if between => '\u{FF20}',
+                ':' if chars.get(i + 1) == Some(&'/') => '\u{2236}',
+                c => c,
+            }
+        })
+        .collect()
 }
 
 /// Puts the card up, once per report per process. `Err` when no No project main chat is open: the
@@ -132,10 +155,36 @@ pub async fn answered(state: &Arc<DaemonState>, id: &str, answer: CardAnswer) {
 /// [`answered`] with the projects a todo may land in passed in, so a test names its own folders
 /// (the real list drops everything under the temp dir as scratch).
 pub(super) async fn answered_with(state: &Arc<DaemonState>, id: &str, answer: CardAnswer, projects: &[Candidate]) {
+    // One settle per report at a time: a second answer that arrives while the first is filing
+    // (a phone and a desktop tap) would read the report still `awaiting`, file again and wake the
+    // main chat a second time. It is dropped before it touches the "card is up" mark below.
+    let Some(_settling) = Settling::take(id) else { return };
     // Cleared when this returns, panic included: while the todos are being filed the report is
     // still `awaiting`, and a tick that found the mark gone would put the same card up twice.
     let _unmark = Mark { id: id.to_string(), armed: true };
     settle(state, id, answer, projects).await;
+}
+
+/// Reports being settled in this process.
+static SETTLING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Holds a report's settle slot until dropped.
+struct Settling(String);
+
+impl Settling {
+    fn take(id: &str) -> Option<Settling> {
+        let mut g = SETTLING.lock().unwrap_or_else(|p| p.into_inner());
+        g.get_or_insert_with(HashSet::new).insert(id.to_string()).then(|| Settling(id.to_string()))
+    }
+}
+
+impl Drop for Settling {
+    fn drop(&mut self) {
+        let mut g = SETTLING.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(s) = g.as_mut() {
+            s.remove(&self.0);
+        }
+    }
 }
 
 async fn settle(state: &Arc<DaemonState>, id: &str, answer: CardAnswer, projects: &[Candidate]) {

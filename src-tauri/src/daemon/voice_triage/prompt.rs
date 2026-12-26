@@ -66,10 +66,12 @@ pub(crate) fn clean_term(s: &str) -> String {
     s.chars().filter(|c| !c.is_control() && !matches!(c, '<' | '>' | '"')).take(60).collect::<String>().trim().to_string()
 }
 
-/// The note as the model receives it (over stdin, never argv). A closing tag
-/// inside the transcript is defused so it cannot end the data block early.
+/// The note as the model receives it (over stdin, never argv). Every angle bracket in the
+/// transcript becomes a square one, so no tag in any case or spacing (`</NOTE>`, `< /note >`,
+/// `</out>`) can end the data block early or pass for the framing's own markup. Dictation never
+/// needs a literal angle bracket.
 pub fn frame_note(created: &str, body: &str) -> String {
-    let safe = body.replace("</note", "[/note").replace("<note", "[note");
+    let safe = body.replace('<', "[").replace('>', "]");
     format!("Recorded: {}\n<note>\n{}\n</note>\n", clean_term(created), safe.trim())
 }
 
