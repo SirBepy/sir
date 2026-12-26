@@ -14,6 +14,7 @@
     "typecheck:e2e": "tsc --noEmit -p e2e/tsconfig.json",
     "test": "pnpm run typecheck && vitest run",
     "test:watch": "vitest",
+    "test:related": "node scripts/test-related.mjs",
     "dev:harness": "vite --port 4420 --strictPort",
     "test:view": "playwright test",
     "test:e2e": "wdio run e2e/wdio.conf.js",
